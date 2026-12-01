@@ -3567,19 +3567,145 @@
   text-align: center;
 }
 
-/* --- Source panel: sticky header, separated play/download --------------- */
+/* --- Source panel: pinned header + group jump bar, independent scroll ---- */
 
-/* The panel scrolls; its header must not go with it. Search and refresh stay
-   reachable no matter how far down the source list the viewer has gone. */
-.player-panel--sources { padding-top: 0; }
+.player-panel--sources {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
 .player-panel__head--sticky {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 1rem 0 0.6rem;
-  margin-bottom: 0.1rem;
+  flex: 0 0 auto;
+  padding: 0.95rem 1.15rem 0.65rem;
   background: rgba(9, 11, 18, 0.98);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Compact pinned bar: jump to playing, jump to any source group, expand/collapse all. */
+.player-panel__group-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 1.15rem;
+  background: rgba(11, 14, 22, 0.98);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  min-width: 0;
+}
+.player-panel__jump-playing {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--accent-light, #93c5fd);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
+}
+.player-panel__jump-playing:hover {
+  background: rgba(59, 130, 246, 0.26);
+  border-color: rgba(59, 130, 246, 0.7);
+}
+.player-panel__group-chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.player-panel__group-chips::-webkit-scrollbar { display: none; }
+.player-panel__group-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.player-panel__group-chip--playing {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--text-main);
+}
+.player-panel__group-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-primary, #3b82f6);
+  flex-shrink: 0;
+}
+.player-panel__group-fold-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-left: 0.35rem;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.player-panel__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.65rem 1.15rem 1.15rem;
+}
+
+.player-panel__group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.player-panel--sources .source-group {
+  margin-bottom: 0;
+  scroll-margin-top: 0.25rem;
+}
+.player-panel--sources .source-group__head {
+  top: 0;
+  z-index: 2;
+  padding: 0.48rem 0.65rem;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.07));
+  background: #141926;
+  font-size: 0.8rem;
+  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
+}
+.player-panel--sources .source-group__head:hover {
+  background: #1a2132;
+  border-color: var(--border-default, #262d3d);
+}
+.player-panel--sources .source-group__head--playing {
+  border-color: rgba(59, 130, 246, 0.38);
+  background: #141d31;
+}
+.source-group__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player-panel--sources .source-group > .player-panel__sources {
+  margin-top: 0.35rem;
+  padding-left: 0.35rem;
+  border-left: 2px solid rgba(255, 255, 255, 0.06);
+}
+.player-panel--sources .source-group--playing > .player-panel__sources {
+  border-left-color: rgba(59, 130, 246, 0.32);
 }
 
 .player-panel__source-row {

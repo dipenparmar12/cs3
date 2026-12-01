@@ -168,6 +168,8 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
 
+  const panelRef = React.useRef<HTMLElement | null>(null);
+
   /**
    * The same provider groups as the detail page's picker (`groupSourcesByOrigin`):
    * foldable, with jump chips. With more than 30 rows only the best group and
@@ -176,32 +178,78 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   const groups = useMemo(() => groupSourcesByOrigin(displayedSources), [displayedSources]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
   const [collapsedOrigins, setCollapsedOrigins] = useState<Set<string>>(() => new Set());
+  const [scrollRequest, setScrollRequest] = useState<
+    { kind: 'playing'; seq: number } | { kind: 'group'; origin: string; seq: number } | null
+  >(null);
   const playingOrigin = activeInfoHash
     ? groups.find((g) => g.sources.some((s) => s.infoHash === activeInfoHash))?.origin
     : undefined;
   const seenOrigins = React.useRef<Set<string>>(new Set());
   useEffect(() => {
+    if (sources.length === 0) {
+      seenOrigins.current.clear();
+      setCollapsedOrigins(new Set());
+      return;
+    }
     const origins = groups.map((g) => g.origin);
     if (origins.every((origin) => seenOrigins.current.has(origin))) return;
     setCollapsedOrigins((now) =>
       foldNewGroups(now, seenOrigins.current, origins, displayedSources.length, playingOrigin)
     );
     origins.forEach((origin) => seenOrigins.current.add(origin));
-  }, [groups, displayedSources.length, playingOrigin]);
+  }, [sources.length, groups, displayedSources.length, playingOrigin]);
+
+  useEffect(() => {
+    if (!scrollRequest) return;
+    const root = panelRef.current;
+    if (!root) return;
+    const target =
+      scrollRequest.kind === 'playing'
+        ? root.querySelector('.player-panel__source-row--current')
+        : root.querySelector(`#panel-group-${CSS.escape(originSlug(scrollRequest.origin))}`);
+    target?.scrollIntoView({
+      block: scrollRequest.kind === 'playing' ? 'center' : 'start',
+      behavior: 'smooth',
+    });
+  }, [scrollRequest]);
 
   /** Opens the playing source's group and brings its row into view, wherever the panel was scrolled. */
   const jumpToPlaying = () => {
     if (playingOrigin) {
       setCollapsedOrigins((now) => {
+        if (!now.has(playingOrigin)) return now;
         const next = new Set(now);
         next.delete(playingOrigin);
         return next;
       });
     }
-    requestAnimationFrame(() =>
-      document.querySelector('.player-panel__source-row--current')?.scrollIntoView({ block: 'center' })
-    );
+    setScrollRequest((prev) => ({ kind: 'playing', seq: (prev?.seq ?? 0) + 1 }));
   };
+
+  /** Opens a source group (if folded) and scrolls its header to the top of the list. */
+  const jumpToGroup = (origin: string) => {
+    setCollapsedOrigins((now) => {
+      if (!now.has(origin)) return now;
+      const next = new Set(now);
+      next.delete(origin);
+      return next;
+    });
+    setScrollRequest((prev) => ({ kind: 'group', origin, seq: (prev?.seq ?? 0) + 1 }));
+  };
+
+  const toggleGroup = (origin: string) => {
+    setCollapsedOrigins((now) => {
+      const next = new Set(now);
+      if (next.has(origin)) next.delete(origin);
+      else next.add(origin);
+      return next;
+    });
+  };
+
+  const collapsedCount = useMemo(
+    () => groups.reduce((count, g) => count + (collapsedOrigins.has(g.origin) ? 1 : 0), 0),
+    [groups, collapsedOrigins]
+  );
 
   const renderSourceRow = (source: TorrentResult, rowIndex: number) => {
     /**
@@ -351,13 +399,14 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   if (!open) return null;
 
   return (
-    <aside className="player-panel player-panel--sources" aria-label="Stream sources">
+    <aside ref={panelRef} className="player-panel player-panel--sources" aria-label="Stream sources">
       <header className="player-panel__head player-panel__head--sticky">
         <div>
           <h3>Select a source</h3>
           <div className="player-panel__facts">
             <span>
               {displayedSources.length} showing (of {sources.length} total)
+              {groups.length > 1 && ` · ${groups.length} sources`}
               {cancelled && !searching && ' · search stopped'}
             </span>
           </div>
@@ -385,207 +434,231 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
         </div>
       </header>
 
-      {/*
-        Search state and the action on it, spelled out.
-
-        This was an unlabelled circular-arrow icon in the header, which is the
-        same glyph the app uses for "retry a download" and reads as "redraw this
-        list" rather than "go and look again" — so the one control that fixes an
-        expired link was the one nobody would find. It is now a labelled action
-        with the count beside it, and while a search is running the same slot
-        becomes the way to stop it.
-      */}
-      <div className="player-panel__search-state">
-        {searching ? (
-          <>
-            <div className="player-panel__search-line">
-              <Loader2 className="spin" size={14} />
-              <span>
-                {totalIndexers > 0
-                  ? `Searching sources… ${searched} / ${totalIndexers}`
-                  : 'Searching sources…'}
-              </span>
-              <strong>
-                {sources.length} found
-              </strong>
-            </div>
-            {widened && (
-              <div className="player-panel__search-note">
-                <Globe size={12} />
-                No sources where this title was found — asking every provider and
-                indexer.
-              </div>
-            )}
-            {totalIndexers > 0 && (
-              <div
-                className="player-panel__search-track"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={totalIndexers}
-                aria-valuenow={searched}
-              >
-                <div
-                  className="player-panel__search-fill"
-                  style={{
-                    width: `${Math.min(100, Math.round((searched / totalIndexers) * 100))}%`,
-                  }}
-                />
-              </div>
-            )}
-            {onCancelSearch && (
-              <button className="player-panel__search-action" onClick={onCancelSearch}>
-                <Square size={12} />
-                Stop searching
-                <span className="muted">keeps what has been found</span>
-              </button>
-            )}
-          </>
-        ) : (
-          <>
-            <button className="player-panel__search-action" onClick={onRefresh}>
-              <RefreshCw size={13} />
-              Search again
-              <span className="muted">re-checks this title&apos;s providers</span>
-            </button>
-            {/*
-              Offered only when it would ask something new.
-              
-              The default search asks the providers this title was actually
-              found on, which is what the Android app does. This is the step
-              beyond that — every other installed provider, plus the torrent
-              indexers — and it is a separate button because it is a different
-              question, not a harder version of the same one.
-            */}
-            {widened && (
-              <div className="player-panel__search-note">
-                <Globe size={12} />
-                Widened automatically: the providers this title came from had no
-                links for it.
-              </div>
-            )}
-            {onWiden && canWiden && (
-              <button className="player-panel__search-action" onClick={onWiden}>
-                <Globe size={13} />
-                Search all sources
-                <span className="muted">
-                  {isDeveloper ? 'every provider and torrent indexer' : 'look everywhere else'}
-                </span>
-              </button>
-            )}
-          </>
-        )}
-      </div>
-
-      {showFilterBar && (
-        <SourceFilterBar
-          sources={sources}
-          filterState={filterState}
-          onChange={setFilterState}
-          filteredCount={displayedSources.length}
-          compact
-        />
-      )}
-
-      {error && (
-        <p className="player-panel__error">
-          <AlertTriangle size={14} /> {error}
-        </p>
-      )}
-
-      {/*
-        Play and download are separate, non-overlapping targets.
-
-        Download used to be absolutely positioned over the bottom-right of the
-        row — exactly where the play affordance sat — so aiming at play
-        regularly started a download instead. Play is now a distinct button at
-        the head of the row and download is a distinct button at its tail, with
-        the text block between them.
-      */}
-      {groups.length > 1 && (
-        <nav className="source-picker__groups player-panel__groups" aria-label="Jump to a source">
+      {(groups.length > 1 || playingOrigin) && (
+        <nav className="player-panel__group-bar" aria-label="Jump to a source">
           {playingOrigin && (
-            <button type="button" className="chip source-picker__group-chip" onClick={jumpToPlaying} title="Show the source that is playing">
-              <Play size={11} /> Playing
+            <button
+              type="button"
+              className="player-panel__jump-playing"
+              onClick={jumpToPlaying}
+              title={`Jump to currently playing source in ${playingOrigin}`}
+            >
+              <Play size={11} fill="currentColor" />
+              Playing
             </button>
           )}
-          {groups.map((group) => (
-            <button
-              key={group.origin}
-              type="button"
-              className="chip source-picker__group-chip"
-              onClick={() => {
-                setCollapsedOrigins((now) => {
-                  const next = new Set(now);
-                  next.delete(group.origin);
-                  return next;
-                });
-                requestAnimationFrame(() =>
-                  document.getElementById(`panel-group-${originSlug(group.origin)}`)?.scrollIntoView({ block: 'start' })
+          {groups.length > 1 && (
+            <div className="player-panel__group-chips">
+              {groups.map((group) => {
+                const isPlayingGroup = group.origin === playingOrigin;
+                return (
+                  <button
+                    key={group.origin}
+                    type="button"
+                    className={`chip source-picker__group-chip player-panel__group-chip${
+                      isPlayingGroup ? ' player-panel__group-chip--playing' : ''
+                    }`}
+                    onClick={() => jumpToGroup(group.origin)}
+                    title={`Jump to ${group.origin} (${group.sources.length})`}
+                  >
+                    {isPlayingGroup && <span className="player-panel__group-dot" aria-hidden="true" />}
+                    {group.origin} <span>{group.sources.length}</span>
+                  </button>
                 );
-              }}
-            >
-              {group.origin} <span>{group.sources.length}</span>
-            </button>
-          ))}
-          <button type="button" className="link-button" onClick={() => setCollapsedOrigins(new Set())}>
-            Expand all
-          </button>
-          <button type="button" className="link-button" onClick={() => setCollapsedOrigins(new Set(groups.map((g) => g.origin)))}>
-            Collapse all
-          </button>
+              })}
+            </div>
+          )}
+          {groups.length > 1 && (
+            <div className="player-panel__group-fold-actions">
+              {collapsedCount > 0 && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => setCollapsedOrigins(new Set())}
+                >
+                  Expand all
+                </button>
+              )}
+              {collapsedCount < groups.length && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => setCollapsedOrigins(new Set(groups.map((g) => g.origin)))}
+                >
+                  Collapse all
+                </button>
+              )}
+            </div>
+          )}
         </nav>
       )}
 
-      {groups.length <= 1 ? (
-        <ul className="player-panel__sources">{displayedSources.map((source, rowIndex) => renderSourceRow(source, rowIndex))}</ul>
-      ) : (
-        groups.map((group) => {
-          const folded = collapsedOrigins.has(group.origin);
-          return (
-            <section key={group.origin} id={`panel-group-${originSlug(group.origin)}`} className="source-group">
-              <button
-                type="button"
-                className="source-group__head"
-                aria-expanded={!folded}
-                onClick={() =>
-                  setCollapsedOrigins((now) => {
-                    const next = new Set(now);
-                    if (next.has(group.origin)) next.delete(group.origin);
-                    else next.add(group.origin);
-                    return next;
-                  })
-                }
-              >
-                {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                {group.origin}
-                <span className="source-group__count">{group.sources.length}</span>
-                {folded && group.origin === playingOrigin && <span className="player-panel__now">Playing</span>}
-              </button>
-              {!folded && (
-                <ul className="player-panel__sources">
-                  {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
-                </ul>
+      <div className="player-panel__scroll">
+        {/*
+          Search state and the action on it, spelled out.
+
+          This was an unlabelled circular-arrow icon in the header, which is the
+          same glyph the app uses for "retry a download" and reads as "redraw this
+          list" rather than "go and look again" — so the one control that fixes an
+          expired link was the one nobody would find. It is now a labelled action
+          with the count beside it, and while a search is running the same slot
+          becomes the way to stop it.
+        */}
+        <div className="player-panel__search-state">
+          {searching ? (
+            <>
+              <div className="player-panel__search-line">
+                <Loader2 className="spin" size={14} />
+                <span>
+                  {totalIndexers > 0
+                    ? `Searching sources… ${searched} / ${totalIndexers}`
+                    : 'Searching sources…'}
+                </span>
+                <strong>
+                  {sources.length} found
+                </strong>
+              </div>
+              {widened && (
+                <div className="player-panel__search-note">
+                  <Globe size={12} />
+                  No sources where this title was found — asking every provider and
+                  indexer.
+                </div>
               )}
-            </section>
-          );
-        })
-      )}
+              {totalIndexers > 0 && (
+                <div
+                  className="player-panel__search-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={totalIndexers}
+                  aria-valuenow={searched}
+                >
+                  <div
+                    className="player-panel__search-fill"
+                    style={{
+                      width: `${Math.min(100, Math.round((searched / totalIndexers) * 100))}%`,
+                    }}
+                  />
+                </div>
+              )}
+              {onCancelSearch && (
+                <button className="player-panel__search-action" onClick={onCancelSearch}>
+                  <Square size={12} />
+                  Stop searching
+                  <span className="muted">keeps what has been found</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button className="player-panel__search-action" onClick={onRefresh}>
+                <RefreshCw size={13} />
+                Search again
+                <span className="muted">re-checks this title&apos;s providers</span>
+              </button>
+              {/*
+                Offered only when it would ask something new.
 
-      {foldedTorrents > 0 && (
-        <button type="button" className="link-button player-panel__more" onClick={() => setShowAllTorrents(true)}>
-          Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
-        </button>
-      )}
+                The default search asks the providers this title was actually
+                found on, which is what the Android app does. This is the step
+                beyond that — every other installed provider, plus the torrent
+                indexers — and it is a separate button because it is a different
+                question, not a harder version of the same one.
+              */}
+              {widened && (
+                <div className="player-panel__search-note">
+                  <Globe size={12} />
+                  Widened automatically: the providers this title came from had no
+                  links for it.
+                </div>
+              )}
+              {onWiden && canWiden && (
+                <button className="player-panel__search-action" onClick={onWiden}>
+                  <Globe size={13} />
+                  Search all sources
+                  <span className="muted">
+                    {isDeveloper ? 'every provider and torrent indexer' : 'look everywhere else'}
+                  </span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
 
-      {sources.length === 0 && (
-        <p className="player-panel__empty">
-          {searching
-            ? 'Searching for sources…'
-            : cancelled
-              ? 'Search stopped before any source answered. Search again to retry.'
-              : 'No sources found.'}
-        </p>
-      )}
+        {showFilterBar && (
+          <SourceFilterBar
+            sources={sources}
+            filterState={filterState}
+            onChange={setFilterState}
+            filteredCount={displayedSources.length}
+            compact
+          />
+        )}
+
+        {error && (
+          <p className="player-panel__error">
+            <AlertTriangle size={14} /> {error}
+          </p>
+        )}
+
+        {/*
+          Play and download are separate, non-overlapping targets.
+
+          Download used to be absolutely positioned over the bottom-right of the
+          row — exactly where the play affordance sat — so aiming at play
+          regularly started a download instead. Play is now a distinct button at
+          the head of the row and download is a distinct button at its tail, with
+          the text block between them.
+        */}
+        {groups.length > 0 && (
+          <div className="player-panel__group-list">
+            {groups.map((group) => {
+              const folded = collapsedOrigins.has(group.origin);
+              const isPlayingGroup = group.origin === playingOrigin;
+              return (
+                <section
+                  key={group.origin}
+                  id={`panel-group-${originSlug(group.origin)}`}
+                  className={`source-group${isPlayingGroup ? ' source-group--playing' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className={`source-group__head${isPlayingGroup ? ' source-group__head--playing' : ''}`}
+                    aria-expanded={!folded}
+                    onClick={() => toggleGroup(group.origin)}
+                  >
+                    {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                    <span className="source-group__name">{group.origin}</span>
+                    {isPlayingGroup && <span className="player-panel__now">Playing</span>}
+                    <span className="source-group__count">{group.sources.length}</span>
+                  </button>
+                  {!folded && (
+                    <ul className="player-panel__sources">
+                      {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
+
+        {foldedTorrents > 0 && (
+          <button type="button" className="link-button player-panel__more" onClick={() => setShowAllTorrents(true)}>
+            Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
+          </button>
+        )}
+
+        {sources.length === 0 && (
+          <p className="player-panel__empty">
+            {searching
+              ? 'Searching for sources…'
+              : cancelled
+                ? 'Search stopped before any source answered. Search again to retry.'
+                : 'No sources found.'}
+          </p>
+        )}
+      </div>
     </aside>
   );
 };
