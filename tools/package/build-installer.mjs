@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * One command that turns a checkout into distributable packages for this
- * operating system: Windows (installer, portable exe, zip), macOS (dmg, zip)
+ * operating system: Windows (installer, portable exe; optional zip), macOS (dmg, zip)
  * or Linux (AppImage, deb, tar.gz). Each OS builds its own packages — the JRE
  * is jlinked and the media tools staged for the machine running the build —
  * which is what the release workflow (`.github/workflows/release.yml`) does on
@@ -50,8 +50,9 @@ if (has('--help') || has('-h')) {
   --clean               rebuild every stage, even one nothing has invalidated
   --fast                trust whatever is already staged, without checking it
   --quick               store the payload instead of compressing it (test builds)
-  --target <list>       Windows: nsis|portable|zip|both (default: nsis,portable,zip)
+  --target <list>       Windows: nsis|portable|zip|both (default: nsis,portable)
                         macOS: dmg|zip (default: both); Linux: AppImage|deb|tar.gz (default: all)
+  --zip                 on Windows, also build the optional portable .zip archive
   --arch x64|arm64      default: this machine's
   --version x.y.z       the version artifacts are named for (default: package.json)
   --skip-jvm            do not build the sidecar (the package will run no extensions)
@@ -73,13 +74,14 @@ const SKIP_MEDIA = has('--skip-media') || SLIM;
 const SKIP_TYPECHECK = has('--skip-typecheck');
 const ALLOW_MISSING_MEDIA = has('--allow-missing-media');
 /**
- * The packages each OS gets. Windows: the installer people expect, the
- * portable exe, and a zip of the same files for anyone whose policy forbids
- * running a self-extractor. macOS: a dmg and a zip. Linux: an AppImage that
- * runs anywhere, a deb, and a plain tarball.
+ * The packages each OS gets by default. Windows: the installer people expect
+ * and the portable exe (a portable zip is optional via `--zip` or `--target zip`).
+ * macOS: a dmg and a zip. Linux: an AppImage that runs anywhere, a deb, and a
+ * plain tarball.
  */
 const OS = process.platform === 'darwin' ? 'mac' : process.platform === 'linux' ? 'linux' : 'win';
-const DEFAULT_TARGETS = { win: ['nsis', 'portable', 'zip'], mac: ['dmg', 'zip'], linux: ['AppImage', 'deb', 'tar.gz'] };
+const DEFAULT_TARGETS = { win: ['nsis', 'portable'], mac: ['dmg', 'zip'], linux: ['AppImage', 'deb', 'tar.gz'] };
+const INCLUDE_ZIP = has('--zip');
 const TARGETS = flagValue('--target', 'both');
 const ARCH = flagValue('--arch', process.arch);
 const VERSION = flagValue('--version', null);
@@ -535,10 +537,14 @@ if (fs.existsSync(assets)) {
 
 // ── Package ──────────────────────────────────────────────────────────────────
 const OS_LABEL = { win: 'Windows', mac: 'macOS', linux: 'Linux' }[OS];
-const targets =
+const baseTargets =
   TARGETS === 'both'
     ? DEFAULT_TARGETS[OS]
     : TARGETS.split(',').map((target) => target.trim()).filter(Boolean);
+const targets =
+  OS === 'win' && INCLUDE_ZIP && !baseTargets.includes('zip')
+    ? [...baseTargets, 'zip']
+    : baseTargets;
 heading(`Packaging for ${OS_LABEL} ${ARCH} (${targets.join(', ')})`);
 // electron-builder extracts Electron into release/<os>-unpacked.tmp and renames
 // it into place. A run interrupted between those two steps leaves the .tmp

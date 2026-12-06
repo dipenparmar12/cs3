@@ -66,10 +66,7 @@ win:
       arch: [x64]
     - target: portable
       arch: [x64]
-    - target: zip
-      arch: [x64]
-  # The zip of the unpacked app, for machines whose policy forbids running a
-  # self-extracting portable exe. Same contents as the portable build.
+  # Used if the optional `zip` target is explicitly requested (`--zip` or `--target zip`).
   artifactName: CS3-${version}-windows-${arch}-portable.${ext}
 
 # macOS: a dmg to drag into Applications and a zip of the same .app.
