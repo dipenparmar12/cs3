@@ -128,6 +128,7 @@ import type {
   PlaybackRuntimeReport,
   ProbeFailure,
 } from '../src/types/media';
+import { AspectRatioMode } from '../src/types/player';
 import type { MpvOpenRequest, MpvViewport } from '../src/types/mpv';
 import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
@@ -1514,7 +1515,7 @@ function loadWindowBounds(): WindowBounds {
 }
 
 function saveWindowBounds(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFullScreen()) return;
   try {
     // `getNormalBounds` rather than `getBounds`: the latter reports the
     // maximized rectangle, so un-maximizing after a restart would restore to a
@@ -1632,13 +1633,13 @@ function createWindow() {
     boundsTimer.unref?.();
   };
   // Whoever changed it — the player, the menu, F11 — the renderer hears it.
-  const reportFullScreen = () => {
+  const reportFullScreen = (fullScreen: boolean) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('window:fullScreenChanged', mainWindow.isFullScreen());
+      mainWindow.webContents.send('window:fullScreenChanged', fullScreen);
     }
   };
-  mainWindow.on('enter-full-screen', reportFullScreen);
-  mainWindow.on('leave-full-screen', reportFullScreen);
+  mainWindow.on('enter-full-screen', () => reportFullScreen(true));
+  mainWindow.on('leave-full-screen', () => reportFullScreen(false));
   mainWindow.on('resize', rememberBounds);
   mainWindow.on('move', rememberBounds);
   mainWindow.on('maximize', rememberBounds);
@@ -4641,6 +4642,9 @@ ipcMain.handle('mpv:seek', async (_, seconds: number) => mpvEngine.seek(seconds)
 ipcMain.handle('mpv:setVolume', async (_, volume: number) => mpvEngine.setVolume(volume));
 ipcMain.handle('mpv:setMuted', async (_, muted: boolean) => mpvEngine.setMuted(muted));
 ipcMain.handle('mpv:setSpeed', async (_, speed: number) => mpvEngine.setSpeed(speed));
+ipcMain.handle('mpv:setVideoScaling', (_, mode: AspectRatioMode) =>
+  Object.values(AspectRatioMode).includes(mode) ? mpvEngine.setVideoScaling(mode) : { ok: false, error: 'Unknown video scaling mode.' }
+);
 ipcMain.handle('mpv:setFullscreen', async (_, on: boolean) => mpvEngine.setFullscreen(on));
 ipcMain.handle('mpv:setVideoTrack', async (_, id: number | 'auto' | 'no') =>
   mpvEngine.setVideoTrack(id)
@@ -4932,12 +4936,14 @@ ipcMain.on('floating:action', (_, action: FloatingPlayerAction) => {
  * surface (player button, menu, F11) reads and changes the same thing.
  * `window:fullScreenChanged` carries every transition, whoever started it.
  */
-ipcMain.handle('window:setFullScreen', async (_, fullScreen: boolean) => {
+ipcMain.handle('window:setFullScreen', async (_, fullScreen?: boolean) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return { ok: false, error: 'The window is gone.', fullScreen: false };
   }
-  mainWindow.setFullScreen(fullScreen === true);
-  return { ok: true, fullScreen: fullScreen === true };
+  // Read the live window for toggles. The renderer's last event can lag a key press.
+  const next = fullScreen === undefined ? !mainWindow.isFullScreen() : fullScreen === true;
+  mainWindow.setFullScreen(next);
+  return { ok: true, fullScreen: next };
 });
 
 ipcMain.handle('window:getFullScreen', async () => ({

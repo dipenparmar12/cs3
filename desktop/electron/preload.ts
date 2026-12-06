@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { AspectRatioMode } from '../src/types/player';
 import type { LogLevel } from './logging/logger';
 import type {
   ProviderCatalog,
@@ -891,6 +892,7 @@ export interface CloudStreamElectronAPI {
   mpvSetVolume: (volume: number) => Promise<MpvCommandResult>;
   mpvSetMuted: (muted: boolean) => Promise<MpvCommandResult>;
   mpvSetSpeed: (speed: number) => Promise<MpvCommandResult>;
+  mpvSetVideoScaling: (mode: AspectRatioMode) => Promise<MpvCommandResult>;
   mpvSetFullscreen: (fullscreen: boolean) => Promise<MpvCommandResult>;
   /** mpv track ids, which are 1-based and per type — not ffprobe ordinals. */
   mpvSetVideoTrack: (id: number | 'auto' | 'no') => Promise<MpvCommandResult>;
@@ -1170,7 +1172,7 @@ export interface CloudStreamElectronAPI {
    * drives this rather than the HTML Fullscreen API so the two never stack;
    * see `window:setFullScreen` in main.
    */
-  setWindowFullScreen: (fullScreen: boolean) => Promise<Envelope & { fullScreen: boolean }>;
+  setWindowFullScreen: (fullScreen?: boolean) => Promise<Envelope & { fullScreen: boolean }>;
   getWindowFullScreen: () => Promise<Envelope & { fullScreen: boolean }>;
   /** Every fullscreen transition, including F11 and the View menu. */
   onWindowFullScreenChanged: (callback: (fullScreen: boolean) => void) => () => void;
@@ -2366,6 +2368,7 @@ const api: CloudStreamElectronAPI = {
   mpvSetVolume: (volume) => ipcRenderer.invoke('mpv:setVolume', volume),
   mpvSetMuted: (muted) => ipcRenderer.invoke('mpv:setMuted', muted),
   mpvSetSpeed: (speed) => ipcRenderer.invoke('mpv:setSpeed', speed),
+  mpvSetVideoScaling: (mode) => ipcRenderer.invoke('mpv:setVideoScaling', mode),
   mpvSetFullscreen: (fullscreen) => ipcRenderer.invoke('mpv:setFullscreen', fullscreen),
   mpvSetVideoTrack: (id) => ipcRenderer.invoke('mpv:setVideoTrack', id),
   mpvSetAudioTrack: (id) => ipcRenderer.invoke('mpv:setAudioTrack', id),

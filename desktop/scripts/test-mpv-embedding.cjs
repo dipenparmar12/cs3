@@ -1,6 +1,7 @@
 // From desktop: node_modules/electron/dist/electron.exe scripts/test-mpv-embedding.cjs
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, screen } = require('electron');
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -61,6 +62,45 @@ app.whenReady().then(async () => {
     assert.ok(Math.abs(snapshot.positionSeconds - 5) <= 0.5, 'the seek reached mpv');
     assert.equal(snapshot.volume, 35);
     assert.equal(snapshot.speed, 1.25);
+    const subtitlePath = path.join(dir, 'sample.vtt');
+    fs.writeFileSync(subtitlePath, 'WEBVTT\n\n00:00:04.000 --> 00:00:10.000\nFullscreen test\n');
+    assert.ok((await engine.addSubtitle(subtitlePath, 'Test subtitle')).ok);
+    for (let i = 0; i < 50 && engine.snapshot().selectedSubtitleId === null; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const subtitleId = engine.snapshot().selectedSubtitleId;
+    assert.ok(subtitleId);
+    const setFullscreen = async (value) => {
+      const changed = once(win, value ? 'enter-full-screen' : 'leave-full-screen', { signal: AbortSignal.timeout(5000) });
+      win.setFullScreen(value);
+      await changed;
+      assert.equal(win.isFullScreen(), value);
+    };
+    const normal = win.getBounds();
+    for (const mode of ['Crop', 'Stretch', '16:9', '4:3', 'Fit']) {
+      const applied = await engine.setVideoScaling(mode);
+      assert.ok(applied.ok, mode + ': ' + applied.error);
+      assert.deepEqual(win.getBounds(), normal);
+    }
+    await engine.setVideoScaling('4:3');
+    for (let turn = 0; turn < 2; turn++) {
+      await setFullscreen(true);
+      assert.deepEqual(win.getBounds(), screen.getDisplayMatching(normal).bounds);
+      await setFullscreen(false);
+      assert.deepEqual(win.getBounds(), normal);
+    }
+    const maximized = once(win, 'maximize', { signal: AbortSignal.timeout(5000) });
+    win.maximize();
+    await maximized;
+    await setFullscreen(true);
+    await setFullscreen(false);
+    assert.equal(win.isMaximized(), true);
+    assert.equal(engine.snapshot().sessionId, snapshot.sessionId);
+    assert.equal(engine.snapshot().selectedSubtitleId, subtitleId);
+    assert.ok(Math.abs(engine.snapshot().positionSeconds - 5) <= 0.5);
+    const ratio = (await engine.command(['get_property', 'video-aspect-override'])).data;
+    assert.ok(Math.abs(ratio - 4 / 3) < 0.000001);
+    win.unmaximize();
     surface.layout({ x: 15, y: 25, width: 460, height: 260, cutouts: [
       { x: 0, y: 220, width: 460, height: 40 },
       { x: 320, y: 20, width: 140, height: 180 },
@@ -95,7 +135,7 @@ app.whenReady().then(async () => {
       assert.equal(state.speed, 1.25);
       assert.equal(Boolean(firstChild(handle, 5)), Boolean(parent));
     }
-    console.log('Embedded playback, control cutouts, and round-trip standalone handoff passed.');
+    console.log('Embedded playback, fullscreen restore, scaling, control cutouts, and standalone handoff passed.');
   } finally {
     await engine.shutdown();
     surface.destroy();

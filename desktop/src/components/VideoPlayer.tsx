@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useFlash } from '../utils/useFlash';
 import { useOnline } from '../utils/useOnline';
 import { usePrivacy } from '../utils/usePrivacy';
-import { Download, EyeOff, ExternalLink } from 'lucide-react';
+import { Check, Download, EyeOff, ExternalLink } from 'lucide-react';
 import { historyEventForTask } from '../utils/historyEvent';
 import Hls from 'hls.js';
 import { addNativeSubtitle } from './player/addNativeSubtitle';
@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import type { SwarmReport, TorrentStreamStats } from '../types/torrent';
 import type { Episode } from '../types/api';
-import { AspectRatioMode } from '../types/player';
+import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
 import type {
   ExternalPlaybackSnapshot,
   FloatingPlayerPayload,
@@ -107,7 +107,7 @@ import { OSD_VISIBLE_MS, describeOsd, nextOsd, type OsdAction, type OsdState } f
 import { describeError } from '../utils/errors';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { findResolutionVariants, findLanguageVariants, extractResolution, formatResolutionLabel } from '../utils/resolutionVariants';
-import { isWindowFullScreen, setWindowFullScreen, useWindowFullScreen } from '../utils/useWindowFullScreen';
+import { isWindowFullScreen, setWindowFullScreen, toggleWindowFullScreen, useWindowFullScreen } from '../utils/useWindowFullScreen';
 import { recordedAudioChoice, wantedAudioLanguage as pickAudioLanguage } from '../utils/audioPreference';
 
 interface VideoPlayerProps {
@@ -510,15 +510,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * their windowed app back.
    */
   const [isFullscreen] = useWindowFullScreen();
-  const [fillWindow, setFillWindow] = useState(false);
-  const fillPicture = isFullscreen || fillWindow;
-  useEffect(() => {
-    let live = true;
-    void window.cloudstream?.getSetting('player_fill_window', 'false').then(value => {
-      if (live) setFillWindow(value === 'true');
-    });
-    return () => { live = false; };
-  }, []);
+  const [controlLayout, setControlLayout] = useState<PlayerControlLayout>('overlay');
+  const dedicatedControls = controlLayout === 'dedicated';
   const fullscreenOwnedRef = useRef(false);
   const [aspect, setAspect] = useState<AspectRatioMode>(AspectRatioMode.Fit);
   const [showSpeedControl, setShowSpeedControl] = useState(showPlaybackSpeedControl ?? false);
@@ -724,6 +717,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           savedSpeed,
           subsEnabled,
           customSubs,
+          savedControlLayout,
         ] = await Promise.all([
           window.cloudstream.getSetting('playback_speed_enabled_key', 'false'),
           window.cloudstream.getSetting('player_resize_enabled_key', 'false'),
@@ -733,8 +727,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           window.cloudstream.getSetting('default_playback_speed', ''),
           window.cloudstream.getSetting('player_subtitles_enabled_key', 'true'),
           window.cloudstream.getSetting('player_show_subtitles', 'true'),
+          window.cloudstream.getSetting(PLAYER_CONTROL_LAYOUT_KEY, 'overlay'),
         ]);
         if (active) {
+          setControlLayout(savedControlLayout === 'dedicated' ? 'dedicated' : 'overlay');
           if (showPlaybackSpeedControl === undefined) {
             setShowSpeedControl(speedEnabled === 'true' || customSpeed === 'true');
           }
@@ -2800,17 +2796,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, [privacy.state, floating.isPip, floating.exitPip]);
 
   const nativeStandalone = isNativeEngine && (separateNative || Boolean(nativeSnapshot?.url === prepared?.playbackUrl && !nativeEmbedded));
-  const playbackFullscreen = nativeStandalone ? nativeSnapshot?.fullscreen ?? false : isFullscreen;
   const toggleFullscreen = useCallback(() => {
-    if (nativeStandalone) {
-      void window.cloudstream?.mpvSetFullscreen(!playbackFullscreen);
-      return;
-    }
-    // One fullscreen: the button exits it however it was entered (F11 included).
-    const next = !isWindowFullScreen();
-    fullscreenOwnedRef.current = next;
-    setWindowFullScreen(next);
-  }, [nativeStandalone, playbackFullscreen]);
+    void toggleWindowFullScreen().then(fullScreen => {
+      if (fullScreen !== undefined) fullscreenOwnedRef.current = fullScreen;
+    });
+  }, []);
 
   useEffect(() => {
     if (!isFullscreen) {
@@ -2860,21 +2850,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * properties off the player root.
    */
   const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
+  const [controlsLift, setControlsLift] = useState(0);
   const [mpvOpenCount, setMpvOpenCount] = useState(0);
-
-  /**
-   * The native engine gets the same appearance as the element does.
-   *
-   * Without this, routing a 4K HEVC file to mpv — which the engine does on its
-   * own, without the viewer asking — would silently discard every subtitle
-   * setting and show mpv's defaults instead. Re-applied on each open because
-   * properties do not survive a `loadfile`. `streamUrl` alone fired before
-   * the open resolved and was then wiped by it, so the open itself re-arms it.
-   */
-  useEffect(() => {
-    if (!isNativeEngine) return;
-    void window.cloudstream?.mpvSetSubtitleStyle?.(subtitleMpvProperties(subtitleStyle));
-  }, [isNativeEngine, subtitleStyle, streamUrl, mpvOpenCount]);
 
   /**
    * Chromium resolves `video::cue` custom properties against the document,
@@ -2919,7 +2896,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         padding: 0.1em 0.35em !important;
       }
       .player video::-webkit-media-text-track-container {
-        transform: translate(${shiftX}, -${subtitleStyle.position}%) !important;
+        transform: translate(${shiftX}, min(-${subtitleStyle.position}%, calc(-1 * var(--player-cue-clearance, 0px)))) !important;
       }
       .player video::-webkit-media-text-track-display {
         line-height: ${lineHeight} !important;
@@ -3184,7 +3161,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * Otherwise, controls auto-hide after inactivity across all player modes.
    */
   const keepControls =
-    (!mini && !fillPicture) ||
+    (!mini && dedicatedControls) ||
     panelOpen ||
     sourcePanelOpen ||
     subtitlePanelOpen ||
@@ -3194,6 +3171,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isHoveringControls ||
     isInteracting ||
     activeMenuCount > 0;
+  const showPlayerControls = controlsVisible || keepControls;
+  useEffect(() => {
+    if (!isNativeEngine) return;
+    const lift = nativeEmbedded && !dedicatedControls && !mini && showPlayerControls ? controlsLift : 0;
+    void window.cloudstream?.mpvSetSubtitleStyle?.(subtitleMpvProperties({
+      ...subtitleStyle,
+      position: Math.max(subtitleStyle.position, lift),
+    }));
+  }, [isNativeEngine, nativeEmbedded, dedicatedControls, mini, showPlayerControls, controlsLift, subtitleStyle, mpvOpenCount]);
+
+  useEffect(() => {
+    if (isNativeEngine && mpvOpenCount > 0) void window.cloudstream?.mpvSetVideoScaling(aspect);
+  }, [isNativeEngine, aspect, mpvOpenCount]);
+
   const keepControlsRef = useRef(keepControls);
   useEffect(() => {
     keepControlsRef.current = keepControls;
@@ -4376,9 +4367,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (!player || !top || !bottom) return;
     const measure = () => {
       player.style.setProperty('--player-header-height', Math.ceil(top.getBoundingClientRect().height) + 'px');
-      player.style.setProperty('--player-controls-height', Math.ceil(bottom.getBoundingClientRect().height) + 'px');
+      const footerHeight = Math.ceil(bottom.getBoundingClientRect().height);
+      player.style.setProperty('--player-controls-height', footerHeight + 'px');
+      player.style.setProperty('--player-width', player.clientWidth + 'px');
+      player.style.setProperty('--player-height', player.clientHeight + 'px');
+      setControlsLift(player.clientHeight ? Math.min(60, Math.ceil(footerHeight * 100 / player.clientHeight)) : 0);
     };
     const observer = new ResizeObserver(measure);
+    observer.observe(player);
     observer.observe(top);
     observer.observe(bottom);
     measure();
@@ -4734,7 +4730,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return;
       }
 
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       state.revealControls();
       if (e.key === 'Tab' ||
           (target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) ||
@@ -4819,12 +4815,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         case 'f':
         case 'F':
           e.preventDefault();
-          if (state.showMini) {
-            state.onExpand?.();
-          } else {
-            state.toggleFullscreen();
-            state.revealControls();
-          }
+          if (!e.repeat && !state.showMini) state.toggleFullscreen();
           break;
         case 'c':
         case 'C':
@@ -4923,7 +4914,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           }
           break;
         case 'Escape':
-          if (state.showMini) {
+          if (e.repeat) break;
+          if (isWindowFullScreen()) {
+            e.preventDefault();
+            fullscreenOwnedRef.current = false;
+            setWindowFullScreen(false);
+          } else if (state.showMini) {
             e.preventDefault();
             state.onExpand?.();
           } else if (state.panelOpen || state.sourcePanelOpen || state.subtitlePanelOpen || state.downloadPanelOpen) {
@@ -4931,9 +4927,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             state.setSourcePanelOpen(false);
             state.setSubtitlePanelOpen(false);
             state.setDownloadPanelOpen(false);
-          } else if (isWindowFullScreen()) {
-            fullscreenOwnedRef.current = false;
-            setWindowFullScreen(false);
           } else {
             state.onBack();
           }
@@ -5068,10 +5061,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   return (
     <div
       ref={containerRef}
+      data-aspect={aspect}
       tabIndex={-1}
       className={
         `player${controlsVisible || keepControls ? '' : ' player--idle'}` +
-        (showMini ? ' player--mini' : fillPicture ? ' player--fill' : ' player--docked') +
+        (showMini ? ' player--mini' : dedicatedControls ? ' player--docked' : ' player--overlay') +
         /*
           Audio-only hides the picture rather than unmounting the element.
           Unmounting is what ends the stream, loses the position and
@@ -6634,9 +6628,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
           {showAspectControl && (
             <HoverMenu
-              label="Aspect ratio"
+              label="Display settings"
               value={aspect}
-              onChange={setAspect}
+              onChange={(next) => {
+                setAspect(next);
+                void window.cloudstream?.setSetting('default_aspect_ratio', next);
+              }}
+              footer={
+                <button type="button" className="hover-menu__footer-action"
+                  aria-pressed={dedicatedControls}
+                  onClick={() => {
+                    const next = dedicatedControls ? 'overlay' : 'dedicated';
+                    setControlLayout(next);
+                    void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, next);
+                  }}>
+                  {dedicatedControls && <Check size={13} aria-hidden />}
+                  Dedicated control areas
+                </button>
+              }
               onOpenChange={onMenuOpenChange}
               options={Object.values(AspectRatioMode).map((mode) => ({ value: mode, label: mode }))}
             />
@@ -6669,11 +6678,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             allSources={sourceSession?.sources}
             download={currentDownload ?? null}
             onOpenChange={onMenuOpenChange}
-            fillWindow={fillWindow}
-            onToggleFillWindow={() => {
-              setFillWindow(!fillWindow);
-              void window.cloudstream?.setSetting('player_fill_window', String(!fillWindow));
-            }}
             externalPlayers={isNativeEngine ? externalPlayers.filter(player => player.id !== 'mpv') : externalPlayers}
             onOpenExternal={(playerId) => void handleOpenExternalPlayer(playerId)}
             playerState={() => ({
@@ -6708,9 +6712,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               revealControls();
             }}
             aria-label="Fullscreen"
-            title={playbackFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
+            title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
           >
-            {playbackFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+            {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
           </button>
         </div>
       </footer>

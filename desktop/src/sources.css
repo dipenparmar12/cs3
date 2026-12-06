@@ -6980,7 +6980,29 @@
   height: calc(100% - var(--player-picture-top) - var(--player-picture-bottom));
 }
 .player--docked :is(.player__top, .player__controls) { background: #0b0d12; }
-.player--fill:has(.native-stage--embedded) :is(.player__top, .player__controls) { background-color: #0b0d12; }
+.player--overlay:not(.player--idle) { --player-cue-clearance: var(--player-controls-height, 0px); }
+
+/* A native child window has its own drawing area. Keep the matte limited to
+   the controls we actually draw, leaving the picture visible in the gaps. */
+.player--overlay:has(.native-stage--embedded) :is(.player__top, .player__controls) { background: transparent; }
+.player--overlay:has(.native-stage--embedded) :is(
+  .player__top > button, .player__titles, .player__top-right > *, .player__seek,
+  .player__buttons button, .player__buttons input, .player__buffer-ahead, .player__media-status
+) { background-color: #0a0d13; border-radius: 5px; }
+
+.player[data-aspect='16:9'] { --video-aspect: 1.777778; }
+.player[data-aspect='4:3'] { --video-aspect: 1.333333; }
+.player:is([data-aspect='16:9'], [data-aspect='4:3']):not(.player--mini) .player__video {
+  --picture-height: calc(var(--player-height, 100vh) - var(--player-picture-top, 0px) - var(--player-picture-bottom, 0px));
+  position: absolute;
+  inset: auto;
+  top: calc((100% + var(--player-picture-top, 0px) - var(--player-picture-bottom, 0px)) / 2);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100%, calc(var(--picture-height) * var(--video-aspect)));
+  height: min(var(--picture-height), calc(var(--player-width, 100vw) / var(--video-aspect)));
+  object-fit: fill;
+}
 
 /* --- delete-download confirmation ----------------------------------------
    Two choices presented as equal-weight targets rather than an OK/Cancel pair,

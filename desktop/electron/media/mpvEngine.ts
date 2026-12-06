@@ -10,6 +10,7 @@ import type {
   MpvSnapshot,
   MpvTrack,
 } from '../../src/types/mpv';
+import { AspectRatioMode } from '../../src/types/player.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { COALESCE_MS, isSignificantChange } from './mpvEmitPolicy.ts';
@@ -1339,6 +1340,16 @@ export class MpvEngine {
 
   public setOnTop(onTop: boolean): Promise<MpvCommandResult> {
     return this.command(['set_property', 'ontop', onTop]);
+  }
+
+  public async setVideoScaling(mode: AspectRatioMode): Promise<MpvCommandResult> {
+    const ratio = mode === AspectRatioMode.SixteenNine ? 16 / 9 : mode === AspectRatioMode.FourThree ? 4 / 3 : 'no';
+    const results = await Promise.all([
+      this.command(['set_property', 'keepaspect', mode !== AspectRatioMode.Stretch]),
+      this.command(['set_property', 'panscan', mode === AspectRatioMode.Crop ? 1 : 0]),
+      this.command(['set_property', 'video-aspect-override', ratio]),
+    ]);
+    return results.find(result => !result.ok) ?? { ok: true };
   }
 
   public setFullscreen(fullscreen: boolean): Promise<MpvCommandResult> {

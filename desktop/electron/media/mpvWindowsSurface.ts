@@ -27,10 +27,10 @@ export function createMpvWindowsSurface(parent: Buffer) {
         show(handle, 0);
         return;
       }
-      const cutouts = bounds.cutouts ?? [];
+      const cutouts = Array.isArray(bounds.cutouts) ? bounds.cutouts.slice(0, 64) : [];
       const mask = cutouts.length ? region(0, 0, bounds.width, bounds.height) : 0;
-      for (const rect of cutouts.slice(0, 16)) {
-        if (![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger)) continue;
+      for (const rect of cutouts) {
+        if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger)) continue;
         const cutout = region(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
         if (!cutout) continue;
         combine(mask, mask, cutout, 4); // RGN_DIFF

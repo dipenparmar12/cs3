@@ -16,6 +16,9 @@ export const AspectRatioMode = {
 } as const;
 export type AspectRatioMode = (typeof AspectRatioMode)[keyof typeof AspectRatioMode];
 
+export const PLAYER_CONTROL_LAYOUT_KEY = 'player_control_layout';
+export type PlayerControlLayout = 'overlay' | 'dedicated';
+
 export interface PlaybackState {
   isPlaying: boolean;
   currentTime: number;

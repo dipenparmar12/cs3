@@ -4,7 +4,9 @@ import type { MpvViewport } from '../../types/mpv';
 export function trackMpvViewport(stage: HTMLElement, session: string, covered: boolean) {
   const player = stage.parentElement!;
   const controls = '.player__top, .player__controls, .player-mini__top, .player-mini__bar, .player-mini__progress';
-  const overlays = '.player-panel, .hover-menu__list, .player-copy__menu, .player__osd';
+  const chromeItems = '.player__top > button, .player__titles, .player__top-right > *, .player__seek, ' +
+    '.player__buttons button, .player__buttons input, .player__buffer-ahead, .player__media-status';
+  const overlays = '.player-panel, .hover-menu__list, .player-copy__menu, .player__osd, .player__preview';
   let last = '';
   let frame = 0;
   const update = () => {
@@ -16,11 +18,13 @@ export function trackMpvViewport(stage: HTMLElement, session: string, covered: b
       const scale = window.devicePixelRatio;
       // Chromium cannot composite over a child HWND. Cut out just the space
       // occupied by visible chrome, keeping the picture's size and position.
-      const cutouts = [...player.querySelectorAll(controls + ', ' + overlays)].flatMap(element => {
+      const chrome = player.classList.contains('player--overlay') ? chromeItems
+        : player.classList.contains('player--mini') ? controls : '';
+      const cutouts = [...player.querySelectorAll(chrome ? chrome + ', ' + overlays : overlays)].flatMap(element => {
+        if (element.matches('button, input') && element.closest(overlays)) return [];
         const style = getComputedStyle(element);
-        const showingChrome = !player.classList.contains('player--mini') &&
-          element.matches('.player__top:not(.hidden), .player__controls:not(.hidden)');
-        if (!showingChrome && (style.visibility !== 'visible' || style.opacity === '0')) return [];
+        const bar = element.closest('.player__top, .player__controls');
+        if (bar?.classList.contains('hidden') || style.visibility !== 'visible' || style.opacity === '0') return [];
         const box = element.getBoundingClientRect();
         const left = Math.floor(Math.max(0, box.left - rect.left) * scale);
         const top = Math.floor(Math.max(0, box.top - rect.top) * scale);
