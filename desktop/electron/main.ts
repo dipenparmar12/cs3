@@ -1576,6 +1576,14 @@ function reportStartupOnce(): void {
   });
 }
 
+function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    path.join(__dirname, '../dist/icon.png'),
+    path.join(__dirname, '../public/icon.png'),
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
 function createWindow() {
   const bounds = loadWindowBounds();
 
@@ -1587,6 +1595,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: APP_TITLE,
+    icon: resolveAppIconPath(),
     backgroundColor: '#0c0f17',
     show: false,
     webPreferences: {
@@ -4779,6 +4788,7 @@ function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void 
     autoHideMenuBar: true,
     show: false,
     title: payload.title || APP_TITLE,
+    icon: resolveAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

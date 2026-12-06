@@ -473,6 +473,34 @@ if (SKIP_MEDIA) {
   fs.mkdirSync(mediaDir, { recursive: true });
 }
 
+// ── App icons ────────────────────────────────────────────────────────────────
+// Committed icons under desktop/build/ keep headless CI builds dependency-free;
+// when desktop/build/icon.svg changes (or any generated icon is missing),
+// rebuild them automatically before Vite and electron-builder run.
+const iconSource = path.join(app, 'build', 'icon.svg');
+const iconOutputs = [
+  path.join(app, 'build', 'icon.ico'),
+  path.join(app, 'build', 'icon.icns'),
+  path.join(app, 'build', 'icon.png'),
+  path.join(app, 'public', 'icon.png'),
+  path.join(app, 'public', 'favicon.svg'),
+  path.join(app, 'src', 'assets', 'app-icon.svg'),
+];
+if (fs.existsSync(iconSource)) {
+  if (
+    upToDate(
+      'app icons',
+      iconOutputs,
+      [iconSource, path.join(root, 'tools', 'package', 'build-icons.mjs')],
+    )
+  ) {
+    /* nothing to do */
+  } else {
+    heading('Generating app icons (desktop/build/icon.svg)');
+    node(path.join(root, 'tools', 'package', 'build-icons.mjs'), ['--from-current']);
+  }
+}
+
 // ── Typecheck ────────────────────────────────────────────────────────────────
 // Plain `tsc` on the solution-style root config is a no-op; `tsc -b` is the
 // only spelling that gives a real signal (AGENTS.md §3).
