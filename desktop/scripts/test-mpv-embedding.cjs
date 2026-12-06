@@ -22,6 +22,11 @@ app.whenReady().then(async () => {
   const firstChild = native.func('uintptr_t GetWindow(uintptr_t, uint32_t)');
   const rect = native.func('int GetClientRect(uintptr_t, _Out_ int32_t *)');
   const visible = native.func('int IsWindowVisible(uintptr_t)');
+  const readRegion = native.func('int GetWindowRgn(uintptr_t, uintptr_t)');
+  const gdi = require('koffi').load('gdi32.dll');
+  const makeRegion = gdi.func('uintptr_t CreateRectRgn(int, int, int, int)');
+  const contains = gdi.func('int PtInRegion(uintptr_t, int, int)');
+  const deleteRegion = gdi.func('int DeleteObject(uintptr_t)');
   const handle = Number(surface.handle);
   try {
     await win.loadURL('data:text/html,<body style="background:black;color:white">CloudStream video surface test</body>');
@@ -56,9 +61,41 @@ app.whenReady().then(async () => {
     assert.ok(Math.abs(snapshot.positionSeconds - 5) <= 0.5, 'the seek reached mpv');
     assert.equal(snapshot.volume, 35);
     assert.equal(snapshot.speed, 1.25);
+    surface.layout({ x: 15, y: 25, width: 460, height: 260, cutouts: [
+      { x: 0, y: 220, width: 460, height: 40 },
+      { x: 320, y: 20, width: 140, height: 180 },
+    ] });
+    const mask = makeRegion(0, 0, 0, 0);
+    try {
+      assert.equal(readRegion(handle, mask), 3, 'Chrome and panel are cut out without resizing the picture');
+      assert.equal(contains(mask, 230, 180), 1);
+      assert.equal(contains(mask, 230, 230), 0);
+      assert.equal(contains(mask, 330, 180), 0);
+      rect(video, bounds);
+      assert.deepEqual([...bounds], [0, 0, 460, 260]);
+      surface.layout({ x: 15, y: 25, width: 460, height: 260 });
+      assert.equal(readRegion(handle, mask), 0, 'Idle playback gets the full picture');
+    } finally {
+      deleteRegion(mask);
+    }
     surface.layout(null);
     assert.equal(visible(video), 0);
-    console.log('Embedded child, advancing video, pause, seek, volume, speed, resize and hide passed.');
+    const handoff = { url: file, startSeconds: 5, paused: true, volume: 35, muted: true, speed: 1.25 };
+    for (const parent of [undefined, surface.handle]) {
+      const opened = await engine.open(handoff, parent);
+      assert.ok(opened.ok, opened.error);
+      assert.equal(opened.embedded, Boolean(parent));
+      for (let i = 0; i < 100 && engine.snapshot().state !== 'paused'; i++) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      const state = engine.snapshot();
+      assert.equal(state.paused, true);
+      assert.ok(Math.abs(state.positionSeconds - 5) <= 0.5);
+      assert.equal(state.muted, true);
+      assert.equal(state.speed, 1.25);
+      assert.equal(Boolean(firstChild(handle, 5)), Boolean(parent));
+    }
+    console.log('Embedded playback, control cutouts, and round-trip standalone handoff passed.');
   } finally {
     await engine.shutdown();
     surface.destroy();

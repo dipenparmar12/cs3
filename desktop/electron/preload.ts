@@ -903,6 +903,7 @@ export interface CloudStreamElectronAPI {
   mpvStop: () => Promise<MpvCommandResult>;
   /** A pull, for a player that mounted while something was already playing. */
   getMpvSnapshot: () => Promise<Envelope & { snapshot: MpvSnapshot }>;
+  onMpvPointerActivity: (callback: (sessionId: string) => void) => () => void;
   onMpvUpdate: (callback: (snapshot: MpvSnapshot) => void) => () => void;
   /** A key pressed in mpv's own window asking the app to do something (`mpvEngine.NATIVE_APP_ACTIONS`). */
   onMpvAction: (callback: (action: 'subtitles') => void) => () => void;
@@ -2385,6 +2386,7 @@ const api: CloudStreamElectronAPI = {
   mpvSetSubtitleStyle: (properties) => ipcRenderer.invoke('mpv:setSubtitleStyle', properties),
   mpvStop: () => ipcRenderer.invoke('mpv:stop'),
   getMpvSnapshot: () => ipcRenderer.invoke('mpv:snapshot'),
+  onMpvPointerActivity: (callback) => subscribe('mpv:pointerActivity', callback),
   onMpvUpdate: (callback) => subscribe('mpv:update', callback),
   onMpvAction: (callback) => subscribe('mpv:action', callback),
   getNativeEnginePolicy: () => ipcRenderer.invoke('mpv:getPolicy'),

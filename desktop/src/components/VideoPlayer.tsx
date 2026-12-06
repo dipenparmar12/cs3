@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
 import { useOnline } from '../utils/useOnline';
 import { usePrivacy } from '../utils/usePrivacy';
-import { Download, EyeOff } from 'lucide-react';
+import { Download, EyeOff, ExternalLink } from 'lucide-react';
 import { historyEventForTask } from '../utils/historyEvent';
 import Hls from 'hls.js';
 import { addNativeSubtitle } from './player/addNativeSubtitle';
@@ -510,6 +510,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * their windowed app back.
    */
   const [isFullscreen] = useWindowFullScreen();
+  const [fillWindow, setFillWindow] = useState(false);
+  const fillPicture = isFullscreen || fillWindow;
+  useEffect(() => {
+    let live = true;
+    void window.cloudstream?.getSetting('player_fill_window', 'false').then(value => {
+      if (live) setFillWindow(value === 'true');
+    });
+    return () => { live = false; };
+  }, []);
   const fullscreenOwnedRef = useRef(false);
   const [aspect, setAspect] = useState<AspectRatioMode>(AspectRatioMode.Fit);
   const [showSpeedControl, setShowSpeedControl] = useState(showPlaybackSpeedControl ?? false);
@@ -1467,7 +1476,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * directly from the engine's decoder clock over IPC.
    */
   const lastMpvReadySession = useRef('');
+  const [nativeSnapshot, setNativeSnapshot] = useState<MpvSnapshot | null>(null);
+  const [nativeEmbedded, setNativeEmbedded] = useState(false);
+  const [nativeHandoff, setNativeHandoff] = useState<{ url: string; separate: boolean; position: number; paused: boolean; speed: number; audioId?: number; subtitleId?: number | null }>();
+  const handoff = nativeHandoff?.url === prepared?.playbackUrl ? nativeHandoff : undefined;
+  const separateNative = handoff?.separate ?? false;
   const handleMpvSnapshot = (snapshot: MpvSnapshot) => {
+    setNativeSnapshot(snapshot);
     if ((snapshot.state === 'playing' || snapshot.state === 'paused') && lastMpvReadySession.current !== snapshot.sessionId) {
       lastMpvReadySession.current = snapshot.sessionId;
       setMpvOpenCount((n) => n + 1);
@@ -2784,12 +2799,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (privacy.state !== 'open' && floating.isPip) void floating.exitPip();
   }, [privacy.state, floating.isPip, floating.exitPip]);
 
+  const nativeStandalone = isNativeEngine && (separateNative || Boolean(nativeSnapshot?.url === prepared?.playbackUrl && !nativeEmbedded));
+  const playbackFullscreen = nativeStandalone ? nativeSnapshot?.fullscreen ?? false : isFullscreen;
   const toggleFullscreen = useCallback(() => {
+    if (nativeStandalone) {
+      void window.cloudstream?.mpvSetFullscreen(!playbackFullscreen);
+      return;
+    }
     // One fullscreen: the button exits it however it was entered (F11 included).
     const next = !isWindowFullScreen();
     fullscreenOwnedRef.current = next;
     setWindowFullScreen(next);
-  }, []);
+  }, [nativeStandalone, playbackFullscreen]);
 
   useEffect(() => {
     if (!isFullscreen) {
@@ -3163,6 +3184,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * Otherwise, controls auto-hide after inactivity across all player modes.
    */
   const keepControls =
+    (!mini && !fillPicture) ||
     panelOpen ||
     sourcePanelOpen ||
     subtitlePanelOpen ||
@@ -3212,7 +3234,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    */
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (keepControlsRef.current) return;
+      const focused = document.activeElement;
+      if (keepControlsRef.current || (focused?.matches(':focus-visible') && focused.closest('.player__top, .player__controls'))) return;
       // Leaving the player hides immediately: the pointer is somewhere else and
       // the chrome is just covering the picture.
       const idle = Date.now() - lastActivity.current > CONTROLS_IDLE_MS;
@@ -3946,14 +3969,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return englishFirst;
   }, [subtitles, fetchedSubtitles, prepared?.subtitles]);
 
+  const nativeTracks = isNativeEngine && nativeSnapshot?.url === prepared?.playbackUrl ? nativeSnapshot?.subtitleTracks ?? [] : [];
+  const loadedNames = new Set(nativeTracks.filter(track => track.external).map(track => track.title));
+  const subtitleChoices = isNativeEngine ? [
+    ...nativeTracks.map((track, i) => ({ url: 'mpv-track:' + track.id, name: trackLabel(track, i), detail: track.external ? 'Added' : undefined })),
+    ...allSubtitles.filter(subtitle => !loadedNames.has(subtitle.name)),
+  ] : allSubtitles;
+  const selectedNativeTrack = isNativeEngine && nativeSnapshot?.url === prepared?.playbackUrl ? nativeSnapshot?.selectedSubtitleId : undefined;
+  const selectedSubtitle = isNativeEngine ? (selectedNativeTrack == null ? null : 'mpv-track:' + selectedNativeTrack) : activeSubtitle;
   const subtitleLabels = useMemo(
-    () => languageLabels(allSubtitles.map((sub) => ({ label: sub.name }))),
-    [allSubtitles]
+    () => languageLabels(subtitleChoices.map((sub) => ({ label: sub.name }))),
+    [subtitleChoices]
   );
-  const subtitleControlLabel = useMemo(() => {
-    const index = activeSubtitle ? allSubtitles.findIndex((sub) => sub.url === activeSubtitle) : -1;
-    return index >= 0 ? subtitleLabels[index] : allSubtitles.length > 0 ? 'Off' : 'Subtitles';
-  }, [activeSubtitle, allSubtitles, subtitleLabels]);
+  const selectedSubtitleIndex = subtitleChoices.findIndex(sub => sub.url === selectedSubtitle);
+  const subtitleControlLabel = selectedSubtitleIndex >= 0 ? subtitleLabels[selectedSubtitleIndex] : 'Off';
 
   const audioControlLabel = useMemo(() => {
     const liveAudio = audioTracks.find((track) => String(track.id) === String(activeAudioTrack));
@@ -3974,6 +4003,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     [currentResolution, qualities, quality]
   );
 
+  const chosenSubtitleName = activeSubtitle
+    ? (subtitleChoices.find(track => track.url === activeSubtitle) ?? allSubtitles.find(track => track.url === activeSubtitle))?.name
+    : undefined;
+
   /**
    * Keeps the played-source record's track choices current.
    *
@@ -3983,7 +4016,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * the record itself.
    */
   useEffect(() => {
-    const subtitle = activeSubtitle ? allSubtitles.find((s) => s.url === activeSubtitle) : undefined;
     const audio =
       audioTracks.find((track) => String(track.id) === String(activeAudioTrack)) ?? undefined;
     /*
@@ -3997,9 +4029,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const choices: PlaybackPreferences = {
       ...chosen,
       audioLabel: chosen.audioLanguage && audio?.language === chosen.audioLanguage ? audio.label : undefined,
-      subtitleMode: subtitle ? 'track' : subtitlesOff.current ? 'off' : undefined,
-      subtitleLanguage: subtitle ? (preferredSubtitleLanguage.current ?? subtitle.name) : undefined,
-      subtitleLabel: subtitle?.name,
+      subtitleMode: chosenSubtitleName ? 'track' : subtitlesOff.current ? 'off' : undefined,
+      subtitleLanguage: chosenSubtitleName ? (preferredSubtitleLanguage.current ?? chosenSubtitleName) : undefined,
+      subtitleLabel: chosenSubtitleName,
     };
     currentTrackChoices.current = choices;
 
@@ -4119,7 +4151,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const elements = Array.from(video.querySelectorAll('track'));
     elements.forEach((el) => el.addEventListener('load', shift));
     return () => elements.forEach((el) => el.removeEventListener('load', shift));
-  }, [subtitleDelay, activeSubtitle, allSubtitles, isNativeEngine]);
+  }, [subtitleDelay, activeSubtitle, allSubtitles, isNativeEngine, mpvOpenCount]);
 
   // A new film or episode starts in sync; an offset is a property of one file.
   useEffect(() => {
@@ -4252,14 +4284,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     async (url: string | null, label?: string, detail?: string) => {
       if (isNativeEngine) {
         try {
-          const result = url ? await addNativeSubtitle(url, label ?? '') : await window.cloudstream?.mpvSetSubtitleTrack(null);
+          const result = url?.startsWith('mpv-track:')
+            ? await window.cloudstream?.mpvSetSubtitleTrack(Number(url.slice('mpv-track:'.length)))
+            : url ? await addNativeSubtitle(url, label ?? '') : await window.cloudstream?.mpvSetSubtitleTrack(null);
           if (!result?.ok) throw new Error(result?.error);
         } catch {
           showOsd({ kind: 'text', text: 'Could not load that subtitle.' });
           return;
         }
       }
-      if (url && !allSubtitles.some((s) => s.url === url)) {
+      if (url && !url.startsWith('mpv-track:') && !allSubtitles.some((s) => s.url === url)) {
         setFetchedSubtitles((prev) => [...prev, { name: label ?? 'Subtitle', url, detail }]);
       }
       if (activeSubtitle && !url) {
@@ -4282,37 +4316,37 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   );
 
   const toggleSubtitles = useCallback(() => {
-    if (allSubtitles.length === 0) {
+    if (subtitleChoices.length === 0) {
       showOsd({ kind: 'text', text: 'No subtitles available' });
       return;
     }
-    if (activeSubtitle) {
+    if (selectedSubtitle) {
       handleSelectSubtitle(null, 'Off');
     } else {
       const target =
         (lastSelectedSubtitleRef.current &&
-          allSubtitles.find((s) => s.url === lastSelectedSubtitleRef.current)) ||
-        allSubtitles[0];
+          subtitleChoices.find((s) => s.url === lastSelectedSubtitleRef.current)) ||
+        subtitleChoices[0];
       handleSelectSubtitle(target.url, target.name, target.detail);
     }
-  }, [activeSubtitle, allSubtitles, handleSelectSubtitle, showOsd]);
+  }, [selectedSubtitle, subtitleChoices, handleSelectSubtitle, showOsd]);
 
   const cycleSubtitles = useCallback(() => {
-    if (allSubtitles.length === 0) {
+    if (subtitleChoices.length === 0) {
       showOsd({ kind: 'text', text: 'No subtitles available' });
       return;
     }
-    const currentIndex = allSubtitles.findIndex((s) => s.url === activeSubtitle);
+    const currentIndex = subtitleChoices.findIndex((s) => s.url === selectedSubtitle);
     if (currentIndex === -1) {
-      const first = allSubtitles[0];
+      const first = subtitleChoices[0];
       handleSelectSubtitle(first.url, first.name, first.detail);
-    } else if (currentIndex === allSubtitles.length - 1) {
+    } else if (currentIndex === subtitleChoices.length - 1) {
       handleSelectSubtitle(null, 'Off');
     } else {
-      const next = allSubtitles[currentIndex + 1];
+      const next = subtitleChoices[currentIndex + 1];
       handleSelectSubtitle(next.url, next.name, next.detail);
     }
-  }, [activeSubtitle, allSubtitles, handleSelectSubtitle, showOsd]);
+  }, [selectedSubtitle, subtitleChoices, handleSelectSubtitle, showOsd]);
 
   const toggleMute = useCallback(() => {
     const next = !isMuted;
@@ -4335,6 +4369,21 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isNativeEngine,
   });
   const showMini = floatingPresentation === 'app';
+  useLayoutEffect(() => {
+    const player = containerRef.current;
+    const top = player?.querySelector('.player__top');
+    const bottom = player?.querySelector('.player__controls');
+    if (!player || !top || !bottom) return;
+    const measure = () => {
+      player.style.setProperty('--player-header-height', Math.ceil(top.getBoundingClientRect().height) + 'px');
+      player.style.setProperty('--player-controls-height', Math.ceil(bottom.getBoundingClientRect().height) + 'px');
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(top);
+    observer.observe(bottom);
+    measure();
+    return () => observer.disconnect();
+  }, [showMini]);
   const suppressPlayerOverlay = hidden || floatingPresentation === 'windows';
 
   // If fallback Chromium native PiP opens (e.g. DRM stream), never keep `.player--mini` open beside it.
@@ -4686,6 +4735,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      state.revealControls();
+      if (e.key === 'Tab' ||
+          (target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) ||
+          (target instanceof HTMLInputElement && target.type === 'range' && e.key.startsWith('Arrow'))) return;
 
       // In mini mode, blur buttons or range sliders on transport keys so browser
       // slider stepping never fights player shortcuts.
@@ -5018,7 +5071,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       tabIndex={-1}
       className={
         `player${controlsVisible || keepControls ? '' : ' player--idle'}` +
-        (showMini ? ' player--mini' : '') +
+        (showMini ? ' player--mini' : fillPicture ? ' player--fill' : ' player--docked') +
         /*
           Audio-only hides the picture rather than unmounting the element.
           Unmounting is what ends the stream, loses the position and
@@ -5047,6 +5100,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
       aria-hidden={suppressPlayerOverlay || undefined}
       onMouseMove={revealControls}
+      onFocusCapture={() => revealControls()}
       onMouseEnter={handlePlayerEnter}
       onMouseLeave={handlePlayerLeave}
       onWheel={handlePlayerWheel}
@@ -5414,19 +5468,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         <NativeEngineStage
           url={prepared.playbackUrl}
           onSnapshot={handleMpvSnapshot}
-          videoCovered={Boolean(suppressPlayerOverlay || privacy.state !== 'open' || panelOpen ||
-            sourcePanelOpen || subtitlePanelOpen || downloadPanelOpen || activeMenuCount || error ||
+          videoCovered={Boolean(suppressPlayerOverlay || privacy.state !== 'open' || error ||
             switchingTo || switchError || isResolving || isInspecting || showUpNext ||
             (floatingMode === 'background' && showMini))}
           headers={activeSource?.directHeaders}
           title={episodeTitle ? `${title} — ${episodeTitle}` : title}
-          capability={capability}
+          separate={separateNative}
+          onEmbedded={setNativeEmbedded}
+          onPointerActivity={revealControls}
+          paused={handoff?.paused}
+          speed={handoff?.speed}
+          audioTrackId={handoff?.audioId}
+          subtitleTrackId={handoff?.subtitleId}
           startProtected={privacy.state !== 'open'}
-          startSeconds={nativeStartSeconds}
+          startSeconds={handoff?.position ?? nativeStartSeconds}
           audioLanguage={wantedAudioLanguage()}
           initialVolume={audioSettings.current.volume}
           initialMuted={audioSettings.current.muted}
-          externalSubtitles={allSubtitles.map((sub) => ({ name: sub.name, url: sub.url }))}
+          externalSubtitles={allSubtitles.filter(sub => !handoff || sub.url === activeSubtitle)}
           onProgress={(position, total) => {
             // The new stream is playing, so the position it was opened at is spent.
             if (carriedAt !== undefined && position > 0) setCarriedPosition(null);
@@ -5444,11 +5503,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           }}
           onEnded={() => {
             if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
-          }}
-          onFallbackToBuiltIn={() => forceTranscodeRef.current?.({ inApp: true })}
-          onFindSubtitles={() => {
-            setSubtitlePanelOpen(true);
-            revealControls();
           }}
           onError={(message) => setError(message)}
           /* The engine is playing. Whatever raised the panel — this engine's own
@@ -6008,11 +6062,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         mediaUrl={progress?.mediaUrl}
         season={subtitleContext?.season}
         episode={subtitleContext?.episode}
-        // Every subtitle the player can show — stream, embedded and fetched —
-        // because choosing one now happens here; the separate subtitle menu
-        // in the control bar is gone.
-        embedded={allSubtitles}
-        activeUrl={activeSubtitle}
+        embedded={subtitleChoices}
+        activeUrl={selectedSubtitle}
         onClose={() => setSubtitlePanelOpen(false)}
         onSelect={handleSelectSubtitle}
         year={progress?.year}
@@ -6343,23 +6394,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           </button>
 
           <div className="player__media-controls" aria-label="Tracks and quality">
-            {(showSubtitlesControl || allSubtitles.length > 0) && (
-              allSubtitles.length > 0 ? (
+            {(showSubtitlesControl || subtitleChoices.length > 0) && (
+              subtitleChoices.length > 0 ? (
                 <HoverMenu
-                  icon={activeSubtitle ? <Subtitles size={16} /> : <CaptionsOff size={16} />}
+                  icon={selectedSubtitle ? <Subtitles size={16} /> : <CaptionsOff size={16} />}
                   label="Subtitles"
-                  value={activeSubtitle ?? '__off__'}
+                  value={selectedSubtitle ?? '__off__'}
                   onChange={(val) => {
                     if (val === '__off__') {
                       handleSelectSubtitle(null, 'Off');
                     } else {
-                      const track = allSubtitles.find((s) => s.url === val);
+                      const track = subtitleChoices.find((s) => s.url === val);
                       handleSelectSubtitle(val, track?.name, track?.detail);
                     }
                   }}
                   onOpenChange={onMenuOpenChange}
-                  triggerText={activeSubtitle ? subtitleControlLabel : 'Off'}
-                  triggerClassName={`player__media-control ${activeSubtitle ? 'player__media-control--on' : 'player__media-control--off'}`}
+                  triggerText={selectedSubtitle ? subtitleControlLabel : 'Off'}
+                  triggerClassName={`player__media-control ${selectedSubtitle ? 'player__media-control--on' : 'player__media-control--off'}`}
                   showChevron={true}
                   options={[
                     {
@@ -6367,7 +6418,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       label: 'Off',
                       icon: <CaptionsOff size={14} />,
                     },
-                    ...allSubtitles.map((track, index) => ({
+                    ...subtitleChoices.map((track, index) => ({
                       value: track.url,
                       label: subtitleLabels[index],
                       detail: track.detail,
@@ -6454,6 +6505,27 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               </span>
             ) : null}
 
+            {isNativeEngine && (nativeEmbedded || nativeStandalone) && (
+              <button type="button" className="player__media-control"
+                aria-label={nativeStandalone ? 'Play in this window' : 'Open in separate mpv window'}
+                title={nativeStandalone ? 'Play in this window' : 'Open in separate mpv window'}
+                disabled={privacy.state !== 'open'}
+                onClick={() => {
+                  const url = prepared?.playbackUrl;
+                  if (!url) return;
+                  if (nativeStandalone && !separateNative) {
+                    forceTranscodeRef.current?.({ inApp: true });
+                    return;
+                  }
+                  const live = nativeSnapshot?.url === url ? nativeSnapshot : null;
+                  const track = live?.subtitleTracks.find(item => item.id === live.selectedSubtitleId);
+                  if (!separateNative && isFullscreen) setWindowFullScreen(false);
+                  setNativeHandoff({ url, separate: !separateNative, position: live?.positionSeconds ?? currentPositionRef.current,
+                    paused: live?.paused ?? !isPlaying, speed, audioId: live?.selectedAudioId ?? undefined,
+                    subtitleId: live?.selectedSubtitleId === null ? null : track?.external ? undefined : track?.id });
+                }}
+              >{nativeStandalone ? <MonitorPlay size={16} /> : <ExternalLink size={16} />}</button>
+            )}
             {embeddedAudioChoice ? (isNativeEngine ? (
               audioTracks.length > 1 && (
                 <HoverMenu
@@ -6570,14 +6642,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             />
           )}
 
-          {showNativePlayerBtn && externalPlayers.length > 0 && streamUrl && (
+          {showNativePlayerBtn && externalPlayers.some(player => !isNativeEngine || player.id !== 'mpv') && streamUrl && (
             <HoverMenu
               icon={<MonitorPlay size={16} />}
               label="Native Player"
               value=""
               onChange={(val) => void handleOpenExternalPlayer(String(val))}
               onOpenChange={onMenuOpenChange}
-              options={externalPlayers.map((p) => ({
+              options={externalPlayers.filter(player => !isNativeEngine || player.id !== 'mpv').map((p) => ({
                 value: p.id,
                 label: p.name,
                 detail: p.id === 'system-default' ? 'OS Default' : 'Desktop App',
@@ -6586,8 +6658,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             />
           )}
 
-          {/* Everything technical lives behind one affordance, so the control
-              bar stays about watching — see PlayerCopyMenu. */}
+          {/* Less frequent playback options and diagnostics share one menu. */}
           <PlayerCopyMenu
             title={title}
             episodeTitle={episodeTitle}
@@ -6598,7 +6669,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             allSources={sourceSession?.sources}
             download={currentDownload ?? null}
             onOpenChange={onMenuOpenChange}
-            externalPlayers={externalPlayers}
+            fillWindow={fillWindow}
+            onToggleFillWindow={() => {
+              setFillWindow(!fillWindow);
+              void window.cloudstream?.setSetting('player_fill_window', String(!fillWindow));
+            }}
+            externalPlayers={isNativeEngine ? externalPlayers.filter(player => player.id !== 'mpv') : externalPlayers}
             onOpenExternal={(playerId) => void handleOpenExternalPlayer(playerId)}
             playerState={() => ({
               position: `${Math.floor(currentTime)}s`,
@@ -6632,9 +6708,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               revealControls();
             }}
             aria-label="Fullscreen"
-            title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
+            title={playbackFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
           >
-            {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+            {playbackFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
           </button>
         </div>
       </footer>

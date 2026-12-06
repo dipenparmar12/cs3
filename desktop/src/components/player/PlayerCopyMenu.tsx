@@ -51,6 +51,8 @@ interface PlayerCopyMenuProps {
   onCopyDiagnostics: (mode: 'current' | 'full') => Promise<string | null>;
   onOpenChange?: (open: boolean) => void;
   /** Players found on this machine; the list the control bar's picker uses. */
+  fillWindow: boolean;
+  onToggleFillWindow: () => void;
   externalPlayers?: Array<{ id: string; name: string }>;
   /**
    * The player's own handoff: it pauses the element and keeps a remote to the
@@ -82,6 +84,8 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
   playerState,
   onCopyDiagnostics,
   onOpenChange,
+  fillWindow,
+  onToggleFillWindow,
   externalPlayers = [],
   onOpenExternal,
 }) => {
@@ -279,6 +283,12 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
 
       {open && (
         <div className="player-copy__menu" role="menu">
+          <button type="button" role="menuitemcheckbox" aria-checked={fillWindow} onClick={() => {
+            onToggleFillWindow();
+            close();
+          }}>
+            {fillWindow ? <Check size={14} aria-hidden /> : null} Fill player window
+          </button>
           <p className="player-copy__heading">
             <ClipboardCopy size={12} /> Copy
           </p>

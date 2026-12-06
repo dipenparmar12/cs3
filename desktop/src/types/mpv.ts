@@ -103,6 +103,10 @@ export interface MpvOpenRequest {
   /** Resume point, applied at load so the first frame is already in the right place. */
   startSeconds?: number;
   volume?: number;
+  muted?: boolean;
+  speed?: number;
+  paused?: boolean;
+  subtitleTrackId?: number | null;
   fullscreen?: boolean;
   /**
    * Privacy has this stream protected: launched paused and without a video
@@ -126,6 +130,7 @@ export interface MpvViewport {
   y: number;
   width: number;
   height: number;
+  cutouts?: Array<Pick<MpvViewport, 'x' | 'y' | 'width' | 'height'>>;
 }
 
 export interface MpvCommandResult {

@@ -493,8 +493,13 @@ export class MpvEngine {
       options.pause = 'yes';
       options.vid = 'no';
     }
+    if (request.paused) options.pause = 'yes';
+    if (typeof request.muted === 'boolean') options.mute = request.muted ? 'yes' : 'no';
+    if (typeof request.speed === 'number' && Number.isFinite(request.speed)) options.speed = String(Math.max(0.25, Math.min(4, request.speed)));
+    if (request.subtitleTrackId === null) options.sid = 'no';
+    else if (Number.isSafeInteger(request.subtitleTrackId)) options.sid = String(request.subtitleTrackId);
     if (request.startSeconds && request.startSeconds > 0) {
-      options.start = String(Math.floor(request.startSeconds));
+      options.start = String(request.startSeconds);
     }
     /**
      * A separately-sourced subtitle file is attached at load, not after.

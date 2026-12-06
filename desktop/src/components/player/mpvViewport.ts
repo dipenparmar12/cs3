@@ -3,23 +3,33 @@ import type { MpvViewport } from '../../types/mpv';
 /** CSS pixels include browser zoom. The Win32 child uses physical client pixels. */
 export function trackMpvViewport(stage: HTMLElement, session: string, covered: boolean) {
   const player = stage.parentElement!;
-  const picture = stage.querySelector<HTMLElement>('.native-stage__picture')!;
+  const controls = '.player__top, .player__controls, .player-mini__top, .player-mini__bar, .player-mini__progress';
+  const overlays = '.player-panel, .hover-menu__list, .player-copy__menu, .player__osd';
   let last = '';
   let frame = 0;
   const update = () => {
     frame = 0;
-    const mini = player.classList.contains('player--mini');
-    const top = player.querySelector(mini ? '.player-mini__top' : '.player__top');
-    const bottom = player.querySelector(mini ? '.player-mini__bar' : '.player__controls');
-    stage.style.top = Math.ceil(top?.getBoundingClientRect().height ?? 0) + 'px';
-    stage.style.bottom = Math.ceil(bottom?.getBoundingClientRect().height ?? 0) + 'px';
-    const rect = picture.getBoundingClientRect();
+    const rect = stage.getBoundingClientRect();
     let bounds: MpvViewport | null = null;
     if (!covered && !document.hidden && rect.width > 0 && rect.height > 0 &&
         !document.querySelector('[aria-modal="true"], dialog[open]')) {
       const scale = window.devicePixelRatio;
+      // Chromium cannot composite over a child HWND. Cut out just the space
+      // occupied by visible chrome, keeping the picture's size and position.
+      const cutouts = [...player.querySelectorAll(controls + ', ' + overlays)].flatMap(element => {
+        const style = getComputedStyle(element);
+        const showingChrome = !player.classList.contains('player--mini') &&
+          element.matches('.player__top:not(.hidden), .player__controls:not(.hidden)');
+        if (!showingChrome && (style.visibility !== 'visible' || style.opacity === '0')) return [];
+        const box = element.getBoundingClientRect();
+        const left = Math.floor(Math.max(0, box.left - rect.left) * scale);
+        const top = Math.floor(Math.max(0, box.top - rect.top) * scale);
+        const right = Math.ceil(Math.min(rect.width, box.right - rect.left) * scale);
+        const bottom = Math.ceil(Math.min(rect.height, box.bottom - rect.top) * scale);
+        return right > left && bottom > top ? [{ x: left, y: top, width: right - left, height: bottom - top }] : [];
+      });
       bounds = { x: Math.round(rect.left * scale), y: Math.round(rect.top * scale),
-        width: Math.round(rect.width * scale), height: Math.round(rect.height * scale) };
+        width: Math.round(rect.width * scale), height: Math.round(rect.height * scale), cutouts };
     }
     const key = JSON.stringify(bounds);
     if (key !== last) {
@@ -29,16 +39,17 @@ export function trackMpvViewport(stage: HTMLElement, session: string, covered: b
   };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
   const resize = new ResizeObserver(schedule);
-  for (const element of [picture, player, ...player.querySelectorAll('.player__top, .player__controls')]) resize.observe(element);
+  for (const element of [stage, player, ...player.querySelectorAll(controls)]) resize.observe(element);
   const layout = new MutationObserver(schedule);
   layout.observe(player, { attributes: true, attributeFilter: ['style', 'class'] });
-  const dialogs = new MutationObserver((changes) => {
-    const selector = '[aria-modal="true"], dialog';
+  const overlaysChanged = new MutationObserver((changes) => {
+    const selector = '[aria-modal="true"], dialog, ' + overlays;
     if (changes.some(change => change.type === 'attributes' ||
       [...change.addedNodes, ...change.removedNodes].some(node =>
         node instanceof Element && (node.matches(selector) || node.querySelector(selector)))) ) schedule();
   });
-  dialogs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-modal', 'open'] });
+  overlaysChanged.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-modal', 'open'] });
+  player.addEventListener('transitionend', schedule);
   window.addEventListener('resize', schedule);
   window.addEventListener('scroll', schedule, true);
   document.addEventListener('visibilitychange', update);
@@ -46,8 +57,9 @@ export function trackMpvViewport(stage: HTMLElement, session: string, covered: b
   return () => {
     resize.disconnect();
     layout.disconnect();
-    dialogs.disconnect();
+    overlaysChanged.disconnect();
     cancelAnimationFrame(frame);
+    player.removeEventListener('transitionend', schedule);
     window.removeEventListener('resize', schedule);
     window.removeEventListener('scroll', schedule, true);
     document.removeEventListener('visibilitychange', update);

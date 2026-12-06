@@ -904,6 +904,27 @@ function mpvToExternalSnapshot(snapshot: MpvSnapshot): ExternalPlaybackSnapshot 
 
 let mpvSurface: ReturnType<typeof createMpvWindowsSurface> | undefined;
 let surfaceSession: string | undefined;
+let surfacePointer: NodeJS.Timeout | undefined;
+
+function stopSurfacePointer(): void {
+  clearInterval(surfacePointer);
+  surfacePointer = undefined;
+}
+
+function watchSurfacePointer(): void {
+  let last = screen.getCursorScreenPoint();
+  surfacePointer = setInterval(() => {
+    if (!surfaceSession || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return;
+    const point = screen.getCursorScreenPoint();
+    if (point.x === last.x && point.y === last.y) return;
+    last = point;
+    const bounds = mainWindow.getContentBounds();
+    if (point.x >= bounds.x && point.y >= bounds.y && point.x < bounds.x + bounds.width && point.y < bounds.y + bounds.height) {
+      mainWindow.webContents.send('mpv:pointerActivity', surfaceSession);
+    }
+  }, 80);
+  surfacePointer.unref();
+}
 
 const mpvEngine = new MpvEngine({
   resolveBinary: (name) => binaryDownloader.resolveBinary(name),
@@ -1761,6 +1782,7 @@ function createWindow() {
     // Windows destroys child windows together with their parent.
     mpvSurface = undefined;
     surfaceSession = undefined;
+    stopSurfacePointer();
     mainWindow = null;
   });
 }
@@ -4248,6 +4270,7 @@ ipcMain.handle('external:open', async (_, playerId: string, url: string) => {
      * observation, seek that reports back — from code that is already tested.
      */
     surfaceSession = undefined;
+    stopSurfacePointer();
     mpvSurface?.layout(null);
     const result = await mpvEngine.open({ url, title: 'CloudStream' });
     return { ...result, capability: result.ok ? 'full' : 'none', engine: 'mpv' };
@@ -4583,6 +4606,8 @@ ipcMain.handle('mpv:status', async () => ({ ok: true, status: await mpvEngine.st
 ipcMain.handle('mpv:setViewport', (event, sessionId: string, bounds: MpvViewport | null) => {
   if (!mpvSurface || !sessionId || sessionId !== surfaceSession || event.sender !== mainWindow?.webContents) return false;
   mpvSurface.layout(bounds);
+  if (!bounds) stopSurfacePointer();
+  else if (!surfacePointer) watchSurfacePointer();
   return true;
 });
 
@@ -4598,6 +4623,7 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
   }
   const result = await mpvEngine.open(request, handle);
   surfaceSession = result.embedded ? result.sessionId : undefined;
+  if (!surfaceSession) stopSurfacePointer();
   if (!result.ok) {
     diagnostics.record({
       level: 'error',
@@ -4650,6 +4676,7 @@ ipcMain.handle('mpv:setSubtitleStyle', async (_, properties: Record<string, unkn
 );
 ipcMain.handle('mpv:stop', async () => {
   surfaceSession = undefined;
+  stopSurfacePointer();
   mpvSurface?.layout(null);
   return mpvEngine.stop();
 });
