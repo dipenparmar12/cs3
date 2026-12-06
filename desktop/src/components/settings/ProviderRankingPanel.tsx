@@ -138,7 +138,7 @@ export const ProviderRankingPanel: React.FC = () => {
         <label className="ranking__toggle">
           <input
             type="checkbox"
-            checked={settings?.applyToRanking ?? true}
+            checked={settings?.applyToRanking ?? false}
             disabled={!settings?.enabled}
             onChange={(event) => void updateSettings({ applyToRanking: event.target.checked })}
           />

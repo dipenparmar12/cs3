@@ -8,6 +8,7 @@ import type {
 import { PRIOR_RATE, PRIOR_WEIGHT, ProviderAnalytics } from './providerAnalytics';
 import { languageScore } from './languageMatch.ts';
 import { rightContentRate } from './validationCounts.ts';
+import { orderProviders } from './searchOrder.ts';
 
 /**
  * Turns measured behaviour into an order.
@@ -576,27 +577,17 @@ export class ProviderRanking {
    * between renders; an ordering that shuffles on every search reads as a bug.
    */
   public rank(providers: string[]): string[] {
-    const scores = new Map<string, ProviderScore>();
-    for (const provider of providers) scores.set(provider, this.score(provider));
-
-    return [...providers].sort((a, b) => {
-      const sa = scores.get(a)!;
-      const sb = scores.get(b)!;
-      const pa = preferenceRank(sa);
-      const pb = preferenceRank(sb);
-      if (pa !== pb) return pa - pb;
-      if (sb.score !== sa.score) return sb.score - sa.score;
-      // Between equal scores prefer the better-evidenced one.
-      if (sb.confidence !== sa.confidence) return sb.confidence - sa.confidence;
-      return a.localeCompare(b);
-    });
+    const settings = this.analytics.getSettings();
+    const applyScores = settings.enabled && settings.applyToRanking;
+    if (!applyScores) {
+      return orderProviders(providers, false, (provider) => ({
+        preference: this.analytics.getPreference(provider),
+        score: 0,
+        confidence: 0,
+      }));
+    }
+    return orderProviders(providers, true, (provider) => this.score(provider));
   }
-}
-
-function preferenceRank(score: ProviderScore): number {
-  if (score.preference === 'preferred') return 0;
-  if (score.preference === 'blocked') return 2;
-  return 1;
 }
 
 function band(

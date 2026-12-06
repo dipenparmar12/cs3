@@ -65,7 +65,7 @@ const LATENCY_ALPHA = 0.25;
 
 const DEFAULT_SETTINGS: AnalyticsSettings = {
   enabled: true,
-  applyToRanking: true,
+  applyToRanking: false,
   autoEnableProven: false,
   autoEnableMinScore: 70,
   autoEnableMinSamples: 25,

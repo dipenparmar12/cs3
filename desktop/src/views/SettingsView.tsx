@@ -161,11 +161,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     def: number;
   } | null>(null);
   const [prefetchSources, setPrefetchSources] = useState(true);
-  const [discoveryMode, setDiscoveryMode] = useState<'ranked' | 'all'>('ranked');
+  const [discoveryMode, setDiscoveryMode] = useState<'ranked' | 'all'>('all');
 
   useEffect(() => {
-    void window.cloudstream?.getSetting?.('cs3_discovery_mode', 'ranked').then((value) => {
-      setDiscoveryMode(value === 'all' ? 'all' : 'ranked');
+    void window.cloudstream?.getSetting?.('cs3_discovery_mode', 'all').then((value) => {
+      setDiscoveryMode(value === 'ranked' ? 'ranked' : 'all');
     });
   }, []);
 

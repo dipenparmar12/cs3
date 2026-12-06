@@ -2544,7 +2544,7 @@ export class ContentService {
    * A fallback strategy, separate from "Providers searched at once".
    */
   private discoveryMode(): 'ranked' | 'all' {
-    return this.settings.getString(DISCOVERY_MODE_KEY, 'ranked', true) === 'all' ? 'all' : 'ranked';
+    return this.settings.getString(DISCOVERY_MODE_KEY, 'all', true) === 'ranked' ? 'ranked' : 'all';
   }
 
   public getProviderAttempts(): ProviderAttemptStore {
