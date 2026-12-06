@@ -219,7 +219,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                   ? `${Math.min(100, Math.floor((current.bytesDownloaded / current.totalBytes) * 100))}%`
                   : current.state === DownloadState.Paused
                     ? 'Paused'
-                    : curren(t.state === DownloadState.Failed || t.state === DownloadState.Missing)
+                    : (current.state === DownloadState.Failed || current.state === DownloadState.Missing)
                       ? 'Failed'
                       : 'Starting…'}
               </span>
@@ -233,7 +233,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                 >
                   <Pause size={14} />
                 </button>
-              ) : current.state === DownloadState.Paused || curren(t.state === DownloadState.Failed || t.state === DownloadState.Missing) ? (
+              ) : current.state === DownloadState.Paused || (current.state === DownloadState.Failed || current.state === DownloadState.Missing) ? (
                 <button
                   type="button"
                   className="icon-button"
