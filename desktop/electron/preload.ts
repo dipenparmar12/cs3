@@ -66,7 +66,7 @@ import type {
   TorrentStreamStats,
 } from '../src/types/torrent';
 import type { OfficialRepository } from './officialRepositories';
-import type { ExtensionJobRequest, ExtensionJobsSnapshot, RefusedRequest } from './cs3/extensionJobs';
+import type { ExtensionJobRequest, ExtensionJobScope, ExtensionJobsSnapshot, RefusedRequest } from './cs3/extensionJobs';
 import type { SaveSearchInput, SavedSearch, SavedSearchSummary } from './savedSearches';
 import type { MetadataDetail } from './metadataProvider';
 import type { ExtendedMetadata, PromoResolution, TitleVideo } from '../src/types/metadata';
@@ -1781,9 +1781,9 @@ export interface CloudStreamElectronAPI {
   ) => Promise<Envelope & { snapshot: ExtensionJobsSnapshot; refused?: RefusedRequest[] }>;
   getExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
   cancelExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
-  cancelQueuedExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
+  cancelQueuedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
   retryExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
-  clearFinishedExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
+  clearFinishedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
   onExtensionJobs: (callback: (snapshot: ExtensionJobsSnapshot) => void) => () => void;
   onExtensionInstallProgress: (
     callback: (progress: {
@@ -2630,9 +2630,9 @@ const api: CloudStreamElectronAPI = {
   enqueueExtensionJobs: (requests) => ipcRenderer.invoke('extension:enqueueJobs', requests),
   getExtensionJobs: () => ipcRenderer.invoke('extension:getJobs'),
   cancelExtensionJob: (id) => ipcRenderer.invoke('extension:cancelJob', id),
-  cancelQueuedExtensionJobs: () => ipcRenderer.invoke('extension:cancelQueuedJobs'),
+  cancelQueuedExtensionJobs: (scope) => ipcRenderer.invoke('extension:cancelQueuedJobs', scope),
   retryExtensionJob: (id) => ipcRenderer.invoke('extension:retryJob', id),
-  clearFinishedExtensionJobs: () => ipcRenderer.invoke('extension:clearFinishedJobs'),
+  clearFinishedExtensionJobs: (scope) => ipcRenderer.invoke('extension:clearFinishedJobs', scope),
   onExtensionJobs: (callback) => subscribe('extension:jobsUpdate', callback),
   onExtensionInstallProgress: (callback) => subscribe('extension:installProgress', callback),
 

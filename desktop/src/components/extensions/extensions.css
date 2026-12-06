@@ -847,7 +847,10 @@
 .ext-updates__notice svg { color: #f59e0b; flex-shrink: 0; }
 .ext-updates__list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
 .ext-updates__row { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr auto; align-items: center; gap: 0.75rem; padding: 0.45rem 0.75rem; font-size: 0.8rem; }
-.ext-updates__row + .ext-updates__row { border-top: 1px solid var(--border-color); }
+.ext-updates__work > li + li, .ext-updates__row + .ext-updates__row { border-top: 1px solid var(--border-color); }
+.ext-updates__work > .ext-job { padding: 0.55rem 0.75rem; }
+.ext-updates__group > summary.ext-updates__disclosure { display: list-item; cursor: pointer; }
+.ext-updates__group > summary + ul { margin-block: 0.35rem; }
 .ext-updates__name { font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-updates__version, .ext-updates__reason { color: var(--text-subtle); font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-updates__group { display: flex; flex-direction: column; gap: 0.4rem; }

@@ -135,6 +135,7 @@ import {
   DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
   type ExtensionJobRequest,
+  type ExtensionJobScope,
 } from './cs3/extensionJobs';
 import { OttService } from './cs3/ottService';
 import { CatalogueCache } from './cs3/catalogueCache';
@@ -6207,11 +6208,11 @@ ipcMain.handle('extension:getJobs', async () => extensionJobs.snapshot());
 
 ipcMain.handle('extension:cancelJob', async (_, id: string) => extensionJobs.cancel(id));
 
-ipcMain.handle('extension:cancelQueuedJobs', async () => extensionJobs.cancelQueued());
+ipcMain.handle('extension:cancelQueuedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.cancelQueued(scope));
 
 ipcMain.handle('extension:retryJob', async (_, id: string) => extensionJobs.retry(id));
 
-ipcMain.handle('extension:clearFinishedJobs', async () => extensionJobs.clearFinished());
+ipcMain.handle('extension:clearFinishedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.clearFinished(scope));
 
 ipcMain.handle(
   'extension:installRepository',

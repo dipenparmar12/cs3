@@ -161,6 +161,16 @@ test('cancelQueued stops everything still waiting', () => {
   assert.equal(snapshot.jobs.filter((job) => job.state === 'cancelled').length, 2);
 });
 
+test('update history actions leave other extension work alone', async () => {
+  const gate = gatedRunner();
+  const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 1 });
+  queue.enqueue([install('active'), { kind: 'update', internalName: 'pending' }, install('later')]);
+  assert.deepEqual(queue.cancelQueued('updates').jobs.map(job => job.state), ['running', 'cancelled', 'queued']);
+  assert.deepEqual(queue.cancelQueued('other').jobs.map(job => job.state), ['running', 'cancelled', 'cancelled']);
+  await gate.finish('ext:active');
+  assert.deepEqual(queue.clearFinished('updates').jobs.map(job => job.target), ['ext:active', 'ext:later']);
+});
+
 test('progress lands on the running job for that target', () => {
   const gate = gatedRunner();
   const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 1 });

@@ -40,6 +40,7 @@ export type ExtensionJobRequest =
   | { kind: 'installRepository'; url: string; name?: string; limit?: number };
 
 export type ExtensionJobKind = ExtensionJobRequest['kind'];
+export type ExtensionJobScope = 'updates' | 'other';
 
 export type ExtensionJobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
@@ -258,10 +259,10 @@ export class ExtensionJobQueue {
   }
 
   /** Cancels everything still waiting — "stop after the current ones". */
-  public cancelQueued(): ExtensionJobsSnapshot {
+  public cancelQueued(scope?: ExtensionJobScope): ExtensionJobsSnapshot {
     let touched = false;
     for (const job of this.jobs) {
-      if (job.state !== 'queued') continue;
+      if (job.state !== 'queued' || (scope && (scope === 'updates') !== (job.kind === 'update'))) continue;
       job.state = 'cancelled';
       job.finishedAt = this.now();
       this.requests.delete(job.id);
@@ -287,10 +288,10 @@ export class ExtensionJobQueue {
   }
 
   /** Forgets finished jobs. Queued and running ones are untouched. */
-  public clearFinished(): ExtensionJobsSnapshot {
+  public clearFinished(scope?: ExtensionJobScope): ExtensionJobsSnapshot {
     const before = this.jobs.length;
     this.jobs = this.jobs.filter((job) => {
-      if (isActive(job)) return true;
+      if (isActive(job) || (scope && (scope === 'updates') !== (job.kind === 'update'))) return true;
       this.retained.delete(job.id);
       return false;
     });

@@ -427,7 +427,7 @@ export const ExtensionsScreen: React.FC<{
 
       {state.error ? <p className="ext-error">{state.error}</p> : null}
 
-      <JobsTray />
+      <JobsTray hideUpdates={tab === 'updates'} />
 
       <nav className="ext-tabs" role="tablist">
         {TABS.map((entry) => {

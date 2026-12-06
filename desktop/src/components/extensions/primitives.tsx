@@ -136,7 +136,8 @@ export const ProgressBar: React.FC<{ step: string; percent: number; failed?: boo
     <div className="ext-progress__label" style={failed ? { color: 'var(--status-error)' } : undefined}>
       {step}
     </div>
-    <div className="ext-progress__track">
+    <div className="ext-progress__track" role="progressbar" aria-label={step}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, percent))}>
       <div
         className="ext-progress__fill"
         style={{

@@ -12,6 +12,7 @@ import {
   targetOf,
   type ExtensionJob,
   type ExtensionJobRequest,
+  type ExtensionJobScope,
   type ExtensionJobsSnapshot,
   type RefusedRequest,
 } from '../../../electron/cs3/extensionJobs';
@@ -126,16 +127,16 @@ export function useExtensionJobs() {
     publish(await window.cloudstream?.cancelExtensionJob?.(id));
   }, []);
 
-  const cancelQueued = useCallback(async () => {
-    publish(await window.cloudstream?.cancelQueuedExtensionJobs?.());
+  const cancelQueued = useCallback(async (scope?: ExtensionJobScope) => {
+    publish(await window.cloudstream?.cancelQueuedExtensionJobs?.(scope));
   }, []);
 
   const retry = useCallback(async (id: string) => {
     publish(await window.cloudstream?.retryExtensionJob?.(id));
   }, []);
 
-  const clearFinished = useCallback(async () => {
-    publish(await window.cloudstream?.clearFinishedExtensionJobs?.());
+  const clearFinished = useCallback(async (scope?: ExtensionJobScope) => {
+    publish(await window.cloudstream?.clearFinishedExtensionJobs?.(scope));
   }, []);
 
   const jobFor = useCallback((target: string) => jobForTarget(snapshot, target), [snapshot]);
