@@ -1770,43 +1770,34 @@
 /* Frame preview on hover. Clamped inside the bar so it never runs off-screen at
    the extremes, and non-interactive so it cannot swallow the seek click. */
 .player__preview {
+  --preview-half: min(72px, 50%);
   position: absolute;
-  bottom: 26px;
+  bottom: 22px;
+  left: clamp(var(--preview-half), var(--preview-x), calc(100% - var(--preview-half)));
   transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 4px;
-  background: rgba(12, 15, 23, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
   pointer-events: none;
   z-index: 5;
-  max-width: min(216px, 40vw);
+  width: min(144px, 100%);
+  text-align: center;
+}
+.player__preview--image {
+  --preview-half: min(130px, 22vw, 50%);
+  width: min(260px, 44vw, 100%);
+}
+.player__preview--image .player__preview-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+  background: #000;
 }
 .player__preview img {
   display: block;
-  width: 208px;
-  max-width: 100%;
-  border-radius: 5px;
-  background: #000;
-}
-.player__preview-placeholder {
-  width: 208px;
-  max-width: 100%;
-  height: 117px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-muted);
-}
-.player__preview span {
-  font-size: 0.74rem;
-  font-variant-numeric: tabular-nums;
-  color: #e5e7eb;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* Hover-to-open menus replace the two-click native selects. */
@@ -6981,6 +6972,7 @@
 }
 .player--docked :is(.player__top, .player__controls) { background: #0b0d12; }
 .player--overlay:not(.player--idle) { --player-cue-clearance: var(--player-controls-height, 0px); }
+.player.player--native-overlay { background: transparent; }
 
 /* A native child window has its own drawing area. Keep the matte limited to
    the controls we actually draw, leaving the picture visible in the gaps. */
@@ -13516,30 +13508,7 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.45);
 }
 .player__seek:hover .player__seek-handle { transform: translateX(-50%) scale(1.45); }
-.player__preview {
-  bottom: 22px;
-  padding: 0;
-  gap: 0;
-  background: transparent;
-  border: 0;
-  max-width: min(260px, 44vw);
-}
-.player__preview-frame {
-  position: relative;
-  border-radius: 6px;
-  overflow: hidden;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-  background: #000;
-}
-.player__preview img,
-.player__preview-placeholder { width: 256px; max-width: 100%; border-radius: 0; }
-.player__preview-placeholder { height: 144px; }
 .player__preview-time {
-  position: absolute;
-  left: 50%;
-  bottom: 6px;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: baseline;
   gap: 0.35rem;
@@ -13551,6 +13520,12 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.player__preview--image .player__preview-time {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
 }
 .player__preview-time .player__preview-delta {
   display: inline;

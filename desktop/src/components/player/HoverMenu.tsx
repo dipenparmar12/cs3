@@ -85,12 +85,13 @@ export function HoverMenu<T extends string | number>({
   // A menu left open while the pointer is elsewhere would sit on top of the
   // video; closing on outside interaction keeps it out of the way.
   useEffect(() => {
-    if (!open) return;
+    const doc = rootRef.current?.ownerDocument;
+    if (!open || !doc) return;
     const onDocClick = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    doc.addEventListener('mousedown', onDocClick);
+    return () => doc.removeEventListener('mousedown', onDocClick);
   }, [open]);
 
   const activeIndex = options.findIndex((o) => o.value === value);
@@ -108,6 +109,7 @@ export function HoverMenu<T extends string | number>({
   const onTriggerKey = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (open) e.stopPropagation();
         setOpen(false);
         return;
       }
@@ -120,7 +122,7 @@ export function HoverMenu<T extends string | number>({
         if (next) onChange(next.value);
       }
     },
-    [activeIndex, options, onChange]
+    [activeIndex, open, options, onChange]
   );
 
   return (

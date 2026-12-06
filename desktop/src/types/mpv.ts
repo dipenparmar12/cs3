@@ -125,6 +125,8 @@ export interface MpvOpenRequest {
   embed?: boolean;
 }
 
+export const MPV_OVERLAY_FRAME = 'cs3-mpv-overlay';
+
 export interface MpvViewport {
   x: number;
   y: number;

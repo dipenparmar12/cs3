@@ -86,6 +86,7 @@ import {
 import { FastChunkDownloader, type DownloadProgress } from './fastDownloader';
 import { spawn } from 'child_process';
 import { createMpvWindowsSurface } from './media/mpvWindowsSurface';
+import { attachMpvOverlay, mpvOverlayOptions } from './media/mpvOverlayWindow';
 import { MpvEngine } from './media/mpvEngine';
 import { TorrentEngine } from './torrent/torrentEngine';
 import { ContentService, type SourceQuery } from './contentService';
@@ -129,7 +130,7 @@ import type {
   ProbeFailure,
 } from '../src/types/media';
 import { AspectRatioMode } from '../src/types/player';
-import type { MpvOpenRequest, MpvViewport } from '../src/types/mpv';
+import { MPV_OVERLAY_FRAME, type MpvOpenRequest, type MpvViewport } from '../src/types/mpv';
 import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
@@ -1735,10 +1736,21 @@ function createWindow() {
     deliverPendingOpen();
   });
 
-  // External links open in the system browser, never in-app (SEC-7 / DSK-36).
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  // Only the active embedded player may open an app-owned blank overlay.
+  const owner = mainWindow;
+  let playerOverlay: BrowserWindow | undefined;
+  owner.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (url === 'about:blank' && frameName === MPV_OVERLAY_FRAME && surfaceSession && !playerOverlay) {
+      return { action: 'allow', overrideBrowserWindowOptions: mpvOverlayOptions(owner) };
+    }
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+  owner.webContents.on('did-create-window', (overlay, { frameName }) => {
+    if (frameName !== MPV_OVERLAY_FRAME) return;
+    playerOverlay = overlay;
+    overlay.once('closed', () => { playerOverlay = undefined; });
+    attachMpvOverlay(owner, overlay);
   });
 
   /**

@@ -1,26 +1,29 @@
 import type { MpvViewport } from '../../types/mpv';
 
 /** CSS pixels include browser zoom. The Win32 child uses physical client pixels. */
-export function trackMpvViewport(stage: HTMLElement, session: string, covered: boolean) {
+export function trackMpvViewport(stage: HTMLElement, session: string, covered: boolean, composited: boolean) {
   const player = stage.parentElement!;
   const controls = '.player__top, .player__controls, .player-mini__top, .player-mini__bar, .player-mini__progress';
   const chromeItems = '.player__top > button, .player__titles, .player__top-right > *, .player__seek, ' +
     '.player__buttons button, .player__buttons input, .player__buffer-ahead, .player__media-status';
-  const overlays = '.player-panel, .hover-menu__list, .player-copy__menu, .player__osd, .player__preview';
+  const overlays = '.player-panel, .hover-menu__list, .player-copy__menu, .player__osd, ' +
+    '.player__preview--image, .player__preview:not(.player__preview--image) .player__preview-time';
   let last = '';
   let frame = 0;
   const update = () => {
     frame = 0;
     const rect = stage.getBoundingClientRect();
     let bounds: MpvViewport | null = null;
-    if (!covered && !document.hidden && rect.width > 0 && rect.height > 0 &&
+    // Chromium can mark the owner occluded by its own overlay. Windows hides
+    // the native child with the owner when the app is minimized.
+    if (!covered && (composited || !document.hidden) && rect.width > 0 && rect.height > 0 &&
         !document.querySelector('[aria-modal="true"], dialog[open]')) {
       const scale = window.devicePixelRatio;
       // Chromium cannot composite over a child HWND. Cut out just the space
       // occupied by visible chrome, keeping the picture's size and position.
       const chrome = player.classList.contains('player--overlay') ? chromeItems
         : player.classList.contains('player--mini') ? controls : '';
-      const cutouts = [...player.querySelectorAll(chrome ? chrome + ', ' + overlays : overlays)].flatMap(element => {
+      const cutouts = composited ? [] : [...player.querySelectorAll(chrome ? chrome + ', ' + overlays : overlays)].flatMap(element => {
         if (element.matches('button, input') && element.closest(overlays)) return [];
         const style = getComputedStyle(element);
         const bar = element.closest('.player__top, .player__controls');
@@ -46,6 +49,11 @@ export function trackMpvViewport(stage: HTMLElement, session: string, covered: b
   for (const element of [stage, player, ...player.querySelectorAll(controls)]) resize.observe(element);
   const layout = new MutationObserver(schedule);
   layout.observe(player, { attributes: true, attributeFilter: ['style', 'class'] });
+  // A CSS position change moves the preview without inserting or resizing it.
+  const previewMoved = new MutationObserver(changes => {
+    if (changes.some(change => (change.target as Element).matches('.player__preview'))) schedule();
+  });
+  if (!composited) previewMoved.observe(player, { subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
   const overlaysChanged = new MutationObserver((changes) => {
     const selector = '[aria-modal="true"], dialog, ' + overlays;
     if (changes.some(change => change.type === 'attributes' ||
@@ -61,6 +69,7 @@ export function trackMpvViewport(stage: HTMLElement, session: string, covered: b
   return () => {
     resize.disconnect();
     layout.disconnect();
+    previewMoved.disconnect();
     overlaysChanged.disconnect();
     cancelAnimationFrame(frame);
     player.removeEventListener('transitionend', schedule);

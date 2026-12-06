@@ -12,10 +12,12 @@ app.setPath('userData', dir);
 app.whenReady().then(async () => {
   const { createMpvWindowsSurface } = await import('../electron/media/mpvWindowsSurface.ts');
   const { MpvEngine } = await import('../electron/media/mpvEngine.ts');
+  const { attachMpvOverlay, mpvOverlayOptions } = await import('../electron/media/mpvOverlayWindow.ts');
+  const { MPV_OVERLAY_FRAME } = await import('../src/types/mpv.ts');
   const binary = name => path.resolve(__dirname, '../media-runtime', name + '.exe');
   const file = path.join(dir, 'sample.mkv');
-  execFileSync(binary('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-t', '12', '-c:v', 'libx264', file], { windowsHide: true });
-  const win = new BrowserWindow({ width: 800, height: 600, show: false });
+  execFileSync(binary('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=320x180:rate=24', '-t', '12', '-c:v', 'libx264', file], { windowsHide: true });
+  const win = new BrowserWindow({ width: 800, height: 600, show: false, alwaysOnTop: true });
   const surface = createMpvWindowsSurface(win.getNativeWindowHandle());
   const engine = new MpvEngine({ resolveBinary: () => binary('mpv'), onUpdate() {} });
   const native = require('koffi').load('user32.dll');
@@ -28,10 +30,29 @@ app.whenReady().then(async () => {
   const makeRegion = gdi.func('uintptr_t CreateRectRgn(int, int, int, int)');
   const contains = gdi.func('int PtInRegion(uintptr_t, int, int)');
   const deleteRegion = gdi.func('int DeleteObject(uintptr_t)');
+  const getDC = native.func('uintptr_t GetDC(uintptr_t)');
+  const releaseDC = native.func('int ReleaseDC(uintptr_t, uintptr_t)');
+  const getPixel = gdi.func('uint32_t GetPixel(uintptr_t, int, int)');
+  const pixelAt = (dx, dy) => {
+    const { x, y } = win.getContentBounds();
+    const point = screen.dipToScreenPoint({ x: x + dx, y: y + dy });
+    const dc = getDC(0);
+    const color = getPixel(dc, point.x, point.y);
+    releaseDC(0, dc);
+    return { red: color & 0xff, green: (color >> 8) & 0xff, blue: (color >> 16) & 0xff };
+  };
   const handle = Number(surface.handle);
+  let overlay;
+  const waitFor = async (condition, message) => {
+    for (let index = 0; index < 50; index++) {
+      if (condition()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail(message);
+  };
   try {
     await win.loadURL('data:text/html,<body style="background:black;color:white">CloudStream video surface test</body>');
-    win.showInactive();
+    win.show();
     surface.layout({ x: 10, y: 20, width: 380, height: 220 });
     assert.ok((await engine.open({ url: file }, surface.handle)).embedded);
     for (let i = 0; i < 100 && engine.snapshot().positionSeconds <= 0; i++) {
@@ -101,6 +122,29 @@ app.whenReady().then(async () => {
     const ratio = (await engine.command(['get_property', 'video-aspect-override'])).data;
     assert.ok(Math.abs(ratio - 4 / 3) < 0.000001);
     win.unmaximize();
+    await engine.setVideoScaling('Fit');
+    win.focus();
+    surface.layout({ x: 15, y: 25, width: 460, height: 260 });
+    const red = ({ red, green, blue }) => red > 225 && green < 20 && blue < 20;
+    const blended = ({ red, green, blue }) => red > 95 && red < 160 && green < 20 && blue > 95 && blue < 160;
+    await waitFor(() => red(pixelAt(145, 100)), 'video draws red before the controls open')
+      .catch(error => { console.error('video pixel', pixelAt(145, 100), win.getContentBounds()); throw error; });
+    win.webContents.setWindowOpenHandler(({ url, frameName }) => url === 'about:blank' && frameName === MPV_OVERLAY_FRAME
+      ? { action: 'allow', overrideBrowserWindowOptions: mpvOverlayOptions(win) } : { action: 'deny' });
+    win.webContents.on('did-create-window', child => { overlay = child; attachMpvOverlay(win, child); });
+    await win.webContents.executeJavaScript(`{
+      const controls = open('about:blank', ${JSON.stringify(MPV_OVERLAY_FRAME)});
+      controls.document.body.innerHTML = '<div style="position:fixed;left:110px;top:70px;width:65px;height:65px;background:rgba(0,0,255,.5)"></div>';
+    }`);
+    await waitFor(() => overlay?.isVisible() && blended(pixelAt(145, 100)), 'controls blend with mpv video in windowed mode');
+    assert.ok(red(pixelAt(85, 100)), 'empty areas remain fully transparent');
+    await setFullscreen(true);
+    await waitFor(() => overlay.getBounds().height === win.getContentBounds().height && blended(pixelAt(145, 100)),
+      'the overlay follows the fullscreen window and still blends with mpv');
+    await setFullscreen(false);
+    await waitFor(() => blended(pixelAt(145, 100)), 'the overlay follows the normal window again');
+    overlay.destroy();
+    await waitFor(() => red(pixelAt(145, 100)), 'removing controls reveals the original picture');
     surface.layout({ x: 15, y: 25, width: 460, height: 260, cutouts: [
       { x: 0, y: 220, width: 460, height: 40 },
       { x: 320, y: 20, width: 140, height: 180 },
@@ -135,8 +179,9 @@ app.whenReady().then(async () => {
       assert.equal(state.speed, 1.25);
       assert.equal(Boolean(firstChild(handle, 5)), Boolean(parent));
     }
-    console.log('Embedded playback, fullscreen restore, scaling, control cutouts, and standalone handoff passed.');
+    console.log('Embedded playback, transparent controls, fullscreen restore, scaling, fallback cutouts, and standalone handoff passed.');
   } finally {
+    if (overlay && !overlay.isDestroyed()) overlay.destroy();
     await engine.shutdown();
     surface.destroy();
     win.destroy();

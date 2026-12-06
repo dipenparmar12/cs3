@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useFlash } from '../utils/useFlash';
 import { useOnline } from '../utils/useOnline';
 import { usePrivacy } from '../utils/usePrivacy';
@@ -7,6 +8,7 @@ import { historyEventForTask } from '../utils/historyEvent';
 import Hls from 'hls.js';
 import { addNativeSubtitle } from './player/addNativeSubtitle';
 import { NativeEngineStage, trackLabel } from './player/NativeEngineStage';
+import { useMpvOverlay } from './player/useMpvOverlay';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
 import { mediaSessionRecord } from './player/playbackPrivacy';
 import { PlaybackStats } from './player/playbackStats';
@@ -419,7 +421,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const controlsRef = useRef<HTMLElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const playerElement = useCallback(() => overlayRef.current ?? containerRef.current, []);
   const seekBarRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const shakaRef = useRef<ShakaAttachment | null>(null);
@@ -564,23 +567,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     },
     []
   );
-
-  // Measure the bottom control bar so side panels stop cleanly above the
-  // timeline seek track and never hide controls or other panel toggles.
-  useEffect(() => {
-    const controls = controlsRef.current;
-    const container = containerRef.current;
-    if (!controls || !container) return;
-    const syncHeight = () => {
-      const height = Math.ceil(controls.getBoundingClientRect().height);
-      if (height > 0) container.style.setProperty('--player-controls-height', `${height}px`);
-    };
-    syncHeight();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(syncHeight);
-    observer.observe(controls);
-    return () => observer.disconnect();
-  }, []);
 
   // `s` in mpv's own window asks for the subtitle search, which lives here.
   useEffect(
@@ -1477,6 +1463,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [nativeHandoff, setNativeHandoff] = useState<{ url: string; separate: boolean; position: number; paused: boolean; speed: number; audioId?: number; subtitleId?: number | null }>();
   const handoff = nativeHandoff?.url === prepared?.playbackUrl ? nativeHandoff : undefined;
   const separateNative = handoff?.separate ?? false;
+  const nativeStandalone = isNativeEngine && (separateNative || Boolean(nativeSnapshot?.url === prepared?.playbackUrl && !nativeEmbedded));
   const handleMpvSnapshot = (snapshot: MpvSnapshot) => {
     setNativeSnapshot(snapshot);
     if ((snapshot.state === 'playing' || snapshot.state === 'paused') && lastMpvReadySession.current !== snapshot.sessionId) {
@@ -2232,12 +2219,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // --- timeline previews ---------------------------------------------------
 
-  const { preview, requestPreview, clearPreview } = useTimelinePreview({
-    streamUrl,
+  const { previewImage, requestPreview, clearPreview } = useTimelinePreview({
+    // mpv routes use a proxy URL so the preview gets the same provider headers.
+    streamUrl: isNativeEngine ? prepared.playbackUrl : streamUrl,
     mimeType,
     duration,
     availableFraction: stats ? stats.progress : 1,
-    enabled: !error,
+    enabled: !error && !hidden && !mini && Boolean(prepared?.ok) &&
+      (!isNativeEngine || (nativeEmbedded && !separateNative)),
   });
 
   // --- video element events ------------------------------------------------
@@ -2795,7 +2784,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (privacy.state !== 'open' && floating.isPip) void floating.exitPip();
   }, [privacy.state, floating.isPip, floating.exitPip]);
 
-  const nativeStandalone = isNativeEngine && (separateNative || Boolean(nativeSnapshot?.url === prepared?.playbackUrl && !nativeEmbedded));
   const toggleFullscreen = useCallback(() => {
     void toggleWindowFullScreen().then(fullScreen => {
       if (fullScreen !== undefined) fullscreenOwnedRef.current = fullScreen;
@@ -3225,7 +3213,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    */
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const focused = document.activeElement;
+      const focused = playerElement()?.ownerDocument.activeElement;
       if (keepControlsRef.current || (focused?.matches(':focus-visible') && focused.closest('.player__top, .player__controls'))) return;
       // Leaving the player hides immediately: the pointer is somewhere else and
       // the chrome is just covering the picture.
@@ -3233,7 +3221,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (!pointerInside.current || idle) setControlsVisible(false);
     }, 200);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [playerElement]);
 
   const handlePlayerEnter = useCallback(() => {
     pointerInside.current = true;
@@ -3264,19 +3252,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     clickTimerRef.current = setTimeout(() => {
       clickTimerRef.current = null;
-      if (document.activeElement && document.activeElement !== containerRef.current) {
-        if (
-          document.activeElement.tagName === 'BUTTON' ||
-          (document.activeElement.tagName === 'INPUT' && (document.activeElement as HTMLInputElement).type === 'range')
-        ) {
-          (document.activeElement as HTMLElement).blur();
-        }
-      }
-      containerRef.current?.focus();
+      playerElement()?.focus();
       togglePlay();
       revealControls();
     }, 220);
-  }, [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, togglePlay, revealControls]);
+  }, [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, playerElement, togglePlay, revealControls]);
 
   const handleSurfaceDoubleClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -3284,10 +3264,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       clearTimeout(clickTimerRef.current);
       clickTimerRef.current = null;
     }
-    containerRef.current?.focus();
+    playerElement()?.focus();
     toggleFullscreen();
     revealControls();
-  }, [toggleFullscreen, revealControls]);
+  }, [playerElement, toggleFullscreen, revealControls]);
 
   // --- seek bar interaction ------------------------------------------------
 
@@ -3304,6 +3284,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const onSeekHover = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
+      if (nativeStandalone) return;
       const time = timeFromPointer(e.clientX);
       if (time === null) return;
       const rect = seekBarRef.current!.getBoundingClientRect();
@@ -3311,7 +3292,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setHoverX(e.clientX - rect.left);
       requestPreview(time);
     },
-    [timeFromPointer, requestPreview]
+    [nativeStandalone, timeFromPointer, requestPreview]
   );
 
   const onSeekLeave = useCallback(() => {
@@ -4360,17 +4341,24 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isNativeEngine,
   });
   const showMini = floatingPresentation === 'app';
+  const suppressPlayerOverlay = hidden || floatingPresentation === 'windows';
+  const overlayHost = useMpvOverlay(isNativeEngine && nativeEmbedded && !separateNative &&
+    !suppressPlayerOverlay && !showMini);
+  useEffect(onSeekLeave, [onSeekLeave, overlayHost, showMini, nativeStandalone, streamUrl]);
   useLayoutEffect(() => {
-    const player = containerRef.current;
+    const player = playerElement();
     const top = player?.querySelector('.player__top');
     const bottom = player?.querySelector('.player__controls');
     if (!player || !top || !bottom) return;
     const measure = () => {
-      player.style.setProperty('--player-header-height', Math.ceil(top.getBoundingClientRect().height) + 'px');
+      const headerHeight = Math.ceil(top.getBoundingClientRect().height);
       const footerHeight = Math.ceil(bottom.getBoundingClientRect().height);
-      player.style.setProperty('--player-controls-height', footerHeight + 'px');
-      player.style.setProperty('--player-width', player.clientWidth + 'px');
-      player.style.setProperty('--player-height', player.clientHeight + 'px');
+      for (const node of [containerRef.current, overlayRef.current]) {
+        node?.style.setProperty('--player-header-height', `${headerHeight}px`);
+        node?.style.setProperty('--player-controls-height', `${footerHeight}px`);
+        node?.style.setProperty('--player-width', `${player.clientWidth}px`);
+        node?.style.setProperty('--player-height', `${player.clientHeight}px`);
+      }
       setControlsLift(player.clientHeight ? Math.min(60, Math.ceil(footerHeight * 100 / player.clientHeight)) : 0);
     };
     const observer = new ResizeObserver(measure);
@@ -4379,8 +4367,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     observer.observe(bottom);
     measure();
     return () => observer.disconnect();
-  }, [showMini]);
-  const suppressPlayerOverlay = hidden || floatingPresentation === 'windows';
+  }, [showMini, overlayHost, playerElement]);
 
   // If fallback Chromium native PiP opens (e.g. DRM stream), never keep `.player--mini` open beside it.
   const wasNativePipRef = useRef(false);
@@ -4697,7 +4684,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     const onKey = (e: KeyboardEvent) => {
       const state = keyboardStateRef.current;
-      const target = e.target as HTMLElement | null;
+      const target = (e.target as HTMLElement | null)?.tagName ? e.target as HTMLElement : null;
+      const fromOverlay = e.currentTarget !== window;
+      const player = fromOverlay ? overlayRef.current : containerRef.current;
+      const activeEl = player?.ownerDocument.activeElement;
+      const onButton = target?.tagName === 'BUTTON';
+      const onSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
 
       const isTextEntryTarget = (() => {
         if (!target) return false;
@@ -4710,12 +4702,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return target.isContentEditable;
       })();
 
-      const activeEl = document.activeElement as HTMLElement | null;
       const isFocusInsidePlayer = Boolean(
-        containerRef.current &&
-          (containerRef.current === activeEl ||
-            containerRef.current.contains(activeEl) ||
-            (target && containerRef.current.contains(target)))
+        player && (player.contains(activeEl ?? null) || player.contains(target))
       );
 
       if (
@@ -4730,22 +4718,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return;
       }
 
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented) return;
+      if (fromOverlay && !isTextEntryTarget && (e.ctrlKey || e.metaKey || e.key === 'F12')) {
+        if (!window.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code,
+          ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey, cancelable: true }))) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       state.revealControls();
       if (e.key === 'Tab' ||
-          (target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) ||
-          (target instanceof HTMLInputElement && target.type === 'range' && e.key.startsWith('Arrow'))) return;
-
-      // In mini mode, blur buttons or range sliders on transport keys so browser
-      // slider stepping never fights player shortcuts.
-      if (
-        state.showMini &&
-        target &&
-        ((target instanceof HTMLInputElement && target.type === 'range') ||
-          (target instanceof HTMLButtonElement && (e.key === ' ' || e.key.startsWith('Arrow'))))
-      ) {
-        target.blur();
-      }
+          (onButton && (e.key === 'Enter' || e.key === ' ')) ||
+          (onSlider && e.key.startsWith('Arrow'))) return;
 
       if (isTextEntryTarget) {
         if (e.key === 'Escape') {
@@ -4755,14 +4740,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
 
       // If a button or range slider currently has focus, blur it so browser default doesn't hijack player shortcuts
-      if (
-        target &&
-        (target.tagName === 'BUTTON' ||
-          (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range'))
-      ) {
-        target.blur();
-        containerRef.current?.focus({ preventScroll: true });
-      }
+      if (onButton || onSlider) player?.focus({ preventScroll: true });
 
       switch (e.key) {
         case ' ':
@@ -4812,8 +4790,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           state.toggleMute();
           state.revealControls();
           break;
+        case 'F11':
         case 'f':
         case 'F':
+          if (e.key === 'F11' && !fromOverlay) break; // The owner already handles this via its menu.
           e.preventDefault();
           if (!e.repeat && !state.showMini) state.toggleFullscreen();
           break;
@@ -4935,33 +4915,28 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           break;
       }
     };
+    const overlay = overlayHost?.ownerDocument.defaultView;
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [suppressPlayerOverlay]);
+    overlay?.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      overlay?.removeEventListener('keydown', onKey);
+    };
+  }, [suppressPlayerOverlay, overlayHost]);
 
   useEffect(() => {
     if (!hidden && !mini) {
-      containerRef.current?.focus();
+      playerElement()?.focus({ preventScroll: true });
     }
-  }, [hidden, mini]);
+  }, [hidden, mini, overlayHost, playerElement]);
 
   // Close any open side-panel when the user clicks outside it on the player, and reveal controls.
   const handlePlayerPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       revealControls(e);
-      if (
-        document.activeElement &&
-        document.activeElement !== containerRef.current &&
-        !document.activeElement.closest('.player-panel')
-      ) {
-        if (
-          document.activeElement.tagName === 'BUTTON' ||
-          (document.activeElement.tagName === 'INPUT' && (document.activeElement as HTMLInputElement).type === 'range')
-        ) {
-          (document.activeElement as HTMLElement).blur();
-        }
-        containerRef.current?.focus();
-      }
+      const player = playerElement();
+      const focused = player?.ownerDocument.activeElement;
+      if (focused !== player && !focused?.closest('.player-panel')) player?.focus({ preventScroll: true });
       if (!panelOpen && !sourcePanelOpen && !subtitlePanelOpen && !downloadPanelOpen) return;
       const target = e.target as HTMLElement;
       // If the click is inside a .player-panel element, leave it open.
@@ -4973,7 +4948,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setSubtitlePanelOpen(false);
       setDownloadPanelOpen(false);
     },
-    [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, revealControls]
+    [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, playerElement, revealControls]
   );
 
   const miniFrame = useMiniFrame(showMini);
@@ -5058,29 +5033,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
     : undefined;
 
+  const playerClass = `player${controlsVisible || keepControls ? '' : ' player--idle'}` +
+    (showMini ? ' player--mini' : dedicatedControls ? ' player--docked' : ' player--overlay') +
+    (showMini && floatingMode === 'background' ? ' player--audio-only' : '') +
+    (showMini && miniFrame.isDragging ? ' player--dragging' : '') +
+    (showMini && miniFrame.isResizing && miniFrame.resizeDirection
+      ? ` player--resizing player--resizing-${miniFrame.resizeDirection}` : '');
+  const renderChrome = (content: React.ReactNode) => overlayHost
+    ? createPortal(
+        <div className={`${playerClass} player--native-overlay`} ref={overlayRef} tabIndex={-1}>
+          {content}
+        </div>, overlayHost,
+      )
+    : content;
+
   return (
     <div
       ref={containerRef}
       data-aspect={aspect}
       tabIndex={-1}
-      className={
-        `player${controlsVisible || keepControls ? '' : ' player--idle'}` +
-        (showMini ? ' player--mini' : dedicatedControls ? ' player--docked' : ' player--overlay') +
-        /*
-          Audio-only hides the picture rather than unmounting the element.
-          Unmounting is what ends the stream, loses the position and
-          renegotiates the swarm — the same rule the mini player follows. The
-          honest limit is stated in `useFloatingPlayer`: an offscreen element
-          keeps decoding, so for the in-app path this is a description of what
-          is on screen. On the native engine the video track is genuinely
-          dropped.
-        */
-        (showMini && floatingMode === 'background' ? ' player--audio-only' : '') +
-        (showMini && miniFrame.isDragging ? ' player--dragging' : '') +
-        (showMini && miniFrame.isResizing && miniFrame.resizeDirection
-          ? ` player--resizing player--resizing-${miniFrame.resizeDirection}`
-          : '')
-      }
+      className={playerClass}
       // `display: none` rather than unmounting: see the `hidden` prop. The
       // element keeps its buffer, its position and its decoder.
       //
@@ -5383,6 +5355,56 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ))}
       </video>
 
+      {isNativeEngine && capability && prepared?.playbackUrl && (
+        <NativeEngineStage
+          url={prepared.playbackUrl}
+          onSnapshot={handleMpvSnapshot}
+          videoCovered={Boolean(suppressPlayerOverlay || privacy.state !== 'open' || error ||
+            switchingTo || switchError || isResolving || isInspecting || showUpNext ||
+            (floatingMode === 'background' && showMini))}
+          composited={Boolean(overlayHost)}
+          headers={activeSource?.directHeaders}
+          title={episodeTitle ? `${title} — ${episodeTitle}` : title}
+          separate={separateNative}
+          onEmbedded={setNativeEmbedded}
+          onPointerActivity={revealControls}
+          paused={handoff?.paused}
+          speed={handoff?.speed}
+          audioTrackId={handoff?.audioId}
+          subtitleTrackId={handoff?.subtitleId}
+          startProtected={privacy.state !== 'open'}
+          startSeconds={handoff?.position ?? nativeStartSeconds}
+          audioLanguage={wantedAudioLanguage()}
+          initialVolume={audioSettings.current.volume}
+          initialMuted={audioSettings.current.muted}
+          externalSubtitles={allSubtitles.filter(sub => !handoff || sub.url === activeSubtitle)}
+          onProgress={(position, total) => {
+            // The new stream is playing, so the position it was opened at is spent.
+            if (carriedAt !== undefined && position > 0) setCarriedPosition(null);
+            // Feeds the same state the `<video>` path writes, so the existing
+            // save interval, the resume point and the up-next card all work
+            // without knowing which engine produced the numbers.
+            currentPositionRef.current = position;
+            if (pendingSeekTargetRef.current === null) {
+              setCurrentTime(position);
+            }
+            if (total > 0) {
+              setDuration(total);
+              durationRef.current = total;
+            }
+          }}
+          onEnded={() => {
+            if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
+          }}
+          onError={(message) => setError(message)}
+          /* The engine is playing. Whatever raised the panel — this engine's own
+             earlier attempt, or the rung of the ladder that handed the source
+             here — has been answered by the film being on screen. */
+          onRecovered={() => setError(null)}
+        />
+      )}
+
+      {renderChrome(<>
       {privacy.state !== 'open' && (
         <PlaybackPrivacyOverlay
           state={privacy.state}
@@ -5457,54 +5479,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           </div>
         )}
       </div>
-
-      {isNativeEngine && capability && prepared?.playbackUrl && (
-        <NativeEngineStage
-          url={prepared.playbackUrl}
-          onSnapshot={handleMpvSnapshot}
-          videoCovered={Boolean(suppressPlayerOverlay || privacy.state !== 'open' || error ||
-            switchingTo || switchError || isResolving || isInspecting || showUpNext ||
-            (floatingMode === 'background' && showMini))}
-          headers={activeSource?.directHeaders}
-          title={episodeTitle ? `${title} — ${episodeTitle}` : title}
-          separate={separateNative}
-          onEmbedded={setNativeEmbedded}
-          onPointerActivity={revealControls}
-          paused={handoff?.paused}
-          speed={handoff?.speed}
-          audioTrackId={handoff?.audioId}
-          subtitleTrackId={handoff?.subtitleId}
-          startProtected={privacy.state !== 'open'}
-          startSeconds={handoff?.position ?? nativeStartSeconds}
-          audioLanguage={wantedAudioLanguage()}
-          initialVolume={audioSettings.current.volume}
-          initialMuted={audioSettings.current.muted}
-          externalSubtitles={allSubtitles.filter(sub => !handoff || sub.url === activeSubtitle)}
-          onProgress={(position, total) => {
-            // The new stream is playing, so the position it was opened at is spent.
-            if (carriedAt !== undefined && position > 0) setCarriedPosition(null);
-            // Feeds the same state the `<video>` path writes, so the existing
-            // save interval, the resume point and the up-next card all work
-            // without knowing which engine produced the numbers.
-            currentPositionRef.current = position;
-            if (pendingSeekTargetRef.current === null) {
-              setCurrentTime(position);
-            }
-            if (total > 0) {
-              setDuration(total);
-              durationRef.current = total;
-            }
-          }}
-          onEnded={() => {
-            if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
-          }}
-          onError={(message) => setError(message)}
-          /* The engine is playing. Whatever raised the panel — this engine's own
-             earlier attempt, or the rung of the ladder that handed the source
-             here — has been answered by the film being on screen. */
-          onRecovered={() => setError(null)}
-        />
-      )}
 
       {/* Resolving a source for another episode happens over the live player, so
           it needs its own overlay — the buffering one belongs to the stream that
@@ -6096,7 +6070,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       />
 
       <footer
-        ref={controlsRef}
         className={`player__controls${controlsVisible || keepControls ? '' : ' hidden'}`}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
@@ -6138,20 +6111,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             three numbers to read while trying to land fifteen seconds back.
             Now: the frame, with the time on it, and the offset in small type.
           */}
-          {hoverTime !== null && (
+          {!nativeStandalone && hoverTime !== null && (
             <div
-              className="player__preview"
-              style={{ left: `${hoverX}px` }}
+              className={`player__preview${previewImage ? ' player__preview--image' : ''}`}
+              style={{ '--preview-x': `${hoverX}px` } as React.CSSProperties}
               aria-hidden="true"
             >
               <div className="player__preview-frame">
-                {preview.image ? (
-                  <img src={preview.image} alt="" />
-                ) : (
-                  <div className="player__preview-placeholder">
-                    {preview.loading ? <Loader2 className="spin" size={18} /> : <MonitorPlay size={18} />}
-                  </div>
-                )}
+                {previewImage && <img src={previewImage} alt="" />}
                 <span className="player__preview-time">
                   {formatTimecode(hoverTime)}
                   {Math.abs(hoverTime - currentTime) >= 2 && (
@@ -6746,6 +6713,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <span>{extPlayerStatus}</span>
         </div>
       )}
+      </>)}
     </div>
   );
 };

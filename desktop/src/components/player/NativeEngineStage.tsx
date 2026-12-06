@@ -12,6 +12,7 @@ interface NativeEngineStageProps {
   title: string;
   onSnapshot: (snapshot: MpvSnapshot) => void;
   videoCovered: boolean;
+  composited: boolean;
   separate: boolean;
   paused?: boolean;
   speed?: number;
@@ -52,6 +53,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   url,
   onSnapshot,
   videoCovered,
+  composited,
   headers,
   title,
   separate,
@@ -197,8 +199,8 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   const opening = !snapshot || snapshot.state === 'loading';
   useLayoutEffect(() => {
     if (!embeddedSession || !stage.current) return;
-    return trackMpvViewport(stage.current, embeddedSession, videoCovered || opening || Boolean(openError));
-  }, [embeddedSession, videoCovered, opening, openError]);
+    return trackMpvViewport(stage.current, embeddedSession, videoCovered || opening || Boolean(openError), composited);
+  }, [embeddedSession, videoCovered, opening, openError, composited]);
 
   const revealOnPointer = useEffectEvent(onPointerActivity);
   useEffect(() => {

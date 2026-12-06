@@ -43,7 +43,8 @@ export function useDismissable(
   onDismiss: () => void
 ): void {
   useEffect(() => {
-    if (!open) return;
+    const doc = wrapper.current?.ownerDocument;
+    if (!open || !doc) return;
 
     const onOutside = (event: PointerEvent) => {
       const node = wrapper.current;
@@ -60,11 +61,11 @@ export function useDismissable(
       onDismiss();
     };
 
-    document.addEventListener('pointerdown', onOutside, true);
-    document.addEventListener('keydown', onKey, true);
+    doc.addEventListener('pointerdown', onOutside, true);
+    doc.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('pointerdown', onOutside, true);
-      document.removeEventListener('keydown', onKey, true);
+      doc.removeEventListener('pointerdown', onOutside, true);
+      doc.removeEventListener('keydown', onKey, true);
     };
   }, [open, wrapper, onDismiss]);
 }
