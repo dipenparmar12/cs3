@@ -4624,7 +4624,7 @@ ipcMain.handle('mpv:setSubtitleTrack', async (_, id: number | null) =>
 );
 ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, language?: string) => {
   let target = url;
-  if (url && (url.startsWith('WEBVTT') || url.includes('-->') || url.startsWith('blob:'))) {
+  if (url && (url.startsWith('WEBVTT') || url.includes('-->'))) {
     try {
       // This launch's temp directory: removed on quit, swept after a crash.
       const tempPath = storage.tempFile('mpv-subtitle', 'vtt');

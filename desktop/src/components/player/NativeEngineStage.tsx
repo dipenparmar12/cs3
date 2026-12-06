@@ -2,6 +2,7 @@ import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, use
 import { Captions, Cpu, Loader2, Maximize, RotateCcw, Video, Volume2 } from 'lucide-react';
 import type { MpvSnapshot, MpvTrack } from '../../types/mpv';
 import type { SourceCapabilityModel } from '../../types/media';
+import { addNativeSubtitle } from './addNativeSubtitle';
 import { trackMpvViewport } from './mpvViewport';
 import { getLanguageFlag } from '../../utils/languageFlag';
 
@@ -146,7 +147,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
        */
       for (const subtitle of externalSubtitles ?? []) {
         if (cancelled) break;
-        await window.cloudstream?.mpvAddSubtitle(subtitle.url, subtitle.name, subtitle.language);
+        await addNativeSubtitle(subtitle.url, subtitle.name, subtitle.language).catch(() => undefined);
       }
     })();
 

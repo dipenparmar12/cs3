@@ -5,6 +5,7 @@ import { usePrivacy } from '../utils/usePrivacy';
 import { Download, EyeOff } from 'lucide-react';
 import { historyEventForTask } from '../utils/historyEvent';
 import Hls from 'hls.js';
+import { addNativeSubtitle } from './player/addNativeSubtitle';
 import { NativeEngineStage, trackLabel } from './player/NativeEngineStage';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
 import { mediaSessionRecord } from './player/playbackPrivacy';
@@ -4159,13 +4160,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const pick = (url: string, label: string) => {
       setFetchedSubtitles((prev) => (prev.some((s) => s.url === url) ? prev : [...prev, { name: label, url }]));
       setActiveSubtitle(url);
-      if (isNativeEngine) void window.cloudstream?.mpvAddSubtitle(url, label);
+      if (isNativeEngine) void addNativeSubtitle(url, label).catch(() => undefined);
     };
 
     const inStream = allSubtitles.find((s) => matches(s.name));
     if (inStream) {
       setActiveSubtitle(inStream.url);
-      if (isNativeEngine) void window.cloudstream?.mpvAddSubtitle(inStream.url, inStream.name);
+      if (isNativeEngine) void addNativeSubtitle(inStream.url, inStream.name).catch(() => undefined);
       return;
     }
 
@@ -4233,19 +4234,31 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prepared, title, subtitleContext?.season, subtitleContext?.episode]);
 
-  // Blob URLs from the subtitle search are owned by this component; leaking
-  // them would pin every subtitle a viewer auditioned for the session's life.
-  useEffect(
-    () => () => {
-      for (const sub of fetchedSubtitles) URL.revokeObjectURL(sub.url);
-    },
-    [fetchedSubtitles]
-  );
+  // Keep previous subtitle URLs readable while the viewer auditions another.
+  const subtitleBlobs = useRef(new Set<string>());
+  useEffect(() => {
+    for (const subtitle of fetchedSubtitles) {
+      if (subtitle.url.startsWith('blob:')) subtitleBlobs.current.add(subtitle.url);
+    }
+  }, [fetchedSubtitles]);
+  useEffect(() => {
+    const blobs = subtitleBlobs.current;
+    return () => { for (const url of blobs) URL.revokeObjectURL(url); };
+  }, []);
 
   const lastSelectedSubtitleRef = useRef<string | null>(null);
 
   const handleSelectSubtitle = useCallback(
-    (url: string | null, label?: string, detail?: string) => {
+    async (url: string | null, label?: string, detail?: string) => {
+      if (isNativeEngine) {
+        try {
+          const result = url ? await addNativeSubtitle(url, label ?? '') : await window.cloudstream?.mpvSetSubtitleTrack(null);
+          if (!result?.ok) throw new Error(result?.error);
+        } catch {
+          showOsd({ kind: 'text', text: 'Could not load that subtitle.' });
+          return;
+        }
+      }
       if (url && !allSubtitles.some((s) => s.url === url)) {
         setFetchedSubtitles((prev) => [...prev, { name: label ?? 'Subtitle', url, detail }]);
       }
@@ -4253,14 +4266,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         lastSelectedSubtitleRef.current = activeSubtitle;
       }
       setActiveSubtitle(url);
-
-      if (isNativeEngine) {
-        if (url) {
-          void window.cloudstream?.mpvAddSubtitle(url, label ?? '');
-        } else {
-          void window.cloudstream?.mpvSetSubtitleTrack(null);
-        }
-      }
 
       /**
        * The label carries the language; the URL is per-file and worthless
