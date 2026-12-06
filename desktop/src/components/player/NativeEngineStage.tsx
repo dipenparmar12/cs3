@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Captions, Cpu, Loader2, Maximize, RotateCcw, Video, Volume2 } from 'lucide-react';
 import type { MpvSnapshot, MpvTrack } from '../../types/mpv';
 import type { SourceCapabilityModel } from '../../types/media';
+import { trackMpvViewport } from './mpvViewport';
 import { getLanguageFlag } from '../../utils/languageFlag';
 
 /**
@@ -29,6 +30,8 @@ interface NativeEngineStageProps {
   url: string;
   headers?: Record<string, string>;
   title: string;
+  onSnapshot: (snapshot: MpvSnapshot) => void;
+  videoCovered: boolean;
   capability: SourceCapabilityModel;
   /** Resume point, applied at load so the first frame is already in place. */
   startSeconds?: number;
@@ -42,16 +45,6 @@ interface NativeEngineStageProps {
   externalSubtitles?: Array<{ name: string; url: string; language?: string }>;
   /** Position reporting, so watch progress survives a stream we do not render. */
   onProgress?: (positionSeconds: number, durationSeconds: number) => void;
-  /**
-   * Transport state, reported up because the player's own control bar is the
-   * only transport for this engine and it has no `<video>` to learn from.
-   *
-   * Without this the play/pause button reads the element's events, which never
-   * fire here — so it showed "Play" over a film that was playing, and the first
-   * press paused it. The engine is the authority; the button renders what the
-   * engine says.
-   */
-  onPausedChange?: (paused: boolean) => void;
   onEnded?: () => void;
   /** "Play it here instead" — the ffmpeg ladder, forced. */
   onFallbackToBuiltIn?: () => void;
@@ -82,6 +75,8 @@ export function trackLabel(track: MpvTrack, index: number): string {
 
 export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   url,
+  onSnapshot,
+  videoCovered,
   headers,
   title,
   capability,
@@ -92,7 +87,6 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   initialMuted,
   externalSubtitles,
   onProgress,
-  onPausedChange,
   onEnded,
   onFallbackToBuiltIn,
   onFindSubtitles,
@@ -103,22 +97,29 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   const [openError, setOpenError] = useState<string | null>(null);
   const endedRef = useRef(false);
 
-  useEffect(() => {
-    const unsubscribe = window.cloudstream?.onMpvUpdate((next) => setSnapshot(next));
-    void window.cloudstream?.getMpvSnapshot().then((response) => {
-      if (response?.ok && response.snapshot?.sessionId) setSnapshot(response.snapshot);
-    });
-    return () => unsubscribe?.();
-  }, []);
+  const stage = useRef<HTMLDivElement>(null);
+  const [embeddedSession, setEmbeddedSession] = useState<string>();
 
   useEffect(() => {
     let cancelled = false;
+    let sessionId: string | undefined;
+    let updates = 0;
+    const accept = (next: MpvSnapshot) => {
+      if (!cancelled && sessionId && next.sessionId === sessionId && next.url === url) {
+        updates++;
+        setSnapshot(next);
+      }
+    };
+    const unsubscribe = window.cloudstream?.onMpvUpdate(accept);
+    setSnapshot(null);
+    setEmbeddedSession(undefined);
     endedRef.current = false;
     setOpenError(null);
 
     void (async () => {
       const result = await window.cloudstream?.openInNativeEngine({
         url,
+        embed: true,
         headers,
         title,
         startSeconds,
@@ -133,18 +134,25 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
         onError?.(message);
         return;
       }
+      sessionId = result.sessionId;
+      if (result.embedded) setEmbeddedSession(sessionId);
+      const snapshotAtOpen = updates;
+      const current = await window.cloudstream?.getMpvSnapshot();
+      if (current?.snapshot && updates === snapshotAtOpen) accept(current.snapshot);
       /**
        * Subtitles are attached after the load rather than folded into it because
        * there can be several, and `sub-file` names one. The first is selected;
        * the rest sit in the menu.
        */
       for (const subtitle of externalSubtitles ?? []) {
+        if (cancelled) break;
         await window.cloudstream?.mpvAddSubtitle(subtitle.url, subtitle.name, subtitle.language);
       }
     })();
 
     return () => {
       cancelled = true;
+      unsubscribe?.();
       /**
        * Quit, not merely stopped. mpv renders into its own OS window, so an
        * idle process leaves a blank window floating over the app for every
@@ -160,8 +168,8 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
 
   // Progress and end-of-file, reported up so the library and next-episode logic
   // behave exactly as they do for a stream we render ourselves.
-  useEffect(() => {
-    if (!snapshot) return;
+  const reportSnapshot = useEffectEvent((snapshot: MpvSnapshot) => {
+    onSnapshot(snapshot);
 
     if (snapshot.state === 'error' && snapshot.error) {
       setOpenError(snapshot.error);
@@ -185,23 +193,18 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       onRecovered?.();
     }
 
-    if (snapshot.positionSeconds >= 0) {
+    if (snapshot.state !== 'loading' && snapshot.state !== 'idle' && snapshot.positionSeconds >= 0) {
       onProgress?.(snapshot.positionSeconds, snapshot.durationSeconds);
     }
-
-    /**
-     * Anything that is not `playing` reads as paused to the control bar.
-     * Buffering is deliberately *not* folded into the player's `isBuffering`:
-     * that flag drives an overlay that says "Buffering from peers…", which is a
-     * torrent's story and a lie about an HTTP stream. The stage says so itself.
-     */
-    onPausedChange?.(snapshot.paused || snapshot.state !== 'playing');
 
     if (snapshot.state === 'ended' && !endedRef.current) {
       endedRef.current = true;
       onEnded?.();
     }
-  }, [snapshot, url, openError, onProgress, onPausedChange, onEnded, onError, onRecovered]);
+  });
+  useEffect(() => {
+    if (snapshot?.url === url) reportSnapshot(snapshot);
+  }, [snapshot, url]);
 
   const loading = !snapshot || snapshot.state === 'loading' || snapshot.state === 'buffering';
 
@@ -237,37 +240,42 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
    * player owns the error surface now — one message, and every action that
    * might actually help beside it.
    */
+  useLayoutEffect(() => {
+    if (!embeddedSession || !stage.current) return;
+    return trackMpvViewport(stage.current, embeddedSession, videoCovered || Boolean(openError));
+  }, [embeddedSession, videoCovered, openError]);
+
   if (openError) return null;
 
   return (
-    <div className="native-stage">
+    <div ref={stage} className={embeddedSession ? 'native-stage native-stage--embedded' : 'native-stage'}>
       <div className="native-stage__surface">
-        {loading ? (
+        {embeddedSession && <div className="native-stage__picture">{loading && <span role="status">Getting video ready…</span>}</div>}
+        {!embeddedSession && (loading ? (
           <>
             <Loader2 className="spin" size={36} />
-            <p>Starting the native engine…</p>
+            <p>Opening video…</p>
           </>
         ) : (
           <>
             <Cpu size={34} />
-            <p>Playing in the native engine window</p>
+            <p>Video is open in a separate window</p>
           </>
-        )}
-        <span className="muted native-stage__detail">
+        ))}
+        {!embeddedSession && <span className="muted native-stage__detail">
           {decoderNote ??
             (video
               ? `${video.codec.toUpperCase()} ${video.bitDepth > 8 ? `${video.bitDepth}-bit ` : ''}${video.width}×${video.height}`
               : capability.explanation)}
-        </span>
-        <span className="muted native-stage__why">
+        </span>}
+        {!embeddedSession && <span className="muted native-stage__why">
           {/**
            * Why the video is not in this window is the question a viewer will
            * actually have, so it is answered on the surface rather than in a
            * tooltip. Nothing re-encodes here, which is the whole benefit.
            */}
-          This stream is decoded on the GPU, untouched — full resolution, HDR and
-          the original audio layout are preserved. The player controls below drive it.
-        </span>
+          Use the controls below to pause, seek or change tracks.
+        </span>}
 
         {/*
           Only what the player's own control bar cannot do.
@@ -374,7 +382,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
               </button>
             )}
 
-            <button
+            {!embeddedSession && <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() =>
@@ -383,9 +391,9 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
               title="Fullscreen the engine's own window"
             >
               <Maximize size={14} /> Fullscreen
-            </button>
+            </button>}
 
-            {onFallbackToBuiltIn && (
+            {onFallbackToBuiltIn && !embeddedSession && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"

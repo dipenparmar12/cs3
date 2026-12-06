@@ -7051,6 +7051,15 @@
    so the decoder note is never behind the seek control. */
 .native-stage__surface { padding-bottom: 5.5rem; }
 
+.native-stage--embedded .native-stage__surface { padding: 0; overflow: hidden; }
+.native-stage__picture { flex: 1; min-height: 0; width: 100%; background: #000; display: grid; place-items: center; }
+.native-stage--embedded .native-stage__tracks { margin: 0 0 0.25rem; }
+.player:has(.native-stage--embedded) :is(.player__controls, .player__top, .player-mini__top, .player-mini__bar) {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
 /* --- delete-download confirmation ----------------------------------------
    Two choices presented as equal-weight targets rather than an OK/Cancel pair,
    because they are genuinely different actions and neither is "the default".

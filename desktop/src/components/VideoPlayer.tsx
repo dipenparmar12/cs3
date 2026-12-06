@@ -1465,141 +1465,82 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * Drives the timeline, play/pause state, volume, track list, and buffer
    * directly from the engine's decoder clock over IPC.
    */
-  useEffect(() => {
-    if (!isNativeEngine) return;
+  const lastMpvReadySession = useRef('');
+  const handleMpvSnapshot = (snapshot: MpvSnapshot) => {
+    if ((snapshot.state === 'playing' || snapshot.state === 'paused') && lastMpvReadySession.current !== snapshot.sessionId) {
+      lastMpvReadySession.current = snapshot.sessionId;
+      setMpvOpenCount((n) => n + 1);
+    }
+    if (snapshot.state === 'playing') {
+      setIsPlaying(true);
+      setHasStartedPlayback(true);
+      setIsMpvBuffering(false);
+    } else if (snapshot.state === 'paused') {
+      setIsPlaying(false);
+      setIsMpvBuffering(false);
+    } else if (snapshot.state === 'buffering') {
+      setIsMpvBuffering(true);
+    } else if (snapshot.state === 'ended') {
+      setIsPlaying(false);
+      setIsMpvBuffering(false);
+    }
+    if (snapshot.positionSeconds > 0) {
+      setHasStartedPlayback(true);
+    }
+    setBufferedRanges(mpvBufferedRanges(snapshot));
+    /**
+     * mpv's own window is a second controller, so its levels are adopted —
+     * but not while a change made *here* is still on its way there.
+     *
+     * Every push to mpv comes back as a `property-change` observation, and
+     * during a drag those arrive interleaved with newer local values. Without
+     * the window the slider stutters backwards for as long as the viewer
+     * holds it, which is the reported flakiness. `clampVolume` is what stops
+     * a boosted level (mpv allows up to `volume-max`) reaching the element's
+     * setter, which throws outside [0,1].
+     */
+    if (!audioEchoActive()) {
+      const percent =
+        typeof snapshot.volume === 'number' && Number.isFinite(snapshot.volume)
+          ? Math.round(clampVolume(snapshot.volume / 100) * 100)
+          : toEnginePercent(audioSettings.current.volume);
+      const muted =
+        typeof snapshot.muted === 'boolean' ? snapshot.muted : audioSettings.current.muted;
+      const rate = typeof snapshot.speed === 'number' && snapshot.speed > 0 ? snapshot.speed : 1;
 
-    let lastState: MpvSnapshot['state'] | null = null;
-    const dispose = window.cloudstream?.onMpvUpdate((snapshot: MpvSnapshot) => {
-      // Leaving `loading` means the file is open: the moment subtitle
-      // properties stop being discarded by the next `loadfile`.
-      if (lastState === 'loading' && snapshot.state !== 'loading') setMpvOpenCount((n) => n + 1);
-      lastState = snapshot.state;
-      if (snapshot.state === 'playing') {
-        setIsPlaying(true);
-        setHasStartedPlayback(true);
-        setIsMpvBuffering(false);
-      } else if (snapshot.state === 'paused') {
-        setIsPlaying(false);
-        setIsMpvBuffering(false);
-      } else if (snapshot.state === 'buffering') {
-        setIsMpvBuffering(true);
-      } else if (snapshot.state === 'ended') {
-        setIsPlaying(false);
-        setIsMpvBuffering(false);
+      setVolume(percent / 100);
+      setIsMuted(muted);
+      if (typeof snapshot.speed === 'number' && snapshot.speed > 0) setSpeed(rate);
+      // Recorded, so adopting mpv's level does not immediately send that same
+      // level back to mpv. See `engineAudio`.
+      adoptEngineAudio(percent, muted, rate);
+    }
+    if (snapshot.audioTracks && snapshot.audioTracks.length > 0) {
+      setAudioTracks(
+        snapshot.audioTracks.map((t, idx) => ({
+          id: t.id,
+          label: trackLabel(t, idx),
+          language: t.language,
+          active: t.selected || t.id === snapshot.selectedAudioId,
+        }))
+      );
+      if (snapshot.selectedAudioId != null) {
+        setActiveAudioTrack(snapshot.selectedAudioId);
       }
-      if (snapshot.positionSeconds > 0) {
-        setHasStartedPlayback(true);
+    }
+    if (snapshot.videoTracks && snapshot.videoTracks.length > 0) {
+      setQualities(
+        snapshot.videoTracks.map((t, idx) => ({
+          level: t.id,
+          label: t.title || (t.codec ? `${t.codec.toUpperCase()} (${idx + 1})` : `Track ${idx + 1}`),
+          detail: t.codec,
+        }))
+      );
+      if (snapshot.selectedVideoId != null) {
+        setQuality(snapshot.selectedVideoId);
       }
-      if (snapshot.positionSeconds >= 0) {
-        setCurrentTime(snapshot.positionSeconds);
-      }
-      if (snapshot.durationSeconds > 0) {
-        setDuration(snapshot.durationSeconds);
-      }
-      setBufferedRanges(mpvBufferedRanges(snapshot));
-      /**
-       * mpv's own window is a second controller, so its levels are adopted —
-       * but not while a change made *here* is still on its way there.
-       *
-       * Every push to mpv comes back as a `property-change` observation, and
-       * during a drag those arrive interleaved with newer local values. Without
-       * the window the slider stutters backwards for as long as the viewer
-       * holds it, which is the reported flakiness. `clampVolume` is what stops
-       * a boosted level (mpv allows up to `volume-max`) reaching the element's
-       * setter, which throws outside [0,1].
-       */
-      if (!audioEchoActive()) {
-        const percent =
-          typeof snapshot.volume === 'number' && Number.isFinite(snapshot.volume)
-            ? Math.round(clampVolume(snapshot.volume / 100) * 100)
-            : toEnginePercent(audioSettings.current.volume);
-        const muted =
-          typeof snapshot.muted === 'boolean' ? snapshot.muted : audioSettings.current.muted;
-        const rate = typeof snapshot.speed === 'number' && snapshot.speed > 0 ? snapshot.speed : 1;
-
-        setVolume(percent / 100);
-        setIsMuted(muted);
-        if (typeof snapshot.speed === 'number' && snapshot.speed > 0) setSpeed(rate);
-        // Recorded, so adopting mpv's level does not immediately send that same
-        // level back to mpv. See `engineAudio`.
-        adoptEngineAudio(percent, muted, rate);
-      }
-      if (snapshot.audioTracks && snapshot.audioTracks.length > 0) {
-        setAudioTracks(
-          snapshot.audioTracks.map((t, idx) => ({
-            id: t.id,
-            label: trackLabel(t, idx),
-            language: t.language,
-            active: t.selected || t.id === snapshot.selectedAudioId,
-          }))
-        );
-        if (snapshot.selectedAudioId != null) {
-          setActiveAudioTrack(snapshot.selectedAudioId);
-        }
-      }
-      if (snapshot.videoTracks && snapshot.videoTracks.length > 0) {
-        setQualities(
-          snapshot.videoTracks.map((t, idx) => ({
-            level: t.id,
-            label: t.title || (t.codec ? `${t.codec.toUpperCase()} (${idx + 1})` : `Track ${idx + 1}`),
-            detail: t.codec,
-          }))
-        );
-        if (snapshot.selectedVideoId != null) {
-          setQuality(snapshot.selectedVideoId);
-        }
-      }
-      if (snapshot.state === 'error' && snapshot.error) {
-        setError(snapshot.error);
-      }
-    });
-
-    void window.cloudstream?.getMpvSnapshot().then((res) => {
-      if (res?.ok && res.snapshot?.sessionId) {
-        const s = res.snapshot;
-        const playing = !s.paused && (s.state === 'playing' || s.state === 'loading');
-        setIsPlaying(playing);
-        if (s.state === 'playing' || s.positionSeconds > 0) {
-          setHasStartedPlayback(true);
-        }
-        if (s.state === 'buffering') {
-          setIsMpvBuffering(true);
-        }
-        if (s.positionSeconds >= 0) setCurrentTime(s.positionSeconds);
-        if (s.durationSeconds > 0) setDuration(s.durationSeconds);
-        setBufferedRanges(mpvBufferedRanges(s));
-        if (s.videoTracks && s.videoTracks.length > 0) {
-          setQualities(
-            s.videoTracks.map((t, idx) => ({
-              level: t.id,
-              label: t.title || (t.codec ? `${t.codec.toUpperCase()} (${idx + 1})` : `Track ${idx + 1}`),
-              detail: t.codec,
-            }))
-          );
-          if (s.selectedVideoId != null) {
-            setQuality(s.selectedVideoId);
-          }
-        }
-        if (s.audioTracks && s.audioTracks.length > 0) {
-          setAudioTracks(
-            s.audioTracks.map((t, idx) => ({
-              id: t.id,
-              label: trackLabel(t, idx),
-              language: t.language,
-              active: t.selected || t.id === s.selectedAudioId,
-            }))
-          );
-          if (s.selectedAudioId != null) {
-            setActiveAudioTrack(s.selectedAudioId);
-          }
-        }
-      }
-    });
-
-    return () => {
-      dispose?.();
-    };
-  }, [isNativeEngine, audioEchoActive, adoptEngineAudio, setBufferedRanges]);
+    }
+  };
   const probeFailure = capability?.failure ?? null;
   const probeFailureRef = useRef<typeof probeFailure>(null);
   /**
@@ -5467,6 +5408,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {isNativeEngine && capability && prepared?.playbackUrl && (
         <NativeEngineStage
           url={prepared.playbackUrl}
+          onSnapshot={handleMpvSnapshot}
+          videoCovered={Boolean(suppressPlayerOverlay || privacy.state !== 'open' || panelOpen ||
+            sourcePanelOpen || subtitlePanelOpen || downloadPanelOpen || activeMenuCount || error ||
+            switchingTo || switchError || isResolving || isInspecting || showUpNext ||
+            (floatingMode === 'background' && showMini))}
           headers={activeSource?.directHeaders}
           title={episodeTitle ? `${title} — ${episodeTitle}` : title}
           capability={capability}
@@ -5491,11 +5437,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               durationRef.current = total;
             }
           }}
-          /* The player's control bar is the only transport for this engine, and
-             it has no element to learn from — so the engine tells it. Without
-             this the button read "Play" over a film that was playing, and the
-             first press paused it. */
-          onPausedChange={(paused) => setIsPlaying(!paused)}
           onEnded={() => {
             if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
           }}
@@ -5644,7 +5585,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               untrue, and said to a viewer it is a word they did not ask to
               learn — so the peer count and the swarm go together, behind the
               mode, and standard mode gets the one fact that is always true. */}
-          <p>{isDeveloper ? 'Buffering from peers…' : 'Buffering…'}</p>
+          <p>{isDeveloper && stats ? 'Buffering from peers…' : 'Buffering…'}</p>
           {/* Connected, and the opening of the file is still on its way: said
               in both modes, because "Buffering…" alone at 0:00 reads as stuck. */}
           {stats && !hasStartedPlayback && startOfFilePercent(stats) !== null && (

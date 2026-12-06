@@ -85,6 +85,7 @@ import {
 } from './platform/toolResolver.ts';
 import { FastChunkDownloader, type DownloadProgress } from './fastDownloader';
 import { spawn } from 'child_process';
+import { createMpvWindowsSurface } from './media/mpvWindowsSurface';
 import { MpvEngine } from './media/mpvEngine';
 import { TorrentEngine } from './torrent/torrentEngine';
 import { ContentService, type SourceQuery } from './contentService';
@@ -127,7 +128,7 @@ import type {
   PlaybackRuntimeReport,
   ProbeFailure,
 } from '../src/types/media';
-import type { MpvOpenRequest } from '../src/types/mpv';
+import type { MpvOpenRequest, MpvViewport } from '../src/types/mpv';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
@@ -898,6 +899,9 @@ function mpvToExternalSnapshot(snapshot: MpvSnapshot): ExternalPlaybackSnapshot 
     error: snapshot.error,
   };
 }
+
+let mpvSurface: ReturnType<typeof createMpvWindowsSurface> | undefined;
+let surfaceSession: string | undefined;
 
 const mpvEngine = new MpvEngine({
   resolveBinary: (name) => binaryDownloader.resolveBinary(name),
@@ -1752,6 +1756,9 @@ function createWindow() {
   }
 
   mainWindow.on('closed', () => {
+    // Windows destroys child windows together with their parent.
+    mpvSurface = undefined;
+    surfaceSession = undefined;
     mainWindow = null;
   });
 }
@@ -4238,6 +4245,8 @@ ipcMain.handle('external:open', async (_, playerId: string, url: string) => {
      * second, dumber client gets the full contract — track lists, property
      * observation, seek that reports back — from code that is already tested.
      */
+    surfaceSession = undefined;
+    mpvSurface?.layout(null);
     const result = await mpvEngine.open({ url, title: 'CloudStream' });
     return { ...result, capability: result.ok ? 'full' : 'none', engine: 'mpv' };
   }
@@ -4569,8 +4578,24 @@ ipcMain.handle('media:getPlaybackDiagnostics', async (_, sessionId?: string) => 
  */
 ipcMain.handle('mpv:status', async () => ({ ok: true, status: await mpvEngine.status() }));
 
-ipcMain.handle('mpv:open', async (_, request: MpvOpenRequest) => {
-  const result = await mpvEngine.open(request);
+ipcMain.handle('mpv:setViewport', (event, sessionId: string, bounds: MpvViewport | null) => {
+  if (!mpvSurface || !sessionId || sessionId !== surfaceSession || event.sender !== mainWindow?.webContents) return false;
+  mpvSurface.layout(bounds);
+  return true;
+});
+
+ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
+  let handle: string | undefined;
+  if (request.embed && process.platform === 'win32' && mainWindow && event.sender === mainWindow.webContents) {
+    try {
+      mpvSurface ??= createMpvWindowsSurface(mainWindow.getNativeWindowHandle());
+      handle = mpvSurface.handle;
+    } catch (error) {
+      console.warn('[mpv] Could not create the in-app video surface:', error);
+    }
+  }
+  const result = await mpvEngine.open(request, handle);
+  surfaceSession = result.embedded ? result.sessionId : undefined;
   if (!result.ok) {
     diagnostics.record({
       level: 'error',
@@ -4621,7 +4646,11 @@ ipcMain.handle('mpv:setSubtitleDelay', async (_, seconds: number) =>
 ipcMain.handle('mpv:setSubtitleStyle', async (_, properties: Record<string, unknown>) =>
   mpvEngine.setSubtitleStyle(properties)
 );
-ipcMain.handle('mpv:stop', async () => mpvEngine.stop());
+ipcMain.handle('mpv:stop', async () => {
+  surfaceSession = undefined;
+  mpvSurface?.layout(null);
+  return mpvEngine.stop();
+});
 
 /** A pull for the current state, for a player that mounted mid-playback. */
 ipcMain.handle('mpv:snapshot', async () => ({ ok: true, snapshot: mpvEngine.snapshot() }));

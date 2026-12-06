@@ -163,6 +163,7 @@ import type {
   MpvCommandResult,
   MpvEngineStatus,
   MpvOpenRequest,
+  MpvViewport,
   MpvSnapshot,
 } from '../src/types/mpv';
 
@@ -883,6 +884,7 @@ export interface CloudStreamElectronAPI {
    * `preparePlaybackStream`, which inspects the source first.
    */
   getMpvStatus: () => Promise<Envelope & { status: MpvEngineStatus }>;
+  setMpvViewport: (sessionId: string, bounds: MpvViewport | null) => Promise<boolean>;
   openInNativeEngine: (request: MpvOpenRequest) => Promise<MpvCommandResult>;
   mpvSetPaused: (paused: boolean) => Promise<MpvCommandResult>;
   mpvSeek: (seconds: number) => Promise<MpvCommandResult>;
@@ -2355,6 +2357,7 @@ const api: CloudStreamElectronAPI = {
   openExternalLink: (url) => ipcRenderer.invoke('shell:openExternal', url),
 
   getMpvStatus: () => ipcRenderer.invoke('mpv:status'),
+  setMpvViewport: (sessionId, bounds) => ipcRenderer.invoke('mpv:setViewport', sessionId, bounds),
   openInNativeEngine: (request) => ipcRenderer.invoke('mpv:open', request),
   mpvSetPaused: (paused) => ipcRenderer.invoke('mpv:setPaused', paused),
   mpvSeek: (seconds) => ipcRenderer.invoke('mpv:seek', seconds),

@@ -118,14 +118,14 @@ export interface MpvOpenRequest {
    */
   audioLanguage?: string;
   subtitleUrl?: string;
-  /**
-   * A native window handle to render into, passed straight to `--wid`.
-   *
-   * Unused today — the engine renders into its own window. It is here because
-   * embedding is the one change that would otherwise reach into every layer of
-   * this contract at once.
-   */
-  windowHandle?: string;
+  embed?: boolean;
+}
+
+export interface MpvViewport {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface MpvCommandResult {
@@ -133,6 +133,7 @@ export interface MpvCommandResult {
   error?: string;
   data?: unknown;
   sessionId?: string;
+  embedded?: boolean;
 }
 
 export interface MpvEngineStatus {
