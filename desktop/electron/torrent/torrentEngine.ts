@@ -7,7 +7,7 @@ import type { NodeServer, Torrent, TorrentFile } from 'webtorrent';
 import type { TorrentFileEntry, TorrentStreamStats } from '../../src/types/torrent';
 import { parseReleaseName } from './releaseParser';
 import { fileFitsEpisode } from '../cs3/episodeMatch.ts';
-import { DEFAULT_TRACKERS, mergeTrackers, trackersFromMagnet } from './indexers/base';
+import { DEFAULT_TRACKERS, trackersFromMagnet } from './indexers/base';
 import {
   censusPeers,
   diagnoseSwarm,
@@ -528,6 +528,8 @@ export class TorrentEngine {
       dhtPort,
       lsd: true,
       webSeeds: true,
+      // WebTorrent adds client trackers only for public torrents.
+      tracker: { announce: [...DEFAULT_TRACKERS] },
       /**
        * Peer exchange, which WebTorrent enables by default and which is stated
        * here so nobody removes it as noise. On a swarm whose tracker is slow or
@@ -1110,7 +1112,7 @@ export class TorrentEngine {
          * cache exists to make faster — a swarm that got quieter the second
          * time reads as the release dying, not as a cache.
          */
-        announce: mergeTrackers(DEFAULT_TRACKERS, trackersFromMagnet(torrentId)),
+        announce: cached ? trackersFromMagnet(torrentId) : undefined,
         // WebTorrent's default is 4. A web seed is plain HTTP and its
         // throughput scales with parallel requests like any other download, so
         // 4 is a ceiling the server never asked for — and a web seed is the one

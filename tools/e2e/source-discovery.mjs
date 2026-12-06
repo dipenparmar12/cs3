@@ -42,6 +42,7 @@ function compile() {
     [
       path.join(APP, 'electron', 'playbackSession.ts'),
       '--ignoreConfig',
+      '--rewriteRelativeImportExtensions',
       '--outDir', out,
       '--module', 'commonjs',
       '--target', 'es2022',
@@ -93,6 +94,7 @@ function source(name) {
  */
 function fakeContent(steps, gapMs = 20) {
   return {
+    peekCachedSources: () => [],
     getSources: async (_request, onProgress, options = {}) => {
       const all = [];
       for (let i = 0; i < steps.length; i++) {

@@ -94,10 +94,11 @@ const INFOHASH_B32_RE = /\b([a-z2-7]{32})\b/i;
 
 /** Extracts a normalised lowercase hex infohash from a magnet URI. */
 export function infoHashFromMagnet(magnet: string): string | undefined {
-  const xt = magnet.match(/xt=urn:btih:([^&]+)/i);
+  const query = magnet.indexOf('?');
+  if (query < 0) return undefined;
+  const xt = new URLSearchParams(magnet.slice(query + 1)).getAll('xt').find(value => /^urn:btih:/i.test(value));
   if (!xt) return undefined;
-
-  const value = decodeURIComponent(xt[1]);
+  const value = xt.slice('urn:btih:'.length);
   if (INFOHASH_HEX_RE.test(value)) return value.toLowerCase();
 
   // Base32 infohashes appear on some older trackers; convert to hex.
@@ -240,8 +241,11 @@ export function parseIntSafe(value: unknown, fallback = 0): number {
  * It is not a real infohash and must never be handed to the torrent engine;
  * `directUrl` being set is what keeps it off that path.
  */
-export function directSourceIdentity(address: string): string {
-  return `ext-${createHash('sha1').update(address).digest('hex').slice(0, 20)}`;
+export function directSourceIdentity(address: string, headers?: Record<string, string>): string {
+  const fields = Object.entries(headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]);
+  fields.sort(([left], [right]) => left.localeCompare(right));
+  const identity = fields.length ? JSON.stringify([address, fields]) : address;
+  return `ext-${createHash('sha1').update(identity).digest('hex').slice(0, 20)}`;
 }
 
 /**
@@ -271,7 +275,7 @@ export function finaliseResult(
    */
   if (raw.directUrl) {
     return {
-      infoHash: directSourceIdentity(raw.directUrl),
+      infoHash: directSourceIdentity(raw.directUrl, raw.directHeaders),
       title: raw.title,
       magnet: '',
       directUrl: raw.directUrl,

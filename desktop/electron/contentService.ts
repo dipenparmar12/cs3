@@ -221,6 +221,7 @@ export interface SourceResponse {
 
 /** Extracts `?s=1&e=2` appended to episode URLs by the metadata provider. */
 function parseEpisodeParams(url: string): { season?: number; episode?: number } {
+  if (!url.startsWith('cs3meta://')) return {};
   const query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '';
   if (!query) return {};
   const params = new URLSearchParams(query);
@@ -288,6 +289,8 @@ function describeLinkShape(link: ExtractorLink): string {
 }
 
 function stripQuery(url: string): string {
+  // Only catalogue episode addresses add synthetic ?s= and &e= parameters.
+  if (!url.startsWith('cs3meta://')) return url;
   const index = url.indexOf('?');
   return index >= 0 ? url.slice(0, index) : url;
 }
@@ -1311,7 +1314,7 @@ export class ContentService {
     // A magnet needs no search at all — it *is* the source.
     if (base.startsWith('magnet:')) {
       const infoHash = infoHashFromMagnet(base) ?? '';
-      const title = decodeURIComponent(base.match(/dn=([^&]+)/)?.[1] ?? 'Magnet link');
+      const title = new URL(base).searchParams.get('dn') || 'Magnet link';
       const sources: TorrentResult[] = [
         {
           infoHash,
@@ -2230,7 +2233,7 @@ export class ContentService {
          */
         const identity =
           (address.startsWith('magnet:') ? infoHashFromMagnet(address) : null) ||
-          directSourceIdentity(address);
+          directSourceIdentity(address, torrent ? undefined : link.headers);
 
         /**
          * A torrent from a provider goes to the torrent engine, not the proxy.
@@ -2392,7 +2395,7 @@ export class ContentService {
       .map((link, index) => {
         const release = parseReleaseName(link.name || link.source || 'Stream');
         return {
-          infoHash: directSourceIdentity(link.url),
+          infoHash: directSourceIdentity(link.url, link.headers),
           magnet: '',
           torrentUrl: undefined,
           directUrl: link.url,

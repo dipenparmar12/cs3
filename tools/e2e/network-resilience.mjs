@@ -62,6 +62,7 @@ function compileModules() {
       path.join(APP, 'electron', 'networkResilience.ts'),
       path.join(APP, 'electron', 'mediaProxy.ts'),
       '--ignoreConfig',
+      '--rewriteRelativeImportExtensions',
       '--outDir', out,
       '--module', 'commonjs',
       '--target', 'es2022',
