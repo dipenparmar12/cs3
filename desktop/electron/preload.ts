@@ -1573,6 +1573,7 @@ export interface CloudStreamElectronAPI {
   }) => Promise<Envelope>;
 
   // Extensions
+  discoverRepositories: () => Promise<{ addresses: string[]; stale: boolean }>;
   getOfficialRepositories: () => Promise<OfficialRepository[]>;
   fetchRepository: (
     repoUrl: string
@@ -2584,6 +2585,7 @@ const api: CloudStreamElectronAPI = {
   applyProviderAutoEnable: () => ipcRenderer.invoke('analytics:applyAutoEnable'),
   recordProviderOutcome: (input) => ipcRenderer.invoke('analytics:observe', input),
 
+  discoverRepositories: () => ipcRenderer.invoke('extension:discoverRepositories'),
   getOfficialRepositories: () => ipcRenderer.invoke('extension:getOfficialRepositories'),
   fetchRepository: (repoUrl) => ipcRenderer.invoke('extension:fetchRepository', repoUrl),
   peekRepository: (repoUrl) => ipcRenderer.invoke('extension:peekRepository', repoUrl),

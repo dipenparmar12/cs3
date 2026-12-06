@@ -129,6 +129,7 @@ import type {
   ProbeFailure,
 } from '../src/types/media';
 import type { MpvOpenRequest, MpvViewport } from '../src/types/mpv';
+import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
@@ -5978,6 +5979,9 @@ ipcMain.handle('binary:setupAll', async () => {
  */
 
 // --- extensions ----------------------------------------------------------
+
+const repositoryDirectory = new RepositoryDirectory();
+ipcMain.handle('extension:discoverRepositories', async () => repositoryDirectory.read(fetch));
 
 /** Adult repositories are absent from this list until the user opts in. */
 ipcMain.handle('extension:getOfficialRepositories', async () => bootstrap.visibleRepositories());

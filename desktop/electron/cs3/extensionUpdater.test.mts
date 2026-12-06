@@ -111,6 +111,19 @@ const local = (over: Partial<SitePlugin> = {}) => ({
   meta: { ...remote({ version: 6, fileHash: 'aaaa' }), repositoryUrl: RAW, ...over },
 });
 
+test('restoring an ignored update makes its cached candidate actionable immediately', async () => {
+  const datastore = fakeDatastore();
+  const { plugins } = fakePlugins({ repositories: [RAW], catalogue: { [RAW]: [remote()] }, installed: [local()] });
+  const updater = new ExtensionUpdater(datastore, plugins);
+  await updater.checkForUpdates();
+  updater.ignoreUpdate('ShowBox');
+  await updater.checkForUpdates();
+  assert.equal(updater.getCachedUpdates()[0]?.ignored, true);
+  updater.unignoreUpdate('ShowBox');
+  assert.equal(updater.getIgnoredUpdates().ShowBox, undefined);
+  assert.equal(updater.getCachedUpdates()[0]?.ignored, false);
+});
+
 // --- 1: "update everything" means everything out of date now ----------------
 
 test('update-all re-checks rather than trusting a persisted snapshot', async () => {

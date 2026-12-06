@@ -376,6 +376,13 @@ export class ExtensionUpdater {
     const ignored = this.getIgnoredUpdates();
     if (internalName in ignored) {
       delete ignored[internalName];
+      const cached = this.getCachedUpdates();
+      const restored = cached.find(update => update.internalName === internalName);
+      if (restored) {
+        restored.ignored = false;
+        delete restored.ignoredReason;
+        this.datastore.setObject(CACHED_UPDATES_KEY, cached);
+      }
       this.datastore.setObject(IGNORED_UPDATES_KEY, ignored);
       logger.info('extension_update_unignored', { internalName });
       this.emit('extension:ignoredUpdatesChanged', ignored);

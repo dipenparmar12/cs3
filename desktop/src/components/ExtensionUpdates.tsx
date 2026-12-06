@@ -159,6 +159,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           const map = payload as Record<string, IgnoredExtensionUpdate>;
           if (map && typeof map === 'object') {
             setIgnoredUpdates(map);
+            setUpdates(current => current.map(update => map[update.internalName] ? update : { ...update, ignored: false }));
           }
           break;
         }
@@ -214,7 +215,9 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
 
       const nonIgnoredCount = safeUpdates.filter((u) => !u.ignored).length;
       setMessage(
-        nonIgnoredCount === 0
+        response.result.warnings?.length
+          ? { text: `The check was incomplete. ${nonIgnoredCount} updates found. Try checking again.`, isError: true }
+          : nonIgnoredCount === 0
           ? {
               text: `All active extensions are up to date (${response.result.repositoriesChecked ?? 0} repos checked).`,
               isError: false,
@@ -300,13 +303,16 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     setChecking(true);
     try {
       const response = await api.checkExtensionUpdates();
-      const fresh = response.ok && response.result ? response.result.updates ?? [] : updates;
+      if (!response.ok || !response.result) throw new Error(response.error || 'Could not check for updates. Try again.');
+      const fresh = response.result.updates ?? [];
       setUpdates(fresh);
       fetchIgnored();
 
       const actionable = fresh.filter((u) => !u.ignored && !ignoredUpdates[u.internalName]);
       if (actionable.length === 0) {
-        setMessage({ text: 'All active extensions are already up to date.', isError: false });
+        setMessage(response.result.warnings?.length
+          ? { text: 'The update check was incomplete. Try checking again.', isError: true }
+          : { text: 'No updates available for active extensions.', isError: false });
         return;
       }
       void enqueueUpdates(actionable);
@@ -388,7 +394,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           <strong>
             {activeUpdates.length > 0
               ? `${activeUpdates.length} update${activeUpdates.length === 1 ? '' : 's'} available`
-              : 'Everything is up to date'}
+              : ignoredList.length ? 'No active updates' : 'No pending updates'}
           </strong>
           <span className="ext-updates__meta">
             {[
@@ -563,6 +569,11 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             {showIgnored ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             Ignored ({ignoredList.length})
           </button>
+          {showIgnored && ignoredList.length > 1 && (
+            <Button size="compact" variant="ambient" disabled={busyUpdating || checking} onClick={() => void enqueueUpdates(ignoredList)}>
+              Retry all ignored updates
+            </Button>
+          )}
           {showIgnored && (
             <ul className="ext-updates__list">
               {ignoredList.map((item) => (
@@ -575,7 +586,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                   </span>
                   <span className="ext-updates__row-actions">
                     <Button size="compact" variant="ambient" onClick={() => unignoreUpdate(item.internalName)}>
-                      Unignore
+                      Restore update
                     </Button>
                     <Button
                       size="compact"

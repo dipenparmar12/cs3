@@ -50,6 +50,7 @@ export function useExtensionCatalog() {
   const [busy, setBusy] = useState<string | null>(null);
   /** Guards against a slow refresh landing after the component has gone. */
   const alive = useRef(true);
+  const revision = useRef(0);
 
   useEffect(() => {
     alive.current = true;
@@ -59,6 +60,7 @@ export function useExtensionCatalog() {
   }, []);
 
   const refresh = useCallback(async () => {
+    const request = ++revision.current;
     const api = window.cloudstream;
     if (!api) {
       setState((current) => ({ ...current, loading: false, error: 'Bridge unavailable.' }));
@@ -73,7 +75,7 @@ export function useExtensionCatalog() {
         api.getOfficialRepositories(),
       ]);
 
-      if (!alive.current) return;
+      if (!alive.current || revision.current !== request) return;
       setState({
         tree: treeResponse?.tree ?? [],
         installedRepositories: repositories ?? [],
@@ -83,7 +85,7 @@ export function useExtensionCatalog() {
         error: treeResponse?.ok === false ? (treeResponse.error ?? null) : null,
       });
     } catch (error) {
-      if (!alive.current) return;
+      if (!alive.current || revision.current !== request) return;
       setState((current) => ({
         ...current,
         loading: false,

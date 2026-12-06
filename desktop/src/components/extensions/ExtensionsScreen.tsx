@@ -452,7 +452,7 @@ export const ExtensionsScreen: React.FC<{
                 {isUpdatesTab && updateCounts.pending === 0 && updateCounts.ignored > 0 && (
                   <span
                     className="ext-tab__badge ext-tab__badge--muted"
-                    title={`${updateCounts.ignored} update(s) ignored due to provider errors`}
+                    title={`${updateCounts.ignored} ignored update(s)`}
                   >
                     {updateCounts.ignored} ignored
                   </span>
@@ -634,6 +634,7 @@ export const ExtensionsScreen: React.FC<{
 
       {addingRepository && (
         <AddRepositoryDialog
+          knownAddresses={[...state.installedRepositories, ...state.official.map(repo => repo.rawRepoUrl)]}
           onAdd={(url) => void jobs.enqueue([{ kind: 'addRepository', url }])}
           onBrowse={(url) => {
             // Looking is Browse's job: show it there, opened under its row.
