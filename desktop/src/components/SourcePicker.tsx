@@ -30,6 +30,7 @@ import {
   type SourceFilterState,
 } from '../utils/sourceFilter';
 import { formatBytes } from '../utils/format';
+import { foldNewGroups } from './player/sourceGroupFold';
 
 export interface SourcePickerData {
   sources: TorrentResult[];
@@ -214,12 +215,13 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
   const groups = useMemo(() => groupSourcesByOrigin(displayedSources), [displayedSources]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
   const [collapsedOrigins, setCollapsedOrigins] = useState<Set<string>>(() => new Set());
-  const foldedFor = React.useRef<string | null>(null);
+  const seenOriginsRef = React.useRef<Set<string>>(new Set());
   useEffect(() => {
-    const signature = groups.map((g) => g.origin).join('|');
-    if (foldedFor.current === signature) return;
-    foldedFor.current = signature;
-    setCollapsedOrigins(displayedSources.length > 30 ? new Set(groups.slice(1).map((g) => g.origin)) : new Set());
+    const origins = groups.map((g) => g.origin);
+    setCollapsedOrigins((current) =>
+      foldNewGroups(current, seenOriginsRef.current, origins, displayedSources.length, undefined),
+    );
+    for (const origin of origins) seenOriginsRef.current.add(origin);
   }, [groups, displayedSources.length]);
 
   const renderSourceRow = (source: TorrentResult, index: number) => {

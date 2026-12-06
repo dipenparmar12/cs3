@@ -1271,17 +1271,26 @@ export class ContentService {
      * dropped here and re-resolved below.
      */
     if (!options.bypassCache) {
-      let cached = this.cache.read(this.cacheUrlFor(base, requestedScope), season, episode);
-      let scopeUsedForCache = requestedScope;
-      if ((!cached.hit || cached.fresh.length === 0) && requestedScope === 'origin') {
-        const allCached = this.cache.read(this.cacheUrlFor(base, 'all'), season, episode);
-        if (allCached.hit && allCached.fresh.length > 0) {
-          cached = allCached;
-          scopeUsedForCache = 'all';
+      // Merge still-fresh sources across both `origin` and `#all` caches so
+      // previously widened findings (e.g. torrents) never disappear when reopening
+      // a title whose origin provider also has a cached link.
+      const originCached = this.cache.read(this.cacheUrlFor(base, 'origin'), season, episode);
+      const allCached = this.cache.read(this.cacheUrlFor(base, 'all'), season, episode);
+      const mergedFresh: TorrentResult[] = [];
+      const seenHashes = new Set<string>();
+      const primary = requestedScope === 'all' ? [allCached, originCached] : [originCached, allCached];
+      for (const bucket of primary) {
+        for (const source of bucket.fresh) {
+          const id = source.infoHash || source.directUrl || source.title;
+          if (seenHashes.has(id)) continue;
+          seenHashes.add(id);
+          mergedFresh.push(source);
         }
       }
-      if (cached.hit && cached.fresh.length > 0) {
-        let usable = cached.fresh;
+      const hasAllFresh = allCached.hit && allCached.fresh.length > 0;
+      const scopeUsedForCache: SourceScope = hasAllFresh ? 'all' : requestedScope;
+      if (mergedFresh.length > 0) {
+        let usable = mergedFresh;
         if (this.scope.isActive()) {
           const sc = this.scope.get();
           if (sc.indexers.length === 0) {
@@ -1305,7 +1314,7 @@ export class ContentService {
             indexerOutcomes: [],
             query: { title: request.titleOverride ?? '', season, episode },
             scopeUsed: scopeUsedForCache,
-            canWiden: scopeUsedForCache === 'origin',
+            canWiden: !hasAllFresh,
           };
         }
       }
