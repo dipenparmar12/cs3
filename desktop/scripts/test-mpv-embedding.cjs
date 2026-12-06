@@ -36,6 +36,8 @@ app.whenReady().then(async () => {
     assert.ok(video && childOf(win.getNativeWindowHandle().readUInt32LE(), video), 'mpv draws into the Electron window');
     await engine.setPaused(true);
     await engine.seek(5);
+    await engine.setVolume(35);
+    await engine.setSpeed(1.25);
     surface.layout({ x: 15, y: 25, width: 460, height: 260 });
     const bounds = new Int32Array(4);
     for (let i = 0; i < 50; i++) {
@@ -44,10 +46,19 @@ app.whenReady().then(async () => {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     assert.deepEqual([...bounds], [0, 0, 460, 260]);
+    for (let i = 0; i < 50; i++) {
+      const { paused, positionSeconds, volume, speed } = engine.snapshot();
+      if (paused && Math.abs(positionSeconds - 5) <= 0.5 && volume === 35 && speed === 1.25) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const snapshot = engine.snapshot();
+    assert.ok(snapshot.paused);
+    assert.ok(Math.abs(snapshot.positionSeconds - 5) <= 0.5, 'the seek reached mpv');
+    assert.equal(snapshot.volume, 35);
+    assert.equal(snapshot.speed, 1.25);
     surface.layout(null);
     assert.equal(visible(video), 0);
-    assert.ok(engine.snapshot().paused);
-    console.log('Embedded child, advancing video, pause, resize and hide passed.');
+    console.log('Embedded child, advancing video, pause, seek, volume, speed, resize and hide passed.');
   } finally {
     await engine.shutdown();
     surface.destroy();
