@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
-import { CheckCircle2, ChevronDown, ChevronRight,
-  X, Play, RefreshCw, Loader2, Users, HardDrive, Radio, Check, AlertTriangle, Download, Filter,
-  Square, Globe, Link2, Package,
+import { CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
+  X, Play, RefreshCw, Loader2, Users, HardDrive, Check, AlertTriangle, Download, Filter,
+  Square, Globe, Link2,
 } from 'lucide-react';
 import type { TorrentResult } from '../../types/torrent';
 import { SourceFilterBar } from '../SourceFilterBar';
@@ -285,6 +285,12 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     const outcome = source.infoHash ? sourceStates?.[source.infoHash] : undefined;
     const playedBefore = !outcome && rememberedHash !== undefined && source.infoHash === rememberedHash;
 
+    const isTorrent = !source.directUrl && Boolean(source.magnet);
+    const metaDesc = describe(source, isDeveloper);
+    const sizeText = source.sizeBytes > 0 ? formatReleaseSize(source.sizeBytes) : '';
+    const hostLabel = host ?? source.indexerName;
+    const showOrigin = Boolean(chain && chain !== hostLabel);
+
     return (
       <li
         key={`${source.infoHash}-${rowIndex}`}
@@ -301,11 +307,11 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
           aria-label={`Play ${source.title}`}
         >
           {isSwitching ? (
-            <Loader2 className="spin" size={16} />
+            <Loader2 className="spin" size={13} />
           ) : isActive ? (
-            <Check size={16} />
+            <Check size={13} />
           ) : (
-            <Play size={16} fill="currentColor" />
+            <Play size={13} fill="currentColor" />
           )}
         </button>
 
@@ -315,8 +321,9 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
           className="player-panel__source-body"
           onClick={() => onSelect(source)}
           disabled={isSwitching}
+          title={showOrigin ? `${source.title}\n${chain}` : source.title}
         >
-          <strong>
+          <div className="player-panel__source-head">
             {outcome?.state === 'failed' && (
               <AlertTriangle
                 size={12}
@@ -335,85 +342,81 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 <title>{playedBefore ? 'Played last time' : 'Played in this session'}</title>
               </CheckCircle2>
             )}
-            {source.title}
-          </strong>
-          <span>{describe(source, isDeveloper)}</span>
-          {outcome?.state === 'failed' && outcome.verdict && outcome.verdict !== 'unplayable' && (
-            <span className="source-outcome-label">{verdictLabel(outcome.verdict)}</span>
-          )}
-          <div className="player-panel__source-facts">
-            <span title="Seeders">
-              <Users size={12} /> {source.seeders}
-            </span>
-            <span title="Size">
-              <HardDrive size={12} /> {formatReleaseSize(source.sizeBytes)}
-            </span>
-            <span title="Host or extractor this link points at">
-              <Radio size={12} /> {host ?? source.indexerName}
-            </span>
+            <strong>{source.title}</strong>
             {isActive && <span className="player-panel__now">Playing</span>}
           </div>
 
-          {/*
-            Where this actually came from.
-
-            `indexerName` above is the *extractor* for an extension link —
-            a file host the provider chose, like "Voe" or "Server 3". It
-            is not the provider, and showing only it means a source that
-            starts failing cannot be traced to whose code or whose
-            repository to turn off. The chain answers that.
-          */}
-          {chain && (
-            <div className="player-panel__source-origin" title={chain}>
-              <Package size={11} />
-              <span>{chain}</span>
-            </div>
-          )}
+          <div className="player-panel__source-meta">
+            {metaDesc && <span>{metaDesc}</span>}
+            {sizeText && (
+              <span title="Size">
+                <HardDrive size={10} /> {sizeText}
+              </span>
+            )}
+            {isTorrent && (
+              <span title="Seeders">
+                <Users size={10} /> {source.seeders}
+              </span>
+            )}
+            {hostLabel && <span title="Host or extractor">{hostLabel}</span>}
+            {isDeveloper && showOrigin && (
+              <span className="player-panel__source-chain" title={chain}>
+                {chain}
+              </span>
+            )}
+            {outcome?.state === 'failed' && outcome.verdict && outcome.verdict !== 'unplayable' && (
+              <span className="source-outcome-label">{verdictLabel(outcome.verdict)}</span>
+            )}
+          </div>
         </button>
 
-        {address && (
-          <button
-            className="player-panel__source-link"
-            onClick={() => void copyLink(source)}
-            title={`Copy this link — ${address.slice(0, 120)}`}
-            aria-label={`Copy the link for ${source.title}`}
-          >
-            {copiedLink === source.infoHash ? <Check size={14} /> : <Link2 size={14} />}
-          </button>
-        )}
+        <div className="player-panel__source-actions">
+          {address && (
+            <button
+              className="player-panel__source-link"
+              onClick={() => void copyLink(source)}
+              title={`Copy link — ${address.slice(0, 120)}`}
+              aria-label={`Copy the link for ${source.title}`}
+            >
+              {copiedLink === source.infoHash ? <Check size={13} /> : <Link2 size={13} />}
+            </button>
+          )}
 
-        {onDownload && (
-          <button
-            className="player-panel__source-download"
-            onClick={() => onDownload(source)}
-            title="Download this release"
-            aria-label={`Download ${source.title}`}
-          >
-            <Download size={15} />
-          </button>
-        )}
+          {onDownload && (
+            <button
+              className="player-panel__source-download"
+              onClick={() => onDownload(source)}
+              title="Download this release"
+              aria-label={`Download ${source.title}`}
+            >
+              <Download size={13} />
+            </button>
+          )}
+        </div>
       </li>
     );
   };
 
   if (!open) return null;
 
+  const allCollapsed = groups.length > 0 && collapsedCount >= groups.length;
+
   return (
     <aside ref={panelRef} className="player-panel player-panel--sources" aria-label="Stream sources">
       <header className="player-panel__head player-panel__head--sticky">
         <div>
-          <h3>Select a source</h3>
+          <h3>Sources</h3>
           <div className="player-panel__facts">
             <span>
-              {displayedSources.length} showing (of {sources.length} total)
-              {groups.length > 1 && ` · ${groups.length} sources`}
-              {cancelled && !searching && ' · search stopped'}
+              {displayedSources.length === sources.length
+                ? `${sources.length}`
+                : `${displayedSources.length} of ${sources.length}`}
+              {groups.length > 1 && ` · ${groups.length} providers`}
+              {cancelled && !searching && ' · stopped'}
             </span>
           </div>
         </div>
         <div className="player-panel__head-actions">
-          {/* Every source, with its provider, extension, repository and link —
-              for feeding a downloader, or for saying which provider is broken. */}
           <SourceExportButton
             sources={displayedSources}
             provenanceFor={provenanceFor}
@@ -425,25 +428,26 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             onClick={() => setShowFilterBar((v) => !v)}
             title="Filter and sort sources"
             aria-label="Filter sources"
+            aria-pressed={showFilterBar}
           >
-            <Filter size={18} />
+            <Filter size={16} />
           </button>
           <button className="icon-button" onClick={onClose} aria-label="Close source list">
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
       </header>
 
       {(groups.length > 1 || playingOrigin) && (
-        <nav className="player-panel__group-bar" aria-label="Jump to a source">
+        <nav className="player-panel__group-bar" aria-label="Jump to a provider">
           {playingOrigin && (
             <button
               type="button"
               className="player-panel__jump-playing"
               onClick={jumpToPlaying}
-              title={`Jump to currently playing source in ${playingOrigin}`}
+              title={`Jump to playing source in ${playingOrigin}`}
             >
-              <Play size={11} fill="currentColor" />
+              <Play size={10} fill="currentColor" />
               Playing
             </button>
           )}
@@ -469,62 +473,44 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             </div>
           )}
           {groups.length > 1 && (
-            <div className="player-panel__group-fold-actions">
-              {collapsedCount > 0 && (
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => setCollapsedOrigins(new Set())}
-                >
-                  Expand all
-                </button>
-              )}
-              {collapsedCount < groups.length && (
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => setCollapsedOrigins(new Set(groups.map((g) => g.origin)))}
-                >
-                  Collapse all
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              className="icon-button player-panel__fold-toggle"
+              onClick={() =>
+                setCollapsedOrigins(allCollapsed ? new Set() : new Set(groups.map((g) => g.origin)))
+              }
+              title={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+              aria-label={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+            >
+              {allCollapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
+            </button>
           )}
         </nav>
       )}
 
       <div className="player-panel__scroll">
-        {/*
-          Search state and the action on it, spelled out.
-
-          This was an unlabelled circular-arrow icon in the header, which is the
-          same glyph the app uses for "retry a download" and reads as "redraw this
-          list" rather than "go and look again" — so the one control that fixes an
-          expired link was the one nobody would find. It is now a labelled action
-          with the count beside it, and while a search is running the same slot
-          becomes the way to stop it.
-        */}
         <div className="player-panel__search-state">
           {searching ? (
             <>
               <div className="player-panel__search-line">
-                <Loader2 className="spin" size={14} />
+                <Loader2 className="spin" size={13} />
                 <span>
                   {totalIndexers > 0
-                    ? `Searching sources… ${searched} / ${totalIndexers}`
-                    : 'Searching sources…'}
+                    ? `Searching ${searched}/${totalIndexers}`
+                    : 'Searching…'}
                 </span>
-                <strong>
-                  {sources.length} found
-                </strong>
+                <strong>{sources.length} found</strong>
+                {onCancelSearch && (
+                  <button
+                    type="button"
+                    className="player-panel__search-pill"
+                    onClick={onCancelSearch}
+                    title="Stop searching and keep sources already found"
+                  >
+                    <Square size={10} fill="currentColor" /> Stop
+                  </button>
+                )}
               </div>
-              {widened && (
-                <div className="player-panel__search-note">
-                  <Globe size={12} />
-                  No sources where this title was found — asking every provider and
-                  indexer.
-                </div>
-              )}
               {totalIndexers > 0 && (
                 <div
                   className="player-panel__search-track"
@@ -541,47 +527,37 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                   />
                 </div>
               )}
-              {onCancelSearch && (
-                <button className="player-panel__search-action" onClick={onCancelSearch}>
-                  <Square size={12} />
-                  Stop searching
-                  <span className="muted">keeps what has been found</span>
-                </button>
-              )}
             </>
           ) : (
-            <>
-              <button className="player-panel__search-action" onClick={onRefresh}>
-                <RefreshCw size={13} />
-                Search again
-                <span className="muted">re-checks this title&apos;s providers</span>
+            <div className="player-panel__search-row">
+              <button
+                type="button"
+                className="player-panel__search-pill"
+                onClick={onRefresh}
+                title="Re-check this title's providers (keeps existing sources)"
+              >
+                <RefreshCw size={12} /> Refresh
               </button>
-              {/*
-                Offered only when it would ask something new.
-
-                The default search asks the providers this title was actually
-                found on, which is what the Android app does. This is the step
-                beyond that — every other installed provider, plus the torrent
-                indexers — and it is a separate button because it is a different
-                question, not a harder version of the same one.
-              */}
-              {widened && (
-                <div className="player-panel__search-note">
-                  <Globe size={12} />
-                  Widened automatically: the providers this title came from had no
-                  links for it.
-                </div>
-              )}
               {onWiden && canWiden && (
-                <button className="player-panel__search-action" onClick={onWiden}>
-                  <Globe size={13} />
-                  Search all sources
-                  <span className="muted">
-                    {isDeveloper ? 'every provider and torrent indexer' : 'look everywhere else'}
-                  </span>
+                <button
+                  type="button"
+                  className="player-panel__search-pill"
+                  onClick={onWiden}
+                  title={
+                    isDeveloper
+                      ? 'Search every installed provider and torrent indexer (keeps existing sources)'
+                      : 'Look across all sources (keeps existing sources)'
+                  }
+                >
+                  <Globe size={12} /> All sources
                 </button>
               )}
-            </>
+              {widened && (
+                <span className="player-panel__search-badge" title="Searched across all providers">
+                  <Globe size={11} /> Widened
+                </span>
+              )}
+            </div>
           )}
         </div>
 
