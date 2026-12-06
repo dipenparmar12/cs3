@@ -66,7 +66,7 @@ const isTransferring = (t: DownloadTask) =>
   t.state === DownloadState.Queued ||
   t.state === DownloadState.Retrying ||
   t.state === DownloadState.RefreshingSource;
-const canResume = (t: DownloadTask) => t.state === DownloadState.Paused || t.state === DownloadState.Failed;
+const canResume = (t: DownloadTask) => t.state === DownloadState.Paused || t.state === DownloadState.Failed || t.state === DownloadState.Missing;
 
 interface TaskGroup {
   key: string;
@@ -116,7 +116,7 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
 
   const isDownloading = task.state === DownloadState.Downloading;
   const isResumable =
-    task.state === DownloadState.Paused || task.state === DownloadState.Failed;
+    canResume(task);
 
   const handleCopyMeta = () => {
     const isEpisodeItem = task.episodeNumber !== undefined;
@@ -354,9 +354,9 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
           <button
             onClick={() => onResume(task.id)}
             className="btn btn-secondary btn-icon"
-            title={task.state === DownloadState.Failed ? 'Retry Download' : 'Resume Download'}
+            title={task.state === DownloadState.Missing ? 'Download again' : task.state === DownloadState.Failed ? 'Retry download' : 'Resume download'}
           >
-            {task.state === DownloadState.Failed ? <RotateCw size={15} /> : <Play size={15} />}
+            {task.state !== DownloadState.Paused ? <RotateCw size={15} /> : <Play size={15} />}
           </button>
         )}
         {onPlayFile && task.state === DownloadState.Completed && (
@@ -368,7 +368,7 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
             <Play size={15} />
           </button>
         )}
-        {onReveal && (
+        {onReveal && task.state !== DownloadState.Missing && task.state !== DownloadState.Unavailable && (
           <button
             onClick={() => onReveal(task.targetFilePath)}
             className="btn btn-secondary btn-icon"
@@ -380,7 +380,7 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
         <button
           onClick={() => onRemove(task.id)}
           className="btn btn-secondary btn-icon"
-          title="Cancel & Remove"
+          title="Remove download"
         >
           <Trash2 size={15} style={{ color: 'var(--status-error)' }} />
         </button>
@@ -448,7 +448,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
         completed++;
       } else if (t.state === DownloadState.Paused) {
         paused++;
-      } else if (t.state === DownloadState.Failed) {
+      } else if (t.state === DownloadState.Failed || t.state === DownloadState.Missing) {
         failed++;
       }
     }
@@ -494,7 +494,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
 
   const handleRetryFailed = () => {
     for (const t of tasks) {
-      if (t.state === DownloadState.Failed) {
+      if (t.state === DownloadState.Failed || t.state === DownloadState.Missing) {
         onResume(t.id);
       }
     }
@@ -584,7 +584,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
       } else if (activeFilter === 'paused') {
         if (t.state !== DownloadState.Paused) return false;
       } else if (activeFilter === 'failed') {
-        if (t.state !== DownloadState.Failed) return false;
+        if (t.state !== DownloadState.Failed && t.state !== DownloadState.Missing) return false;
       } else if (activeFilter === 'completed') {
         if (t.state !== DownloadState.Completed) return false;
       }
@@ -1146,7 +1146,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                             group.tasks.forEach(
                               (t) =>
                                 (t.state === DownloadState.Paused ||
-                                  t.state === DownloadState.Failed) &&
+                                  t.state === DownloadState.Failed || t.state === DownloadState.Missing) &&
                                 onResume(t.id)
                             )
                           }

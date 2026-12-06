@@ -5,11 +5,17 @@ export const DownloadState = {
   Queued: 'Queued',
   Paused: 'Paused',
   Completed: 'Completed',
+  Missing: 'File missing',
+  Unavailable: 'File unavailable',
   Failed: 'Failed',
   Retrying: 'Retrying',
   RefreshingSource: 'RefreshingSource',
 } as const;
 export type DownloadState = (typeof DownloadState)[keyof typeof DownloadState];
+
+export function isFinishedFile(state: DownloadState): boolean {
+  return state === DownloadState.Completed || state === DownloadState.Missing || state === DownloadState.Unavailable;
+}
 
 export interface DownloadTask {
   /**

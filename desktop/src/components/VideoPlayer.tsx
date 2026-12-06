@@ -762,7 +762,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   useEffect(() => {
     let active = true;
-    window.cloudstream?.getDownloadQueue?.().then((tasks) => {
+    window.cloudstream?.getDownloadQueue?.(true).then((tasks) => {
       if (active && tasks) setDownloadQueue(tasks);
     });
 

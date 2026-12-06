@@ -1,4 +1,4 @@
-import { DownloadState, type DownloadTask } from '../../src/types/download.ts';
+import { DownloadState, isFinishedFile, type DownloadTask } from '../../src/types/download.ts';
 
 /**
  * What a download record from a backup is, on this computer.
@@ -43,7 +43,7 @@ export function reconcileRestoredTask(
   const partial = probe.size(`${task.targetFilePath}.part`);
   const expected = task.totalBytes > 0 ? task.totalBytes : 0;
 
-  if (task.state === DownloadState.Completed && finished !== null && finished > 0) {
+  if (isFinishedFile(task.state) && finished !== null && finished > 0) {
     if (expected === 0 || finished >= expected * 0.99) {
       const size = finished || expected;
       return {
@@ -53,7 +53,7 @@ export function reconcileRestoredTask(
     }
   }
 
-  const onDisk = partial ?? (task.state === DownloadState.Completed ? null : finished);
+  const onDisk = partial ?? (isFinishedFile(task.state) ? null : finished);
   if (onDisk !== null && onDisk > 0) {
     return {
       task: {
@@ -71,7 +71,7 @@ export function reconcileRestoredTask(
       state: DownloadState.Failed,
       bytesDownloaded: 0,
       errorMessage:
-        task.state !== DownloadState.Completed
+        !isFinishedFile(task.state)
           ? 'Restored from a backup before it had finished. Download it again to fetch it.'
           : finished !== null && finished > 0
             ? 'Restored from a backup. The file on this computer is smaller than the download was — download it again.'

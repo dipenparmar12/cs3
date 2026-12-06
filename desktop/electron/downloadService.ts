@@ -3,7 +3,7 @@ import { AttemptTokens } from './download/attemptTokens.ts';
 import fs from 'fs';
 import path from 'path';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
-import { DownloadAction, DownloadState } from '../src/types/download';
+import { DownloadAction, DownloadState, isFinishedFile } from '../src/types/download';
 import {
   downloadTaskId,
   downloadVariantKey,
@@ -19,6 +19,7 @@ import { YtDlpEngine } from './ytdlpEngine';
 import { startHttpDownload } from './httpDownloader';
 import { containersAgree, overlapWindow, planResume } from './download/resumePlan.ts';
 import { fetchRemoteWindow, readLocalWindow } from './download/resumeWindow.ts';
+import { completedFileState } from './download/fileState.ts';
 import { reconcileRestoredTask } from './download/restoredTask.ts';
 import type { TorrentEngine } from './torrent/torrentEngine';
 import { isInside } from './storage/appStorage.ts';
@@ -74,6 +75,7 @@ export class DownloadService {
   private contentService: ContentService | null = null;
   /** Fetches a subtitle as WebVTT; injected so this module stays free of the subtitle service. */
   private subtitleFetcher: ((url: string) => Promise<string>) | null = null;
+  private fileCheck?: Promise<void>;
   private queue: Map<string, DownloadTask> = new Map();
   private gidToTaskId: Map<string, string> = new Map();
   /** taskId → infoHash, for downloads served by the torrent engine. */
@@ -164,7 +166,7 @@ export class DownloadService {
       // Queued is deliberate: a partial file is on disk and resuming continues
       // from it, but silently restarting a dozen transfers on launch is not
       // something the user asked for.
-      if (task.state === DownloadState.Downloading || task.state === DownloadState.Queued) {
+      if ([DownloadState.Downloading, DownloadState.Queued, DownloadState.Retrying, DownloadState.RefreshingSource].some(state => state === task.state)) {
         task.state = DownloadState.Paused;
         task.downloadSpeed = 0;
         task.etaSeconds = 0;
@@ -482,6 +484,8 @@ export class DownloadService {
           message: 'Already queued — it starts when a slot frees up',
         };
 
+      case DownloadState.Unavailable:
+      case DownloadState.Missing:
       case DownloadState.Completed: {
         /**
          * "Completed" is a claim about a file, so it is checked against one.
@@ -489,7 +493,12 @@ export class DownloadService {
          * startable again — reporting it as finished would leave the only
          * useful action unavailable, with the reason invisible.
          */
-        if (existing.targetFilePath && fs.existsSync(existing.targetFilePath)) {
+        const state = await completedFileState(existing.targetFilePath, existing.totalBytes);
+        if (!isFinishedFile(existing.state) || this.queue.get(existing.id) !== existing) return this.request(task);
+        if (state === DownloadState.Unavailable) {
+          return { ok: false, action: DownloadAction.Active, taskId: existing.id, message: 'Check the download folder and reconnect the drive, then try again.' };
+        }
+        if (state === DownloadState.Completed) {
           return {
             ok: true,
             action: DownloadAction.Completed,
@@ -1290,7 +1299,7 @@ export class DownloadService {
   public async pause(id: string): Promise<void> {
     const task = this.queue.get(id);
     if (!task) return;
-    if (task.state === DownloadState.Completed || task.state === DownloadState.Failed) return;
+    if (isFinishedFile(task.state) || task.state === DownloadState.Failed) return;
 
     task.state = DownloadState.Paused;
     task.downloadSpeed = 0;
@@ -1320,6 +1329,10 @@ export class DownloadService {
   public async resume(id: string): Promise<void> {
     const task = this.queue.get(id);
     if (!task) return;
+    if (task.state === DownloadState.Missing) {
+      await this.request(task);
+      return;
+    }
     if (task.state !== DownloadState.Paused && task.state !== DownloadState.Failed) return;
 
     // Reset retry count when manually retried by user to give a full retry budget
@@ -1400,7 +1413,7 @@ export class DownloadService {
       await this.torrentEngine.stopDownload(
         infoHash,
         this.torrentTaskFile.get(id),
-        task.state === DownloadState.Completed && !deleteFile
+        isFinishedFile(task.state) && !deleteFile
       );
       this.torrentTasks.delete(id); this.torrentTaskFile.delete(id);
     }
@@ -1444,6 +1457,27 @@ export class DownloadService {
     this.queue.delete(id);
     this.saveQueueToStorage();
     this.pump();
+  }
+
+  public checkFiles(): Promise<void> {
+    this.fileCheck ??= this.checkFinishedFiles().finally(() => { this.fileCheck = undefined; });
+    return this.fileCheck;
+  }
+
+  private async checkFinishedFiles(): Promise<void> {
+    let changed = false;
+    for (const task of this.queue.values()) {
+      const previous = task.state;
+      if (!isFinishedFile(previous)) continue;
+      const file = task.targetFilePath;
+      const state = await completedFileState(file, task.totalBytes);
+      if (state === previous || this.queue.get(task.id) !== task || task.state !== previous || task.targetFilePath !== file) continue;
+      task.state = state;
+      task.errorMessage = state === DownloadState.Missing ? 'The file was moved or deleted. You can download it again.'
+        : state === DownloadState.Unavailable ? 'Check the file and reconnect its drive to play it again.' : undefined;
+      changed = true;
+    }
+    if (changed) this.saveQueueToStorage();
   }
 
   public getTasks(): DownloadTask[] {

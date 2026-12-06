@@ -1220,7 +1220,7 @@ export interface CloudStreamElectronAPI {
       existingTaskId?: string;
     }
   >;
-  getDownloadQueue: () => Promise<DownloadTask[]>;
+  getDownloadQueue: (checkFiles?: boolean) => Promise<DownloadTask[]>;
   /**
    * A finished download, as a URL the player can open.
    *
@@ -2494,7 +2494,7 @@ const api: CloudStreamElectronAPI = {
   setDownloadConfirmPreference: (preference) =>
     ipcRenderer.invoke('download:setConfirmPreference', preference),
   previewDownload: (task) => ipcRenderer.invoke('download:preview', task),
-  getDownloadQueue: () => ipcRenderer.invoke('download:getQueue'),
+  getDownloadQueue: (checkFiles) => ipcRenderer.invoke('download:getQueue', checkFiles),
   getPlayableDownloadUrl: (filePath) => ipcRenderer.invoke('download:getPlayableUrl', filePath),
   revealInFolder: (filePath) => ipcRenderer.invoke('download:revealInFolder', filePath),
   onDownloadProgress: (callback) => subscribe('download:progress', callback),

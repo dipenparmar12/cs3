@@ -5808,7 +5808,10 @@ ipcMain.handle('download:preview', async (_, task: DownloadTask) => {
     return fail(error);
   }
 });
-ipcMain.handle('download:getQueue', async () => downloadService.getTasks());
+ipcMain.handle('download:getQueue', async (_, checkFiles?: boolean) => {
+  if (checkFiles) await downloadService.checkFiles();
+  return downloadService.getTasks();
+});
 
 /**
  * Hands a finished download back as something the player can open.
@@ -7601,7 +7604,7 @@ ipcMain.handle(
  * `cs3/userDataReset.ts` for the line between user data and infrastructure.
  * Each clear goes through the store that owns the data, never its file.
  */
-const FINISHED_DOWNLOAD_STATES = new Set<string>([DownloadState.Completed, DownloadState.Failed]);
+const FINISHED_DOWNLOAD_STATES = new Set<string>([DownloadState.Completed, DownloadState.Missing, DownloadState.Unavailable, DownloadState.Failed]);
 const userDataAreas: ResetAreaDefinition[] = [
   {
     id: 'history',

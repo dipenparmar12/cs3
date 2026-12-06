@@ -438,6 +438,14 @@ export const App: React.FC = () => {
   }, [session]);
 
   const [downloadQueue, setDownloadQueue] = useState<DownloadTask[]>([]);
+  useEffect(() => {
+    if (activeTab !== 'downloads') return;
+    const check = () => { if (!document.hidden) void window.cloudstream?.getDownloadQueue(true); };
+    check();
+    window.addEventListener('focus', check);
+    const timer = window.setInterval(check, 30_000);
+    return () => { window.removeEventListener('focus', check); window.clearInterval(timer); };
+  }, [activeTab]);
   /** Indexer names, for the F12 inspector. The search scope owns its own list. */
   const [providersList, setProvidersList] = useState<string[]>([]);
   /**
