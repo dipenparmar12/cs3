@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -14,6 +14,7 @@ import { TorrentEngine } from '../electron/torrent/torrentEngine';
 
 const qbittorrent = process.argv[2];
 if (!qbittorrent) throw new Error('Pass the path to qbittorrent.exe.');
+await access(qbittorrent);
 const root = await mkdtemp(join(tmpdir(), 'cs3-torrent-benchmark-'));
 const bytes = randomBytes(8 * 1024 * 1024);
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -62,7 +63,14 @@ try {
   }
   assert.equal(hash(Buffer.concat(chunks)), expected);
   console.log(JSON.stringify({ client: 'CloudStream', metadataMs, firstRequestMs: firstRequest, firstByteMs, completeMs: performance.now() - started }));
+  const download = await engine.startStream({ torrentId: stream.infoHash, fileIndex: stream.fileIndex, mode: 'download' });
+  await engine.setDownloadPaused(stream.infoHash, download.fileIndex, true);
+  assert.equal((await engine.getStats(stream.infoHash, download.fileIndex))?.isPaused, true);
+  assert.equal((await engine.getStats(stream.infoHash))?.isPaused, false);
+  await engine.setDownloadPaused(stream.infoHash, download.fileIndex, false);
+  assert.equal((await engine.getStats(stream.infoHash, download.fileIndex))?.isPaused, false);
   await engine.stopStream(stream.infoHash);
+  await engine.stopDownload(stream.infoHash, download.fileIndex, true);
 
   const save = join(root, 'qbt-media');
   await mkdir(save);

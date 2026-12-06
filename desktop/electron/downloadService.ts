@@ -293,7 +293,7 @@ export class DownloadService {
 
       task.bytesDownloaded = stats.downloaded;
       task.totalBytes = stats.fileSize;
-      task.downloadSpeed = smoothSpeed(task.downloadSpeed, stats.downloadSpeed);
+      task.downloadSpeed = stats.isPaused ? 0 : smoothSpeed(task.downloadSpeed, stats.downloadSpeed);
       // This file's remaining bytes, not the torrent's `timeRemaining`.
       task.etaSeconds = etaSeconds(stats.downloaded, stats.fileSize, task.downloadSpeed);
 
@@ -1307,7 +1307,7 @@ export class DownloadService {
 
     const infoHash = this.torrentTasks.get(id);
     if (infoHash && this.torrentEngine) {
-      await this.torrentEngine.pause(infoHash);
+      await this.torrentEngine.setDownloadPaused(infoHash, this.torrentTaskFile.get(id), true);
       this.saveQueueToStorage();
       this.pump();
       return;
@@ -1351,7 +1351,7 @@ export class DownloadService {
     if (infoHash && this.torrentEngine) {
       task.state = DownloadState.Downloading;
       task.errorMessage = undefined;
-      await this.torrentEngine.resume(infoHash);
+      await this.torrentEngine.setDownloadPaused(infoHash, this.torrentTaskFile.get(id), false);
       this.saveQueueToStorage();
       return;
     }
