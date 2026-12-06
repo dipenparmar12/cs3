@@ -109,17 +109,31 @@ export function playbackSourceKey(playback: SavedPlayback | undefined): string |
   return `${playback.season ?? ''}:${playback.episode ?? ''}:${release}`;
 }
 
+export interface SaveBookmarkOptions {
+  /**
+   * `'add'` (default): keep existing saved sources in `previousPlaybacks` and promote the new one.
+   * `'replace'`: overwrite the latest saved `playback` in place without pushing the replaced one into `previousPlaybacks`.
+   */
+  mode?: 'add' | 'replace';
+}
+
 /**
- * Saving another source keeps the one it replaces; saving the same source again
- * (a refreshed link, a new position) replaces it in place, so nothing is duplicated.
+ * Saving another source keeps the one it replaces (when `mode === 'add'`);
+ * saving with `mode === 'replace'` overwrites the current `playback` in place.
+ * Saving the same source again (a refreshed link, a new position) always updates it in place.
  */
 export function mergePlaybacks(
   existing: Pick<Bookmark, 'playback' | 'previousPlaybacks'>,
   next: SavedPlayback | undefined,
+  mode: 'add' | 'replace' = 'add',
 ): Pick<Bookmark, 'playback' | 'previousPlaybacks'> {
   if (!next) return { playback: existing.playback, previousPlaybacks: existing.previousPlaybacks };
   const nextKey = playbackSourceKey(next);
-  const kept = [existing.playback, ...(existing.previousPlaybacks ?? [])].filter(
+  const pool =
+    mode === 'replace'
+      ? [...(existing.previousPlaybacks ?? [])]
+      : [existing.playback, ...(existing.previousPlaybacks ?? [])];
+  const kept = pool.filter(
     (entry): entry is SavedPlayback => Boolean(entry) && playbackSourceKey(entry) !== nextKey,
   );
   return { playback: next, previousPlaybacks: kept.length ? kept.slice(0, MAX_PREVIOUS_PLAYBACKS) : undefined };
@@ -179,7 +193,10 @@ export class BookmarkStore {
    * or with an IMDb id resolved since. Losing a field because the later visit
    * knew less than the earlier one would make the bookmark degrade with use.
    */
-  public save(input: Omit<Bookmark, 'id' | 'savedAt' | 'openCount'>): Bookmark {
+  public save(
+    input: Omit<Bookmark, 'id' | 'savedAt' | 'openCount'>,
+    options?: SaveBookmarkOptions,
+  ): Bookmark {
     const existing = this.bookmarks.find((entry) => entry.mediaUrl === input.mediaUrl);
     if (isPrivateSession() && !allowsExplicitSaves()) {
       return (
@@ -200,7 +217,7 @@ export class BookmarkStore {
         posterUrl: input.posterUrl ?? existing.posterUrl,
         plot: input.plot ?? existing.plot,
         genres: input.genres ?? existing.genres,
-        ...mergePlaybacks(existing, input.playback),
+        ...mergePlaybacks(existing, input.playback, options?.mode ?? 'add'),
         // Saving again is activity: it moves the page to the top of the list.
         updatedAt: Date.now(),
       });
@@ -220,6 +237,29 @@ export class BookmarkStore {
     if (this.bookmarks.length > MAX_BOOKMARKS) this.bookmarks.length = MAX_BOOKMARKS;
     this.persist();
     return bookmark;
+  }
+
+  /**
+   * Removes a single saved source playback from a bookmark without deleting
+   * the page bookmark or other saved sources for the same title.
+   */
+  public removePlayback(mediaUrl: string, sourceKey: string): Bookmark | null {
+    if (isPrivateSession() && !allowsExplicitSaves()) return null;
+    const entry = this.bookmarks.find((b) => b.mediaUrl === mediaUrl);
+    if (!entry) return null;
+    const all = [entry.playback, ...(entry.previousPlaybacks ?? [])].filter(
+      (p): p is SavedPlayback => Boolean(p),
+    );
+    const remaining = all.filter((p, idx) => {
+      if (sourceKey === '__primary__') return idx !== 0;
+      return playbackSourceKey(p) !== sourceKey;
+    });
+    if (remaining.length === all.length) return withTitle(entry);
+    entry.playback = remaining[0];
+    entry.previousPlaybacks = remaining.length > 1 ? remaining.slice(1) : undefined;
+    entry.updatedAt = Date.now();
+    this.persist();
+    return withTitle(entry);
   }
 
   /**

@@ -34,6 +34,7 @@ import type { SearchResponse } from '../types/api';
 import { BUCKET_LABELS, BUCKET_ORDER, TvType } from '../types/api';
 import type { LibraryEntry, WatchProgress, WatchStatus } from '../../electron/cs3/libraryStore';
 import type { Bookmark } from '../../electron/cs3/bookmarkStore';
+import { playbackSourceKey } from '../../electron/cs3/bookmarkStore';
 import { Poster } from '../components/Poster';
 import { useAdultMode } from '../utils/useAdultMode';
 import { isAdultMedia } from '../utils/adultContent';
@@ -246,6 +247,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   /** Narrows saved pages to one provider — the "only this source" the brief asks for. */
   const [providerFilter, setProviderFilter] = useSessionState<string | null>('library.provider', null);
+  const [savedSort, setSavedSort] = useSessionState<'updated' | 'created' | 'title' | 'opened'>(
+    'library.savedSort',
+    'updated',
+  );
   const [bookmarkFacets, setBookmarkFacets] = useState<{ providers: string[] }>({ providers: [] });
 
   const refreshBookmarks = useCallback(async () => {
@@ -283,6 +288,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     void refreshBookmarks();
   };
 
+  const removeBookmarkPlayback = async (bookmark: Bookmark, playback: SavedPlayback) => {
+    const key = playbackSourceKey(playback);
+    if (!key) return;
+    await window.cloudstream?.removeBookmarkPlayback?.(bookmark.mediaUrl, key);
+    void refreshBookmarks();
+  };
+
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   /*
    * Held by key and read from `entries`, so a Refresh inside the dialog shows
@@ -298,11 +310,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     [bookmarks, adult.allowed, isBookmarkAdult]
   );
 
-  const shownBookmarks = visibleBookmarks.filter(
-    (bookmark) =>
-      (!providerFilter || bookmark.origin.provider === providerFilter) &&
-      (!searching || bookmarkMatches(bookmark, query))
-  );
+  const shownBookmarks = useMemo(() => {
+    const filtered = visibleBookmarks.filter(
+      (bookmark) =>
+        (!providerFilter || bookmark.origin.provider === providerFilter) &&
+        (!searching || bookmarkMatches(bookmark, query)),
+    );
+    return [...filtered].sort((a, b) => {
+      if (savedSort === 'created') return (b.savedAt ?? 0) - (a.savedAt ?? 0);
+      if (savedSort === 'title') return a.title.localeCompare(b.title);
+      if (savedSort === 'opened') {
+        return (b.openCount ?? 0) - (a.openCount ?? 0) || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0);
+      }
+      return Math.max(b.updatedAt ?? 0, b.savedAt ?? 0) - Math.max(a.updatedAt ?? 0, a.savedAt ?? 0);
+    });
+  }, [visibleBookmarks, providerFilter, searching, query, savedSort]);
 
   const refresh = useCallback(async () => {
     if (!window.cloudstream) {
@@ -500,8 +522,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           providers={bookmarkFacets.providers}
           providerFilter={providerFilter}
           onProviderFilter={setProviderFilter}
+          sortBy={savedSort}
+          onSortBy={setSavedSort}
           onOpen={openBookmark}
           onRemove={removeBookmark}
+          onRemovePlayback={removeBookmarkPlayback}
           onResumePlayback={
             onResume
               ? (bookmark, chosen) => {
@@ -872,17 +897,33 @@ function savedPlaybackLabel(bookmark: Bookmark): string {
   return `Resume ${h > 0 ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s).padStart(2, '0')}`;
 }
 
-/** A kept source's button: provider and resolution, the two things that tell saved sources apart. */
+/** A kept source's button: provider, resolution, and language/audio hint when present. */
 function savedSourceName(playback: SavedPlayback): string {
   const source = playback.source;
   const episode = playback.episode !== undefined ? `S${playback.season ?? 1}·E${playback.episode} ` : '';
   const name = source?.providerName ?? source?.indexerName ?? source?.title ?? 'Saved source';
-  return `${episode}${name}${source?.resolution ? ` ${source.resolution}p` : ''}`;
+  const lang = playback.preferences?.audioLabel ?? playback.preferences?.audioLanguage;
+  const res = source?.resolution ? `${source.resolution}p` : '';
+  const extra = [res, lang].filter(Boolean).join(' · ');
+  return `${episode}${name}${extra ? ` · ${extra}` : ''}`;
+}
+
+function formatSavedTime(timestamp: number): string {
+  const diffMs = Math.max(0, Date.now() - timestamp);
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function savedPlaybackHint(bookmark: Bookmark): string {
   const source = bookmark.playback?.source;
   const parts = [
+    source?.title,
     source?.providerName ?? source?.indexerName,
     source?.resolution ? `${source.resolution}p` : undefined,
     bookmark.playback?.preferences?.audioLabel ?? bookmark.playback?.preferences?.audioLanguage,
@@ -900,22 +941,39 @@ const SavedPages: React.FC<{
   providers: string[];
   providerFilter: string | null;
   onProviderFilter: (provider: string | null) => void;
+  sortBy: 'updated' | 'created' | 'title' | 'opened';
+  onSortBy: (sort: 'updated' | 'created' | 'title' | 'opened') => void;
   onOpen: (bookmark: Bookmark) => void;
   onRemove: (bookmark: Bookmark) => void;
+  onRemovePlayback?: (bookmark: Bookmark, playback: SavedPlayback) => void;
   onSearch?: (query: string) => void;
   /** Plays a saved playback back exactly: episode, place, source, tracks. */
   /** `playback` picks one of `previousPlaybacks`; omitted means the latest save. */
   onResumePlayback?: (bookmark: Bookmark, playback?: SavedPlayback) => void;
-}> = ({ bookmarks, isAdult, query, onClearQuery, providers, providerFilter, onProviderFilter, onOpen, onRemove, onSearch, onResumePlayback }) => {
+}> = ({
+  bookmarks,
+  isAdult,
+  query,
+  onClearQuery,
+  providers,
+  providerFilter,
+  onProviderFilter,
+  sortBy,
+  onSortBy,
+  onOpen,
+  onRemove,
+  onRemovePlayback,
+  onSearch,
+  onResumePlayback,
+}) => {
   if (bookmarks.length === 0 && !providerFilter && !query) {
     return (
       <div className="library-empty">
         <BookmarkCheck size={30} />
         <p>No saved pages yet</p>
         <span>
-          Press <strong>Save</strong> on any title’s page and it will appear here — with the
-          provider, extension and repository it came from, so you can reopen exactly that page
-          without searching for it again.
+          Press <strong>Save</strong> on any title’s page or in the player and it will appear here —
+          with the provider, saved sources, and position so you can come back without searching again.
         </span>
       </div>
     );
@@ -923,25 +981,43 @@ const SavedPages: React.FC<{
 
   return (
     <>
-      {providers.length > 1 && (
-        <div className="saved-filters">
-          <button
-            className={`chip ${providerFilter === null ? 'active' : ''}`}
-            onClick={() => onProviderFilter(null)}
-          >
-            All sources
-          </button>
-          {providers.map((provider) => (
+      <div className="saved-toolbar">
+        {providers.length > 1 ? (
+          <div className="saved-filters">
             <button
-              key={provider}
-              className={`chip ${providerFilter === provider ? 'active' : ''}`}
-              onClick={() => onProviderFilter(provider === providerFilter ? null : provider)}
+              className={`chip ${providerFilter === null ? 'active' : ''}`}
+              onClick={() => onProviderFilter(null)}
             >
-              {provider}
+              All sources
             </button>
-          ))}
-        </div>
-      )}
+            {providers.map((provider) => (
+              <button
+                key={provider}
+                className={`chip ${providerFilter === provider ? 'active' : ''}`}
+                onClick={() => onProviderFilter(provider === providerFilter ? null : provider)}
+              >
+                {provider}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span />
+        )}
+        <Select
+          size="compact"
+          aria-label="Sort saved pages"
+          value={sortBy}
+          onChange={(event) =>
+            onSortBy(event.target.value as 'updated' | 'created' | 'title' | 'opened')
+          }
+          options={[
+            { value: 'updated', label: 'Recently updated' },
+            { value: 'created', label: 'Recently created' },
+            { value: 'title', label: 'Title (A–Z)' },
+            { value: 'opened', label: 'Most opened' },
+          ]}
+        />
+      </div>
 
       {bookmarks.length === 0 && query ? (
         <ScreenSearchNoMatches
@@ -959,6 +1035,14 @@ const SavedPages: React.FC<{
               bookmark.origin.extensionName,
               bookmark.origin.provider,
             ].filter(Boolean) as string[];
+            const updatedAt = bookmark.updatedAt && bookmark.updatedAt > bookmark.savedAt ? bookmark.updatedAt : null;
+            const timeLabel = updatedAt
+              ? `Updated ${formatSavedTime(updatedAt)}`
+              : `Saved ${formatSavedTime(bookmark.savedAt)}`;
+            const timeTooltip = updatedAt
+              ? `Saved ${new Date(bookmark.savedAt).toLocaleString()} · Updated ${new Date(updatedAt).toLocaleString()}`
+              : `Saved ${new Date(bookmark.savedAt).toLocaleString()}`;
+            const savedCount = (bookmark.playback ? 1 : 0) + (bookmark.previousPlaybacks?.length ?? 0);
 
             return (
               <li key={bookmark.id} className="saved-row">
@@ -977,10 +1061,16 @@ const SavedPages: React.FC<{
                 </button>
 
                 <div className="saved-row__body">
-                  <button className="saved-row__title" onClick={() => onOpen(bookmark)}>
-                    {bookmark.title}
-                    {bookmark.year ? <span className="muted"> ({bookmark.year})</span> : null}
-                  </button>
+                  <div className="saved-row__head">
+                    <button className="saved-row__title" onClick={() => onOpen(bookmark)}>
+                      {bookmark.title}
+                      {bookmark.year ? <span className="muted"> ({bookmark.year})</span> : null}
+                    </button>
+                    <span className="saved-row__time" title={timeTooltip}>
+                      {timeLabel}
+                      {savedCount > 1 ? ` · ${savedCount} sources` : ''}
+                    </span>
+                  </div>
 
                   <p className="saved-row__origin">
                     {chain.length > 0 ? chain.join(' ▸ ') : 'Origin not recorded'}
@@ -1003,15 +1093,30 @@ const SavedPages: React.FC<{
                   {bookmark.previousPlaybacks?.length && onResumePlayback ? (
                     <div className="saved-row__tags" aria-label="Other saved sources">
                       {bookmark.previousPlaybacks.map((playback) => (
-                        <Button
+                        <span
                           key={`${playback.savedAt}-${playback.source?.id ?? ''}`}
-                          size="compact"
-                          variant="ambient"
-                          onClick={() => onResumePlayback(bookmark, playback)}
-                          title={savedPlaybackHint({ ...bookmark, playback })}
+                          className="saved-source-pill"
                         >
-                          <Play size={12} /> {savedSourceName(playback)}
-                        </Button>
+                          <Button
+                            size="compact"
+                            variant="ambient"
+                            onClick={() => onResumePlayback(bookmark, playback)}
+                            title={savedPlaybackHint({ ...bookmark, playback })}
+                          >
+                            <Play size={11} /> {savedSourceName(playback)}
+                          </Button>
+                          {onRemovePlayback && (
+                            <button
+                              type="button"
+                              className="saved-source-pill__remove"
+                              onClick={() => onRemovePlayback(bookmark, playback)}
+                              title="Remove this saved source"
+                              aria-label={`Remove ${savedSourceName(playback)}`}
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
+                        </span>
                       ))}
                     </div>
                   ) : null}

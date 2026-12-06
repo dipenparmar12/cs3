@@ -1491,7 +1491,13 @@ export interface CloudStreamElectronAPI {
   removeBookmark: (mediaUrl: string) => Promise<Envelope & { removed: boolean }>;
   /** Saves or updates without toggling — the player's "keep this playback". */
   saveBookmark: (
-    input: Omit<Bookmark, 'id' | 'savedAt' | 'openCount'>
+    input: Omit<Bookmark, 'id' | 'savedAt' | 'openCount'>,
+    options?: { mode?: 'add' | 'replace' }
+  ) => Promise<Envelope & { bookmark: Bookmark | null }>;
+  /** Removes one saved source from a bookmark while keeping the page and any other saved sources. */
+  removeBookmarkPlayback: (
+    mediaUrl: string,
+    sourceKey: string
   ) => Promise<Envelope & { bookmark: Bookmark | null }>;
   setBookmarkNote: (
     mediaUrl: string,
@@ -2567,7 +2573,9 @@ const api: CloudStreamElectronAPI = {
   listBookmarks: () => ipcRenderer.invoke('bookmarks:list'),
   getBookmark: (mediaUrl) => ipcRenderer.invoke('bookmarks:get', mediaUrl),
   toggleBookmark: (input) => ipcRenderer.invoke('bookmarks:toggle', input),
-  saveBookmark: (input) => ipcRenderer.invoke('bookmarks:save', input),
+  saveBookmark: (input, options) => ipcRenderer.invoke('bookmarks:save', input, options),
+  removeBookmarkPlayback: (mediaUrl, sourceKey) =>
+    ipcRenderer.invoke('bookmarks:removePlayback', mediaUrl, sourceKey),
   removeBookmark: (mediaUrl) => ipcRenderer.invoke('bookmarks:remove', mediaUrl),
   setBookmarkNote: (mediaUrl, note) => ipcRenderer.invoke('bookmarks:setNote', mediaUrl, note),
   markBookmarkOpened: (mediaUrl) => ipcRenderer.invoke('bookmarks:markOpened', mediaUrl),

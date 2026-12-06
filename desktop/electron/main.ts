@@ -3426,21 +3426,33 @@ function recordSavedPlayback(input: Parameters<BookmarkStore['save']>[0]): void 
   });
 }
 
-ipcMain.handle('bookmarks:save', async (_, input: Parameters<BookmarkStore['save']>[0]) => {
-  try {
-    if (isPrivateSession() && !allowsExplicitSaves()) {
-      return { ok: false, error: 'Explicit saves are disabled in Incognito mode.', bookmark: null };
+ipcMain.handle(
+  'bookmarks:save',
+  async (
+    _,
+    input: Parameters<BookmarkStore['save']>[0],
+    options?: Parameters<BookmarkStore['save']>[1],
+  ) => {
+    try {
+      if (isPrivateSession() && !allowsExplicitSaves()) {
+        return { ok: false, error: 'Explicit saves are disabled in Incognito mode.', bookmark: null };
+      }
+      const bookmark = bookmarks.save(input, options);
+      if (!isPrivateSession()) {
+        pageSnapshots.setPinned({ url: input?.mediaUrl, title: input?.title, year: input?.year }, true);
+        recordSavedPlayback(input);
+      }
+      return { ok: true, bookmark };
+    } catch (error) {
+      return { ...fail(error), bookmark: null };
     }
-    const bookmark = bookmarks.save(input);
-    if (!isPrivateSession()) {
-      pageSnapshots.setPinned({ url: input?.mediaUrl, title: input?.title, year: input?.year }, true);
-      recordSavedPlayback(input);
-    }
-    return { ok: true, bookmark };
-  } catch (error) {
-    return { ...fail(error), bookmark: null };
-  }
-});
+  },
+);
+
+ipcMain.handle('bookmarks:removePlayback', async (_, mediaUrl: string, sourceKey: string) => ({
+  ok: true,
+  bookmark: bookmarks.removePlayback(mediaUrl, sourceKey),
+}));
 
 ipcMain.handle('bookmarks:remove', async (_, mediaUrl: string) => ({
   ok: true,

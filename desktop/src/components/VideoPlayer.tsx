@@ -19,8 +19,11 @@ import {
   Loader2, Users, Gauge, Subtitles, CaptionsOff, AlertTriangle, RotateCcw, RotateCw,
   SkipBack, SkipForward, List, Settings2, MonitorPlay, Radio,
   GripHorizontal, Maximize2, Minimize2, X,
-  Search, Info, PictureInPicture2, BookmarkCheck, BookmarkPlus,
+  Search, Info, PictureInPicture2, BookmarkCheck, BookmarkPlus, RefreshCw, Trash2,
 } from 'lucide-react';
+import { Menu, type MenuItem } from './ui/Menu';
+import type { Bookmark } from '../../electron/cs3/bookmarkStore';
+import { playbackSourceKey } from '../../electron/cs3/bookmarkStore';
 import type { SwarmReport, TorrentStreamStats } from '../types/torrent';
 import type { Episode } from '../types/api';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
@@ -1062,101 +1065,145 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * Toggles save / unsave when the playing title & source match the stored
    * bookmark. If a different source or title is playing, clicking saves/updates it.
    */
-  const [playbackSaved, setPlaybackSaved] = useState(false);
-  const [savedSourceId, setSavedSourceId] = useState<string | null>(null);
+  const [savedBookmark, setSavedBookmark] = useState<Bookmark | null>(null);
 
   // Check saved state whenever title, mediaUrl, season or episode changes
   useEffect(() => {
     let cancelled = false;
     const pageUrl = progress?.mediaUrl;
     if (!pageUrl || !window.cloudstream?.getBookmark) {
-      setPlaybackSaved(false);
-      setSavedSourceId(null);
+      setSavedBookmark(null);
       return;
     }
     void window.cloudstream.getBookmark(pageUrl).then((res) => {
       if (cancelled) return;
-      if (res?.bookmark) {
-        setPlaybackSaved(true);
-        setSavedSourceId(res.bookmark.playback?.source?.id ?? null);
-      } else {
-        setPlaybackSaved(false);
-        setSavedSourceId(null);
-      }
+      setSavedBookmark(res?.bookmark ?? null);
     });
     return () => {
       cancelled = true;
     };
   }, [title, progress?.mediaUrl, progress?.season, progress?.episode]);
 
-  const toggleSavePlayback = useCallback(async () => {
+  const savedPlaybacks = useMemo(
+    () =>
+      savedBookmark
+        ? [savedBookmark.playback, ...(savedBookmark.previousPlaybacks ?? [])].filter(
+            (entry): entry is NonNullable<Bookmark['playback']> => Boolean(entry),
+          )
+        : [],
+    [savedBookmark],
+  );
+
+  const currentPlaybackKey = useMemo(() => {
+    if (!activeSource) return null;
+    const stored = torrentResultToStoredSource(activeSource);
+    return playbackSourceKey({
+      season: progress?.season,
+      episode: progress?.episode,
+      source: stored,
+      savedAt: 0,
+    });
+  }, [activeSource, progress?.season, progress?.episode]);
+
+  const isCurrentSourceSaved = Boolean(
+    currentPlaybackKey && savedPlaybacks.some((entry) => playbackSourceKey(entry) === currentPlaybackKey),
+  );
+
+  const saveCurrentPlayback = useCallback(
+    async (mode: 'add' | 'replace' = 'add') => {
+      const pageUrl = progress?.mediaUrl;
+      if (!pageUrl || !window.cloudstream?.saveBookmark) return;
+      const response = await window.cloudstream.saveBookmark(
+        {
+          mediaUrl: pageUrl,
+          title,
+          originalTitle,
+          year: progress?.year,
+          type: progress?.season !== undefined ? 'TvSeries' : 'Movie',
+          posterUrl: progress?.posterUrl,
+          origin: {
+            provider: providerProvenance?.provider ?? activeSource?.indexerName,
+            extensionName: providerProvenance?.extensionName,
+            repositoryName: providerProvenance?.repositoryName,
+            imdbId: subtitleContext?.imdbId,
+          },
+          playback: {
+            season: progress?.season,
+            episode: progress?.episode,
+            episodeTitle,
+            positionSeconds: Math.floor(currentTime),
+            durationSeconds: duration || undefined,
+            source: activeSource ? torrentResultToStoredSource(activeSource) : undefined,
+            preferences: currentTrackChoices.current ?? undefined,
+            savedAt: Date.now(),
+          },
+        },
+        { mode },
+      );
+      if (response?.ok) {
+        setSavedBookmark(response.bookmark ?? null);
+        if (!savedBookmark) {
+          notify('Playback saved — Library › Saved pages', 'good');
+        } else if (isCurrentSourceSaved) {
+          notify('Updated saved position & tracks', 'good');
+        } else if (mode === 'replace') {
+          notify('Replaced saved source with this one', 'good');
+        } else {
+          notify('Saved as another source — earlier saves kept', 'good');
+        }
+      } else {
+        notify(response?.error ?? 'Could not save this playback', 'bad');
+      }
+    },
+    [
+      progress,
+      title,
+      originalTitle,
+      providerProvenance,
+      activeSource,
+      subtitleContext?.imdbId,
+      episodeTitle,
+      currentTime,
+      duration,
+      notify,
+      savedBookmark,
+      isCurrentSourceSaved,
+    ],
+  );
+
+  const removeCurrentSavedSource = useCallback(async () => {
     const pageUrl = progress?.mediaUrl;
     if (!pageUrl || !window.cloudstream) return;
-
-    // Current source identifier (or empty string if none)
-    const currentSrcId = activeSource?.infoHash || activeSource?.title || '';
-    const isSameSource = !savedSourceId || !currentSrcId || savedSourceId === currentSrcId;
-
-    // If currently saved and same source, clicking unsaves it
-    if (playbackSaved && isSameSource) {
+    if (savedPlaybacks.length <= 1 || !currentPlaybackKey || !window.cloudstream.removeBookmarkPlayback) {
       const res = await window.cloudstream.removeBookmark?.(pageUrl);
       if (res?.ok || res?.removed) {
-        setPlaybackSaved(false);
-        setSavedSourceId(null);
+        setSavedBookmark(null);
         notify('Removed from Saved pages', 'good');
       } else {
-        notify('Could not remove bookmark', 'bad');
+        notify('Could not remove saved playback', 'bad');
       }
       return;
     }
-
-    // Otherwise, save or update with current playback & source
-    if (!window.cloudstream.saveBookmark) return;
-    const response = await window.cloudstream.saveBookmark({
-      mediaUrl: pageUrl,
-      title,
-      originalTitle,
-      year: progress?.year,
-      type: progress?.season !== undefined ? 'TvSeries' : 'Movie',
-      posterUrl: progress?.posterUrl,
-      origin: {
-        provider: providerProvenance?.provider ?? activeSource?.indexerName,
-        extensionName: providerProvenance?.extensionName,
-        repositoryName: providerProvenance?.repositoryName,
-        imdbId: subtitleContext?.imdbId,
-      },
-      playback: {
-        season: progress?.season,
-        episode: progress?.episode,
-        episodeTitle,
-        positionSeconds: Math.floor(currentTime),
-        durationSeconds: duration || undefined,
-        source: activeSource ? torrentResultToStoredSource(activeSource) : undefined,
-        preferences: currentTrackChoices.current ?? undefined,
-        savedAt: Date.now(),
-      },
-    });
-    if (response?.ok) {
-      notify(playbackSaved ? 'Saved this source too — the earlier one is kept' : 'Playback saved — Library › Saved pages', 'good');
-      setPlaybackSaved(true);
-      setSavedSourceId(currentSrcId || null);
+    const res = await window.cloudstream.removeBookmarkPlayback(pageUrl, currentPlaybackKey);
+    if (res?.ok) {
+      setSavedBookmark(res.bookmark ?? null);
+      notify('Removed this saved source — other saved sources kept', 'good');
     } else {
-      notify(response?.error ?? 'Could not save this playback', 'bad');
+      notify('Could not remove saved source', 'bad');
     }
-  }, [
-    progress,
-    title,
-    originalTitle,
-    providerProvenance,
-    activeSource,
-    subtitleContext?.imdbId,
-    episodeTitle,
-    currentTime,
-    duration,
-    notify,
-    playbackSaved,
-    savedSourceId,
-  ]);
+  }, [progress?.mediaUrl, savedPlaybacks.length, currentPlaybackKey, notify]);
+
+  const removeAllSavedSources = useCallback(async () => {
+    const pageUrl = progress?.mediaUrl;
+    if (!pageUrl || !window.cloudstream?.removeBookmark) return;
+    const res = await window.cloudstream.removeBookmark(pageUrl);
+    if (res?.ok || res?.removed) {
+      setSavedBookmark(null);
+      notify('Removed from Saved pages', 'good');
+    } else {
+      notify('Could not remove bookmark', 'bad');
+    }
+  }, [progress?.mediaUrl, notify]);
 
   /**
    * A source that plays a clip instead of the title — an advert, an "update
@@ -5837,29 +5884,109 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <h2>{title}</h2>
             )}
             {progress?.mediaUrl && (() => {
-              const currentSrcId = activeSource?.infoHash || activeSource?.title || '';
-              const isDifferentSource = Boolean(playbackSaved && savedSourceId && currentSrcId && savedSourceId !== currentSrcId);
-              return (
-                <button
-                  type="button"
-                  className={`player__title-search player__title-save-btn${playbackSaved ? ' player__title-search--on' : ''}`}
-                  onClick={() => void toggleSavePlayback()}
-                  title={
-                    playbackSaved
-                      ? isDifferentSource
-                        ? 'Saved with another source — click to update with this source'
-                        : 'Saved — click to remove from saved pages'
-                      : 'Keep this playback: the source, the tracks and where you are'
-                  }
-                  aria-label={playbackSaved ? (isDifferentSource ? 'Update saved source' : 'Saved playback') : 'Save playback'}
-                >
-                  {playbackSaved ? (
-                    isDifferentSource ? <BookmarkPlus size={14} /> : <BookmarkCheck size={14} />
-                  ) : (
+              const savedCount = savedPlaybacks.length;
+              if (!savedBookmark) {
+                return (
+                  <button
+                    type="button"
+                    className="player__title-search player__title-save-btn"
+                    onClick={() => void saveCurrentPlayback('add')}
+                    title="Save this source, tracks and position to Library › Saved pages"
+                    aria-label="Save playback"
+                  >
                     <BookmarkPlus size={14} />
+                    <span>Save</span>
+                  </button>
+                );
+              }
+              const items: MenuItem[] = isCurrentSourceSaved
+                ? [
+                    {
+                      label: 'Update position & tracks',
+                      description: 'Save current timestamp and audio/subtitle tracks',
+                      icon: RefreshCw,
+                      onSelect: () => void saveCurrentPlayback('add'),
+                    },
+                    {
+                      label: savedCount > 1 ? 'Remove this saved source' : 'Remove from Saved pages',
+                      description:
+                        savedCount > 1
+                          ? `Keeps the other ${savedCount - 1} saved source${savedCount - 1 === 1 ? '' : 's'}`
+                          : undefined,
+                      icon: Trash2,
+                      tone: 'danger',
+                      onSelect: () => void removeCurrentSavedSource(),
+                    },
+                    ...(savedCount > 1
+                      ? [
+                          {
+                            label: `Remove all saved (${savedCount})`,
+                            icon: Trash2,
+                            tone: 'danger' as const,
+                            separatorBefore: true,
+                            onSelect: () => void removeAllSavedSources(),
+                          },
+                        ]
+                      : []),
+                  ]
+                : [
+                    {
+                      label: 'Save as another source',
+                      description:
+                        savedCount > 0
+                          ? `Keep existing ${savedCount} and add this version`
+                          : 'Add this source to Saved pages',
+                      icon: BookmarkPlus,
+                      onSelect: () => void saveCurrentPlayback('add'),
+                    },
+                    {
+                      label: 'Update saved source',
+                      description: 'Replace the latest saved source with this one',
+                      icon: RefreshCw,
+                      onSelect: () => void saveCurrentPlayback('replace'),
+                    },
+                    {
+                      label: savedCount > 1 ? `Remove all saved (${savedCount})` : 'Remove from Saved pages',
+                      icon: Trash2,
+                      tone: 'danger',
+                      separatorBefore: true,
+                      onSelect: () => void removeAllSavedSources(),
+                    },
+                  ];
+              const buttonLabel = isCurrentSourceSaved
+                ? savedCount > 1
+                  ? `Saved (${savedCount})`
+                  : 'Saved'
+                : savedCount > 0
+                  ? `Save (${savedCount})`
+                  : 'Save';
+              return (
+                <Menu
+                  align="start"
+                  label="Saved source options"
+                  header={
+                    savedCount > 0
+                      ? `${savedCount} saved source${savedCount === 1 ? '' : 's'} for this title`
+                      : 'Saved page'
+                  }
+                  items={items}
+                  trigger={(triggerProps) => (
+                    <button
+                      type="button"
+                      {...triggerProps}
+                      className={`player__title-search player__title-save-btn${isCurrentSourceSaved ? ' player__title-search--on' : ''}`}
+                      title={
+                        isCurrentSourceSaved
+                          ? 'Saved — update position or manage saved sources'
+                          : 'Another source is saved — save this source too or replace it'
+                      }
+                      aria-label={buttonLabel}
+                    >
+                      {isCurrentSourceSaved ? <BookmarkCheck size={14} /> : <BookmarkPlus size={14} />}
+                      <span>{buttonLabel}</span>
+                    </button>
                   )}
-                  <span>{playbackSaved ? (isDifferentSource ? 'Update' : 'Saved') : 'Save'}</span>
-                </button>
+                />
               );
             })()}
             {onSearchTitle && (
