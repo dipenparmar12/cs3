@@ -119,3 +119,74 @@ The slow run spent most of its time before CloudStream returned metadata. The re
 ### Merge decision
 
 **CHANGES REQUIRED** for the full audit objective. The initial fixes passed the checks above. Source scope and playback-success accounting still need dedicated regression coverage and fixes. Packaged-app accessibility, network interruption across live services and peer-backed torrent performance remain open.
+
+## Continuous quality audit
+
+The baseline is `22e067c` and the [Windows and playback checks above](#verification-in-this-batch). The coverage register tracks the attached PRD's application-wide scope. Earlier measurements are retained with their original workload and environment.
+
+### Application inventory and ownership
+
+| Area | Entry points and data flow |
+| --- | --- |
+| Home, Search, Details, Library, History, OTT and Settings | `App.tsx` routes to [renderer views](../../desktop/src/views) and shared controls. The preload bridge dispatches to the main process. Profile state comes from [profile context](../../desktop/electron/profiles/profileContext.ts) and per-profile stores. |
+| Catalogue, extensions and repository management | [ContentService](../../desktop/electron/contentService.ts) coordinates metadata, source scope, caching and indexers. [PluginManager](../../desktop/electron/pluginManager.ts) owns provider registration and the sidecar lifecycle. Repository directory, installation and update jobs live in [cs3](../../desktop/electron/cs3). [Java/Kotlin sidecar](../../sidecar) runs compatible provider archives. Android reference code and community submodules support comparison. |
+| Playback, downloads and subtitles | [Main IPC](../../desktop/electron/main.ts) starts playback sessions, prepares media routes and connects the [player](../../desktop/src/components/VideoPlayer.tsx) to media elements or native playback. [TorrentEngine](../../desktop/electron/torrent/torrentEngine.ts) owns swarm state. [DownloadService](../../desktop/electron/downloadService.ts) owns job state and file reconciliation. Subtitle selection, discovery and styling cross renderer and media-engine boundaries. |
+| Preferences, profile data, backups and diagnostics | [Datastore](../../desktop/electron/datastore.ts) owns the Android-shaped key-value file. [Backup sections](../../desktop/electron/cs3/backupSections.ts) declare what exports and restores. Additional files are owned by their feature stores. [App storage](../../desktop/electron/storage/appStorage.ts) resolves paths, and [logging](../../desktop/electron/logging) owns diagnostic output and redaction. |
+| Build, runtime and distribution | [Desktop manifests](../../desktop/package.json), [Maven](../../sidecar/pom.xml), [package tools](../../tools/package) and [CI workflows](../../.github/workflows) build and verify runtime bundles and release artifacts. [App updater](../../desktop/electron/appUpdate/appUpdateService.ts) selects and installs release assets. Runtime binaries and generated build outputs are validation inputs. |
+
+### Coverage register
+
+Counts refer to newly verified findings from this batch. An area marked partial has the listed evidence and open work.
+
+| Audit area | Coverage and evidence | New verified | Remaining |
+| --- | --- | ---: | --- |
+| Functional correctness | Partial. Playback, download and extension paths from the earlier audit, plus Android import success and failure on disk. | 1 | Inventory and exercise all UI actions and entry points. |
+| Architecture | Partial. Renderer, preload, main, sidecar and persistence ownership mapped. | 0 | Review dependency cycles and duplication outside these workflows. |
+| Edge cases | Partial. Missing media, interrupted writes and rejected imports. | 0 | Malformed external payloads, limits, large collections and long sessions. |
+| Application state | Partial. Profile and backup suites, native surface harness from the previous batch. | 0 | Rapid navigation, context switching and termination in the shipped app. |
+| Data integrity | Partial. Real temp-profile tests check persisted state before and after a delayed writer and failed import. | 2 | Test power loss, malformed persisted data and every native backup section on storage failure. |
+| Concurrency | Partial. The autosave barrier exercises both an unchanged revision and a newer one. | 1 | Sidecar and download worker concurrency through full UI paths. |
+| External integrations | Partial. Prior live repository smoke and existing fixture suites. | 0 | Offline-to-online recovery and service-specific timeouts, rate limits and credentials. |
+| Error recovery | Partial. Rejected database writes and snapshot failures leave Android import unsuccessful. | 1 | Verify native backup and profile flush failure feedback. |
+| Performance | Partial. Startup stages and repeated local torrent timings retained above. | 0 | Cold/warm series, rendering, memory, disk and public peer baselines. |
+| Caching | Partial. Shared discovery and source-cache suites. Scope mismatch confirmed from source above. | 0 | Match warm and cold source eligibility and measure cache usefulness. |
+| User experience | Partial. Prior Windows playback harness and source review of downloads and repositories. | 0 | First-run and all-screen interaction walkthrough. |
+| Design system | Inventory of shared controls and custom player controls. | 0 | Compare equivalent controls across screens and themes. |
+| Terminology | Prior source, provider and repository review. | 0 | Review equivalent errors, status labels and consequences. |
+| Accessibility | Prior named source progress bar and Windows visual harness. | 0 | Screen reader, keyboard, scale, theme and focus recovery. |
+| Security and privacy | Partial. Permissions, local file and privacy test suites. | 0 | Manual trust, update, log and isolation assessment. |
+| Dependencies | Runtime and packaging ownership mapped. | 0 | Verify supported versions, dependency health and native runtime compatibility. |
+| Configuration | Partial. Profile and backup tests. | 0 | Check that all settings take effect across restarts and context changes. |
+| Diagnostics | Logger and redaction suite coverage. | 0 | Review actionable failures and sensitive content across surface boundaries. |
+| Code maintainability | Datastore write ownership and import error path reviewed. | 0 | Check duplication and stale entry points elsewhere. |
+| Testing | Regression fixtures fail against prior behavior. Existing tests cover IPC and pure policy. | 0 | Release scenarios and independent desktop walkthrough remain open. |
+| Build and distribution | Previous Windows build and unpackaged smoke baseline. | 0 | Installed upgrade, clean install, signing and other OSes. |
+| Documentation | Existing report and datastore architecture entry updated. | 0 | Compare remaining claims against shipped behavior. |
+
+### AUDIT-0001 · An in-flight autosave can overwrite an explicit datastore save
+
+**Data integrity · P0 · Verified.** In `DatastoreManager.writeNow`, the baseline cleared the dirty flag before the file write and shared a temp path with `flushSync`. A flush during that write could see no dirty state. With a newer value, the synchronous commit could succeed and subsequently be replaced by the older autosave. Tests paused the old writer before its file write. The baseline failed once with no database file at the point of flush and once with the newer value overwritten after release. [Datastore](../../desktop/electron/datastore.ts) · [Regression tests](../../desktop/electron/datastore.test.mts)
+
+Separate staging paths preserve the atomic replacement. A successful replacement advances the persisted revision. The last check and rename run in one main-process turn so a synchronous commit cannot slip between them. Serializing every durability caller asynchronously would touch the shutdown and backup contracts. Making the large write synchronous would put measured serialization and I/O pressure back on the main thread. The chosen change keeps the bulk write asynchronous and makes the small final rename synchronous. The two regression scenarios pass. The tests control ordering on a real filesystem. They do not simulate power loss or establish fsync guarantees. No performance gain was measured.
+
+### AUDIT-0002 · Android import can report success after a failed write
+
+**Data integrity · P1 · Verified.** The Android import used a best-effort flush that logged errors and returned normally. A denied database replacement produced `success: true` with imported preferences visible only in memory. Snapshot creation could also fail without stopping the import. The importer now requires its recovery snapshot, checks the synchronous commit and restores the pre-import in-memory values on failure before autosave can see them. The database remains at its previous committed state. [Import implementation](../../desktop/electron/datastore.ts) · [Regression tests](../../desktop/electron/datastore.test.mts)
+
+The rejected-write test failed on the original success response. It now checks the active store, a freshly opened store, the next autosave and a successful retry. A separate case blocks snapshot creation and checks that the original value survives. The Android key grammar and filtering remain the same. Other best-effort flush callers, including native backup sections, remain candidates for explicit failure reporting.
+
+### Remaining implementation order
+
+1. Reproduce and fix warm-cache source scope mismatches with mixed provider/indexer profiles and legacy provenance.
+2. Tie the played milestone to actual decoder progress and exercise rapid session replacement and failover.
+3. Validate native backup and profile persistence error reporting section by section.
+4. Run live offline recovery, full accessibility and installed upgrade journeys against isolated test profiles. Use the startup and torrent baselines above for comparative performance work.
+
+### Regression verification
+
+- All four new datastore tests failed when loaded against `22e067c` and passed against the updated implementation.
+- All 217 desktop suites passed in 75.13 seconds with local socket access, including the real mpv and FFmpeg suites.
+- Offline Maven tests on Java 21 passed all 56 sidecar cases, including plugin archives, unload, DEX translation and WebView bridge behavior.
+- The TypeScript project-reference check and production Vite build passed.
+- The built Windows checkout passed both slim smoke launches using one temporary profile. Launch 2 read launch 1's persisted counter. The first attempt also read the counter but had omitted the launch-number setting, so the harness applied launch 1's expectation twice. The corrected repeat measured renderer mount checks at 692 and 659 ms, sidecar readiness at 1,525 and 745 ms, and torrent warm-up at 759 and 366 ms. These are stage durations from one pair of launches.
+- The deterministic write tests model stalled writes and denied replacements. A killed process, sudden power loss and a production installer upgrade still need separate verification. No comparative performance measurement was made for this patch.
