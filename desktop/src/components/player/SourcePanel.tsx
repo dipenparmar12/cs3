@@ -515,6 +515,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 <div
                   className="player-panel__search-track"
                   role="progressbar"
+                  aria-label="Source search progress"
                   aria-valuemin={0}
                   aria-valuemax={totalIndexers}
                   aria-valuenow={searched}

@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { MpvSnapshot, MpvTrack } from '../../types/mpv';
+import type { MpvCommandResult, MpvSnapshot, MpvTrack } from '../../types/mpv';
 import { addNativeSubtitle } from './addNativeSubtitle';
 import { trackMpvViewport } from './mpvViewport';
 
@@ -113,7 +113,10 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
         startProtected,
         audioLanguage,
         volume: Math.round(initialVolume * 100),
-      });
+      }).catch((error: unknown): MpvCommandResult => ({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }));
       if (cancelled) return;
       if (!result?.ok) {
         const message = result?.error ?? 'The native playback engine could not be started.';
@@ -125,7 +128,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       if (result.embedded) setEmbeddedSession(sessionId);
       onEmbedded(Boolean(result.embedded));
       const snapshotAtOpen = updates;
-      const current = await window.cloudstream?.getMpvSnapshot();
+      const current = await window.cloudstream?.getMpvSnapshot().catch(() => undefined);
       if (current?.snapshot && updates === snapshotAtOpen) accept(current.snapshot);
       /**
        * Subtitles are attached after the load rather than folded into it because

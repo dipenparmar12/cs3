@@ -100,7 +100,14 @@ export const AddRepositoryDialog: React.FC<{
           </select>
         </label>
       )}
-      {directory?.stale && <p className="muted">The community directory is unavailable. You can still enter an address.</p>}
+      <div role="status">
+        {!directory && <p className="muted">Checking the community directory…</p>}
+        {directory?.stale && (
+          <p className="muted">{suggestions.length
+            ? 'Showing saved suggestions. The community directory could not be refreshed.'
+            : 'The community directory is unavailable. You can still enter an address.'}</p>
+        )}
+      </div>
     </Dialog>
   );
 };

@@ -303,6 +303,7 @@ const userProfiles = new UserProfileService({
   beforeSwitch: async () => {
     // What the previous profile was watching stops with it; its last progress
     // write already arrived (the window tears down before asking to switch).
+    resetMpvSurface();
     await mpvEngine.stop().catch(() => undefined);
     for (const store of [savedSearchProfiles]) store.each((entry) => entry.flush());
     await datastore.flush();
@@ -906,7 +907,15 @@ function mpvToExternalSnapshot(snapshot: MpvSnapshot): ExternalPlaybackSnapshot 
 
 let mpvSurface: ReturnType<typeof createMpvWindowsSurface> | undefined;
 let surfaceSession: string | undefined;
+let surfaceRevision = 0;
 let surfacePointer: NodeJS.Timeout | undefined;
+
+function resetMpvSurface(): number {
+  surfaceSession = undefined;
+  stopSurfacePointer();
+  mpvSurface?.layout(null);
+  return ++surfaceRevision;
+}
 
 function stopSurfacePointer(): void {
   clearInterval(surfacePointer);
@@ -1803,8 +1812,7 @@ function createWindow() {
   mainWindow.on('closed', () => {
     // Windows destroys child windows together with their parent.
     mpvSurface = undefined;
-    surfaceSession = undefined;
-    stopSurfacePointer();
+    resetMpvSurface();
     mainWindow = null;
   });
 }
@@ -4303,9 +4311,7 @@ ipcMain.handle('external:open', async (_, playerId: string, url: string) => {
      * second, dumber client gets the full contract — track lists, property
      * observation, seek that reports back — from code that is already tested.
      */
-    surfaceSession = undefined;
-    stopSurfacePointer();
-    mpvSurface?.layout(null);
+    resetMpvSurface();
     const result = await mpvEngine.open({ url, title: 'CloudStream' });
     return { ...result, capability: result.ok ? 'full' : 'none', engine: 'mpv' };
   }
@@ -4418,9 +4424,8 @@ ipcMain.handle('external:setFullscreen', async () => {
   };
 });
 ipcMain.handle('external:stop', async () => {
-  if (mpvEngine.isRunning()) {
-    await mpvEngine.stop();
-  }
+  resetMpvSurface();
+  await mpvEngine.stop();
   await externalPlayers.shutdown();
   return { ok: true };
 });
@@ -4646,6 +4651,7 @@ ipcMain.handle('mpv:setViewport', (event, sessionId: string, bounds: MpvViewport
 });
 
 ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
+  const revision = resetMpvSurface();
   let handle: string | undefined;
   if (request.embed && process.platform === 'win32' && mainWindow && event.sender === mainWindow.webContents) {
     try {
@@ -4656,8 +4662,7 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
     }
   }
   const result = await mpvEngine.open(request, handle);
-  surfaceSession = result.embedded ? result.sessionId : undefined;
-  if (!surfaceSession) stopSurfacePointer();
+  if (revision === surfaceRevision && result.embedded) surfaceSession = result.sessionId;
   if (!result.ok) {
     diagnostics.record({
       level: 'error',
@@ -4712,9 +4717,7 @@ ipcMain.handle('mpv:setSubtitleStyle', async (_, properties: Record<string, unkn
   mpvEngine.setSubtitleStyle(properties)
 );
 ipcMain.handle('mpv:stop', async () => {
-  surfaceSession = undefined;
-  stopSurfacePointer();
-  mpvSurface?.layout(null);
+  resetMpvSurface();
   return mpvEngine.stop();
 });
 
@@ -5905,6 +5908,9 @@ ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
     return { ok: true, url: await contentService.serveLocalFile(filePath) };
   } catch (error) {
     logger.warn('download', 'local_playback_failed', { error: String(error) });
+    if (downloadService.getTasks().some(task => task.targetFilePath === filePath && task.state === DownloadState.Completed)) {
+      await downloadService.checkFiles();
+    }
     return fail(error);
   }
 });

@@ -67,3 +67,55 @@ The experiment exercises metadata handoff, range serving, local disk and integri
 - The Windows overlay test sampled presented pixels from a generated clip in normal and fullscreen modes. Forcing the overlay opaque failed the blend assertion. A sandboxed renderer check with the shared player verified pause and resume, a single preview at both timeline edges, fullscreen toggles, and mini-player transitions within the same mpv session.
 - Reproduced the old direct-stream deduplication, malformed magnet, cached ignored update and blob-subtitle failures before restoring the fixes. The download test failed when a missing file was again interpreted as completed. The new behavior was rerun after restoring the fixes.
 - Remaining release validation includes the installed Windows player with mixed-DPI monitors and fullscreen transitions, macOS/Linux playback, full audio/subtitle round trips with live providers, public peer comparisons and the all-screen accessibility pass.
+
+## 2026-12-08 follow-up
+
+The audit used the current Electron and renderer code as the baseline. The Windows embedding, repository directory, bulk extension actions and download reconciliation described above already existed in this checkout. This batch hardens their normal entry points.
+
+### Changes in this batch
+
+| Priority | Evidence and impact | Implementation and remaining validation |
+| --- | --- | --- |
+| P1 · Confirmed by code | An mpv open awaiting the control channel could finish after Stop, a profile switch, an external open or a replacement open. Its IPC continuation still wrote the surface session, even though the user had left that session. Renderer IPC rejection could also leave playback stuck opening because only error envelopes reached the error UI. | Invalidate the native viewport at each transition. An open publishes its surface only if it is still current. Route a rejected open through the existing playback error handling. Stress the real player with rapid open/close, source replacement and profile changes to exercise the Electron IPC boundary. [Main](../../desktop/electron/main.ts) · [Player stage](../../desktop/src/components/player/NativeEngineStage.tsx) |
+| P2 · Confirmed by code | If a file was deleted after the last Downloads check, Play reported an error but the row still offered Play until the next check. | Failed playback of a recorded completed download immediately triggers the existing coalesced file check. This uses recorded paths and the existing queue notification. The file-state suite covers deletion, an unavailable folder and truncated files. The Play-to-row transition still needs a desktop check. [IPC](../../desktop/electron/main.ts) · [Reconciliation](../../desktop/electron/downloadService.ts) · [File-state tests](../../desktop/electron/download/fileState.test.mts) |
+| P2 · UX | The repository dialog showed no directory activity while fetching, and its failure copy could appear alongside cached suggestions without explaining their status. The source search progress bar had a value and no accessible name. | Announce the directory check and explain when saved suggestions are displayed. Give the source search progress bar a name. Review announcement timing with a screen reader. [Repository dialog](../../desktop/src/components/extensions/AddRepositoryDialog.tsx) · [Source panel](../../desktop/src/components/player/SourcePanel.tsx) |
+
+### Playback rendering decision
+
+Keep the existing Windows child surface and subprocess for this batch. The shared controls already consume mpv snapshots for transport, buffering and tracks, and switching presentation carries playback position. A native child on another platform also needs a composition and input strategy. mpv documents platform-specific window embedding behavior and recommends its render API for greater control. [mpv window embedding](https://mpv.io/manual/stable/#options-wid) · [libmpv rendering API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h)
+
+For a single composited surface across platforms, evaluate libmpv with a GPU-backed native adapter and reuse the current playback state contract. Electron's shared texture import is experimental, and texture ownership extends across processes. A prototype needs to prove decoder acceleration, colour and HDR output, frame lifetime, GPU reset and renderer reload on target machines. Software frame copies and loopback re-encoding add work on each frame or segment and need measured justification. Standalone playback remains the existing platform fallback. [Electron shared textures](https://www.electronjs.org/docs/latest/api/shared-texture) · [libmpv D3D11 rendering](https://github.com/mpv-player/mpv/blob/master/include/mpv/render_d3d11.h)
+
+### Additional findings and verification priorities
+
+| Priority | Evidence and user impact | Proposed change and regression concern |
+| --- | --- | --- |
+| P1 · Confirmed by code | A warm source lookup narrows cached results only by the presence of a provider or indexer selection. Once at least one indexer is selected, it can still return another indexer's torrent. A cached direct link from an indexer can also pass the provider-only check. A cold lookup resolves actual enabled IDs. | Apply the same eligibility rule to both paths using persisted provenance. Exercise two indexers, provider-supplied torrents and indexer-supplied direct links. Older cached entries without trustworthy provenance should trigger rediscovery. Retain partial usable results during a refresh. [Warm and cold discovery](../../desktop/electron/contentService.ts) · [Scope resolution](../../desktop/electron/searchScope.ts) |
+| P1 · Persistence risk | The synchronous and asynchronous datastore write paths share a temp file. Synchronous import and snapshot paths can be called while a background write is pending. The colliding write or rename could leave the wrong snapshot on disk. Write errors are logged and leave the store dirty, so a caller awaiting flush has no failure result. | Reproduce with a delayed filesystem write, then serialize explicit durability operations with autosave and propagate errors where a caller promises a saved result. Test interrupted and failed import, backup, restart and profile switch before migrating any callers. [Datastore](../../desktop/electron/datastore.ts) |
+| P2 · Confirmed by code | The in-flight discovery key uses a route, episode, scope and search mode. It omits the title override even though that value can control the fallback search. Concurrent callers with different overrides can receive the same result. | Include the effective query identity where it changes discovery. Verify that callers with equivalent intent still share work and that deliberately distinct queries can cancel independently. [Source key and query](../../desktop/electron/contentService.ts) · [Shared work](../../desktop/electron/sharedDiscovery.ts) |
+| P2 · UX verification | Primary journeys use shared UI primitives alongside custom playback and torrent controls. The source picker already names its main actions and identifies the current source. Subtitle and season selectors declare tabs. | Test arrow-key navigation, focus return and selected-state announcements with actual desktop focus in light and dark themes. Check first render, partial results, empty states and recovery on Home, Search, Details, Library, History, Torrent and Settings before consolidating controls. [Views](../../desktop/src/views) · [Subtitle panel](../../desktop/src/components/player/SubtitlePanel.tsx) · [Shared UI](../../desktop/src/components/ui) |
+
+The existing public index provides repository suggestions on demand with a six-hour in-memory refresh window. The linked human-readable directory points back to the same community project. Directory presence establishes discoverability. Background discovery, persistent suggestions across restarts, publisher migration and trust-gated automatic installation remain separate decisions. The next repository test should cover a failed listing followed by recovery and distinguish update eligibility from the source of a newly discovered executable. [CloudStream community directory](https://github.com/recloudstream/cs-repos) · [Repository directory implementation](../../desktop/electron/cs3/repositoryDirectory.ts)
+
+### Verification in this batch
+
+- The fast suite passed all 214 suites in 72.19 seconds with local socket access. The first restricted run passed 211 and failed three loopback-dependent suites.
+- The IPC surface and real mpv suite passed in 15.04 seconds with access to the local control channel. That run exercises the engine and media fixtures. It does not exercise the app's IPC surface lifecycle race.
+- The Windows Electron harness passed embedded playback, transparent controls, fullscreen restoration, scaling, fallback cutouts and standalone handoff. TypeScript project references and the production build passed. The build reported oversized hls.js and Shaka chunks and a future Vite config-loader warning.
+- The built Windows checkout passed one slim smoke launch with a throwaway profile. Check durations were 1.77 s for renderer mount, 4.20 s for sidecar readiness and 1.67 s for torrent warm-up. The optional live repository check succeeded in 25.87 s. These are individual smoke stages from one unpackaged launch.
+
+### Torrent benchmark repeat
+
+The existing loopback harness verified the generated 8 MiB payload by SHA-256 in both clients. It also verified that pausing the CloudStream download left playback from the same torrent active. Times are elapsed milliseconds. [Benchmark](../../desktop/scripts/compare-torrent-clients.mts)
+
+| Run | CloudStream metadata | CloudStream first player byte | CloudStream verified complete | qBittorrent first seed request | qBittorrent verified complete |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Concurrent with build and embedding checks | 8,329 | 9,112 | 9,536 | 1,468 | 1,675 |
+| Repeat without build jobs | 566 | 690 | 961 | 727 | 858 |
+| Repeat without build jobs | 476 | 611 | 883 | 771 | 952 |
+
+The slow run spent most of its time before CloudStream returned metadata. The repeats did not reproduce the delay. The harness starts the clients sequentially and their metadata inputs differ, so the timings cannot isolate a cause or predict public swarm performance. Keep the current piece policy until a peer-backed comparison measures discovery, handshake, first playable piece, seek and steady-state throughput under matched conditions. Startup, renderer CPU and long-running memory still need current measurements.
+
+### Merge decision
+
+**CHANGES REQUIRED** for the full audit objective. The initial fixes passed the checks above. Source scope and playback-success accounting still need dedicated regression coverage and fixes. Packaged-app accessibility, network interruption across live services and peer-backed torrent performance remain open.
