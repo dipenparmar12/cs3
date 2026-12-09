@@ -78,11 +78,38 @@ test('a direct link with no recorded deadline is treated as expired', () => {
 test('a resume tries a link with no deadline first, but never one past its deadline', () => {
   // Most provider links state no deadline; treating them as expired made every
   // resume a fresh search. Discovery runs alongside the attempt.
-  const now = 1_000_000;
+  const now = Date.now();
+  const stated = (deadline: number) => `https://cdn.example/a.mkv?Expires=${Math.floor(deadline / 1000)}`;
   assert.equal(isWorthTryingFirst(saved({ expiresAt: undefined }), now), true);
-  assert.equal(isWorthTryingFirst(saved({ expiresAt: now - 1 }), now), false);
-  assert.equal(isWorthTryingFirst(saved({ expiresAt: now + 60_000 }), now), true);
+  assert.equal(
+    isWorthTryingFirst(saved({ directUrl: stated(now - 60_000), expiresAt: now - 60_000 }), now),
+    false,
+    'the link itself says it has expired'
+  );
+  assert.equal(isWorthTryingFirst(saved({ directUrl: stated(now + 60_000), expiresAt: now + 60_000 }), now), true);
   assert.equal(isWorthTryingFirst(saved({ directUrl: undefined, expiresAt: undefined }), now), false);
+});
+
+test('a deadline the app guessed for a link that states none does not stop a resume trying it', () => {
+  // `torrentResultToStoredSource` gives such a link 20 minutes; honouring that
+  // made every resume after 20 minutes a fresh search.
+  const now = Date.now();
+  const guessed = saved({ directUrl: 'https://cdn.example/a.mkv', expiresAt: now - 1 });
+  assert.equal(isWorthTryingFirst(guessed, now), true);
+});
+
+test('an extension link is found again by its provider, not by the link name it carries', () => {
+  // HDrezka names each link after its voice track; the provider is in
+  // `providerName`. Measured: the fresh link of the release that played was the
+  // first result, and it was never taken as the same release.
+  const link = 'Многоголосый закадровый (Main)';
+  const played = saved({ title: link, providerName: 'HDrezka', indexerName: link, resolution: 720 });
+  const fresh = candidate({ infoHash: 'ext-fresh', title: link, providerName: 'HDrezka', indexerName: link, parsed: { resolution: 720 } as TorrentResult['parsed'] });
+  const backup = candidate({ infoHash: 'ext-backup', title: 'Многоголосый закадровый (Backup)', providerName: 'HDrezka', indexerName: 'Многоголосый закадровый (Backup)', parsed: { resolution: 720 } as TorrentResult['parsed'] });
+  const elsewhere = candidate({ infoHash: 'ext-other', title: link, providerName: 'OtherSite', indexerName: link, parsed: { resolution: 720 } as TorrentResult['parsed'] });
+  assert.equal(pickReplacement(played, [backup, elsewhere, fresh])?.infoHash, 'ext-fresh');
+  assert.equal(pickReplacement(played, [elsewhere]), null, 'the same link name on another provider is another file');
+  assert.equal(pickSibling(played, [elsewhere, fresh])?.infoHash, 'ext-fresh', "a neighbouring episode's choice keeps the provider too");
 });
 
 test("Play on Provider B's page never uses what played through Provider A", () => {

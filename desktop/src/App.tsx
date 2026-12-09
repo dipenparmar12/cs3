@@ -1769,6 +1769,9 @@ export const App: React.FC = () => {
         mediaUrl: durableAddress(item.mediaUrl, item.parentMediaUrl) || item.mediaUrl,
         title: item.parentTitle || item.title,
         year: item.year,
+        // The key the played source was saved under; rebuilt from the provider's
+        // page title it could miss the record and start a fresh search.
+        key: item.mediaKey,
         posterUrl: item.posterUrl,
         originalTitle: item.originalTitle,
         season: item.season,

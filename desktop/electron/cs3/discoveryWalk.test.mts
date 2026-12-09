@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { planDiscoveryWalk, walkDiscovery } from './discoveryWalk.ts';
+import { planDiscoveryWalk, planExhaustiveWalk, walkDiscovery } from './discoveryWalk.ts';
 
 const ranked = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
@@ -92,4 +92,14 @@ test('a cancelled walk asks nothing further', async () => {
   });
   assert.equal(outcome.stoppedBy, 'cancelled');
   assert.deepEqual(outcome.remaining, ['b']);
+});
+
+test('an exhaustive search asks the providers that played this work first, on their own', () => {
+  assert.deepEqual(planExhaustiveWalk(['A', 'B', 'C', 'D'], ['C']), [['C'], ['A', 'B', 'D']]);
+  // A page label that is no provider (a catalogue row's "Catalogue") changes nothing.
+  assert.deepEqual(planExhaustiveWalk(['A', 'B'], ['Catalogue']), [['A', 'B']]);
+  assert.deepEqual(planExhaustiveWalk(['A', 'B'], []), [['A', 'B']]);
+  assert.deepEqual(planExhaustiveWalk(['A'], ['A']), [['A']]);
+  // Everyone is asked exactly once.
+  assert.deepEqual(planExhaustiveWalk(['A', 'B', 'A'], ['B', 'B']).flat().sort(), ['A', 'B']);
 });

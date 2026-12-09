@@ -2,6 +2,7 @@ import type { PlayedSource, StoredSource } from '../../src/types/library';
 import type { TorrentResult } from '../../src/types/torrent';
 import { hasRealInfoHash, normaliseReleaseName } from '../../src/utils/sourceIdentity.ts';
 import { parseExtensionUrl } from './extensionAddress.ts';
+import { deadlineFromUrl } from '../sourceCache.ts';
 
 /**
  * Finding a saved source again after its link has died.
@@ -48,10 +49,16 @@ export function isLinkUsable(source: StoredSource, now = Date.now()): boolean {
  * sources" on a film paused yesterday). Trying costs one request; the session
  * runs discovery alongside and moves on if the link refuses. A link whose own
  * deadline has passed is still not tried.
+ *
+ * "Own" is read from the link: a stored `expiresAt` can be the 20-minute guess
+ * `torrentResultToStoredSource` gives a link that states none, and honouring
+ * the guess skipped every saved link once 20 minutes had passed — each resume
+ * after that was a fresh search (in one profile, 10 of 10 saved links).
  */
 export function isWorthTryingFirst(source: StoredSource, now = Date.now()): boolean {
   if (isLinkUsable(source, now)) return true;
-  return Boolean(source.directUrl) && typeof source.expiresAt !== 'number';
+  if (!source.directUrl) return false;
+  return typeof source.expiresAt !== 'number' || deadlineFromUrl(source.directUrl) === null;
 }
 
 /**
@@ -79,7 +86,10 @@ export function matchesRelease(saved: StoredSource, candidate: TorrentResult): b
    * pick a source.
    */
   const savedProvider = normaliseReleaseName(saved.providerName ?? saved.indexerName);
-  const candidateProvider = normaliseReleaseName(candidate.indexerName);
+  // An extension link names itself in `indexerName` ("Multi-voice (Main)") and
+  // its provider in `providerName`; reading only the first, the release that
+  // played was never found again for such providers.
+  const candidateProvider = normaliseReleaseName(candidate.providerName ?? candidate.indexerName);
   if (!savedProvider || savedProvider !== candidateProvider) return false;
 
   const savedResolution = saved.resolution ?? saved.parsed?.resolution;
@@ -161,7 +171,7 @@ export function pickSibling(
   if (!savedProvider) return null;
 
   const sameProvider = candidates.filter(
-    (candidate) => normaliseReleaseName(candidate.indexerName) === savedProvider
+    (candidate) => normaliseReleaseName(candidate.providerName ?? candidate.indexerName) === savedProvider
   );
   if (sameProvider.length === 0) return null;
 

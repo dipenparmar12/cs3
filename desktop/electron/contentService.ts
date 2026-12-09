@@ -56,7 +56,7 @@ import { parseNativeAddress } from './cs3/nativeProviders/types.ts';
 import { classifyFailure } from './cs3/failureTaxonomy.ts';
 import { planSourceScope, shouldEscalateScope } from './cs3/sourceScope';
 import { judgeProviderHit, type HitVerdict } from './cs3/providerHitMatch.ts';
-import { planDiscoveryWalk, walkDiscovery, type WalkOutcome, type WalkStop } from './cs3/discoveryWalk.ts';
+import { planDiscoveryWalk, planExhaustiveWalk, walkDiscovery, type WalkOutcome, type WalkStop } from './cs3/discoveryWalk.ts';
 import { ProviderAttemptStore, type ProviderAttempt } from './cs3/providerAttempts.ts';
 import { classifyTorrentFailure } from './torrent/torrentFailure.ts';
 
@@ -1702,12 +1702,13 @@ export class ContentService {
     /** Every provider's answer, written once when the search settles. */
     const workKey = canonicalKey(wanted.title, wanted.year);
     const answered: Array<Omit<ProviderAttempt, 'at'>> = [];
+    const playedFrom = needProviderSearch ? (this.playedProviders?.(wanted.title, wanted.year) ?? []) : [];
     const walkBatches = needProviderSearch
       ? request.exhaustive
-        ? [this.plugins.rankForSearch(targetProviders)]
+        ? planExhaustiveWalk(this.plugins.rankForSearch(targetProviders), playedFrom)
         : planDiscoveryWalk({
             ranked: this.plugins.rankForSearch(targetProviders),
-            preferred: this.playedProviders?.(wanted.title, wanted.year) ?? [],
+            preferred: playedFrom,
             firstBatch: WALK_FIRST_BATCH,
             batchSize: this.plugins.searchConcurrency(),
           })
@@ -1782,7 +1783,8 @@ export class ContentService {
         ? [
             walkDiscovery({
               batches: walkBatches,
-              verifiedFound: () => verifiedFound,
+              // An exhaustive search asks everyone, whatever turns up first.
+              verifiedFound: () => !request.exhaustive && verifiedFound,
               budgetMs: request.exhaustive ? Number.POSITIVE_INFINITY : WALK_BUDGET_MS,
               now: () => Date.now(),
               signal: options.signal,
