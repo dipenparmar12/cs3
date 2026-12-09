@@ -117,6 +117,9 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
   const isDownloading = task.state === DownloadState.Downloading;
   const isResumable =
     task.state === DownloadState.Paused || task.state === DownloadState.Failed;
+  // Finished, but the file is no longer where it was saved (checked when the list is read).
+  const isMissing = task.state === DownloadState.Completed && Boolean(task.fileMissing);
+  const note = isMissing ? 'The file was moved or deleted outside the app.' : task.errorMessage;
 
   const handleCopyMeta = () => {
     const isEpisodeItem = task.episodeNumber !== undefined;
@@ -227,7 +230,7 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
                 <button
                   className="download-title"
                   onClick={() => onOpenTitle(task)}
-                  title="Open media details & episodes"
+                  title="Open media details and episodes"
                 >
                   {isEpisode
                     ? task.episodeTitle
@@ -274,9 +277,11 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
             {isDownloading
               ? formatTransferRate(task.downloadSpeed)
               : task.state === DownloadState.RefreshingSource
-              ? 'Refreshing Expired Link...'
+              ? 'Refreshing expired link…'
               : task.state === DownloadState.Retrying
-              ? 'Retrying...'
+              ? 'Retrying…'
+              : isMissing
+              ? 'File missing'
               : task.state}
           </div>
         </div>
@@ -318,7 +323,7 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
           <span>{task.etaSeconds > 0 ? `ETA: ${formatEtaDuration(task.etaSeconds)}` : ''}</span>
         </div>
 
-        {task.errorMessage && (
+        {note && (
           <p
             style={{
               fontSize: '0.72rem',
@@ -327,63 +332,59 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
               margin: 0,
             }}
           >
-            {isDeveloper ? task.errorMessage : plainMessage(task.errorMessage).summary}
+            {isDeveloper || isMissing ? note : plainMessage(note).summary}
           </p>
         )}
       </div>
 
-      {/* Control Action Buttons */}
-      <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0 }}>
-        <button
-          onClick={handleCopyMeta}
-          className="btn btn-secondary btn-icon"
-          title="Copy Download Metadata & Debug Info"
-        >
-          {copiedMeta ? <Check size={15} style={{ color: 'var(--status-success)' }} /> : <Copy size={15} />}
-        </button>
+      {/*
+        Quiet until the row is engaged (hover or keyboard focus; always full on
+        touch), never hidden. The debug copy is a developer's tool (AUDIT-0035).
+      */}
+      <div className="download-row-actions">
+        {isDeveloper && (
+          <Button
+            iconOnly
+            icon={copiedMeta ? Check : Copy}
+            aria-label="Copy download details for a bug report"
+            title="Copy download details for a bug report"
+            onClick={handleCopyMeta}
+          />
+        )}
         {isDownloading && (
-          <button
-            onClick={() => onPause(task.id)}
-            className="btn btn-secondary btn-icon"
-            title="Pause Download"
-          >
-            <Pause size={15} />
-          </button>
+          <Button iconOnly icon={Pause} aria-label="Pause download" title="Pause download" onClick={() => onPause(task.id)} />
         )}
         {isResumable && (
-          <button
+          <Button
+            iconOnly
+            icon={task.state === DownloadState.Failed ? RotateCw : Play}
+            aria-label={task.state === DownloadState.Failed ? 'Retry download' : 'Resume download'}
+            title={task.state === DownloadState.Failed ? 'Retry download' : 'Resume download'}
             onClick={() => onResume(task.id)}
-            className="btn btn-secondary btn-icon"
-            title={task.state === DownloadState.Failed ? 'Retry Download' : 'Resume Download'}
-          >
-            {task.state === DownloadState.Failed ? <RotateCw size={15} /> : <Play size={15} />}
-          </button>
+          />
         )}
-        {onPlayFile && task.state === DownloadState.Completed && (
-          <button
-            onClick={() => onPlayFile(task)}
-            className="btn btn-primary btn-icon"
-            title="Play here"
-          >
-            <Play size={15} />
-          </button>
+        {isMissing && (
+          <Button iconOnly icon={RotateCw} aria-label="Download again" title="Download again" onClick={() => onResume(task.id)} />
         )}
-        {onReveal && (
-          <button
+        {onPlayFile && task.state === DownloadState.Completed && !isMissing && (
+          <Button variant="prominent" iconOnly icon={Play} aria-label="Play here" title="Play here" onClick={() => onPlayFile(task)} />
+        )}
+        {onReveal && !isMissing && (
+          <Button
+            iconOnly
+            icon={FolderOpen}
+            aria-label="Show in folder"
+            title="Show in folder"
             onClick={() => onReveal(task.targetFilePath)}
-            className="btn btn-secondary btn-icon"
-            title="Show in Folder"
-          >
-            <FolderOpen size={15} />
-          </button>
+          />
         )}
-        <button
+        <Button
+          iconOnly
+          icon={Trash2}
+          aria-label={isTransferring(task) ? 'Cancel and remove' : 'Remove from list'}
+          title={isTransferring(task) ? 'Cancel and remove' : 'Remove from list'}
           onClick={() => onRemove(task.id)}
-          className="btn btn-secondary btn-icon"
-          title="Cancel & Remove"
-        >
-          <Trash2 size={15} style={{ color: 'var(--status-error)' }} />
-        </button>
+        />
       </div>
     </div>
   );
@@ -403,6 +404,11 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
   onOpenTitle,
   onPlayFile,
 }) => {
+  // Opening the list is when finished files are checked against the disk;
+  // a change comes back through the progress push App already listens to.
+  useEffect(() => {
+    void window.cloudstream?.getDownloadQueue();
+  }, []);
   const adult = useAdultMode();
   const isTaskAdult = useCallback(
     (t: DownloadTask) => isAdultMedia({ title: t.title, apiName: t.providerName }, adult.adultProviders),
@@ -997,7 +1003,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                         backgroundColor: 'var(--bg-input)',
                         cursor: onOpenTitle ? 'pointer' : 'default',
                       }}
-                      title={onOpenTitle ? 'Open media details & episodes' : undefined}
+                      title={onOpenTitle ? 'Open media details and episodes' : undefined}
                     >
                       {group.posterUrl ? (
                         <img
@@ -1041,7 +1047,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                                   e.stopPropagation();
                                   onOpenTitle(group.tasks[0]);
                                 }}
-                                title="Open media details & episodes"
+                                title="Open media details and episodes"
                               >
                                 {group.title} {group.seasonNumber ? `• Season ${group.seasonNumber}` : ''}
                               </button>
@@ -1134,7 +1140,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                             )
                           }
                           className="btn btn-secondary btn-icon"
-                          title="Pause All Episodes"
+                          title="Pause all episodes"
                         >
                           <Pause size={16} />
                         </button>
@@ -1151,7 +1157,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                             )
                           }
                           className="btn btn-secondary btn-icon"
-                          title="Resume All Episodes"
+                          title="Resume all episodes"
                         >
                           <Play size={16} />
                         </button>
@@ -1160,7 +1166,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                         type="button"
                         onClick={() => requestDelete(group.tasks.map((t) => t.id), group.title)}
                         className="btn btn-secondary btn-icon"
-                        title="Cancel & Remove Batch"
+                        title="Cancel and remove all episodes"
                       >
                         <Trash2 size={16} style={{ color: 'var(--status-error)' }} />
                       </button>

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { redact, redactUrl } from './redact.ts';
+import { describeError } from '../../src/utils/errors.ts';
 
 /**
  * The application's structured log.
@@ -614,7 +615,7 @@ function redactContext(context: LogContext, privateSession = false): LogContext 
       if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
       // The error's words are the diagnosis; its links are the activity.
       else if (key === 'error' || value instanceof Error) {
-        out[key] = hostsInText(redact(value instanceof Error ? value.message : String(value)));
+        out[key] = hostsInText(redact(value instanceof Error ? describeError(value) : String(value)));
       } else if (typeof value === 'string' && /url|href|address|link/i.test(key)) out[key] = hostOnly(value);
       else out[key] = PRIVATE_MASK;
       continue;

@@ -202,7 +202,8 @@
   cursor: pointer;
   opacity: 0.7;
 }
-.profiles-dialog__avatar-choice:hover { opacity: 1; }
+.profiles-dialog__avatar-choice:hover,
+.profiles-dialog__avatar-choice:focus-visible { opacity: 1; }
 .profiles-dialog__avatar-choice:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
 .profiles-dialog__avatar-choice--on { opacity: 1; border-color: var(--accent-light); }
 

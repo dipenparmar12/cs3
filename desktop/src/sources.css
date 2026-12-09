@@ -849,7 +849,8 @@
   transition: opacity 0.18s ease;
 }
 
-.detail-art:hover .detail-art__scrim { opacity: 1; }
+.detail-art:hover .detail-art__scrim,
+.detail-art:focus-visible .detail-art__scrim { opacity: 1; }
 
 .detail-art__play {
   position: absolute;
@@ -1269,6 +1270,7 @@
 }
 
 .player--mini:hover .player-mini__top,
+.player--mini:focus-within .player-mini__top,
 .player--mini.player--dragging .player-mini__top {
   opacity: 1;
 }
@@ -1344,6 +1346,7 @@
 }
 
 .player--mini:hover .player-mini__bar,
+.player--mini:focus-within .player-mini__bar,
 .player--mini.player--dragging .player-mini__bar {
   opacity: 1;
 }
@@ -2844,7 +2847,8 @@
   opacity: 0;
   transition: opacity 0.12s ease;
 }
-.player-panel__sources > li:hover .player-panel__source-download { opacity: 1; }
+.player-panel__sources > li:hover .player-panel__source-download,
+.player-panel__sources > li:focus-within .player-panel__source-download { opacity: 1; }
 .player-panel__source-download:hover { color: #fff; border-color: var(--accent-primary); }
 
 /* --- Resolve overlay: the wait between pressing play and the picture ---- */
@@ -3070,6 +3074,7 @@
   background: rgba(255, 255, 255, 0.08);
 }
 .search-suggest__row--history:hover .search-suggest__action-btn,
+.search-suggest__row--history:focus-within .search-suggest__action-btn,
 .search-suggest__row--active .search-suggest__action-btn {
   opacity: 1;
 }
@@ -4420,7 +4425,8 @@
   border-radius: 50%;
   opacity: 0.75;
 }
-.facet__clear:hover {
+.facet__clear:hover,
+.facet__clear:focus-visible {
   opacity: 1;
 }
 
@@ -6203,6 +6209,26 @@
   background: rgba(255, 255, 255, 0.045);
 }
 
+/* Row actions: quiet at rest, full when the row is pointed at or holds focus,
+   always full where there is no hover. Dimmed, never hidden. */
+.download-row-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+.download-item-card:hover .download-row-actions,
+.download-group-card:hover .download-row-actions,
+.download-row-actions:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .download-row-actions {
+    opacity: 1;
+  }
+}
+
 .download-tab--active {
   background: rgba(59, 130, 246, 0.18);
   border-color: var(--accent-primary, #3b82f6);
@@ -7192,7 +7218,9 @@
 .floating-player-win--controls .floating-player-win__top,
 .floating-player-win--controls .floating-player-win__bottom,
 .floating-player-win:hover .floating-player-win__top,
-.floating-player-win:hover .floating-player-win__bottom {
+.floating-player-win:hover .floating-player-win__bottom,
+.floating-player-win:focus-within .floating-player-win__top,
+.floating-player-win:focus-within .floating-player-win__bottom {
   opacity: 1;
 }
 
@@ -11519,7 +11547,8 @@ video::cue {
   transition: opacity 0.2s ease, background 0.2s ease;
 }
 
-.trailer-card:hover .trailer-card__play {
+.trailer-card:hover .trailer-card__play,
+.trailer-card:focus-within .trailer-card__play {
   opacity: 1;
 }
 
@@ -13556,7 +13585,8 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 /* Why a source was left (sourceVerdict.ts), under its description. */
 .source-outcome-label { color: #fbbf24; font-size: 0.75rem; }
 .player-panel__source-row--failed .player-panel__source-body { opacity: 0.72; }
-.player-panel__source-row--failed:hover .player-panel__source-body { opacity: 1; }
+.player-panel__source-row--failed:hover .player-panel__source-body,
+.player-panel__source-row--failed:focus-within .player-panel__source-body { opacity: 1; }
 
 /* --- trailer, minimised ---------------------------------------------------
    A corner card that keeps playing while the rest of the app is used. The

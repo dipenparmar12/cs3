@@ -1594,6 +1594,35 @@ function reportStartupOnce(): void {
  * so opening a dropped file remains possible — it just goes through
  * `media:prepare` like every other source rather than through the address bar.
  */
+/**
+ * The saved data could not be read at launch and was kept aside, unchanged
+ * (`util/jsonFileStore.ts` readJsonOrSetAside). The app starts fresh; this
+ * says so once, instead of the viewer finding an empty library and no reason
+ * (AUDIT-0003a).
+ */
+function tellAboutSetAsideDatastore(): void {
+  const aside = datastore.setAsideFile;
+  if (!aside || !mainWindow) return;
+  datastore.setAsideFile = null;
+  void dialog
+    .showMessageBox(mainWindow, {
+      type: 'warning',
+      title: 'Saved data could not be read',
+      message: 'CloudStream could not read its saved data and started fresh.',
+      detail:
+        `Your library, history and settings were in that file. It was kept, unchanged, as ${path.basename(aside)}, ` +
+        'so it can be repaired or restored from a backup. Downloaded files are not affected.',
+      buttons: ['Show the file', 'OK'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (response === 0) shell.showItemInFolder(aside);
+    })
+    .catch(() => {});
+}
+
 function keepOnAppPage(win: BrowserWindow): void {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -1753,6 +1782,7 @@ function createWindow() {
     startup.mark('first_paint');
     mainWindow?.show();
     reportStartupOnce();
+    tellAboutSetAsideDatastore();
   });
 
   /*
@@ -5848,7 +5878,11 @@ ipcMain.handle('download:preview', async (_, task: DownloadTask) => {
     return fail(error);
   }
 });
-ipcMain.handle('download:getQueue', async () => downloadService.getTasks());
+ipcMain.handle('download:getQueue', async () => {
+  // Reading the list is when finished files are checked against the disk.
+  await downloadService.verifyFinishedFiles();
+  return downloadService.getTasks();
+});
 
 /**
  * Hands a finished download back as something the player can open.

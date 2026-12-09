@@ -1370,6 +1370,13 @@ export class DownloadService {
   public async resume(id: string): Promise<void> {
     const task = this.queue.get(id);
     if (!task) return;
+    // Download again: a finished file that is gone is fetched afresh, through
+    // the same retry a failed download takes (it re-resolves the link).
+    if (task.state === DownloadState.Completed && task.fileMissing) {
+      task.state = DownloadState.Failed;
+      task.fileMissing = undefined;
+      task.bytesDownloaded = 0;
+    }
     if (task.state !== DownloadState.Paused && task.state !== DownloadState.Failed) return;
 
     // Reset retry count when manually retried by user to give a full retry budget
@@ -1514,6 +1521,32 @@ export class DownloadService {
 
   public getTasks(): DownloadTask[] {
     return Array.from(this.queue.values());
+  }
+
+  /**
+   * Whether each finished download's file is still where it was saved.
+   *
+   * A file moved or deleted outside the app kept its "Completed" row and a Play
+   * button that failed (AUDIT-0005a). Marked missing, not failed: it did
+   * finish, and the row offers Download again and Remove. A file that comes
+   * back (a drive plugged in again) clears the mark. Asked when the list is
+   * read, never per progress push.
+   */
+  public async verifyFinishedFiles(): Promise<void> {
+    let changed = false;
+    const finished = [...this.queue.values()].filter((task) => task.state === DownloadState.Completed);
+    await Promise.all(
+      finished.map(async (task) => {
+        const present = await fs.promises.stat(task.targetFilePath).then(
+          (stat) => stat.isFile(),
+          () => false
+        );
+        if (present === !task.fileMissing) return;
+        task.fileMissing = present ? undefined : true;
+        changed = true;
+      })
+    );
+    if (changed) this.saveQueueToStorage();
   }
 
   /**

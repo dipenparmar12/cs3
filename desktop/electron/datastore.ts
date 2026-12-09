@@ -61,6 +61,8 @@ export class DatastoreManager {
   private dbFile: string;
   private backupSnapshotFile: string;
   private data: DatastoreBackup;
+  /** Where a damaged file was kept at launch, so the viewer can be told (`main.ts`). */
+  public setAsideFile: string | null = null;
   private dirty = false;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private writing: Promise<void> = Promise.resolve();
@@ -99,6 +101,7 @@ export class DatastoreManager {
   private loadFromFile(): DatastoreBackup {
     const read = readJsonOrSetAside<DatastoreBackup>(this.dbFile);
     if (read.setAside) console.error(`Datastore file could not be read; kept as ${read.setAside}`);
+    this.setAsideFile = read.setAside;
     if (read.value) return read.value;
     return {
       datastore: { _Bool: {}, _Int: {}, _String: {}, _Float: {}, _Long: {}, _StringSet: {} },
@@ -177,7 +180,13 @@ export class DatastoreManager {
     if (!this.dirty) return;
     try {
       const temp = `${this.dbFile}.tmp`;
-      fs.writeFileSync(temp, JSON.stringify(this.data, null, 2), 'utf-8');
+      const fd = fs.openSync(temp, 'w');
+      try {
+        fs.writeFileSync(fd, JSON.stringify(this.data, null, 2), 'utf-8');
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
       fs.renameSync(temp, this.dbFile);
       this.dirty = false;
     } catch (e) {
@@ -196,7 +205,18 @@ export class DatastoreManager {
     const temp = `${this.dbFile}.tmp`;
     this.writing = (async () => {
       try {
-        await fs.promises.writeFile(temp, payload, 'utf-8');
+        /*
+         * On disk before the rename (AUDIT-0003a): a power cut after a rename
+         * whose bytes were still cached is how the file came back zero-filled.
+         * Off the main thread, so the sync costs no frame.
+         */
+        const handle = await fs.promises.open(temp, 'w');
+        try {
+          await handle.writeFile(payload, 'utf-8');
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
         await fs.promises.rename(temp, this.dbFile);
       } catch (e) {
         // Put the flag back: the state in memory is still unwritten, and the
