@@ -550,7 +550,7 @@ const torrentEngine = new TorrentEngine({
    * A getter, not a value. Read once at construction this would need a restart
    * to take effect, and a privacy switch that only applies next launch is one
    * the user has to be told about to trust. Consulted per magnet instead, so
-   * Settings → Connection stops the very next request.
+   * Settings → Help & repair → Sites that will not load stops the very next request.
    */
   httpMetadataCache: () => datastore.getBool('torrent_http_metadata_cache', true, true),
 });

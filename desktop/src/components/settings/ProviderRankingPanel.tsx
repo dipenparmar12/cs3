@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import {
-  BarChart3,
   ChevronDown,
   ChevronRight,
   Loader2,
@@ -18,9 +17,12 @@ import type {
   ProviderScore,
   RankingCriterionInfo,
 } from '../../types/analytics';
-import { useReveal } from '../../utils/ExperienceModeContext';
-import { SettingGroup, SettingRow } from './SettingRow';
+import { SettingGroup, SettingMore, SettingRow } from './SettingRow';
+import { ConfirmButton } from './ConfirmButton';
 import { Button, Switch } from '../ui';
+
+/** Rows shown before "Show all": enough to see the order, short enough to scan. */
+const LEADERBOARD_PREVIEW = 8;
 
 /**
  * What every provider has actually done, and the score built from it.
@@ -48,21 +50,14 @@ export const ProviderRankingPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [scores, setScores] = useState<ProviderScore[]>([]);
   /**
-   * Three things on this panel are the ranking's *workings* rather than its
-   * answer: the weighted criteria and their sliders, the per-criterion
-   * breakdown under each provider, and the repository the provider came from.
-   * None reads without knowing that this app scores scrapers on measured
-   * outcomes.
-   *
-   * What stays in both modes is everything a viewer can act on — what is
-   * collected, the button that erases it, the recommendations, and pin/never-use
-   * per source. Hiding the privacy half behind a developer switch would put a
-   * data control behind a jargon filter, which is the one thing this level must
-   * never do. The 0–100 score stays too: a rating beside a name needs no
-   * knowledge of how it was computed, and without it the rows have no order
-   * anybody can see.
+   * The ranking's workings (the weighted criteria, each source's breakdown)
+   * are no longer behind the technical-details switch. The weights fold under
+   * the leaderboard's More options, and a source's breakdown is shown when its
+   * row is opened: both are a step someone takes on purpose, which is the
+   * disclosure the switch was standing in for. What a viewer acts on (what is
+   * collected, the erase button, pin and never-use) is always in view.
    */
-  const technical = useReveal('technical');
+  const [showAll, setShowAll] = useState(false);
   const [criteria, setCriteria] = useState<RankingCriterionInfo[]>([]);
   const [settings, setSettings] = useState<AnalyticsSettings | null>(null);
   const [recommendations, setRecommendations] = useState<ProviderRecommendation[]>([]);
@@ -115,13 +110,17 @@ export const ProviderRankingPanel: React.FC = () => {
 
   return (
     <div className="ranking">
-      {flashMessage && <div className="settings__flash">{flashMessage}</div>}
+      {flashMessage && (
+        <div className="settings__flash" role="status">
+          {flashMessage}
+        </div>
+      )}
 
       {/* --- what is collected, and the switch --------------------------- */}
       <SettingGroup
         title="Learn which sources work"
-        icon={<BarChart3 size={15} />}
-        description="The app can keep score of which sources answer quickly and actually play, and put the good ones first."
+        description="Keeps score of which sources answer quickly and actually play, and puts the good ones first."
+        keywords="ranking rank providers score analytics measurements privacy"
       >
         <SettingRow
           label="Keep score of sources"
@@ -136,7 +135,11 @@ export const ProviderRankingPanel: React.FC = () => {
         </SettingRow>
         <SettingRow
           label="Put the best sources first"
-          description="Use the scores to order results and choose what plays."
+          description={
+            settings?.enabled === false
+              ? 'Needs “Keep score of sources” on.'
+              : 'Uses the scores to order results and choose what plays.'
+          }
           hint="Off means the scores are still shown here but nothing acts on them."
         >
           <Switch
@@ -148,7 +151,8 @@ export const ProviderRankingPanel: React.FC = () => {
         </SettingRow>
         <SettingRow
           label="Turn good sources back on"
-          description="Re-enable a source you switched off once it proves reliable."
+          level="advanced"
+          description="Switches a source you turned off back on once it proves reliable."
           hint={`A source you have switched off is turned back on once it scores ${
             settings?.autoEnableMinScore ?? 70
           } or better over ${
@@ -184,20 +188,21 @@ export const ProviderRankingPanel: React.FC = () => {
         </SettingRow>
         <SettingRow
           label="Erase the scores"
-          description="Start counting again from nothing."
+          description="Starts counting again from nothing."
+          keywords="clear reset delete forget analytics"
         >
-          <Button
-            size="compact"
-            variant="destructive"
+          <ConfirmButton
             icon={Trash2}
-            onClick={async () => {
+            question="Erase every source’s score?"
+            confirmLabel="Erase"
+            onConfirm={async () => {
               await window.cloudstream?.resetProviderAnalytics?.();
               say('Source scores erased.');
               void load();
             }}
           >
-            Erase
-          </Button>
+            Erase…
+          </ConfirmButton>
         </SettingRow>
       </SettingGroup>
 
@@ -205,8 +210,8 @@ export const ProviderRankingPanel: React.FC = () => {
       {recommendations.length > 0 && (
         <SettingGroup
           title="Recommended for you"
-          icon={<Sparkles size={15} />}
           description="Based on what has actually worked for you, not on popularity."
+          keywords="recommendations suggested best"
         >
           <ul className="ranking__recs">
             {recommendations.map((rec) => (
@@ -231,63 +236,11 @@ export const ProviderRankingPanel: React.FC = () => {
         </SettingGroup>
       )}
 
-      {/* --- the criteria and their weights ------------------------------- */}
-      {technical && (
-        <SettingGroup title="How the score is worked out" level="advanced">
-          <p className="ranking__note">
-            Each criterion contributes in proportion to its weight. A criterion with no data is
-            left out of the average rather than counted as zero — a provider you have never
-            downloaded from is not ranked below one whose downloads always fail.
-          </p>
-          <ul className="ranking__criteria">
-            {criteria.map((criterion) => (
-              <li key={criterion.id} className={criterion.available ? '' : 'ranking__criterion--soon'}>
-                <div>
-                  <strong>{criterion.label}</strong>
-                  <em>{criterion.description}</em>
-                </div>
-                {criterion.available ? (
-                  <label>
-                    <input
-                      type="range"
-                      min={0}
-                      max={2}
-                      step={0.05}
-                      value={criterion.weight}
-                      onChange={async (event) => {
-                        const response = await window.cloudstream?.setRankingWeight?.(
-                          criterion.id,
-                          parseFloat(event.target.value)
-                        );
-                        if (response?.ok) setCriteria(response.criteria);
-                      }}
-                    />
-                    <span>{criterion.weight.toFixed(2)}</span>
-                  </label>
-                ) : (
-                  <span className="ranking__soon">not measured yet</span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <Button
-            size="compact"
-            variant="ambient"
-            icon={RotateCcw}
-            onClick={async () => {
-              const response = await window.cloudstream?.resetRankingWeights?.();
-              if (response?.ok) setCriteria(response.criteria);
-            }}
-          >
-            Reset weights
-          </Button>
-        </SettingGroup>
-      )}
-
       {/* --- the leaderboard ---------------------------------------------- */}
       <SettingGroup
         title="Every source, ranked"
         description="Open a source to always prefer it, never use it, or forget its score."
+        keywords="leaderboard ranking providers pin never use block prefer"
       >
         {measured.length === 0 ? (
           <p className="ranking__note">
@@ -295,7 +248,7 @@ export const ProviderRankingPanel: React.FC = () => {
           </p>
         ) : (
           <ul className="ranking__list">
-            {measured.map((score) => {
+            {(showAll ? measured : measured.slice(0, LEADERBOARD_PREVIEW)).map((score) => {
               const open = expanded === score.provider;
               const band = BAND_LABELS[score.band] ?? BAND_LABELS.unproven;
               return (
@@ -319,12 +272,12 @@ export const ProviderRankingPanel: React.FC = () => {
 
                   {open && (
                     <div className="ranking__detail">
-                      {technical && (score.repositoryName || score.extensionName) && (
+                      {(score.repositoryName || score.extensionName) && (
                         <p className="ranking__origin">
                           {[score.repositoryName, score.extensionName].filter(Boolean).join(' ▸ ')}
                         </p>
                       )}
-                      {technical && (
+                      {score.criteria.length > 0 && (
                         <dl>
                           {score.criteria.map((criterion) => (
                             <React.Fragment key={criterion.id}>
@@ -386,12 +339,83 @@ export const ProviderRankingPanel: React.FC = () => {
           </ul>
         )}
 
+        {measured.length > LEADERBOARD_PREVIEW && (
+          <Button
+            size="compact"
+            variant="ambient"
+            className="ranking__show-all"
+            aria-expanded={showAll}
+            icon={showAll ? ChevronDown : ChevronRight}
+            onClick={() => setShowAll((value) => !value)}
+          >
+            {showAll ? 'Show the top 8 only' : `Show all ${measured.length}`}
+          </Button>
+        )}
+
         {unmeasured.length > 0 && (
           <p className="ranking__note">
             {unmeasured.length} more source{unmeasured.length === 1 ? ' has' : 's have'} not been
             used yet. They are searched as normal until there is something to go on.
           </p>
         )}
+
+        {/*
+          The weights behind every score. Reachable by anyone who opens More
+          options, never shown to someone who did not ask.
+        */}
+        <SettingMore keywords="criteria weights how score worked out ranking formula">
+          <div className="ranking__workings">
+            <h4 className="ranking__workings-title">How the score is worked out</h4>
+            <p className="ranking__note">
+              Each criterion contributes in proportion to its weight. A criterion with no data is
+              left out of the average rather than counted as zero — a provider you have never
+              downloaded from is not ranked below one whose downloads always fail.
+            </p>
+            <ul className="ranking__criteria">
+              {criteria.map((criterion) => (
+                <li key={criterion.id} className={criterion.available ? '' : 'ranking__criterion--soon'}>
+                  <div>
+                    <strong>{criterion.label}</strong>
+                    <em>{criterion.description}</em>
+                  </div>
+                  {criterion.available ? (
+                    <label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        aria-label={`Weight of ${criterion.label}`}
+                        value={criterion.weight}
+                        onChange={async (event) => {
+                          const response = await window.cloudstream?.setRankingWeight?.(
+                            criterion.id,
+                            parseFloat(event.target.value)
+                          );
+                          if (response?.ok) setCriteria(response.criteria);
+                        }}
+                      />
+                      <span>{criterion.weight.toFixed(2)}</span>
+                    </label>
+                  ) : (
+                    <span className="ranking__soon">not measured yet</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <Button
+              size="compact"
+              variant="ambient"
+              icon={RotateCcw}
+              onClick={async () => {
+                const response = await window.cloudstream?.resetRankingWeights?.();
+                if (response?.ok) setCriteria(response.criteria);
+              }}
+            >
+              Reset weights
+            </Button>
+          </div>
+        </SettingMore>
       </SettingGroup>
     </div>
   );

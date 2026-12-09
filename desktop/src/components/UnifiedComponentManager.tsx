@@ -677,12 +677,11 @@ export const UnifiedComponentManager: React.FC = () => {
               {openDisclosures[suite.key] && <div className="component-row__details">{suite.details}</div>}
             </div>
           ))}
-        </div>
-      </section>
 
-      {/* Quiet runtime resolution preference (PRD-57). */}
-      <section className="setting-group">
-        <div className="setting-group__body">
+          {/*
+            Which copy of each part runs (PRD-57). A choice about the parts
+            above, so it closes their card rather than standing alone.
+          */}
           <div className="setting-row">
             <div className="setting-row__label">
               <span className="setting-row__title">Use the app’s own copies</span>

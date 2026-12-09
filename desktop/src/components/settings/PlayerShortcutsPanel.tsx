@@ -80,8 +80,16 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
 ];
 
 /**
+ * Every group also answers to the page's own words, so "shortcuts" or
+ * "keyboard" lists them all, while "captions" lists only the subtitle keys.
+ */
+const PAGE_KEYWORDS = 'keyboard shortcuts keys hotkeys';
+
+/**
  * The player's keys, as a reference list: one group per subject, one row per
- * key, so a search for "subtitles" or "mute" lands on the row itself.
+ * key, so a search for "subtitles" or "mute" lands on the row itself. The
+ * groups filter themselves; wrapped in one searchable panel, a match on any
+ * of them drew all six headings over empty cards.
  */
 export const PlayerShortcutsPanel: React.FC = () => {
   return (
@@ -91,7 +99,7 @@ export const PlayerShortcutsPanel: React.FC = () => {
           key={category.title}
           title={category.title}
           description={category.note}
-          keywords={category.keywords}
+          keywords={`${category.keywords} ${PAGE_KEYWORDS}`}
         >
           {category.items.map((item) => (
             <SettingRow key={item.action} label={item.action} keywords={category.keywords}>

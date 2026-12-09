@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Copy, Check } from 'lucide-react';
 import { Button } from '../ui';
-import { useSettingsLevel } from './SettingsLevelContext';
+import { useReveal } from '../../utils/ExperienceModeContext';
 import { useFlash } from '../../utils/useFlash';
 
 /**
@@ -50,7 +50,7 @@ export const AboutPanel: React.FC = () => {
   const [environment, setEnvironment] = useState<Record<string, string> | null>(null);
   const { message: copied, flash: setCopied } = useFlash<boolean>(2000);
   /** The runtime line is a diagnostic, not part of what the app is. */
-  const technical = useSettingsLevel() === 'everything';
+  const technical = useReveal('technical');
 
   useEffect(() => {
     let mounted = true;

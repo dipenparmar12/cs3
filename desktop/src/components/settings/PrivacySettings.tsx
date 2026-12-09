@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { EyeOff, ShieldCheck, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { Button, Switch } from '../ui';
 import { EraseDataDialog } from './EraseDataDialog';
 import { ExtensionSandboxSetting } from './ExtensionSandboxSetting';
@@ -37,8 +37,7 @@ export const PrivacySettings: React.FC<{
     <>
       <SettingGroup
         title="Incognito"
-        icon={<EyeOff size={16} />}
-        description="Watch without the app remembering it. Press Ctrl+Shift+N to switch it on or off anywhere."
+        description="Watch without the app remembering it. Ctrl+Shift+N switches it on or off from anywhere."
         keywords="privacy incognito private history progress search saved"
       >
         <SettingRow
@@ -49,7 +48,15 @@ export const PrivacySettings: React.FC<{
           <Switch checked={active} disabled={!state} onChange={setActive} label="Use Incognito now" />
         </SettingRow>
         <SettingRow
+          label="Stay in Incognito next time"
+          description="Off means every launch starts in normal mode."
+          keywords="start in incognito if I left it on remember"
+        >
+          {toggle('rememberPreference', 'Stay in Incognito next time')}
+        </SettingRow>
+        <SettingRow
           label="Allow downloads"
+          level="advanced"
           description="Files you download in Incognito are kept afterwards."
           keywords="incognito downloads"
         >
@@ -57,17 +64,11 @@ export const PrivacySettings: React.FC<{
         </SettingRow>
         <SettingRow
           label="Allow saving pages"
+          level="advanced"
           description="A page you save on purpose is kept; pages you only open are not."
           keywords="incognito saving pages bookmarks"
         >
           {toggle('allowExplicitSaves', 'Allow saving pages in Incognito')}
-        </SettingRow>
-        <SettingRow
-          label="Stay in Incognito next time"
-          description="Off means every launch starts in normal mode."
-          keywords="start in incognito if I left it on remember"
-        >
-          {toggle('rememberPreference', 'Stay in Incognito next time')}
         </SettingRow>
       </SettingGroup>
 
@@ -75,7 +76,6 @@ export const PrivacySettings: React.FC<{
 
       <SettingGroup
         title="Your data"
-        icon={<Trash2 size={16} />}
         keywords="privacy erase delete wipe clear reset data history library progress profile"
       >
         <SettingRow
@@ -84,7 +84,7 @@ export const PrivacySettings: React.FC<{
           hint="Keeps everything the app needs to run: media tools, the Java runtime, extensions, repositories and your settings. A copy is saved first so it can be restored from Storage & backup."
           keywords="erase delete wipe clear reset data history library progress profile"
         >
-          <Button size="compact" variant="destructive" icon={Trash2} onClick={() => setErasing(true)}>
+          <Button size="compact" icon={Trash2} onClick={() => setErasing(true)}>
             Erase…
           </Button>
         </SettingRow>
@@ -93,7 +93,6 @@ export const PrivacySettings: React.FC<{
 
       <SettingGroup
         title="Extension safety"
-        icon={<ShieldCheck size={16} />}
         keywords="privacy security sandbox extensions"
       >
         <ExtensionSandboxSetting />

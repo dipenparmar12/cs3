@@ -81,7 +81,7 @@ export const DiagnosticsPanel: React.FC = () => {
   };
 
   return (
-    <section className="setting-group">
+    <section className="diag">
       <h3>
         <AlertTriangle size={15} />
         Provider errors

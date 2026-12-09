@@ -1,38 +1,21 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import {
   AlertTriangle,
-  Archive,
   Captions,
-  Cpu,
-  Crosshair,
+  ChevronRight,
   Download,
-  EyeOff,
-  FolderOpen,
-  Globe,
-  Globe2,
   HardDrive,
-  Heart,
-  Home,
   Info,
   Keyboard,
   Layers,
+  LifeBuoy,
   List,
-  Magnet,
+  Crosshair,
   Play,
-  RefreshCw,
-  Scale,
-  Search,
   SearchX,
   Shield,
-  ShieldAlert,
   Sliders,
-  Smartphone,
-  Sparkles,
-  UserRound,
-  Wrench,
-  Zap,
 } from 'lucide-react';
-import { InfoHint } from '../components/settings/InfoHint';
 import { UnifiedComponentManager } from '../components/UnifiedComponentManager';
 import { SourceSettings } from '../components/SourceSettings';
 import { HomeSettings } from '../components/settings/HomeSettings';
@@ -44,13 +27,8 @@ import { NetworkSettings } from '../components/NetworkSettings';
 import { AdultContentSetting } from '../components/AdultContentSetting';
 import { RegionSettings } from '../components/regions/RegionSettings';
 import { SettingGroup, SettingRow, SettingsSection } from '../components/settings/SettingRow';
-import { settingsLevelFor } from '../utils/experienceMode';
 import { useExperienceMode, useSetExperienceMode } from '../utils/ExperienceModeContext';
-import {
-  SettingsLevelProvider,
-  SettingsQueryProvider,
-  type SettingsLevel,
-} from '../components/settings/SettingsLevelContext';
+import { SettingsQueryProvider } from '../components/settings/SettingsLevelContext';
 import { useFlash } from '../utils/useFlash';
 import { DiagnosticsPanel } from '../components/settings/DiagnosticsPanel';
 import { StartupProfilePanel } from '../components/settings/StartupProfilePanel';
@@ -67,14 +45,17 @@ import { useSupportCardDismissed } from '../components/settings/useSupportCard';
 import { Button, SearchInput, Select, Switch } from '../components/ui';
 
 /**
- * `all` is a view, not a category.
+ * The settings pages, in the order a viewer reaches for them.
  *
- * Every other tab answers one question and hides the rest, which is right for
- * changing a setting you already know the name of and wrong for the two other
- * things people do here: finding a setting they half-remember, and checking
- * what the app is currently configured to do. Both need one page. `all` renders
- * exactly the same groups the tabs do, in tab order, with a heading before each
- * — no second copy of any control, so the two views cannot disagree.
+ * Organised around what someone is trying to do, not around how the app is
+ * built: what Home shows, how videos play, where downloads go, where videos
+ * come from, what the app keeps, and — in one place — everything for when
+ * something is wrong (missing parts, sites that will not load, the reports a
+ * bug needs). Connection and Advanced used to be pages of their own; both were
+ * only ever opened because something was broken, so they live in Help & repair.
+ *
+ * `all` is a view, not a page: every page's groups, in order, with a heading
+ * before each — no second copy of any control, so the two cannot disagree.
  */
 type TabId =
   | 'all'
@@ -82,13 +63,11 @@ type TabId =
   | 'player'
   | 'subtitles'
   | 'downloads'
-  | 'privacy'
   | 'sources'
-  | 'network'
+  | 'privacy'
   | 'storage'
-  | 'components'
+  | 'help'
   | 'shortcuts'
-  | 'advanced'
   | 'about';
 
 interface SettingsViewProps {
@@ -98,38 +77,29 @@ interface SettingsViewProps {
   initialTab?: TabId;
 }
 
+interface Page {
+  id: Exclude<TabId, 'all'>;
+  label: string;
+  description: string;
+  icon: React.ReactNode;
+  badge?: React.ReactNode;
+  /** Draws a rule above this entry in the side list. */
+  divider?: boolean;
+}
+
 export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'general');
-
-  /**
-   * Simple by default, and remembered.
-   *
-   * The default matters more than the mechanism. Someone opening this screen
-   * for the first time is being asked, implicitly, which of forty rows they are
-   * supposed to have an opinion about — and the honest answer for most people
-   * is about eight. Starting at Simple makes that the question; starting at
-   * Everything makes it their problem.
-   *
-   * Stored in `localStorage` rather than the datastore because it is a property
-   * of how this person reads a screen, not of how the app behaves, and it has
-   * no business travelling in a backup to a machine somebody else uses.
-   */
-  /**
-   * Derived from the app-wide mode rather than stored again here.
-   *
-   * This screen owned the switch first, under its own key. It is now one
-   * question — "do you want to see how this is built" — asked once and answered
-   * for the player, the source list and every error as well as for these rows.
-   * Two stored values would have to agree about what technical means, and the
-   * day they disagreed this screen and the player would be telling one person
-   * two different things about the same preference.
-   */
   const supportCard = useSupportCardDismissed();
+  /**
+   * The app-wide "Show technical details" switch. It no longer decides which
+   * settings exist on this screen — every setting is always reachable, the
+   * fine-tuning ones under each group's More options (`settingsLevel.ts`). It
+   * still decides what the player, the source lists and every error message
+   * say, so it lives in Help & repair, beside the reports it is for.
+   */
   const mode = useExperienceMode();
   const setMode = useSetExperienceMode();
-  const level: SettingsLevel = settingsLevelFor(mode);
-  const changeLevel = (next: SettingsLevel) =>
-    setMode(next === 'everything' ? 'developer' : 'standard');
+
   /** The real folder, asked of the main process — no longer a placeholder string. */
   const [downloadDir, setDownloadDir] = useState('');
   const [downloadDirIsDefault, setDownloadDirIsDefault] = useState(true);
@@ -162,8 +132,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
    */
   const [confirmDownloads, setConfirmDownloads] = useState<'ask' | 'immediate'>('immediate');
   const [useLiveStreams, setUseLiveStreams] = useState(true);
-  const [torrentMirrors, setTorrentMirrors] = useState(true);
-  const [showTorrentAttachment, setShowTorrentAttachment] = useState(false);
   const { message: statusMessage, flash } = useFlash<string>(3000);
   const [missingComponentCount, setMissingComponentCount] = useState<number>(0);
   const [concurrency, setConcurrency] = useState<{
@@ -199,52 +167,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   }, []);
 
   useEffect(() => {
-    window.cloudstream
+    void window.cloudstream
       ?.getSetting('use_live_streaming_sources', 'true')
       .then((value) => setUseLiveStreams(value !== 'false'));
-    window.cloudstream
-      ?.getSetting('torrent_http_metadata_cache', 'true')
-      .then((value) => setTorrentMirrors(value !== 'false'));
-    window.cloudstream
-      ?.getSetting('show_torrent_attachment', 'false')
-      .then((value) => setShowTorrentAttachment(value === 'true'));
-    window.cloudstream?.getSearchConcurrency?.().then(setConcurrency);
+    void window.cloudstream?.getSearchConcurrency?.().then(setConcurrency);
     void checkComponentStatus();
   }, [checkComponentStatus]);
-
-
-  const handleToggleLiveStreams = async (enabled: boolean) => {
-    setUseLiveStreams(enabled);
-    await window.cloudstream?.setSetting('use_live_streaming_sources', enabled);
-    flash(enabled ? 'Live streaming sources enabled.' : 'Demo fallback mode active.');
-  };
-
-  const handleToggleTorrentMirrors = async (enabled: boolean) => {
-    setTorrentMirrors(enabled);
-    // The engine reads this key per magnet rather than at construction, so
-    // there is nothing to restart and the confirmation can say so.
-    await window.cloudstream?.setSetting('torrent_http_metadata_cache', enabled);
-    flash(
-      enabled
-        ? 'Torrent details may be fetched from public mirrors.'
-        : 'Torrent details will come from the swarm only.'
-    );
-  };
-
-  const handleToggleTorrentAttachment = async (enabled: boolean) => {
-    setShowTorrentAttachment(enabled);
-    await window.cloudstream?.setSetting('show_torrent_attachment', enabled);
-    window.dispatchEvent(
-      new CustomEvent('cs3:settings-changed', {
-        detail: { key: 'show_torrent_attachment', value: enabled },
-      })
-    );
-    flash(
-      enabled
-        ? 'Torrent attachment button will appear when the search bar is empty.'
-        : 'Torrent attachment button hidden from search bar.'
-    );
-  };
 
   useEffect(() => {
     void window.cloudstream?.getDeleteDownloadPreference().then((response) => {
@@ -255,14 +183,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     });
   }, []);
 
+  /*
+   * Changes save as they are made, and the control shows its new state, so a
+   * toast that repeats the control ("Downloads now start straight away") is
+   * noise. Toasts are kept for outcomes the screen cannot show by itself: a
+   * folder that could not be used, a backup that would not import.
+   */
   const handleChangeConfirmPreference = async (preference: 'ask' | 'immediate') => {
     setConfirmDownloads(preference);
     await window.cloudstream?.setDownloadConfirmPreference?.(preference);
-    flash(
-      preference === 'ask'
-        ? 'You will be shown what you are downloading before it starts.'
-        : 'Downloads now start as soon as you press Download.'
-    );
   };
 
   const handleChangeDeletePreference = async (
@@ -270,13 +199,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   ) => {
     setDeletePreference(preference);
     await window.cloudstream?.setDeleteDownloadPreference(preference);
-    flash(
-      preference === 'ask'
-        ? 'You will be asked each time a download is deleted.'
-        : preference === 'list-only'
-          ? 'Deleting a download now removes it from the list and keeps the file.'
-          : 'Deleting a download now removes it from the list and deletes the file.'
-    );
   };
 
   const handleSelectDirectory = async (reset = false) => {
@@ -286,14 +208,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     if (!answer) return;
     setDownloadDir(answer.directory);
     setDownloadDirIsDefault(reset);
-    flash(answer.ok ? 'Download folder updated.' : `Could not use that folder: ${answer.error ?? 'not writable'}`);
+    if (!answer.ok) flash(`Could not use that folder: ${answer.error ?? 'it cannot be written to'}.`);
   };
 
   const handleImportBackup = async () => {
     const selectedFile = await window.cloudstream?.selectDirectory();
     if (!selectedFile) return;
     const success = await window.cloudstream?.importBackup(selectedFile);
-    flash(success ? 'Android backup imported.' : 'Could not import that backup.');
+    flash(success ? 'Android backup imported.' : 'Could not import that backup. Check it is a CloudStream .txt backup.');
   };
 
   const handleConcurrency = async (value: number) => {
@@ -304,11 +226,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   /**
    * "Find a setting".
    *
-   * A search spans every section, whatever tab is open: the point is to find a
-   * setting without knowing which section it lives in. Rows and groups filter
-   * themselves (`SettingRow`), whole panels declare their keywords
-   * (`SettingsSection`), and the section headings are dropped while searching
-   * because a heading over nothing reads as a failure to load.
+   * A search spans every page, whatever page is open: the point is to find a
+   * setting without knowing where it lives. Rows and groups filter themselves
+   * (`SettingRow`), whole panels declare their keywords (`SettingsSection`),
+   * and every page's matches sit under that page's name with a way to open it,
+   * so a result also teaches where the setting lives.
    */
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
@@ -346,42 +268,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   }, []);
 
   // Read from the DOM after the rows have filtered themselves: which rows are
-  // left is decided inside each row, so this is the one place that sees all of it.
+  // left is decided inside each row, so this is the one place that sees all of
+  // it. The same three things decide whether a page's results are drawn
+  // (`.settings--searching` rules in sources.css). Panels that load their
+  // values first draw their rows later, so the answer is read again whenever
+  // the content changes while a search is open; read once, "Nothing matches"
+  // stood above the very row it said was missing.
   useLayoutEffect(() => {
-    setNothingFound(
-      searching && !content.current?.querySelector('.setting-group, .settings-found')
-    );
-  }, [searching, query, level]);
+    const root = content.current;
+    const check = () =>
+      setNothingFound(
+        searching &&
+          !root?.querySelector('.setting-row, .setting-group[data-matched], .settings-found')
+      );
+    check();
+    if (!searching || !root) return undefined;
+    const observer = new MutationObserver(check);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [searching, query]);
 
-
-  /** True on that tab, on the everything view, and for every section while searching. */
+  /** True on that page, on the one-page view, and for every page while searching. */
   const shows = (id: TabId) => searching || tab === id || tab === 'all';
 
-  /*
-   * Every page, in the order a viewer reaches for them: the everyday choices
-   * first, then where content comes from, then the app's own housekeeping.
-   * Each page carries one line saying what it is for; that line is the page's
-   * heading, so nobody has to open a page to learn what is on it.
-   */
-  const pages: Array<{
-    id: TabId;
-    label: string;
-    description: string;
-    icon: React.ReactNode;
-    badge?: React.ReactNode;
-    /** Starts a captioned block in the side list. */
-    caption?: string;
-  }> = [
+  const pages: Page[] = [
     {
       id: 'general',
       label: 'General',
-      description: 'Search, the home screen and where your content comes from.',
+      description: 'What the home screen shows and the regions you watch from.',
       icon: <Sliders size={16} />,
     },
     {
       id: 'player',
       label: 'Playback',
-      description: 'How videos play and which controls the player shows.',
+      description: 'How videos start, which buttons the player shows, and what it does while you do other things.',
       icon: <Play size={16} />,
     },
     {
@@ -397,42 +317,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
       icon: <Download size={16} />,
     },
     {
+      id: 'sources',
+      label: 'Sources',
+      description: 'Where videos are found, and which copies you are offered first.',
+      icon: <Layers size={16} />,
+    },
+    {
       id: 'privacy',
       label: 'Privacy & safety',
       description: 'Incognito, adult content, and what the app keeps about you.',
       icon: <Shield size={16} />,
     },
     {
-      id: 'sources',
-      label: 'Sources',
-      description: 'The torrent sites searched for you, and the quality you prefer.',
-      icon: <Layers size={16} />,
-      caption: 'Sources & connection',
-    },
-    {
-      id: 'network',
-      label: 'Connection',
-      description: 'How the app reaches the internet, for when some sites will not load.',
-      icon: <Globe size={16} />,
-    },
-    {
       id: 'storage',
       label: 'Storage & backup',
       description: 'Disk space the app uses, and a copy of your data to keep or move.',
       icon: <HardDrive size={16} />,
-      caption: 'App',
     },
     {
-      id: 'components',
-      // What this page is for is checking the app has what it needs to play
-      // and download, and installing it if not.
-      label: 'Setup & repair',
-      description: 'Check that everything needed to play and download is installed, and fix it if not.',
-      icon: <Cpu size={16} />,
+      id: 'help',
+      label: 'Help & repair',
+      description: 'When something will not play, download or load: check what is missing, test the connection, and gather details for a report.',
+      icon: <LifeBuoy size={16} />,
+      divider: true,
       badge:
         missingComponentCount > 0 ? (
-          <span className="settings__nav-badge" title={`${missingComponentCount} missing`}>
-            <AlertTriangle size={10} /> {missingComponentCount}
+          <span
+            className="settings__nav-badge"
+            title={`${missingComponentCount} part${missingComponentCount === 1 ? '' : 's'} missing`}
+          >
+            <AlertTriangle size={10} aria-hidden /> {missingComponentCount}
+            <span className="sr-only"> missing</span>
           </span>
         ) : undefined,
     },
@@ -441,12 +356,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
       label: 'Keyboard shortcuts',
       description: 'Keys you can press while a video is playing.',
       icon: <Keyboard size={16} />,
-    },
-    {
-      id: 'advanced',
-      label: 'Advanced',
-      description: 'Technical details and tools for troubleshooting.',
-      icon: <Wrench size={16} />,
     },
     {
       id: 'about',
@@ -460,14 +369,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   const open = (id: TabId) => {
     setQuery('');
     setTab(id);
-    if (id === 'components') void checkComponentStatus();
+    if (id === 'help') void checkComponentStatus();
+    content.current?.scrollTo?.({ top: 0 });
   };
 
-  /** The heading over a page, or over each section on the one-page view. */
-  const sectionTitle = (id: TabId) => {
-    if (searching) return null;
+  /**
+   * The heading over a page. On the one-page view it is a section heading;
+   * while searching it names the page a match lives on and opens it, so a
+   * result answers "where is this" as well as "what is this".
+   */
+  const pageHeading = (id: TabId) => {
     const page = pageFor(id);
     if (!page) return null;
+    if (searching) {
+      return (
+        <h3 className="settings__result-page">
+          <button type="button" onClick={() => open(page.id)}>
+            {page.label}
+            <ChevronRight size={14} aria-hidden />
+          </button>
+        </h3>
+      );
+    }
     if (tab === 'all') {
       return (
         <h3 className="settings__section" id={`settings-${id}`}>
@@ -483,21 +406,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     );
   };
 
-  return (
-    <SettingsLevelProvider level={level}>
-    <SettingsQueryProvider query={query.trim()}>
-    <div className="settings">
-      <header className="settings__head">
-        <h2>Settings</h2>
-      </header>
+  /** One page's content, wrapped so a search can drop a page with no matches. */
+  const page = (id: Exclude<TabId, 'all'>, children: React.ReactNode) =>
+    shows(id) ? (
+      <section className="settings__page" data-page={id} aria-label={pageFor(id)?.label}>
+        {pageHeading(id)}
+        {children}
+      </section>
+    ) : null;
 
+  return (
+    <SettingsQueryProvider query={query.trim()}>
+    <div className={`settings${searching ? ' settings--searching' : ''}`}>
       <div className="settings__layout">
         {/*
           A column rather than a strip of tabs: a list down the side is the
-          settings pattern every desktop app has taught people to read.
-          Sticky, so it is there however far down a page goes.
+          settings pattern every desktop app has taught people to read. Sticky,
+          so it is there however far down a page goes. On a narrow window it
+          becomes a scrolling strip above the page (container query).
         */}
-        <nav className="settings__nav" aria-label="Settings sections">
+        <nav className="settings__nav" aria-label="Settings pages">
+          <header className="settings__head">
+            <h2>Settings</h2>
+            <p>Changes save automatically.</p>
+          </header>
           <SearchInput
             ref={searchInputRef}
             className="settings__find"
@@ -512,11 +444,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           <div role="tablist" aria-orientation="vertical" className="settings__nav-list">
             {pages.map((entry) => (
               <React.Fragment key={entry.id}>
-                {entry.caption && (
-                  <div className="settings__nav-caption" role="presentation">
-                    {entry.caption}
-                  </div>
-                )}
+                {entry.divider && <div className="settings__nav-divider" role="presentation" />}
                 <button
                   role="tab"
                   aria-selected={!searching && tab === entry.id}
@@ -531,57 +459,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 </button>
               </React.Fragment>
             ))}
-            <div className="settings__nav-caption" role="presentation" />
+            <div className="settings__nav-divider" role="presentation" />
             <button
               role="tab"
               aria-selected={!searching && tab === 'all'}
-              className={`settings__nav-item${!searching && tab === 'all' ? ' settings__nav-item--on' : ''}`}
+              className={`settings__nav-item settings__nav-item--quiet${
+                !searching && tab === 'all' ? ' settings__nav-item--on' : ''
+              }`}
               onClick={() => open('all')}
             >
               <List size={16} />
               <span className="settings__nav-label">All settings on one page</span>
             </button>
           </div>
-
-          {/*
-            The level switch. It decides what the player, the source list and
-            every error message say as well as which rows this screen shows, so
-            it sits apart from the pages, quiet, with its meaning behind the ⓘ.
-            Same stored value as Advanced → Show technical details.
-          */}
-          <div className="settings__nav-footer">
-            <span className="settings__nav-footer-label">
-              Technical details
-              <InfoHint label="About technical details">
-                {level === 'simple'
-                  ? 'Off: the app shows what you are watching and hides how it got there. Every setting still applies. Turn this on to see diagnostics, source details and the technical settings.'
-                  : 'On: diagnostics, provider and engine details, logs and the technical settings are shown everywhere in the app.'}
-              </InfoHint>
-            </span>
-            <Switch
-              checked={level === 'everything'}
-              onChange={(checked) => changeLevel(checked ? 'everything' : 'simple')}
-              label="Show technical details"
-            />
-          </div>
         </nav>
 
         <div className="settings__content" ref={content}>
       {searching ? (
-        <p className="settings__find-note">
-          Settings matching <strong>“{query.trim()}”</strong>
-          {level === 'simple' ? ' (technical ones are hidden)' : ''}.
+        <p className="settings__find-note" role="status">
+          {nothingFound ? null : (
+            <>
+              Settings matching <strong>“{query.trim()}”</strong>, by page.
+            </>
+          )}
         </p>
       ) : null}
       {nothingFound ? (
-        <div className="settings__find-empty">
-          <SearchX size={20} />
-          <span>Nothing matches “{query.trim()}”.</span>
-          {level === 'simple' ? (
-            <Button size="compact" onClick={() => changeLevel('everything')}>
-              Search technical settings too
-            </Button>
-          ) : null}
+        <div className="settings__find-empty" role="status">
+          <SearchX size={22} aria-hidden />
+          <strong>Nothing matches “{query.trim()}”.</strong>
+          <span>Try another word, such as “subtitle size”, “download folder” or “blocked sites”.</span>
+          <Button size="compact" onClick={() => setQuery('')}>
+            Clear the search
+          </Button>
         </div>
       ) : null}
 
@@ -597,10 +507,174 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         <SupportCard onDismiss={supportCard.dismiss} onShowMore={() => open('about')} />
       )}
 
-      {shows('general') && (
+      {page(
+        'general',
         <>
-          {sectionTitle('general')}
-          <SettingGroup title="Search" icon={<Search size={16} />}>
+          <SettingGroup
+            title="Home screen"
+            keywords="home catalogue catalog rows trending cinemeta anime anilist continue watching"
+          >
+            <HomeSettings />
+          </SettingGroup>
+
+          <SettingGroup
+            title="Regions"
+            description="Where your films and shows come from. CloudStream sets up matching sources for each region you pick."
+            hint="Adding a region sets up its repositories, extensions and providers in the background. Removing one never deletes anything, and anything you switched on or off yourself keeps your choice."
+            keywords="region country language india global asia europe repositories extensions providers onboarding"
+          >
+            <RegionSettings />
+          </SettingGroup>
+
+          {/*
+            What the marks on a poster mean. Reference, not a choice, so it
+            starts folded. It also carries the only control over the visit
+            ledger, the one list this app keeps of what somebody has looked at.
+          */}
+          <SettingGroup
+            title="Marks on posters"
+            description="What the small labels on posters mean."
+            keywords="badge poster card visited watched failed downloaded marks legend label"
+            collapsible
+            defaultCollapsed
+          >
+            <CardStatusLegend />
+          </SettingGroup>
+        </>
+      )}
+
+      {page('player', <PlayerSettings />)}
+
+      {page('subtitles', <SubtitleSettings />)}
+
+      {page(
+        'downloads',
+        <SettingGroup title="Downloading" keywords="downloads offline save">
+          <SettingRow
+            label="Download folder"
+            description={downloadDirIsDefault ? 'Where new downloads are saved. This is the default folder.' : 'Where new downloads are saved.'}
+            note={downloadDir || undefined}
+            keywords="location path directory save"
+            hint="Existing downloads stay where they are; this only affects new ones."
+          >
+            {!downloadDirIsDefault && (
+              <Button size="compact" variant="ambient" onClick={() => void handleSelectDirectory(true)}>
+                Use default
+              </Button>
+            )}
+            <Button size="compact" onClick={() => void handleSelectDirectory()}>
+              Change…
+            </Button>
+          </SettingRow>
+
+          <SettingRow
+            label="When you press Download"
+            description="Start straight away, or first see the size, language and where it will be saved."
+            keywords="confirm ask before downloading"
+            hint={
+              <>
+                Every source is labelled "Download", but they are not the same download: one
+                release can be sixteen gigabytes and another nine hundred megabytes of the same
+                film, in different languages. Asking first lets you check and back out.
+              </>
+            }
+          >
+            <Select
+              size="compact"
+              value={confirmDownloads}
+              onChange={(e) =>
+                void handleChangeConfirmPreference(e.target.value as 'ask' | 'immediate')
+              }
+              aria-label="When you press Download"
+              options={[
+                { value: 'immediate', label: 'Start straight away' },
+                { value: 'ask', label: 'Show me the details first' },
+              ]}
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="When you remove a download"
+            description="Removing it from the list can also delete the file from your computer."
+            keywords="delete behaviour file keep"
+            hint={
+              <>
+                Deleting the file cannot be undone, so by default you are asked. If you ticked
+                "remember my choice" in that prompt, this is where you change it back.
+              </>
+            }
+          >
+            <Select
+              size="compact"
+              value={deletePreference}
+              onChange={(e) =>
+                void handleChangeDeletePreference(
+                  e.target.value as 'ask' | 'list-only' | 'list-and-file'
+                )
+              }
+              aria-label="When you remove a download"
+              options={[
+                { value: 'ask', label: 'Ask me each time' },
+                { value: 'list-only', label: 'Keep the file' },
+                { value: 'list-and-file', label: 'Delete the file too' },
+              ]}
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Download programs"
+            level="advanced"
+            description="The two programs that do the downloading. Checked and installed in Help & repair."
+            keywords="aria2c yt-dlp tools binaries"
+            hint={
+              <>
+                <strong>aria2c</strong> is a multi-connection downloader; <strong>yt-dlp</strong> is
+                used when a source needs extracting first. Both are portable copies kept in the
+                app’s own folder.
+              </>
+            }
+          >
+            <Button size="compact" onClick={() => open('help')}>
+              Open Help &amp; repair
+            </Button>
+          </SettingRow>
+        </SettingGroup>
+      )}
+
+      {page(
+        'sources',
+        <>
+          <SettingGroup
+            title="Finding videos"
+            keywords="search mode discovery fallback prefetch preload"
+          >
+            <SettingRow
+              label="Get ready to play in advance"
+              description="Looks for sources while you read a title’s page, so Play starts sooner."
+              keywords="load sources while you read prefetch preload metered data"
+              hint={
+                <>
+                  Results are reused until they expire, and pressing Play during the search joins
+                  it rather than starting a second one, so this never costs more than one search.
+                  Turn it off on a metered connection; Play then starts the search itself.
+                </>
+              }
+            >
+              {/*
+                Opt-out rather than opt-in: the default is what makes Play feel
+                instant. It is offered because opening a detail page is not a
+                commitment to watch, and a metered connection should not pay for it.
+              */}
+              <Switch
+                checked={prefetchSources}
+                onChange={async (checked) => {
+                  const response = await window.cloudstream?.setSourcePrefetchSetting?.(checked);
+                  if (response?.ok) setPrefetchSources(response.enabled);
+                }}
+                label="Get ready to play in advance"
+              />
+            </SettingRow>
+
             <SettingRow
               label="Find other copies"
               description="When something will not play, CloudStream looks for the same title on other sources."
@@ -629,42 +703,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
               />
             </SettingRow>
 
-            {/*
-              Opt-out rather than opt-in: the default is what makes Play feel
-              instant. It is offered because opening a detail page is not a
-              commitment to watch, and a metered connection should not pay for it.
-            */}
             <SettingRow
-              label="Get ready to play in advance"
-              description="Looks for sources while you read a title’s page, so Play starts sooner."
-              keywords="load sources while you read prefetch preload metered data"
-              hint={
-                <>
-                  Results are reused until they expire, and pressing Play during the search joins
-                  it rather than starting a second one, so this never costs more than one search.
-                  Turn it off on a metered connection; Play then starts the search itself.
-                </>
-              }
-            >
-              <Switch
-                checked={prefetchSources}
-                onChange={async (checked) => {
-                  const response = await window.cloudstream?.setSourcePrefetchSetting?.(checked);
-                  if (response?.ok) setPrefetchSources(response.enabled);
-                }}
-                label="Get ready to play in advance"
-              />
-            </SettingRow>
-
-            <SettingRow
-              label="Providers searched at once"
+              label="Sources searched at once"
               level="advanced"
-              description="How many extension providers one search asks at the same time."
+              description="How many sources one search asks at the same time."
+              keywords="providers concurrency parallel"
               hint={
                 <>
                   Raising this past your processor’s core count mostly moves the queue rather than
                   removing it; lowering it helps on a slow connection, where many simultaneous
-                  scrapes compete for the same bandwidth. Default is {concurrency?.def ?? 8}.
+                  searches compete for the same bandwidth. Default is {concurrency?.def ?? 8}.
                 </>
               }
             >
@@ -677,7 +725,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                     step={1}
                     value={concurrency.value}
                     onChange={(event) => handleConcurrency(Number(event.target.value))}
-                    aria-label="Providers searched at once"
+                    aria-label="Sources searched at once"
                   />
                   <span>{concurrency.value}</span>
                 </div>
@@ -685,233 +733,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
             </SettingRow>
           </SettingGroup>
 
-          <SettingGroup
-            title="Home screen"
-            icon={<Home size={16} />}
-            keywords="home catalogue catalog rows trending cinemeta anime anilist"
-          >
-            <HomeSettings />
-          </SettingGroup>
+          <SourceSettings />
 
-          <SettingGroup
-            title="Regions"
-            icon={<Globe2 size={16} />}
-            description="Where your films and shows come from. CloudStream sets up matching sources for each region you pick."
-            hint="Adding a region sets up its repositories, extensions and providers in the background. Removing one never deletes anything, and anything you switched on or off yourself keeps your choice."
-            keywords="region country language india global asia europe repositories extensions providers onboarding"
-          >
-            <RegionSettings />
-          </SettingGroup>
-
-          {/*
-            What the marks on a poster mean. Reference, not a choice, so it
-            starts folded. It also carries the only control over the visit
-            ledger, the one list this app keeps of what somebody has looked at.
-          */}
-          <SettingGroup
-            title="Marks on posters"
-            icon={<Sparkles size={16} />}
-            description="What the small labels on posters mean."
-            keywords="badge poster card visited watched failed downloaded marks legend"
-            collapsible
-            defaultCollapsed
-          >
-            <CardStatusLegend />
-          </SettingGroup>
-        </>
-      )}
-
-      {shows('player') && (
-        <>
-          {sectionTitle('player')}
-          <PlayerSettings />
-        </>
-      )}
-
-      {shows('subtitles') && (
-        <>
-          {sectionTitle('subtitles')}
-          <SubtitleSettings />
-        </>
-      )}
-
-      {shows('downloads') && (
-        <>
-          {sectionTitle('downloads')}
-          <SettingGroup title="Where downloads go" icon={<FolderOpen size={16} />}>
-            <SettingRow
-              label="Download folder"
-              note={downloadDir}
-              keywords="location path directory save"
-              hint="Existing downloads stay where they are; this only affects new ones."
-            >
-              {!downloadDirIsDefault && (
-                <Button size="compact" variant="ambient" onClick={() => void handleSelectDirectory(true)}>
-                  Use default
-                </Button>
-              )}
-              <Button size="compact" onClick={() => void handleSelectDirectory()}>
-                Change…
-              </Button>
-            </SettingRow>
-          </SettingGroup>
-
-          <SettingGroup title="Downloading" icon={<Download size={16} />}>
-            <SettingRow
-              label="When you press Download"
-              description="Start straight away, or first see the size, language and where it will be saved."
-              keywords="confirm ask before downloading"
-              hint={
-                <>
-                  Every source is labelled "Download", but they are not the same download: one
-                  release can be sixteen gigabytes and another nine hundred megabytes of the same
-                  film, in different languages. Asking first lets you check and back out.
-                </>
-              }
-            >
-              <Select
-                size="compact"
-                value={confirmDownloads}
-                onChange={(e) =>
-                  void handleChangeConfirmPreference(e.target.value as 'ask' | 'immediate')
-                }
-                aria-label="When you press Download"
-                options={[
-                  { value: 'immediate', label: 'Start straight away' },
-                  { value: 'ask', label: 'Show me the details first' },
-                ]}
-              />
-            </SettingRow>
-
-            <SettingRow
-              label="When you remove a download"
-              description="Removing it from the list can also delete the file from your computer."
-              keywords="delete behaviour file keep"
-              hint={
-                <>
-                  Deleting the file cannot be undone, so by default you are asked. If you ticked
-                  "remember my choice" in that prompt, this is where you change it back.
-                </>
-              }
-            >
-              <Select
-                size="compact"
-                value={deletePreference}
-                onChange={(e) =>
-                  void handleChangeDeletePreference(
-                    e.target.value as 'ask' | 'list-only' | 'list-and-file'
-                  )
-                }
-                aria-label="When you remove a download"
-                options={[
-                  { value: 'ask', label: 'Ask me each time' },
-                  { value: 'list-only', label: 'Keep the file' },
-                  { value: 'list-and-file', label: 'Delete the file too' },
-                ]}
-              />
-            </SettingRow>
-          </SettingGroup>
-
-          <SettingGroup title="Download tools" icon={<Zap size={16} />} level="advanced">
-            <SettingRow
-              label="aria2c and yt-dlp"
-              level="advanced"
-              description="The programs that do the downloading. Installed and repaired under Setup & repair."
-              hint={
-                <>
-                  <strong>aria2c</strong> is a multi-connection downloader; <strong>yt-dlp</strong> is
-                  used when a source needs extracting first. Both are portable copies kept in the
-                  app’s own folder.
-                </>
-              }
-            >
-              <Button size="compact" icon={Cpu} onClick={() => open('components')}>
-                Open Setup &amp; repair
-              </Button>
-            </SettingRow>
-          </SettingGroup>
-        </>
-      )}
-
-      {shows('privacy') && (
-        <>
-          {sectionTitle('privacy')}
-          <PrivacySettings
-            adultContent={
-              <SettingsSection keywords="adult nsfw 18 content mature hide show blur">
-                <SettingGroup
-                  title="Adult content"
-                  icon={<EyeOff size={16} />}
-                  description="Whether 18+ titles and extensions are offered, and how their artwork is shown."
-                  keywords="adult nsfw 18 content mature hide show blur"
-                >
-                  <AdultContentSetting />
-                </SettingGroup>
-              </SettingsSection>
-            }
-          />
-        </>
-      )}
-
-      {shows('sources') && (
-        <>
-          {sectionTitle('sources')}
-          <SettingsSection keywords="sources indexers torrent torrents jackett prowlarr torznab stremio addon quality resolution 4k 1080p seeders filters hdr h264 hevc cam screener">
-            <SourceSettings />
-          </SettingsSection>
           {/* Which providers are worth asking, measured rather than assumed. */}
-          <SettingsSection keywords="ranking rank providers score recommendations privacy analytics measurements pin never">
-            <ProviderRankingPanel />
-          </SettingsSection>
+          <ProviderRankingPanel />
         </>
       )}
 
-      {shows('network') && (
-        <>
-          {sectionTitle('network')}
-          <SettingsSection keywords="connection network internet dns doh secure blocked isp resolver test reachable cloudflare google quad9">
-            <NetworkSettings />
-          </SettingsSection>
-
-          {/*
-            The mirror switch is here rather than in a config file because it
-            is the one torrent behaviour that talks to a third party by name.
-          */}
-          <SettingGroup title="Torrents" icon={<Magnet size={16} />}>
-            <SettingRow
-              label="Open-torrent button in search"
-              description="Adds a paperclip to the empty search bar for opening .torrent files. Dragging a file onto the window always works."
-              keywords="torrent file attachment button search bar paperclip"
+      {page(
+        'privacy',
+        <PrivacySettings
+          adultContent={
+            <SettingGroup
+              title="Adult content"
+              description="Whether 18+ titles and extensions are offered, and how their artwork is shown."
+              keywords="adult nsfw 18 content mature hide show blur parental"
             >
-              <Switch
-                checked={showTorrentAttachment}
-                onChange={(checked) => handleToggleTorrentAttachment(checked)}
-                label="Open-torrent button in search"
-              />
-            </SettingRow>
-
-            <SettingRow
-              label="Fetch torrent details from public mirrors"
-              level="advanced"
-              description="Usually saves 5–30 seconds before a torrent starts playing."
-              hint="Asks itorrents.org and btcache.me for a magnet's file list over HTTPS while the swarm is still being found. It sends them the infohash — the same identifier the DHT and every tracker already receive when you press Play. Turn it off to keep torrent activity to the BitTorrent network alone; startup is slower and nothing else changes."
-            >
-              <Switch
-                checked={torrentMirrors}
-                onChange={(checked) => handleToggleTorrentMirrors(checked)}
-                label="Fetch torrent details from public mirrors"
-              />
-            </SettingRow>
-          </SettingGroup>
-        </>
+              <AdultContentSetting />
+            </SettingGroup>
+          }
+        />
       )}
 
-      {shows('storage') && (
+      {page(
+        'storage',
         <>
-          {sectionTitle('storage')}
           <SettingGroup
             title="Storage"
-            icon={<HardDrive size={16} />}
             keywords="storage cache temp temporary disk space folder location downloads clear"
           >
             <StoragePanel />
@@ -924,13 +772,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           */}
           <SettingGroup
             title="Back up and restore"
-            icon={<Archive size={16} />}
             keywords="backup restore export import move machine file"
           >
             <BackupPanel />
           </SettingGroup>
 
-          <SettingGroup title="Moving from the Android app" icon={<Smartphone size={16} />}>
+          <SettingGroup title="Moving from the Android app" keywords="android phone migrate">
             <SettingRow
               label="Import an Android backup"
               description="Brings over watch history, bookmarks and settings from CloudStream on your phone."
@@ -945,35 +792,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         </>
       )}
 
-      {shows('components') && (
+      {page(
+        'help',
         <>
-          {sectionTitle('components')}
-          <SettingsSection keywords="setup repair components install missing ffmpeg ffprobe mpv aria2 aria2c yt-dlp java runtime engine binaries">
+          <SettingsSection keywords="setup repair components install missing ffmpeg ffprobe mpv aria2 aria2c yt-dlp java runtime engine binaries parts">
             <UnifiedComponentManager />
           </SettingsSection>
-        </>
-      )}
 
-      {shows('shortcuts') && (
-        <>
-          {sectionTitle('shortcuts')}
-          <SettingsSection keywords="keyboard shortcuts keys hotkeys controls player space seek volume mute subtitles speed fullscreen episodes jump">
-            <PlayerShortcutsPanel />
-          </SettingsSection>
-        </>
-      )}
-
-      {shows('advanced') && (
-        <>
-          {sectionTitle('advanced')}
+          <NetworkSettings />
 
           {/*
-            The one group on this page that is deliberately basic: it is how a
-            viewer turns technical details on, and a switch whose explanation is
-            hidden until it is already on is not one anybody can decide about.
-            Same stored value as the switch at the foot of the side list.
+            The switch that decides what the rest of the app says about itself.
+            Here, beside the reports it is for, rather than at the foot of the
+            page list: it no longer changes which settings exist, and someone
+            asked by a developer to "turn on technical details" is already on
+            this page.
           */}
-          <SettingGroup title="Technical details" icon={<Wrench size={16} />}>
+          <SettingGroup
+            title="Technical details"
+            keywords="developer mode diagnostics inspector"
+          >
             <SettingRow
               label="Show technical details"
               description="Adds diagnostics, logs and source details across the app. Nothing is switched off either way."
@@ -1007,45 +845,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 </Button>
               </SettingRow>
             )}
-          </SettingGroup>
-
-          {/*
-            The tally first, then the transcript: one says how many distinct
-            things are wrong, the other what happened most recently. Shown only
-            with technical details on: they are transcripts of the app's
-            internals, and the first thing to ask for when something goes wrong.
-          */}
-          {level === 'everything' && (
-            <SettingsSection keywords="diagnostics logs startup profile slow issues errors extension problems report playback sessions telemetry first frame stalls">
-              <StartupProfilePanel />
-              <PlaybackTelemetryPanel />
-              <ExtensionIssuesPanel />
-              <DiagnosticsPanel />
-            </SettingsSection>
-          )}
-
-          <SettingGroup title="For developers" icon={<ShieldAlert size={16} />} level="advanced">
             <SettingRow
               label="Live streaming sources"
-              description="Off replaces real sources with offline demo streams."
-              hint="For developing without hitting third-party sites. Leave this on unless you are working on the app itself."
+              level="advanced"
+              description="Off replaces every real source with offline demo videos."
+              keywords="demo offline developers testing"
+              hint="For working on the app without reaching third-party sites. Leave this on unless you are developing CloudStream itself."
             >
               <Switch
                 checked={useLiveStreams}
-                onChange={(checked) => handleToggleLiveStreams(checked)}
+                onChange={(checked) => {
+                  setUseLiveStreams(checked);
+                  void window.cloudstream?.setSetting('use_live_streaming_sources', checked);
+                }}
                 label="Live streaming sources"
               />
             </SettingRow>
           </SettingGroup>
+
+          {/*
+            The tally first, then the transcript: one says how many distinct
+            things are wrong, the other what happened most recently. Folded:
+            they are the first thing to ask for when something goes wrong and
+            the last thing anyone reads otherwise.
+          */}
+          <SettingGroup
+            title="Reports for troubleshooting"
+            description="What to send with a bug report: startup times, recent playback, extension problems and the app’s log."
+            keywords="diagnostics logs startup profile slow issues errors extension problems report playback sessions telemetry first frame stalls bug"
+            collapsible
+            defaultCollapsed
+          >
+            <StartupProfilePanel />
+            <PlaybackTelemetryPanel />
+            <ExtensionIssuesPanel />
+            <DiagnosticsPanel />
+          </SettingGroup>
         </>
       )}
 
-      {shows('about') && (
+      {page('shortcuts', <PlayerShortcutsPanel />)}
+
+      {page(
+        'about',
         <>
-          {sectionTitle('about')}
           <SettingGroup
             title="Support CloudStream"
-            icon={<Heart size={16} />}
             keywords="support donate donation donations contribute tip sponsor upi buy me a coffee money pay cs3"
           >
             <SupportSettings
@@ -1056,13 +901,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
 
           <SettingGroup
             title="About the developer"
-            icon={<UserRound size={16} />}
             keywords="developer author contact email github profile repository collaboration business feedback questions"
           >
             <DeveloperPanel />
           </SettingGroup>
 
-          <SettingGroup title="Updates" icon={<RefreshCw size={16} />} keywords="app update version release beta stable">
+          <SettingGroup title="Updates" keywords="app update version release beta stable">
             <AppUpdateSettings />
           </SettingGroup>
 
@@ -1073,7 +917,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           */}
           <SettingGroup
             title="Licences"
-            icon={<Scale size={16} />}
             keywords="about version licence license gpl open source third party notices"
           >
             <div id="settings-about">
@@ -1086,6 +929,5 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
       </div>
     </div>
     </SettingsQueryProvider>
-    </SettingsLevelProvider>
   );
 };

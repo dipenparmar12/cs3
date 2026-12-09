@@ -501,6 +501,25 @@
 .setting-group__body > .ranking__note { margin: 0.9rem 0; }
 .setting-group__body > .ranking__list + .ranking__note { margin-top: 0; }
 .setting-group__body > .btn { margin-bottom: 0.9rem; }
+/* …and as rows divided by rules, like every other list in a card, not boxes in a box. */
+.setting-group__body .ranking__list,
+.setting-group__body .ranking__recs,
+.setting-group__body .ranking__criteria { gap: 0; }
+.setting-group__body .ranking__row,
+.setting-group__body .ranking__recs li,
+.setting-group__body .ranking__criteria li {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: none;
+}
+.setting-group__body .ranking__row:first-child,
+.setting-group__body .ranking__recs li:first-child,
+.setting-group__body .ranking__criteria li:first-child { border-top: 0; }
+.setting-group__body .ranking__recs li,
+.setting-group__body .ranking__criteria li { padding-inline: 0; }
+.setting-group__body .ranking__head { padding-inline: 0; }
+.setting-group__body .ranking__detail { padding-right: 0; }
 
 /* ---- dynamic home ------------------------------------------------------ */
 
@@ -4208,11 +4227,16 @@
   flex-direction: column;
   gap: 1.5rem;
   max-width: 1080px;
+  /* The window is at least 960px wide but the view beside the app's own
+     sidebar can be much narrower, so the layout answers to its own width,
+     not the window's. */
+  container: settings / inline-size;
 }
 .settings__head {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.2rem;
+  padding: 0 0.7rem;
 }
 .settings__head h2 {
   margin: 0;
@@ -4223,8 +4247,8 @@
 }
 .settings__head p {
   margin: 0;
-  font-size: var(--text-sm, 0.78rem);
-  color: var(--text-muted);
+  font-size: var(--text-xs, 0.72rem);
+  color: var(--text-subtle);
 }
 
 /*
@@ -4246,12 +4270,10 @@
   gap: 0.75rem;
 }
 .settings__nav-list { display: flex; flex-direction: column; gap: 0.1rem; }
-.settings__nav-caption {
-  margin: 0.85rem 0 0.3rem;
-  padding: 0 0.7rem;
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--text-subtle);
+.settings__nav-divider {
+  height: 1px;
+  margin: 0.55rem 0.7rem;
+  background: var(--border-subtle);
 }
 .settings__nav-item {
   display: flex;
@@ -4280,6 +4302,7 @@
   background: var(--control-selected-bg);
 }
 .settings__nav-item--on svg { color: var(--accent-light); opacity: 1; }
+.settings__nav-item--quiet { font-size: 0.8rem; }
 .settings__nav-badge {
   display: inline-flex;
   align-items: center;
@@ -4291,22 +4314,6 @@
   color: #f59e0b;
   background: rgba(245, 158, 11, 0.16);
 }
-/* The one switch that changes how much the whole app shows: at the foot of
-   the list, quiet, with its meaning behind the ⓘ. */
-.settings__nav-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-  padding: 0.75rem 0.7rem 0;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-.settings__nav-footer-label { display: inline-flex; align-items: center; gap: 0.35rem; }
-.settings__nav-footer .hint__bubble { left: auto; right: -2.5rem; top: auto; bottom: calc(100% + 6px); }
-.settings__nav-footer .ui-switch__state { display: none; }
 
 /* The find field is the shared SearchInput (compact); this only places it. */
 .settings__find { width: 100%; }
@@ -4317,8 +4324,10 @@
   gap: 2rem;
   min-width: 0;
   max-width: 780px;
+  container: settings-content / inline-size;
 }
 .settings-found { display: contents; }
+.settings__page { display: flex; flex-direction: column; gap: 2rem; min-width: 0; }
 
 /* What this page is for, in one line, above its groups. */
 .settings__page-head { display: flex; flex-direction: column; gap: 0.3rem; }
@@ -4338,24 +4347,88 @@
 .settings__section:first-of-type { padding-top: 0; border-top: none; }
 
 .settings__find-note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.settings__find-note:empty { display: none; }
 .settings__find-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   padding: 2.5rem 1rem;
   border: 1px dashed var(--border-color);
   border-radius: var(--radius-md);
   color: var(--text-muted);
   font-size: 0.85rem;
+  text-align: center;
+}
+.settings__find-empty strong { color: var(--text-main); font-weight: 600; }
+.settings__find-empty .btn { margin-top: 0.35rem; }
+
+/*
+ * Search results, by page. Each page's matches sit under its name, which
+ * opens the page. A page, or a group, left with nothing that matched is not
+ * drawn: a heading over nothing reads as a failure to load. The test is the
+ * same one SettingsView uses for "nothing matches".
+ */
+.settings__result-page { margin: 0; }
+.settings__result-page button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.35rem;
+  margin-left: -0.35rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent-light);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings__result-page button:hover { background: var(--control-ambient-hover); }
+.settings__result-page button:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+.settings--searching .settings__page { gap: 1rem; }
+.settings--searching .settings__page:not(:has(.setting-row, .setting-group[data-matched], .settings-found)) {
+  display: none;
+}
+.settings--searching
+  .setting-group:not([data-matched]):not(:has(.setting-row)):not(.settings-found .setting-group):not(
+    .setting-group__body .setting-group
+  ) {
+  display: none;
 }
 
-@media (max-width: 860px) {
+/*
+ * Narrow: the page list becomes one scrolling strip above the page, with the
+ * title and search on one line. Sized against the settings view itself.
+ */
+@container settings (max-width: 760px) {
   .settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-  .settings__nav { position: static; }
-  .settings__nav-list { flex-direction: row; flex-wrap: wrap; gap: 0.3rem; }
-  .settings__nav-caption { display: none; }
-  .settings__nav-item { width: auto; border-radius: 999px; padding: 0.35rem 0.75rem; }
+  .settings__nav {
+    position: static;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem 1rem;
+  }
+  .settings__head { padding: 0; }
+  .settings__head p { display: none; }
+  .settings__nav-list {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    gap: 0.3rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    scrollbar-width: thin;
+  }
+  .settings__nav-divider { width: 1px; height: auto; margin: 0.3rem 0.15rem; flex: 0 0 auto; }
+  .settings__nav-item {
+    width: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    border-radius: 999px;
+    padding: 0.35rem 0.75rem;
+  }
 }
 
 /* Confirmation after a change: fixed at the foot of the window, so it never
@@ -4388,27 +4461,69 @@
   font-weight: 600;
   color: var(--text-main);
 }
-.setting-group__icon { display: inline-flex; color: var(--text-subtle); }
 .setting-group__description {
   margin: 0;
   font-size: var(--text-sm, 0.78rem);
   line-height: 1.5;
   color: var(--text-muted);
 }
-.setting-group__head--collapsible {
-  align-self: flex-start;
-  cursor: pointer;
-  user-select: none;
-  border-radius: 4px;
-}
-.setting-group__head--collapsible:hover { color: #fff; }
-.setting-group__head--collapsible:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
-.setting-group__collapse-icon {
+.setting-group__toggle {
   display: inline-flex;
-  color: var(--text-subtle);
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0 -0.3rem;
+  padding: 0.1rem 0.3rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
-.setting-group__collapse-icon--collapsed { transform: rotate(-90deg); }
+.setting-group__toggle:hover { background: var(--control-ambient-hover); }
+.setting-group__toggle:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+.setting-group__chevron {
+  flex: 0 0 auto;
+  color: var(--text-subtle);
+  transition: transform var(--duration-fast, 0.15s) var(--ease-standard, ease);
+}
+.setting-group__chevron--collapsed { transform: rotate(-90deg); }
+.setting-group__chevron--open { transform: rotate(180deg); }
+.setting-group--collapsed .setting-group__header { gap: 0; }
+
+/*
+ * More options: the foot of a group's card, for the settings most people
+ * never change. Quiet, full width, and it says which way it goes.
+ */
+.setting-group__more {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 -1.1rem;
+  padding: 0.7rem 1.1rem;
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0 0 12px 12px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.setting-group__more:hover { color: var(--text-main); background: var(--control-ambient-hover); }
+.setting-group__more:focus-visible { outline: none; box-shadow: inset var(--control-focus-ring); }
+
+/* A destructive action asking in place: the question, Cancel, then the action. */
+.confirm-inline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.confirm-inline__question { font-size: 0.8rem; color: var(--text-main); }
 .setting-group__body {
   display: flex;
   flex-direction: column;
@@ -4464,7 +4579,14 @@
 .setting-row--stacked .setting-row__control { justify-content: flex-start; flex-wrap: wrap; }
 /* A switch is its own state: the words beside it would only repeat it. */
 .setting-row__control .ui-switch__state { display: none; }
-.setting-row__control .ui-select { min-width: 11rem; }
+.setting-row__control .ui-select { min-width: 11rem; max-width: 100%; }
+
+/* A narrow page stacks each row: the label above, its control below. */
+@container settings-content (max-width: 540px) {
+  .setting-row { flex-direction: column; align-items: stretch; gap: 0.6rem; }
+  .setting-row__control { justify-content: flex-start; flex-wrap: wrap; }
+  .setting-row__control .ui-select { min-width: 0; width: 100%; }
+}
 
 .settings__slider {
   display: flex;
@@ -6159,111 +6281,6 @@
   white-space: nowrap;
 }
 
-.netset__choices {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-.netset__choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-main);
-  text-align: left;
-  cursor: pointer;
-}
-.netset__choice:hover { background: var(--bg-card-hover); }
-.netset__choice--on { border-color: var(--accent-primary); }
-.netset__choice strong {
-  display: block;
-  font-size: 0.83rem;
-  font-weight: 600;
-  color: #fff;
-}
-.netset__choice em {
-  display: block;
-  margin-top: 0.1rem;
-  font-style: normal;
-  font-size: 0.74rem;
-  color: var(--text-muted);
-}
-
-.netset__radio {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
-  border-radius: var(--radius-full);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: #fff;
-}
-.netset__choice--on .netset__radio {
-  background: var(--accent-primary);
-  border-color: var(--accent-primary);
-}
-
-.netset__advanced summary {
-  cursor: pointer;
-  font-size: 0.78rem;
-  color: var(--text-subtle);
-}
-.netset__note {
-  margin: 0.6rem 0;
-  max-width: 70ch;
-  font-size: 0.74rem;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-.netset__field { display: block; margin-bottom: 0.7rem; }
-.netset__field > span {
-  display: block;
-  margin-bottom: 0.25rem;
-  font-size: 0.75rem;
-  color: var(--text-subtle);
-}
-.netset__row { display: flex; gap: 0.4rem; }
-.netset__row input {
-  flex: 1;
-  min-width: 0;
-  padding: 0.4rem 0.6rem;
-  background: var(--bg-input);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  color: var(--text-main);
-  font-size: 0.8rem;
-}
-
-.netset__toggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  margin-bottom: 0.7rem;
-  cursor: pointer;
-}
-.netset__toggle input { margin-top: 3px; }
-.netset__toggle strong {
-  display: block;
-  font-size: 0.8rem;
-  color: #fff;
-}
-.netset__toggle em {
-  display: block;
-  margin-top: 0.1rem;
-  font-style: normal;
-  font-size: 0.74rem;
-  line-height: 1.45;
-  color: var(--text-muted);
-  max-width: 65ch;
-}
-
-.netset__reset { width: fit-content; font-size: 0.76rem; }
 
 .netset__off {
   margin-left: 0.4rem;
@@ -8888,6 +8905,26 @@ video::cue {
 .developer__link-label { font-weight: 600; }
 .developer__link-detail { color: var(--text-subtle); font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/*
+ * Inside a settings card the payment pages and the developer's links are
+ * rows divided by rules, like every other list there, not boxes in a box.
+ */
+.setting-group__body .support__methods,
+.setting-group__body .developer__links { gap: 0; }
+.setting-group__body .support__method {
+  padding: 0.6rem 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: none;
+}
+.setting-group__body .btn.developer__link {
+  padding-inline: 0.35rem;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+
 /* --- about and licences --------------------------------------------------- */
 
 .about-panel { display: flex; flex-direction: column; gap: 1rem; }
@@ -8961,12 +8998,10 @@ video::cue {
   top: 0;
   z-index: 2;
   margin: 1.6rem 0 0.3rem;
-  padding: 0.5rem 0 0.4rem;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent-light);
+  padding: 0.5rem 0 0.45rem;
+  font-size: var(--text-lg, 1.1rem);
+  font-weight: 650;
+  color: var(--text-main);
   background: var(--bg-dark);
   border-bottom: 1px solid var(--border-color);
 }
@@ -8976,7 +9011,6 @@ video::cue {
 
 .backup-panel { display: flex; flex-direction: column; gap: 0.85rem; }
 
-.backup-panel__lede,
 .backup-panel__note {
   margin: 0;
   font-size: 0.82rem;
@@ -13905,7 +13939,7 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 /* The legend and the region picker sit straight in a group's card. */
 .setting-group__body > .card-legend { padding: 0.9rem 0; }
 
-/* --- Setup & repair ------------------------------------------------------ */
+/* --- Help & repair: parts of the app ----------------------------------------------------- */
 .component-manager { display: flex; flex-direction: column; gap: 1.5rem; }
 .component-summary {
   display: flex;
@@ -13967,7 +14001,8 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 }
 .component-list__select-all:hover { color: var(--text-main); }
 .component-row { padding: 0.9rem 0; }
-.component-row + .component-row { border-top: 1px solid var(--border-subtle); }
+.component-row + .component-row,
+.component-row + .setting-row { border-top: 1px solid var(--border-subtle); }
 .component-row__main { display: flex; align-items: center; gap: 0.75rem; }
 .component-row__select {
   display: inline-flex;
@@ -14030,10 +14065,32 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .setting-group__body > .support,
 .setting-group__body > .developer,
 .setting-group__body > #settings-about { padding: 0.95rem 0; }
+/* A restore in progress sits under the two backup rows, ruled off like a row. */
+.setting-group__body > .setting-row + .backup-panel { border-top: 1px solid var(--border-subtle); }
 
-/* Connection: the DNS panel, drawn as a setting group. */
-.setting-group__body.netset { gap: 0.75rem; padding: 0.15rem 1.1rem 1rem; border-radius: 12px; }
-.setting-group__body.netset > .setting-row { border-bottom: 1px solid var(--border-subtle); }
+/* Connection: the test's verdict sits between rows, inside the card. */
+.setting-group__body > .netset__verdict { margin: 0 0 0.9rem; }
+.setting-group__body > .netset__verdict + .setting-row { border-top: 1px solid var(--border-subtle); }
+.netset__row { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.netset__row .ui-input { min-width: 16rem; flex: 1 1 16rem; }
+
+/* Sources: the site list opens under its summary row. */
+.setting-group__body > .indexer-panel { border-top: 1px solid var(--border-subtle); }
+.setting-group__body > .indexer-panel + .setting-row { border-top: 1px solid var(--border-subtle); }
+.indexer-panel .indexer-toolbar { justify-content: flex-end; }
+
+/* Ranking: the leaderboard's "Show all", and the weights under More options. */
+.setting-group__body > .ranking__show-all { align-self: flex-start; margin: 0 0 0.9rem; }
+.ranking__workings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.ranking__workings-title { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--text-main); }
+.ranking__workings .ranking__note { margin: 0; }
+.ranking__workings .btn { align-self: flex-start; }
 
 /* Sources: torrent sites as rows inside the group's card. */
 .setting-group__body .indexer-toolbar {
@@ -14080,13 +14137,13 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .settings__number { width: 5.5rem; }
 
 /*
- * The diagnostics panels (shown with technical details on) predate the
+ * The diagnostics panels (under Help & repair → Reports) predate the
  * settings card and carry their own headings. Drawn as cards here so the
- * Advanced page reads like every other page, without each panel changing.
+ * page reads like every other page, without each panel changing.
  */
 .settings__content .settings-group,
 .settings__content .diag,
-.settings__content section.setting-group:not(:has(> .setting-group__header)) {
+.settings__content section.setting-group:not(:has(> .setting-group__header, > .setting-group__body)) {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -14103,7 +14160,7 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 }
 .settings__content .settings-group__header h3,
 .settings__content .diag > h3,
-.settings__content section.setting-group:not(:has(> .setting-group__header)) > h3 {
+.settings__content section.setting-group:not(:has(> .setting-group__header, > .setting-group__body)) > h3 {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -14121,3 +14178,31 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .settings__content .settings-group .settings-note--warn { color: #fcd34d; }
 .settings__content .diag .diag__intro,
 .settings__content section.setting-group .diag__intro { margin: 0; max-width: 64ch; color: var(--text-muted); }
+
+/*
+ * Reports for troubleshooting: the four diagnostic panels inside one folded
+ * group, drawn flat and divided by rules rather than as cards within a card.
+ */
+.setting-group__body > .settings-group,
+.setting-group__body > .diag {
+  padding: 1rem 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+.setting-group__body > .settings-group + .settings-group,
+.setting-group__body > .settings-group + .diag,
+.setting-group__body > .diag + .diag {
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Home: the catalogue comparison, under the Home screen group's More options. */
+.home-settings__compare {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.home-settings__compare-title { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--text-main); }
+.home-settings__compare > .muted { margin: 0; font-size: var(--text-sm, 0.78rem); }

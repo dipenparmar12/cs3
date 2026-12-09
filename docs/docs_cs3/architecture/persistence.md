@@ -34,7 +34,7 @@ Non-transferable keys (tokens, device ids, cache paths) are filtered on import b
 | **Title outcomes / visits** | datastore | how each title last behaved; visited marker; `interactions:clearVisits` is the only control |
 | **Provider analytics** | `cs3-provider-analytics.json` | aggregates only — no queries, titles or history |
 | **Subtitles** | `Downloads/CloudStream/Subtitles` `.vtt` | indexed by work, never by stream URL |
-| **Settings** | datastore | UI preference levels (Simple/Everything) live in `localStorage`, deliberately not in backups |
+| **Settings** | datastore | Which groups' More options are open, and folded groups, live in `localStorage`, deliberately not in backups |
 
 Deliberately **not** persisted: the adult unlock (memory only), resolved links in bookmarks, proxy routes, in-flight
 sessions, anything in Incognito, `.cs3` archives and media in backups, diagnostics/logs/caches in backups.

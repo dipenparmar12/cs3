@@ -3,8 +3,13 @@
  *
  * Every number comes from `storage:getReport`; every Clear goes through the
  * cache's owning service (`storage:clearArea`), so nothing persistent — the
- * library, history, settings, downloads — can be reached from here. Paths are
- * shown in full in developer mode; everyone gets an Open button.
+ * library, history, settings, downloads — can be reached from here.
+ *
+ * One question first: how much space, and can I have it back. "Free up space"
+ * clears every cache the app owns (`managed`) plus folders earlier versions
+ * left behind, after an inline confirmation naming the amount. Each cache and
+ * each folder is still there, one by one, under More options; paths are shown
+ * with technical details on.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { FolderOpen, HardDrive, Trash2 } from 'lucide-react';
@@ -12,6 +17,7 @@ import type { StorageReport } from '../../../electron/storage/appStorage';
 import { formatBytes } from '../../utils/format';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { SettingRow } from './SettingRow';
+import { ConfirmButton } from './ConfirmButton';
 import { Button } from '../ui';
 
 const LOCATIONS: Array<{
@@ -20,12 +26,20 @@ const LOCATIONS: Array<{
   description: string;
   hint: string;
 }> = [
-  { id: 'downloads', label: 'Downloads', description: 'Films and episodes you downloaded.', hint: 'Never cleaned automatically.' },
-  { id: 'cache', label: 'Cache', description: 'Copies that can be fetched again. Tidied automatically.', hint: 'Anything here is fetched again when needed.' },
+  { id: 'cache', label: 'Cache folder', description: 'Copies that can be fetched again. Tidied automatically.', hint: 'Anything here is fetched again when needed.' },
   { id: 'temp', label: 'Temporary files', description: 'Working files, removed when the app closes.', hint: 'Leftovers from a crash are removed on the next launch.' },
   { id: 'data', label: 'App data', description: 'Your library, history, profiles, settings and extensions.', hint: 'Clearing the cache never touches it.' },
   { id: 'logs', label: 'Logs', description: 'A record of each launch, for reporting problems.', hint: 'One file per launch.' },
 ];
+
+type Area = StorageReport['areas'][number];
+
+/** What "Free up space" empties: the app's own caches, never a folder the viewer chose. */
+function freeable(report: StorageReport): { areas: Area[]; bytes: number } {
+  const areas = report.areas.filter((area) => area.clearable && area.managed && area.bytes > 0);
+  const legacy = report.legacy.reduce((sum, entry) => sum + entry.bytes, 0);
+  return { areas, bytes: areas.reduce((sum, area) => sum + area.bytes, 0) + legacy };
+}
 
 export const StoragePanel: React.FC = () => {
   const developer = useIsDeveloper();
@@ -56,7 +70,7 @@ export const StoragePanel: React.FC = () => {
 
   if (!report) {
     return (
-      <SettingRow label="Storage" description="Measuring how much space the app uses…">
+      <SettingRow label="Space used" description="Measuring how much space the app uses…">
         {null}
       </SettingRow>
     );
@@ -64,13 +78,77 @@ export const StoragePanel: React.FC = () => {
 
   const cacheTotal = report.areas.reduce((sum, area) => sum + area.bytes, 0);
   const legacyTotal = report.legacy.reduce((sum, entry) => sum + entry.bytes, 0);
+  const free = freeable(report);
+
+  const freeUpSpace = async () => {
+    setBusy('all');
+    setMessage(null);
+    const failures: string[] = [];
+    try {
+      for (const area of free.areas) {
+        const result = await window.cloudstream?.clearStorageArea(area.id);
+        if (!result?.ok) failures.push(area.label);
+      }
+      if (report.legacy.length > 0) {
+        const result = await window.cloudstream?.removeLegacyTemp();
+        if (!result?.ok) failures.push('Left over from an earlier version');
+      }
+      setMessage(
+        failures.length === 0
+          ? `Freed ${formatBytes(free.bytes)}.`
+          : `Some of it could not be cleared (${failures.join(', ')}). Close anything that is playing and try again.`
+      );
+    } finally {
+      setBusy(null);
+      void load();
+    }
+  };
 
   return (
     <>
+      <SettingRow
+        label="Space used"
+        description={
+          free.bytes > 0
+            ? `${formatBytes(free.bytes)} of copies the app can fetch again. Your library, downloads and settings are not touched.`
+            : 'Nothing to clear right now. The app tidies its own copies as it goes.'
+        }
+        note={`Cache ${formatBytes(cacheTotal, 'empty')} · Temporary files ${formatBytes(report.tempBytes, 'none')}`}
+        keywords="storage disk space free up clear cache gb"
+      >
+        <ConfirmButton
+          icon={Trash2}
+          disabled={busy !== null || free.bytes === 0}
+          question={`Clear ${formatBytes(free.bytes)} of cached copies?`}
+          confirmLabel="Free up space"
+          onConfirm={freeUpSpace}
+        >
+          Free up space…
+        </ConfirmButton>
+      </SettingRow>
+
+      <SettingRow
+        label="Downloads folder"
+        description="Films and episodes you downloaded. Never cleaned automatically."
+        note={developer ? <code className="storage-path">{report.locations.downloads}</code> : undefined}
+        keywords="downloads folder location open"
+      >
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={FolderOpen}
+          title={report.locations.downloads}
+          onClick={() => void window.cloudstream?.openStorageLocation?.('downloads')}
+        >
+          Open
+        </Button>
+      </SettingRow>
+
       {LOCATIONS.map(({ id, label, description, hint }) => (
         <SettingRow
           key={id}
           label={label}
+          level="advanced"
           description={description}
           hint={hint}
           note={
@@ -82,7 +160,7 @@ export const StoragePanel: React.FC = () => {
               formatBytes(report.tempBytes, 'Empty')
             ) : undefined
           }
-          keywords="storage disk space folder location path"
+          keywords="storage disk space folder location path open"
         >
           <Button
             size="compact"
@@ -133,6 +211,7 @@ export const StoragePanel: React.FC = () => {
       {report.legacy.length > 0 && (
         <SettingRow
           label="Left over from an earlier version"
+          level="advanced"
           hint="Earlier versions kept the torrent streaming cache in the system's temporary folder. These are those folders; nothing in them is needed any more."
           note={
             <>

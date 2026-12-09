@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import { SettingGroup, SettingRow } from './settings/SettingRow';
+import { Button, Input, Select, Switch } from './ui';
 import {
-  AlertTriangle, Check, CheckCircle2, Globe, RotateCcw, XCircle,
-} from 'lucide-react';
-import { InfoHint } from './settings/InfoHint';
-import { Button } from './ui';
+  DNS_CHOICE_CUSTOM,
+  DNS_CHOICE_RECOMMENDED,
+  DNS_CHOICE_SYSTEM,
+  dnsChoiceFor,
+  isDohAddress,
+  settingsForChoice,
+  type DnsMode,
+} from '../utils/dnsChoice';
 
 /**
  * DNS settings, written for someone who does not know what DNS is.
@@ -14,12 +21,11 @@ import { Button } from './ui';
  * — it names which hosts are unreachable, which is what turns "nothing works"
  * into a diagnosis someone can act on.
  *
- * The technical framing stays out of the primary copy. "Private DNS" and a list
- * of provider names is what a viewer can decide about; DoH URI templates are in
- * the details line for the people who want them.
+ * One menu, not a column of eleven radio cards: the choice is one value, and
+ * the out-of-the-box entry is named as such (`utils/dnsChoice.ts`). Services
+ * that filter are grouped apart, and strict mode and a hand-typed address are
+ * under More options.
  */
-
-type DnsMode = 'system' | 'automatic' | 'secure';
 
 interface DnsPreset {
   id: string;
@@ -48,21 +54,21 @@ interface TestResult {
 }
 
 export const NetworkSettings: React.FC = () => {
-  const [settings, setSettings] = useState<Settings>({ dnsMode: 'system', dnsServers: [] });
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [presets, setPresets] = useState<DnsPreset[]>([]);
   const [testing, setTesting] = useState(false);
   const [results, setResults] = useState<TestResult[] | null>(null);
   const [custom, setCustom] = useState('');
+  /** Custom picked in the menu, before an address has been typed and used. */
+  const [choosingCustom, setChoosingCustom] = useState(false);
 
   useEffect(() => {
-    window.cloudstream?.getNetworkSettings?.().then((response) => {
+    void window.cloudstream?.getNetworkSettings?.().then((response) => {
       setSettings(response.settings);
       setPresets(response.presets);
-      // Only shown as "custom" when it is not one of the named presets.
-      const known = response.presets.some(
-        (preset) => preset.servers[0] === response.settings.dnsServers[0]
-      );
-      if (!known && response.settings.dnsServers[0]) setCustom(response.settings.dnsServers[0]);
+      if (dnsChoiceFor(response.settings, response.presets) === DNS_CHOICE_CUSTOM) {
+        setCustom(response.settings.dnsServers[0] ?? '');
+      }
     });
   }, []);
 
@@ -84,217 +90,203 @@ export const NetworkSettings: React.FC = () => {
     }
   };
 
-  const activeServer = settings.dnsServers[0] ?? '';
-  const usingPrivate = settings.dnsMode !== 'system';
+  const stored = settings ? dnsChoiceFor(settings, presets) : DNS_CHOICE_RECOMMENDED;
+  const choice = choosingCustom ? DNS_CHOICE_CUSTOM : stored;
+  const usingPrivate = settings !== null && settings.dnsMode !== 'system';
   const blocked = results?.filter((r) => !r.ok) ?? [];
+  const chosenPreset = presets.find((preset) => preset.id === choice);
 
+  const choose = (value: string) => {
+    if (!settings) return;
+    if (value === DNS_CHOICE_CUSTOM) {
+      setChoosingCustom(true);
+      return;
+    }
+    setChoosingCustom(false);
+    const next = settingsForChoice(value, settings, presets);
+    if (next) void save(next);
+  };
+
+  const applyCustom = () => {
+    if (!settings) return;
+    const next = settingsForChoice(DNS_CHOICE_CUSTOM, settings, presets, custom);
+    if (!next) return;
+    setChoosingCustom(false);
+    void save(next);
+  };
+
+  const choiceNote =
+    choice === DNS_CHOICE_RECOMMENDED
+      ? 'Encrypted, through Cloudflare and Google. Uses your computer’s settings if neither answers.'
+      : choice === DNS_CHOICE_SYSTEM
+        ? 'Whatever your computer or router is set to use. Not encrypted.'
+        : choice === DNS_CHOICE_CUSTOM
+          ? 'An encrypted lookup service you name yourself.'
+          : chosenPreset?.description;
+
+  const customInvalid = custom.trim() !== '' && !isDohAddress(custom);
 
   return (
-    <section className="setting-group">
-      <header className="setting-group__header">
-        <h3 className="setting-group__head">
-          <span className="setting-group__icon">
-            <Globe size={16} />
-          </span>
-          <span>Blocked sites</span>
-          <InfoHint label="About the connection settings">
-            This changes who turns website names into addresses (DNS). Encrypted lookups through
-            Cloudflare or Google get past most internet-provider blocks. Test first to see whether
-            that is the problem.
-          </InfoHint>
-        </h3>
-        <p className="setting-group__description">
-          If searches keep finding nothing, your internet provider may be blocking the sites
-          CloudStream looks in. Switching to a private lookup service usually fixes it.
-        </p>
-      </header>
-      <div className="setting-group__body netset">
-        <div className="setting-row">
-          <div className="setting-row__label">
-            <span className="setting-row__title">Check the connection</span>
-            <span className="setting-row__description">
-              Tries every site CloudStream uses and shows which ones cannot be reached.
-            </span>
-          </div>
-          <div className="setting-row__control">
-            <Button size="compact" icon={CheckCircle2} loading={testing} onClick={runTest} disabled={testing}>
-              {testing ? 'Testing…' : 'Test'}
-            </Button>
-          </div>
-        </div>
-          {results && (
-        <div className={`netset__verdict${blocked.length > 0 ? ' netset__verdict--bad' : ''}`}>
-          {blocked.length === 0 ? (
+    <SettingGroup
+      title="Sites that will not load"
+      description="If searches keep finding nothing, your internet provider may be blocking the sites CloudStream uses. Test first, then try another lookup service."
+      keywords="connection network internet dns doh secure blocked isp resolver test reachable cloudflare google quad9 mullvad"
+      storageKey="connection-dns"
+      hint="Every website name has to be turned into an address before it can load. Many internet providers block sites at that step. An encrypted lookup service skips your provider’s, which gets past most blocks. It applies to searches, catalogues and sources; torrent peers still use your computer’s own lookup."
+    >
+      <SettingRow
+        label="Check the connection"
+        description="Tries every site CloudStream uses and shows which ones cannot be reached."
+        keywords="test reachable diagnose"
+      >
+        <Button size="compact" icon={CheckCircle2} loading={testing} onClick={runTest} disabled={testing}>
+          {testing ? 'Testing…' : 'Test'}
+        </Button>
+      </SettingRow>
+
+      {results && (
+        <div
+          className={`netset__verdict${blocked.length > 0 ? ' netset__verdict--bad' : ''}`}
+          role="status"
+        >
+          {results.length === 0 ? (
             <p>
-              <CheckCircle2 size={14} /> All {results.length} sites reachable. DNS is not your
+              <AlertTriangle size={14} /> The test could not run. Check that you are online.
+            </p>
+          ) : blocked.length === 0 ? (
+            <p>
+              <CheckCircle2 size={14} /> All {results.length} sites answered. Blocking is not the
               problem.
             </p>
           ) : (
             <p>
               <AlertTriangle size={14} /> {blocked.length} of {results.length} sites could not be
-              reached
-              {!usingPrivate && ' — try turning on private DNS below'}.
+              reached.
+              {usingPrivate
+                ? ' Try another lookup service below, then test again.'
+                : ' Choose an encrypted lookup service below, then test again.'}
             </p>
           )}
 
           {/* Unreachable first: a list of green ticks buries the one red line
               that is the entire reason someone opened this. */}
-          <ul className="netset__results">
-            {[...results]
-              .sort((a, b) => Number(a.ok) - Number(b.ok))
-              .map((result) => (
-                <li key={result.name}>
-                  {result.ok ? (
-                    <CheckCircle2 size={12} className="netset__ok" />
-                  ) : (
-                    <XCircle size={12} className="netset__bad" />
-                  )}
-                  <span className="netset__host">
-                    {result.name}
-                    {result.kind === 'indexer' && !result.enabled && (
-                      <span className="netset__off" title="Switched off in Settings → Sources">
-                        off
-                      </span>
+          {results.length > 0 && (
+            <ul className="netset__results">
+              {[...results]
+                .sort((a, b) => Number(a.ok) - Number(b.ok))
+                .map((result) => (
+                  <li key={result.name}>
+                    {result.ok ? (
+                      <CheckCircle2 size={12} className="netset__ok" aria-label="Reachable" />
+                    ) : (
+                      <XCircle size={12} className="netset__bad" aria-label="Unreachable" />
                     )}
-                  </span>
-                  <span className="netset__detail">
-                    {result.ok ? `${result.status} · ${result.latencyMs} ms` : result.error}
-                  </span>
-                </li>
-              ))}
-          </ul>
+                    <span className="netset__host">
+                      {result.name}
+                      {result.kind === 'indexer' && !result.enabled && (
+                        <span className="netset__off" title="Switched off in Settings → Sources">
+                          off
+                        </span>
+                      )}
+                    </span>
+                    <span className="netset__detail">
+                      {result.ok ? `${result.latencyMs} ms` : result.error}
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          )}
         </div>
       )}
 
-      <div className="netset__choices">
-        <button
-          className={`netset__choice${!usingPrivate ? ' netset__choice--on' : ''}`}
-          onClick={() => save({ dnsMode: 'system' })}
-        >
-          <span className="netset__radio">{!usingPrivate && <Check size={11} strokeWidth={3} />}</span>
-          <span>
-            <strong>Use my system settings</strong>
-            <em>Whatever Windows is already configured to use. The default.</em>
-          </span>
-        </button>
-
-        {presets
-          .filter((preset) => !preset.filtered)
-          .map((preset) => {
-            const on = usingPrivate && activeServer === preset.servers[0];
-            return (
-              <button
-                key={preset.id}
-                className={`netset__choice${on ? ' netset__choice--on' : ''}`}
-                onClick={() => save({ dnsMode: 'automatic', dnsServers: preset.servers })}
-              >
-                <span className="netset__radio">{on && <Check size={11} strokeWidth={3} />}</span>
-                <span>
-                  <strong>{preset.name}</strong>
-                  <em>{preset.description}</em>
-                </span>
-              </button>
-            );
-          })}
-      </div>
-
-      {/*
-        Filtering resolvers are kept behind a fold, not mixed in above.
-        This setting exists because something is blocking sites; offering a
-        resolver that blocks sites as an equal-weight fix would be a good way to
-        turn one problem into two that look identical.
-      */}
-      {presets.some((preset) => preset.filtered) && (
-        <details className="netset__advanced">
-          <summary>Filtering resolvers</summary>
-          <p className="netset__note">
-            These also block malware and ad domains — which can itself make a site unreachable.
-          </p>
-          <div className="netset__choices">
-            {presets
-              .filter((preset) => preset.filtered)
-              .map((preset) => {
-                const on = usingPrivate && activeServer === preset.servers[0];
-                return (
-                  <button
-                    key={preset.id}
-                    className={`netset__choice${on ? ' netset__choice--on' : ''}`}
-                    onClick={() => save({ dnsMode: 'automatic', dnsServers: preset.servers })}
-                  >
-                    <span className="netset__radio">
-                      {on && <Check size={11} strokeWidth={3} />}
-                    </span>
-                    <span>
-                      <strong>{preset.name}</strong>
-                      <em>{preset.description}</em>
-                    </span>
-                  </button>
-                );
-              })}
-          </div>
-        </details>
-      )}
-
-      <details className="netset__advanced">
-        <summary>More options</summary>
-
-        <p className="netset__note">
-          DNS over HTTPS, for searching, metadata and providers. Torrent peers still use the
-          system resolver.
-        </p>
-
-        <label className="netset__field">
-          <span>Custom DoH server</span>
-          <div className="netset__row">
-            <input
-              type="text"
-              value={custom}
-              placeholder="https://example.com/dns-query"
-              onChange={(event) => setCustom(event.target.value)}
-            />
-            <Button
-              size="compact"
-              disabled={!custom.trim().startsWith('https://')}
-              onClick={() => save({ dnsMode: 'automatic', dnsServers: [custom.trim()] })}
-            >
-              Use
-            </Button>
-          </div>
-        </label>
-
-        <label className="netset__toggle">
-          <input
-            type="checkbox"
-            checked={settings.dnsMode === 'secure'}
-            disabled={settings.dnsServers.length === 0}
-            onChange={(event) =>
-              save({ dnsMode: event.target.checked ? 'secure' : 'automatic' })
-            }
-          />
-          <span>
-            <strong>Never fall back to plain DNS</strong>
-            <em>
-              Strict mode. This is the only setting that actually defeats a
-              provider-level block — and the only one that can leave the app
-              unable to reach anything if the server above is unavailable.
-            </em>
-          </span>
-        </label>
-
-        <Button
+      <SettingRow
+        label="Look up sites with"
+        description="The service that finds where each website lives."
+        note={choiceNote}
+        keywords="dns resolver private lookup provider encrypted"
+      >
+        <Select
           size="compact"
-          variant="ambient"
-          icon={RotateCcw}
-          className="netset__reset"
-          onClick={() => {
-            setCustom('');
-            void save({ dnsMode: 'system', dnsServers: [] });
-          }}
+          aria-label="Look up sites with"
+          value={choice}
+          disabled={settings === null}
+          onChange={(event) => choose(event.target.value)}
         >
-          Restore system default
-        </Button>
-      </details>
-      </div>
-    </section>
+          <option value={DNS_CHOICE_RECOMMENDED}>Recommended</option>
+          <option value={DNS_CHOICE_SYSTEM}>My computer’s settings</option>
+          <optgroup label="Encrypted, one service">
+            {presets
+              .filter((preset) => !preset.filtered)
+              .map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+          </optgroup>
+          {/*
+            Filtering resolvers are grouped apart, not mixed in above. This
+            setting exists because something is blocking sites; offering a
+            resolver that blocks sites as an equal-weight fix would turn one
+            problem into two that look identical.
+          */}
+          {presets.some((preset) => preset.filtered) && (
+            <optgroup label="Encrypted, also blocks some sites">
+              {presets
+                .filter((preset) => preset.filtered)
+                .map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+            </optgroup>
+          )}
+          <option value={DNS_CHOICE_CUSTOM}>An address I enter…</option>
+        </Select>
+      </SettingRow>
+
+      <SettingRow
+        label="Your own lookup service"
+        level={choice === DNS_CHOICE_CUSTOM ? 'basic' : 'advanced'}
+        description="The https address of a DNS-over-HTTPS service."
+        note={customInvalid ? 'That needs to be an https:// address.' : undefined}
+        keywords="custom doh server address url"
+      >
+        <div className="netset__row">
+          <Input
+            size="compact"
+            type="url"
+            value={custom}
+            placeholder="https://example.com/dns-query"
+            aria-label="Your own lookup service"
+            aria-invalid={customInvalid || undefined}
+            onChange={(event) => setCustom(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') applyCustom();
+            }}
+          />
+          <Button size="compact" disabled={!isDohAddress(custom)} onClick={applyCustom}>
+            Use
+          </Button>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        label="Never fall back to my computer’s settings"
+        level="advanced"
+        description={
+          usingPrivate
+            ? 'Gets past a block completely, but if the service above stops answering, nothing will load.'
+            : 'Needs an encrypted lookup service chosen above.'
+        }
+        keywords="strict secure mode fallback plain dns"
+      >
+        <Switch
+          checked={settings?.dnsMode === 'secure'}
+          disabled={!usingPrivate}
+          onChange={(checked) => void save({ dnsMode: checked ? 'secure' : 'automatic' })}
+          label="Never fall back to my computer’s settings"
+        />
+      </SettingRow>
+    </SettingGroup>
   );
 };

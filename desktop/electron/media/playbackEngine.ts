@@ -787,7 +787,7 @@ export class PlaybackEngine {
         needsComponents: true,
         error:
           'This stream needs conversion to play here, and the media components are not ' +
-          'installed. Install them in Settings → Setup & repair.',
+          'installed. Install them in Settings → Help & repair.',
         playbackUrl: capability.resolvedUrl,
         sessionId: '',
         capability,

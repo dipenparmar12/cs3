@@ -24,7 +24,7 @@ import type {
 } from '../../types/backup';
 import { useFlash } from '../../utils/useFlash';
 import { formatBytes } from '../../utils/format';
-import { InfoHint } from './InfoHint';
+import { SettingRow } from './SettingRow';
 import { Button } from '../ui';
 import {
   GROUP_LABELS,
@@ -188,75 +188,85 @@ export const BackupPanel: React.FC = () => {
     }
   };
 
+  // Idle, the panel is two ordinary rows, like every other group. Once a file
+  // is chosen, the restore steps take the group's card below them.
   return (
-    <div className="backup-panel">
-      <p className="backup-panel__lede">
-        Save your library, history, settings and extensions to one file. Restore all of it, or just
-        the parts you choose.
-        <InfoHint label="What a backup holds">
-          Everything needed to make another computer into this one: the library and where you got
-          to, watch history, saved pages and searches, your download list, every setting, which
-          repositories and extensions you have and which are switched off, and your indexers.
-          Extension files and downloaded videos are not included — they are large and can be
-          fetched again; the backup records <em>which</em> ones you had. Sign-in tokens are left
-          out.
-        </InfoHint>
-      </p>
+    <>
+      <SettingRow
+        label="Save a backup"
+        description="Your library, history, settings and list of extensions, in one file."
+        keywords="export save file copy"
+        hint={
+          <>
+            Everything needed to make another computer into this one: the library and where you
+            got to, watch history, saved pages and searches, your download list, every setting,
+            which repositories and extensions you have and which are switched off, and your
+            indexers. Extension files and downloaded videos are not included — they are large and
+            can be fetched again; the backup records <em>which</em> ones you had. Sign-in tokens
+            are left out.
+          </>
+        }
+      >
+        <Button
+          size="compact"
+          icon={Download}
+          loading={busy === 'export'}
+          onClick={() => void exportNow()}
+          disabled={busy !== null}
+        >
+          Save…
+        </Button>
+      </SettingRow>
+      <SettingRow
+        label="Restore from a backup"
+        description="You choose what to bring back before anything changes."
+        keywords="import load file restore"
+      >
+        <Button
+          size="compact"
+          icon={Upload}
+          loading={busy === 'choose'}
+          onClick={() => void chooseFile()}
+          disabled={busy !== null || analysis !== null}
+        >
+          Choose file…
+        </Button>
+      </SettingRow>
 
-      {!analysis && (
-        <div className="backup-panel__actions">
-          <Button
-            size="compact"
-            variant="prominent"
-            icon={Download}
-            loading={busy === 'export'}
-            onClick={() => void exportNow()}
-            disabled={busy !== null}
-          >
-            Save a backup
-          </Button>
-          <Button
-            size="compact"
-            icon={Upload}
-            loading={busy === 'choose'}
-            onClick={() => void chooseFile()}
-            disabled={busy !== null}
-          >
-            Restore from a backup…
-          </Button>
+      {(analysis || notice) && (
+        <div className="backup-panel">
+          {analysis && step !== 'done' && (
+            <RestoreWizard
+              analysis={analysis}
+              step={step}
+              setStep={setStep}
+              mode={mode}
+              setMode={setMode}
+              showModes={showModes}
+              setShowModes={setShowModes}
+              selected={selected}
+              setSelected={setSelected}
+              resolutions={resolutions}
+              setResolutions={setResolutions}
+              busy={busy}
+              onRestore={() => void restoreNow()}
+              onCancel={close}
+            />
+          )}
+
+          {analysis && step === 'done' && summary && (
+            <RestoreResult summary={summary} busy={busy} onUndo={() => void undo()} onDone={close} />
+          )}
+
+          {notice && (
+            <div className={`backup-panel__flash${notice.bad ? ' backup-panel__flash--bad' : ''}`} role="status">
+              {notice.bad ? <AlertTriangle size={14} /> : <Check size={14} />}
+              <span>{notice.text}</span>
+            </div>
+          )}
         </div>
       )}
-
-      {analysis && step !== 'done' && (
-        <RestoreWizard
-          analysis={analysis}
-          step={step}
-          setStep={setStep}
-          mode={mode}
-          setMode={setMode}
-          showModes={showModes}
-          setShowModes={setShowModes}
-          selected={selected}
-          setSelected={setSelected}
-          resolutions={resolutions}
-          setResolutions={setResolutions}
-          busy={busy}
-          onRestore={() => void restoreNow()}
-          onCancel={close}
-        />
-      )}
-
-      {analysis && step === 'done' && summary && (
-        <RestoreResult summary={summary} busy={busy} onUndo={() => void undo()} onDone={close} />
-      )}
-
-      {notice && (
-        <div className={`backup-panel__flash${notice.bad ? ' backup-panel__flash--bad' : ''}`} role="status">
-          {notice.bad ? <AlertTriangle size={14} /> : <Check size={14} />}
-          <span>{notice.text}</span>
-        </div>
-      )}
-    </div>
+    </>
   );
 };
 

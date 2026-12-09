@@ -12,8 +12,9 @@
  * one beside it. Two switches would have to agree about what "technical" means,
  * and the moment they disagreed the settings screen and the player would be
  * telling one person two different things about the same preference. The
- * settings level is now derived from this mode ({@link settingsLevelFor}), so
- * there is one stored value and one answer.
+ * settings screen no longer filters on it at all (2026-12-09): its technical
+ * rows sit under each group's More options, so this mode only decides how
+ * much of the app's workings the rest of the app shows.
  *
  * ## Why the default is standard
  *
@@ -50,11 +51,6 @@ export const LEGACY_SETTINGS_LEVEL_KEY = 'cs3.settings.level';
 /** Whether something written for `audience` should be shown in `mode`. */
 export function shouldReveal(mode: ExperienceMode, audience: Audience = 'everyone'): boolean {
   return mode === 'developer' || audience === 'everyone';
-}
-
-/** The settings screen's own vocabulary, derived so there is one stored value. */
-export function settingsLevelFor(mode: ExperienceMode): 'simple' | 'everything' {
-  return mode === 'developer' ? 'everything' : 'simple';
 }
 
 /**

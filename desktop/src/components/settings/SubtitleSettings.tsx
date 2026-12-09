@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Type } from 'lucide-react';
 import { SettingGroup, SettingRow } from './SettingRow';
 import { Button, Select, Switch } from '../ui';
 import {
@@ -70,7 +69,6 @@ export const SubtitleSettings: React.FC = () => {
   return (
     <SettingGroup
       title="How subtitles look"
-      icon={<Type size={16} />}
       keywords="subtitle appearance captions style"
     >
       <SettingRow

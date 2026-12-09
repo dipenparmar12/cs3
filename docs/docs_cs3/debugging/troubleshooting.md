@@ -30,7 +30,7 @@ See [downloading.md §8](../architecture/downloading.md). **Owner:** `PlaybackEn
 ## MPV failure
 * **Owner:** `media/mpvEngine.ts`, `mpv:*`, `binaryDownloader.setupMpv`; tests `bun run test native` (needs mpv).
 * **Causes:** mpv missing (`components:getStatus`; bundled under `resources/media/`), `mpv.exe` vs `mpv.com` (console front-end needed for diagnostics), concurrent open/stop race (serialised on one queue), a user's own `mpv.conf` (we pass `--no-config`), hwdec fallback (`hwdec-current`).
-* **Sequence:** Settings → Setup & repair → test → `mpv:status` → log records with scope `mpv` (e.g. `engine_failed`) → hand-run `mpv.com --hwdec=help`.
+* **Sequence:** Settings → Help & repair → test → `mpv:status` → log records with scope `mpv` (e.g. `engine_failed`) → hand-run `mpv.com --hwdec=help`.
 
 ## Subtitle failure
 * **Owner:** `subtitleService.ts`, `subtitles/convert.ts`, `SubtitlePanel`. **Causes:** `.srt` served to `<track>` without conversion; non-UTF-8 charset; ASS conversion; no IMDb id; Incognito; timing offset applied to the wrong engine. **Sequence:** subtitle panel → saved library (`subtitles:listSaved`) → `subtitles:find` → converted VTT.
@@ -48,7 +48,7 @@ Provider links carry `Expires`/`exp`/JWT; otherwise 20 min. A viewer-visible 403
 * **Owner:** `webViewHost.ts`, `clearance.ts`, `torrent/botChallenge.ts`. A Cloudflare challenge can arrive as HTTP 200. Block ≠ challenge ≠ rate limit; only a genuine challenge opens a browser. **Sequence:** log `webview_pattern_rejected`, `webview_script_failed`, `webview_cookies_unreadable`, `host_call_reply_failed` → check cooldown (10 min after a failed solve) → is the host the right one (clearances are per host)?
 
 ## Repository failure
-* **Owner:** `pluginManager` repo fetch, `repositoryListingCache`. **Causes:** project-page URL not resolvable to a raw doc; DNS block of `raw.githubusercontent.com` (use DoH — default `automatic`); repository retired (GitHub 451). **Sequence:** Browse tab (cached listing shows?) → Settings → Connection → test → `survey-repositories.mjs`.
+* **Owner:** `pluginManager` repo fetch, `repositoryListingCache`. **Causes:** project-page URL not resolvable to a raw doc; DNS block of `raw.githubusercontent.com` (use DoH — default `automatic`); repository retired (GitHub 451). **Sequence:** Browse tab (cached listing shows?) → Settings → Help & repair → Sites that will not load → Test → `survey-repositories.mjs`.
 
 ## Extension failure (install/update/load)
 * **Owner:** `extensionUpdater.ts`, `extensionJobs.ts`, `archivePlacement.ts`. **Causes:** SHA mismatch (the error names the index that published the hash and declared vs arrived size — a mirror-metadata mismatch is the publisher's), `EPERM` rename (held archive → placed beside, swept later), `T4_BLOCKED` ⇒ rolled back. **Sequence:** Jobs tray row (reason, retry) → log `extension_update_failed/_rejected`, `extension_archive_locked`, `extension_cold_load_failed` → `extension:getRuntimeReport` → issues panel.
