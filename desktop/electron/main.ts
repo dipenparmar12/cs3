@@ -54,7 +54,8 @@ import type { RestorePlan } from '../src/types/backup.ts';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { isAppPage } from './security/ipcSender.ts';
 import { DatastoreManager } from './datastore';
 import { HomeProviderRegistry, DEFAULT_PROVIDER_ID } from './cs3/homeProviderRegistry';
 import { Logger, LOG_LEVELS, setLogger, type LogLevel, type LogScope } from './logging/logger';
@@ -230,6 +231,13 @@ import type { ProfileAvatarId, ProfileDraft } from '../src/types/profiles';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/** The page every window of the app shows; IPC from anything else is refused. */
+const APP_PAGE = process.env.VITE_DEV_SERVER_URL
+  ? process.env.VITE_DEV_SERVER_URL
+  : pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
+const fromAppPage = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean =>
+  isAppPage(event.senderFrame?.url, APP_PAGE, process.platform === 'win32');
+
 const IS_DEV = !app.isPackaged;
 export const APP_NAME = IS_DEV ? 'CloudStream 3 Desktop (Dev)' : 'CloudStream 3 Desktop';
 export const APP_ID = IS_DEV
@@ -344,7 +352,14 @@ function profileDataDir(profileId: string): string {
 {
   const register = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, listener) =>
-    register(channel, (event, ...args) => runAsProfile(activeProfileId(), () => listener(event, ...args)));
+    register(channel, (event, ...args) => {
+      // Only the app's own page may call (`security/ipcSender.ts`).
+      if (!fromAppPage(event)) {
+        console.warn(`[ipc] refused ${channel} from a page that is not the app`);
+        throw new Error('Refused: this page is not part of the app.');
+      }
+      return runAsProfile(activeProfileId(), () => listener(event, ...args));
+    });
 }
 
 // Constructed before every store that records activity, so the first write any
@@ -1550,6 +1565,43 @@ function reportStartupOnce(): void {
   });
 }
 
+/**
+ * A window showing the app may never show anything else.
+ *
+ * External links open in the system browser, never in-app (SEC-7 / DSK-36).
+ * `setWindowOpenHandler` covers `window.open` and target=_blank; it does not
+ * cover a top-level navigation, and Electron's default for one is to perform
+ * it. **Dropping a file or a link on a window is a top-level navigation.** The
+ * app would be replaced by the file with no way back, and a remote page loaded
+ * there would get the preload and so the app's whole IPC surface (AUDIT-0033:
+ * the floating player window had no guard).
+ *
+ * The renderer's own drop handler still sees the event (see `src/main.tsx`),
+ * so opening a dropped file remains possible — it just goes through
+ * `media:prepare` like every other source rather than through the address bar.
+ */
+function keepOnAppPage(win: BrowserWindow): void {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const current = win.isDestroyed() ? '' : win.webContents.getURL();
+    if (current && url !== current) {
+      event.preventDefault();
+      // A dragged http(s) link is a link, and links open in the browser.
+      if (/^https?:\/\//.test(url) && !url.startsWith('http://127.0.0.1')) {
+        void shell.openExternal(url);
+      }
+    }
+  });
+  // A subframe cannot navigate the app away either.
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return;
+    event.preventDefault();
+  });
+}
+
 function createWindow() {
   const bounds = loadWindowBounds();
 
@@ -1710,43 +1762,7 @@ function createWindow() {
     deliverPendingOpen();
   });
 
-  // External links open in the system browser, never in-app (SEC-7 / DSK-36).
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
-  /**
-   * The window may never navigate away from the app it is showing.
-   *
-   * `setWindowOpenHandler` covers `window.open` and target=_blank; it does not
-   * cover a top-level navigation, and Electron's default for one is to perform
-   * it. **Dropping a file on the window is a top-level navigation** — and for a
-   * media player, dragging a video onto the picture is the most natural gesture
-   * a user has. The React app would be replaced by the file, and with no
-   * application menu there is no View → Reload to get back: the app is bricked
-   * until it is relaunched.
-   *
-   * The renderer's own drop handler still sees the event (see `src/main.tsx`),
-   * so opening a dropped file remains possible — it just goes through
-   * `media:prepare` like every other source rather than through the address bar.
-   */
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const current = mainWindow?.webContents.getURL();
-    if (current && url !== current) {
-      event.preventDefault();
-      // A dragged http(s) link is a link, and links open in the browser.
-      if (/^https?:\/\//.test(url) && !url.startsWith('http://127.0.0.1')) {
-        void shell.openExternal(url);
-      }
-    }
-  });
-
-  // A subframe cannot navigate the app away either.
-  mainWindow.webContents.on('will-frame-navigate', (event) => {
-    if (event.isMainFrame) return;
-    event.preventDefault();
-  });
+  keepOnAppPage(mainWindow);
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
@@ -4756,10 +4772,7 @@ function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void 
   win.setAspectRatio(16 / 9);
   win.setMenuBarVisibility(false);
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  keepOnAppPage(win);
 
   const rememberFloatingBounds = () => {
     if (!win.isDestroyed()) floatingPlayerBounds = win.getBounds();
@@ -4845,7 +4858,8 @@ ipcMain.handle('floating:getBounds', async () => {
   return { ok: true, bounds: floatingPlayerWindow.getBounds() };
 });
 
-ipcMain.on('floating:setBounds', (_, bounds: Electron.Rectangle) => {
+ipcMain.on('floating:setBounds', (event, bounds: Electron.Rectangle) => {
+  if (!fromAppPage(event)) return;
   if (!floatingPlayerWindow || floatingPlayerWindow.isDestroyed()) return;
   if (
     !bounds ||
@@ -4866,14 +4880,16 @@ ipcMain.on('floating:setBounds', (_, bounds: Electron.Rectangle) => {
   floatingPlayerBounds = floatingPlayerWindow.getBounds();
 });
 
-ipcMain.on('floating:reportState', (_, state: FloatingPlayerStateSnapshot) => {
+ipcMain.on('floating:reportState', (event, state: FloatingPlayerStateSnapshot) => {
+  if (!fromAppPage(event)) return;
   floatingLastState = state;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('floating:state', state);
   }
 });
 
-ipcMain.on('floating:action', (_, action: FloatingPlayerAction) => {
+ipcMain.on('floating:action', (event, action: FloatingPlayerAction) => {
+  if (!fromAppPage(event)) return;
   if (action === 'expand' || action === 'protect') {
     pendingFloatingRestoreMain = action === 'expand';
     if (mainWindow && !mainWindow.isDestroyed()) {
