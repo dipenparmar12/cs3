@@ -596,7 +596,7 @@ const env = process.env;
 for (const name of Object.keys(env)) {
   if (/^(CSC_|WIN_CSC_|APPLE_|AZURE_)/.test(name) && env[name] === '') delete env[name];
 }
-const azure =['AZURE_SIGNING_ENDPOINT', 'AZURE_SIGNING_ACCOUNT', 'AZURE_CERT_PROFILE', 'AZURE_PUBLISHER_NAME'];
+const azure = ['AZURE_SIGNING_ENDPOINT', 'AZURE_SIGNING_ACCOUNT', 'AZURE_CERT_PROFILE', 'AZURE_PUBLISHER_NAME'];
 const azureSigning = OS === 'win' && azure.every((name) => env[name]);
 const certSigning = Boolean(env.CSC_LINK || (OS === 'win' && env.WIN_CSC_LINK) || env.CSC_NAME);
 const notarising = OS === 'mac' && Boolean(
