@@ -82,6 +82,8 @@ expectFile(path.join(resources, 'app.asar'), 'the app bundle (app.asar)');
 // The extension runtime: sidecar, its classpath, and (unless --slim) a JRE for this machine.
 const sidecar = path.join(resources, 'sidecar');
 expectFile(path.join(sidecar, 'cs3-sidecar.jar'), 'the extension sidecar');
+// Without it a Windows app refuses to run extensions (extensionSandbox.ts).
+if (platform === 'win32') expectBinary(path.join(sidecar, 'cs3-sandbox.exe'), 'the extension sandbox launcher');
 if (!slim) {
   expectBinary(path.join(sidecar, 'jre', 'bin', exe('java')), 'the bundled Java runtime');
   // The JVM forks processes through jspawnhelper on macOS and Linux; without its

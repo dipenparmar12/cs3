@@ -9,6 +9,7 @@ import {
 import { currentProfileId, DEFAULT_PROFILE_ID } from './profiles/profileContext.ts';
 import { profileKeyPrefix, storedKey, visibleEntries } from './profiles/profileKeys.ts';
 import { describeError } from '../src/utils/errors.ts';
+import { readJsonOrSetAside } from './util/jsonFileStore.ts';
 
 export interface DatastoreBucket {
   _Bool?: Record<string, boolean>;
@@ -63,6 +64,8 @@ export class DatastoreManager {
   private data: DatastoreBackup;
   private revision = 0;
   private persistedRevision = 0;
+  /** Where a damaged file was kept at launch, so the viewer can be told (`main.ts`). */
+  public setAsideFile: string | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private writing: Promise<void> = Promise.resolve();
 
@@ -81,7 +84,10 @@ export class DatastoreManager {
     /displaced_archives/i,
     // The profile list carries lock hashes, and a backup carries one profile
     // (`visible`), so the list of the others means nothing where it lands.
-    /user_profile/i
+    /user_profile/i,
+    // Turning the extension sandbox off is a choice made on this machine,
+    // never one a restored backup makes for it.
+    /extension_sandbox/i
   ];
 
   constructor() {
@@ -95,14 +101,10 @@ export class DatastoreManager {
   }
 
   private loadFromFile(): DatastoreBackup {
-    try {
-      if (fs.existsSync(this.dbFile)) {
-        const raw = fs.readFileSync(this.dbFile, 'utf-8');
-        return JSON.parse(raw);
-      }
-    } catch (e) {
-      console.error('Failed to read datastore file:', e);
-    }
+    const read = readJsonOrSetAside<DatastoreBackup>(this.dbFile);
+    if (read.setAside) console.error(`Datastore file could not be read; kept as ${read.setAside}`);
+    this.setAsideFile = read.setAside;
+    if (read.value) return read.value;
     return {
       datastore: { _Bool: {}, _Int: {}, _String: {}, _Float: {}, _Long: {}, _StringSet: {} },
       settings: { _Bool: {}, _Int: {}, _String: {}, _Float: {}, _Long: {}, _StringSet: {} },
@@ -186,7 +188,13 @@ export class DatastoreManager {
     }
     if (this.revision === this.persistedRevision) return;
     const temp = `${this.dbFile}.sync.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(this.data, null, 2), 'utf-8');
+    const fd = fs.openSync(temp, 'w');
+    try {
+      fs.writeFileSync(fd, JSON.stringify(this.data, null, 2), 'utf-8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(temp, this.dbFile);
     this.persistedRevision = this.revision;
   }
@@ -197,7 +205,18 @@ export class DatastoreManager {
       if (revision === this.persistedRevision) return;
       const temp = `${this.dbFile}.tmp`;
       try {
+        /*
+         * On disk before the rename (AUDIT-0003a): a power cut after a rename
+         * whose bytes were still cached is how the file came back zero-filled.
+         * Off the main thread, so the sync costs no frame.
+         */
         await fs.promises.writeFile(temp, JSON.stringify(this.data, null, 2), 'utf-8');
+        const handle = await fs.promises.open(temp, 'r+');
+        try {
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
         if (revision <= this.persistedRevision) {
           await fs.promises.rm(temp, { force: true });
           return;

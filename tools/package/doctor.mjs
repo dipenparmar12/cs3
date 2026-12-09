@@ -39,6 +39,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildSandbox, sandboxIsCurrent, SANDBOX_EXE } from './build-sandbox.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..');
@@ -678,6 +679,27 @@ function buildChecks(ctx) {
         },
       },
       hint: 'cd desktop && bun run setup   (builds it with Maven)',
+    },
+    {
+      // Extensions run in an AppContainer through this launcher, and the app
+      // refuses to run them without it (desktop/electron/cs3/extensionSandbox.ts).
+      id: 'sandbox',
+      label: 'Extension sandbox (sidecar/target/cs3-sandbox.exe)',
+      modes: ['check', 'setup', 'dev', 'dist'],
+      needsJvm: true,
+      platforms: ['win32'],
+      inspect() {
+        if (!fs.existsSync(SANDBOX_EXE)) return { ok: false, detail: 'not built — extensions will not start without it' };
+        return sandboxIsCurrent() ? { ok: true, detail: 'built and current' } : { ok: false, detail: 'older than its source — rebuild it' };
+      },
+      fix: {
+        kind: 'safe',
+        describe: () => 'compile sidecar/sandbox/Cs3Sandbox.cs with the .NET Framework csc.exe',
+        run() {
+          buildSandbox();
+        },
+      },
+      hint: 'node tools/package/build-sandbox.mjs',
     },
     {
       id: 'runtime',

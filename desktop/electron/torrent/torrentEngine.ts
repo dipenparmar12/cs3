@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -325,6 +326,14 @@ export class TorrentEngine {
   private client: WebTorrent | null = null;
   private server: NodeServer | null = null;
   private serverPort = 0;
+  /**
+   * The stream server's path, with a secret in it. WebTorrent's server answers
+   * any caller, sends `Access-Control-Allow-Origin: *` (the player's
+   * `crossOrigin` video needs CORS) and lists every torrent at its root, so
+   * without the secret any web page or sandboxed extension that found the port
+   * could read what is playing and its bytes (AUDIT-0032).
+   */
+  private readonly serverPath = `/webtorrent/${crypto.randomBytes(16).toString('hex')}`;
   /** In-flight startup, so concurrent callers share one client and one server. */
   private starting: Promise<{ client: WebTorrent; port: number }> | null = null;
   private downloadPath: string;
@@ -632,7 +641,10 @@ export class TorrentEngine {
      */
     this.armDhtPersistTimer();
 
-    const server = client.createServer({ pathname: '/webtorrent' }, 'node');
+    // `hostname` makes WebTorrent refuse any other Host header (DNS rebinding).
+    // Its typings omit the option the server reads (lib/server.js, 3.0.21).
+    const serverOptions = { pathname: this.serverPath, hostname: '127.0.0.1' };
+    const server = client.createServer(serverOptions, 'node');
 
     try {
       const port = await new Promise<number>((resolve, reject) => {
@@ -858,9 +870,9 @@ export class TorrentEngine {
   }
 
   private fileUrl(port: number, infoHash: string, file: TorrentFile): string {
-    // The server routes /webtorrent/<infoHash>/<file path within torrent>.
+    // The server routes <serverPath>/<infoHash>/<file path within torrent>.
     const encoded = file.path.split(/[/\\]/).map(encodeURIComponent).join('/');
-    return `http://127.0.0.1:${port}/webtorrent/${infoHash}/${encoded}`;
+    return `http://127.0.0.1:${port}${this.serverPath}/${infoHash}/${encoded}`;
   }
 
   // --- streaming -----------------------------------------------------------

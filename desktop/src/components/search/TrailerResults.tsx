@@ -19,6 +19,7 @@ import { Poster } from '../Poster';
 import { EmptyState } from '../EmptyState';
 import { formatVideoDuration } from '../../utils/videoGallery';
 import { categoryHeading } from '../../utils/searchCategories';
+import { describeError } from '../../utils/errors';
 
 export interface TrailerResultsProps {
   query: string;
@@ -99,7 +100,7 @@ export const TrailerResults: React.FC<TrailerResultsProps> = ({
         }
       } catch (err) {
         if (active) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(describeError(err));
           setLoading(false);
         }
       }

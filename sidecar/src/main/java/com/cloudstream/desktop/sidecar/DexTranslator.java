@@ -243,6 +243,14 @@ public final class DexTranslator {
             // Translate to a temp file and move into place, so an interrupted run can
             // never leave a partial jar that a later load would treat as cached.
             Path tmp = cacheRoot.resolve(sha + "." + UUID.randomUUID() + ".jar.tmp");
+            /*
+             * Classes go into a folder first and are packed afterwards. dex2jar's
+             * own jar output goes through the zip file system, which opens
+             * read-only when `Files.isWritable` says no, and inside the Windows
+             * extension sandbox (an AppContainer) the JDK's check says no even
+             * where writing works: every translation failed there.
+             */
+            Path classFolder = cacheRoot.resolve(tmp.getFileName() + ".d");
             // Superseded jars for this archive are dead weight the moment the
             // generation moves; removing them here rather than in a startup sweep
             // keeps the clean-up next to the thing that caused it.
@@ -259,7 +267,8 @@ public final class DexTranslator {
                         .skipDebug(false)
                         .topoLogicalSort()
                         .noCode(false)
-                        .to(tmp);
+                        .doTranslate(Files.createDirectories(classFolder));
+                jarFolder(classFolder, tmp);
 
                 // Before the jar becomes a cache entry, not after: the cache is
                 // keyed by the archive's hash and a repaired jar must be what a
@@ -284,6 +293,8 @@ public final class DexTranslator {
                 // machine at this moment, not about the archive, and is retried.
                 if (!(t instanceof java.nio.file.FileSystemException)) recordFailure(failed, detail);
                 return Outcome.failure("TRANSLATION_FAILED", detail);
+            } finally {
+                deleteTree(classFolder);
             }
 
             int classes = countClasses(out);
@@ -340,16 +351,45 @@ public final class DexTranslator {
      */
     private void sweepAbandonedTemps() {
         long cutoff = System.currentTimeMillis() - 60 * 60 * 1000L;
-        try (DirectoryStream<Path> temps = Files.newDirectoryStream(cacheRoot, "*.jar.tmp")) {
+        try (DirectoryStream<Path> temps = Files.newDirectoryStream(cacheRoot, "*.jar.tmp*")) {
             for (Path temp : temps) {
                 try {
-                    if (Files.getLastModifiedTime(temp).toMillis() < cutoff) Files.deleteIfExists(temp);
+                    if (Files.getLastModifiedTime(temp).toMillis() < cutoff) deleteTree(temp);
                 } catch (IOException ignored) {
                     // Held or already gone.
                 }
             }
         } catch (IOException ignored) {
             // No cache directory yet.
+        }
+    }
+
+    /** Packs a folder of translated classes into a jar, in a stable order. */
+    static void jarFolder(Path folder, Path jar) throws IOException {
+        List<Path> entries;
+        try (var walk = Files.walk(folder)) {
+            entries = walk.filter(p -> !p.equals(folder)).sorted().toList();
+        }
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
+            for (Path p : entries) {
+                String name = folder.relativize(p).toString().replace('\\', '/');
+                boolean isFolder = Files.isDirectory(p);
+                out.putNextEntry(new ZipEntry(isFolder ? name + "/" : name));
+                if (!isFolder) Files.copy(p, out);
+                out.closeEntry();
+            }
+        }
+    }
+
+    /** Deletes a file or a folder and everything in it; what is held stays. */
+    private static void deleteTree(Path root) {
+        if (!Files.exists(root)) return;
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try { Files.deleteIfExists(p); } catch (IOException ignored) { }
+            });
+        } catch (IOException ignored) {
+            // Already gone.
         }
     }
 

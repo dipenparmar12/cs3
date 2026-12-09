@@ -54,7 +54,8 @@ import type { RestorePlan } from '../src/types/backup.ts';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { isAppPage } from './security/ipcSender.ts';
 import { DatastoreManager } from './datastore';
 import { HomeProviderRegistry, DEFAULT_PROVIDER_ID } from './cs3/homeProviderRegistry';
 import { Logger, LOG_LEVELS, setLogger, type LogLevel, type LogScope } from './logging/logger';
@@ -166,6 +167,7 @@ import { TitleOutcomeStore, type TitleOutcomeKind } from './cs3/titleOutcomes';
 import { TitleInteractionStore } from './cs3/titleInteractions';
 import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
+import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
@@ -193,7 +195,7 @@ import { areaSize, sweepCacheArea, sweepTemp } from './storage/storageCleanup.ts
 import { HistoryStore } from './cs3/historyStore';
 import { BookmarkStore } from './cs3/bookmarkStore';
 import { PageSnapshotStore, type PageSnapshotInput } from './cs3/pageSnapshot.ts';
-import { WebViewHost, type WebViewResolveRequest } from './cs3/webViewHost';
+import { WebViewHost, PARTITION as WEBVIEW_PARTITION, type WebViewResolveRequest } from './cs3/webViewHost';
 import { CLEARANCE_COOKIE, ClearanceService } from './cs3/clearance.ts';
 import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
@@ -234,6 +236,13 @@ import type { ProfileAvatarId, ProfileDraft } from '../src/types/profiles';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/** The page every window of the app shows; IPC from anything else is refused. */
+const APP_PAGE = process.env.VITE_DEV_SERVER_URL
+  ? process.env.VITE_DEV_SERVER_URL
+  : pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
+const fromAppPage = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean =>
+  isAppPage(event.senderFrame?.url, APP_PAGE, process.platform === 'win32');
 
 const IS_DEV = !app.isPackaged;
 export const APP_NAME = IS_DEV ? 'CloudStream 3 Desktop (Dev)' : 'CloudStream 3 Desktop';
@@ -350,7 +359,14 @@ function profileDataDir(profileId: string): string {
 {
   const register = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, listener) =>
-    register(channel, (event, ...args) => runAsProfile(activeProfileId(), () => listener(event, ...args)));
+    register(channel, (event, ...args) => {
+      // Only the app's own page may call (`security/ipcSender.ts`).
+      if (!fromAppPage(event)) {
+        console.warn(`[ipc] refused ${channel} from a page that is not the app`);
+        throw new Error('Refused: this page is not part of the app.');
+      }
+      return runAsProfile(activeProfileId(), () => listener(event, ...args));
+    });
 }
 
 // Constructed before every store that records activity, so the first write any
@@ -371,6 +387,8 @@ privacyMode.onChange((state) => {
  */
 const logger = new Logger({ directory: path.join(app.getPath('userData'), 'logs') });
 setLogger(logger);
+// Incognito reaches the log file too (PRD-52 §12.1, AUDIT-0024).
+logger.setPrivateSessionCheck(isPrivateSession);
 /**
  * The level survives a restart, because what it is turned up for has not
  * happened yet: a `trace` setting that reset on launch would be back to normal
@@ -462,6 +480,9 @@ setPreferBundledProvider(() => datastore.getBool(PREFER_BUNDLED_RUNTIMES_KEY, fa
 const aria2 = new Aria2Engine();
 const downloadService = new DownloadService(datastore, aria2);
 const pluginManager = new PluginManager(datastore);
+// Read at each start of the extension runtime (`cs3/extensionSandbox.ts`).
+const EXTENSION_SANDBOX_OFF_KEY = 'cs3_extension_sandbox_off';
+pluginManager.getSidecar().setSandboxSetting(() => datastore.getBool(EXTENSION_SANDBOX_OFF_KEY, false, true));
 
 /*
  * The browser extensions could never open for themselves (PRD-36 step 7).
@@ -849,6 +870,17 @@ try {
 contentService.getCache().setVolatileMode(privacyMode.isActive());
 privacyMode.onChange((state) => contentService.getCache().setVolatileMode(state.active));
 privacyMode.onClearSession(() => pageSnapshots.discardPrivate());
+/*
+ * Chromium's HTTP cache keeps the posters and pages a private session fetched
+ * (AUDIT-0025). Cleared when a private session ends (or the app quits in one):
+ * clearers run before the state flips, so `isActive` here is the ending
+ * session's. Cookies stay: they hold bot-wall clearances for sites, not titles.
+ */
+privacyMode.onClearSession(() => {
+  if (!privacyMode.isActive()) return;
+  void session.defaultSession.clearCache().catch(() => {});
+  void session.fromPartition(WEBVIEW_PARTITION).clearCache().catch(() => {});
+});
 const playbackSessions = new PlaybackSessionManager(contentService);
 const searchSuggestions = new SearchSuggestionService();
 const searchHistory = new SearchHistoryStore(datastore);
@@ -1593,6 +1625,72 @@ function resolveAppIconPath(): string | undefined {
   return candidates.find((candidate) => fs.existsSync(candidate));
 }
 
+/**
+ * The saved data could not be read at launch and was kept aside, unchanged
+ * (`util/jsonFileStore.ts` readJsonOrSetAside). The app starts fresh; this
+ * says so once, instead of the viewer finding an empty library and no reason
+ * (AUDIT-0003a).
+ */
+function tellAboutSetAsideDatastore(): void {
+  const aside = datastore.setAsideFile;
+  if (!aside || !mainWindow) return;
+  datastore.setAsideFile = null;
+  void dialog
+    .showMessageBox(mainWindow, {
+      type: 'warning',
+      title: 'Saved data could not be read',
+      message: 'CloudStream could not read its saved data and started fresh.',
+      detail:
+        `Your library, history and settings were in that file. It was kept, unchanged, as ${path.basename(aside)}, ` +
+        'so it can be repaired or restored from a backup. Downloaded files are not affected.',
+      buttons: ['Show the file', 'OK'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (response === 0) shell.showItemInFolder(aside);
+    })
+    .catch(() => {});
+}
+
+/**
+ * A window showing the app may never show anything else.
+ *
+ * External links open in the system browser, never in-app (SEC-7 / DSK-36).
+ * `setWindowOpenHandler` covers `window.open` and target=_blank; it does not
+ * cover a top-level navigation, and Electron's default for one is to perform
+ * it. **Dropping a file or a link on a window is a top-level navigation.** The
+ * app would be replaced by the file with no way back, and a remote page loaded
+ * there would get the preload and so the app's whole IPC surface (AUDIT-0033:
+ * the floating player window had no guard).
+ *
+ * The renderer's own drop handler still sees the event (see `src/main.tsx`),
+ * so opening a dropped file remains possible — it just goes through
+ * `media:prepare` like every other source rather than through the address bar.
+ */
+function keepOnAppPage(win: BrowserWindow): void {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const current = win.isDestroyed() ? '' : win.webContents.getURL();
+    if (current && url !== current) {
+      event.preventDefault();
+      // A dragged http(s) link is a link, and links open in the browser.
+      if (/^https?:\/\//.test(url) && !url.startsWith('http://127.0.0.1')) {
+        void shell.openExternal(url);
+      }
+    }
+  });
+  // A subframe cannot navigate the app away either.
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return;
+    event.preventDefault();
+  });
+}
+
 function createWindow() {
   const bounds = loadWindowBounds();
 
@@ -1731,6 +1829,7 @@ function createWindow() {
     startup.mark('first_paint');
     mainWindow?.show();
     reportStartupOnce();
+    tellAboutSetAsideDatastore();
   });
 
   /*
@@ -1754,7 +1853,11 @@ function createWindow() {
     deliverPendingOpen();
   });
 
-  // Only the active embedded player may open an app-owned blank overlay.
+  keepOnAppPage(mainWindow);
+
+  // Replaces keepOnAppPage's popup rule for this window: the embedded player's
+  // overlay is the one window the app opens for itself (`attachMpvOverlay`
+  // gives it the same no-popup, no-navigation guards).
   const owner = mainWindow;
   let playerOverlay: BrowserWindow | undefined;
   owner.webContents.setWindowOpenHandler(({ url, frameName }) => {
@@ -1769,38 +1872,6 @@ function createWindow() {
     playerOverlay = overlay;
     overlay.once('closed', () => { playerOverlay = undefined; });
     attachMpvOverlay(owner, overlay);
-  });
-
-  /**
-   * The window may never navigate away from the app it is showing.
-   *
-   * `setWindowOpenHandler` covers `window.open` and target=_blank; it does not
-   * cover a top-level navigation, and Electron's default for one is to perform
-   * it. **Dropping a file on the window is a top-level navigation** — and for a
-   * media player, dragging a video onto the picture is the most natural gesture
-   * a user has. The React app would be replaced by the file, and with no
-   * application menu there is no View → Reload to get back: the app is bricked
-   * until it is relaunched.
-   *
-   * The renderer's own drop handler still sees the event (see `src/main.tsx`),
-   * so opening a dropped file remains possible — it just goes through
-   * `media:prepare` like every other source rather than through the address bar.
-   */
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const current = mainWindow?.webContents.getURL();
-    if (current && url !== current) {
-      event.preventDefault();
-      // A dragged http(s) link is a link, and links open in the browser.
-      if (/^https?:\/\//.test(url) && !url.startsWith('http://127.0.0.1')) {
-        void shell.openExternal(url);
-      }
-    }
-  });
-
-  // A subframe cannot navigate the app away either.
-  mainWindow.webContents.on('will-frame-navigate', (event) => {
-    if (event.isMainFrame) return;
-    event.preventDefault();
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
@@ -1965,6 +2036,8 @@ startup.mark('services_constructed');
 
 app.whenReady().then(async () => {
   startup.mark('app_ready');
+  // `net` answers only after ready; offline, network failures blame nobody (AUDIT-0029).
+  localOutage.setOnlineCheck(() => net.isOnline());
   /**
    * Main-process scraping moves onto Chromium's network stack.
    *
@@ -3690,6 +3763,40 @@ ipcMain.handle('runtime:setPreference', async (_, preferBundled: boolean) => {
   }
 });
 
+/**
+ * The extension sandbox switch. Answers with the live state, which starts the
+ * runtime if it is not running: "on" is a claim about the running process.
+ */
+async function extensionSandboxState() {
+  const status = await pluginManager.getRuntimeStatus();
+  return {
+    ok: true,
+    enabled: !datastore.getBool(EXTENSION_SANDBOX_OFF_KEY, false, true),
+    sandbox: status.sandbox,
+    available: status.available,
+    reason: status.reason,
+  };
+}
+
+ipcMain.handle('runtime:getSandbox', async () => {
+  try {
+    return await extensionSandboxState();
+  } catch (error) {
+    return { ...fail(error), enabled: true, sandbox: null, available: false, reason: '' };
+  }
+});
+
+ipcMain.handle('runtime:setSandbox', async (_, enabled: boolean) => {
+  try {
+    datastore.setBool(EXTENSION_SANDBOX_OFF_KEY, !enabled, true);
+    logger.info('runtime', 'extension_sandbox_changed', { enabled: Boolean(enabled) });
+    await pluginManager.restartRuntime();
+    return await extensionSandboxState();
+  } catch (error) {
+    return { ...fail(error), enabled: Boolean(enabled), sandbox: null, available: false, reason: '' };
+  }
+});
+
 ipcMain.handle('runtime:provision', async () => {
   try {
     const provisioner = pluginManager.getSidecar().getProvisioner();
@@ -4818,10 +4925,7 @@ function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void 
   win.setAspectRatio(16 / 9);
   win.setMenuBarVisibility(false);
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  keepOnAppPage(win);
 
   const rememberFloatingBounds = () => {
     if (!win.isDestroyed()) floatingPlayerBounds = win.getBounds();
@@ -4907,7 +5011,8 @@ ipcMain.handle('floating:getBounds', async () => {
   return { ok: true, bounds: floatingPlayerWindow.getBounds() };
 });
 
-ipcMain.on('floating:setBounds', (_, bounds: Electron.Rectangle) => {
+ipcMain.on('floating:setBounds', (event, bounds: Electron.Rectangle) => {
+  if (!fromAppPage(event)) return;
   if (!floatingPlayerWindow || floatingPlayerWindow.isDestroyed()) return;
   if (
     !bounds ||
@@ -4928,14 +5033,16 @@ ipcMain.on('floating:setBounds', (_, bounds: Electron.Rectangle) => {
   floatingPlayerBounds = floatingPlayerWindow.getBounds();
 });
 
-ipcMain.on('floating:reportState', (_, state: FloatingPlayerStateSnapshot) => {
+ipcMain.on('floating:reportState', (event, state: FloatingPlayerStateSnapshot) => {
+  if (!fromAppPage(event)) return;
   floatingLastState = state;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('floating:state', state);
   }
 });
 
-ipcMain.on('floating:action', (_, action: FloatingPlayerAction) => {
+ipcMain.on('floating:action', (event, action: FloatingPlayerAction) => {
+  if (!fromAppPage(event)) return;
   if (action === 'expand' || action === 'protect') {
     pendingFloatingRestoreMain = action === 'expand';
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -5903,6 +6010,14 @@ ipcMain.handle('download:getQueue', async (_, checkFiles?: boolean) => {
 ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
   try {
     if (!filePath) return { ok: false, error: 'That download has no file path recorded.' };
+    // The list still says "Completed" for a file deleted or moved outside the
+    // app; say that in words rather than as an `ENOENT` stat error.
+    if (!fs.existsSync(filePath)) {
+      return {
+        ok: false,
+        error: 'This file is no longer where it was saved. It was moved or deleted; download it again from its title, or remove it from the list.',
+      };
+    }
     // Read here, not at module scope: it is a datastore lookup (§12).
     contentService.getProxy().addAllowedDirectory(storage.downloadsDir());
     return { ok: true, url: await contentService.serveLocalFile(filePath) };

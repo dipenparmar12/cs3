@@ -15,7 +15,6 @@ import { Loader2, MoreHorizontal,
   Film,
   Eye,
   CheckSquare,
-  Square,
   ExternalLink,
   Copy,
   Check,
@@ -48,8 +47,8 @@ import {
 } from '../utils/historyGrouping';
 import { downloadHistoryCsv, toHistoryCsv } from '../utils/historyExport';
 import { ScreenSearch } from '../components/ScreenSearch';
-import { Button, Dialog, DialogActions, Menu, Select, SelectionToolbar } from '../components/ui';
-import { useListSelection } from '../utils/listSelection';
+import { Button, Dialog, DialogActions, Menu, Select, SelectionToolbar, SelectMark } from '../components/ui';
+import { groupState, useListSelection } from '../utils/listSelection';
 import { useScreenSearch } from '../utils/useScreenSearch';
 import { useAdultMode, isAdultItemBlurred, useRegisterAdultPresence } from '../utils/useAdultMode';
 import { isAdultMedia } from '../utils/adultContent';
@@ -814,13 +813,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   {/* Left: Select + Thumbnail + Title + Accents & Tags */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0, flex: 1 }}>
                     {selectMode && (
-                      <div
-                        onClick={(e) => toggleSelectGroup(group, e)}
-                        style={{ color: isGroupFullySelected ? '#60a5fa' : 'var(--text-subtle)', cursor: 'pointer' }}
-                        title={isGroupFullySelected ? 'Deselect this title and all visits' : 'Select this title and all visits'}
-                      >
-                        {isGroupFullySelected ? <CheckSquare size={18} /> : <Square size={18} />}
-                      </div>
+                      <SelectMark
+                        state={groupState(selectedIds, group.events.map((ev) => ev.id))}
+                        onToggle={() => toggleSelectGroup(group)}
+                        label={`Select ${item.title} and all its visits`}
+                      />
                     )}
 
                     {/* Thumbnail / Poster (Clicks to Metadata) */}
@@ -1293,9 +1290,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 {/* Left: Checkbox + Poster + Title + Status */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0, flex: 1 }}>
                   {selectMode && (
-                    <div onClick={(e) => toggleSelect(item.id, e)} style={{ color: isSelected ? '#60a5fa' : 'var(--text-subtle)', cursor: 'pointer' }}>
-                      {isSelected ? <CheckSquare size={18} /> : <Square size={18} />}
-                    </div>
+                    <SelectMark state={isSelected} onToggle={() => toggleSelect(item.id)} label={`Select ${item.title}`} />
                   )}
 
                   {/* Thumbnail */}

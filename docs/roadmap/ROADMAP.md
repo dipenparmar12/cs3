@@ -1,6 +1,6 @@
 # Roadmap — open work register
 
-**Single source for what is not finished.** Built work lives in [`docs/done/`](../done/); the evidence for each status is in [`docs-audit-2026-10-20.md`](./docs-audit-2026-10-20.md). When an item ships, move its line to the audit's done list and delete it here. Do not keep the same status in a second place.
+**Single source for what is not finished.** The full-app audit (2026-12-05, evidence pass 2026-12-09: findings AUDIT-0001…0036, coverage, fix order, decisions D-1…D-11) is in [`2026-12-full-app-audit-register.md`](./2026-12-full-app-audit-register.md); it links each item here rather than repeating status. Built work lives in [`docs/done/`](../done/); the evidence for each status is in [`docs-audit-2026-10-20.md`](./docs-audit-2026-10-20.md). When an item ships, move its line to the audit's done list and delete it here. Do not keep the same status in a second place.
 
 Written 2026-10-20 to the review standard in `.claude/skills/cs3-architecture-simplifier/SKILL.md`: facts with a file reference, one severity scale, and the simplest next step for each item.
 

@@ -36,6 +36,7 @@ export const AddRepositoryDialog: React.FC<{
       size="sm"
       icon={<Plus size={18} />}
       title="Add a repository"
+      description="Its extensions are written by other people. Add only repositories you trust; on Windows they run in a sandbox that keeps them away from your files."
       onClose={onClose}
       footer={
         <DialogActions>

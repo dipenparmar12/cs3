@@ -11,6 +11,7 @@ import {
   OTT_PLATFORMS,
   type OttPlatformView,
 } from './ottPlatforms';
+import { describeError } from '../../src/utils/errors.ts';
 
 /**
  * The OTT platform destinations, assembled from what is actually installed.
@@ -269,7 +270,7 @@ export class OttService {
             reason: catalog.unavailableReason ?? 'Publishes no catalogue — search it instead.',
           });
       } catch (error) {
-        unavailable.push({ provider, reason: error instanceof Error ? error.message : String(error) });
+        unavailable.push({ provider, reason: describeError(error) });
       }
     }
     catalogs.sort((a, b) => b.sections.length - a.sections.length);

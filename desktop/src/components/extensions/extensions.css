@@ -474,7 +474,8 @@
   border: 1px solid var(--border); border-radius: 6px;
   background: transparent; color: inherit; opacity: 0.7;
 }
-.ext-builtin__remove:hover:not(:disabled) { opacity: 1; color: var(--danger, #f87171); }
+.ext-builtin__remove:hover:not(:disabled),
+.ext-builtin__remove:focus-visible:not(:disabled) { opacity: 1; color: var(--danger, #f87171); }
 .ext-builtin__remove:disabled { opacity: 0.35; cursor: default; }
 .ext-builtin__add { margin-top: 0.9rem; padding-top: 0.8rem; border-top: 1px solid var(--border); }
 .ext-builtin__add > label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.4rem; }
