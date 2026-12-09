@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import type { MpvCommandResult, MpvSnapshot, MpvTrack } from '../../types/mpv';
 import { addNativeSubtitle } from './addNativeSubtitle';
 import { trackMpvViewport } from './mpvViewport';
+import { describeError } from '../../utils/errors';
 
 /** Owns one prepared mpv session and its surface. React controls share the decoder's snapshot. */
 interface NativeEngineStageProps {
@@ -115,7 +116,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
         volume: Math.round(initialVolume * 100),
       }).catch((error: unknown): MpvCommandResult => ({
         ok: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: describeError(error),
       }));
       if (cancelled) return;
       if (!result?.ok) {

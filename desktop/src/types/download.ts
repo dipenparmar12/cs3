@@ -48,12 +48,6 @@ export interface DownloadTask {
   downloadSpeed: number; // bytes per second
   etaSeconds: number;
   state: DownloadState;
-  /**
-   * A finished download whose file is no longer where it was saved (moved,
-   * deleted, or on a drive that is not attached). Checked when the list is
-   * read, not per progress push; cleared when the file is back.
-   */
-  fileMissing?: boolean;
   errorMessage?: string;
   providerName: string;
   createdTime: number;

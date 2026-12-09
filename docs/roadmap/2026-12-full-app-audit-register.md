@@ -444,11 +444,11 @@ One commit per fix-order group, on `claude/optimistic-shtern-4528b3`. Status aft
 | 0003a viewer not told; no fsync | Resolved | `be31c08` | RUN (set-aside and both writers in a harness; 7 MB write with fsync 40 ms off the main thread); dialog not seen |
 | 0004 in-place JSON writes | Resolved | `6c9d770` | RUN (unit test) |
 | 0005 deleted download: raw ENOENT | Resolved | `11cab77` | READ |
-| 0005a Completed over a missing file | Resolved | `be31c08` | RUN (harness: mark, clear, Download again); row not seen |
+| 0005a Completed over a missing file | Resolved (`feat/26-11-misc-updates`: `Missing` and `Unavailable` states, `download/fileState.ts`; this branch's flag was dropped in the merge) | `1265893` | READ; row not seen |
 | 0006 describeError at 9 sites | Resolved | `11cab77` | Fast suites |
 | 0006a idiom can return | Resolved | `be31c08` | RUN (`codeRules.test.mts` fails with the idiom) |
 | 0007 mpv window | Open, decision D-1 | — | — |
-| 0008 design-system drift | Contained | `be31c08` | Ceiling test (618 raw buttons); counts in `design-system.md` |
+| 0008 design-system drift | Contained | `be31c08` | Ceiling test (619 raw buttons after the merge); counts in `design-system.md` |
 | 0009 keyboard and colour gaps | Resolved | `be31c08` | CSS scan: no actionable hover-only reveal left; not driven by keyboard in the app |
 | 0010 dependency advisories | Resolved | `c8e756f` | RUN (`bun audit`: none left on a runtime dependency; vite, a dev tool, remains) |
 | 0011 stale closures | Rejected | — | READ |

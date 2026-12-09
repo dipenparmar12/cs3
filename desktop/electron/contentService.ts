@@ -1148,14 +1148,13 @@ export class ContentService {
    * provider links are found again behind it (AUDIT-0027). Before, a title
    * whose cache held magnets and provider links reopened hours later with the
    * torrents only, until the whole entry lapsed. The next ask (a Play press,
-   * reopening the page) gets the refreshed links. A refresh that finds fewer
-   * sources keeps the still-valid ones it did not return.
+   * reopening the page) gets the refreshed links; `SourceCache.write` keeps
+   * the still-valid sources a refresh does not return.
    */
   private refreshExpired(
     request: SourceQuery,
     scope: SourceScope,
     base: string,
-    fresh: TorrentResult[],
     season: number | undefined,
     episode: number | undefined
   ): void {
@@ -1164,14 +1163,6 @@ export class ContentService {
     if (Date.now() - last < 10 * 60_000) return;
     this.expiredRefreshAt.set(key, Date.now());
     void this.getSources({ ...request, scope }, undefined, { bypassCache: true, autoWiden: false })
-      .then((refreshed) => {
-        if (refreshed.sources.length === 0) return;
-        const found = new Set(refreshed.sources.map((source) => source.infoHash));
-        const kept = fresh.filter((source) => !found.has(source.infoHash));
-        if (kept.length > 0) {
-          this.cache.write(this.cacheUrlFor(base, scope), [...refreshed.sources, ...kept], season, episode);
-        }
-      })
       .catch((error) => log.warn('expired_refresh_failed', { mediaId: base, error: describeError(error) }));
   }
 
@@ -1336,9 +1327,9 @@ export class ContentService {
           }
         }
         if (usable.length > 0) {
-          if (cached.expired.length > 0) {
-            this.refreshExpired(request, scopeUsedForCache, base, cached.fresh, season, episode);
-          }
+          // Each cache that holds expired links is refreshed on its own scope.
+          if (originCached.expired.length > 0) this.refreshExpired(request, 'origin', base, season, episode);
+          if (allCached.expired.length > 0) this.refreshExpired(request, 'all', base, season, episode);
           onProgress?.({
             results: usable,
             settled: 1,

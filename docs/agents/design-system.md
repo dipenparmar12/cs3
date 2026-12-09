@@ -81,7 +81,7 @@ Counted over `src/**/*.tsx` and the four stylesheets, 2026-10-07.
 
 ## 4. Migration status
 
-**Drift, counted 2026-12-09** (audit AUDIT-0008): 618 raw `<button>` outside `src/components/ui` (159 shared `<Button>`), 266 private `btn` class uses, 446 inline `style={{…}}`. `electron/codeRules.test.mts` fails if raw buttons grow past its ceiling; lower the ceiling when a migration brings the count down. The Downloads row (`DownloadCenter.tsx`) and History's selection marks moved to `Button` and `SelectMark` in this pass. Every hover reveal that shows something actionable has a `:focus-within` or `:focus-visible` twin (AUDIT-0009).
+**Drift, counted 2026-12-09** (audit AUDIT-0008): 619 raw `<button>` outside `src/components/ui` (159 shared `<Button>`), 266 private `btn` class uses, 446 inline `style={{…}}`. `electron/codeRules.test.mts` fails if raw buttons grow past its ceiling; lower the ceiling when a migration brings the count down. The Downloads row (`DownloadCenter.tsx`) and History's selection marks moved to `Button` and `SelectMark` in this pass. Every hover reveal that shows something actionable has a `:focus-within` or `:focus-visible` twin (AUDIT-0009).
 
 Done in this pass:
 
