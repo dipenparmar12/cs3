@@ -1,6 +1,6 @@
 # Full-app audit register
 
-**Audited revision:** `4ffee59` plus the fixes in §6 · **Passes:** 2026-12-05 (desk review), 2026-12-09 (evidence pass and area-by-area sweep, this revision) · **Scope:** the whole desktop app, its Java sidecar, the Android-compatibility layer, extensions, sources, build and docs.
+**Audited revision:** `4ffee59`; fixed through `c8e756f` (§6) · **Passes:** 2026-12-05 (desk review), 2026-12-09 (evidence pass, area-by-area sweep, then the fix pass recorded in §6) · **Scope:** the whole desktop app, its Java sidecar, the Android-compatibility layer, extensions, sources, build and docs.
 
 This is the one consolidated audit file asked for by the comprehensive audit PRD (§34). It holds the inventory, coverage register, findings, backlog, fixes, test and performance results, decisions and remaining issues. Status of PRDs stays in [`ROADMAP.md`](./ROADMAP.md); domain rules stay in `AGENTS.md` and `docs/agents/`. Older lists it supersedes or links: [`product-hardening-backlog.md`](./product-hardening-backlog.md) (2026-08), [`../audits/2026-10-14-codebase-audit.md`](../audits/2026-10-14-codebase-audit.md).
 
@@ -23,7 +23,7 @@ This is the one consolidated audit file asked for by the comprehensive audit PRD
 | **DOC** | Recorded in an earlier PRD, field note or audit; not re-checked in this pass. |
 | **RISK** | Plausible, needs a measurement. Never reported as a bug. |
 
-"Resolved" means changed and tested at the level stated. "Verified" means the original symptom was shown not to recur. Nothing in this pass reached Verified in the running app (§7).
+"Resolved" means changed and tested at the level stated. "Verified" means the original symptom was shown not to recur. **§6 holds the current status of every finding**; the status line inside a finding is the one it was filed with.
 
 ---
 
@@ -373,6 +373,20 @@ Read: every `BrowserWindow` (`main.ts:1553`, `:4690`, `webViewHost.ts:289`), nav
 
 **Settings:** the 12 settings written with literal keys from the renderer all have a reader; settings behind constants were not traced (coverage limit).
 
+### Found while fixing (2026-12-09)
+
+**AUDIT-0037 · After a sidecar crash, providers were reported loaded in a JVM that no longer had them** — Confirmed Bug · P2 · READ
+- `PluginManager.liveInJvm` survived the supervisor's restart, so `activate()` skipped reloading archives into the new JVM and every call on them failed until the app restarted. Resolved: the set is cleared whenever the supervisor's run number changes (`d88f474`).
+
+**AUDIT-0038 · Transcoder sessions were addressed by a counter** — Security · P2 · READ
+- `/media/1` was the film playing; anything on the machine could guess it. Resolved: 16 random bytes per session (`7880813`).
+
+**AUDIT-0039 · VLC's control password came from `Math.random`** — Security · P3 · READ
+- VLC's web interface can browse files. Resolved: `crypto.randomBytes` (`7880813`).
+
+**AUDIT-0040 · Windows lets AppContainer code reach loopback servers** — External Limitation · P2 · RUN
+- Measured 2026-12-09: inside the extension sandbox, connections to user-mode servers on 127.0.0.1 succeed. So the sandbox does not protect the app's local servers; their secrets do. Every local server now requires one (`AGENTS.md` §12).
+
 ### Area 9 · Interface, accessibility and wording (against the UI skills)
 
 Read: `DownloadCenter.tsx` rows and group actions, `HistoryView.tsx` selection, hover-reveal rules across all CSS, `index.css` motion rules; counts of focus styles and labels. Not done: a walkthrough in the running app (the skills' Step 7), which needs the Electron binary in this worktree.
@@ -420,16 +434,49 @@ Re-checked in this pass where marked; the rest keep their earlier evidence level
 
 ## 6. Implementation report (Phase 4)
 
-| Change | Files | Finding |
-|---|---|---|
-| Lock-screen Open works again for unprotected profiles | `src/components/profiles/ProfileRoot.tsx` | AUDIT-0001 |
-| Damaged datastore is set aside, never overwritten | `electron/datastore.ts`, `electron/util/jsonFileStore.ts` | AUDIT-0003 |
-| `JsonFileStore` writes through a temp file and rename | `electron/util/jsonFileStore.ts` | AUDIT-0004 |
-| Plain message when a downloaded file is gone | `electron/main.ts` (`download:getPlayableUrl`) | AUDIT-0005 |
-| `describeError` restored at 9 sites | 7 files | AUDIT-0006 |
-| New regression test | `electron/util/jsonFileStore.test.mts` | AUDIT-0003, -0004 |
+One commit per fix-order group, on `claude/optimistic-shtern-4528b3`. Status after the fix pass:
 
-No dependency, IPC channel, stored format or setting was added or changed. Nothing was committed.
+| Finding | Status | Commit | Evidence |
+|---|---|---|---|
+| 0001 lock-screen Open | Resolved | `93bb7cf` | READ; not clicked in the app |
+| 0002 PIN auto-submit | **Open, decision D-7** | — | — |
+| 0003 damaged datastore overwritten | Resolved | `6c9d770` | RUN (unit test, mutation-checked) |
+| 0003a viewer not told; no fsync | Resolved | `be31c08` | RUN (set-aside and both writers in a harness; 7 MB write with fsync 40 ms off the main thread); dialog not seen |
+| 0004 in-place JSON writes | Resolved | `6c9d770` | RUN (unit test) |
+| 0005 deleted download: raw ENOENT | Resolved | `11cab77` | READ |
+| 0005a Completed over a missing file | Resolved | `be31c08` | RUN (harness: mark, clear, Download again); row not seen |
+| 0006 describeError at 9 sites | Resolved | `11cab77` | Fast suites |
+| 0006a idiom can return | Resolved | `be31c08` | RUN (`codeRules.test.mts` fails with the idiom) |
+| 0007 mpv window | Open, decision D-1 | — | — |
+| 0008 design-system drift | Contained | `be31c08` | Ceiling test (618 raw buttons); counts in `design-system.md` |
+| 0009 keyboard and colour gaps | Resolved | `be31c08` | CSS scan: no actionable hover-only reveal left; not driven by keyboard in the app |
+| 0010 dependency advisories | Resolved | `c8e756f` | RUN (`bun audit`: none left on a runtime dependency; vite, a dev tool, remains) |
+| 0011 stale closures | Rejected | — | READ |
+| 0012–0015 | Open (not scheduled) | — | — |
+| 0016 fresh install fails | Not reproduced | `c8e756f` | RUN (frozen install in a clean folder: 492 packages, native modules built) |
+| 0017 unused parse-torrent | Resolved | `c8e756f` | Import scan, suites |
+| 0018 stuck after restart | Resolved | `116bd01` | RUN (unit test) |
+| 0019 pause/remove undone by refresh | Resolved | `116bd01` | RUN (harness on the real service, before and after) |
+| 0020 progress rewrites the datastore | Resolved | `116bd01` | RUN (3 transfers, 1 min: 180 queue writes → 2) |
+| 0021 aria2 errors skip recovery | Resolved | `116bd01` | RUN (harness: refresh now asked) |
+| 0022 companions left on remove | Resolved | `116bd01` | RUN (harness) |
+| 0023 token in .info files | Resolved (D-9: link kept, signatures removed) | `46d6d7f` | READ |
+| 0024 incognito not in logs | Resolved | `46d6d7f` | RUN (logger test, mutation-checked) |
+| 0025 private-session caches | Resolved (D-10: HTTP cache cleared, cookies kept) | `46d6d7f` | READ |
+| 0026 no incognito coverage test | Open | — | — |
+| 0027 partly expired cache | Resolved | `7e7aeb6` | RUN (harness on the real `discover` and `SourceCache`) |
+| 0028 provider name hand-over | Open | — | — |
+| 0029 outage blamed on providers | Resolved | `7e7aeb6` | RUN (`localOutage.test.mts`, mutation-checked) |
+| 0030 extensions run with full access | Resolved (D-11 superseded): Windows AppContainer sandbox, said where repositories are added and in Settings → Privacy | `d88f474` | RUN (file reads denied, child processes refused, same search results; started from the real app) |
+| 0031 new extensions under the update switch | Open, decision D-4 | — | — |
+| 0032 torrent server open to any page | Resolved: secret path and Host check (CORS `*` kept: the player's `crossOrigin` video needs it) | `7880813` | RUN (WebTorrent 3.0.21: secret path 206; old path, listing, wrong Host refused) |
+| 0033 floating window navigable | Resolved | `7880813` | READ; no drop test in the app |
+| 0034 IPC trusts any frame | Resolved | `7880813` | RUN (unit test, mutation-checked; real IPC answered from the app's page in the built app) |
+| 0035, 0036 download row | Resolved | `be31c08` | Typechecked; not seen |
+| 0037–0039 (found while fixing) | Resolved | `d88f474`, `7880813` | READ |
+| 0040 loopback reachable from the sandbox | Mitigated (secrets on every server) | `7880813` | RUN |
+
+No IPC channel was added except `runtime:getSandbox` and `runtime:setSandbox` (`d88f474`). Stored formats: `DownloadTask.fileMissing` (optional) and the `cs3_extension_sandbox_off` setting (never carried by a backup). `RUNTIME_GENERATION` is 18.
 
 ---
 
@@ -438,15 +485,14 @@ No dependency, IPC channel, stored format or setting was added or changed. Nothi
 | Check | Before | After |
 |---|---|---|
 | `tsc -b` | Exit 0 | Exit 0 |
-| `oxlint` warnings | 31 | 31 (one warning a first version of the AUDIT-0001 fix added was removed) |
-| Fast suites | 208/208 | 209/209 |
-| New test fails without its fix | — | Yes: removing the rename-aside fails the "damaged file" case |
-| Sidecar `mvn test` | 56/56 | Not affected; not re-run |
-| In the running app | Not run | Not run |
+| `oxlint` warnings | 31 | 31 |
+| Fast suites | 208/208 | 213/213 |
+| New tests that fail without their fix | — | jsonFileStore, ipcSender, logger (private session), restoredTask (`wasRunning`), localOutage, codeRules, extensionSandbox |
+| Sidecar `mvn package` (tests included) | 56/56 | Pass (`d88f474`) |
+| Built app, smoke self-check on a throwaway profile (Electron 43.9.2, JDK 21 via `JAVA_HOME`) | Not run | renderer, sidecar (Java 21, sandbox on), torrent, persistence, network pass; ffmpeg, ffprobe, mpv fail only because this worktree has no media runtime built |
+| Real IPC from the app's page in the built app | Not run | `download:getQueue`, `runtime:getSandbox` answer |
 
-**Manual checks still needed:** gated launch → unprotected profile → Open (AUDIT-0001); delete a finished download's file → Play shows the new message (AUDIT-0005); start the app with a truncated `cs3_datastore.json` → a `.corrupt-…` copy appears and the app opens empty (AUDIT-0003).
-
----
+**Manual checks still needed:** lock screen Open (0001); a deleted file's row and Download again (0005a); keyboard-only History selection and mini player (0009); a damaged `cs3_datastore.json` → the dialog (0003a); a dropped link on the floating window (0033); playing a torrent through the secret path in the player (0032); Settings → Privacy sandbox switch off and on (0030).
 
 ## 8. Performance report
 
@@ -481,9 +527,12 @@ No new measurements in this pass; the PRD forbids optimising without one. Baseli
 
 | Decision | Why | Trade-off |
 |---|---|---|
-| Set a damaged datastore aside instead of trying to recover it automatically | Keeps the bytes and the change small; recovery from the import snapshot could restore something weeks old | The viewer still starts empty and is not told (AUDIT-0003a) |
-| Fix the download message now, defer the row redesign | The message is one line in main; the row needs a design under the skills in §11 | The list still says "Completed" |
-| Do not upgrade dependencies here | Needs network, lockfile review and a smoke run | AUDIT-0010 stays open |
+| Set a damaged datastore aside instead of trying to recover it automatically | Keeps the bytes and the change small; recovery from the import snapshot could restore something weeks old | The viewer starts empty, now told so once (AUDIT-0003a) |
+| D-8: patch `electron`, `ws`, `fast-xml-parser` within their majors; override WebTorrent's nested `ws` | Security first, as asked for this pass | Lockfile change; the release smoke run on packages is still to do |
+| D-9: keep the link in `.info` files, without signatures and tokens | Host and path still say where the file came from | A copied link no longer works by itself |
+| D-10: clear Chromium's HTTP cache when a private session ends; keep cookies | Cookies hold bot-wall clearances for sites, not titles | A site visited in private keeps its clearance |
+| D-11 superseded: extensions run in a Windows AppContainer, fail closed, with a Settings switch to run them unconfined | Third-party code should not read the viewer's files | Windows only; loopback stays reachable (AUDIT-0040) |
+| Keep CORS `*` on the torrent server, protect it with a secret path and Host check | The player's `crossOrigin="anonymous"` video needs CORS | Any page that learned the secret could read it; it never leaves the app |
 
 **Needed from you**
 
@@ -496,10 +545,6 @@ No new measurements in this pass; the PRD forbids optimising without one. Baseli
 | D-5 | Add a light theme? |
 | D-6 | Run `tsc -b` and the fast suites on every branch push? |
 | **D-7** | **PIN auto-unlock: store the PIN length (a), silent auto-attempts (b), or remove auto-submit (c)?** (AUDIT-0002) |
-| **D-8** | **Patch `electron`, `ws` and `fast-xml-parser` now?** (AUDIT-0010) |
-| D-9 | Keep the direct link (with its token) in a download's `.info` files? (AUDIT-0023) |
-| D-10 | Clear Chromium's cache and cookies when a private session ends? (AUDIT-0025) |
-| D-11 | Show the extension sandbox gaps where repositories are added? (AUDIT-0030) |
 
 ---
 
@@ -621,8 +666,8 @@ Not scheduled (no fix needed or evidence too thin): 0011 (rejected), 0012, 0013,
 
 ## 15. Final verification report
 
-- **Audit status:** every area in §3 has had one review pass. 36 findings, each with its evidence level. The second sweep added 19 (AUDIT-0018…0036), including three P1 security or privacy issues (0024, 0032, 0033) and one P1 data-handling bug (0019).
-- **Improved and tested:** data integrity of the datastore and every `JsonFileStore` (unit test, mutation-checked); error text on 9 network paths. Uncommitted, waiting for fix-order items 1–3.
-- **Improved, not run:** the lock-screen Open button and the deleted-download message.
-- **Waiting on you:** D-7 (PIN), D-8 (dependency patches), and D-1, D-9, D-10, D-11.
-- **Not covered:** anything that needs the running app, live providers, a network or packaging (§3, last column). The audit is not complete under PRD §35 until those runs are done.
+- **Audit status:** every area in §3 has had one review pass. 40 findings, each with its evidence level (four found while fixing: AUDIT-0037…0040).
+- **Fixed in the fix pass:** 31 of the 40 findings resolved, contained, mitigated or closed (§6), in 11 commits from `6c9d770` to `c8e756f`; 9 stay open (0002, 0007, 0012–0015, 0026, 0028, 0031). Seven new tests fail without their fix.
+- **Run in the built app:** the smoke self-check and real IPC from the app's page, on a throwaway profile. Nothing was clicked through by hand (§7, manual checks).
+- **Waiting on you:** D-7 (PIN), and D-1 to D-6.
+- **Not covered:** live providers end to end, packaging and the release smoke run on installed packages, macOS and Linux, the measurements in §8. The audit is not complete under PRD §35 until those runs are done.
