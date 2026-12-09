@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Lock, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { Button, Checkbox, Dialog, DialogActions, FormField, Input, SecretInput } from '../ui';
 import { ProfileAvatar, PROFILE_AVATARS } from './ProfileAvatar';
+import { usePinAutoTry } from './pinAutoTry';
 import {
   MAX_PROFILES,
   PROFILE_AVATAR_IDS,
@@ -292,7 +293,7 @@ const UnlockView: React.FC<{
 }> = ({ profile, busy, error, onCancel, onUnlock }) => {
   const [secret, setSecret] = useState('');
   const [shaking, setShaking] = useState(false);
-  const lastFailedAttempt = React.useRef<string | null>(null);
+  const sending = React.useRef(false);
 
   // Clear input and shake when an error occurs
   useEffect(() => {
@@ -303,20 +304,22 @@ const UnlockView: React.FC<{
     }
   }, [error]);
 
+  // One at a time: Enter pressed while the typed PIN is being checked must not
+  // unlock twice.
   const handleUnlock = (toUnlock: string) => {
-    if (busy || !toUnlock) return;
-    lastFailedAttempt.current = toUnlock;
-    void onUnlock(toUnlock);
+    if (busy || sending.current || !toUnlock) return;
+    sending.current = true;
+    tried.add(toUnlock);
+    void Promise.resolve(onUnlock(toUnlock)).finally(() => {
+      sending.current = false;
+    });
   };
 
-  // Windows PIN auto-unlock: automatically triggers unlock when user enters a 4-digit or 6-digit PIN
-  useEffect(() => {
-    if (busy || !secret) return;
-    if (secret === lastFailedAttempt.current) return;
-    if (/^\d{4}$/.test(secret) || /^\d{6}$/.test(secret)) {
-      handleUnlock(secret);
-    }
-  }, [secret, busy]);
+  // A 4- or 6-digit entry is checked as it is typed, without a word when it is
+  // wrong; a right one goes on through Unlock.
+  const tried = usePinAutoTry(secret, !busy, async (candidate) => {
+    if ((await verifyProfile(profile.id, candidate)).ok) handleUnlock(candidate);
+  });
 
   return (
     <Dialog
