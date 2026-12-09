@@ -3,7 +3,8 @@ import { Lock } from 'lucide-react';
 import { Button, FormField, SecretInput } from '../ui';
 import { ProfileAvatar } from './ProfileAvatar';
 import type { UserProfilesState } from '../../types/profiles';
-import { loadUserProfiles, switchProfile, useUserProfiles } from '../../utils/useUserProfiles';
+import { loadUserProfiles, switchProfile, useUserProfiles, verifyProfile } from '../../utils/useUserProfiles';
+import { usePinAutoTry } from './pinAutoTry';
 
 /**
  * What decides which profile the app is drawn for.
@@ -43,7 +44,6 @@ const ProfileLockScreen: React.FC<{ state: UserProfilesState }> = ({ state }) =>
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [shaking, setShaking] = useState(false);
-  const lastFailedAttempt = React.useRef<string | null>(null);
 
   const chosen = state.profiles.find((profile) => profile.id === chosenId) ?? state.profiles[0];
   const others = state.profiles.filter((profile) => profile.id !== chosen.id);
@@ -54,30 +54,30 @@ const ProfileLockScreen: React.FC<{ state: UserProfilesState }> = ({ state }) =>
   };
 
   // No secret is the Open button of an unprotected profile; the locked paths
-  // (Unlock and the PIN auto-submit) only call this with one.
+  // (Unlock and the PIN auto-submit) only call this with one. One at a time:
+  // Enter pressed while the typed PIN is being checked must not switch twice.
+  const opening = React.useRef(false);
   const open = async (profileId: string, withSecret?: string) => {
+    if (opening.current) return;
+    opening.current = true;
     setBusy(true);
     setError(null);
     const result = await switchProfile(profileId, withSecret);
+    opening.current = false;
     setBusy(false);
     if (!result.ok) {
-      lastFailedAttempt.current = withSecret ?? null;
+      if (withSecret) tried.add(withSecret);
       setError(result.error);
       triggerShake();
       setSecret('');
-    } else {
-      lastFailedAttempt.current = null;
     }
   };
 
-  // Windows PIN auto-unlock: automatically triggers unlock when user enters a 4-digit or 6-digit PIN
-  useEffect(() => {
-    if (!chosen.locked || busy || !secret) return;
-    if (secret === lastFailedAttempt.current) return;
-    if (/^\d{4}$/.test(secret) || /^\d{6}$/.test(secret)) {
-      void open(chosen.id, secret);
-    }
-  }, [secret, chosen.id, chosen.locked, busy]);
+  // A 4- or 6-digit entry is checked as it is typed, without a word when it is
+  // wrong; a right one opens the profile, as Unlock would.
+  const tried = usePinAutoTry(secret, chosen.locked && !busy, async (candidate) => {
+    if ((await verifyProfile(chosen.id, candidate)).ok) void open(chosen.id, candidate);
+  });
 
   return (
     <div className="profile-screen">
@@ -130,6 +130,7 @@ const ProfileLockScreen: React.FC<{ state: UserProfilesState }> = ({ state }) =>
                   setChosenId(profile.id);
                   setSecret('');
                   setError(null);
+                  tried.clear();
                   if (!profile.locked) void open(profile.id);
                 }}
                 disabled={busy}

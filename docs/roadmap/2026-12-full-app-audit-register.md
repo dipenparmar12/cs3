@@ -107,7 +107,7 @@ New findings use the PRD §30 template, condensed. Items carried from the 2026-1
 
 ### AUDIT-0002 · PIN auto-unlock makes 6-digit PINs fail once and 7+-digit numeric PINs impossible to type
 
-- **Class / Priority / Status:** Confirmed Bug · P1 · Confirmed, **decision needed (D-7)**
+- **Class / Priority / Status:** Confirmed Bug · P1 · Resolved (D-7 decided: silent auto-attempts, option b)
 - **Where:** `ProfileRoot.tsx` (lock screen) and `ProfilesDialog.tsx:312` (unlock dialog); `244e0f5`, `afb30af`.
 - **Current:** Any secret that reaches exactly 4 or 6 digits is submitted automatically. A failure clears the field and records the attempt. Typing the PIN `123456`: `1234` is submitted and fails, the field clears; the second try skips `1234` (it equals the last failure) and unlocks at 6. Typing `12345678`: fails at `1234`, then at `123456`, then at `1234` again, for ever. Each failure counts toward the 60 free attempts (`userProfiles.ts:93`), after which unlocking is throttled. Pasting the whole PIN works.
 - **Expected:** Any PIN or password from 1 to 128 characters can be typed (`AGENTS.md` §12).
@@ -439,7 +439,7 @@ One commit per fix-order group, on `claude/optimistic-shtern-4528b3`. Status aft
 | Finding | Status | Commit | Evidence |
 |---|---|---|---|
 | 0001 lock-screen Open | Resolved | `93bb7cf` | READ; not clicked in the app |
-| 0002 PIN auto-submit | **Open, decision D-7** | — | — |
+| 0002 PIN auto-submit | Resolved (D-7: b) | after `5aaa7e8` | RUN (unit test, 6 of 6 mutations caught; in the built app: 8-digit PIN typed through and opened on the lock screen and in the unlock dialog, 4-digit PIN opened on its own, wrong 4-digit PIN silent until Enter, PIN and Enter at once opened once) |
 | 0003 damaged datastore overwritten | Resolved | `6c9d770` | RUN (unit test, mutation-checked) |
 | 0003a viewer not told; no fsync | Resolved | `be31c08` | RUN (set-aside and both writers in a harness; 7 MB write with fsync 40 ms off the main thread); dialog not seen |
 | 0004 in-place JSON writes | Resolved | `6c9d770` | RUN (unit test) |
@@ -544,7 +544,7 @@ No new measurements in this pass; the PRD forbids optimising without one. Baseli
 | D-4 | Discover new repositories automatically: list only, or also install? |
 | D-5 | Add a light theme? |
 | D-6 | Run `tsc -b` and the fast suites on every branch push? |
-| **D-7** | **PIN auto-unlock: store the PIN length (a), silent auto-attempts (b), or remove auto-submit (c)?** (AUDIT-0002) |
+| D-7 | PIN auto-unlock: store the PIN length (a), silent auto-attempts (b), or remove auto-submit (c)? (AUDIT-0002) **Decided 2026-12-09: (b).** |
 
 ---
 
@@ -667,7 +667,7 @@ Not scheduled (no fix needed or evidence too thin): 0011 (rejected), 0012, 0013,
 ## 15. Final verification report
 
 - **Audit status:** every area in §3 has had one review pass. 40 findings, each with its evidence level (four found while fixing: AUDIT-0037…0040).
-- **Fixed in the fix pass:** 31 of the 40 findings resolved, contained, mitigated or closed (§6), in 11 commits from `6c9d770` to `c8e756f`; 9 stay open (0002, 0007, 0012–0015, 0026, 0028, 0031). Seven new tests fail without their fix.
+- **Fixed in the fix pass:** 31 of the 40 findings resolved, contained, mitigated or closed (§6), in 11 commits from `6c9d770` to `c8e756f`; 9 stayed open; 0002 was resolved afterwards (D-7), leaving 8 (0007, 0012–0015, 0026, 0028, 0031). Seven new tests fail without their fix.
 - **Run in the built app:** the smoke self-check and real IPC from the app's page, on a throwaway profile. Nothing was clicked through by hand (§7, manual checks).
-- **Waiting on you:** D-7 (PIN), and D-1 to D-6.
+- **Waiting on you:** D-1 to D-6.
 - **Not covered:** live providers end to end, packaging and the release smoke run on installed packages, macOS and Linux, the measurements in §8. The audit is not complete under PRD §35 until those runs are done.
