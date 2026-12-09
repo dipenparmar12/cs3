@@ -30,6 +30,7 @@ import type { HistoryAction, HistoryStatus } from '../src/types/history';
 import { isPrivateSession } from './cs3/privacyMode.ts';
 import { currentProfileId, DEFAULT_PROFILE_ID, runAsProfile } from './profiles/profileContext.ts';
 import { scopedLogger } from './logging/logger.ts';
+import { redactUrl } from './logging/redact.ts';
 import { describeError } from '../src/utils/errors.ts';
 import { companionPath, languageTag, vttToSrt } from './subtitles/companion.ts';
 
@@ -850,7 +851,9 @@ export class DownloadService {
         providerName: task.providerName,
         source: {
           name: task.link?.name || task.title,
-          url: task.link?.url,
+          // Signatures and tokens dropped: the file sits beside the film and
+          // travels with it; host and path still say where it came from.
+          url: task.link?.url ? redactUrl(task.link.url) : undefined,
           referer: task.link?.referer,
           quality: task.quality,
           resolution: task.resolution,
@@ -905,7 +908,7 @@ export class DownloadService {
         task.parentMediaUrl && task.mediaUrl && task.parentMediaUrl !== task.mediaUrl
           ? `Episode Stream URL: ${task.mediaUrl}`
           : null,
-        task.link?.url ? `Direct Link / URI:  ${task.link.url}` : null,
+        task.link?.url ? `Direct Link / URI:  ${redactUrl(task.link.url)}` : null,
         task.sourceInfoHash ? `Torrent InfoHash:   ${task.sourceInfoHash}` : null,
         '================================================================================',
       ]

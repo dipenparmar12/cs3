@@ -189,7 +189,7 @@ import { areaSize, sweepCacheArea, sweepTemp } from './storage/storageCleanup.ts
 import { HistoryStore } from './cs3/historyStore';
 import { BookmarkStore } from './cs3/bookmarkStore';
 import { PageSnapshotStore, type PageSnapshotInput } from './cs3/pageSnapshot.ts';
-import { WebViewHost, type WebViewResolveRequest } from './cs3/webViewHost';
+import { WebViewHost, PARTITION as WEBVIEW_PARTITION, type WebViewResolveRequest } from './cs3/webViewHost';
 import { CLEARANCE_COOKIE, ClearanceService } from './cs3/clearance.ts';
 import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
@@ -380,6 +380,8 @@ privacyMode.onChange((state) => {
  */
 const logger = new Logger({ directory: path.join(app.getPath('userData'), 'logs') });
 setLogger(logger);
+// Incognito reaches the log file too (PRD-52 §12.1, AUDIT-0024).
+logger.setPrivateSessionCheck(isPrivateSession);
 /**
  * The level survives a restart, because what it is turned up for has not
  * happened yet: a `trace` setting that reset on launch would be back to normal
@@ -861,6 +863,17 @@ try {
 contentService.getCache().setVolatileMode(privacyMode.isActive());
 privacyMode.onChange((state) => contentService.getCache().setVolatileMode(state.active));
 privacyMode.onClearSession(() => pageSnapshots.discardPrivate());
+/*
+ * Chromium's HTTP cache keeps the posters and pages a private session fetched
+ * (AUDIT-0025). Cleared when a private session ends (or the app quits in one):
+ * clearers run before the state flips, so `isActive` here is the ending
+ * session's. Cookies stay: they hold bot-wall clearances for sites, not titles.
+ */
+privacyMode.onClearSession(() => {
+  if (!privacyMode.isActive()) return;
+  void session.defaultSession.clearCache().catch(() => {});
+  void session.fromPartition(WEBVIEW_PARTITION).clearCache().catch(() => {});
+});
 const playbackSessions = new PlaybackSessionManager(contentService);
 const searchSuggestions = new SearchSuggestionService();
 const searchHistory = new SearchHistoryStore(datastore);

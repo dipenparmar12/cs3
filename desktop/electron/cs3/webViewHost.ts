@@ -42,7 +42,7 @@ import { browserUserAgent, type JarCookie } from './clearance.ts';
 const log = scopedLogger('runtime', { component: 'webview' });
 
 /** Shared by every resolve, so a clearance earned once is reused. */
-const PARTITION = 'persist:cs3-webview';
+export const PARTITION = 'persist:cs3-webview';
 
 /**
  * How many browser windows may be open at once.

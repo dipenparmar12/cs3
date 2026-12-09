@@ -69,6 +69,43 @@ test('a URL embedded in a sentence is redacted too', () => {
   assert.ok(text.includes('403'), 'the useful half of the message survives');
 });
 
+test('a private session logs what the app did, not what was watched or typed', () => {
+  // PRD-52 §12.1: titles, queries, URLs and activity identifiers are redacted.
+  const logger = makeLogger('private');
+  let privateNow = true;
+  logger.setPrivateSessionCheck(() => privateNow);
+  logger.write('warn', 'playback', 'source_failed', {
+    mediaTitle: 'Dune Part Two',
+    query: 'dune part two 2024',
+    url: 'https://cdn.example.com/movies/dune-part-two.mkv?token=abc',
+    sourceId: 'Dune.Part.Two.2024.1080p',
+    magnet: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Dune',
+    provider: 'HDHub4U',
+    operation: 'loadLinks',
+    httpStatus: 403,
+    attempt: 2,
+    details: { title: 'Dune Part Two' },
+    error: 'Request to https://cdn.example.com/movies/dune-part-two.mkv failed with 403',
+  });
+  privateNow = false;
+  logger.write('warn', 'playback', 'source_failed', { mediaTitle: 'Arrival' });
+  logger.flush();
+
+  const [masked, normal] = linesOf(logger).filter((r) => r.event === 'source_failed');
+  const text = JSON.stringify(masked);
+  assert.ok(!/dune/i.test(text), `no trace of the title: ${text}`);
+  assert.equal(masked.mediaTitle, '[private]');
+  assert.equal(masked.query, '[private]');
+  assert.equal(masked.details, '[private]', 'an object may hold a title too');
+  assert.equal(masked.url, 'https://cdn.example.com/…', 'the host says which site failed');
+  assert.equal(masked.provider, 'HDHub4U');
+  assert.equal(masked.operation, 'loadLinks');
+  assert.equal(masked.httpStatus, 403);
+  assert.equal(masked.attempt, 2);
+  assert.match(String(masked.error), /failed with 403/, 'the diagnosis survives');
+  assert.equal(normal.mediaTitle, 'Arrival', 'a normal session is unchanged');
+});
+
 test('a magnet link is left alone', () => {
   // An infohash is a content address, not a credential, and it is the single
   // most useful identifier a torrent log can carry.
