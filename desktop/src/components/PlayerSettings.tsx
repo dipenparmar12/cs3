@@ -56,6 +56,7 @@ export const PlayerSettings: React.FC = () => {
   const [floatingMode, setFloatingMode] = useState<FloatingMode>('mini');
   const [backgroundPlayback, setBackgroundPlayback] = useState<BackgroundPlayback>('continue');
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [floatWhenAway, setFloatWhenAway] = useState(true);
   const [wheelAction, setWheelAction] = useState<WheelAction>('volume');
 
   useEffect(() => {
@@ -64,6 +65,7 @@ export const PlayerSettings: React.FC = () => {
       setFloatingMode(stored.preferences.floatingMode ?? 'mini');
       setBackgroundPlayback(stored.preferences.backgroundPlayback ?? 'continue');
       setAlwaysOnTop(stored.preferences.alwaysOnTop === true);
+      setFloatWhenAway(stored.preferences.floatWhenAway !== false);
       setWheelAction(stored.preferences.wheelAction ?? 'volume');
     });
   }, []);
@@ -77,11 +79,13 @@ export const PlayerSettings: React.FC = () => {
     floatingMode?: FloatingMode;
     backgroundPlayback?: BackgroundPlayback;
     alwaysOnTop?: boolean;
+    floatWhenAway?: boolean;
     wheelAction?: WheelAction;
   }) => {
     if (patch.floatingMode !== undefined) setFloatingMode(patch.floatingMode);
     if (patch.backgroundPlayback !== undefined) setBackgroundPlayback(patch.backgroundPlayback);
     if (patch.alwaysOnTop !== undefined) setAlwaysOnTop(patch.alwaysOnTop);
+    if (patch.floatWhenAway !== undefined) setFloatWhenAway(patch.floatWhenAway);
     if (patch.wheelAction !== undefined) setWheelAction(patch.wheelAction);
     await window.cloudstream?.setPlayerPreferences(patch);
     setStatusMessage('Saved.');
@@ -261,8 +265,8 @@ export const PlayerSettings: React.FC = () => {
           note={FLOATING_LABELS[floatingMode]}
           hint={
             <>
-              <strong>Small window in the app</strong> keeps the film in a corner of CloudStream —
-              simple, and it disappears behind whatever you switch to.{' '}
+              <strong>Small window in the app</strong> keeps the film in a corner of CloudStream,
+              and floats it above other apps while you are in one (below).{' '}
               <strong>Floating above other apps</strong> pins the whole CloudStream window on top,
               which works for every kind of stream including 4K files played by the native engine.{' '}
               <strong>Picture-in-Picture</strong> is the browser-style detached window with the
@@ -283,6 +287,28 @@ export const PlayerSettings: React.FC = () => {
             <option value="background">Audio only, no picture</option>
           </select>
         </SettingRow>
+
+        {floatingMode === 'mini' && (
+          <SettingRow
+            label="Float above other apps while you are away"
+            note={floatWhenAway ? 'On' : 'Off'}
+            hint={
+              <>
+                While the small window is playing, switching to another app moves the film into a
+                floating window above it, and coming back to CloudStream puts it in the corner again.
+                A film the native engine is playing stays in the app; keep CloudStream above other
+                windows for those.
+              </>
+            }
+          >
+            <Switch
+              checked={floatWhenAway}
+              onChange={(checked) => void saveFloating({ floatWhenAway: checked })}
+              label="Float above other apps while you are away"
+              stateLabel={floatWhenAway ? 'Enabled' : 'Disabled'}
+            />
+          </SettingRow>
+        )}
 
         <SettingRow
           label="Keep CloudStream above other windows"

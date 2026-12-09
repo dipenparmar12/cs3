@@ -32,6 +32,39 @@ export function resolveFloatingPresentation(input: FloatingPresentationInput): A
   return 'none';
 }
 
+export interface FloatWhileAwayInput {
+  /** The viewer's setting (`floatWhenAway`). */
+  enabled: boolean;
+  floatingMode: FloatingPresentationMode;
+  /** The in-app corner player is what is showing. */
+  showingMini: boolean;
+  isPlaying: boolean;
+  /** The native engine's picture is mpv's own window; there is no stream to hand over. */
+  isNativeEngine: boolean;
+  /** Privacy has the video covered: nothing may put it on screen. */
+  protectedVideo: boolean;
+  /** A floating or Picture-in-Picture window already holds the film. */
+  alreadyFloating: boolean;
+}
+
+/**
+ * Whether the small player moves to the floating window because the viewer
+ * switched to another app. Drawn inside CloudStream's window, the corner
+ * player otherwise went behind whatever they switched to. Only the small
+ * window in the app: the other styles already float, or show no picture.
+ */
+export function shouldFloatWhileAway(input: FloatWhileAwayInput): boolean {
+  return (
+    input.enabled &&
+    input.floatingMode === 'mini' &&
+    input.showingMini &&
+    input.isPlaying &&
+    !input.isNativeEngine &&
+    !input.protectedVideo &&
+    !input.alreadyFloating
+  );
+}
+
 export interface MiniKeydownGuardInput {
   hidden: boolean;
   mini: boolean;

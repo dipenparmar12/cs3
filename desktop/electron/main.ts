@@ -1757,6 +1757,28 @@ function createWindow() {
   };
   mainWindow.on('enter-full-screen', () => reportFullScreen(true));
   mainWindow.on('leave-full-screen', () => reportFullScreen(false));
+  /*
+   * Whether the viewer is in CloudStream or has switched to another app, so the
+   * small player can float above that app while they are away (`VideoPlayer`).
+   * Read a moment after the blur, once focus has landed: moving to one of the
+   * app's own windows (the floating player, the player overlay) is not leaving.
+   */
+  let awayCheck: NodeJS.Timeout | null = null;
+  const reportInApp = (inApp: boolean) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:inAppChanged', inApp);
+  };
+  mainWindow.on('blur', () => {
+    if (awayCheck) clearTimeout(awayCheck);
+    awayCheck = setTimeout(() => {
+      awayCheck = null;
+      if (!BrowserWindow.getFocusedWindow()) reportInApp(false);
+    }, 200);
+  });
+  mainWindow.on('focus', () => {
+    if (awayCheck) clearTimeout(awayCheck);
+    awayCheck = null;
+    reportInApp(true);
+  });
   mainWindow.on('resize', rememberBounds);
   mainWindow.on('move', rememberBounds);
   mainWindow.on('maximize', rememberBounds);
@@ -4865,6 +4887,16 @@ let floatingLastState: FloatingPlayerStateSnapshot | null = null;
 let floatingWindowReady = false;
 let pendingFloatingRestoreMain = false;
 
+/** A window opened because the viewer switched apps must not take focus from the app they chose. */
+function showFloatingWindow(win: BrowserWindow, payload: FloatingPlayerPayload): void {
+  if (payload.inBackground) {
+    win.showInactive();
+    return;
+  }
+  win.show();
+  win.focus();
+}
+
 function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void {
   floatingLastPayload = payload;
   floatingLastState = {
@@ -4882,8 +4914,7 @@ function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void 
     if (floatingWindowReady) {
       floatingPlayerWindow.webContents.send('floating:payload', payload);
     }
-    floatingPlayerWindow.show();
-    floatingPlayerWindow.focus();
+    showFloatingWindow(floatingPlayerWindow, payload);
     return;
   }
 
@@ -4934,10 +4965,7 @@ function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void 
   win.on('resize', rememberFloatingBounds);
 
   win.once('ready-to-show', () => {
-    if (!win.isDestroyed()) {
-      win.show();
-      win.focus();
-    }
+    if (!win.isDestroyed()) showFloatingWindow(win, payload);
   });
 
   win.on('closed', () => {
@@ -5046,10 +5074,12 @@ ipcMain.on('floating:action', (event, action: FloatingPlayerAction) => {
   if (action === 'expand' || action === 'protect') {
     pendingFloatingRestoreMain = action === 'expand';
     if (mainWindow && !mainWindow.isDestroyed()) {
+      // Sent before the focus it causes, so the player hears the choice before
+      // `window:inAppChanged` and does not treat it as an ordinary return.
+      mainWindow.webContents.send('floating:actionEvent', action);
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
       mainWindow.focus();
-      mainWindow.webContents.send('floating:actionEvent', action);
     }
     if ((action === 'expand' || action === 'protect') && floatingPlayerWindow && !floatingPlayerWindow.isDestroyed()) {
       floatingPlayerWindow.close();
@@ -5823,6 +5853,8 @@ interface StoredPlayerPreferences {
    * launch is one people stop using.
    */
   alwaysOnTop: boolean;
+  /** The small in-app player floats above other apps while the viewer is in one. */
+  floatWhenAway: boolean;
   wheelAction?: 'volume' | 'seek';
 }
 
@@ -5844,6 +5876,9 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   floatingMode: 'mini',
   backgroundPlayback: 'continue',
   alwaysOnTop: false,
+  // On for every install, upgrades included: a film that vanished behind the
+  // app the viewer switched to was reported as the mini player being broken.
+  floatWhenAway: true,
   wheelAction: 'volume',
 };
 
@@ -5886,6 +5921,7 @@ function sanitizePlayerPreferences(
     preferences.backgroundPlayback = DEFAULT_PLAYER_PREFERENCES.backgroundPlayback;
   }
   preferences.alwaysOnTop = preferences.alwaysOnTop === true;
+  preferences.floatWhenAway = preferences.floatWhenAway !== false;
   if (!WHEEL_ACTIONS.has(String(preferences.wheelAction))) {
     preferences.wheelAction = DEFAULT_PLAYER_PREFERENCES.wheelAction;
   }
