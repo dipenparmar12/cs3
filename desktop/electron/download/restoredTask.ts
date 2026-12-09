@@ -80,3 +80,22 @@ export function reconcileRestoredTask(
     verdict: 'missing',
   };
 }
+
+/**
+ * Whether a saved state described work that was running when the app quit.
+ *
+ * Nothing runs after a restart. A task saved mid-refresh (`Retrying`,
+ * `RefreshingSource`) used to keep that state with nothing behind it: Resume
+ * accepts only Paused and Failed, a new press answered "already downloading",
+ * and the row offered neither (AUDIT-0018). Paused, not Queued, because
+ * silently restarting a dozen transfers on launch is not something anyone
+ * asked for; the partial file stays and resuming continues from it.
+ */
+export function wasRunning(state: DownloadTask['state']): boolean {
+  return (
+    state === DownloadState.Downloading ||
+    state === DownloadState.Queued ||
+    state === DownloadState.Retrying ||
+    state === DownloadState.RefreshingSource
+  );
+}

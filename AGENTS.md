@@ -539,6 +539,7 @@ Moved verbatim out of this file, each with a contents list: `extensions.md`, `me
 - **A download is identified by its variant**: media, season, episode, provider, release name, resolution, quality, language, audio. Never by title, and never by a synthesised per-URL `infoHash`.
 - **A partial download must be proved to match before resuming.** One ranged 64 KB request answers range support, real length and byte identity together.
 - **Completion is verified, not reported**: file exists, no `.part`, size within 1%.
+- **A download's progress is not a state change** (2026-12-09): states are written at once; bytes and speed are pushed to the window (coalesced, 250 ms) and written at most every 30 s and on quit. Three transfers once rewrote the queue 180 times a minute, each a whole-datastore write; now 2. A source refresh carries on after each wait only if the task is still in the queue in the state it set (a pause or remove meanwhile used to be undone).
 - **Only a task's current transfer may change it** (`download/attemptTokens.ts`, 2026-10-28): HTTP and yt-dlp starts take a token; pause and cancel withdraw it. A cancelled transfer's late error once could fail a paused task and send it into source refresh.
 - **`res.resume()` discards data but does not stop the transfer** (this has bitten three times). Destroy both request and response.
 - **All teardown is on `before-quit`**, never `window-all-closed`. Any new service owning a socket, handle, timer or child process wires in there.
