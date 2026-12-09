@@ -26,11 +26,11 @@ concurrency:
 jobs:
   version:
     name: Beta version
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - id: v
@@ -52,9 +52,13 @@ jobs:
     name: Build and publish
     needs: version
     # The called workflow's publish job writes the release; its build jobs stay
-    # read-only (release.yml sets that per job).
+    # read-only (release.yml sets that per job). A called workflow gets nothing
+    # it is not granted here, and asking for more than that stops the whole run
+    # before it starts (startup_failure, run #1): release.yml asks for
+    # `actions: read` for SignPath.
     permissions:
       contents: write
+      actions: read
     uses: ./.github/workflows/release.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -64,7 +68,7 @@ jobs:
   prune:
     name: Keep the newest five betas
     needs: release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:

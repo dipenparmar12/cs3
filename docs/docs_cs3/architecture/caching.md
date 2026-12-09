@@ -55,7 +55,7 @@ Nothing heavy at module scope: `webtorrent`, `cheerio`, `fast-xml-parser` are la
 `chardet` is a lazy `createRequire`; ffmpeg is probed in the background queue, off the main thread. First-paint JS is
 ~311 kB (route chunks + manual chunks for hls.js, shaka-player). The provider list is hydrated from disk, so the first search
 does not start the JVM. `bun run test reachability` does **not** catch a heavy module-scope import — check the graph.
-`app:getStartupProfile` reports stages, stalls and queue state (Settings → Advanced, Developer mode).
+`app:getStartupProfile` reports stages, stalls and queue state (Settings → Help & repair → Reports for troubleshooting).
 
 ## 6. Offline
 Home, details, saved pages, repository browse and history answer from disk. Provider scrapes and streaming need network;

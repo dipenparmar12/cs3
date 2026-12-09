@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Type } from 'lucide-react';
 import { SettingGroup, SettingRow } from './SettingRow';
+import { Button, Select, Switch } from '../ui';
 import {
   DEFAULT_SUBTITLE_STYLE,
   SUBTITLE_BACKGROUNDS,
@@ -67,7 +67,10 @@ export const SubtitleSettings: React.FC = () => {
   const vars = subtitleCssVariables(style);
 
   return (
-    <SettingGroup title="Subtitle appearance" icon={<Type size={15} />}>
+    <SettingGroup
+      title="How subtitles look"
+      keywords="subtitle appearance captions style"
+    >
       <SettingRow
         label="Preview"
         hint="Shown over a bright picture on purpose. Subtitles are hardest to read over snow, a white wall or light credits, so that is the case worth judging a setting against."
@@ -80,35 +83,30 @@ export const SubtitleSettings: React.FC = () => {
         </div>
       </SettingRow>
 
-      <SettingRow label="Size" note={`${Math.round(style.scale * 100)}%`}>
-        <input
-          type="range"
-          min={0.5}
-          max={2.5}
-          step={0.05}
-          value={style.scale}
-          disabled={!loaded}
-          onChange={(event) => update({ scale: Number(event.target.value) })}
-          className="subtitle-panel__range"
-          style={{ marginBottom: '0.35rem' }}
-          aria-label="Subtitle size"
-        />
-        <div className="sub-choices">
-          {SUBTITLE_SCALES.map((scale) => (
-            <button
-              key={scale}
-              type="button"
-              className={`btn btn-secondary sub-choice${Math.abs(style.scale - scale) < 0.01 ? ' sub-choice--on' : ''}`}
-              disabled={!loaded}
-              onClick={() => update({ scale })}
-            >
-              {Math.round(scale * 100)}%
-            </button>
-          ))}
+      <SettingRow label="Size" keywords="subtitle size scale bigger smaller">
+        <div className="settings__slider">
+          <input
+            type="range"
+            min={0.5}
+            max={2.5}
+            step={0.05}
+            value={style.scale}
+            disabled={!loaded}
+            onChange={(event) => update({ scale: Number(event.target.value) })}
+            aria-label="Subtitle size"
+            list="subtitle-size-marks"
+          />
+          {/* The common sizes, as tick marks on the slider rather than a row of buttons. */}
+          <datalist id="subtitle-size-marks">
+            {SUBTITLE_SCALES.map((scale) => (
+              <option key={scale} value={scale} label={`${Math.round(scale * 100)}%`} />
+            ))}
+          </datalist>
+          <span className="settings__slider-value">{Math.round(style.scale * 100)}%</span>
         </div>
       </SettingRow>
 
-      <SettingRow label="Colour">
+      <SettingRow label="Colour" keywords="subtitle colour color">
         <div className="sub-choices">
           {SUBTITLE_COLORS.map((option) => (
             <button
@@ -128,62 +126,58 @@ export const SubtitleSettings: React.FC = () => {
 
       <SettingRow
         label="Background"
-        note={SUBTITLE_BACKGROUNDS.find((b) => b.value === style.background)?.hint}
-        stacked
+        description={SUBTITLE_BACKGROUNDS.find((b) => b.value === style.background)?.hint}
+        keywords="subtitle background outline shadow box"
       >
-        <div className="sub-choices">
-          {SUBTITLE_BACKGROUNDS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={`btn btn-secondary sub-choice${style.background === option.value ? ' sub-choice--on' : ''}`}
-              disabled={!loaded}
-              title={option.hint}
-              onClick={() => update({ background: option.value as SubtitleBackground })}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <Select
+          size="compact"
+          value={style.background}
+          disabled={!loaded}
+          aria-label="Subtitle background"
+          onChange={(event) => update({ background: event.target.value as SubtitleBackground })}
+          options={SUBTITLE_BACKGROUNDS.map((option) => ({ value: option.value, label: option.label }))}
+        />
       </SettingRow>
 
-      <SettingRow label="Bold" hint="Heavier strokes survive compression artefacts better on low-bitrate releases.">
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={style.weight === 'bold'}
-            disabled={!loaded}
-            onChange={(event) => update({ weight: event.target.checked ? 'bold' : 'normal' })}
-          />
-          <span>{style.weight === 'bold' ? 'On' : 'Off'}</span>
-        </label>
+      <SettingRow
+        label="Bold"
+        description="Thicker letters are easier to read on blurry videos."
+        hint="Heavier strokes survive compression artefacts better on low-bitrate releases."
+      >
+        <Switch
+          checked={style.weight === 'bold'}
+          disabled={!loaded}
+          onChange={(checked) => update({ weight: checked ? 'bold' : 'normal' })}
+          label="Bold subtitles"
+        />
       </SettingRow>
 
       <SettingRow
         label="Raise from bottom"
-        note={style.position === 0 ? 'Default position' : `${style.position}% up`}
-        hint="Lifts subtitles clear of text burned into the picture. Common on the releases where an external subtitle is most wanted."
+        description="Lifts subtitles clear of text that is part of the picture."
+        hint="Burned-in text is common on exactly the releases where an external subtitle is most wanted."
       >
-        <input
-          type="range"
-          min={0}
-          max={40}
-          step={5}
-          value={style.position}
-          disabled={!loaded}
-          onChange={(event) => update({ position: Number(event.target.value) })}
-        />
+        <div className="settings__slider">
+          <input
+            type="range"
+            min={0}
+            max={40}
+            step={5}
+            value={style.position}
+            disabled={!loaded}
+            onChange={(event) => update({ position: Number(event.target.value) })}
+            aria-label="Raise subtitles from the bottom"
+          />
+          <span className="settings__slider-value">
+            {style.position === 0 ? 'Off' : `${style.position}%`}
+          </span>
+        </div>
       </SettingRow>
 
-      <SettingRow label="Reset" note="Back to the defaults">
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={!loaded}
-          onClick={() => update(DEFAULT_SUBTITLE_STYLE)}
-        >
-          Reset appearance
-        </button>
+      <SettingRow label="Start over" description="Puts every subtitle setting back to how it came." keywords="reset defaults">
+        <Button size="compact" disabled={!loaded} onClick={() => update(DEFAULT_SUBTITLE_STYLE)}>
+          Reset
+        </Button>
       </SettingRow>
     </SettingGroup>
   );

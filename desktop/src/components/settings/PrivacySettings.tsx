@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { EyeOff, Trash2 } from 'lucide-react';
-import { Button } from '../ui';
+import { Trash2 } from 'lucide-react';
+import { Button, Switch } from '../ui';
 import { EraseDataDialog } from './EraseDataDialog';
 import { ExtensionSandboxSetting } from './ExtensionSandboxSetting';
 import { SettingGroup, SettingRow } from './SettingRow';
@@ -13,61 +13,90 @@ import type { IncognitoSettings } from '../../../electron/cs3/privacyMode';
  * The copy deliberately promises only what the app does: it stops *saving*
  * activity on this computer, and nothing about the network.
  */
-export const PrivacySettings: React.FC = () => {
+export const PrivacySettings: React.FC<{
+  /** Drawn between Incognito and the rest: the adult content group, owned by the caller. */
+  adultContent?: React.ReactNode;
+}> = ({ adultContent }) => {
   const { active, state, setActive } = usePrivacy();
   const [erasing, setErasing] = useState(false);
   const settings = state?.settings;
   const update = (partial: Partial<IncognitoSettings>) =>
     void window.cloudstream?.updatePrivacySettings(partial);
 
-  const toggle = (key: keyof IncognitoSettings, disabled = false) => (
-    <label className="toggle">
-      <input
-        type="checkbox"
-        checked={settings?.[key] ?? false}
-        disabled={!settings || disabled}
-        onChange={(event) => update({ [key]: event.target.checked })}
-      />
-      <span>{settings?.[key] ? 'On' : 'Off'}</span>
-    </label>
+  const toggle = (key: keyof IncognitoSettings, label: string) => (
+    <Switch
+      checked={settings?.[key] ?? false}
+      disabled={!settings}
+      muted={!active}
+      onChange={(checked) => update({ [key]: checked })}
+      label={label}
+    />
   );
 
   return (
-    <SettingGroup
-      title="Privacy"
-      icon={<EyeOff size={15} />}
-      keywords="privacy incognito private history progress search saved security sandbox extensions"
-    >
-      <SettingRow
-        label="Incognito"
-        hint="While on, watch history, progress, searches and visited titles are not saved. Bookmarks and downloads you choose are still kept. It does not hide your activity from your network or the sites you watch from. Ctrl+Shift+N switches it anywhere."
+    <>
+      <SettingGroup
+        title="Incognito"
+        description="Watch without the app remembering it. Ctrl+Shift+N switches it on or off from anywhere."
+        keywords="privacy incognito private history progress search saved"
       >
-        <label className="toggle">
-          <input type="checkbox" checked={active} disabled={!state} onChange={(e) => setActive(e.target.checked)} />
-          <span>{active ? 'On' : 'Off'}</span>
-        </label>
-      </SettingRow>
-      <SettingRow label="Allow downloads in Incognito" hint="Downloaded files are kept after Incognito ends.">
-        {toggle('allowDownloads')}
-      </SettingRow>
-      <SettingRow label="Allow saving pages in Incognito" hint="A page you save on purpose is kept; pages you only open are not.">
-        {toggle('allowExplicitSaves')}
-      </SettingRow>
-      <SettingRow label="Start in Incognito if I left it on" hint="Off means every launch starts in normal mode.">
-        {toggle('rememberPreference')}
-      </SettingRow>
-      <SettingRow
-        label="Erase my data"
-        note="History, library, progress, saved pages, searches and downloads list"
-        hint="Removes what you did in the app and keeps everything it needs to run: media tools, the Java runtime, extensions, repositories and your settings. A copy is saved first so it can be restored from Backup."
-        keywords="erase delete wipe clear reset data history library progress profile"
+        <SettingRow
+          label="Use Incognito now"
+          description="History, progress, searches and visited titles are not saved while it is on."
+          hint="Bookmarks and downloads you choose are still kept. It does not hide your activity from your network or the sites you watch from."
+        >
+          <Switch checked={active} disabled={!state} onChange={setActive} label="Use Incognito now" />
+        </SettingRow>
+        <SettingRow
+          label="Stay in Incognito next time"
+          description="Off means every launch starts in normal mode."
+          keywords="start in incognito if I left it on remember"
+        >
+          {toggle('rememberPreference', 'Stay in Incognito next time')}
+        </SettingRow>
+        <SettingRow
+          label="Allow downloads"
+          level="advanced"
+          description="Files you download in Incognito are kept afterwards."
+          keywords="incognito downloads"
+        >
+          {toggle('allowDownloads', 'Allow downloads in Incognito')}
+        </SettingRow>
+        <SettingRow
+          label="Allow saving pages"
+          level="advanced"
+          description="A page you save on purpose is kept; pages you only open are not."
+          keywords="incognito saving pages bookmarks"
+        >
+          {toggle('allowExplicitSaves', 'Allow saving pages in Incognito')}
+        </SettingRow>
+      </SettingGroup>
+
+      {adultContent}
+
+      <SettingGroup
+        title="Your data"
+        keywords="privacy erase delete wipe clear reset data history library progress profile"
       >
-        <Button size="compact" variant="destructive" icon={Trash2} onClick={() => setErasing(true)}>
-          Erase…
-        </Button>
-      </SettingRow>
-      {erasing && <EraseDataDialog onClose={() => setErasing(false)} />}
-      <ExtensionSandboxSetting />
-    </SettingGroup>
+        <SettingRow
+          label="Erase my data"
+          description="Clears history, library, progress, saved pages, searches and the downloads list."
+          hint="Keeps everything the app needs to run: media tools, the Java runtime, extensions, repositories and your settings. A copy is saved first so it can be restored from Storage & backup."
+          keywords="erase delete wipe clear reset data history library progress profile"
+        >
+          <Button size="compact" icon={Trash2} onClick={() => setErasing(true)}>
+            Erase…
+          </Button>
+        </SettingRow>
+        {erasing && <EraseDataDialog onClose={() => setErasing(false)} />}
+      </SettingGroup>
+
+      <SettingGroup
+        title="Extension safety"
+        keywords="privacy security sandbox extensions"
+      >
+        <ExtensionSandboxSetting />
+      </SettingGroup>
+    </>
   );
 };

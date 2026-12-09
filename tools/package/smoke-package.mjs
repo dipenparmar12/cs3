@@ -97,6 +97,67 @@ function killTree(child) {
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Processes a launch left running after the app quit, as `{ pid, name }`.
+ *
+ * Elsewhere the app is started in its own process group (`detached`), so
+ * whatever is still in that group is what it left. Windows has no group to ask,
+ * and a child whose parent died keeps the dead parent's pid, so this asks for
+ * processes created since the launch whose parent is the app (or its portable
+ * stub) or is gone, leaving out Windows' own (conhost, WerFault: anything under
+ * the Windows folder, or whose path is hidden from us). Electron's own helpers
+ * can take a moment to exit, so a process counts only if it is still there two
+ * seconds later.
+ */
+function leftBehind(child, appPid, startedAt) {
+  const ours = new Set([child.pid, appPid].filter(Boolean));
+  const list = () => {
+    if (platform !== 'win32') {
+      const ps = spawnSync('ps', ['-A', '-o', 'pid=,pgid=,comm='], { encoding: 'utf8' });
+      return (ps.stdout ?? '')
+        .split('\n')
+        .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
+        .filter((m) => m && Number(m[2]) === child.pid)
+        .map((m) => ({ pid: Number(m[1]), name: m[3] }));
+    }
+    const script =
+      "Get-CimInstance Win32_Process | ForEach-Object { '{0}`t{1}`t{2}`t{3}`t{4}' -f $_.ProcessId, $_.ParentProcessId, " +
+      "$_.CreationDate.ToUniversalTime().ToString('o'), $_.ExecutablePath, $_.Name }";
+    const windowsDir = `${(process.env.SystemRoot ?? 'C:\\Windows').toLowerCase()}\\`;
+    const ps = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    const rows = (ps.stdout ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.split('\t'))
+      .filter((cols) => cols.length === 5)
+      .map(([pid, parent, created, exe, name]) => ({ pid: Number(pid), parent: Number(parent), created: Date.parse(created), exe, name }));
+    const running = new Set(rows.map((row) => row.pid));
+    return rows
+      .filter((row) => row.created >= startedAt && row.pid !== process.pid)
+      .filter((row) => row.exe && !row.exe.toLowerCase().startsWith(windowsDir))
+      .filter((row) => ours.has(row.parent) || !running.has(row.parent))
+      .map(({ pid, name }) => ({ pid, name }));
+  };
+  const first = list();
+  if (first.length === 0) return Promise.resolve([]);
+  return sleep(2_000).then(() => {
+    const still = new Set(list().map((p) => p.pid));
+    return first.filter((p) => still.has(p.pid));
+  });
+}
+function killPid(pid) {
+  if (platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+  else {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      /* gone */
+    }
+  }
+}
+
 /** One launch with the smoke environment; resolves to what the app reported plus what was seen from outside. */
 async function launch(subject, launchNumber, profile) {
   const report = path.join(work, `${subject.id}-launch${launchNumber}.json`);
@@ -138,8 +199,10 @@ async function launch(subject, launchNumber, profile) {
     windowsHide: true,
   });
   let output = '';
+  let closed = false;
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (output += chunk));
+  child.on('close', () => (closed = true));
   const exit = await new Promise((resolve) => {
     const timer = setTimeout(() => {
       killTree(child);
@@ -189,6 +252,29 @@ async function launch(subject, launchNumber, profile) {
         }
       }
     }
+  }
+
+  /**
+   * Anything else the app started and did not stop. Windows passes the app's
+   * output pipes on to every process it starts, so a survivor there also keeps
+   * this harness from ever seeing that output end. On the release runner
+   * (2026-12-09) six orphaned aria2c printed OK here and then held the job until
+   * its 90-minute limit.
+   */
+  for (let i = 0; i < 20 && !closed; i++) await sleep(500);
+  const left = await leftBehind(child, parsed?.appPid, started);
+  if (left.length > 0) {
+    problems.push(`left running after it quit: ${left.map((p) => `${p.name} (pid ${p.pid})`).join(', ')}`);
+    for (const p of left) killPid(p.pid);
+  } else if (!closed) {
+    problems.push('something it started still held its output 10s after it quit');
+  }
+  if (!closed) {
+    child.stdout.destroy();
+    child.stderr.destroy();
+  }
+
+  if (parsed) {
     for (const file of walk(parsed.logsDir)) {
       if (fs.readFileSync(file, 'utf8').includes('shutdown_timeout')) {
         problems.push(`the shutdown overran its deadline (shutdown_timeout in ${path.basename(file)})`);

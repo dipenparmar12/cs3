@@ -9,14 +9,14 @@ import {
   CheckSquare,
   Square,
   Loader2,
-  ChevronDown,
-  ChevronRight,
+  Info,
+  MoreHorizontal,
   ShieldCheck,
   Zap,
   Wrench,
-  Activity,
 } from 'lucide-react';
 import { InfoHint } from './settings/InfoHint';
+import { Button, Menu, Switch } from './ui';
 import type { SystemRuntimeStatus, RuntimeProgress } from '../../electron/cs3/runtimeProvisioner';
 import type { ManagedToolName, ToolOrigin, ToolResolution } from '../../electron/platform/toolResolver';
 
@@ -354,565 +354,354 @@ export const UnifiedComponentManager: React.FC = () => {
   const anyMissing = readyCount < totalCount;
   const isAnyBusy = Object.values(busyMap).some(Boolean);
 
-  return (
-    <div className="component-manager" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* Top Health Overview & Action Banner */}
-      <div
-        style={{
-          background: anyMissing
-            ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(17, 24, 39, 0.6) 100%)'
-            : 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(17, 24, 39, 0.6) 100%)',
-          border: `1px solid ${anyMissing ? 'rgba(245, 158, 11, 0.35)' : 'rgba(16, 185, 129, 0.35)'}`,
-          borderRadius: '12px',
-          padding: '1.25rem 1.5rem',
-          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+  type SuiteKey = 'runtime' | 'downloads' | 'media';
+  type TestLine = { name: string; result: { ok: boolean; version?: string; error?: string } | undefined };
+
+  /*
+   * One row per part of the app, in words a viewer can use: what it is for,
+   * whether it is ready, and the two things you can do about it. Removing a
+   * copy and the technical detail (paths, versions, where each came from) are
+   * one step further, in the row's ⋯ menu, because they are repair tools.
+   */
+  const suites: Array<{
+    key: SuiteKey;
+    title: string;
+    purpose: string;
+    hint: React.ReactNode;
+    icon: React.ReactNode;
+    ready: boolean;
+    readyLabel: string;
+    installLabel: string;
+    canRemove: boolean;
+    removeLabel: string;
+    tests: TestLine[];
+    details: React.ReactNode;
+  }> = [
+    {
+      key: 'runtime',
+      title: 'Extension engine',
+      purpose: 'Runs the extensions that find films and shows.',
+      hint: (
+        <>
+          Runs community Android <code>.cs3</code> extensions in a separate, sandboxed JVM
+          process. Includes OpenJDK 21, the DEX compatibility layer and the provider bridge.
+        </>
+      ),
+      icon: <Cpu size={18} />,
+      ready: isRuntimeReady,
+      readyLabel: runtimeIsSystemJava
+        ? 'Ready · uses your system Java'
+        : suiteState.runtime?.javaOrigin === 'bundled'
+          ? 'Ready · included with the app'
+          : 'Ready',
+      installLabel: 'Install',
+      canRemove: true,
+      removeLabel: 'Remove for a clean reinstall',
+      tests: suiteState.tests.runtime ? [{ name: 'Java', result: suiteState.tests.runtime }] : [],
+      details: (
+        <>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
-              {anyMissing ? (
-                <AlertCircle size={20} style={{ color: '#f59e0b' }} />
-              ) : (
-                <CheckCircle2 size={20} style={{ color: '#10b981' }} />
-              )}
-              <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>
-                {anyMissing
-                  ? `${totalCount - readyCount} part${totalCount - readyCount > 1 ? 's' : ''} of the app need setting up`
-                  : 'Everything the app needs is ready'}
-              </h3>
-              <InfoHint label="About these components">
-                CloudStream uses compatible Java, FFmpeg and helper tools already installed on your
-                system first without creating duplicates. Missing components fall back to bundled
-                copies or are downloaded into the app&apos;s own storage without modifying your system.
-              </InfoHint>
-            </div>
+            Java 21 binary:{' '}
+            <strong>
+              {suiteState.runtime?.javaReady
+                ? `${suiteState.runtime.javaVersion ?? 'Present'} — ${originLabel(suiteState.runtime.javaOrigin)}${suiteState.runtime.javaPath ? ` (${suiteState.runtime.javaPath})` : ''}`
+                : 'Not detected'}
+            </strong>
           </div>
+          {suiteState.runtime?.skippedSystemJavaReason && (
+            <div className="component-row__muted">
+              Skipped system Java: {suiteState.runtime.skippedSystemJavaReason}
+            </div>
+          )}
+          <div>
+            Extension compatibility layer:{' '}
+            <strong>{suiteState.runtime?.sidecarReady ? 'Ready (cs3-sidecar.jar)' : 'Not provisioned'}</strong>
+          </div>
+          <div>
+            CloudStream provider bridge:{' '}
+            <strong>{suiteState.runtime?.bridgeReady ? 'Ready (library-jvm 4.8.0)' : 'Not provisioned'}</strong>
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'downloads',
+      title: 'Download tools',
+      purpose: 'Save films and episodes to watch without the internet.',
+      hint: (
+        <>
+          <strong>aria2c</strong> downloads over several connections at once;{' '}
+          <strong>yt-dlp</strong> extracts streams from pages that need it.
+        </>
+      ),
+      icon: <Zap size={18} />,
+      ready: isDownloadsReady,
+      readyLabel: downloadsAllSystem ? 'Ready · uses tools on your system' : 'Ready',
+      installLabel: 'Install',
+      canRemove: downloadsHasAppManaged,
+      removeLabel: 'Remove the app’s copies',
+      tests: [
+        { name: 'aria2c', result: suiteState.tests.aria2 },
+        { name: 'yt-dlp', result: suiteState.tests.ytdlp },
+      ].filter((line) => line.result),
+      details: (
+        <>
+          <div>aria2c: <strong>{formatBinaryDetail(origins?.aria2c, Boolean(suiteState.binaries?.aria2))}</strong></div>
+          {origins?.aria2c?.skippedSystemReason && (
+            <div className="component-row__muted">Skipped system aria2c: {origins.aria2c.skippedSystemReason}</div>
+          )}
+          <div>yt-dlp: <strong>{formatBinaryDetail(origins?.['yt-dlp'], Boolean(suiteState.binaries?.ytdlp))}</strong></div>
+          {origins?.['yt-dlp']?.skippedSystemReason && (
+            <div className="component-row__muted">Skipped system yt-dlp: {origins['yt-dlp'].skippedSystemReason}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'media',
+      title: 'Audio & video converter',
+      purpose: 'Lets videos with unusual sound or formats play with sound.',
+      hint: (
+        <>
+          <strong>FFmpeg</strong> and <strong>FFprobe</strong> identify what is inside a file and
+          convert audio the built-in player cannot decode — AC-3, E-AC-3, DTS — so those videos
+          play with sound.
+        </>
+      ),
+      icon: <Wrench size={18} />,
+      ready: isMediaReady,
+      readyLabel: mediaAllSystem
+        ? 'Ready · uses tools on your system'
+        : mediaAllBundled
+          ? 'Ready · included with the app'
+          : 'Ready',
+      installLabel: 'Install',
+      canRemove: mediaHasAppManaged,
+      removeLabel: 'Remove the app’s copies',
+      tests: [
+        { name: 'ffmpeg', result: suiteState.tests.ffmpeg },
+        { name: 'ffprobe', result: suiteState.tests.ffprobe },
+      ].filter((line) => line.result),
+      details: (
+        <>
+          <div>ffmpeg: <strong>{formatBinaryDetail(origins?.ffmpeg, Boolean(suiteState.binaries?.ffmpeg))}</strong></div>
+          {origins?.ffmpeg?.skippedSystemReason && (
+            <div className="component-row__muted">Skipped system ffmpeg: {origins.ffmpeg.skippedSystemReason}</div>
+          )}
+          <div>ffprobe: <strong>{formatBinaryDetail(origins?.ffprobe, Boolean(suiteState.binaries?.ffprobe))}</strong></div>
+          {origins?.ffprobe?.skippedSystemReason && (
+            <div className="component-row__muted">Skipped system ffprobe: {origins.ffprobe.skippedSystemReason}</div>
+          )}
+          {origins?.mpv && (
+            <div>mpv (native player): <strong>{formatBinaryDetail(origins.mpv, Boolean(suiteState.binaries?.mpv))}</strong></div>
+          )}
+        </>
+      ),
+    },
+  ];
+  const missing = totalCount - readyCount;
 
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={handleTestAll}
-              disabled={isAnyBusy}
-              title="Test existing binaries without downloading"
-            >
-              {isAnyBusy ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
-              <span>Test All</span>
-            </button>
-
-            <button
-              className={`btn ${anyMissing ? 'btn-primary' : 'btn-secondary'}`}
+  return (
+    <div className="component-manager">
+      {/* The answer first: is anything wrong, and the one press that fixes it. */}
+      <section className={`component-summary${anyMissing ? ' component-summary--warn' : ''}`}>
+        {anyMissing ? (
+          <AlertCircle size={22} className="component-summary__icon" />
+        ) : (
+          <CheckCircle2 size={22} className="component-summary__icon" />
+        )}
+        <div className="component-summary__text">
+          <strong>
+            {anyMissing
+              ? `${missing} part${missing > 1 ? 's' : ''} of the app need${missing > 1 ? '' : 's'} setting up`
+              : 'Everything the app needs is ready'}
+          </strong>
+          <span>
+            CloudStream uses what is already on your computer first, and downloads only what is
+            missing, into its own folder.
+          </span>
+        </div>
+        <div className="component-summary__actions">
+          <Button
+            size="compact"
+            variant={anyMissing ? 'ambient' : 'default'}
+            icon={ShieldCheck}
+            onClick={handleTestAll}
+            disabled={isAnyBusy}
+            title="Checks each part runs, without downloading anything"
+          >
+            Check everything
+          </Button>
+          {anyMissing && (
+            <Button
+              size="compact"
+              variant="prominent"
+              icon={Download}
+              loading={isAnyBusy}
               onClick={handleInstallSelected}
               disabled={isAnyBusy || selected.size === 0}
             >
-              {isAnyBusy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-              <span>{anyMissing ? 'Install Selected' : 'Reinstall Selected'}</span>
-            </button>
-          </div>
+              Set up selected
+            </Button>
+          )}
         </div>
-
-        {/* Global Action & Selection Bar */}
-        <div
-          style={{
-            marginTop: '1rem',
-            paddingTop: '0.85rem',
-            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '0.825rem',
-          }}
-        >
-          <div
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', userSelect: 'none' }}
-            onClick={toggleSelectAll}
-          >
-            {selected.size === 3 ? (
-              <CheckSquare size={16} style={{ color: '#3b82f6' }} />
-            ) : (
-              <Square size={16} style={{ color: 'rgba(255, 255, 255, 0.4)' }} />
-            )}
-            <span style={{ fontWeight: 500 }}>Select All Components ({selected.size}/3)</span>
-          </div>
-
-          <div style={{ color: 'rgba(255, 255, 255, 0.5)' }}>
-            Status: <strong>{readyCount} of {totalCount} Ready</strong>
-          </div>
-        </div>
-      </div>
+      </section>
 
       {statusMessage && (
-        <div
-          style={{
-            background: 'rgba(59, 130, 246, 0.15)',
-            border: '1px solid rgba(59, 130, 246, 0.4)',
-            color: '#93c5fd',
-            borderRadius: '8px',
-            padding: '0.6rem 1rem',
-            fontSize: '0.85rem',
-          }}
-        >
+        <div className="component-manager__status" role="status">
           {statusMessage}
         </div>
       )}
 
-      {/* Progress Toast / Active Operation Bar */}
       {activeProgress && (
-        <div
-          style={{
-            background: 'rgba(30, 58, 138, 0.3)',
-            border: '1px solid rgba(59, 130, 246, 0.4)',
-            borderRadius: '8px',
-            padding: '0.75rem 1rem',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.35rem' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Loader2 size={14} className="spin" style={{ color: '#60a5fa' }} />
-              {activeProgress.message}
+        <div className="component-progress" role="progressbar" aria-valuenow={activeProgress.percent} aria-valuemin={0} aria-valuemax={100}>
+          <div className="component-progress__line">
+            <span>
+              <Loader2 size={14} className="spin" /> {activeProgress.message}
             </span>
-            <span style={{ fontWeight: 600 }}>{activeProgress.percent}%</span>
+            <strong>{activeProgress.percent}%</strong>
           </div>
-          <div style={{ width: '100%', height: '6px', background: 'rgba(255, 255, 255, 0.1)', borderRadius: '3px', overflow: 'hidden' }}>
-            <div
-              style={{
-                width: `${Math.max(5, activeProgress.percent)}%`,
-                height: '100%',
-                background: '#3b82f6',
-                transition: 'width 0.25s ease',
-              }}
-            />
+          <div className="component-progress__track">
+            <div className="component-progress__bar" style={{ width: `${Math.max(5, activeProgress.percent)}%` }} />
           </div>
         </div>
       )}
 
-      {/* COMPONENT 1: CloudStream Extension Runtime */}
-      <div
-        className="settings-card"
-        style={{
-          border: `1px solid ${isRuntimeReady ? 'rgba(255, 255, 255, 0.08)' : 'rgba(245, 158, 11, 0.35)'}`,
-          position: 'relative',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-            <div
-              style={{ cursor: 'pointer', marginTop: '0.2rem' }}
-              onClick={() => toggleSelect('runtime')}
-            >
-              {selected.has('runtime') ? (
-                <CheckSquare size={18} style={{ color: '#3b82f6' }} />
-              ) : (
-                <Square size={18} style={{ color: 'rgba(255, 255, 255, 0.4)' }} />
-              )}
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Cpu size={18} style={{ color: '#818cf8' }} />
-                <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>Extension engine</h4>
-                <InfoHint label="About the extension engine">
-                  Runs community Android <code>.cs3</code> extensions in a separate, sandboxed JVM
-                  process. Includes OpenJDK 21, the DEX compatibility layer and the provider bridge.
-                </InfoHint>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            {isRuntimeReady ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#10b981', fontSize: '0.85rem', fontWeight: 600 }}>
-                <CheckCircle2 size={15} /> {runtimeIsSystemJava ? 'System Native' : suiteState.runtime?.javaOrigin === 'bundled' ? 'Included' : 'Ready'}
-              </span>
-            ) : (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#f59e0b', fontSize: '0.85rem', fontWeight: 600 }}>
-                <AlertCircle size={15} /> Setup Required
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Verification / Test Badge */}
-        {suiteState.tests.runtime && (
-          <div
-            style={{
-              marginTop: '0.75rem',
-              padding: '0.4rem 0.75rem',
-              borderRadius: '6px',
-              fontSize: '0.8rem',
-              background: suiteState.tests.runtime.ok ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-              color: suiteState.tests.runtime.ok ? '#34d399' : '#f87171',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-            }}
-          >
-            <Activity size={13} />
-            <span>Test Result: {suiteState.tests.runtime.ok ? `${suiteState.tests.runtime.version} • Verified Executable` : suiteState.tests.runtime.error}</span>
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={() => handleTestComponent('runtime')}
-              disabled={busyMap.runtime}
-              title="Test Java binary and sidecar jar"
-            >
-              {busyMap.runtime ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
-              <span>Test Runtime</span>
+      <section className="setting-group">
+        <header className="setting-group__header component-list__head">
+          <h3 className="setting-group__head">Parts of the app</h3>
+          <div className="component-list__bulk">
+            <button type="button" className="component-list__select-all" onClick={toggleSelectAll}>
+              {selected.size === 3 ? <CheckSquare size={15} /> : <Square size={15} />}
+              Select all ({selected.size}/3)
             </button>
-
-            <button
-              className={`btn ${isRuntimeReady ? 'btn-secondary' : 'btn-primary'}`}
-              onClick={() => handleInstallComponent('runtime')}
-              disabled={busyMap.runtime}
-            >
-              {busyMap.runtime ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
-              <span>{isRuntimeReady ? 'Re-provision' : 'Install Runtime'}</span>
-            </button>
-
-            <button
-              className="btn btn-secondary"
-              onClick={() => handleRemoveComponent('runtime')}
-              disabled={busyMap.runtime}
-              title="Remove runtime files to do a clean reinstall"
-            >
-              <Trash2 size={13} />
-              <span>Clean</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm settings-card__disclosure"
-            aria-expanded={Boolean(openDisclosures.runtime)}
-            onClick={() => toggleDisclosure('runtime')}
-          >
-            {openDisclosures.runtime ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            Technical Details
-          </button>
-        </div>
-
-        {openDisclosures.runtime && (
-          <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(0, 0, 0, 0.25)', borderRadius: '6px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-            <div>
-              Java 21 Binary:{' '}
-              <strong>
-                {suiteState.runtime?.javaReady
-                  ? `${suiteState.runtime.javaVersion ?? 'Present'} — ${originLabel(suiteState.runtime.javaOrigin)}${suiteState.runtime.javaPath ? ` (${suiteState.runtime.javaPath})` : ''}`
-                  : 'Not Detected'}
-              </strong>
-            </div>
-            {suiteState.runtime?.skippedSystemJavaReason && (
-              <div style={{ color: 'rgba(255, 255, 255, 0.65)' }}>
-                Skipped system Java: {suiteState.runtime.skippedSystemJavaReason}
-              </div>
-            )}
-            <div>Extension Compatibility Layer: <strong>{suiteState.runtime?.sidecarReady ? 'Ready (cs3-sidecar.jar)' : 'Not Provisioned'}</strong></div>
-            <div>CloudStream Provider Bridge: <strong>{suiteState.runtime?.bridgeReady ? 'Ready (library-jvm 4.8.0)' : 'Not Provisioned'}</strong></div>
-          </div>
-        )}
-      </div>
-
-      {/* COMPONENT 2: High-Performance Download Engines (aria2c & yt-dlp) */}
-      <div
-        className="settings-card"
-        style={{
-          border: `1px solid ${isDownloadsReady ? 'rgba(255, 255, 255, 0.08)' : 'rgba(245, 158, 11, 0.35)'}`,
-          position: 'relative',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-            <div
-              style={{ cursor: 'pointer', marginTop: '0.2rem' }}
-              onClick={() => toggleSelect('downloads')}
-            >
-              {selected.has('downloads') ? (
-                <CheckSquare size={18} style={{ color: '#3b82f6' }} />
-              ) : (
-                <Square size={18} style={{ color: 'rgba(255, 255, 255, 0.4)' }} />
-              )}
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Zap size={18} style={{ color: '#38bdf8' }} />
-                <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>Download engines</h4>
-                <InfoHint label="About the download engines">
-                  <strong>aria2c</strong> downloads over several connections at once;{' '}
-                  <strong>yt-dlp</strong> extracts streams from pages that need it.
-                </InfoHint>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            {isDownloadsReady ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#10b981', fontSize: '0.85rem', fontWeight: 600 }}>
-                <CheckCircle2 size={15} /> {downloadsAllSystem ? 'System Native' : 'Ready'}
-              </span>
-            ) : (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#f59e0b', fontSize: '0.85rem', fontWeight: 600 }}>
-                <AlertCircle size={15} /> Setup Required
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Verification Badges */}
-        {(suiteState.tests.aria2 || suiteState.tests.ytdlp) && (
-          <div
-            style={{
-              marginTop: '0.75rem',
-              padding: '0.4rem 0.75rem',
-              borderRadius: '6px',
-              fontSize: '0.8rem',
-              background: 'rgba(59, 130, 246, 0.1)',
-              color: '#93c5fd',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.2rem',
-            }}
-          >
-            {suiteState.tests.aria2 && (
-              <div>aria2c: {suiteState.tests.aria2.ok ? `✓ ${suiteState.tests.aria2.version}` : `✗ ${suiteState.tests.aria2.error}`}</div>
-            )}
-            {suiteState.tests.ytdlp && (
-              <div>yt-dlp: {suiteState.tests.ytdlp.ok ? `✓ ${suiteState.tests.ytdlp.version}` : `✗ ${suiteState.tests.ytdlp.error}`}</div>
-            )}
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={() => handleTestComponent('downloads')}
-              disabled={busyMap.downloads}
-              title="Test aria2c and yt-dlp execution"
-            >
-              {busyMap.downloads ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
-              <span>Test Binaries</span>
-            </button>
-
-            <button
-              className={`btn ${isDownloadsReady ? 'btn-secondary' : 'btn-primary'}`}
-              onClick={() => handleInstallComponent('downloads')}
-              disabled={busyMap.downloads}
-            >
-              {busyMap.downloads ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
-              <span>{isDownloadsReady ? 'Reinstall' : 'Install Engines'}</span>
-            </button>
-
-            {downloadsHasAppManaged && (
-              <button
-                className="btn btn-secondary"
-                onClick={() => handleRemoveComponent('downloads')}
-                disabled={busyMap.downloads}
-                title="Remove app-managed copies of aria2c and yt-dlp"
+            {!anyMissing && (
+              <Button
+                size="compact"
+                variant="ambient"
+                icon={Download}
+                loading={isAnyBusy}
+                onClick={handleInstallSelected}
+                disabled={isAnyBusy || selected.size === 0}
               >
-                <Trash2 size={13} />
-                <span>Remove</span>
-              </button>
+                Reinstall selected
+              </Button>
             )}
           </div>
-
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm settings-card__disclosure"
-            aria-expanded={Boolean(openDisclosures.downloads)}
-            onClick={() => toggleDisclosure('downloads')}
-          >
-            {openDisclosures.downloads ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            Technical Details
-          </button>
-        </div>
-
-        {openDisclosures.downloads && (
-          <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(0, 0, 0, 0.25)', borderRadius: '6px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-            <div>aria2c: <strong>{formatBinaryDetail(origins?.aria2c, Boolean(suiteState.binaries?.aria2))}</strong></div>
-            {origins?.aria2c?.skippedSystemReason && (
-              <div style={{ color: 'rgba(255, 255, 255, 0.65)' }}>Skipped system aria2c: {origins.aria2c.skippedSystemReason}</div>
-            )}
-            <div>yt-dlp: <strong>{formatBinaryDetail(origins?.['yt-dlp'], Boolean(suiteState.binaries?.ytdlp))}</strong></div>
-            {origins?.['yt-dlp']?.skippedSystemReason && (
-              <div style={{ color: 'rgba(255, 255, 255, 0.65)' }}>Skipped system yt-dlp: {origins['yt-dlp'].skippedSystemReason}</div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* COMPONENT 3: Media Transcoding & Audio Suite (ffmpeg & ffprobe) */}
-      <div
-        className="settings-card"
-        style={{
-          border: `1px solid ${isMediaReady ? 'rgba(255, 255, 255, 0.08)' : 'rgba(245, 158, 11, 0.35)'}`,
-          position: 'relative',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-            <div
-              style={{ cursor: 'pointer', marginTop: '0.2rem' }}
-              onClick={() => toggleSelect('media')}
-            >
-              {selected.has('media') ? (
-                <CheckSquare size={18} style={{ color: '#3b82f6' }} />
-              ) : (
-                <Square size={18} style={{ color: 'rgba(255, 255, 255, 0.4)' }} />
-              )}
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Wrench size={18} style={{ color: '#f43f5e' }} />
-                <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>Audio &amp; video converter</h4>
-                <InfoHint label="About the audio and video converter">
-                  <strong>FFmpeg</strong> and <strong>FFprobe</strong> identify what is inside a
-                  file and convert audio the built-in player cannot decode — AC-3, E-AC-3, DTS — so
-                  those videos play with sound.
-                </InfoHint>
+        </header>
+        <div className="setting-group__body">
+          {suites.map((suite) => (
+            <div key={suite.key} className="component-row">
+              <div className="component-row__main">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={selected.has(suite.key)}
+                  aria-label={`Select ${suite.title}`}
+                  className="component-row__select"
+                  onClick={() => toggleSelect(suite.key)}
+                >
+                  {selected.has(suite.key) ? <CheckSquare size={16} /> : <Square size={16} />}
+                </button>
+                <span className="component-row__icon" aria-hidden>
+                  {suite.icon}
+                </span>
+                <div className="component-row__text">
+                  <span className="setting-row__title">
+                    {suite.title}
+                    <InfoHint label={`About ${suite.title}`}>{suite.hint}</InfoHint>
+                  </span>
+                  <span className="setting-row__description">{suite.purpose}</span>
+                  <span className={`component-row__state${suite.ready ? ' component-row__state--ok' : ' component-row__state--warn'}`}>
+                    {suite.ready ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                    {suite.ready ? suite.readyLabel : 'Needs setting up'}
+                  </span>
+                </div>
+                <div className="component-row__actions">
+                  <Button
+                    size="compact"
+                    variant="ambient"
+                    onClick={() => void handleTestComponent(suite.key)}
+                    disabled={busyMap[suite.key]}
+                  >
+                    Check
+                  </Button>
+                  <Button
+                    size="compact"
+                    variant={suite.ready ? 'default' : 'prominent'}
+                    loading={busyMap[suite.key]}
+                    onClick={() => void handleInstallComponent(suite.key)}
+                    disabled={busyMap[suite.key]}
+                  >
+                    {suite.ready ? 'Reinstall' : suite.installLabel}
+                  </Button>
+                  <Menu
+                    label={`More for ${suite.title}`}
+                    items={[
+                      {
+                        label: openDisclosures[suite.key] ? 'Hide details' : 'Show details',
+                        icon: Info,
+                        onSelect: () => toggleDisclosure(suite.key),
+                      },
+                      ...(suite.canRemove
+                        ? [
+                            {
+                              label: suite.removeLabel,
+                              icon: Trash2,
+                              tone: 'danger' as const,
+                              separatorBefore: true,
+                              disabled: busyMap[suite.key],
+                              onSelect: () => void handleRemoveComponent(suite.key),
+                            },
+                          ]
+                        : []),
+                    ]}
+                    trigger={(props) => (
+                      <Button {...props} size="compact" variant="ambient" iconOnly icon={MoreHorizontal} aria-label={`More for ${suite.title}`} />
+                    )}
+                  />
+                </div>
               </div>
+
+              {suite.tests.length > 0 && (
+                <ul className="component-row__tests">
+                  {suite.tests.map((line) => (
+                    <li key={line.name} className={line.result?.ok ? 'is-ok' : 'is-bad'}>
+                      {line.result?.ok ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                      {line.name}: {line.result?.ok ? `works (${line.result.version ?? 'version unknown'})` : line.result?.error}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {openDisclosures[suite.key] && <div className="component-row__details">{suite.details}</div>}
+            </div>
+          ))}
+
+          {/*
+            Which copy of each part runs (PRD-57). A choice about the parts
+            above, so it closes their card rather than standing alone.
+          */}
+          <div className="setting-row">
+            <div className="setting-row__label">
+              <span className="setting-row__title">Use the app’s own copies</span>
+              <span className="setting-row__description">
+                {envOverride
+                  ? 'Controlled by CS3_PREFER_BUNDLED in the environment.'
+                  : 'Normally the app uses tools already on your computer. Turn this on only if those are broken.'}
+              </span>
+            </div>
+            <div className="setting-row__control">
+              <Switch
+                checked={preferBundled || envOverride}
+                disabled={envOverride || isAnyBusy}
+                onChange={(checked) => void handleTogglePreferBundled(checked)}
+                label="Prefer bundled runtimes over system tools"
+              />
             </div>
           </div>
-
-          <div>
-            {isMediaReady ? (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#10b981', fontSize: '0.85rem', fontWeight: 600 }}>
-                <CheckCircle2 size={15} /> {mediaAllSystem ? 'System Native' : mediaAllBundled ? 'Included' : 'Ready'}
-              </span>
-            ) : (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#f59e0b', fontSize: '0.85rem', fontWeight: 600 }}>
-                <AlertCircle size={15} /> Setup Required
-              </span>
-            )}
-          </div>
         </div>
-
-        {/* Verification Badges */}
-        {(suiteState.tests.ffmpeg || suiteState.tests.ffprobe) && (
-          <div
-            style={{
-              marginTop: '0.75rem',
-              padding: '0.4rem 0.75rem',
-              borderRadius: '6px',
-              fontSize: '0.8rem',
-              background: 'rgba(59, 130, 246, 0.1)',
-              color: '#93c5fd',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.2rem',
-            }}
-          >
-            {suiteState.tests.ffmpeg && (
-              <div>ffmpeg: {suiteState.tests.ffmpeg.ok ? `✓ ${suiteState.tests.ffmpeg.version}` : `✗ ${suiteState.tests.ffmpeg.error}`}</div>
-            )}
-            {suiteState.tests.ffprobe && (
-              <div>ffprobe: {suiteState.tests.ffprobe.ok ? `✓ ${suiteState.tests.ffprobe.version}` : `✗ ${suiteState.tests.ffprobe.error}`}</div>
-            )}
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={() => handleTestComponent('media')}
-              disabled={busyMap.media}
-              title="Test ffmpeg and ffprobe"
-            >
-              {busyMap.media ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
-              <span>Test Media Tools</span>
-            </button>
-
-            <button
-              className={`btn ${isMediaReady ? 'btn-secondary' : 'btn-primary'}`}
-              onClick={() => handleInstallComponent('media')}
-              disabled={busyMap.media}
-            >
-              {busyMap.media ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
-              <span>{isMediaReady ? 'Reinstall' : 'Install Components'}</span>
-            </button>
-
-            {mediaHasAppManaged && (
-              <button
-                className="btn btn-secondary"
-                onClick={() => handleRemoveComponent('media')}
-                disabled={busyMap.media}
-                title="Remove app-managed copies of ffmpeg and ffprobe"
-              >
-                <Trash2 size={13} />
-                <span>Remove</span>
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm settings-card__disclosure"
-            aria-expanded={Boolean(openDisclosures.media)}
-            onClick={() => toggleDisclosure('media')}
-          >
-            {openDisclosures.media ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            Technical Details
-          </button>
-        </div>
-
-        {openDisclosures.media && (
-          <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'rgba(0, 0, 0, 0.25)', borderRadius: '6px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-            <div>ffmpeg: <strong>{formatBinaryDetail(origins?.ffmpeg, Boolean(suiteState.binaries?.ffmpeg))}</strong></div>
-            {origins?.ffmpeg?.skippedSystemReason && (
-              <div style={{ color: 'rgba(255, 255, 255, 0.65)' }}>Skipped system ffmpeg: {origins.ffmpeg.skippedSystemReason}</div>
-            )}
-            <div>ffprobe: <strong>{formatBinaryDetail(origins?.ffprobe, Boolean(suiteState.binaries?.ffprobe))}</strong></div>
-            {origins?.ffprobe?.skippedSystemReason && (
-              <div style={{ color: 'rgba(255, 255, 255, 0.65)' }}>Skipped system ffprobe: {origins.ffprobe.skippedSystemReason}</div>
-            )}
-            {origins?.mpv && (
-              <div>mpv (native player): <strong>{formatBinaryDetail(origins.mpv, Boolean(suiteState.binaries?.mpv))}</strong></div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Quiet Runtime Resolution Preference (PRD-57) */}
-      <div
-        className="settings-card"
-        style={{
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '1rem',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>
-            Prefer bundled runtimes over system tools
-          </div>
-          <div style={{ fontSize: '0.8rem', color: 'rgba(255, 255, 255, 0.6)', marginTop: '0.2rem' }}>
-            {envOverride
-              ? 'Controlled by CS3_PREFER_BUNDLED in the environment.'
-              : 'By default, CloudStream uses compatible system-wide Java, FFmpeg and helper tools first without duplicating them. Enable this only to troubleshoot a broken system install.'}
-          </div>
-        </div>
-        <label style={{ display: 'inline-flex', alignItems: 'center', cursor: envOverride ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
-          <input
-            type="checkbox"
-            checked={preferBundled || envOverride}
-            disabled={envOverride || isAnyBusy}
-            onChange={(e) => void handleTogglePreferBundled(e.target.checked)}
-            aria-label="Prefer bundled runtimes over system tools"
-            style={{ width: '1rem', height: '1rem', accentColor: '#3b82f6' }}
-          />
-        </label>
-      </div>
+      </section>
     </div>
   );
 };

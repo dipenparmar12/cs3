@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Scale, ExternalLink, Copy, Check } from 'lucide-react';
+import { ExternalLink, Copy, Check } from 'lucide-react';
+import { Button } from '../ui';
+import { useReveal } from '../../utils/ExperienceModeContext';
 import { useFlash } from '../../utils/useFlash';
 
 /**
@@ -47,6 +49,8 @@ const SOURCE_URL = 'https://github.com/recloudstream/cloudstream';
 export const AboutPanel: React.FC = () => {
   const [environment, setEnvironment] = useState<Record<string, string> | null>(null);
   const { message: copied, flash: setCopied } = useFlash<boolean>(2000);
+  /** The runtime line is a diagnostic, not part of what the app is. */
+  const technical = useReveal('technical');
 
   useEffect(() => {
     let mounted = true;
@@ -81,45 +85,40 @@ export const AboutPanel: React.FC = () => {
 
   return (
     <div className="about-panel">
-      <div className="about-panel__lede">
-        <Scale size={18} aria-hidden />
-        <div>
-          <h3>Licence</h3>
-          <p>
-            CloudStream 3 Desktop is a port of the CloudStream 3 Android application and is
-            distributed under the <strong>GNU General Public License, version 3</strong>. You may
-            use, study, modify and redistribute it under those terms, and the complete source is
-            available.
-          </p>
-        </div>
-      </div>
-
-      <p className="about-panel__note">
-        Extensions you install are independent works by their own authors, under their own
-        licences. They are downloaded at runtime from repositories you choose and are not part of
-        this application.
+      <p className="about-panel__lede">
+        Free software under the <strong>GNU General Public License, version 3</strong>. You may
+        use, study, change and share it, and the complete source is available. It is a port of
+        the CloudStream 3 Android app.
       </p>
 
-      <div className="about-panel__table" role="table" aria-label="Bundled components">
-        <div className="about-panel__row about-panel__row--head" role="row">
-          <span role="columnheader">Component</span>
-          <span role="columnheader">What it does</span>
-          <span role="columnheader">Licence</span>
-        </div>
-        {RUNTIME_COMPONENTS.map((row) => (
-          <div className="about-panel__row" role="row" key={row.name}>
-            <span role="cell">{row.name}</span>
-            <span role="cell" className="about-panel__detail">
-              {row.detail}
-            </span>
-            <span role="cell" className="about-panel__licence">
-              {row.licence}
-            </span>
-          </div>
-        ))}
-      </div>
+      <p className="about-panel__note">
+        Extensions are separate works by their own authors, under their own licences. They come
+        from repositories you choose and are not part of this app.
+      </p>
 
-      {environment && (
+      <details className="about-panel__more">
+        <summary>Parts included with the app ({RUNTIME_COMPONENTS.length})</summary>
+        <div className="about-panel__table" role="table" aria-label="Bundled components">
+          <div className="about-panel__row about-panel__row--head" role="row">
+            <span role="columnheader">Component</span>
+            <span role="columnheader">What it does</span>
+            <span role="columnheader">Licence</span>
+          </div>
+          {RUNTIME_COMPONENTS.map((row) => (
+            <div className="about-panel__row" role="row" key={row.name}>
+              <span role="cell">{row.name}</span>
+              <span role="cell" className="about-panel__detail">
+                {row.detail}
+              </span>
+              <span role="cell" className="about-panel__licence">
+                {row.licence}
+              </span>
+            </div>
+          ))}
+        </div>
+      </details>
+
+      {technical && environment && (
         <dl className="about-panel__env">
           {Object.entries(environment).map(([key, value]) => (
             <React.Fragment key={key}>
@@ -131,17 +130,17 @@ export const AboutPanel: React.FC = () => {
       )}
 
       <div className="about-panel__actions">
-        <button
-          type="button"
-          className="btn btn-secondary"
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={ExternalLink}
           onClick={() => void window.cloudstream?.openExternalLink?.(SOURCE_URL)}
         >
-          <ExternalLink size={15} /> Source code
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={() => void copyNotice()}>
-          {copied ? <Check size={15} /> : <Copy size={15} />}
+          Source code
+        </Button>
+        <Button size="compact" variant="ambient" icon={copied ? Check : Copy} onClick={() => void copyNotice()}>
           {copied ? 'Copied' : 'Copy notices'}
-        </button>
+        </Button>
       </div>
     </div>
   );

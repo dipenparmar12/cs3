@@ -1,5 +1,5 @@
 import React from 'react';
-import { SettingRow } from './SettingRow';
+import { SettingGroup, SettingRow } from './SettingRow';
 import { EMERGENCY_BLUR_KEY_LABEL } from '../../utils/emergencyBlur';
 
 interface ShortcutItem {
@@ -16,98 +16,106 @@ interface ShortcutCategory {
 
 const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
-    title: 'Playback & Fullscreen',
-    note: 'Basic playback, pause and screen controls',
+    title: 'Playing',
+    note: 'Pause, full screen and closing panels.',
     keywords: 'play pause space k fullscreen f exit escape',
     items: [
-      { action: 'Play / Pause', keys: ['Space', 'K'] },
-      { action: 'Toggle Fullscreen', keys: ['F'] },
-      { action: 'Exit Fullscreen / Close Panel', keys: ['Esc'] },
+      { action: 'Play or pause', keys: ['Space', 'K'] },
+      { action: 'Full screen', keys: ['F'] },
+      { action: 'Leave full screen or close a panel', keys: ['Esc'] },
     ],
   },
   {
-    title: 'Volume & Audio',
-    note: 'Mute, unmute and volume adjustment',
+    title: 'Volume',
+    note: 'Up and down in steps of 5%.',
     keywords: 'volume audio sound mute m arrow up down scroll wheel',
     items: [
-      { action: 'Mute / Unmute', keys: ['M'] },
-      { action: 'Volume Up (+5%)', keys: ['↑', 'Scroll Up'] },
-      { action: 'Volume Down (-5%)', keys: ['↓', 'Scroll Down'] },
+      { action: 'Mute or unmute', keys: ['M'] },
+      { action: 'Louder', keys: ['↑', 'Scroll up'] },
+      { action: 'Quieter', keys: ['↓', 'Scroll down'] },
     ],
   },
   {
-    title: 'Seeking & Navigation',
-    note: '10s jump, 3s fine step, timeline scrubber and direct percentage',
+    title: 'Moving through the video',
+    note: 'Arrows jump 10 seconds; hold Shift for 3. The mouse wheel can seek too: Playback → Scrolling over the video.',
     keywords: 'seek forward backward 10s 3s fine shift jump arrow left right j l home end percentage scroll wheel',
     items: [
-      { action: 'Seek Forward 10s', keys: ['→', 'L', 'Scroll Up*'] },
-      { action: 'Seek Backward 10s', keys: ['←', 'J', 'Scroll Down*'] },
-      { action: 'Seek Forward 3s', keys: ['Shift + →'] },
-      { action: 'Seek Backward 3s', keys: ['Shift + ←'] },
-      { action: 'Seek to 0% – 90%', keys: ['0', '–', '9'] },
-      { action: 'Jump to Beginning (0:00)', keys: ['Home'] },
-      { action: 'Jump to End', keys: ['End'] },
+      { action: 'Forward 10 seconds', keys: ['→', 'L'] },
+      { action: 'Back 10 seconds', keys: ['←', 'J'] },
+      { action: 'Forward 3 seconds', keys: ['Shift + →'] },
+      { action: 'Back 3 seconds', keys: ['Shift + ←'] },
+      { action: 'Jump to 0% … 90%', keys: ['0', '–', '9'] },
+      { action: 'Go to the start', keys: ['Home'] },
+      { action: 'Go to the end', keys: ['End'] },
     ],
   },
   {
-    title: 'Subtitles & Closed Captions',
-    note: 'Toggle, track cycling and subtitle search drawer',
+    title: 'Subtitles',
+    note: 'Turn them on, switch language, or fix their timing.',
     keywords: 'subtitles cc captions tracks cycle c v s drawer sync',
     items: [
-      { action: 'Toggle Subtitles On / Off', keys: ['C'] },
-      { action: 'Cycle Subtitle Tracks', keys: ['V'] },
-      { action: 'Open Subtitle & Sync Drawer', keys: ['S'] },
+      { action: 'Subtitles on or off', keys: ['C'] },
+      { action: 'Next subtitle language', keys: ['V'] },
+      { action: 'Find subtitles or fix timing', keys: ['S'] },
     ],
   },
   {
-    title: 'Playback Speed & Episodes',
-    note: 'Adjust speed and navigate TV series episodes',
+    title: 'Speed and episodes',
+    note: 'Faster, slower, and moving between episodes.',
     keywords: 'speed rate faster slower episodes next previous series n p e',
     items: [
-      { action: 'Increase Speed', keys: ['>', ']'] },
-      { action: 'Decrease Speed', keys: ['<', '['] },
-      { action: 'Next Episode', keys: ['N'] },
-      { action: 'Previous Episode', keys: ['P'] },
-      { action: 'Toggle Episodes Drawer', keys: ['E'] },
+      { action: 'Faster', keys: ['>', ']'] },
+      { action: 'Slower', keys: ['<', '['] },
+      { action: 'Next episode', keys: ['N'] },
+      { action: 'Previous episode', keys: ['P'] },
+      { action: 'Show episodes', keys: ['E'] },
     ],
   },
   {
-    title: 'Privacy (any screen)',
-    note: 'Works everywhere except while typing; blur only, never reveals',
+    title: 'Privacy',
+    note: 'Works on every screen, except while you are typing.',
     keywords: 'privacy blur panic hide nsfw adult emergency backtick',
     items: [{ action: 'Blur adult content now', keys: [EMERGENCY_BLUR_KEY_LABEL] }],
   },
 ];
 
+/**
+ * Every group also answers to the page's own words, so "shortcuts" or
+ * "keyboard" lists them all, while "captions" lists only the subtitle keys.
+ */
+const PAGE_KEYWORDS = 'keyboard shortcuts keys hotkeys';
+
+/**
+ * The player's keys, as a reference list: one group per subject, one row per
+ * key, so a search for "subtitles" or "mute" lands on the row itself. The
+ * groups filter themselves; wrapped in one searchable panel, a match on any
+ * of them drew all six headings over empty cards.
+ */
 export const PlayerShortcutsPanel: React.FC = () => {
   return (
-    <div className="player-shortcuts-wrapper">
+    <div className="player-shortcuts">
       {SHORTCUT_CATEGORIES.map((category) => (
-        <SettingRow
+        <SettingGroup
           key={category.title}
-          label={category.title}
-          note={category.note}
-          keywords={category.keywords}
-          stacked
+          title={category.title}
+          description={category.note}
+          keywords={`${category.keywords} ${PAGE_KEYWORDS}`}
         >
-          <div className="player-shortcuts-grid">
-            {category.items.map((item) => (
-              <div key={item.action} className="player-shortcut-card">
-                <span className="player-shortcut-row__action">{item.action}</span>
-                <div className="player-shortcut-row__keys">
-                  {item.keys.map((k, idx) => (
-                    <React.Fragment key={idx}>
-                      {idx > 0 && item.keys[idx - 1] !== '0' && k !== '–' && item.keys[idx - 1] !== '–' && (
-                        <span className="player-kbd-sep">or</span>
-                      )}
-                      <kbd className="player-kbd">{k}</kbd>
-                    </React.Fragment>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </SettingRow>
+          {category.items.map((item) => (
+            <SettingRow key={item.action} label={item.action} keywords={category.keywords}>
+              <span className="player-shortcut-row__keys">
+                {item.keys.map((k, idx) => (
+                  <React.Fragment key={idx}>
+                    {idx > 0 && item.keys[idx - 1] !== '0' && k !== '–' && item.keys[idx - 1] !== '–' && (
+                      <span className="player-kbd-sep">or</span>
+                    )}
+                    <kbd className="player-kbd">{k}</kbd>
+                  </React.Fragment>
+                ))}
+              </span>
+            </SettingRow>
+          ))}
+        </SettingGroup>
       ))}
     </div>
   );

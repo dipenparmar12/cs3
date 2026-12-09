@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
-import { Tv, Play, Cpu, Download, Loader2, PictureInPicture2, Keyboard, Plus, X } from 'lucide-react';
+import { Download, ExternalLink, Plus, RefreshCw, X } from 'lucide-react';
+import { useReveal } from '../utils/ExperienceModeContext';
 import { SettingGroup, SettingRow } from './settings/SettingRow';
-import { PlayerShortcutsPanel } from './settings/PlayerShortcutsPanel';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
-import { Button, Switch } from './ui';
+import { Button, Select, Switch } from './ui';
 
 /**
  * Settings ▸ Player.
  *
- * Controls optional player toolbar buttons (Aspect Ratio, Playback Speed, and Subtitles)
- * and default playback preferences.
+ * What the player does while you are elsewhere, which buttons it shows, how a
+ * video starts, and handing a video to another player. Subtitles and keyboard
+ * shortcuts have their own pages.
  */
 type NativePolicy = 'off' | 'auto' | 'aggressive';
 
@@ -22,9 +23,8 @@ type WheelAction = 'volume' | 'seek';
  * Plain-language names for the stored values.
  *
  * The stored keys are the engineering words (`pip`, `background`) because they
- * are what the code branches on; nothing a non-technical user reads should be
- * one of them. Kept as a table beside the `<option>` labels rather than derived
- * from them, so the row's summary and the menu cannot drift apart.
+ * are what the code branches on; nothing a viewer reads should be one of them.
+ * The menu is built from this table, so the two cannot drift apart.
  */
 const FLOATING_LABELS: Record<FloatingMode, string> = {
   mini: 'Small window in the app',
@@ -33,18 +33,8 @@ const FLOATING_LABELS: Record<FloatingMode, string> = {
   background: 'Audio only',
 };
 
-const BACKGROUND_LABELS: Record<BackgroundPlayback, string> = {
-  continue: 'Keeps playing',
-  'audio-only': 'Audio only',
-  pause: 'Pauses',
-};
-
-const WHEEL_ACTION_LABELS: Record<WheelAction, string> = {
-  volume: 'Adjust volume',
-  seek: 'Seek timeline (forward / backward)',
-};
-
 export const PlayerSettings: React.FC = () => {
+  const technical = useReveal('technical');
   const [showSpeedControl, setShowSpeedControl] = useState(false);
   const [showAspectControl, setShowAspectControl] = useState(false);
   const [showSubtitlesControl, setShowSubtitlesControl] = useState(true);
@@ -88,7 +78,6 @@ export const PlayerSettings: React.FC = () => {
     if (patch.floatWhenAway !== undefined) setFloatWhenAway(patch.floatWhenAway);
     if (patch.wheelAction !== undefined) setWheelAction(patch.wheelAction);
     await window.cloudstream?.setPlayerPreferences(patch);
-    setStatusMessage('Saved.');
   };
 
   /**
@@ -173,13 +162,6 @@ export const PlayerSettings: React.FC = () => {
   const handleChangeNativePolicy = async (policy: NativePolicy) => {
     setNativePolicy(policy);
     await window.cloudstream?.setNativeEnginePolicy(policy);
-    flash(
-      policy === 'off'
-        ? 'The native engine is off: everything plays in the built-in player.'
-        : policy === 'aggressive'
-          ? 'The native engine will take every stream the browser cannot play.'
-          : 'The native engine will take the streams the built-in player handles badly.'
-    );
   };
 
   const handleInstallNative = async () => {
@@ -199,9 +181,9 @@ export const PlayerSettings: React.FC = () => {
         setNativeAvailable(true);
         setNativeVersion(result.status?.version ?? null);
         setNativeDecoders(result.status?.hardwareDecoders ?? []);
-        flash('The native playback engine is installed and ready.');
+        flash('The high-performance player is installed and ready.');
       } else {
-        flash(result?.error ?? 'The native playback engine could not be installed.');
+        flash(result?.error ?? 'The high-performance player could not be installed. Check your connection and try again.');
       }
     } finally {
       stop?.();
@@ -218,7 +200,6 @@ export const PlayerSettings: React.FC = () => {
         window.cloudstream.setSetting('player_show_playback_speed', enabled),
       ]);
     }
-    flash(enabled ? 'Playback speed control enabled in player.' : 'Playback speed control hidden.');
   };
 
   const handleToggleAspect = async (enabled: boolean) => {
@@ -229,7 +210,6 @@ export const PlayerSettings: React.FC = () => {
         window.cloudstream.setSetting('player_show_aspect_ratio', enabled),
       ]);
     }
-    flash(enabled ? 'Display settings control enabled in player.' : 'Display settings control hidden.');
   };
 
   const handleToggleSubtitles = async (enabled: boolean) => {
@@ -240,64 +220,197 @@ export const PlayerSettings: React.FC = () => {
         window.cloudstream.setSetting('player_show_subtitles', enabled),
       ]);
     }
-    flash(enabled ? 'Subtitles control enabled in player.' : 'Subtitles control hidden from player.');
   };
 
   const handleChangeDefaultAspect = async (val: string) => {
     setDefaultAspect(val);
     await window.cloudstream?.setSetting('default_aspect_ratio', val);
-    flash(`Default video scaling set to ${val}.`);
   };
 
   const handleChangeDefaultSpeed = async (val: string) => {
     setDefaultSpeed(val);
     await window.cloudstream?.setSetting('default_playback_speed', val);
-    flash(`Default playback speed set to ${val}×.`);
   };
 
+  const engineStatus =
+    nativeAvailable === null
+      ? 'Checking…'
+      : nativeAvailable
+        ? technical && nativeVersion
+          ? `Installed · ${nativeVersion}`
+          : 'Installed'
+        : 'Not installed yet';
+
+  /*
+   * Order is how often each group is reached for: how a video starts and
+   * which buttons the player shows, then what it does while you are in
+   * another app, then the two ways out of the built-in player for files it
+   * cannot show at full quality.
+   */
   return (
     <div className="player-settings">
-      {statusMessage && <div className="settings__flash">{statusMessage}</div>}
+      {statusMessage && (
+        <div className="settings__flash" role="status">
+          {statusMessage}
+        </div>
+      )}
 
-      <SettingGroup title="Watching while you do other things" icon={<PictureInPicture2 size={15} />}>
+      <SettingGroup title="When a video starts" keywords="playback defaults">
+        <SettingRow
+          label="Picture fit"
+          description="How the picture fills the player."
+          keywords="default video scaling aspect ratio zoom stretch"
+        >
+          <Select
+            size="compact"
+            value={defaultAspect}
+            onChange={(e) => handleChangeDefaultAspect(e.target.value)}
+            aria-label="Picture fit"
+            options={Object.values(AspectRatioMode).map((mode) => ({ value: mode, label: mode }))}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Playback speed"
+          description="The speed every video starts at."
+          keywords="default playback speed"
+        >
+          <Select
+            size="compact"
+            value={defaultSpeed}
+            onChange={(e) => handleChangeDefaultSpeed(e.target.value)}
+            aria-label="Playback speed"
+            options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((speed) => ({
+              value: String(speed),
+              label: speed === 1 ? 'Normal (1×)' : `${speed}×`,
+            }))}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Controls"
+          description="Over the picture, or in their own bars above and below it."
+          keywords="player control layout overlay dedicated"
+        >
+          <Select
+            size="compact"
+            aria-label="Controls"
+            value={controlLayout}
+            onChange={(event) => {
+              const layout = event.target.value === 'dedicated' ? 'dedicated' : 'overlay';
+              setControlLayout(layout);
+              void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
+            }}
+            options={[
+              { value: 'overlay', label: 'Over the picture' },
+              { value: 'dedicated', label: 'In their own bars' },
+            ]}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Scrolling over the video"
+          description="What the mouse wheel does while the pointer is on the picture."
+          keywords="mouse wheel scroll action volume seek"
+          hint="Scrolling changes the volume by 5% a step, or skips back and forward through the video."
+        >
+          <Select
+            size="compact"
+            value={wheelAction}
+            onChange={(e) => void saveFloating({ wheelAction: e.target.value as WheelAction })}
+            aria-label="Scrolling over the video"
+            options={[
+              { value: 'volume', label: 'Changes the volume' },
+              { value: 'seek', label: 'Skips back and forward' },
+            ]}
+          />
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup
+        title="Player buttons"
+        description="Extra buttons under the video. Fewer buttons keep the player tidy; keyboard shortcuts work either way."
+        keywords="optional player controls toolbar"
+      >
+        <SettingRow
+          label="Subtitles"
+          description="Pick, search for and sync subtitles."
+          keywords="subtitles selector"
+        >
+          <Switch
+            checked={showSubtitlesControl}
+            onChange={(checked) => handleToggleSubtitles(checked)}
+            label="Subtitles button"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Playback speed"
+          description="Watch slower or faster, from 0.5× to 2×."
+          keywords="playback speed selector"
+        >
+          <Switch
+            checked={showSpeedControl}
+            onChange={(checked) => handleToggleSpeed(checked)}
+            label="Playback speed button"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Picture and layout"
+          description="Change how the picture fits and where the controls sit while watching."
+          keywords="display settings menu aspect ratio scaling"
+        >
+          <Switch
+            checked={showAspectControl}
+            onChange={(checked) => handleToggleAspect(checked)}
+            label="Picture and layout button"
+          />
+        </SettingRow>
+
+        <OpenElsewhereButtonRow />
+      </SettingGroup>
+
+      <SettingGroup
+        title="While you do other things"
+        keywords="minimise minimize mini player picture in picture pip floating background"
+      >
         <SettingRow
           label="When you minimise the player"
-          note={FLOATING_LABELS[floatingMode]}
+          description="Where the video goes when you shrink the player to do something else."
           hint={
             <>
-              <strong>Small window in the app</strong> keeps the film in a corner of CloudStream,
+              <strong>Small window in the app</strong> keeps the video in a corner of CloudStream,
               and floats it above other apps while you are in one (below).{' '}
               <strong>Floating above other apps</strong> pins the whole CloudStream window on top,
-              which works for every kind of stream including 4K files played by the native engine.{' '}
-              <strong>Picture-in-Picture</strong> is the browser-style detached window with the
-              system's own controls; it is only available for streams playing inside the app, so a
-              file handed to the native engine or to VLC falls back to the small window.{' '}
-              <strong>Audio only</strong> hides the picture entirely.
+              which works for every kind of video.{' '}
+              <strong>Picture-in-Picture</strong> is the detached window with the system’s own
+              controls; a video playing in the high-performance player or in VLC uses the small
+              window instead. <strong>Audio only</strong> hides the picture entirely.
             </>
           }
         >
-          <select
+          <Select
+            size="compact"
             value={floatingMode}
             onChange={(e) => void saveFloating({ floatingMode: e.target.value as FloatingMode })}
-            aria-label="Minimised player style"
-          >
-            <option value="mini">Small window in the app</option>
-            <option value="floating">Floating above other apps</option>
-            <option value="pip">Picture-in-Picture window</option>
-            <option value="background">Audio only, no picture</option>
-          </select>
+            aria-label="When you minimise the player"
+            options={(Object.keys(FLOATING_LABELS) as FloatingMode[]).map((value) => ({
+              value,
+              label: FLOATING_LABELS[value],
+            }))}
+          />
         </SettingRow>
 
         {floatingMode === 'mini' && (
           <SettingRow
             label="Float above other apps while you are away"
-            note={floatWhenAway ? 'On' : 'Off'}
+            description="Keeps the small window in view when you switch to another app."
             hint={
               <>
-                While the small window is playing, switching to another app moves the film into a
-                floating window above it, and coming back to CloudStream puts it in the corner again.
-                A film the native engine is playing stays in the app; keep CloudStream above other
-                windows for those.
+                Switching to another app moves the small window into a floating one above it, and
+                coming back puts it in the corner again. A video in the high-performance player
+                stays in the app; use “Keep CloudStream above other windows” for those.
               </>
             }
           >
@@ -305,297 +418,178 @@ export const PlayerSettings: React.FC = () => {
               checked={floatWhenAway}
               onChange={(checked) => void saveFloating({ floatWhenAway: checked })}
               label="Float above other apps while you are away"
-              stateLabel={floatWhenAway ? 'Enabled' : 'Disabled'}
             />
           </SettingRow>
         )}
 
         <SettingRow
           label="Keep CloudStream above other windows"
-          note={alwaysOnTop ? 'On while minimised' : 'Off'}
-          hint={
-            <>
-              Applies while the player is minimised, and is switched off again the moment you close
-              it — a window that stayed pinned after the film ended would be very hard to work out
-              how to un-pin. This is the only option that works for every stream, because it changes
-              where the window sits rather than moving the picture anywhere.
-            </>
-          }
+          description="Pins the app on top while the player is minimised, until you close the player."
+          hint="Works for every kind of video, because it moves the window rather than the picture. It switches itself off when you close the player, so the window never stays pinned by accident."
         >
           <Switch
             checked={alwaysOnTop}
             onChange={(checked) => void saveFloating({ alwaysOnTop: checked })}
-            label="Keep the window on top"
-            stateLabel={alwaysOnTop ? 'Enabled' : 'Disabled'}
+            label="Keep CloudStream above other windows"
           />
         </SettingRow>
 
         <SettingRow
           label="When the picture is hidden"
-          note={BACKGROUND_LABELS[backgroundPlayback]}
+          level="advanced"
+          description="Keep playing, play sound only, or pause until you come back."
+          keywords="background audio only pause"
           hint={
             <>
-              <strong>Keep playing</strong> is what happens today.{' '}
-              <strong>Audio only</strong> additionally stops the video being decoded when the
-              native engine is playing, which is real work saved on a 4K file; for streams playing
-              inside the app there is nothing extra to stop, so it behaves the same as keep
-              playing. <strong>Pause</strong> stops the film and starts it again when you come
-              back — but only if it was CloudStream that paused it, so a film you paused yourself
-              stays paused.
+              <strong>Sound only</strong> also stops decoding the picture in the high-performance
+              player, which saves real work on a 4K file. <strong>Pause</strong> starts the video
+              again when you come back, but only if CloudStream paused it: a video you paused
+              yourself stays paused.
             </>
           }
         >
-          <select
+          <Select
+            size="compact"
             value={backgroundPlayback}
             onChange={(e) =>
               void saveFloating({ backgroundPlayback: e.target.value as BackgroundPlayback })
             }
-            aria-label="Background playback"
-          >
-            <option value="continue">Keep playing</option>
-            <option value="audio-only">Audio only</option>
-            <option value="pause">Pause until I come back</option>
-          </select>
+            aria-label="When the picture is hidden"
+            options={[
+              { value: 'continue', label: 'Keep playing' },
+              { value: 'audio-only', label: 'Sound only' },
+              { value: 'pause', label: 'Pause until I come back' },
+            ]}
+          />
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup title="Optional Player Controls" icon={<Tv size={15} />}>
-        <SettingRow
-          label="Subtitles selector"
-          note={showSubtitlesControl ? 'Visible' : 'Hidden'}
-          hint={
-            <>
-              Adds a subtitle search and selector button to the bottom toolbar in the video player.
-              Enabled by default; can be disabled to keep player controls clean and uncluttered.
-            </>
-          }
-        >
-          <Switch
-            checked={showSubtitlesControl}
-            onChange={(checked) => handleToggleSubtitles(checked)}
-            label="Toggle subtitles control"
-            stateLabel={showSubtitlesControl ? 'Enabled' : 'Disabled'}
-          />
-        </SettingRow>
-
-        <SettingRow
-          label="Display settings menu"
-          note={showAspectControl ? 'Visible' : 'Hidden'}
-          hint={
-            <>
-              Shows video scaling and control layout in the player toolbar
-              in the video player. Disabled by default to keep player controls clean and uncluttered.
-            </>
-          }
-        >
-          <Switch
-            checked={showAspectControl}
-            onChange={(checked) => handleToggleAspect(checked)}
-            label="Toggle display settings control"
-            stateLabel={showAspectControl ? 'Enabled' : 'Disabled'}
-          />
-        </SettingRow>
-
-        <SettingRow
-          label="Playback speed selector"
-          note={showSpeedControl ? 'Visible' : 'Hidden'}
-          hint={
-            <>
-              Adds a playback speed menu (0.5× to 2×) to the bottom toolbar in the video player.
-              Disabled by default to keep player controls clean and uncluttered.
-            </>
-          }
-        >
-          <Switch
-            checked={showSpeedControl}
-            onChange={(checked) => handleToggleSpeed(checked)}
-            label="Toggle playback speed control"
-            stateLabel={showSpeedControl ? 'Enabled' : 'Disabled'}
-          />
-        </SettingRow>
-
-        <SettingRow
-          label="Mouse wheel scroll action"
-          note={WHEEL_ACTION_LABELS[wheelAction]}
-          hint={
-            <>
-              Choose what scrolling up or down on the video player does. By default, scrolling
-              up or down adjusts the volume (+/-5%). You can configure it to seek backward or forward
-              along the playback timeline instead.
-            </>
-          }
-        >
-          <select
-            value={wheelAction}
-            onChange={(e) => void saveFloating({ wheelAction: e.target.value as WheelAction })}
-            aria-label="Mouse wheel action"
-          >
-            <option value="volume">Adjust volume (default)</option>
-            <option value="seek">Seek timeline (fast forward / backward)</option>
-          </select>
-        </SettingRow>
-      </SettingGroup>
-
+      {/**
+       * The setting exists because the trade-off is real in both directions,
+       * not because there was no defensible default.
+       *
+       * Routing a stream to mpv buys hardware decoding, full resolution, HDR
+       * and the original channel layout — and costs the in-app player: the
+       * video renders in the engine's own window, driven from here. That is
+       * clearly worth it for a 4K HEVC release the app would otherwise
+       * downscale to 1080p at 100% CPU. It is clearly not worth it for a
+       * 720p H.264 web-rip that plays perfectly in place. `auto` draws that
+       * line; the other two let someone who disagrees say so.
+       *
+       * Shown to everyone, in plain words: a soft 4K picture or a 5.1 track
+       * coming out stereo is the one thing here a viewer notices, and the
+       * install button is the fix.
+       */}
       <SettingGroup
-        title="Keyboard Shortcuts"
-        icon={<Keyboard size={15} />}
-        keywords="keyboard shortcuts keys hotkeys controls player space seek volume mute subtitles speed fullscreen episodes jump"
-        storageKey="player_shortcuts_group"
+        title="4K, HDR and surround sound"
+        description="Some videos are too demanding for the built-in player. A free high-performance player shows them at full quality, in its own window."
+        keywords="native engine mpv hevc 10-bit hdr dts truehd surround 5.1 4k high performance gpu hardware decoding"
+        storageKey="high-performance-engine"
       >
-        <PlayerShortcutsPanel />
-      </SettingGroup>
-
-      <SettingGroup title="Native Playback Engine" icon={<Cpu size={15} />}>
-        {/**
-         * The setting exists because the trade-off is real in both directions,
-         * not because there was no defensible default.
-         *
-         * Routing a stream to mpv buys hardware decoding, full resolution, HDR
-         * and the original channel layout — and costs the in-app player: the
-         * video renders in the engine's own window, driven from here. That is
-         * clearly worth it for a 4K HEVC release the app would otherwise
-         * downscale to 1080p at 100% CPU. It is clearly not worth it for a
-         * 720p H.264 web-rip that plays perfectly in place. `auto` draws that
-         * line; the other two let someone who disagrees say so.
-         */}
-        <SettingRow
-          label="High-performance video engine"
-          level="advanced"
-          note={
-            nativeAvailable === null
-              ? 'Checking…'
-              : nativeAvailable
-                ? nativeVersion ?? 'Installed'
-                : 'Not installed'
-          }
-          hint={
-            <>
-              Streams the browser cannot decode — 4K and HEVC, 10-bit, HDR, VC-1, MPEG-2,
-              DTS-HD and TrueHD — are otherwise re-encoded by FFmpeg, which costs a whole
-              CPU core, drops HDR and flattens surround sound to stereo. The native engine
-              (mpv) decodes them on the GPU untouched instead, in its own window, driven by
-              the controls in the player.
-              <br />
-              <br />
-              <strong>Automatic</strong> hands over what the built-in player would have
-              re-encoded or downmixed: 4K, HEVC, 10-bit and HDR video, and any soundtrack with
-              more than two channels — which is most 1080p WEB-DL releases, where E-AC-3 5.1
-              would otherwise be flattened to stereo.
-              <br />
-              <strong>Always</strong> also hands over the cases that lose nothing, such as a
-              stereo container remux, at the cost of leaving the in-app window more often.
-              <br />
-              <strong>Never</strong> keeps everything in the built-in player and its FFmpeg
-              conversion path, exactly as before this engine existed.
-            </>
-          }
-        >
-          <select
-            value={nativePolicy}
-            onChange={(event) => handleChangeNativePolicy(event.target.value as NativePolicy)}
-            aria-label="Native engine policy"
-            disabled={nativeAvailable === false}
-          >
-            <option value="auto">Automatic (recommended)</option>
-            <option value="aggressive">Always, when the browser cannot play it</option>
-            <option value="off">Never</option>
-          </select>
-        </SettingRow>
-
         {nativeAvailable === false && (
           <SettingRow
-            label="Install the high-performance engine"
-          level="advanced"
-            note={nativeProgress ?? '~32 MB download'}
-            hint={
-              <>
-                Fetches a portable build of mpv into this app's own folder. Nothing is
-                installed system-wide and no existing mpv configuration is used or changed.
-                This is deliberately not part of "install all components": someone who only
-                watches H.264 web releases never needs it.
-              </>
-            }
+            label="Install the high-performance player"
+            description="About 32 MB, kept in CloudStream’s own folder. Nothing else on your computer changes."
+            note={nativeProgress ?? undefined}
+            keywords="install mpv"
+            hint="A portable build of mpv. No existing mpv configuration is used or changed. Not part of “install all components”: someone who only watches ordinary HD videos never needs it."
           >
-            <button
-              type="button"
-              className="btn"
+            <Button
+              size="compact"
+              variant="prominent"
+              icon={Download}
+              loading={installingNative}
               onClick={handleInstallNative}
               disabled={installingNative}
             >
-              {installingNative ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
               {installingNative ? 'Installing…' : 'Install'}
-            </button>
+            </Button>
           </SettingRow>
         )}
+
+        <SettingRow
+          label="Use the high-performance player"
+          description={
+            nativeAvailable === false
+              ? 'Available once it is installed.'
+              : 'Which videos it takes over from the built-in player.'
+          }
+          note={engineStatus}
+          keywords="native engine policy automatic always never"
+          hint={
+            <>
+              Videos the built-in player cannot decode (4K, HEVC, 10-bit, HDR, DTS and TrueHD
+              sound) are otherwise converted on the fly, which uses a whole processor core,
+              loses HDR and turns surround sound into stereo.
+              <br />
+              <br />
+              <strong>Automatic</strong> hands over only what would lose quality.{' '}
+              <strong>Whenever it can</strong> also takes videos that would play fine in the app,
+              so the separate window appears more often. <strong>Never</strong> keeps everything
+              in the built-in player.
+            </>
+          }
+        >
+          <Select
+            size="compact"
+            value={nativePolicy}
+            onChange={(event) => handleChangeNativePolicy(event.target.value as NativePolicy)}
+            aria-label="Use the high-performance player"
+            disabled={nativeAvailable === false}
+            options={[
+              { value: 'auto', label: 'Automatic (recommended)' },
+              { value: 'aggressive', label: 'Whenever it can' },
+              { value: 'off', label: 'Never' },
+            ]}
+          />
+        </SettingRow>
 
         {nativeAvailable && nativeDecoders.length > 0 && (
           <SettingRow
             label="Graphics-card decoding"
-          level="advanced"
-            hint={
-              <>
-                What this build can offer, as reported by mpv. Which one is actually used is
-                chosen per stream and shown in the player while it is running — a decoder
-                that fails to open falls back to software silently, so the two are not the
-                same claim.
-              </>
-            }
+            level="advanced"
+            description="What the high-performance player can hand to your graphics card."
+            keywords="hardware decoders d3d11va nvdec vaapi videotoolbox"
+            note={nativeDecoders.join(', ')}
+            hint="As reported by mpv. Which one is used is chosen per video and shown in the player while it runs; one that fails to open falls back to the processor without saying so."
           >
-            <span className="setting-row__note">{nativeDecoders.join(', ')}</span>
+            {null}
           </SettingRow>
         )}
       </SettingGroup>
 
-      <SettingGroup title="Playback Defaults" icon={<Play size={15} />}>
-        <SettingRow
-          label="Default video scaling"
-          note={defaultAspect}
-          hint="How the picture fits the player when a video opens."
-        >
-          <select
-            value={defaultAspect}
-            onChange={(e) => handleChangeDefaultAspect(e.target.value)}
-            aria-label="Default video scaling"
-          >
-            {Object.values(AspectRatioMode).map((mode) => (
-              <option key={mode} value={mode}>
-                {mode}
-              </option>
-            ))}
-          </select>
-        </SettingRow>
-
-        <SettingRow label="Player control layout" hint="Overlay controls sit over the picture. Dedicated areas reserve space above and below it.">
-          <select aria-label="Player control layout" value={controlLayout} onChange={(event) => {
-            const layout = event.target.value === 'dedicated' ? 'dedicated' : 'overlay';
-            setControlLayout(layout);
-            void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
-          }}>
-            <option value="overlay">Overlay controls</option>
-            <option value="dedicated">Dedicated control areas</option>
-          </select>
-        </SettingRow>
-        <SettingRow
-          label="Default playback speed"
-          note={`${defaultSpeed}×`}
-          hint="The initial speed when starting playback."
-        >
-          <select
-            value={defaultSpeed}
-            onChange={(e) => handleChangeDefaultSpeed(e.target.value)}
-            aria-label="Default playback speed"
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
-              <option key={s} value={String(s)}>
-                {s}×
-              </option>
-            ))}
-          </select>
-        </SettingRow>
-      </SettingGroup>
-
       <NativePlayerSettingsGroup flash={flash} />
     </div>
+  );
+};
+
+/**
+ * The player-toolbar button that hands a video to VLC or another player.
+ * It is a player button, so it sits with the others; the players it offers
+ * are listed under "Other players".
+ */
+const OpenElsewhereButtonRow: React.FC = () => {
+  const [showNativeButton, setShowNativeButton] = useState(true);
+  useEffect(() => {
+    void window.cloudstream
+      ?.getSetting('player_show_native_player_btn', 'true')
+      .then((value) => setShowNativeButton(value !== 'false'));
+  }, []);
+  return (
+    <SettingRow
+      label="Open in another player"
+      description="Sends the video to VLC or another player on this computer."
+      keywords="button to open in another app native player external vlc"
+    >
+      <Switch
+        checked={showNativeButton}
+        onChange={(checked) => {
+          setShowNativeButton(checked);
+          void window.cloudstream?.setSetting('player_show_native_player_btn', checked);
+        }}
+        label="Open in another player button"
+      />
+    </SettingRow>
   );
 };
 
@@ -605,7 +599,6 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
     Array<{ id: string; name: string; url: string; note: string }>
   >([]);
   const [loading, setLoading] = useState(false);
-  const [showNativeButton, setShowNativeButton] = useState(true);
 
   const loadPlayers = async (refresh = false) => {
     setLoading(true);
@@ -613,8 +606,6 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
       const res = await window.cloudstream?.listExternalPlayers?.(refresh);
       setPlayers(res?.players ?? []);
       setDownloads(res?.downloads ?? []);
-      const btnEnabled = await window.cloudstream?.getSetting('player_show_native_player_btn', 'true');
-      setShowNativeButton(btnEnabled !== 'false');
     } catch {
       // ignore
     } finally {
@@ -640,61 +631,31 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
     flash(`${name} removed from the list. The program itself is untouched.`);
   };
 
-  const handleToggleNativeButton = async (enabled: boolean) => {
-    setShowNativeButton(enabled);
-    await window.cloudstream?.setSetting('player_show_native_player_btn', enabled);
-    flash(
-      enabled
-        ? 'Native Player button enabled in player toolbar.'
-        : 'Native Player button hidden from player toolbar.'
-    );
-  };
-
   return (
-    <SettingGroup title="Platform Native & External Players" icon={<Tv size={15} />}>
+    <SettingGroup
+      title="Other players"
+      description="Players on this computer a video can be sent to."
+      keywords="platform native external players vlc mpv iina"
+    >
       <SettingRow
-        label="Button to open in another app"
-        note={showNativeButton ? 'Visible' : 'Hidden'}
-        hint={
-          <>
-            Shows a quick one-click button in the player controls to launch streams into platform native
-            players (VLC, mpv, IINA, or OS Default). Recommended for 4K 10-bit HEVC, DTS:X, and TrueHD.
-          </>
+        label="Players on this computer"
+        description={
+          players.length === 0
+            ? 'None found yet. Add one by hand if it is installed somewhere unusual.'
+            : 'These appear when you choose another player.'
         }
+        keywords="players found detected installed rescan add custom"
+        stacked={players.length > 0}
       >
-        <Switch
-          checked={showNativeButton}
-          onChange={(checked) => handleToggleNativeButton(checked)}
-          label="Toggle native player button"
-          stateLabel={showNativeButton ? 'Enabled' : 'Disabled'}
-        />
-      </SettingRow>
-
-      <SettingRow
-        label="Players found on this computer"
-        note={`${players.length} available`}
-        hint="Desktop players detected on your system (Windows, macOS, Linux)."
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', alignItems: 'flex-end' }}>
-          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {players.length > 0 && (
+          <ul className="player-chips">
             {players.map((p) => (
-              <span
+              <li
                 key={p.id}
-                title={p.id.startsWith('custom:') ? `Added by you: ${p.path}` : undefined}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                  fontSize: '0.75rem',
-                  padding: '0.2rem 0.5rem',
-                  borderRadius: '4px',
-                  backgroundColor: 'rgba(59, 130, 246, 0.15)',
-                  border: '1px solid rgba(59, 130, 246, 0.3)',
-                  color: '#60a5fa',
-                  fontWeight: 600,
-                }}
+                className="player-chip"
+                title={p.id.startsWith('custom:') ? `Added by you: ${p.path}` : p.path}
               >
-                {p.name}
+                <span>{p.name}</span>
                 {p.id.startsWith('custom:') && (
                   <Button
                     size="compact"
@@ -705,46 +666,44 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
                     onClick={() => void removeCustomPlayer(p.id, p.name)}
                   />
                 )}
-              </span>
+              </li>
             ))}
-          </div>
-          <div style={{ display: 'flex', gap: '0.35rem' }}>
-            {/* For an install detection cannot find: a portable build, an unusual folder. */}
-            <Button size="compact" icon={Plus} onClick={() => void addCustomPlayer()} disabled={loading}>
-              Add a player…
-            </Button>
-            <Button
-              size="compact"
-              onClick={() => {
-                void loadPlayers(true);
-                flash('Rescanned installed native players.');
-              }}
-              loading={loading}
-            >
-              {loading ? 'Scanning…' : 'Rescan Players'}
-            </Button>
-          </div>
-        </div>
+          </ul>
+        )}
+        {/* For an install detection cannot find: a portable build, an unusual folder. */}
+        <Button size="compact" icon={Plus} onClick={() => void addCustomPlayer()} disabled={loading}>
+          Add a player…
+        </Button>
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={RefreshCw}
+          onClick={() => {
+            void loadPlayers(true);
+          }}
+          loading={loading}
+        >
+          {loading ? 'Looking…' : 'Look again'}
+        </Button>
       </SettingRow>
 
       {downloads.length > 0 && (
         <SettingRow
-          label="Players you can install"
-          note="Free / Open-Source"
-          hint="Install any of these players for 100% native decoding of 4K 10-bit HEVC and surround audio codecs."
+          label="Get a free player"
+          description="Free players that play almost anything, including 4K and surround sound."
+          keywords="players you can install download vlc"
         >
-          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            {downloads.map((d) => (
-              <button
-                key={d.id}
-                className="btn btn-secondary btn-sm"
-                title={d.note}
-                onClick={() => window.cloudstream?.openExternalLink?.(d.url)}
-              >
-                Get {d.name}
-              </button>
-            ))}
-          </div>
+          {downloads.map((d) => (
+            <Button
+              key={d.id}
+              size="compact"
+              icon={ExternalLink}
+              title={d.note}
+              onClick={() => window.cloudstream?.openExternalLink?.(d.url)}
+            >
+              Get {d.name}
+            </Button>
+          ))}
         </SettingRow>
       )}
     </SettingGroup>

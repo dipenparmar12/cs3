@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import { AlertTriangle, Check, Loader2, RefreshCw } from 'lucide-react';
-import { SettingRow } from './SettingRow';
-import { Switch } from '../ui';
+import { SettingMore, SettingRow } from './SettingRow';
+import { useReveal } from '../../utils/ExperienceModeContext';
+import { Button, Input, Select, Switch } from '../ui';
 
 /**
  * Where the home screen's catalogue comes from, and whether it works.
@@ -104,14 +105,24 @@ export const HomeSettings: React.FC = () => {
     }
   };
 
+  const technical = useReveal('technical');
+  const current = providers?.find((provider) => provider.id === selected) ?? null;
+  const currentStatus = current?.health?.status ?? 'unchecked';
+  const categories = [
+    { key: 'streaming' as const, title: 'Streaming platforms' },
+    { key: 'general' as const, title: 'General catalogues' },
+    { key: 'anime' as const, title: 'Anime' },
+  ];
+
   return (
     <>
       <SettingRow
-        label="Show Continue watching"
-        note={continueWatching ? 'On' : 'Off'}
+        label="Continue watching"
+        description="Shows what you were in the middle of at the top of Home."
+        keywords="show continue watching row resume"
         hint={
           <>
-            Hides the row on the home screen. Nothing is deleted — every watch position
+            Turning it off hides the row on the home screen. Nothing is deleted — every watch position
             is kept, so anything you open still resumes where you left off, and turning
             this back on restores the row exactly as it was.
             <br />
@@ -128,34 +139,85 @@ export const HomeSettings: React.FC = () => {
               );
               if (response?.ok) setContinueWatching(response.enabled);
             }}
-          label="Show Continue watching"
-          stateLabel={continueWatching ? 'Shown' : 'Hidden'}
+          label="Continue watching"
         />
       </SettingRow>
 
+      {/*
+        One menu for one choice. The cards that compare every catalogue are
+        still here, under More options; most people pick once and never
+        need to read eleven of them.
+      */}
       <SettingRow
-        label="Home catalogue"
-        note={providers?.find((p) => p.id === selected)?.name}
+        label="What Home shows"
+        description={current?.description ?? 'The service whose lists fill the home screen.'}
+        note={
+          providers === null ? (
+            <>
+              <Loader2 size={12} className="spin" /> Checking catalogues…
+            </>
+          ) : current ? (
+            <span className={`home-settings__status home-settings__status--${currentStatus}`}>
+              {STATUS_LABEL[currentStatus]}
+              {technical && current.health?.latencyMs !== undefined && currentStatus !== 'unavailable'
+                ? ` · ${current.health.latencyMs} ms`
+                : ''}
+              {current.health?.reason ? ` · ${current.health.reason}` : ''}
+            </span>
+          ) : undefined
+        }
+        keywords="home catalogue catalog provider source cinemeta tmdb anilist rows trending"
         hint={
           <>
-            Which service the home screen's rows are built from. The rows adapt to what
-            the chosen service publishes — picking one that only ranks anime gives an
-            anime home screen rather than five empty headings.
-            <br />
-            A service that is not answering cannot be selected. It stays listed with the
-            reason, because "unavailable" and "does not exist" are different facts.
+            The rows adapt to what the chosen service publishes: one that only ranks anime gives
+            an anime home screen rather than five empty headings. A service that is not answering
+            cannot be chosen; it stays listed, marked unavailable.
           </>
         }
       >
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
+        <Select
+          size="compact"
+          aria-label="What Home shows"
+          value={selected}
+          disabled={providers === null || providers.length === 0}
+          onChange={(event) => void choose(event.target.value)}
+        >
+          {categories.map(({ key, title }) => {
+            const group = (providers ?? []).filter((p) => (p.category ?? 'general') === key);
+            if (group.length === 0) return null;
+            return (
+              <optgroup key={key} label={title}>
+                {group.map((provider) => {
+                  const status = provider.health?.status ?? 'unchecked';
+                  const suffix =
+                    status === 'unavailable'
+                      ? ' (unavailable)'
+                      : provider.requiresKey && !provider.selectable
+                        ? ' (needs a key)'
+                        : status === 'degraded'
+                          ? ' (slow)'
+                          : '';
+                  return (
+                    <option key={provider.id} value={provider.id} disabled={!provider.selectable}>
+                      {provider.name}
+                      {suffix}
+                    </option>
+                  );
+                })}
+              </optgroup>
+            );
+          })}
+        </Select>
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={RefreshCw}
+          loading={checking}
           onClick={() => void load(true)}
           disabled={checking}
         >
-          {checking ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
-          {checking ? 'Checking…' : 'Check all'}
-        </button>
+          {checking ? 'Checking…' : 'Check again'}
+        </Button>
       </SettingRow>
 
       {message && (
@@ -164,88 +226,92 @@ export const HomeSettings: React.FC = () => {
         </p>
       )}
 
-      {providers === null ? (
-        <p className="muted">
-          <Loader2 size={13} className="spin" /> Checking catalogues…
-        </p>
-      ) : (
-        <div className="home-settings__groups">
-          {([
-            { key: 'streaming' as const, title: 'Streaming Platforms' },
-            { key: 'general' as const, title: 'General Catalogues' },
-            { key: 'anime' as const, title: 'Anime' },
-          ]).map(({ key, title }) => {
-            const group = providers.filter((p) => (p.category ?? 'general') === key);
-            if (group.length === 0) return null;
-            return (
-              <div key={key} className="home-settings__group">
-                <h4 className="home-settings__group-title">{title}</h4>
-                <div className="home-settings__providers">
-                  {group.map((provider) => {
-                    const health = provider.health;
-                    const status = health?.status ?? 'unchecked';
-                    return (
-                      <label
-                        key={provider.id}
-                        className={`home-settings__provider home-settings__provider--${status}${
-                          provider.id === selected ? ' home-settings__provider--selected' : ''
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="home-provider"
-                          checked={provider.id === selected}
-                          disabled={!provider.selectable}
-                          onChange={() => void choose(provider.id)}
-                        />
-                        <div className="home-settings__provider-body">
-                          <div className="home-settings__provider-head">
-                            <span className="home-settings__provider-title">
-                              {provider.accent && (
-                                <span
-                                  className="home-settings__accent-dot"
-                                  style={{ backgroundColor: provider.accent }}
-                                  aria-hidden
-                                />
+      {/* Reference rather than a setting: every catalogue side by side. */}
+      <SettingMore keywords="compare catalogues catalogue list health status">
+        <div className="home-settings__compare">
+          <h4 className="home-settings__compare-title">Compare catalogues</h4>
+          <p className="muted">What each catalogue offers, and whether it is answering right now.</p>
+          {providers === null ? (
+            <p className="muted">
+              <Loader2 size={13} className="spin" /> Checking catalogues…
+            </p>
+          ) : (
+            <div className="home-settings__groups">
+              {categories.map(({ key, title }) => {
+                const group = providers.filter((p) => (p.category ?? 'general') === key);
+                if (group.length === 0) return null;
+                return (
+                  <div key={key} className="home-settings__group">
+                    <h4 className="home-settings__group-title">{title}</h4>
+                    <div className="home-settings__providers">
+                      {group.map((provider) => {
+                        const health = provider.health;
+                        const status = health?.status ?? 'unchecked';
+                        return (
+                          <label
+                            key={provider.id}
+                            className={`home-settings__provider home-settings__provider--${status}${
+                              provider.id === selected ? ' home-settings__provider--selected' : ''
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="home-provider"
+                              checked={provider.id === selected}
+                              disabled={!provider.selectable}
+                              onChange={() => void choose(provider.id)}
+                            />
+                            <div className="home-settings__provider-body">
+                              <div className="home-settings__provider-head">
+                                <span className="home-settings__provider-title">
+                                  {provider.accent && (
+                                    <span
+                                      className="home-settings__accent-dot"
+                                      style={{ backgroundColor: provider.accent }}
+                                      aria-hidden
+                                    />
+                                  )}
+                                  <strong>{provider.name}</strong>
+                                </span>
+                                <span className={`home-settings__status home-settings__status--${status}`}>
+                                  {STATUS_LABEL[status]}
+                                  {technical && health?.latencyMs !== undefined && status !== 'unavailable'
+                                    ? ` · ${health.latencyMs} ms`
+                                    : ''}
+                                </span>
+                              </div>
+                              <p className="muted">{provider.description}</p>
+                              {health?.reason && (
+                                <p className="home-settings__reason">{health.reason}</p>
                               )}
-                              <strong>{provider.name}</strong>
-                            </span>
-                            <span className={`home-settings__status home-settings__status--${status}`}>
-                              {STATUS_LABEL[status]}
-                              {health?.latencyMs !== undefined && status !== 'unavailable'
-                                ? ` · ${health.latencyMs} ms`
-                                : ''}
-                            </span>
-                          </div>
-                          <p className="muted">{provider.description}</p>
-                          {health?.reason && (
-                            <p className="home-settings__reason">{health.reason}</p>
-                          )}
-                          <p className="home-settings__catalogs">
-                            {provider.catalogs.map((c) => CATALOG_LABEL[c] ?? c).join(' · ')}
-                            {provider.genres > 0 ? ` · ${provider.genres} genres` : ''}
-                            {/* Item and artwork counts are what "healthy" actually
-                                means here: a 200 with five blank cards is not a working
-                                catalogue, and this is where that shows. */}
-                            {health?.items !== undefined
-                              ? ` · ${health.withArtwork ?? 0}/${health.items} with artwork`
-                              : ''}
-                          </p>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+                              <p className="home-settings__catalogs">
+                                {provider.catalogs.map((c) => CATALOG_LABEL[c] ?? c).join(' · ')}
+                                {provider.genres > 0 ? ` · ${provider.genres} genres` : ''}
+                                {/* Item and artwork counts are what "healthy" actually
+                                    means here: a 200 with five blank cards is not a working
+                                    catalogue, and this is where that shows. */}
+                                {technical && health?.items !== undefined
+                                  ? ` · ${health.withArtwork ?? 0}/${health.items} with artwork`
+                                  : ''}
+                              </p>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+      </SettingMore>
 
       <SettingRow
         label="TMDB API key"
-          level="advanced"
-        note={tmdbKeySet ? 'Set' : 'Not set'}
+        level="advanced"
+        description="Your own free key from themoviedb.org adds TMDB as a home catalogue."
+        note={tmdbKeySet ? 'A key is saved.' : undefined}
         hint={
           <>
             TMDB is the best catalogue of the lot and it cannot be shipped with a key:
@@ -258,16 +324,16 @@ export const HomeSettings: React.FC = () => {
         }
       >
         <div className="home-settings__field">
-          <input
+          <Input
+            size="compact"
             type="password"
             value={tmdbKey}
             placeholder={tmdbKeySet ? '••••••••' : 'Paste your key'}
             onChange={(event) => setTmdbKey(event.target.value)}
             aria-label="TMDB API key"
           />
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            size="compact"
             onClick={async () => {
               const response = await window.cloudstream?.setTmdbKey?.(tmdbKey);
               setTmdbKey('');
@@ -280,14 +346,14 @@ export const HomeSettings: React.FC = () => {
             }}
           >
             Save
-          </button>
+          </Button>
         </div>
       </SettingRow>
 
       <SettingRow
         label="Custom catalogue addon"
-          level="advanced"
-        note={customUrl ? 'Configured' : 'None'}
+        level="advanced"
+        description="The address of a Stremio catalogue addon to use on Home."
         hint={
           <>
             The base URL of any Stremio catalog addon. The protocol is one documented GET
@@ -299,16 +365,16 @@ export const HomeSettings: React.FC = () => {
         }
       >
         <div className="home-settings__field">
-          <input
+          <Input
+            size="compact"
             type="url"
             value={customUrl}
             placeholder="https://…"
             onChange={(event) => setCustomUrl(event.target.value)}
             aria-label="Custom catalogue addon URL"
           />
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            size="compact"
             onClick={async () => {
               const response = await window.cloudstream?.setCustomCatalogUrl?.(customUrl);
               if (response?.ok) {
@@ -320,7 +386,7 @@ export const HomeSettings: React.FC = () => {
             }}
           >
             Save
-          </button>
+          </Button>
         </div>
       </SettingRow>
     </>

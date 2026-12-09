@@ -20,7 +20,6 @@ import assert from 'node:assert/strict';
 import {
   plainMessage,
   readMode,
-  settingsLevelFor,
   shouldReveal,
   type ExperienceMode,
 } from './experienceMode.ts';
@@ -76,11 +75,6 @@ test('the new key wins over the old one', () => {
 });
 
 // --- one stored value, two vocabularies ------------------------------------
-
-test('the settings level is derived, so the two can never disagree', () => {
-  assert.equal(settingsLevelFor('standard'), 'simple');
-  assert.equal(settingsLevelFor('developer'), 'everything');
-});
 
 // --- plain messages --------------------------------------------------------
 
@@ -149,7 +143,6 @@ test('every mode is handled, so adding one cannot be forgotten', () => {
   const modes: ExperienceMode[] = ['standard', 'developer'];
   for (const mode of modes) {
     assert.equal(typeof shouldReveal(mode, 'technical'), 'boolean');
-    assert.ok(['simple', 'everything'].includes(settingsLevelFor(mode)));
   }
 });
 

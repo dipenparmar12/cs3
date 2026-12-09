@@ -1,7 +1,7 @@
 /**
  * Who makes this app, how to reach them, and how to support it — in one place.
  *
- * Settings → About & support and the Support card at the top of Settings draw
+ * Settings → About and the Support card at the top of Settings draw
  * from this file and nothing else, so changing a link is an edit here and never
  * a redesign there.
  *

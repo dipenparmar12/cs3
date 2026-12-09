@@ -180,7 +180,7 @@ export class YtDlpEngine {
       if (cancelled) return;
       options.onError(
         error.message.includes('ENOENT')
-          ? 'yt-dlp is not installed. Install it from Settings → Binaries to download streaming sources.'
+          ? 'yt-dlp is not installed. Install it from Settings → Help & repair to download streaming sources.'
           : error.message
       );
     });
@@ -234,7 +234,7 @@ export class YtDlpEngine {
     if (!this.isAvailable()) {
       return {
         ok: false,
-        error: 'yt-dlp is not installed. Settings → Components can fetch it.',
+        error: 'yt-dlp is not installed. Settings → Help & repair can fetch it.',
       };
     }
 

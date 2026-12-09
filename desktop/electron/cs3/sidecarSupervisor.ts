@@ -334,7 +334,7 @@ export class SidecarSupervisor {
     if (!status.ok) {
       this.startFailure = this.sandboxFailed
         ? `Extensions are stopped because their sandbox could not start: ${this.sandboxFailed}. ` +
-          'Settings → Extensions can run them without the sandbox.'
+          'Settings → Privacy & safety can run them without the sandbox.'
         : (status.error ?? 'The extension runtime did not respond to a status probe.');
       return false;
     }

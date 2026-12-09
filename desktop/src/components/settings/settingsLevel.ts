@@ -1,63 +1,70 @@
 /**
- * How much of the settings screen is showing.
+ * Which settings rows are drawn.
  *
- * ## The problem
+ * ## What this replaced
  *
- * This screen accumulated the way settings screens do: every time a decision
- * turned out to be worth exposing, a row appeared. The result is accurate and
- * unusable — "Providers searched at once", "Torrent metadata mirrors", "Native
- * engine policy", "Probe budget" are all real controls with real effects, and
- * none of them means anything to somebody who installed this to watch a film.
- * A person who does not know what a scraper is cannot tell which of forty rows
- * they are supposed to have an opinion about, so they either change nothing or
- * change something they should not have.
+ * The screen used to have a Simple/Everything switch, later tied to the
+ * app-wide "technical details" mode. In Simple, every row marked `advanced`
+ * vanished. It kept the screen short, at three costs:
  *
- * ## Why a level rather than a separate screen
+ * - A setting someone needed was invisible until they found a switch whose
+ *   name did not say "the setting you want is behind me". Search said
+ *   "technical ones are hidden" and offered to flip the whole app into
+ *   developer mode to show one row.
+ * - Turning it on to reach one control also changed what the player, the
+ *   source list and every error message showed, because the switch meant both.
+ * - A whole page could empty itself, which reads as settings failing to load.
  *
- * The obvious fix — move the technical rows to an "Advanced" tab — is what the
- * screen already tried, and it does not work, because "advanced" is not a
- * category. The technical controls are *about* the same subjects as the simple
- * ones: how many providers a search asks is a search setting, and the probe
- * budget is a playback setting. Grouping by audience rather than by subject
- * puts two halves of one topic in two places, and the reader has to know which
- * half they need before they can look.
+ * ## The rule now
  *
- * So the grouping stays by subject and the *level* filters within it. A row
- * marked `advanced` disappears in Simple, and a group whose rows have all
- * disappeared hides itself — which is what stops Simple mode from being a page
- * of empty headings.
+ * Every setting is always reachable. A row marked `advanced` sits under its
+ * own group's **More options**, next to the everyday rows on the same
+ * subject, folded until asked for. A search shows every row it matches,
+ * folded or not, because someone who typed the name of a setting has already
+ * asked for it. The technical-details mode is left to mean one thing: how much
+ * of the app's workings the rest of the app shows.
  *
  * ## What `advanced` means
  *
- * Not "rarely used" and not "dangerous". It means: **understanding the label
- * requires knowing how this app is built.** A control whose effect a viewer can
- * describe without that — "keep playing when I minimise", "where downloads go",
- * "subtitle size" — is basic however obscure it is. A control whose label names
- * a component, a protocol or an internal policy is advanced however useful.
+ * Unchanged: **understanding the label requires knowing how this app is
+ * built**, or the setting only matters once something has gone wrong. Not
+ * "rare" and not "dangerous". A control whose effect a viewer can describe
+ * without that — "where downloads go", "subtitle size" — is basic however
+ * obscure it is.
  *
- * That test is the reason the default is Simple. Everything is still one click
- * away and nothing is hidden permanently; the toggle says how many rows are
- * being held back, so nobody has to wonder whether the screen is missing
- * something.
+ * Pure and in a `.ts` because Node's type stripping cannot load JSX, and this
+ * is the half worth testing.
  */
 
-export type SettingsLevel = 'simple' | 'everything';
+export type RowLevel = 'basic' | 'advanced';
+
+export interface RowState {
+  /** Something is typed in "Find a setting". */
+  searching: boolean;
+  /** This row, or the group around it, matches what is typed. */
+  matched: boolean;
+  /** The row's group has its More options open. */
+  moreOpen: boolean;
+}
 
 /**
- * Whether a row or group at `rowLevel` should render.
+ * Whether a row is drawn.
  *
- * Defaults to `basic` — an unmarked row is one nobody has classified, and
- * hiding those would make Simple mode silently lose settings as the screen
- * grows. The cost of the wrong default is a Simple screen longer than it should
- * be, which is recoverable; the cost of the other default is a setting that
- * vanishes and nobody notices.
- *
- * Lives in a `.ts` rather than beside the provider because Node's type
- * stripping cannot load JSX, and this is the half worth testing.
+ * An unclassified row is basic: the cost of that default is a group a little
+ * longer than it should be, which someone will notice; the cost of the other
+ * is a setting nobody can see, which nobody will.
  */
-export function shouldShow(
-  level: SettingsLevel,
-  rowLevel: 'basic' | 'advanced' = 'basic'
-): boolean {
-  return level === 'everything' || rowLevel === 'basic';
+export function rowVisible(level: RowLevel = 'basic', state: RowState): boolean {
+  if (state.searching) return state.matched;
+  return level === 'basic' || state.moreOpen;
+}
+
+/**
+ * Whether a group offers More options.
+ *
+ * Not while searching: the search already shows every folded row it found,
+ * and a toggle beside a result would only hide it again.
+ */
+export function offersMoreOptions(foldedCount: number, searching: boolean): boolean {
+  return foldedCount > 0 && !searching;
 }

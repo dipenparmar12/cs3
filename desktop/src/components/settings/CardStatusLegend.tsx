@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { Button } from '../ui';
 import { AlertTriangle, Check, Download, DownloadCloud, RotateCcw, Zap } from 'lucide-react';
 
 import { CardBadge, badgeLabel } from '../../utils/cardState';
@@ -104,9 +105,9 @@ export const CardStatusLegend: React.FC = () => {
       </ul>
 
       <div className="card-legend__actions">
-        <button className="btn btn-secondary" onClick={clearVisits} disabled={clearing}>
+        <Button size="compact" onClick={clearVisits} loading={clearing} disabled={clearing}>
           {clearing ? 'Clearing…' : 'Forget which titles I have opened'}
-        </button>
+        </Button>
         {status && <span className="muted">{status}</span>}
       </div>
     </div>

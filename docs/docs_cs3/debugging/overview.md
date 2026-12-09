@@ -8,14 +8,14 @@
 | Failure tuples (provider, query, item, address) | `cs3-diagnostics.json` (`DiagnosticsLog`) | `CopyErrorButton` ("current" report vs full), `diagnostics:report` |
 | Durable tally of distinct extension problems | `cs3-extension-issues.json` (`ExtensionIssueLog`) | Settings → Extension issues (`issues:list/annotate/report/clear`) |
 | Sidecar stderr (plugin logs, JVM) | folded into the log with level/tag/cause (`sidecarStderr.ts`) | log query by `source` |
-| Startup stages and main-thread stalls | `startupProfile.ts` | `app:getStartupProfile` → Settings → Advanced → Startup profile (Developer mode) |
+| Startup stages and main-thread stalls | `startupProfile.ts` | `app:getStartupProfile` → Settings → Help & repair → Reports for troubleshooting → Startup profile |
 | Per-attempt playback telemetry | `PlaybackEngine` records | `media:getPlaybackDiagnostics(sessionId?)`; Developer-mode overlays |
 | Provider health / scores | `cs3-provider-analytics.json` | Settings → Provider ranking (`analytics:getLeaderboard`) |
 | Provider internals (live) | `ProviderInspector` | **F12** (Developer mode) |
-| Runtime state | `runtime:getStatus` | Settings → Setup & repair (reports `stale`) |
-| Network reachability | `network:test` | Settings → Connection |
+| Runtime state | `runtime:getStatus` | Settings → Help & repair (reports `stale`) |
+| Network reachability | `network:test` | Settings → Help & repair → Sites that will not load |
 
-Turn on **Developer mode** (Settings → Advanced; a deliberately *basic* row) before debugging: it reveals the transformation
+Turn on **Developer mode** (Settings → Help & repair → Show technical details) before debugging: it reveals the transformation
 plan, swarm stats, ranking criteria, codecs, the full `repository ▸ extension ▸ provider` chain and original error text.
 Developer mode is a renderer reveal; the data channels themselves are unconditional.
 

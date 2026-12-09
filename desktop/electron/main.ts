@@ -550,7 +550,7 @@ const torrentEngine = new TorrentEngine({
    * A getter, not a value. Read once at construction this would need a restart
    * to take effect, and a privacy switch that only applies next launch is one
    * the user has to be told about to trust. Consulted per magnet instead, so
-   * Settings → Connection stops the very next request.
+   * Settings → Help & repair → Sites that will not load stops the very next request.
    */
   httpMetadataCache: () => datastore.getBool('torrent_http_metadata_cache', true, true),
 });
@@ -2437,7 +2437,9 @@ const SHUTDOWN_DEADLINE_MS = 5_000;
 async function shutdownServices(): Promise<void> {
   // Nothing else may schedule work once we are going away.
   background.stop();
-  downloadService.stop();
+  // Started now, awaited below with the other child processes: the flushes in
+  // between must not wait on it.
+  const downloadsStopped = downloadService.stop();
   extensionUpdater.stop();
   // Installs already running finish or die with the sidecar; nothing new starts.
   extensionJobs.cancelQueued();
@@ -2480,6 +2482,8 @@ async function shutdownServices(): Promise<void> {
   await mpvEngine.shutdown();
   // A controlled VLC is our child process; without this it outlives the app.
   await externalPlayers.shutdown();
+  // aria2c is a child process too, and on Windows often a shim's child.
+  await downloadsStopped;
   // The torrent client holds sockets and file handles; tearing it down cleanly
   // prevents a zombie process and a locked cache directory on next launch.
   await torrentEngine.destroy();
@@ -5727,7 +5731,7 @@ ipcMain.handle('download:enqueue', async (_, task: DownloadTask) => {
 ipcMain.handle('download:request', async (_, task: DownloadTask) => {
   try {
     if (privacyMode.isActive() && !privacyMode.getState().settings.allowDownloads) {
-      return { ok: false, error: 'Downloads are turned off in Incognito.', action: 'refused', message: 'Downloads are turned off in Incognito. Change this in Settings → General → Privacy.' };
+      return { ok: false, error: 'Downloads are turned off in Incognito.', action: 'refused', message: 'Downloads are turned off in Incognito. Change this in Settings → Privacy & safety.' };
     }
     return await downloadService.request(task);
   } catch (error) {

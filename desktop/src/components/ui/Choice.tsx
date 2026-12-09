@@ -110,6 +110,8 @@ export const Switch: React.FC<{
     <span className="ui-switch__track" aria-hidden>
       <span className="ui-switch__thumb" />
     </span>
-    {stateLabel === null ? null : <span>{stateLabel ?? (checked ? 'On' : 'Off')}</span>}
+    {stateLabel === null ? null : (
+      <span className="ui-switch__state">{stateLabel ?? (checked ? 'On' : 'Off')}</span>
+    )}
   </button>
 );

@@ -80,7 +80,8 @@ win:
 #
 # With no identity, electron-builder leaves the bundle unsigned and
 # `scripts/after-pack.cjs` signs it ad hoc so it launches on Apple silicon. Such
-# a build is a preview: the release workflow publishes it only as a prerelease.
+# a build is unsigned: it is released with the first-launch steps in the notes,
+# unless `REQUIRE_SIGNING` is set (docs/release/distribution.md).
 mac:
   icon: build/icon.icns
   category: public.app-category.entertainment

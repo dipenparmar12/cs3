@@ -70,11 +70,17 @@ Opened from Navbar (.torrent) or a magnet: "Reading the torrent…", file list w
 **Stream this file now** and **Download only this file**, info hash.
 
 ## Settings (`SettingsView.tsx`)
-Left column nav (+ search "Find a setting"): **General**, **Playback**, **Torrent & Indexer Sources**, **Downloads**, **Connection**,
-**Setup & repair** (components: ffmpeg/ffprobe/mpv/aria2c/yt-dlp), **Advanced**, **Everything on one page**. Panels include
-Search, adult content, provider ranking & privacy, Storage/Starting downloads/Removing downloads/Download engines, Torrents,
-Developer mode, diagnostics (logs, startup profile, extension issues), backup/restore, About/Licences, region settings,
-subtitle appearance, and (inside Playback) the player shortcuts reference and Incognito settings. Simple vs Everything switch states what it is holding back.
+Left column nav (+ search "Find a setting"): **General**, **Playback**, **Subtitles**, **Downloads**, **Sources**,
+**Privacy & safety**, **Storage & backup**; then **Help & repair** (parts of the app — extension engine, download tools,
+audio & video converter; badge counts what is missing — plus sites that will not load, the **Technical details** switch and
+the folded reports for troubleshooting), **Keyboard shortcuts**, **About**; then **All settings on one page**. Each page is a
+heading and one line, then titled groups of rows on one card; every row says in one plain line what it does, with the long
+text behind ⓘ. Rarer rows fold under each group's **More options**; a search shows them wherever they match, grouped by page.
+Panels include Home rows, regions, poster marks, the player and other players, subtitle appearance, download folder and
+confirmations, finding videos (prefetch, find other copies, how many sources at once), torrent sites and quality filters,
+source scores (provider ranking), Incognito, adult content, erase my data, the extension sandbox, storage, backup/restore
+and Android import, blocked-site DNS ("Look up sites with"), diagnostics (startup profile, playback sessions, extension
+issues, provider errors), updates, support, developer and licences. A one-line Support strip sits at the top of General (dismissible; the full entry stays under About).
 
 ## Player — see [../architecture/player.md](../architecture/player.md)
 

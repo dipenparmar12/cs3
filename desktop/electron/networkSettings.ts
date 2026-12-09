@@ -1,5 +1,6 @@
 import { app, session } from 'electron';
 import type { DatastoreManager } from './datastore';
+import { RECOMMENDED_DNS_SERVERS } from '../src/utils/dnsChoice.ts';
 
 /**
  * DNS configuration, because DNS is this app's most common single point of
@@ -147,7 +148,8 @@ export const DNS_PRESETS: DnsPreset[] = [
  */
 const DEFAULTS: NetworkSettings = {
   dnsMode: 'automatic',
-  dnsServers: ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query'],
+  // Shared with the settings screen, whose "Recommended" entry is this list.
+  dnsServers: [...RECOMMENDED_DNS_SERVERS],
 };
 
 export class NetworkSettingsStore {
@@ -182,7 +184,7 @@ export class NetworkSettingsStore {
     return settings;
   }
 
-  /** Back to the OS resolver, which is the state that is always recoverable. */
+  /** Back to the out-of-the-box setting: encrypted lookup that falls back to the system's. */
   public reset(): NetworkSettings {
     return this.set(DEFAULTS);
   }
