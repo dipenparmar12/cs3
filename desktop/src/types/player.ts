@@ -83,6 +83,8 @@ export interface StoredPlayerPreferences {
   floatingMode: 'mini' | 'floating' | 'pip' | 'background';
   backgroundPlayback: 'continue' | 'audio-only' | 'pause';
   alwaysOnTop: boolean;
+  /** The small in-app player floats above other apps while the viewer is in one. */
+  floatWhenAway?: boolean;
   wheelAction?: WheelAction;
 }
 
@@ -155,6 +157,8 @@ export interface FloatingPlayerPayload {
   subtitlePosition: number;
   hasNextEpisode: boolean;
   hasPrevEpisode: boolean;
+  /** Opened because the viewer switched to another app: shown without taking focus from it. */
+  inBackground?: boolean;
 }
 
 export interface FloatingPlayerStateSnapshot {

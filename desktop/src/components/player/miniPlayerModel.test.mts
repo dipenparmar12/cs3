@@ -4,6 +4,7 @@ import {
   computeFloatingWindowBounds,
   isPointerTap,
   resolveFloatingPresentation,
+  shouldFloatWhileAway,
   shouldHandlePlayerKeydown,
 } from './miniPlayerModel.ts';
 
@@ -154,4 +155,27 @@ test('floating window bounds clamp cleanly inside display work area', () => {
 test('pointer tap distinguishes small clicks from window drags', () => {
   assert.equal(isPointerTap(100, 100, 103, 104), true);
   assert.equal(isPointerTap(100, 100, 110, 100), false);
+});
+
+test('the small player floats while the viewer is in another app, and only then', () => {
+  const playing = {
+    enabled: true,
+    floatingMode: 'mini' as const,
+    showingMini: true,
+    isPlaying: true,
+    isNativeEngine: false,
+    protectedVideo: false,
+    alreadyFloating: false,
+  };
+  assert.equal(shouldFloatWhileAway(playing), true);
+  // Each condition alone keeps the film where it is.
+  assert.equal(shouldFloatWhileAway({ ...playing, enabled: false }), false, 'setting off');
+  for (const floatingMode of ['floating', 'pip', 'background'] as const) {
+    assert.equal(shouldFloatWhileAway({ ...playing, floatingMode }), false, `${floatingMode} already floats or shows no picture`);
+  }
+  assert.equal(shouldFloatWhileAway({ ...playing, showingMini: false }), false, 'full player or hidden');
+  assert.equal(shouldFloatWhileAway({ ...playing, isPlaying: false }), false, 'paused: nothing to watch');
+  assert.equal(shouldFloatWhileAway({ ...playing, isNativeEngine: true }), false, 'mpv has no stream to hand over');
+  assert.equal(shouldFloatWhileAway({ ...playing, protectedVideo: true }), false, 'privacy covers the video');
+  assert.equal(shouldFloatWhileAway({ ...playing, alreadyFloating: true }), false, 'one floating window');
 });

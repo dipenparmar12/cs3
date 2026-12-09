@@ -1126,6 +1126,8 @@ export interface CloudStreamElectronAPI {
         backgroundPlayback: 'continue' | 'audio-only' | 'pause';
         /** Pin the app above other windows while a floating player is showing. */
         alwaysOnTop: boolean;
+        /** The small in-app player floats above other apps while the viewer is in one. */
+        floatWhenAway: boolean;
         /** Mouse wheel scroll action in player: 'volume' (default) or 'seek' (timeline). */
         wheelAction?: 'volume' | 'seek';
       };
@@ -1145,6 +1147,7 @@ export interface CloudStreamElectronAPI {
     floatingMode?: 'mini' | 'floating' | 'pip' | 'background';
     backgroundPlayback?: 'continue' | 'audio-only' | 'pause';
     alwaysOnTop?: boolean;
+    floatWhenAway?: boolean;
     wheelAction?: 'volume' | 'seek';
   }) => Promise<Envelope>;
   onPlayerPreferencesChanged: (
@@ -1186,6 +1189,8 @@ export interface CloudStreamElectronAPI {
   getWindowFullScreen: () => Promise<Envelope & { fullScreen: boolean }>;
   /** Every fullscreen transition, including F11 and the View menu. */
   onWindowFullScreenChanged: (callback: (fullScreen: boolean) => void) => () => void;
+  /** The viewer came back to CloudStream (true) or switched to another app (false). */
+  onWindowInAppChanged: (callback: (inApp: boolean) => void) => () => void;
   /**
    * Pins mpv's own window, for a stream the native engine is holding.
    *
@@ -2493,6 +2498,7 @@ const api: CloudStreamElectronAPI = {
   setWindowFullScreen: (fullScreen) => ipcRenderer.invoke('window:setFullScreen', fullScreen),
   getWindowFullScreen: () => ipcRenderer.invoke('window:getFullScreen'),
   onWindowFullScreenChanged: (callback) => subscribe('window:fullScreenChanged', callback),
+  onWindowInAppChanged: (callback) => subscribe('window:inAppChanged', callback),
   setMpvOnTop: (onTop) => ipcRenderer.invoke('mpv:setOnTop', onTop),
   setMpvVideoEnabled: (enabled) => ipcRenderer.invoke('mpv:setVideoEnabled', enabled),
   listSourceProfiles: () => ipcRenderer.invoke('profiles:list'),

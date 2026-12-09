@@ -12,7 +12,7 @@ import { playUnlessBlocked } from './playbackPrivacy';
  *
  * | Mechanism | Moves | Works when |
  * |---|---|---|
- * | In-app mini player | nothing — a CSS geometry change | always, but only while this app is the front window |
+ * | In-app mini player | nothing — a CSS geometry change | always, but only while this app is the front window; while the viewer is in another app it moves to the floating window (`VideoPlayer`, `floatWhenAway`) |
  * | Native Picture-in-Picture | the `<video>` element's rendering surface, to an OS window | only while the element is what is playing |
  * | App window always-on-top | a window level | always, whatever is inside the window |
  * | mpv `ontop` | a window level | only while the native engine holds the stream |

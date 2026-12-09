@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFlash } from '../utils/useFlash';
 import { useOnline } from '../utils/useOnline';
@@ -35,6 +35,7 @@ import type {
 import {
   isPointerTap,
   resolveFloatingPresentation,
+  shouldFloatWhileAway,
   shouldHandlePlayerKeydown,
 } from './player/miniPlayerModel';
 import type { MpvSnapshot } from '../types/mpv';
@@ -501,6 +502,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [floatingMode, setFloatingMode] = useState<FloatingMode>('mini');
   const [backgroundPlayback, setBackgroundPlayback] = useState<BackgroundPlayback>('continue');
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [floatWhenAway, setFloatWhenAway] = useState(true);
   const [wheelAction, setWheelAction] = useState<'volume' | 'seek'>('volume');
   const wheelActionRef = useRef<'volume' | 'seek'>('volume');
   wheelActionRef.current = wheelAction;
@@ -2968,6 +2970,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setFloatingMode(preferences.floatingMode ?? 'mini');
       setBackgroundPlayback(preferences.backgroundPlayback ?? 'continue');
       setAlwaysOnTop(preferences.alwaysOnTop === true);
+      setFloatWhenAway(preferences.floatWhenAway !== false);
       const action = preferences.wheelAction === 'seek' ? 'seek' : 'volume';
       setWheelAction(action);
       wheelActionRef.current = action;
@@ -2997,6 +3000,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (prefs.floatingMode) setFloatingMode(prefs.floatingMode);
       if (prefs.backgroundPlayback) setBackgroundPlayback(prefs.backgroundPlayback);
       if (typeof prefs.alwaysOnTop === 'boolean') setAlwaysOnTop(prefs.alwaysOnTop);
+      if (typeof prefs.floatWhenAway === 'boolean') setFloatWhenAway(prefs.floatWhenAway);
       if (prefs.wheelAction) {
         const action = prefs.wheelAction === 'seek' ? 'seek' : 'volume';
         setWheelAction(action);
@@ -4491,7 +4495,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     volume,
   ]);
 
-  const enterWindowsFloating = useCallback(async () => {
+  const enterWindowsFloating = useCallback(async (inBackground = false) => {
     if (privacy.state !== 'open') {
       privacy.requestPlay();
       return;
@@ -4506,7 +4510,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       videoRef.current?.pause();
       setFloatingWindowOpen(true);
       onHideForFloating?.();
-      await window.cloudstream.openFloatingPlayer(payload);
+      await window.cloudstream.openFloatingPlayer(inBackground ? { ...payload, inBackground } : payload);
       return;
     }
     if (floating.isPipSupported) {
@@ -4589,6 +4593,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     });
 
     const offClosed = api.onFloatingPlayerClosed(({ restoreMain, state }) => {
+      const returning = awayFloatRef.current === 'returning';
+      awayFloatRef.current = null;
       setFloatingWindowOpen(false);
       applySnapshot(state, restoreMain);
       if (state?.ended && nextEpisode && onSelectEpisode && !upNextDismissed) {
@@ -4596,11 +4602,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return;
       }
       if (restoreMain) {
-        onExpand?.();
+        // Floated because the viewer left: back into the corner it came from.
+        if (returning) onMinimize?.();
+        else onExpand?.();
       }
     });
 
     const offAction = api.onFloatingPlayerAction((action) => {
+      // Expand or the privacy key in the floating window is the viewer's own
+      // choice, not a return to the app: it is not undone into the corner.
+      if (action === 'expand' || action === 'protect') awayFloatRef.current = null;
       if (action === 'next' && nextEpisode && onSelectEpisode) {
         onSelectEpisode(nextEpisode);
       } else if (action === 'prev' && previousEpisode && onSelectEpisode) {
@@ -4615,7 +4626,41 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       offClosed();
       offAction();
     };
-  }, [activeSubtitle, isConverted, nextEpisode, onExpand, onSelectEpisode, prepared?.playbackUrl, previousEpisode, upNextDismissed]);
+  }, [activeSubtitle, isConverted, nextEpisode, onExpand, onMinimize, onSelectEpisode, prepared?.playbackUrl, previousEpisode, upNextDismissed]);
+
+  /**
+   * The small player floats above other apps while the viewer is in one.
+   *
+   * Drawn inside CloudStream's window, the corner player went behind whatever
+   * the viewer switched to. Leaving with it playing moves the film to the
+   * floating window (shown without taking focus); coming back puts it in the
+   * corner again. Only a float this opened is undone: one the viewer opened
+   * stays. Not for the native engine, whose picture is mpv's own window (the
+   * window pin covers it), nor while privacy has the video covered.
+   */
+  const awayFloatRef = useRef<'away' | 'returning' | null>(null);
+  const onInAppChanged = useEffectEvent((inApp: boolean) => {
+    if (inApp) {
+      if (awayFloatRef.current === 'away' && floatingWindowOpenRef.current) {
+        awayFloatRef.current = 'returning';
+        void window.cloudstream?.closeFloatingPlayer?.({ restoreMain: true });
+      }
+      return;
+    }
+    const float = shouldFloatWhileAway({
+      enabled: floatWhenAway,
+      floatingMode,
+      showingMini: showMini,
+      isPlaying,
+      isNativeEngine,
+      protectedVideo: privacy.state !== 'open',
+      alreadyFloating: floatingWindowOpenRef.current || floating.isPip,
+    });
+    if (!float || !window.cloudstream?.openFloatingPlayer) return;
+    awayFloatRef.current = 'away';
+    void enterWindowsFloating(true);
+  });
+  useEffect(() => window.cloudstream?.onWindowInAppChanged?.(onInAppChanged), []);
 
   // If the viewer clicks "Return" in the app while the Windows floating player is open, close it cleanly.
   useEffect(() => {
@@ -4628,8 +4673,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   buildFloatingPayloadRef.current = buildFloatingPayload;
 
   // Keep the Windows floating window synced if the episode/source changes (e.g. Next Episode).
+  // Not when it opens: the open carried the payload, and this video is paused by
+  // then, so a second payload here made the floating window start paused.
+  const floatingSyncedRef = useRef(false);
   useEffect(() => {
-    if (!floatingWindowOpen) return;
+    if (!floatingWindowOpen) {
+      floatingSyncedRef.current = false;
+      return;
+    }
+    if (!floatingSyncedRef.current) {
+      floatingSyncedRef.current = true;
+      return;
+    }
     const payload = buildFloatingPayloadRef.current();
     if (!payload) return;
     videoRef.current?.pause();
