@@ -25,6 +25,7 @@ import type {
 import { useFlash } from '../../utils/useFlash';
 import { formatBytes } from '../../utils/format';
 import { InfoHint } from './InfoHint';
+import { Button } from '../ui';
 import {
   GROUP_LABELS,
   GROUP_ORDER,
@@ -190,8 +191,8 @@ export const BackupPanel: React.FC = () => {
   return (
     <div className="backup-panel">
       <p className="backup-panel__lede">
-        Your library, history, saved pages, settings and extensions — in one file, restored as much
-        or as little as you like.
+        Save your library, history, settings and extensions to one file. Restore all of it, or just
+        the parts you choose.
         <InfoHint label="What a backup holds">
           Everything needed to make another computer into this one: the library and where you got
           to, watch history, saved pages and searches, your download list, every setting, which
@@ -204,14 +205,25 @@ export const BackupPanel: React.FC = () => {
 
       {!analysis && (
         <div className="backup-panel__actions">
-          <button type="button" className="btn btn-primary" onClick={() => void exportNow()} disabled={busy !== null}>
-            {busy === 'export' ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
-            Export my data
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={() => void chooseFile()} disabled={busy !== null}>
-            {busy === 'choose' ? <Loader2 size={15} className="spin" /> : <Upload size={15} />}
+          <Button
+            size="compact"
+            variant="prominent"
+            icon={Download}
+            loading={busy === 'export'}
+            onClick={() => void exportNow()}
+            disabled={busy !== null}
+          >
+            Save a backup
+          </Button>
+          <Button
+            size="compact"
+            icon={Upload}
+            loading={busy === 'choose'}
+            onClick={() => void chooseFile()}
+            disabled={busy !== null}
+          >
             Restore from a backup…
-          </button>
+          </Button>
         </div>
       )}
 

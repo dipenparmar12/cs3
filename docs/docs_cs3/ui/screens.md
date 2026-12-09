@@ -70,11 +70,16 @@ Opened from Navbar (.torrent) or a magnet: "Reading the torrent…", file list w
 **Stream this file now** and **Download only this file**, info hash.
 
 ## Settings (`SettingsView.tsx`)
-Left column nav (+ search "Find a setting"): **General**, **Playback**, **Torrent & Indexer Sources**, **Downloads**, **Connection**,
-**Setup & repair** (components: ffmpeg/ffprobe/mpv/aria2c/yt-dlp), **Advanced**, **Everything on one page**. Panels include
-Search, adult content, provider ranking & privacy, Storage/Starting downloads/Removing downloads/Download engines, Torrents,
-Developer mode, diagnostics (logs, startup profile, extension issues), backup/restore, About/Licences, region settings,
-subtitle appearance, and (inside Playback) the player shortcuts reference and Incognito settings. Simple vs Everything switch states what it is holding back.
+Left column nav (+ search "Find a setting"): **General**, **Playback**, **Subtitles**, **Downloads**, **Privacy & safety**;
+under *Sources & connection*: **Sources**, **Connection**; under *App*: **Storage & backup**, **Setup & repair** (components:
+ffmpeg/ffprobe/mpv/aria2c/yt-dlp; badge counts what is missing), **Keyboard shortcuts**, **Advanced**, **About**; then
+**All settings on one page**, and the **Technical details** switch (the Simple/Everything level). Each page is a heading and one
+line, then titled groups of rows on one card; every row says in one plain line what it does, with the long text behind ⓘ.
+Panels include search behaviour, Home rows, regions, poster marks, the player and other players, subtitle appearance,
+download folder and confirmations, Incognito, adult content, erase my data, the extension sandbox, torrent sites and quality
+filters, source scores (provider ranking), blocked-site DNS, storage, backup/restore and Android import, diagnostics (startup
+profile, playback sessions, extension issues, provider errors; technical details only), updates, support, developer and
+licences. A one-line Support strip sits at the top of General (dismissible; the full entry stays under About).
 
 ## Player — see [../architecture/player.md](../architecture/player.md)
 

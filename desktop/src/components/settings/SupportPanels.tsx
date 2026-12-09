@@ -15,7 +15,7 @@ import { Button } from '../ui';
  *
  * Two sections that sit next to each other and stay independent: dismissing
  * the support card hides one card, never the developer's details or the
- * donation methods, which stay under Settings → About & support.
+ * donation methods, which stay under Settings → About.
  *
  * Every destination comes from `config/publicInfo.ts`. A method that is not
  * configured is not drawn — the card says so in one line rather than offering
@@ -107,41 +107,72 @@ const NoDonationMethods: React.FC = () => {
 };
 
 /**
- * The prominent card at the top of Settings. Dismissible with a quiet ×; the
- * same methods stay reachable under About & support.
+ * The support card at the top of Settings: first, as requirement 105 asks, but
+ * one line tall. It names the ask once and offers the configured methods as
+ * buttons that say where they go; everything longer is under About.
+ * Dismissible with a quiet ×, and restorable from there.
  */
 export const SupportCard: React.FC<{ onDismiss: () => void; onShowMore: () => void }> = ({
   onDismiss,
   onShowMore,
 }) => {
   const methods = usableDonationMethods();
+  const { message: copied, flash } = useFlash<string>(2000);
   return (
-    <section className="support-card" aria-labelledby="support-card-title">
-      <Button
-        variant="ambient"
-        size="compact"
-        iconOnly
-        icon={X}
-        className="support-card__dismiss"
-        onClick={onDismiss}
-        aria-label="Hide this card"
-        title="Hide this card — it stays available under About & support"
-      />
-      <div className="support-card__head">
-        <Heart size={16} aria-hidden className="support-card__icon" />
-        <h3 id="support-card-title">Support CS3</h3>
+    <section className="support-strip" aria-labelledby="support-card-title">
+      <Heart size={18} aria-hidden className="support-strip__icon" />
+      <div className="support-strip__text">
+        <strong id="support-card-title">Enjoying CloudStream?</strong>
+        <span>It is free. A small contribution helps keep it going.</span>
       </div>
-      <p className="support-card__lede">{SUPPORT_LEDE}</p>
-      {methods.length > 0 ? <DonationMethodList methods={methods} /> : <NoDonationMethods />}
-      <Button variant="ambient" size="compact" className="support__inline-link support-card__more" onClick={onShowMore}>
-        About the developer
-      </Button>
+      <div className="support-strip__actions">
+        {methods.map((method) =>
+          method.kind === 'link' ? (
+            <Button
+              key={method.id}
+              size="compact"
+              icon={ExternalLink}
+              onClick={() => openLink(method.url)}
+              title={`Opens ${hostOf(method.url)} in your browser`}
+            >
+              {method.label}
+            </Button>
+          ) : (
+            <Button
+              key={method.id}
+              size="compact"
+              icon={copied === method.id ? Check : Copy}
+              title={`UPI ID ${method.upiId}`}
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(method.upiId.trim())
+                  .then(() => flash(method.id))
+                  .catch(() => undefined);
+              }}
+            >
+              {copied === method.id ? 'Copied' : `Copy ${method.label}`}
+            </Button>
+          )
+        )}
+        <Button size="compact" variant="ambient" onClick={onShowMore}>
+          {methods.length > 0 ? 'More' : 'Ways to help'}
+        </Button>
+        <Button
+          variant="ambient"
+          size="compact"
+          iconOnly
+          icon={X}
+          onClick={onDismiss}
+          aria-label="Hide this card"
+          title="Hide this card — it stays available under About"
+        />
+      </div>
     </section>
   );
 };
 
 /**
- * The smaller entry under About & support: the same methods, plus the way back
+ * The smaller entry under About: the same methods, plus the way back
  * to the prominent card once it has been hidden.
  */
 export const SupportSettings: React.FC<{ cardDismissed: boolean; onRestoreCard: () => void }> = ({

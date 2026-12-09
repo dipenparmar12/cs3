@@ -97,7 +97,7 @@ export const RegionOnboarding: React.FC = () => {
 
         <p className="region-onboarding__next">
           Nothing else to set up: after Continue, CloudStream installs and switches everything on in the
-          background — search and press Play. Settings → Regions and the Extensions screen change any of it.
+          background — search and press Play. Settings → General → Regions and the Extensions screen change any of it.
         </p>
 
         {error && <p className="region-onboarding__error">{error}</p>}

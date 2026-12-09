@@ -96,7 +96,7 @@ export function planSandbox(input: SandboxInput): SandboxPlan {
         (input.packaged
           ? 'Reinstall the app to restore it.'
           : 'Run `bun run setup` in desktop/ to build it.') +
-        ' Settings → Extensions can also run them without the sandbox.',
+        ' Settings → Privacy & safety can also run them without the sandbox.',
     };
   }
 

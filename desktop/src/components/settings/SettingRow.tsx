@@ -23,7 +23,17 @@ import { useSettingCollapse } from './useSettingCollapse';
  */
 interface SettingRowProps {
   label: string;
+  /**
+   * One plain sentence under the label saying what the setting does, always
+   * visible. For a viewer who has never met the setting, this line is the
+   * difference between deciding and guessing; the ⓘ holds the long version.
+   */
+  description?: React.ReactNode;
   hint?: React.ReactNode;
+  /**
+   * Live state the control cannot show itself: a folder path, "Checking…",
+   * a version. Never an echo of the switch or menu beside it.
+   */
   note?: React.ReactNode;
   children: React.ReactNode;
   /** Stacks the control under the label, for controls that need the width. */
@@ -40,11 +50,18 @@ interface SettingRowProps {
 
 /** Whether a row with these props is left by the current search. */
 function rowMatches(query: string, props: Partial<SettingRowProps>): boolean {
-  return matchesSettingQuery(query, props.label, props.note, props.hint, props.keywords);
+  return matchesSettingQuery(
+    query,
+    props.label,
+    props.description,
+    props.note,
+    props.hint,
+    props.keywords
+  );
 }
 
 export const SettingRow: React.FC<SettingRowProps> = (props) => {
-  const { label, hint, note, children, stacked = false, level = 'basic' } = props;
+  const { label, description, hint, note, children, stacked = false, level = 'basic' } = props;
   const query = useSettingsQuery();
   const groupMatched = useContext(GroupMatchContext);
   if (!shouldShow(useSettingsLevel(), level)) return null;
@@ -52,10 +69,11 @@ export const SettingRow: React.FC<SettingRowProps> = (props) => {
   return (
     <div className={`setting-row${stacked ? ' setting-row--stacked' : ''}`}>
       <div className="setting-row__label">
-        <span>
+        <span className="setting-row__title">
           {label}
           {hint && <InfoHint label={`About ${label}`}>{hint}</InfoHint>}
         </span>
+        {description && <span className="setting-row__description">{description}</span>}
         {note && <span className="setting-row__note">{note}</span>}
       </div>
       <div className="setting-row__control">{children}</div>
@@ -72,27 +90,40 @@ export const SettingGroup: React.FC<{
   level?: 'basic' | 'advanced';
   /** An explanation for the whole group, behind the ⓘ beside its title. */
   hint?: React.ReactNode;
+  /** One plain line under the title saying what the group is for. */
+  description?: React.ReactNode;
   /** Other words someone might search for this group by. */
   keywords?: string;
   storageKey?: string;
+  /**
+   * Off by default: a chevron on every heading is one more thing to read, and
+   * a settings page is short enough to scroll. Reserved for groups that are
+   * reference material rather than choices (the poster legend, the shortcut
+   * list), which start folded.
+   */
   collapsible?: boolean;
+  /** Whether a collapsible group starts folded before the viewer has chosen. */
+  defaultCollapsed?: boolean;
 }> = ({
   title,
   icon,
   children,
   level = 'basic',
   hint,
+  description,
   keywords,
   storageKey,
-  collapsible = true,
+  collapsible = false,
+  defaultCollapsed = false,
 }) => {
   const settingsLevel = useSettingsLevel();
   const query = useSettingsQuery();
-  const [isCollapsed, toggleCollapse] = useSettingCollapse(storageKey || title);
+  const [isCollapsed, toggleCollapse] = useSettingCollapse(storageKey || title, defaultCollapsed);
 
   if (!shouldShow(settingsLevel, level)) return null;
 
-  const groupMatched = query !== '' && matchesSettingQuery(query, title, keywords, hint);
+  const groupMatched =
+    query !== '' && matchesSettingQuery(query, title, description, keywords, hint);
 
   /**
    * A group whose every row hid itself hides too.
@@ -123,47 +154,46 @@ export const SettingGroup: React.FC<{
 
   return (
     <section className={`setting-group${effectiveCollapsed ? ' setting-group--collapsed' : ''}`}>
-      <h3
-        className={`setting-group__head${collapsible ? ' setting-group__head--collapsible' : ''}`}
-        onClick={collapsible ? toggleCollapse : undefined}
-        role={collapsible ? 'button' : undefined}
-        tabIndex={collapsible ? 0 : undefined}
-        aria-expanded={collapsible ? !effectiveCollapsed : undefined}
-        onKeyDown={
-          collapsible
-            ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  toggleCollapse();
+      <header className="setting-group__header">
+        <h3
+          className={`setting-group__head${collapsible ? ' setting-group__head--collapsible' : ''}`}
+          onClick={collapsible ? toggleCollapse : undefined}
+          role={collapsible ? 'button' : undefined}
+          tabIndex={collapsible ? 0 : undefined}
+          aria-expanded={collapsible ? !effectiveCollapsed : undefined}
+          onKeyDown={
+            collapsible
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleCollapse();
+                  }
                 }
-              }
-            : undefined
-        }
-      >
-        <div className="setting-group__title-wrap">
-          {icon}
+              : undefined
+          }
+        >
+          {collapsible && (
+            <span
+              className={`setting-group__collapse-icon${
+                effectiveCollapsed ? ' setting-group__collapse-icon--collapsed' : ''
+              }`}
+              aria-hidden="true"
+            >
+              <ChevronDown size={14} />
+            </span>
+          )}
+          {icon ? <span className="setting-group__icon">{icon}</span> : null}
           <span>{title}</span>
           {hint ? (
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-              }}
-            >
+            <span onClick={(e) => e.stopPropagation()}>
               <InfoHint label={`About ${title}`}>{hint}</InfoHint>
             </span>
           ) : null}
-        </div>
-        {collapsible && (
-          <span
-            className={`setting-group__collapse-icon${
-              effectiveCollapsed ? ' setting-group__collapse-icon--collapsed' : ''
-            }`}
-            aria-hidden="true"
-          >
-            <ChevronDown size={14} />
-          </span>
-        )}
-      </h3>
+        </h3>
+        {description && !effectiveCollapsed ? (
+          <p className="setting-group__description">{description}</p>
+        ) : null}
+      </header>
       {!effectiveCollapsed && (
         <GroupMatchContext.Provider value={groupMatched}>
           <div className="setting-group__body">{children}</div>

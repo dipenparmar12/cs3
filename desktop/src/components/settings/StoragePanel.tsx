@@ -7,18 +7,24 @@
  * shown in full in developer mode; everyone gets an Open button.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { FolderOpen, HardDrive, RotateCw, Trash2 } from 'lucide-react';
+import { FolderOpen, HardDrive, Trash2 } from 'lucide-react';
 import type { StorageReport } from '../../../electron/storage/appStorage';
 import { formatBytes } from '../../utils/format';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { SettingRow } from './SettingRow';
+import { Button } from '../ui';
 
-const LOCATIONS: Array<{ id: keyof StorageReport['locations']; label: string; hint: string }> = [
-  { id: 'downloads', label: 'Downloads', hint: 'Films and episodes you asked to download. Never cleaned automatically.' },
-  { id: 'cache', label: 'Cache', hint: 'Re-creatable: anything here is fetched again when needed. Tidied automatically.' },
-  { id: 'temp', label: 'Temporary files', hint: 'Working files for things in progress. Removed when the app closes; leftovers from a crash are removed on the next launch.' },
-  { id: 'data', label: 'App data', hint: 'Your library, history, profiles, settings and extensions. Cache clearing never touches it.' },
-  { id: 'logs', label: 'Logs', hint: 'One file per launch, for diagnosing problems.' },
+const LOCATIONS: Array<{
+  id: keyof StorageReport['locations'];
+  label: string;
+  description: string;
+  hint: string;
+}> = [
+  { id: 'downloads', label: 'Downloads', description: 'Films and episodes you downloaded.', hint: 'Never cleaned automatically.' },
+  { id: 'cache', label: 'Cache', description: 'Copies that can be fetched again. Tidied automatically.', hint: 'Anything here is fetched again when needed.' },
+  { id: 'temp', label: 'Temporary files', description: 'Working files, removed when the app closes.', hint: 'Leftovers from a crash are removed on the next launch.' },
+  { id: 'data', label: 'App data', description: 'Your library, history, profiles, settings and extensions.', hint: 'Clearing the cache never touches it.' },
+  { id: 'logs', label: 'Logs', description: 'A record of each launch, for reporting problems.', hint: 'One file per launch.' },
 ];
 
 export const StoragePanel: React.FC = () => {
@@ -49,7 +55,11 @@ export const StoragePanel: React.FC = () => {
   };
 
   if (!report) {
-    return <SettingRow label="Storage">{<span className="muted">Measuring…</span>}</SettingRow>;
+    return (
+      <SettingRow label="Storage" description="Measuring how much space the app uses…">
+        {null}
+      </SettingRow>
+    );
   }
 
   const cacheTotal = report.areas.reduce((sum, area) => sum + area.bytes, 0);
@@ -57,10 +67,11 @@ export const StoragePanel: React.FC = () => {
 
   return (
     <>
-      {LOCATIONS.map(({ id, label, hint }) => (
+      {LOCATIONS.map(({ id, label, description, hint }) => (
         <SettingRow
           key={id}
           label={label}
+          description={description}
           hint={hint}
           note={
             developer ? (
@@ -73,14 +84,15 @@ export const StoragePanel: React.FC = () => {
           }
           keywords="storage disk space folder location path"
         >
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
+          <Button
+            size="compact"
+            variant="ambient"
+            icon={FolderOpen}
             title={report.locations[id]}
             onClick={() => void window.cloudstream?.openStorageLocation?.(id)}
           >
-            <FolderOpen size={14} /> Open
-          </button>
+            Open
+          </Button>
         </SettingRow>
       ))}
 
@@ -101,16 +113,17 @@ export const StoragePanel: React.FC = () => {
           }
         >
           {area.clearable ? (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
+            <Button
+              size="compact"
+              icon={Trash2}
+              loading={busy === area.id}
               disabled={busy !== null || area.bytes === 0}
               onClick={() =>
                 void run(area.id, () => window.cloudstream!.clearStorageArea(area.id), `${area.label} cleared.`)
               }
             >
-              {busy === area.id ? <RotateCw size={14} className="spin" /> : <Trash2 size={14} />} Clear
-            </button>
+              Clear
+            </Button>
           ) : (
             <span className="muted" title="Expires on its own; it refills as you use the app.">Automatic</span>
           )}
@@ -135,16 +148,16 @@ export const StoragePanel: React.FC = () => {
           }
           keywords="temp old cleanup disk space"
         >
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
+          <Button
+            size="compact"
+            icon={HardDrive}
             disabled={busy !== null}
             onClick={() =>
               void run('legacy', () => window.cloudstream!.removeLegacyTemp(), 'Old temporary folders removed.')
             }
           >
-            <HardDrive size={14} /> Remove
-          </button>
+            Remove
+          </Button>
         </SettingRow>
       )}
 

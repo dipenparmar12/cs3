@@ -19,7 +19,8 @@ import type {
   RankingCriterionInfo,
 } from '../../types/analytics';
 import { useReveal } from '../../utils/ExperienceModeContext';
-import { SettingGroup } from './SettingRow';
+import { SettingGroup, SettingRow } from './SettingRow';
+import { Button, Switch } from '../ui';
 
 /**
  * What every provider has actually done, and the score built from it.
@@ -107,7 +108,7 @@ export const ProviderRankingPanel: React.FC = () => {
   if (loading) {
     return (
       <div className="ranking__loading">
-        <Loader2 size={16} className="spin" /> Reading provider history…
+        <Loader2 size={16} className="spin" /> Reading source scores…
       </div>
     );
   }
@@ -117,92 +118,96 @@ export const ProviderRankingPanel: React.FC = () => {
       {flashMessage && <div className="settings__flash">{flashMessage}</div>}
 
       {/* --- what is collected, and the switch --------------------------- */}
-      <SettingGroup title="Provider performance" icon={<BarChart3 size={15} />}>
-
-        <label className="ranking__toggle">
-          <input
-            type="checkbox"
+      <SettingGroup
+        title="Learn which sources work"
+        icon={<BarChart3 size={15} />}
+        description="The app can keep score of which sources answer quickly and actually play, and put the good ones first."
+      >
+        <SettingRow
+          label="Keep score of sources"
+          description="Only counts: answered, how fast, whether it played. Stays on this computer."
+          hint="No titles, no searches and no viewing history are recorded, and nothing is sent anywhere — this file never leaves your machine."
+        >
+          <Switch
             checked={settings?.enabled ?? true}
-            onChange={(event) => void updateSettings({ enabled: event.target.checked })}
+            onChange={(checked) => void updateSettings({ enabled: checked })}
+            label="Keep score of sources"
           />
-          <span>
-            <strong>Measure how each provider performs</strong>
-            <em>
-              Counts only: how often a provider answered, how fast, and whether what it returned
-              played. No titles, no searches and no viewing history are recorded, and nothing is
-              sent anywhere — this file never leaves your machine.
-            </em>
-          </span>
-        </label>
-
-        <label className="ranking__toggle">
-          <input
-            type="checkbox"
+        </SettingRow>
+        <SettingRow
+          label="Put the best sources first"
+          description="Use the scores to order results and choose what plays."
+          hint="Off means the scores are still shown here but nothing acts on them."
+        >
+          <Switch
             checked={settings?.applyToRanking ?? false}
             disabled={!settings?.enabled}
-            onChange={(event) => void updateSettings({ applyToRanking: event.target.checked })}
+            onChange={(checked) => void updateSettings({ applyToRanking: checked })}
+            label="Put the best sources first"
           />
-          <span>
-            <strong>Use it to order results and pick default sources</strong>
-            <em>
-              Off means the measurements are still shown here but nothing acts on them.
-            </em>
-          </span>
-        </label>
-
-        <label className="ranking__toggle">
-          <input
-            type="checkbox"
-            checked={settings?.autoEnableProven ?? false}
-            disabled={!settings?.enabled}
-            onChange={(event) => void updateSettings({ autoEnableProven: event.target.checked })}
-          />
-          <span>
-            <strong>Turn on providers that prove themselves</strong>
-            <em>
-              A provider you have switched off is re-enabled once it scores{' '}
-              {settings?.autoEnableMinScore ?? 70} or better over{' '}
-              {settings?.autoEnableMinSamples ?? 25} recorded outcomes. Nothing is ever switched
-              off automatically.
-            </em>
-          </span>
-        </label>
-
-        <div className="ranking__actions">
-          <button
-            className="btn btn-secondary"
-            onClick={async () => {
-              const response = await window.cloudstream?.applyProviderAutoEnable?.();
-              const count = response?.enabled?.length ?? 0;
-              say(
-                count > 0
-                  ? `Enabled ${count} provider${count === 1 ? '' : 's'}: ${response!.enabled.join(', ')}`
-                  : 'No provider has enough evidence to be enabled yet.'
-              );
-              void load();
-            }}
-          >
-            <Sparkles size={14} /> Apply now
-          </button>
-          <button
-            className="btn btn-secondary"
+        </SettingRow>
+        <SettingRow
+          label="Turn good sources back on"
+          description="Re-enable a source you switched off once it proves reliable."
+          hint={`A source you have switched off is turned back on once it scores ${
+            settings?.autoEnableMinScore ?? 70
+          } or better over ${
+            settings?.autoEnableMinSamples ?? 25
+          } recorded outcomes. Nothing is ever switched off automatically.`}
+        >
+          <>
+            <Button
+              size="compact"
+              variant="ambient"
+              icon={Sparkles}
+              disabled={!settings?.enabled}
+              onClick={async () => {
+                const response = await window.cloudstream?.applyProviderAutoEnable?.();
+                const count = response?.enabled?.length ?? 0;
+                say(
+                  count > 0
+                    ? `Turned on ${count} source${count === 1 ? '' : 's'}: ${response!.enabled.join(', ')}`
+                    : 'No source has proved itself yet.'
+                );
+                void load();
+              }}
+            >
+              Check now
+            </Button>
+            <Switch
+              checked={settings?.autoEnableProven ?? false}
+              disabled={!settings?.enabled}
+              onChange={(checked) => void updateSettings({ autoEnableProven: checked })}
+              label="Turn good sources back on"
+            />
+          </>
+        </SettingRow>
+        <SettingRow
+          label="Erase the scores"
+          description="Start counting again from nothing."
+        >
+          <Button
+            size="compact"
+            variant="destructive"
+            icon={Trash2}
             onClick={async () => {
               await window.cloudstream?.resetProviderAnalytics?.();
-              say('Provider history erased.');
+              say('Source scores erased.');
               void load();
             }}
           >
-            <Trash2 size={14} /> Erase all history
-          </button>
-        </div>
+            Erase
+          </Button>
+        </SettingRow>
       </SettingGroup>
 
       {/* --- recommendations --------------------------------------------- */}
       {recommendations.length > 0 && (
-        <SettingGroup title="Recommended providers" icon={<Sparkles size={15} />}>
-          <p className="ranking__note">
-            Based on what has actually worked for you, not on popularity.
-          </p>
+        <SettingGroup
+          title="Recommended for you"
+          icon={<Sparkles size={15} />}
+          description="Based on what has actually worked for you, not on popularity."
+        >
           <ul className="ranking__recs">
             {recommendations.map((rec) => (
               <li key={rec.provider}>
@@ -265,24 +270,28 @@ export const ProviderRankingPanel: React.FC = () => {
               </li>
             ))}
           </ul>
-          <button
-            className="btn btn-secondary"
+          <Button
+            size="compact"
+            variant="ambient"
+            icon={RotateCcw}
             onClick={async () => {
               const response = await window.cloudstream?.resetRankingWeights?.();
               if (response?.ok) setCriteria(response.criteria);
             }}
           >
-            <RotateCcw size={14} /> Reset weights
-          </button>
+            Reset weights
+          </Button>
         </SettingGroup>
       )}
 
       {/* --- the leaderboard ---------------------------------------------- */}
-      <SettingGroup title="Every provider, ranked">
+      <SettingGroup
+        title="Every source, ranked"
+        description="Open a source to always prefer it, never use it, or forget its score."
+      >
         {measured.length === 0 ? (
           <p className="ranking__note">
-            Nothing measured yet. Run a few searches and play something; scores appear as evidence
-            accumulates.
+            Nothing scored yet. Search and play a few things; scores appear as you go.
           </p>
         ) : (
           <ul className="ranking__list">
@@ -331,7 +340,10 @@ export const ProviderRankingPanel: React.FC = () => {
                         </dl>
                       )}
                       <div className="ranking__row-actions">
-                        <button
+                        <Button
+                          size="compact"
+                          variant="ambient"
+                          icon={score.preference === 'preferred' ? PinOff : Pin}
                           onClick={() =>
                             void setPreference(
                               score.provider,
@@ -339,17 +351,12 @@ export const ProviderRankingPanel: React.FC = () => {
                             )
                           }
                         >
-                          {score.preference === 'preferred' ? (
-                            <>
-                              <PinOff size={13} /> Unpin
-                            </>
-                          ) : (
-                            <>
-                              <Pin size={13} /> Always prefer
-                            </>
-                          )}
-                        </button>
-                        <button
+                          {score.preference === 'preferred' ? 'Unpin' : 'Always prefer'}
+                        </Button>
+                        <Button
+                          size="compact"
+                          variant="ambient"
+                          icon={ShieldOff}
                           onClick={() =>
                             void setPreference(
                               score.provider,
@@ -357,17 +364,19 @@ export const ProviderRankingPanel: React.FC = () => {
                             )
                           }
                         >
-                          <ShieldOff size={13} />
-                          {score.preference === 'blocked' ? 'Unblock' : 'Never use'}
-                        </button>
-                        <button
+                          {score.preference === 'blocked' ? 'Allow again' : 'Never use'}
+                        </Button>
+                        <Button
+                          size="compact"
+                          variant="ambient"
+                          icon={Trash2}
                           onClick={async () => {
                             await window.cloudstream?.resetProviderAnalytics?.(score.provider);
                             void load();
                           }}
                         >
-                          <Trash2 size={13} /> Forget its history
-                        </button>
+                          Forget its score
+                        </Button>
                       </div>
                     </div>
                   )}
@@ -379,9 +388,8 @@ export const ProviderRankingPanel: React.FC = () => {
 
         {unmeasured.length > 0 && (
           <p className="ranking__note">
-            {unmeasured.length} more provider{unmeasured.length === 1 ? ' has' : 's have'} not been
-            used yet. They are searched at normal priority until there is something to judge them
-            on.
+            {unmeasured.length} more source{unmeasured.length === 1 ? ' has' : 's have'} not been
+            used yet. They are searched as normal until there is something to go on.
           </p>
         )}
       </SettingGroup>

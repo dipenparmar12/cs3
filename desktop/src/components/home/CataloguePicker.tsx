@@ -187,7 +187,7 @@ export const CataloguePicker: React.FC<{
                           (provider.health?.status === 'unavailable'
                             ? 'Not answering right now'
                             : provider.requiresKey
-                              ? 'Needs a key, set in Settings → Home'
+                              ? 'Needs a key, set in Settings → General → Home screen'
                               : undefined);
                         return (
                           <li key={provider.id}>

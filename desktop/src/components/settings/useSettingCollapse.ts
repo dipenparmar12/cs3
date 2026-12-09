@@ -5,21 +5,23 @@ import { useSettingsQuery } from './SettingsLevelContext';
  * Manages persistent collapse/expand state for a settings section.
  *
  * Rules:
- *  1. Defaults to EXPANDED (false) for optimal readability.
- *  2. Persists user preference across launches via localStorage.
+ *  1. Starts at `defaultCollapsed` (expanded unless the group says otherwise).
+ *  2. Persists the viewer's choice across launches via localStorage; an
+ *     explicit choice is stored either way, so it outlives a changed default.
  *  3. Auto-expands unconditionally when a search query is active so matching
  *     nested settings rows are never hidden from the viewer.
  */
-export function useSettingCollapse(key: string): [boolean, () => void] {
+export function useSettingCollapse(key: string, defaultCollapsed = false): [boolean, () => void] {
   const query = useSettingsQuery();
   const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const storageKey = `cs3:settings:collapsed:${normalizedKey}`;
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(storageKey) === 'true';
+      const stored = localStorage.getItem(storageKey);
+      return stored === null ? defaultCollapsed : stored === 'true';
     } catch {
-      return false;
+      return defaultCollapsed;
     }
   });
 
@@ -27,11 +29,7 @@ export function useSettingCollapse(key: string): [boolean, () => void] {
     setCollapsed((prev) => {
       const next = !prev;
       try {
-        if (next) {
-          localStorage.setItem(storageKey, 'true');
-        } else {
-          localStorage.removeItem(storageKey);
-        }
+        localStorage.setItem(storageKey, next ? 'true' : 'false');
       } catch {
         // Storage access may be restricted; ignore gracefully
       }

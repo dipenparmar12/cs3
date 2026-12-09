@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import { AlertTriangle, Check, Loader2, RefreshCw } from 'lucide-react';
 import { SettingRow } from './SettingRow';
-import { Switch } from '../ui';
+import { useSettingsLevel } from './SettingsLevelContext';
+import { Button, Input, Switch } from '../ui';
 
 /**
  * Where the home screen's catalogue comes from, and whether it works.
@@ -104,14 +105,17 @@ export const HomeSettings: React.FC = () => {
     }
   };
 
+  const technical = useSettingsLevel() === 'everything';
+
   return (
     <>
       <SettingRow
-        label="Show Continue watching"
-        note={continueWatching ? 'On' : 'Off'}
+        label="Continue watching"
+        description="Shows what you were in the middle of at the top of Home."
+        keywords="show continue watching row resume"
         hint={
           <>
-            Hides the row on the home screen. Nothing is deleted — every watch position
+            Turning it off hides the row on the home screen. Nothing is deleted — every watch position
             is kept, so anything you open still resumes where you left off, and turning
             this back on restores the row exactly as it was.
             <br />
@@ -128,14 +132,14 @@ export const HomeSettings: React.FC = () => {
               );
               if (response?.ok) setContinueWatching(response.enabled);
             }}
-          label="Show Continue watching"
-          stateLabel={continueWatching ? 'Shown' : 'Hidden'}
+          label="Continue watching"
         />
       </SettingRow>
 
       <SettingRow
-        label="Home catalogue"
-        note={providers?.find((p) => p.id === selected)?.name}
+        label="What Home shows"
+        description="Pick the service whose lists fill the home screen."
+        keywords="home catalogue catalog provider source"
         hint={
           <>
             Which service the home screen's rows are built from. The rows adapt to what
@@ -147,15 +151,16 @@ export const HomeSettings: React.FC = () => {
           </>
         }
       >
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={RefreshCw}
+          loading={checking}
           onClick={() => void load(true)}
           disabled={checking}
         >
-          {checking ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
-          {checking ? 'Checking…' : 'Check all'}
-        </button>
+          {checking ? 'Checking…' : 'Check again'}
+        </Button>
       </SettingRow>
 
       {message && (
@@ -212,7 +217,7 @@ export const HomeSettings: React.FC = () => {
                             </span>
                             <span className={`home-settings__status home-settings__status--${status}`}>
                               {STATUS_LABEL[status]}
-                              {health?.latencyMs !== undefined && status !== 'unavailable'
+                              {technical && health?.latencyMs !== undefined && status !== 'unavailable'
                                 ? ` · ${health.latencyMs} ms`
                                 : ''}
                             </span>
@@ -227,7 +232,7 @@ export const HomeSettings: React.FC = () => {
                             {/* Item and artwork counts are what "healthy" actually
                                 means here: a 200 with five blank cards is not a working
                                 catalogue, and this is where that shows. */}
-                            {health?.items !== undefined
+                            {technical && health?.items !== undefined
                               ? ` · ${health.withArtwork ?? 0}/${health.items} with artwork`
                               : ''}
                           </p>
@@ -244,8 +249,9 @@ export const HomeSettings: React.FC = () => {
 
       <SettingRow
         label="TMDB API key"
-          level="advanced"
-        note={tmdbKeySet ? 'Set' : 'Not set'}
+        level="advanced"
+        description="Your own free key from themoviedb.org adds TMDB as a home catalogue."
+        note={tmdbKeySet ? 'A key is saved.' : undefined}
         hint={
           <>
             TMDB is the best catalogue of the lot and it cannot be shipped with a key:
@@ -258,16 +264,16 @@ export const HomeSettings: React.FC = () => {
         }
       >
         <div className="home-settings__field">
-          <input
+          <Input
+            size="compact"
             type="password"
             value={tmdbKey}
             placeholder={tmdbKeySet ? '••••••••' : 'Paste your key'}
             onChange={(event) => setTmdbKey(event.target.value)}
             aria-label="TMDB API key"
           />
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            size="compact"
             onClick={async () => {
               const response = await window.cloudstream?.setTmdbKey?.(tmdbKey);
               setTmdbKey('');
@@ -280,14 +286,14 @@ export const HomeSettings: React.FC = () => {
             }}
           >
             Save
-          </button>
+          </Button>
         </div>
       </SettingRow>
 
       <SettingRow
         label="Custom catalogue addon"
-          level="advanced"
-        note={customUrl ? 'Configured' : 'None'}
+        level="advanced"
+        description="The address of a Stremio catalogue addon to use on Home."
         hint={
           <>
             The base URL of any Stremio catalog addon. The protocol is one documented GET
@@ -299,16 +305,16 @@ export const HomeSettings: React.FC = () => {
         }
       >
         <div className="home-settings__field">
-          <input
+          <Input
+            size="compact"
             type="url"
             value={customUrl}
             placeholder="https://…"
             onChange={(event) => setCustomUrl(event.target.value)}
             aria-label="Custom catalogue addon URL"
           />
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            size="compact"
             onClick={async () => {
               const response = await window.cloudstream?.setCustomCatalogUrl?.(customUrl);
               if (response?.ok) {
@@ -320,7 +326,7 @@ export const HomeSettings: React.FC = () => {
             }}
           >
             Save
-          </button>
+          </Button>
         </div>
       </SettingRow>
     </>

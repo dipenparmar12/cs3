@@ -5725,7 +5725,7 @@ ipcMain.handle('download:enqueue', async (_, task: DownloadTask) => {
 ipcMain.handle('download:request', async (_, task: DownloadTask) => {
   try {
     if (privacyMode.isActive() && !privacyMode.getState().settings.allowDownloads) {
-      return { ok: false, error: 'Downloads are turned off in Incognito.', action: 'refused', message: 'Downloads are turned off in Incognito. Change this in Settings → General → Privacy.' };
+      return { ok: false, error: 'Downloads are turned off in Incognito.', action: 'refused', message: 'Downloads are turned off in Incognito. Change this in Settings → Privacy & safety.' };
     }
     return await downloadService.request(task);
   } catch (error) {

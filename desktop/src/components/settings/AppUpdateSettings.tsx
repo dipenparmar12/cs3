@@ -24,13 +24,18 @@ export const AppUpdateSettings: React.FC = () => {
   if (!state) return null;
   return (
     <>
-      <SettingRow label={`Version ${state.current}`} note={describeResult(state)} keywords="update version new release">
+      <SettingRow
+        label={state.current ? `CloudStream ${state.current}` : 'This version'}
+        note={describeResult(state)}
+        keywords="update version new release"
+      >
         {state.available && (
-          <Button variant="prominent" onClick={() => void window.cloudstream?.openAppUpdateDownload?.()}>
+          <Button size="compact" variant="prominent" onClick={() => void window.cloudstream?.openAppUpdateDownload?.()}>
             Download {state.available.version}
           </Button>
         )}
         <Button
+          size="compact"
           icon={RefreshCw}
           loading={state.checking}
           disabled={!state.enabled}
@@ -42,6 +47,7 @@ export const AppUpdateSettings: React.FC = () => {
 
       <SettingRow
         label="Update channel"
+        description="Stable is the tested version. Beta gets fixes early but can be rough."
         hint="Stable is tested releases. Beta is builds of the next release, for trying fixes early; it can be rough. Switching back to Stable never installs an older version: it waits for the next stable one."
         keywords="beta stable preview channel"
       >
@@ -61,6 +67,7 @@ export const AppUpdateSettings: React.FC = () => {
 
       <SettingRow
         label="Check for updates automatically"
+        description="Once a day. The app tells you when a new version is out."
         hint="Once a day, from the project's GitHub releases. Nothing about you is sent; off means the app never contacts GitHub for this."
       >
         <Switch

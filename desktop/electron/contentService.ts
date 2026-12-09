@@ -601,7 +601,7 @@ export class ContentService {
       return {
         ok: false,
         needsComponents: true,
-        error: 'Playing trailers needs yt-dlp. Settings → Components can install it.',
+        error: 'Playing trailers needs yt-dlp. Settings → Setup & repair can install it.',
       };
     }
 

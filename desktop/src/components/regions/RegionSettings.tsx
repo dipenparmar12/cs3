@@ -4,6 +4,7 @@ import type { RegionId } from '../../../electron/cs3/regions';
 import { describeError } from '../../utils/errors';
 import { useFlash } from '../../utils/useFlash';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
+import { Button } from '../ui';
 
 /**
  * Changing regions after the first run (PRD-54 §7).
@@ -72,12 +73,6 @@ export const RegionSettings: React.FC = () => {
 
   return (
     <div className="region-settings">
-      <p className="region-settings__note">
-        Which regions' repositories, extensions and providers are set up for you. Adding a region sets up
-        what it calls for; removing one never deletes anything. Repositories and extensions you switched
-        on or off yourself keep your choice.
-      </p>
-
       <RegionPicker regions={state.regions} selected={selected} onChange={setSelected} disabled={busy} />
 
       <CrossRegionOption
@@ -89,9 +84,15 @@ export const RegionSettings: React.FC = () => {
       />
 
       <div className="region-settings__actions">
-        <button className="btn btn-primary btn-sm" disabled={busy || !changed || selected.length === 0} onClick={save}>
+        <Button
+          size="compact"
+          variant="prominent"
+          loading={busy}
+          disabled={busy || !changed || selected.length === 0}
+          onClick={save}
+        >
           Save regions
-        </button>
+        </Button>
         {message && <span className="region-settings__note">{message}</span>}
       </div>
 
@@ -104,12 +105,12 @@ export const RegionSettings: React.FC = () => {
             ))}
           </ul>
           <div className="region-settings__actions">
-            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={turnOff}>
+            <Button size="compact" disabled={busy} onClick={turnOff}>
               Turn these off
-            </button>
-            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setAffected([])}>
+            </Button>
+            <Button size="compact" variant="ambient" disabled={busy} onClick={() => setAffected([])}>
               Keep them
-            </button>
+            </Button>
           </div>
         </div>
       )}

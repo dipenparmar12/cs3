@@ -40,7 +40,7 @@ export const PERSONAL_KEYS: ReadonlySet<string> = new Set([
 export const PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   // Languages, subtitle look, volume — `player:get/setPreferences`.
   'player_preferences',
-  // The player's own switches (Settings → Player).
+  // The player's own switches (Settings → Playback).
   'playback_speed_enabled_key',
   'player_resize_enabled_key',
   'player_show_playback_speed',

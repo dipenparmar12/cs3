@@ -355,7 +355,7 @@
 
 /* ---- provider ranking -------------------------------------------------- */
 
-.ranking { display: flex; flex-direction: column; gap: 1.1rem; }
+.ranking { display: flex; flex-direction: column; gap: 2rem; }
 
 .ranking__loading {
   display: flex;
@@ -371,40 +371,6 @@
   line-height: 1.5;
   color: var(--text-subtle);
   margin: 0.2rem 0 0.6rem;
-}
-
-.ranking__toggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.5rem 0;
-  cursor: pointer;
-}
-
-.ranking__toggle input { margin-top: 0.2rem; flex-shrink: 0; }
-.ranking__toggle strong { display: block; font-size: 0.83rem; color: #fff; }
-
-.ranking__toggle em {
-  display: block;
-  font-style: normal;
-  font-size: 0.74rem;
-  line-height: 1.45;
-  color: var(--text-subtle);
-  margin-top: 0.15rem;
-}
-
-.ranking__actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
-
-.ranking__disclose {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  border: none;
-  background: none;
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
 }
 
 .ranking__recs,
@@ -526,22 +492,15 @@
   font-variant-numeric: normal;
 }
 
-.ranking__row-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.ranking__row-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; padding-top: 0.5rem; }
 
-.ranking__row-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.25rem 0.55rem;
-  border-radius: 0.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  cursor: pointer;
-}
-
-.ranking__row-actions button:hover { color: #fff; border-color: rgba(255, 255, 255, 0.26); }
+/* Inside a settings card the lists sit on the card's own padding line. */
+.setting-group__body > .ranking__recs,
+.setting-group__body > .ranking__criteria,
+.setting-group__body > .ranking__list { padding: 0.9rem 0; }
+.setting-group__body > .ranking__note { margin: 0.9rem 0; }
+.setting-group__body > .ranking__list + .ranking__note { margin-top: 0; }
+.setting-group__body > .btn { margin-bottom: 0.9rem; }
 
 /* ---- dynamic home ------------------------------------------------------ */
 
@@ -4236,79 +4195,47 @@
 }
 
 /* --- Settings ------------------------------------------------------------ */
+/*
+ * Calm by construction: one column of choices at a readable width, a heading
+ * per page that says what the page is for, groups titled above a single card,
+ * one line of plain description under each setting. Long explanations live
+ * behind the ⓘ. Nothing here is uppercase, and nothing repeats the state a
+ * control already shows.
+ */
 
 .settings {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: 1.5rem;
   max-width: 1080px;
 }
 .settings__head {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 .settings__head h2 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: var(--text-xl, 1.35rem);
   font-weight: 700;
-  color: #fff;
+  letter-spacing: -0.01em;
+  color: var(--text-main);
 }
 .settings__head p {
-  margin: 0.2rem 0 0;
-  font-size: 0.8rem;
+  margin: 0;
+  font-size: var(--text-sm, 0.78rem);
   color: var(--text-muted);
 }
 
 /*
- * The level switch.
- *
- * A segmented control rather than a checkbox, because "Simple" and "Everything"
- * are two named states and a checkbox would have to be labelled from one of
- * them — "show advanced settings", which is the jargon word the whole feature
- * exists to keep off this screen.
- */
-.settings__level {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.settings__level-btn {
-  padding: 0.32rem 0.8rem;
-  border-radius: var(--radius-full, 999px);
-  border: 1px solid var(--border-color);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.76rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.settings__level-btn:hover { color: #fff; border-color: rgba(255, 255, 255, 0.28); }
-
-.settings__level-btn--on {
-  background: rgba(59, 130, 246, 0.18);
-  border-color: rgba(59, 130, 246, 0.45);
-  color: #dbeafe;
-}
-/* The explanation opens leftwards: the switch sits at the right edge. */
-.settings__level .hint__bubble { left: auto; right: -0.5rem; }
-
-/*
- * Navigation down the side, content beside it.
- *
- * The side column is sticky, so a destination is always one click away however
- * long the section is. Below ~860px there is no room for two columns and the
- * list folds back above the content as wrapping pills.
+ * Navigation down the side, content beside it. Sticky, so a destination is
+ * always one click away. Below ~860px the list folds above the content as
+ * wrapping pills.
  */
 .settings__layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 1.5rem;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 2.25rem;
   align-items: start;
 }
 .settings__nav {
@@ -4316,39 +4243,43 @@
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.75rem;
 }
-.settings__nav-list { display: flex; flex-direction: column; gap: 0.15rem; }
+.settings__nav-list { display: flex; flex-direction: column; gap: 0.1rem; }
+.settings__nav-caption {
+  margin: 0.85rem 0 0.3rem;
+  padding: 0 0.7rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-subtle);
+}
 .settings__nav-item {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.65rem;
   width: 100%;
-  padding: 0.5rem 0.7rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  padding: 0.48rem 0.7rem;
+  border: none;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text-muted);
-  font-size: 0.83rem;
+  font-size: 0.84rem;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: var(--transition);
+  transition: background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
+.settings__nav-item svg { flex: 0 0 auto; opacity: 0.85; }
 .settings__nav-label { flex: 1; min-width: 0; }
 .settings__nav-item:hover { color: var(--text-main); background: var(--control-ambient-hover); }
+.settings__nav-item:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
 .settings__nav-item--on {
   color: var(--text-main);
   font-weight: 600;
   background: var(--control-selected-bg);
-  border-color: transparent;
 }
-.settings__nav-item--on svg { color: var(--accent-light); }
-.settings__nav-divider {
-  height: 1px;
-  margin: var(--space-1, 0.25rem) var(--space-2, 0.5rem);
-  background: var(--border-subtle, rgba(255, 255, 255, 0.06));
-}
+.settings__nav-item--on svg { color: var(--accent-light); opacity: 1; }
 .settings__nav-badge {
   display: inline-flex;
   align-items: center;
@@ -4358,15 +4289,54 @@
   font-size: 0.68rem;
   font-weight: 700;
   color: #f59e0b;
-  background: rgba(245, 158, 11, 0.18);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.16);
 }
+/* The one switch that changes how much the whole app shows: at the foot of
+   the list, quiet, with its meaning behind the ⓘ. */
+.settings__nav-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.7rem 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.settings__nav-footer-label { display: inline-flex; align-items: center; gap: 0.35rem; }
+.settings__nav-footer .hint__bubble { left: auto; right: -2.5rem; top: auto; bottom: calc(100% + 6px); }
+.settings__nav-footer .ui-switch__state { display: none; }
 
 /* The find field is the shared SearchInput (compact); this only places it. */
 .settings__find { width: 100%; }
 
-.settings__content { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }
+.settings__content {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  min-width: 0;
+  max-width: 780px;
+}
 .settings-found { display: contents; }
+
+/* What this page is for, in one line, above its groups. */
+.settings__page-head { display: flex; flex-direction: column; gap: 0.3rem; }
+.settings__page-head h2,
+.settings__section {
+  margin: 0;
+  font-size: var(--text-lg, 1.1rem);
+  font-weight: 650;
+  color: var(--text-main);
+}
+.settings__page-head p { margin: 0; font-size: var(--text-sm, 0.78rem); color: var(--text-muted); line-height: 1.5; }
+/* On the one-page view, a page title is a divider between areas. */
+.settings__section {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border-subtle);
+}
+.settings__section:first-of-type { padding-top: 0; border-top: none; }
+
 .settings__find-note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 .settings__find-empty {
   display: flex;
@@ -4381,130 +4351,120 @@
 }
 
 @media (max-width: 860px) {
-  .settings__layout { grid-template-columns: minmax(0, 1fr); }
+  .settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
   .settings__nav { position: static; }
-  .settings__nav-list { flex-direction: row; flex-wrap: wrap; }
+  .settings__nav-list { flex-direction: row; flex-wrap: wrap; gap: 0.3rem; }
+  .settings__nav-caption { display: none; }
   .settings__nav-item { width: auto; border-radius: 999px; padding: 0.35rem 0.75rem; }
 }
 
+/* Confirmation after a change: fixed at the foot of the window, so it never
+   pushes the page about. */
 .settings__flash {
-  padding: 0.6rem 0.9rem;
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  z-index: 60;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 2rem));
+  padding: 0.6rem 1rem;
   border-radius: var(--radius-md);
-  background: rgba(59, 130, 246, 0.14);
-  border: 1px solid var(--accent-primary);
-  color: #fff;
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  color: var(--text-main);
   font-size: 0.82rem;
 }
 
-.setting-group {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 0.9rem 1.1rem 1rem;
-  transition: padding 0.2s ease, border-color 0.15s ease;
-}
-.setting-group--collapsed {
-  padding-bottom: 0.9rem;
-}
-/* Groups are the unit of scanning, so they need air between them — on the
-   "All settings" view they are the only thing separating one area from the
-   next, and butted together they read as one very long list. */
-.setting-group + .setting-group { margin-top: 0.7rem; }
-.setting-group h3 {
+/* A group: title and one line of purpose above, its settings in one card. */
+.setting-group { display: flex; flex-direction: column; gap: 0.6rem; }
+.setting-group__header { display: flex; flex-direction: column; gap: 0.2rem; padding: 0 0.15rem; }
+.setting-group__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem;
-  margin: 0 0 0.5rem;
-  font-size: var(--text-sm, 0.78rem);
+  gap: 0.5rem;
+  margin: 0;
+  font-size: var(--text-md, 0.94rem);
   font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  color: var(--text-main);
+}
+.setting-group__icon { display: inline-flex; color: var(--text-subtle); }
+.setting-group__description {
+  margin: 0;
+  font-size: var(--text-sm, 0.78rem);
+  line-height: 1.5;
   color: var(--text-muted);
 }
-.setting-group--collapsed h3 {
-  margin-bottom: 0;
-}
 .setting-group__head--collapsible {
+  align-self: flex-start;
   cursor: pointer;
   user-select: none;
   border-radius: 4px;
-  transition: color 0.15s ease;
 }
-.setting-group__head--collapsible:hover {
-  color: var(--text-normal, #e5e7eb);
-}
-.setting-group__head--collapsible:focus-visible {
-  outline: 2px solid var(--accent-primary, #3b82f6);
-  outline-offset: 2px;
-}
-.setting-group__title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
+.setting-group__head--collapsible:hover { color: #fff; }
+.setting-group__head--collapsible:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
 .setting-group__collapse-icon {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-  opacity: 0.38;
-  transition: opacity 0.15s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  color: var(--text-subtle);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.setting-group__head--collapsible:hover .setting-group__collapse-icon {
-  opacity: 0.85;
-}
-.setting-group__collapse-icon--collapsed {
-  transform: rotate(-90deg);
-}
+.setting-group__collapse-icon--collapsed { transform: rotate(-90deg); }
 .setting-group__body {
   display: flex;
   flex-direction: column;
+  padding: 0.15rem 1.1rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
 }
 
 .setting-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.6rem 0;
+  gap: 1.5rem;
+  min-height: 3.4rem;
+  padding: 0.8rem 0;
 }
-.setting-row + .setting-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-.setting-row--stacked {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.5rem;
-}
+.setting-row + .setting-row { border-top: 1px solid var(--border-subtle); }
+.setting-row--stacked { flex-direction: column; align-items: stretch; gap: 0.65rem; }
 .setting-row__label {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 0.2rem;
   min-width: 0;
+  flex: 1 1 auto;
 }
-.setting-row__label > span:first-child {
+.setting-row__title {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: var(--text-base, 0.85rem);
+  gap: 0.4rem;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--text-main);
 }
+.setting-row__description {
+  max-width: 58ch;
+  font-size: var(--text-sm, 0.78rem);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
 .setting-row__note {
   font-size: var(--text-xs, 0.72rem);
-  color: var(--text-muted);
+  color: var(--text-subtle);
   overflow-wrap: anywhere;
 }
 .setting-row__control {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
 }
-.setting-row--stacked .setting-row__control {
-  justify-content: flex-start;
-}
+.setting-row--stacked .setting-row__control { justify-content: flex-start; flex-wrap: wrap; }
+/* A switch is its own state: the words beside it would only repeat it. */
+.setting-row__control .ui-switch__state { display: none; }
+.setting-row__control .ui-select { min-width: 11rem; }
 
 .settings__slider {
   display: flex;
@@ -4521,7 +4481,21 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* .settings__switch is gone: settings use the shared Switch (src/components/ui/Choice.tsx). */
+/* Support, compact: one line and its ways to help, above the first page. */
+.support-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.7rem 0.6rem 0.7rem 1rem;
+  border: 1px solid rgba(236, 72, 153, 0.22);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(236, 72, 153, 0.08), transparent 70%);
+}
+.support-strip__icon { flex: 0 0 auto; color: #f472b6; }
+.support-strip__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.support-strip__text strong { font-size: 0.85rem; font-weight: 600; color: var(--text-main); }
+.support-strip__text span { font-size: 0.76rem; color: var(--text-muted); }
+.support-strip__actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 
 /* The explanation, only when asked for. */
 .hint {
@@ -8918,11 +8892,17 @@ video::cue {
 
 .about-panel { display: flex; flex-direction: column; gap: 1rem; }
 
-.about-panel__lede { display: flex; gap: 0.7rem; align-items: flex-start; color: var(--text-muted); }
-.about-panel__lede svg { flex-shrink: 0; margin-top: 0.15rem; color: var(--accent-light); }
-.about-panel__lede h3 { margin: 0 0 0.25rem; font-size: 0.9rem; color: var(--text-main); }
-.about-panel__lede p { margin: 0; font-size: 0.82rem; line-height: 1.55; max-width: 62ch; }
-.about-panel__lede strong { color: var(--text-main); }
+.about-panel__lede { margin: 0; font-size: 0.82rem; line-height: 1.55; color: var(--text-muted); max-width: 62ch; }
+.about-panel__lede strong { color: var(--text-main); font-weight: 600; }
+
+.about-panel__more > summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  width: fit-content;
+}
+.about-panel__more > summary:hover { color: var(--text-main); }
+.about-panel__more[open] > summary { margin-bottom: 0.6rem; }
 
 .about-panel__note {
   margin: 0;
@@ -8939,7 +8919,7 @@ video::cue {
 }
 .about-panel__row {
   display: grid;
-  grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr) minmax(7rem, auto);
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr) 9.5rem;
   gap: 0.75rem;
   padding: 0.45rem 0.8rem;
   font-size: 0.78rem;
@@ -12301,38 +12281,9 @@ video::cue {
 .ott-side-menu button:hover,
 .ott-side-menu button:focus-visible { background: rgba(255, 255, 255, 0.08); }
 
-/* Player Keyboard Shortcuts display in Settings */
-.player-shortcuts-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  width: 100%;
-}
-
-.player-shortcuts-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 0.5rem;
-  width: 100%;
-  margin-top: 0.35rem;
-}
-
-.player-shortcut-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  padding: 0.55rem 0.75rem;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 6px;
-}
-
-.player-shortcut-row__action {
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: var(--text-color, #e2e8f0);
-}
+/* Player keyboard shortcuts in Settings: a reference list, so rows are tighter. */
+.player-shortcuts { display: flex; flex-direction: column; gap: 2rem; }
+.player-shortcuts .setting-row { min-height: 2.75rem; padding: 0.5rem 0; }
 
 .player-shortcut-row__keys {
   display: inline-flex;
@@ -13926,3 +13877,247 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 /* A possible mismatch (contentValidation.ts): said once, with the way out. */
 .player__mismatch { position: absolute; left: 50%; top: 5.5rem; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; max-width: min(640px, calc(100% - 2rem)); padding: 0.6rem 0.75rem 0.6rem 1rem; border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 10px; background: rgba(15, 17, 24, 0.92); color: #fde68a; font-size: 0.85rem; }
 .player__mismatch > span { flex: 1 1 16rem; }
+
+/* Adult content rows: plain setting rows in Settings and in the Extensions dialog. */
+.adult-setting-rows { display: flex; flex-direction: column; }
+.adult-setting-rows .setting-row + .adult-setting__confirm,
+.adult-setting-rows .adult-setting__confirm + .setting-row { margin-top: 0; }
+.adult-setting-rows .adult-setting__confirm { margin-bottom: 0.8rem; }
+.adult-setting-rows .adult-setting__confirm + .setting-row { border-top: 1px solid var(--border-subtle); }
+
+/* Players found on this computer, as quiet chips. */
+.player-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; width: 100%; margin: 0; padding: 0; list-style: none; }
+.player-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-height: 28px;
+  padding: 0 0.3rem 0 0.65rem;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-color);
+  font-size: 0.78rem;
+  color: var(--text-main);
+}
+.player-chip:not(:has(button)) { padding-right: 0.65rem; }
+.settings__slider-value { min-width: 2.6rem; }
+.setting-row__control .settings__slider input { width: 180px; }
+/* The legend and the region picker sit straight in a group's card. */
+.setting-group__body > .card-legend { padding: 0.9rem 0; }
+
+/* --- Setup & repair ------------------------------------------------------ */
+.component-manager { display: flex; flex-direction: column; gap: 1.5rem; }
+.component-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.09), transparent 75%);
+}
+.component-summary--warn {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.1), transparent 75%);
+}
+.component-summary__icon { flex: 0 0 auto; color: var(--status-success); }
+.component-summary--warn .component-summary__icon { color: var(--status-warning); }
+.component-summary__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.component-summary__text strong { font-size: 0.95rem; font-weight: 600; color: var(--text-main); }
+.component-summary__text span { font-size: var(--text-sm); color: var(--text-muted); line-height: 1.45; }
+.component-summary__actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.component-manager__status {
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: #bfdbfe;
+  font-size: 0.82rem;
+}
+.component-progress {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+}
+.component-progress__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--text-main);
+}
+.component-progress__line span { display: inline-flex; align-items: center; gap: 0.45rem; }
+.component-progress__track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.component-progress__bar { height: 100%; background: var(--accent-primary); transition: width 0.25s ease; }
+.component-list__head { flex-direction: row; align-items: center; justify-content: space-between; }
+.component-list__bulk { display: flex; align-items: center; gap: 0.5rem; }
+.component-list__select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.4rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.component-list__select-all:hover { color: var(--text-main); }
+.component-row { padding: 0.9rem 0; }
+.component-row + .component-row { border-top: 1px solid var(--border-subtle); }
+.component-row__main { display: flex; align-items: center; gap: 0.75rem; }
+.component-row__select {
+  display: inline-flex;
+  padding: 0.15rem;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-subtle);
+  cursor: pointer;
+}
+.component-row__select[aria-checked='true'] { color: var(--accent-light); }
+.component-row__select:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+.component-row__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+.component-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.component-row__state { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 500; }
+.component-row__state--ok { color: var(--status-success); }
+.component-row__state--warn { color: var(--status-warning); }
+.component-row__actions { display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto; }
+.component-row__tests {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0.65rem 0 0 4.4rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.76rem;
+}
+.component-row__tests li { display: flex; align-items: center; gap: 0.35rem; }
+.component-row__tests .is-ok { color: #34d399; }
+.component-row__tests .is-bad { color: #f87171; }
+.component-row__details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0.65rem 0 0 4.4rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 0.76rem;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+.component-row__muted { color: var(--text-muted); }
+
+/* Panels that are not built from rows still sit inside a group's card. */
+.player-settings { display: contents; }
+.setting-group__body > .backup-panel,
+.setting-group__body > .storage-panel,
+.setting-group__body > .support,
+.setting-group__body > .developer,
+.setting-group__body > #settings-about { padding: 0.95rem 0; }
+
+/* Connection: the DNS panel, drawn as a setting group. */
+.setting-group__body.netset { gap: 0.75rem; padding: 0.15rem 1.1rem 1rem; border-radius: 12px; }
+.setting-group__body.netset > .setting-row { border-bottom: 1px solid var(--border-subtle); }
+
+/* Sources: torrent sites as rows inside the group's card. */
+.setting-group__body .indexer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0.75rem 0;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: none;
+}
+.setting-group__body .indexer-toolbar__count { font-size: 0.8rem; color: var(--text-muted); display: inline-flex; gap: 0.75rem; align-items: center; }
+.setting-group__body .indexer-toolbar__actions { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.setting-group__body .indexer-list { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.setting-group__body .indexer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0.7rem 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+.setting-group__body .indexer-row + .indexer-row { border-top: 1px solid var(--border-subtle); }
+.indexer-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.indexer-row__name { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.875rem; font-weight: 500; color: var(--text-main); }
+.setting-group__body .indexer-row__status { font-size: 0.74rem; }
+.setting-group__body .indexer-row__status span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.setting-group__body .indexer-row__actions { display: flex; align-items: center; gap: 0.2rem; }
+.setting-group__body .indexer-add-wrap { margin: 0; padding: 0.75rem 0 0.9rem; border-top: 1px solid var(--border-subtle); }
+.setting-group__body .indexer-add-wrap summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--accent-light);
+}
+.settings__number { width: 5.5rem; }
+
+/*
+ * The diagnostics panels (shown with technical details on) predate the
+ * settings card and carry their own headings. Drawn as cards here so the
+ * Advanced page reads like every other page, without each panel changing.
+ */
+.settings__content .settings-group,
+.settings__content .diag,
+.settings__content section.setting-group:not(:has(> .setting-group__header)) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+.settings__content .settings-group__header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-muted);
+}
+.settings__content .settings-group__header h3,
+.settings__content .diag > h3,
+.settings__content section.setting-group:not(:has(> .setting-group__header)) > h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.settings__content .settings-group__actions { display: flex; gap: 0.25rem; margin-left: auto; }
+.settings__content .settings-group .settings-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.settings__content .settings-group .settings-note--warn { color: #fcd34d; }
+.settings__content .diag .diag__intro,
+.settings__content section.setting-group .diag__intro { margin: 0; max-width: 64ch; color: var(--text-muted); }

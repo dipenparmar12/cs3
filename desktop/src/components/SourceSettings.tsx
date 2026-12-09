@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
 import {
-  Plus, Trash2, Loader2, CheckCircle2, XCircle, Radio, Save, RotateCcw,
-  Activity, CheckSquare, Square, ChevronDown,
+  Plus, Trash2, Loader2, CheckCircle2, XCircle, Radio, RotateCcw, RefreshCw,
+  Activity, SlidersHorizontal,
 } from 'lucide-react';
 import type {
   IndexerConfig, IndexerHealth, SourcePreferences,
@@ -10,7 +10,8 @@ import type {
 import { IndexerKind, Resolution } from '../types/torrent';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { InfoHint } from './settings/InfoHint';
-import { useSettingCollapse } from './settings/useSettingCollapse';
+import { SettingGroup, SettingRow } from './settings/SettingRow';
+import { Button, Input, Select, Switch } from './ui';
 
 /**
  * Settings → Sources.
@@ -90,8 +91,6 @@ export const SourceSettings: React.FC = () => {
     refresh();
   };
 
-  const [placesCollapsed, togglePlaces] = useSettingCollapse('sources-places-searched');
-  const [filtersCollapsed, toggleFilters] = useSettingCollapse('sources-quality-filters');
 
   const [testingAll, setTestingAll] = useState(false);
   const [testingProgress, setTestingProgress] = useState<{ done: number; total: number } | null>(null);
@@ -232,391 +231,318 @@ export const SourceSettings: React.FC = () => {
   const healthFor = (id: string) => health.find((h) => h.id === id);
 
   return (
-    <div className="settings-section">
+    <>
       {/*
         Both explanations say the same thing; only one of them requires knowing
         what an indexer is or why a domain would rotate. The named sites and the
         Jackett/Prowlarr route stay in the technical version because that is who
-        they are for — someone who already runs one is not helped by being told
-        that some places are blocked.
+        they are for.
       */}
-      <h3
-        className="settings-section__title settings-section__title--collapsible"
-        onClick={togglePlaces}
-        role="button"
-        tabIndex={0}
-        aria-expanded={!placesCollapsed}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            togglePlaces();
-          }
-        }}
+      <SettingGroup
+        title="Torrent sites"
+        icon={<Radio size={16} />}
+        description="Searched when your extensions have nothing. The ones switched on work on most connections."
+        keywords="places searched indexers torrent sites jackett prowlarr torznab stremio addon"
+        hint={
+          technical ? (
+            <>
+              Indexers are searched in parallel and their results are merged and deduplicated.
+              The ones enabled by default answer on stable hosts and work on most networks;
+              per-site indexers (1337x, BitSearch, TheRARBG, YTS, EZTV, Nyaa) rotate domains and
+              are blocked by many ISPs, so they ship disabled — enable them if your connection is
+              unfiltered. For full control, run <strong>Jackett</strong> or{' '}
+              <strong>Prowlarr</strong> locally and add it below.
+            </>
+          ) : (
+            <>
+              The rest are blocked by many internet providers, so they start off. Turn them on if
+              searches keep coming back empty.
+            </>
+          )
+        }
       >
-        <div className="settings-section__title-wrap">
-          <Radio size={17} /> Places searched
-          <span onClick={(e) => e.stopPropagation()}>
-            <InfoHint label="About these places">
-              {technical ? (
-                <>
-                  Indexers are searched in parallel and their results are merged and deduplicated.
-                  The ones enabled by default answer on stable hosts and work on most networks;
-                  per-site indexers (1337x, BitSearch, TheRARBG, YTS, EZTV, Nyaa) rotate domains and
-                  are blocked by many ISPs, so they ship disabled — enable them if your connection is
-                  unfiltered. For full control, run <strong>Jackett</strong> or{' '}
-                  <strong>Prowlarr</strong> locally and add it below.
-                </>
-              ) : (
-                <>
-                  These are the places searched when an add-on has nothing. The ones switched on
-                  work on most connections; the rest are blocked by many internet providers, so
-                  they start off — turn them on if searches keep coming back empty.
-                </>
-              )}
-            </InfoHint>
-          </span>
-        </div>
-        <span
-          className={`settings-section__collapse-icon${
-            placesCollapsed ? ' settings-section__collapse-icon--collapsed' : ''
-          }`}
-          aria-hidden="true"
-        >
-          <ChevronDown size={15} />
-        </span>
-      </h3>
-
-      {!placesCollapsed && (
-        <>
-          <div className="indexer-toolbar">
-            <div className="indexer-toolbar__stats">
-              <span className="indexer-toolbar__count">
-                <strong>{enabledCount}</strong> of {configs.length} active
+        <div className="indexer-toolbar">
+          <span className="indexer-toolbar__count">
+            {enabledCount} of {configs.length} switched on
+            {testingAll && testingProgress && (
+              <span className="indexer-toolbar__progress">
+                <Loader2 className="spin" size={13} />
+                Testing {testingProgress.done}/{testingProgress.total}…
               </span>
-              {testingAll && testingProgress && (
-                <span className="indexer-toolbar__progress">
-                  <Loader2 className="spin" size={13} />
-                  Testing {testingProgress.done}/{testingProgress.total}...
-                </span>
-              )}
-            </div>
-            <div className="indexer-toolbar__actions">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => toggleAll(true)}
-                disabled={configs.length === 0 || allEnabled}
-                title="Enable all providers"
-              >
-                <CheckSquare size={13} /> Enable all
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => toggleAll(false)}
-                disabled={configs.length === 0 || noneEnabled}
-                title="Disable all providers"
-              >
-                <Square size={13} /> Disable all
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={testAllIndexers}
-                disabled={configs.length === 0 || testingAll}
-                title="Test all providers in parallel"
-              >
-                {testingAll ? (
-                  <>
-                    <Loader2 className="spin" size={13} /> Testing...
-                  </>
-                ) : (
-                  <>
-                    <Activity size={13} /> Test all providers
-                  </>
-                )}
-              </button>
-            </div>
+            )}
+          </span>
+          <div className="indexer-toolbar__actions">
+            <Button
+              size="compact"
+              variant="ambient"
+              onClick={() => toggleAll(true)}
+              disabled={configs.length === 0 || allEnabled}
+            >
+              Turn all on
+            </Button>
+            <Button
+              size="compact"
+              variant="ambient"
+              onClick={() => toggleAll(false)}
+              disabled={configs.length === 0 || noneEnabled}
+            >
+              Turn all off
+            </Button>
+            <Button
+              size="compact"
+              icon={Activity}
+              loading={testingAll}
+              onClick={testAllIndexers}
+              disabled={configs.length === 0 || testingAll}
+              title="Checks every site at once"
+            >
+              {testingAll ? 'Testing…' : 'Test all'}
+            </Button>
           </div>
+        </div>
 
-          <ul className="indexer-list">
-        {configs.map((config) => {
-          const h = healthFor(config.id);
-          const test = tests[config.id];
-          return (
-            <li key={config.id} className="indexer-row">
-              <label className="indexer-row__toggle">
-                <input
-                  type="checkbox"
+        <ul className="indexer-list">
+          {configs.map((config) => {
+            const h = healthFor(config.id);
+            const test = tests[config.id];
+            return (
+              <li key={config.id} className="indexer-row">
+                <Switch
                   checked={config.enabled}
                   onChange={() => toggleIndexer(config)}
+                  label={config.name}
+                  stateLabel={null}
                 />
-                <span>
-                  <strong>{config.name}</strong>
-                  {config.kind === IndexerKind.Torznab && (
-                    <span className="badge badge--muted">Torznab</span>
+                <div className="indexer-row__text">
+                  <span className="indexer-row__name">
+                    {config.name}
+                    {config.kind === IndexerKind.Torznab && <span className="badge badge--muted">Torznab</span>}
+                    {config.kind === IndexerKind.Stremio && (
+                      <span className="badge badge--muted">Stremio addon</span>
+                    )}
+                  </span>
+                  <span className="indexer-row__status">
+                    {test?.running && (
+                      <span className="muted">
+                        <Loader2 className="spin" size={12} /> Testing…
+                      </span>
+                    )}
+                    {!test?.running && test?.ok === true && (
+                      <span className="health-strong">
+                        <CheckCircle2 size={12} /> {test.message}
+                      </span>
+                    )}
+                    {!test?.running && test?.ok === false && (
+                      <span className="error-text">
+                        <XCircle size={12} /> {test.message}
+                      </span>
+                    )}
+                    {!test && h?.isCircuitOpen && (
+                      <span className="error-text">Paused after repeated failures</span>
+                    )}
+                    {!test && !h?.isCircuitOpen && h?.lastError && (
+                      <span className="muted">Last error: {h.lastError}</span>
+                    )}
+                    {!test && h?.lastOk && !h.lastError && (
+                      <span className="muted">
+                        Working · {h.lastResultCount ?? 0} results
+                        {technical ? ` · ${h.lastLatencyMs ?? 0} ms` : ''}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="indexer-row__actions">
+                  <Button size="compact" variant="ambient" onClick={() => testIndexer(config)}>
+                    Test
+                  </Button>
+                  {isUserAdded(config) && (
+                    <Button
+                      size="compact"
+                      variant="ambient"
+                      iconOnly
+                      icon={Trash2}
+                      onClick={() => removeIndexer(config.id)}
+                      aria-label={`Remove ${config.name}`}
+                    />
                   )}
-                  {config.kind === IndexerKind.Stremio && (
-                    <span className="badge badge--muted">Stremio addon</span>
-                  )}
-                </span>
-              </label>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
 
-              <div className="indexer-row__status">
-                {test?.running && <Loader2 className="spin" size={14} />}
-                {!test?.running && test?.ok === true && (
-                  <span className="health-strong">
-                    <CheckCircle2 size={14} /> {test.message}
-                  </span>
-                )}
-                {!test?.running && test?.ok === false && (
-                  <span className="error-text">
-                    <XCircle size={14} /> {test.message}
-                  </span>
-                )}
-                {!test && h?.isCircuitOpen && (
-                  <span className="error-text">Paused after repeated failures</span>
-                )}
-                {!test && !h?.isCircuitOpen && h?.lastError && (
-                  <span className="muted">Last error: {h.lastError}</span>
-                )}
-                {!test && h?.lastOk && !h.lastError && (
-                  <span className="muted">
-                    OK · {h.lastResultCount ?? 0} results · {h.lastLatencyMs ?? 0} ms
-                  </span>
-                )}
-              </div>
-
-              <div className="indexer-row__actions">
-                <button className="btn btn-sm" onClick={() => testIndexer(config)}>
-                  Test
-                </button>
-                {isUserAdded(config) && (
-                  <button
-                    className="icon-button"
-                    onClick={() => removeIndexer(config.id)}
-                    aria-label={`Remove ${config.name}`}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-
-      {/*
-        Folded away: both forms are for people who already run the thing they
-        name, and two always-open forms with a paragraph each were most of this
-        section's height for everyone else.
-      */}
-      <details className="indexer-add-wrap">
-        <summary>
-          <Plus size={14} /> Add your own source
-        </summary>
-        <div className="indexer-add">
-          <h4>
-            Jackett / Prowlarr
-            <InfoHint label="About Jackett and Prowlarr">
-              One entry reaches every indexer that instance is configured with, and inherits its
-              proxy and CAPTCHA handling.
-            </InfoHint>
-          </h4>
-          <div className="indexer-add__fields">
-            <input
-              placeholder="Name (optional)"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-            />
-            <input
-              placeholder="http://127.0.0.1:9117"
-              value={newUrl}
-              onChange={(e) => setNewUrl(e.target.value)}
-            />
-            <input
-              placeholder="API key"
-              value={newKey}
-              onChange={(e) => setNewKey(e.target.value)}
-            />
-            <button className="btn btn-primary" onClick={addTorznab}>
-              <Plus size={15} /> Add
-            </button>
+        {/*
+          Folded away: both forms are for people who already run the thing they
+          name, and two always-open forms were most of this section for everyone else.
+        */}
+        <details className="indexer-add-wrap">
+          <summary>
+            <Plus size={14} /> Add your own source
+          </summary>
+          <div className="indexer-add">
+            <h4>
+              Jackett / Prowlarr
+              <InfoHint label="About Jackett and Prowlarr">
+                One entry reaches every indexer that instance is configured with, and inherits its
+                proxy and CAPTCHA handling.
+              </InfoHint>
+            </h4>
+            <div className="indexer-add__fields">
+              <Input size="compact" placeholder="Name (optional)" value={newName} onChange={(e) => setNewName(e.target.value)} />
+              <Input size="compact" placeholder="http://127.0.0.1:9117" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} />
+              <Input size="compact" placeholder="API key" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
+              <Button size="compact" icon={Plus} onClick={addTorznab}>
+                Add
+              </Button>
+            </div>
           </div>
-        </div>
 
-        <div className="indexer-add">
-          <h4>
-            Stremio addon
-            <InfoHint label="About Stremio addons">
-              Any Stremio stream addon works — Torrentio with your own tracker selection,
-              Jackettio, Comet, a self-hosted MediaFusion, or one configured with a debrid
-              account. Paste the addon URL (the manifest URL is fine). Addons are looked up by
-              IMDb id, so they only answer for titles with catalogue metadata.
-            </InfoHint>
-          </h4>
-          <div className="indexer-add__fields">
-            <input
-              placeholder="Name (optional)"
-              value={addonName}
-              onChange={(e) => setAddonName(e.target.value)}
-            />
-            <input
-              placeholder="https://torrentio.strem.fun/providers=yts,eztv"
-              value={addonUrl}
-              onChange={(e) => setAddonUrl(e.target.value)}
-            />
-            <button className="btn btn-primary" onClick={addStremioAddon}>
-              <Plus size={15} /> Add
-            </button>
+          <div className="indexer-add">
+            <h4>
+              Stremio addon
+              <InfoHint label="About Stremio addons">
+                Any Stremio stream addon works — Torrentio with your own tracker selection,
+                Jackettio, Comet, a self-hosted MediaFusion, or one configured with a debrid
+                account. Paste the addon URL (the manifest URL is fine). Addons are looked up by
+                IMDb id, so they only answer for titles with catalogue metadata.
+              </InfoHint>
+            </h4>
+            <div className="indexer-add__fields">
+              <Input size="compact" placeholder="Name (optional)" value={addonName} onChange={(e) => setAddonName(e.target.value)} />
+              <Input
+                size="compact"
+                placeholder="https://torrentio.strem.fun/providers=yts,eztv"
+                value={addonUrl}
+                onChange={(e) => setAddonUrl(e.target.value)}
+              />
+              <Button size="compact" icon={Plus} onClick={addStremioAddon}>
+                Add
+              </Button>
+            </div>
           </div>
-        </div>
-      </details>
-        </>
-      )}
+        </details>
+      </SettingGroup>
 
       {prefs && (
-        <>
-          <h3
-            className="settings-section__title settings-section__title--collapsible"
-            style={{ marginTop: '1.75rem' }}
-            onClick={toggleFilters}
-            role="button"
-            tabIndex={0}
-            aria-expanded={!filtersCollapsed}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                toggleFilters();
-              }
-            }}
+        <SettingGroup
+          title="Quality"
+          icon={<SlidersHorizontal size={16} />}
+          description="Which torrents are kept, and which come first."
+          keywords="quality filters resolution 4k 1080p seeders hdr h264 hevc cam screener"
+          hint="If searches come back empty, loosen the minimum quality or number of seeders first."
+        >
+          <SettingRow
+            label="Preferred quality"
+            description="Shown first when there is a choice."
+            keywords="resolution preferred"
           >
-            <div className="settings-section__title-wrap">
-              Quality &amp; filters
-              <span onClick={(e) => e.stopPropagation()}>
-                <InfoHint label="About quality and filters">
-                  These decide which sources survive and in what order. If searches come back
-                  empty, loosen the minimum seeders or resolution first.
-                </InfoHint>
-              </span>
-            </div>
-            <span
-              className={`settings-section__collapse-icon${
-                filtersCollapsed ? ' settings-section__collapse-icon--collapsed' : ''
-              }`}
-              aria-hidden="true"
+            <Select
+              size="compact"
+              aria-label="Preferred quality"
+              value={String(prefs.preferredResolution)}
+              onChange={(e) => updatePrefs({ preferredResolution: Number(e.target.value) as Resolution })}
+              options={RESOLUTION_OPTIONS.filter((o) => o.value > 0).map((o) => ({ value: String(o.value), label: o.label }))}
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Lowest quality allowed"
+            description="Anything below this is hidden."
+            keywords="minimum quality resolution"
+          >
+            <Select
+              size="compact"
+              aria-label="Lowest quality allowed"
+              value={String(prefs.minResolution)}
+              onChange={(e) => updatePrefs({ minResolution: Number(e.target.value) as Resolution })}
+              options={RESOLUTION_OPTIONS.map((o) => ({ value: String(o.value), label: o.label }))}
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Minimum seeders"
+            description="Hides torrents shared by fewer people than this. Few seeders means slow or stuck."
+            keywords="seeders peers minimum"
+          >
+            <Input
+              size="compact"
+              type="number"
+              min={0}
+              className="settings__number"
+              aria-label="Minimum seeders"
+              value={prefs.minSeeders}
+              onChange={(e) => updatePrefs({ minSeeders: Math.max(0, Number(e.target.value)) })}
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Hide cinema recordings"
+            description="CAM, TS and screener copies, filmed in a cinema. Usually unwatchable."
+            keywords="cam ts screener rips low quality"
+          >
+            <Switch
+              checked={prefs.excludeLowQualitySources}
+              onChange={(checked) => updatePrefs({ excludeLowQualitySources: checked })}
+              label="Hide cinema recordings"
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Prefer the most compatible format"
+            description="Turn on if some videos will not play."
+            keywords="prefer h264 hevc x265 codec compatibility"
+            hint="Ranks H.264 releases above HEVC/x265, which some computers cannot decode."
+          >
+            <Switch
+              checked={prefs.preferH264}
+              onChange={(checked) => updatePrefs({ preferH264: checked })}
+              label="Prefer the most compatible format"
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Prefer HDR"
+            description="Brighter, richer picture. Only useful on an HDR screen."
+            keywords="hdr high dynamic range"
+          >
+            <Switch
+              checked={prefs.preferHDR}
+              onChange={(checked) => updatePrefs({ preferHDR: checked })}
+              label="Prefer HDR"
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Searches finding nothing?"
+            description="Removes the minimum quality, seeders and cinema-recording filters."
+            keywords="loosen filters widen reset"
+          >
+            <Button
+              size="compact"
+              icon={RotateCcw}
+              onClick={async () => {
+                await updatePrefs({
+                  minSeeders: 0,
+                  minResolution: Resolution.Unknown,
+                  excludeLowQualitySources: false,
+                });
+                flash('Filters loosened — search again.');
+              }}
             >
-              <ChevronDown size={15} />
-            </span>
-          </h3>
-
-          {!filtersCollapsed && (
-            <>
-              <div className="pref-grid">
-                <label>
-                  <span>Preferred quality</span>
-                  <select
-                    value={prefs.preferredResolution}
-                    onChange={(e) =>
-                      updatePrefs({ preferredResolution: Number(e.target.value) as Resolution })
-                    }
-                  >
-                    {RESOLUTION_OPTIONS.filter((o) => o.value > 0).map((o) => (
-                      <option key={o.value} value={o.value} style={{ backgroundColor: '#161b26', color: '#f3f4f6' }}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  <span>Minimum quality</span>
-                  <select
-                    value={prefs.minResolution}
-                    onChange={(e) =>
-                      updatePrefs({ minResolution: Number(e.target.value) as Resolution })
-                    }
-                  >
-                    {RESOLUTION_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value} style={{ backgroundColor: '#161b26', color: '#f3f4f6' }}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  <span>Minimum seeders</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={prefs.minSeeders}
-                    onChange={(e) => updatePrefs({ minSeeders: Math.max(0, Number(e.target.value)) })}
-                  />
-                </label>
-
-                <label className="pref-grid__check">
-                  <input
-                    type="checkbox"
-                    checked={prefs.excludeLowQualitySources}
-                    onChange={(e) => updatePrefs({ excludeLowQualitySources: e.target.checked })}
-                  />
-                  <span>
-                    Hide CAM / TS / screener rips
-                    <small>Recorded in cinemas — usually unwatchable.</small>
-                  </span>
-                </label>
-
-                <label className="pref-grid__check">
-                  <input
-                    type="checkbox"
-                    checked={prefs.preferH264}
-                    onChange={(e) => updatePrefs({ preferH264: e.target.checked })}
-                  />
-                  <span>
-                    Prefer H.264 for compatibility
-                    <small>Enable if HEVC/x265 files fail to play.</small>
-                  </span>
-                </label>
-
-                <label className="pref-grid__check">
-                  <input
-                    type="checkbox"
-                    checked={prefs.preferHDR}
-                    onChange={(e) => updatePrefs({ preferHDR: e.target.checked })}
-                  />
-                  <span>
-                    Prefer HDR
-                    <small>Only useful on an HDR-capable display.</small>
-                  </span>
-                </label>
-              </div>
-
-              <div className="pref-actions">
-                <button
-                  className="btn"
-                  onClick={async () => {
-                    await updatePrefs({
-                      minSeeders: 0,
-                      minResolution: Resolution.Unknown,
-                      excludeLowQualitySources: false,
-                    });
-                    flash('Filters loosened — search again.');
-                  }}
-                  title="Widen filters when searches return nothing"
-                >
-                  <RotateCcw size={15} /> Loosen all filters
-                </button>
-                <button className="btn" onClick={refresh}>
-                  <Save size={15} /> Refresh status
-                </button>
-              </div>
-            </>
-          )}
-        </>
+              Loosen filters
+            </Button>
+            <Button size="compact" variant="ambient" icon={RefreshCw} onClick={refresh} title="Read the sites’ status again">
+              Refresh
+            </Button>
+          </SettingRow>
+        </SettingGroup>
       )}
 
-      {status && <div className="toast">{status}</div>}
-    </div>
+      {status && (
+        <div className="settings__flash" role="status">
+          {status}
+        </div>
+      )}
+    </>
   );
 };

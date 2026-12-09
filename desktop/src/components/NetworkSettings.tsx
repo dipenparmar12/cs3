@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle, Check, CheckCircle2, ChevronDown, Globe, Loader2, RotateCcw, XCircle,
+  AlertTriangle, Check, CheckCircle2, Globe, RotateCcw, XCircle,
 } from 'lucide-react';
 import { InfoHint } from './settings/InfoHint';
-import { useSettingCollapse } from './settings/useSettingCollapse';
+import { Button } from './ui';
 
 /**
  * DNS settings, written for someone who does not know what DNS is.
@@ -88,53 +88,40 @@ export const NetworkSettings: React.FC = () => {
   const usingPrivate = settings.dnsMode !== 'system';
   const blocked = results?.filter((r) => !r.ok) ?? [];
 
-  const [collapsed, toggleCollapse] = useSettingCollapse('network-connection');
 
   return (
-    <section className={`netset${collapsed ? ' netset--collapsed' : ''}`}>
-      <header
-        className="netset__head"
-        onClick={toggleCollapse}
-        role="button"
-        tabIndex={0}
-        aria-expanded={!collapsed}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggleCollapse();
-          }
-        }}
-      >
-        <div className="netset__title-wrap">
-          <h3>
-            <Globe size={16} /> Connection
-            <span onClick={(e) => e.stopPropagation()}>
-              <InfoHint label="About the connection settings">
-                If searches keep finding nothing, your internet provider may be blocking the
-                sites this app looks in. Changing who resolves those addresses usually fixes it.
-                Test first to see whether that is the problem.
-              </InfoHint>
-            </span>
-          </h3>
-        </div>
-        <div className="netset__head-actions" onClick={(e) => e.stopPropagation()}>
-          <button className="btn btn-secondary" onClick={runTest} disabled={testing}>
-            {testing ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-            <span>{testing ? 'Testing…' : 'Test connection'}</span>
-          </button>
-          <span
-            className={`netset__collapse-icon${
-              collapsed ? ' netset__collapse-icon--collapsed' : ''
-            }`}
-            aria-hidden="true"
-          >
-            <ChevronDown size={14} />
+    <section className="setting-group">
+      <header className="setting-group__header">
+        <h3 className="setting-group__head">
+          <span className="setting-group__icon">
+            <Globe size={16} />
           </span>
-        </div>
+          <span>Blocked sites</span>
+          <InfoHint label="About the connection settings">
+            This changes who turns website names into addresses (DNS). Encrypted lookups through
+            Cloudflare or Google get past most internet-provider blocks. Test first to see whether
+            that is the problem.
+          </InfoHint>
+        </h3>
+        <p className="setting-group__description">
+          If searches keep finding nothing, your internet provider may be blocking the sites
+          CloudStream looks in. Switching to a private lookup service usually fixes it.
+        </p>
       </header>
-
-      {!collapsed && (
-        <>
+      <div className="setting-group__body netset">
+        <div className="setting-row">
+          <div className="setting-row__label">
+            <span className="setting-row__title">Check the connection</span>
+            <span className="setting-row__description">
+              Tries every site CloudStream uses and shows which ones cannot be reached.
+            </span>
+          </div>
+          <div className="setting-row__control">
+            <Button size="compact" icon={CheckCircle2} loading={testing} onClick={runTest} disabled={testing}>
+              {testing ? 'Testing…' : 'Test'}
+            </Button>
+          </div>
+        </div>
           {results && (
         <div className={`netset__verdict${blocked.length > 0 ? ' netset__verdict--bad' : ''}`}>
           {blocked.length === 0 ? (
@@ -249,7 +236,7 @@ export const NetworkSettings: React.FC = () => {
       )}
 
       <details className="netset__advanced">
-        <summary>Advanced</summary>
+        <summary>More options</summary>
 
         <p className="netset__note">
           DNS over HTTPS, for searching, metadata and providers. Torrent peers still use the
@@ -265,13 +252,13 @@ export const NetworkSettings: React.FC = () => {
               placeholder="https://example.com/dns-query"
               onChange={(event) => setCustom(event.target.value)}
             />
-            <button
-              className="btn btn-secondary"
+            <Button
+              size="compact"
               disabled={!custom.trim().startsWith('https://')}
               onClick={() => save({ dnsMode: 'automatic', dnsServers: [custom.trim()] })}
             >
               Use
-            </button>
+            </Button>
           </div>
         </label>
 
@@ -294,19 +281,20 @@ export const NetworkSettings: React.FC = () => {
           </span>
         </label>
 
-        <button
-          className="btn btn-secondary netset__reset"
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={RotateCcw}
+          className="netset__reset"
           onClick={() => {
             setCustom('');
             void save({ dnsMode: 'system', dnsServers: [] });
           }}
         >
-          <RotateCcw size={13} />
-          <span>Restore system default</span>
-        </button>
+          Restore system default
+        </Button>
       </details>
-        </>
-      )}
+      </div>
     </section>
   );
 };

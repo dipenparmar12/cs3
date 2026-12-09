@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
-import { Tv, Play, Cpu, Download, Loader2, PictureInPicture2, Keyboard, Plus, X } from 'lucide-react';
+import { Tv, Play, Cpu, Download, ExternalLink, PictureInPicture2, Plus, RefreshCw, X } from 'lucide-react';
 import { SettingGroup, SettingRow } from './settings/SettingRow';
-import { PlayerShortcutsPanel } from './settings/PlayerShortcutsPanel';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
-import { Button, Switch } from './ui';
+import { Button, Select, Switch } from './ui';
 
 /**
  * Settings ▸ Player.
  *
- * Controls optional player toolbar buttons (Aspect Ratio, Playback Speed, and Subtitles)
- * and default playback preferences.
+ * What the player does while you are elsewhere, which buttons it shows, how a
+ * video starts, and handing a video to another player. Subtitles and keyboard
+ * shortcuts have their own pages.
  */
 type NativePolicy = 'off' | 'auto' | 'aggressive';
 
@@ -22,26 +22,14 @@ type WheelAction = 'volume' | 'seek';
  * Plain-language names for the stored values.
  *
  * The stored keys are the engineering words (`pip`, `background`) because they
- * are what the code branches on; nothing a non-technical user reads should be
- * one of them. Kept as a table beside the `<option>` labels rather than derived
- * from them, so the row's summary and the menu cannot drift apart.
+ * are what the code branches on; nothing a viewer reads should be one of them.
+ * The menu is built from this table, so the two cannot drift apart.
  */
 const FLOATING_LABELS: Record<FloatingMode, string> = {
   mini: 'Small window in the app',
   floating: 'Floating above other apps',
   pip: 'Picture-in-Picture window',
   background: 'Audio only',
-};
-
-const BACKGROUND_LABELS: Record<BackgroundPlayback, string> = {
-  continue: 'Keeps playing',
-  'audio-only': 'Audio only',
-  pause: 'Pauses',
-};
-
-const WHEEL_ACTION_LABELS: Record<WheelAction, string> = {
-  volume: 'Adjust volume',
-  seek: 'Seek timeline (forward / backward)',
 };
 
 export const PlayerSettings: React.FC = () => {
@@ -259,10 +247,10 @@ export const PlayerSettings: React.FC = () => {
     <div className="player-settings">
       {statusMessage && <div className="settings__flash">{statusMessage}</div>}
 
-      <SettingGroup title="Watching while you do other things" icon={<PictureInPicture2 size={15} />}>
+      <SettingGroup title="While you do other things" icon={<PictureInPicture2 size={16} />}>
         <SettingRow
           label="When you minimise the player"
-          note={FLOATING_LABELS[floatingMode]}
+          description="Where the video goes when you shrink the player to do something else."
           hint={
             <>
               <strong>Small window in the app</strong> keeps the film in a corner of CloudStream,
@@ -276,22 +264,22 @@ export const PlayerSettings: React.FC = () => {
             </>
           }
         >
-          <select
+          <Select
+            size="compact"
             value={floatingMode}
             onChange={(e) => void saveFloating({ floatingMode: e.target.value as FloatingMode })}
-            aria-label="Minimised player style"
-          >
-            <option value="mini">Small window in the app</option>
-            <option value="floating">Floating above other apps</option>
-            <option value="pip">Picture-in-Picture window</option>
-            <option value="background">Audio only, no picture</option>
-          </select>
+            aria-label="When you minimise the player"
+            options={(Object.keys(FLOATING_LABELS) as FloatingMode[]).map((value) => ({
+              value,
+              label: FLOATING_LABELS[value],
+            }))}
+          />
         </SettingRow>
 
         {floatingMode === 'mini' && (
           <SettingRow
             label="Float above other apps while you are away"
-            note={floatWhenAway ? 'On' : 'Off'}
+            description="Keeps the small window in view when you switch to another app."
             hint={
               <>
                 While the small window is playing, switching to another app moves the film into a
@@ -312,7 +300,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Keep CloudStream above other windows"
-          note={alwaysOnTop ? 'On while minimised' : 'Off'}
+          description="Pins the app on top while the player is minimised, until you close it."
           hint={
             <>
               Applies while the player is minimised, and is switched off again the moment you close
@@ -332,7 +320,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="When the picture is hidden"
-          note={BACKGROUND_LABELS[backgroundPlayback]}
+          description="Keep playing, play sound only, or pause until you come back."
           hint={
             <>
               <strong>Keep playing</strong> is what happens today.{' '}
@@ -345,24 +333,32 @@ export const PlayerSettings: React.FC = () => {
             </>
           }
         >
-          <select
+          <Select
+            size="compact"
             value={backgroundPlayback}
             onChange={(e) =>
               void saveFloating({ backgroundPlayback: e.target.value as BackgroundPlayback })
             }
-            aria-label="Background playback"
-          >
-            <option value="continue">Keep playing</option>
-            <option value="audio-only">Audio only</option>
-            <option value="pause">Pause until I come back</option>
-          </select>
+            aria-label="When the picture is hidden"
+            options={[
+              { value: 'continue', label: 'Keep playing' },
+              { value: 'audio-only', label: 'Sound only' },
+              { value: 'pause', label: 'Pause until I come back' },
+            ]}
+          />
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup title="Optional Player Controls" icon={<Tv size={15} />}>
+      <SettingGroup
+        title="Player buttons"
+        icon={<Tv size={16} />}
+        description="Extra buttons to show under the video. Fewer buttons keep the player tidy."
+        keywords="optional player controls toolbar"
+      >
         <SettingRow
-          label="Subtitles selector"
-          note={showSubtitlesControl ? 'Visible' : 'Hidden'}
+          label="Subtitles"
+          description="Pick, search for and sync subtitles."
+          keywords="subtitles selector"
           hint={
             <>
               Adds a subtitle search and selector button to the bottom toolbar in the video player.
@@ -379,8 +375,9 @@ export const PlayerSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Display settings menu"
-          note={showAspectControl ? 'Visible' : 'Hidden'}
+          label="Picture and layout"
+          description="Change how the picture fits and where the controls sit."
+          keywords="display settings menu aspect ratio scaling"
           hint={
             <>
               Shows video scaling and control layout in the player toolbar
@@ -397,8 +394,9 @@ export const PlayerSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Playback speed selector"
-          note={showSpeedControl ? 'Visible' : 'Hidden'}
+          label="Playback speed"
+          description="Watch slower or faster, from 0.5× to 2×."
+          keywords="playback speed selector"
           hint={
             <>
               Adds a playback speed menu (0.5× to 2×) to the bottom toolbar in the video player.
@@ -415,8 +413,9 @@ export const PlayerSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Mouse wheel scroll action"
-          note={WHEEL_ACTION_LABELS[wheelAction]}
+          label="Scrolling over the video"
+          description="What the mouse wheel does while the pointer is on the picture."
+          keywords="mouse wheel scroll action volume seek"
           hint={
             <>
               Choose what scrolling up or down on the video player does. By default, scrolling
@@ -425,27 +424,20 @@ export const PlayerSettings: React.FC = () => {
             </>
           }
         >
-          <select
+          <Select
+            size="compact"
             value={wheelAction}
             onChange={(e) => void saveFloating({ wheelAction: e.target.value as WheelAction })}
-            aria-label="Mouse wheel action"
-          >
-            <option value="volume">Adjust volume (default)</option>
-            <option value="seek">Seek timeline (fast forward / backward)</option>
-          </select>
+            aria-label="Scrolling over the video"
+            options={[
+              { value: 'volume', label: 'Changes the volume' },
+              { value: 'seek', label: 'Skips back and forward' },
+            ]}
+          />
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup
-        title="Keyboard Shortcuts"
-        icon={<Keyboard size={15} />}
-        keywords="keyboard shortcuts keys hotkeys controls player space seek volume mute subtitles speed fullscreen episodes jump"
-        storageKey="player_shortcuts_group"
-      >
-        <PlayerShortcutsPanel />
-      </SettingGroup>
-
-      <SettingGroup title="Native Playback Engine" icon={<Cpu size={15} />}>
+      <SettingGroup title="High-performance engine" icon={<Cpu size={16} />} level="advanced">
         {/**
          * The setting exists because the trade-off is real in both directions,
          * not because there was no defensible default.
@@ -490,16 +482,18 @@ export const PlayerSettings: React.FC = () => {
             </>
           }
         >
-          <select
+          <Select
+            size="compact"
             value={nativePolicy}
             onChange={(event) => handleChangeNativePolicy(event.target.value as NativePolicy)}
             aria-label="Native engine policy"
             disabled={nativeAvailable === false}
-          >
-            <option value="auto">Automatic (recommended)</option>
-            <option value="aggressive">Always, when the browser cannot play it</option>
-            <option value="off">Never</option>
-          </select>
+            options={[
+              { value: 'auto', label: 'Automatic (recommended)' },
+              { value: 'aggressive', label: 'Always, when the browser cannot play it' },
+              { value: 'off', label: 'Never' },
+            ]}
+          />
         </SettingRow>
 
         {nativeAvailable === false && (
@@ -516,15 +510,15 @@ export const PlayerSettings: React.FC = () => {
               </>
             }
           >
-            <button
-              type="button"
-              className="btn"
+            <Button
+              size="compact"
+              icon={Download}
+              loading={installingNative}
               onClick={handleInstallNative}
               disabled={installingNative}
             >
-              {installingNative ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
               {installingNative ? 'Installing…' : 'Install'}
-            </button>
+            </Button>
           </SettingRow>
         )}
 
@@ -546,51 +540,56 @@ export const PlayerSettings: React.FC = () => {
         )}
       </SettingGroup>
 
-      <SettingGroup title="Playback Defaults" icon={<Play size={15} />}>
+      <SettingGroup title="When a video starts" icon={<Play size={16} />} keywords="playback defaults">
         <SettingRow
-          label="Default video scaling"
-          note={defaultAspect}
-          hint="How the picture fits the player when a video opens."
+          label="Picture fit"
+          description="How the picture fills the player."
+          keywords="default video scaling aspect ratio"
         >
-          <select
+          <Select
+            size="compact"
             value={defaultAspect}
             onChange={(e) => handleChangeDefaultAspect(e.target.value)}
-            aria-label="Default video scaling"
-          >
-            {Object.values(AspectRatioMode).map((mode) => (
-              <option key={mode} value={mode}>
-                {mode}
-              </option>
-            ))}
-          </select>
+            aria-label="Picture fit"
+            options={Object.values(AspectRatioMode).map((mode) => ({ value: mode, label: mode }))}
+          />
         </SettingRow>
 
-        <SettingRow label="Player control layout" hint="Overlay controls sit over the picture. Dedicated areas reserve space above and below it.">
-          <select aria-label="Player control layout" value={controlLayout} onChange={(event) => {
-            const layout = event.target.value === 'dedicated' ? 'dedicated' : 'overlay';
-            setControlLayout(layout);
-            void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
-          }}>
-            <option value="overlay">Overlay controls</option>
-            <option value="dedicated">Dedicated control areas</option>
-          </select>
+        <SettingRow
+          label="Controls"
+          description="Over the picture, or in their own bars above and below it."
+          keywords="player control layout overlay dedicated"
+        >
+          <Select
+            size="compact"
+            aria-label="Controls"
+            value={controlLayout}
+            onChange={(event) => {
+              const layout = event.target.value === 'dedicated' ? 'dedicated' : 'overlay';
+              setControlLayout(layout);
+              void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
+            }}
+            options={[
+              { value: 'overlay', label: 'Over the picture' },
+              { value: 'dedicated', label: 'In their own bars' },
+            ]}
+          />
         </SettingRow>
         <SettingRow
-          label="Default playback speed"
-          note={`${defaultSpeed}×`}
-          hint="The initial speed when starting playback."
+          label="Playback speed"
+          description="The speed every video starts at."
+          keywords="default playback speed"
         >
-          <select
+          <Select
+            size="compact"
             value={defaultSpeed}
             onChange={(e) => handleChangeDefaultSpeed(e.target.value)}
-            aria-label="Default playback speed"
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
-              <option key={s} value={String(s)}>
-                {s}×
-              </option>
-            ))}
-          </select>
+            aria-label="Playback speed"
+            options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((speed) => ({
+              value: String(speed),
+              label: speed === 1 ? 'Normal (1×)' : `${speed}×`,
+            }))}
+          />
         </SettingRow>
       </SettingGroup>
 
@@ -651,10 +650,16 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
   };
 
   return (
-    <SettingGroup title="Platform Native & External Players" icon={<Tv size={15} />}>
+    <SettingGroup
+      title="Other players"
+      icon={<ExternalLink size={16} />}
+      description="Send a video to VLC or another player installed on this computer."
+      keywords="platform native external players vlc mpv iina"
+    >
       <SettingRow
-        label="Button to open in another app"
-        note={showNativeButton ? 'Visible' : 'Hidden'}
+        label="“Open in another player” button"
+        description="Adds the button to the player’s controls."
+        keywords="button to open in another app native player"
         hint={
           <>
             Shows a quick one-click button in the player controls to launch streams into platform native
@@ -671,30 +676,24 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
       </SettingRow>
 
       <SettingRow
-        label="Players found on this computer"
-        note={`${players.length} available`}
-        hint="Desktop players detected on your system (Windows, macOS, Linux)."
+        label="Players on this computer"
+        description={
+          players.length === 0
+            ? 'None found yet. Add one by hand if it is installed somewhere unusual.'
+            : 'These appear when you choose another player.'
+        }
+        keywords="players found detected installed rescan add custom"
+        stacked={players.length > 0}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', alignItems: 'flex-end' }}>
-          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {players.length > 0 && (
+          <ul className="player-chips">
             {players.map((p) => (
-              <span
+              <li
                 key={p.id}
-                title={p.id.startsWith('custom:') ? `Added by you: ${p.path}` : undefined}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                  fontSize: '0.75rem',
-                  padding: '0.2rem 0.5rem',
-                  borderRadius: '4px',
-                  backgroundColor: 'rgba(59, 130, 246, 0.15)',
-                  border: '1px solid rgba(59, 130, 246, 0.3)',
-                  color: '#60a5fa',
-                  fontWeight: 600,
-                }}
+                className="player-chip"
+                title={p.id.startsWith('custom:') ? `Added by you: ${p.path}` : p.path}
               >
-                {p.name}
+                <span>{p.name}</span>
                 {p.id.startsWith('custom:') && (
                   <Button
                     size="compact"
@@ -705,46 +704,45 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
                     onClick={() => void removeCustomPlayer(p.id, p.name)}
                   />
                 )}
-              </span>
+              </li>
             ))}
-          </div>
-          <div style={{ display: 'flex', gap: '0.35rem' }}>
-            {/* For an install detection cannot find: a portable build, an unusual folder. */}
-            <Button size="compact" icon={Plus} onClick={() => void addCustomPlayer()} disabled={loading}>
-              Add a player…
-            </Button>
-            <Button
-              size="compact"
-              onClick={() => {
-                void loadPlayers(true);
-                flash('Rescanned installed native players.');
-              }}
-              loading={loading}
-            >
-              {loading ? 'Scanning…' : 'Rescan Players'}
-            </Button>
-          </div>
-        </div>
+          </ul>
+        )}
+        {/* For an install detection cannot find: a portable build, an unusual folder. */}
+        <Button size="compact" icon={Plus} onClick={() => void addCustomPlayer()} disabled={loading}>
+          Add a player…
+        </Button>
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={RefreshCw}
+          onClick={() => {
+            void loadPlayers(true);
+            flash('Looked for players again.');
+          }}
+          loading={loading}
+        >
+          {loading ? 'Looking…' : 'Look again'}
+        </Button>
       </SettingRow>
 
       {downloads.length > 0 && (
         <SettingRow
-          label="Players you can install"
-          note="Free / Open-Source"
-          hint="Install any of these players for 100% native decoding of 4K 10-bit HEVC and surround audio codecs."
+          label="Get a free player"
+          description="Free players that play almost anything, including 4K and surround sound."
+          keywords="players you can install download vlc"
         >
-          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            {downloads.map((d) => (
-              <button
-                key={d.id}
-                className="btn btn-secondary btn-sm"
-                title={d.note}
-                onClick={() => window.cloudstream?.openExternalLink?.(d.url)}
-              >
-                Get {d.name}
-              </button>
-            ))}
-          </div>
+          {downloads.map((d) => (
+            <Button
+              key={d.id}
+              size="compact"
+              icon={ExternalLink}
+              title={d.note}
+              onClick={() => window.cloudstream?.openExternalLink?.(d.url)}
+            >
+              Get {d.name}
+            </Button>
+          ))}
         </SettingRow>
       )}
     </SettingGroup>
