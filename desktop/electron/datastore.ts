@@ -8,6 +8,7 @@ import {
 } from './cs3/backup/datastoreCategories.ts';
 import { currentProfileId, DEFAULT_PROFILE_ID } from './profiles/profileContext.ts';
 import { profileKeyPrefix, storedKey, visibleEntries } from './profiles/profileKeys.ts';
+import { readJsonOrSetAside } from './util/jsonFileStore.ts';
 
 export interface DatastoreBucket {
   _Bool?: Record<string, boolean>;
@@ -93,14 +94,9 @@ export class DatastoreManager {
   }
 
   private loadFromFile(): DatastoreBackup {
-    try {
-      if (fs.existsSync(this.dbFile)) {
-        const raw = fs.readFileSync(this.dbFile, 'utf-8');
-        return JSON.parse(raw);
-      }
-    } catch (e) {
-      console.error('Failed to read datastore file:', e);
-    }
+    const read = readJsonOrSetAside<DatastoreBackup>(this.dbFile);
+    if (read.setAside) console.error(`Datastore file could not be read; kept as ${read.setAside}`);
+    if (read.value) return read.value;
     return {
       datastore: { _Bool: {}, _Int: {}, _String: {}, _Float: {}, _Long: {}, _StringSet: {} },
       settings: { _Bool: {}, _Int: {}, _String: {}, _Float: {}, _Long: {}, _StringSet: {} },

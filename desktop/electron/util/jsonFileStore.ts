@@ -97,10 +97,39 @@ export class JsonFileStore<T> {
   private writeNow(): void {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify(this.serialise()), 'utf8');
+      // Temp file plus rename, as the datastore does: saved searches and page
+      // snapshots live here too, and a crash mid-write must not truncate them.
+      const temp = `${this.file}.tmp`;
+      fs.writeFileSync(temp, JSON.stringify(this.serialise()), 'utf8');
+      fs.renameSync(temp, this.file);
     } catch {
       // See the class comment: these are caches and exhaust. A store that threw
       // here would take down the feature it exists to support.
+    }
+  }
+}
+
+/**
+ * Reads a JSON file the app cannot rebuild, such as the datastore.
+ *
+ * A file that exists but does not parse is renamed aside before the caller
+ * starts empty. Starting empty is right; letting the next save overwrite the
+ * damaged file is not, because that destroys the only copy anyone could repair.
+ */
+export function readJsonOrSetAside<T>(
+  file: string,
+  now = Date.now()
+): { value: T | null; setAside: string | null } {
+  try {
+    return { value: JSON.parse(fs.readFileSync(file, 'utf8')) as T, setAside: null };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { value: null, setAside: null };
+    const aside = `${file}.corrupt-${now}`;
+    try {
+      fs.renameSync(file, aside);
+      return { value: null, setAside: aside };
+    } catch {
+      return { value: null, setAside: null };
     }
   }
 }
