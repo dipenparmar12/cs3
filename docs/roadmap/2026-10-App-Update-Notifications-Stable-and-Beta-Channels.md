@@ -24,7 +24,7 @@ The viewer chooses the channel, can turn checking off, can skip a version, and i
 | Releases are GitHub Releases of `dipenparmar12/cs3`; no other host | `git remote`, `.github/workflows/release.yml` |
 | A `v*` tag builds 5 targets, verifies and smoke-tests every artifact, creates the release as a **draft**, uploads, then publishes. No partial releases | `release.yml`, AGENTS §3.4 |
 | The version comes from the tag (semver), stamped with `--version`; `package.json` stays `1.0.0` | `release.yml` `version` job, `build-installer.mjs` |
-| An **unsigned** tag build is published as an "(unsigned preview)" **prerelease**; `REQUIRE_SIGNING=true` fails it instead | `release.yml`, `docs/release/distribution.md` |
+| An **unsigned** tag build was published as an "(unsigned preview)" **prerelease** until 2026-12-09; since then a plain `vX.Y.Z` is a normal release marked Latest, signed or not, and only betas are prereleases. `REQUIRE_SIGNING=true` fails an unsigned build | `release.yml`, `docs/release/distribution.md` |
 | Artifact names: `CS3-<v>-windows-x64-installer.exe`, `-portable.exe`, `-portable.zip`; `CS3-<v>-macos-<arch>.dmg`/`.zip`; `CS3-<v>-linux-<arch>.AppImage`/`.deb`/`.tar.gz` | `tools/package/package-layout.mjs` |
 | `master` builds are **not** published anywhere; CI runs only on tags and manual dispatch | `.github/workflows/ci.yml`, AGENTS §3.3 |
 | No code checks for app updates. (`docs/done/2026-10-051-App-updates-prd-info.md` is, despite its name, a media-sources PRD) | grep: no `releases/latest` or update checker |
@@ -51,7 +51,7 @@ A beta viewer always gets whichever is newest, so a stable release that supersed
 
 ### 4.2 The unsigned-preview collision
 
-Today an unsigned *stable* tag is published as a prerelease, so "prerelease" alone cannot mean "beta". The channel is read from the **tag**, not the flag: a tag with a semver prerelease part (`-beta.N`) is beta; a plain `vX.Y.Z` is stable whether or not GitHub marks it prerelease. Whether a stable viewer is offered an unsigned stable is a setting decision (§13, Q2).
+Until 2026-12-09 an unsigned *stable* tag was published as a prerelease (v0.0.1, v0.0.2 were), so "prerelease" alone cannot mean "beta". The channel is read from the **tag**, not the flag: a tag with a semver prerelease part (`-beta.N`) is beta; a plain `vX.Y.Z` is stable whether or not GitHub marks it prerelease. Whether a stable viewer is offered an unsigned stable is a setting decision (§13, Q2).
 
 ### 4.3 Publishing beta builds (pipeline change)
 

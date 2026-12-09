@@ -1,9 +1,10 @@
 /**
  * Which GitHub release to offer, and which of its files (App Update PRD §4–6).
  *
- * The channel is read from the **tag**, not GitHub's prerelease flag: an
- * unsigned stable build is published as a prerelease too (`release.yml`), so
- * the flag cannot mean "beta". `v1.4.0` is stable; `v1.5.0-beta.20261023.42`
+ * The channel is read from the **tag**, not GitHub's prerelease flag: older
+ * unsigned stable builds were published as prereleases (`release.yml` before
+ * 2026-12-09), and anyone can flip the flag, so it cannot mean "beta".
+ * `v1.4.0` is stable; `v1.5.0-beta.20261023.42`
  * is beta. Versions compare by semver; equal versions are decided by
  * publication date, and a release published before the running build was is
  * never offered however its tag reads (a mis-tagged old build). Pure.

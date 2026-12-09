@@ -624,7 +624,7 @@ info(
     ? `signing: Microsoft Artifact Signing (${env.AZURE_PUBLISHER_NAME})`
     : certSigning
       ? `signing: certificate${notarising ? ' + notarisation' : ''}`
-      : 'signing: none — an unsigned build, for development or a prerelease'
+      : 'signing: none — an unsigned build (released with first-launch steps unless REQUIRE_SIGNING is set)'
 );
 run(
   requireBin('electron-builder'),
