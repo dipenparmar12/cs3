@@ -95,6 +95,8 @@ export class DownloadService {
   /** taskId → canceller, for the built-in HTTP downloader and yt-dlp. */
   private handles: Map<string, ActiveHandle> = new Map();
   private pollInterval: NodeJS.Timeout | null = null;
+  /** Set by `stop()`; a start that finishes after quit leaves polling off. */
+  private stopped = false;
   private onProgressCallback?: (tasks: DownloadTask[]) => void;
   private lastPersistAt = 0;
   private pushTimer: NodeJS.Timeout | null = null;
@@ -221,6 +223,8 @@ export class DownloadService {
 
   public async start(): Promise<void> {
     await this.aria2.start();
+    // Quit can arrive while aria2 is still starting; polling must not begin after it.
+    if (this.stopped) return;
     this.startPolling();
   }
 
@@ -1579,13 +1583,15 @@ export class DownloadService {
     return counts;
   }
 
-  public stop(): void {
+  /** Resolves once the aria2 daemon has been ended; the queue is saved at once. */
+  public stop(): Promise<void> {
+    this.stopped = true;
     if (this.pollInterval) clearInterval(this.pollInterval);
     if (this.pushTimer) clearTimeout(this.pushTimer);
     // The last progress figures, before main flushes the datastore.
     this.datastore.setObject('download_queue_list', Array.from(this.queue.values()));
     for (const handle of this.handles.values()) handle.cancel();
     this.handles.clear();
-    this.aria2.stop();
+    return this.aria2.stop();
   }
 }

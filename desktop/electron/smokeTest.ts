@@ -63,6 +63,11 @@ export interface SmokeReport {
   logsDir: string;
   /** The JVM's pid, so the caller can confirm quitting took it down too. */
   sidecarPid?: number;
+  /**
+   * This process's pid. For a portable build the harness launched a stub, so
+   * this is the only way it learns which process the app's children belong to.
+   */
+  appPid: number;
   checks: SmokeCheck[];
   startedAt: string;
   finishedAt: string;
@@ -292,6 +297,7 @@ export async function runSmokeTest(deps: SmokeDeps): Promise<void> {
     userData: app.getPath('userData'),
     logsDir: path.join(app.getPath('userData'), 'logs'),
     sidecarPid,
+    appPid: process.pid,
     checks,
     startedAt,
     finishedAt: new Date().toISOString(),

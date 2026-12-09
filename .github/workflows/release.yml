@@ -250,6 +250,8 @@ jobs:
         # Chromium's sandbox: that depends on the host's kernel policy, which
         # the deb's postinst sets up on a real install and a runner does not
         # represent. Reaching a repository is reported, not required.
+        # 1.5–2.5 minutes on every target (2026-12-09); the limit is for a hang.
+        timeout-minutes: 20
         run: >-
           node tools/package/smoke-package.mjs --installed
           --arch ${{ matrix.arch }} --version "$VERSION"

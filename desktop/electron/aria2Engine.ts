@@ -61,6 +61,17 @@ export class Aria2Engine {
    */
   private lastError: string | null = null;
   private starting: Promise<boolean> | null = null;
+  /**
+   * Bumped by `stop()`, so a start already under way knows it was overtaken.
+   *
+   * `startOnce` awaits a port scan before it spawns. A quit inside that window
+   * found no process to kill, and the start then spawned aria2c anyway, after
+   * the app had already gone: it outlived every quit. Measured on the Windows
+   * release runner (2026-12-09), where aria2c is on PATH and the smoke test
+   * quits seconds after launch: six orphaned daemons from six launches, which
+   * also held the harness's inherited output pipes open until the job limit.
+   */
+  private generation = 0;
 
   constructor() {
     this.rpcSecret = crypto.randomUUID();
@@ -157,6 +168,7 @@ export class Aria2Engine {
   }
 
   private async startOnce(): Promise<boolean> {
+    const generation = this.generation;
     try {
       const binaryPath = this.getBinaryPath();
       if (!binaryPath) {
@@ -171,6 +183,8 @@ export class Aria2Engine {
         } for the aria2 control channel.`;
         return false;
       }
+      // Stopped while the scan ran: spawning now would leave a daemon nobody owns.
+      if (generation !== this.generation) return false;
       this.port = port;
 
       const args = [
@@ -211,18 +225,14 @@ export class Aria2Engine {
       });
 
       const ready = await this.waitForRpc(RPC_READY_TIMEOUT_MS);
-      if (!ready) {
+      if (!ready || generation !== this.generation) {
         if (!this.lastError) {
           const detail = stderr.trim().split('\n').filter(Boolean).pop();
           this.lastError =
             detail ?? `The aria2 control channel on port ${this.port} did not answer.`;
         }
-        try {
-          child.kill();
-        } catch {
-          /* already gone */
-        }
-        this.aria2Process = null;
+        void endProcessTree(child);
+        if (this.aria2Process === child) this.aria2Process = null;
         return false;
       }
 
@@ -353,10 +363,59 @@ export class Aria2Engine {
     return await this.sendRpc<string>('remove', [gid]);
   }
 
-  public stop(): void {
-    if (this.aria2Process) {
-      this.aria2Process.kill();
-      this.aria2Process = null;
-    }
+  /**
+   * Stop the daemon, including anything it started. Resolves once the kill has
+   * been carried out (at most 2 s), so quit can wait for it.
+   */
+  public stop(): Promise<void> {
+    this.generation += 1;
+    const child = this.aria2Process;
+    this.aria2Process = null;
+    return child ? endProcessTree(child) : Promise.resolve();
   }
+}
+
+/**
+ * End a child process and everything under it.
+ *
+ * On Windows the aria2c found on PATH is often a launcher, not aria2: a
+ * package manager's shim (Chocolatey's, on GitHub's Windows runners) starts the
+ * real aria2c as its own child, and `kill()` ends only the shim. The real
+ * daemon then outlived every quit. `taskkill /T` takes the whole tree; it is
+ * named by path, as `windowsTar()` names System32's tar, so nothing on PATH can
+ * stand in for it. Elsewhere aria2c is the binary itself.
+ */
+function endProcessTree(child: ChildProcess): Promise<void> {
+  // An exited child's pid may already belong to another process.
+  const running = child.exitCode === null && child.signalCode === null;
+  if (!running) return Promise.resolve();
+  if (process.platform !== 'win32' || !child.pid) {
+    try {
+      child.kill();
+    } catch {
+      /* already gone */
+    }
+    return Promise.resolve();
+  }
+  const taskkill = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, 2_000);
+    const killer = spawn(taskkill, ['/PID', String(child.pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    killer.on('error', () => {
+      try {
+        child.kill();
+      } catch {
+        /* already gone */
+      }
+      done();
+    });
+    killer.on('exit', done);
+  });
 }

@@ -2435,7 +2435,9 @@ const SHUTDOWN_DEADLINE_MS = 5_000;
 async function shutdownServices(): Promise<void> {
   // Nothing else may schedule work once we are going away.
   background.stop();
-  downloadService.stop();
+  // Started now, awaited below with the other child processes: the flushes in
+  // between must not wait on it.
+  const downloadsStopped = downloadService.stop();
   extensionUpdater.stop();
   // Installs already running finish or die with the sidecar; nothing new starts.
   extensionJobs.cancelQueued();
@@ -2478,6 +2480,8 @@ async function shutdownServices(): Promise<void> {
   await mpvEngine.shutdown();
   // A controlled VLC is our child process; without this it outlives the app.
   await externalPlayers.shutdown();
+  // aria2c is a child process too, and on Windows often a shim's child.
+  await downloadsStopped;
   // The torrent client holds sockets and file handles; tearing it down cleanly
   // prevents a zombie process and a locked cache directory on next launch.
   await torrentEngine.destroy();
