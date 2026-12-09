@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { EyeOff, Trash2 } from 'lucide-react';
 import { Button } from '../ui';
 import { EraseDataDialog } from './EraseDataDialog';
+import { ExtensionSandboxSetting } from './ExtensionSandboxSetting';
 import { SettingGroup, SettingRow } from './SettingRow';
 import { usePrivacy } from '../../utils/usePrivacy';
 import type { IncognitoSettings } from '../../../electron/cs3/privacyMode';
@@ -35,7 +36,7 @@ export const PrivacySettings: React.FC = () => {
     <SettingGroup
       title="Privacy"
       icon={<EyeOff size={15} />}
-      keywords="privacy incognito private history progress search saved"
+      keywords="privacy incognito private history progress search saved security sandbox extensions"
     >
       <SettingRow
         label="Incognito"
@@ -66,6 +67,7 @@ export const PrivacySettings: React.FC = () => {
         </Button>
       </SettingRow>
       {erasing && <EraseDataDialog onClose={() => setErasing(false)} />}
+      <ExtensionSandboxSetting />
     </SettingGroup>
   );
 };

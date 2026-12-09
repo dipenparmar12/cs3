@@ -179,6 +179,16 @@ export interface Envelope {
   error?: string;
 }
 
+/** The extension sandbox switch and what the running runtime actually has. */
+export interface ExtensionSandboxState extends Envelope {
+  /** The viewer's switch. */
+  enabled: boolean;
+  /** Live state; null while the runtime cannot start (`reason` says why). */
+  sandbox: { state: 'on' | 'off' | 'unavailable'; detail: string; limits: string[] } | null;
+  available: boolean;
+  reason: string;
+}
+
 export interface CloudStreamElectronAPI {
   // Content
   searchAll: (
@@ -1288,6 +1298,10 @@ export interface CloudStreamElectronAPI {
   setRuntimeResolutionPreference: (
     preferBundled: boolean
   ) => Promise<Envelope & { preferBundled: boolean; envOverride: boolean }>;
+  /** Whether extensions run in the OS sandbox (`cs3/extensionSandbox.ts`); starts the runtime to answer. */
+  getExtensionSandbox: () => Promise<ExtensionSandboxState>;
+  /** Turns the sandbox on or off and restarts the extension runtime. */
+  setExtensionSandbox: (enabled: boolean) => Promise<ExtensionSandboxState>;
   provisionSystemRuntime: () => Promise<Envelope & { ready: boolean }>;
   repairSystemRuntime: () => Promise<Envelope & { ready: boolean }>;
   testSystemRuntime: () => Promise<{
@@ -2518,6 +2532,8 @@ const api: CloudStreamElectronAPI = {
   getRuntimeResolutionPreference: () => ipcRenderer.invoke('runtime:getPreference'),
   setRuntimeResolutionPreference: (preferBundled) =>
     ipcRenderer.invoke('runtime:setPreference', preferBundled),
+  getExtensionSandbox: () => ipcRenderer.invoke('runtime:getSandbox'),
+  setExtensionSandbox: (enabled) => ipcRenderer.invoke('runtime:setSandbox', enabled),
   provisionSystemRuntime: () => ipcRenderer.invoke('runtime:provision'),
   repairSystemRuntime: () => ipcRenderer.invoke('runtime:repair'),
   testSystemRuntime: () => ipcRenderer.invoke('runtime:test'),

@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { SANDBOX_LAUNCHER } from './extensionSandbox.ts';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -213,8 +214,13 @@ export interface SystemRuntimeStatus {
  * showing a dialog, and the refusal failed search for AnimePahe, AniDB, Comix,
  * CimaLight, Zinkmovies, CinemaCity, XDMovies and TwoDHive (logs 2026-10-14). A
  * provisioned copy still carries the throwing shim.
+ *
+ * Generation 18 is the extension sandbox (`extensionSandbox.ts`). The copy
+ * must carry `cs3-sandbox.exe` beside the jar, and a translator that writes
+ * through a folder: the old one translated nothing inside the AppContainer
+ * (`ReadOnlyFileSystemException`, measured 2026-12-09).
  */
-const RUNTIME_GENERATION = 17;
+const RUNTIME_GENERATION = 18;
 
 /** Records which build the app-managed copy was taken from. */
 interface RuntimeStamp {
@@ -420,7 +426,7 @@ export class RuntimeProvisioner {
           const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
           if (entry.isDirectory()) {
             walk(full, rel);
-          } else if (entry.name.endsWith('.jar')) {
+          } else if (entry.name.endsWith('.jar') || entry.name === SANDBOX_LAUNCHER) {
             const st = fs.statSync(full);
             parts.push(`${rel}:${st.size}:${Math.floor(st.mtimeMs)}`);
           }

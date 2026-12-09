@@ -456,6 +456,9 @@ setPreferBundledProvider(() => datastore.getBool(PREFER_BUNDLED_RUNTIMES_KEY, fa
 const aria2 = new Aria2Engine();
 const downloadService = new DownloadService(datastore, aria2);
 const pluginManager = new PluginManager(datastore);
+// Read at each start of the extension runtime (`cs3/extensionSandbox.ts`).
+const EXTENSION_SANDBOX_OFF_KEY = 'cs3_extension_sandbox_off';
+pluginManager.getSidecar().setSandboxSetting(() => datastore.getBool(EXTENSION_SANDBOX_OFF_KEY, false, true));
 
 /*
  * The browser extensions could never open for themselves (PRD-36 step 7).
@@ -3614,6 +3617,40 @@ ipcMain.handle('runtime:setPreference', async (_, preferBundled: boolean) => {
     };
   } catch (error) {
     return { ...fail(error), preferBundled: false, envOverride: preferBundledFromEnv() };
+  }
+});
+
+/**
+ * The extension sandbox switch. Answers with the live state, which starts the
+ * runtime if it is not running: "on" is a claim about the running process.
+ */
+async function extensionSandboxState() {
+  const status = await pluginManager.getRuntimeStatus();
+  return {
+    ok: true,
+    enabled: !datastore.getBool(EXTENSION_SANDBOX_OFF_KEY, false, true),
+    sandbox: status.sandbox,
+    available: status.available,
+    reason: status.reason,
+  };
+}
+
+ipcMain.handle('runtime:getSandbox', async () => {
+  try {
+    return await extensionSandboxState();
+  } catch (error) {
+    return { ...fail(error), enabled: true, sandbox: null, available: false, reason: '' };
+  }
+});
+
+ipcMain.handle('runtime:setSandbox', async (_, enabled: boolean) => {
+  try {
+    datastore.setBool(EXTENSION_SANDBOX_OFF_KEY, !enabled, true);
+    logger.info('runtime', 'extension_sandbox_changed', { enabled: Boolean(enabled) });
+    await pluginManager.restartRuntime();
+    return await extensionSandboxState();
+  } catch (error) {
+    return { ...fail(error), enabled: Boolean(enabled), sandbox: null, available: false, reason: '' };
   }
 });
 

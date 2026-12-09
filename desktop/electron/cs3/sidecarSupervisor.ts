@@ -12,6 +12,7 @@ import type { RpcResult } from './rpcResult.ts';
 import { jvmHeapMb } from './jvmHeap.ts';
 import { appStorage } from '../storage/appStorage.ts';
 import { sweepTemp } from '../storage/storageCleanup.ts';
+import { planSandbox, sandboxFailure, SANDBOX_LAUNCHER, type SandboxStatus } from './extensionSandbox.ts';
 
 export type { RpcResult } from './rpcResult.ts';
 export { TRANSPORT_ERROR_KINDS, isTransportFailure } from './rpcResult.ts';
@@ -25,8 +26,10 @@ export interface SidecarStatus {
   reason?: string;
   javaVersion?: string;
   pid?: number;
-  /** Controls from doc 31 §6 that this build does not yet enforce. */
+  /** What the sandbox, or its absence, still allows extensions to do. */
   sandboxGaps: string[];
+  /** Whether extensions run in the OS sandbox (`extensionSandbox.ts`). */
+  sandbox: SandboxStatus | null;
   restarts: number;
 }
 
@@ -126,12 +129,19 @@ export class SidecarSupervisor {
   private pending = new Map<string, Pending>();
   private nextId = 1;
   private restarts = 0;
+  /** Counts processes started; a new one holds nothing the last one loaded. */
+  private runs = 0;
   private stdoutBuffer = '';
   private startFailure: string | null = null;
   private lastStatus: { canExecute: boolean; reason?: string; sandboxGaps: string[] } | null = null;
   private starting: Promise<boolean> | null = null;
   private provisioner: RuntimeProvisioner;
   private hostCallHandler: HostCallHandler | null = null;
+  private sandboxTurnedOff: () => boolean = () => false;
+  private extensionsDir: string | null = null;
+  private sandbox: SandboxStatus | null = null;
+  /** The launcher's own reason for failing this start, from its stderr. */
+  private sandboxFailed: string | null = null;
 
   private readonly dataDir: string;
 
@@ -157,6 +167,16 @@ export class SidecarSupervisor {
    */
   public setHostCallHandler(handler: HostCallHandler | null): void {
     this.hostCallHandler = handler;
+  }
+
+  /** Reads the viewer's "run extensions without the sandbox" choice. */
+  public setSandboxSetting(turnedOff: () => boolean): void {
+    this.sandboxTurnedOff = turnedOff;
+  }
+
+  /** Installed archives: the one user-data folder the sandbox may read. */
+  public setExtensionsDir(dir: string): void {
+    this.extensionsDir = dir;
   }
 
   // --- lifecycle -----------------------------------------------------------
@@ -222,32 +242,62 @@ export class SidecarSupervisor {
     }
 
     const maxHeapMb = jvmHeapMb(os.totalmem());
+    const translatedDir = path.join(this.dataDir, 'translated');
+    // `PluginHost` keeps plugin storage beside the provider runtime.
+    const pluginDataDir = path.join(path.dirname(runtimeClasspath), 'plugin-data');
+
+    const plan = planSandbox({
+      platform: process.platform,
+      turnedOff: this.sandboxTurnedOff(),
+      packaged: Boolean(app?.isPackaged),
+      launcher: path.join(path.dirname(jarPath), SANDBOX_LAUNCHER),
+      launcherExists: fs.existsSync(path.join(path.dirname(jarPath), SANDBOX_LAUNCHER)),
+      java,
+      javaArgs: [
+        /*
+         * Scale max heap with system RAM (up to 4096m on >=16GB systems,
+         * 3072m on >=8GB, 2048m minimum). dex2jar holds the entire DEX
+         * graph in memory during translation, and multiple large plugins
+         * (e.g. StreamPlay 1MB+, CineStream ~700KB) in bulk update batches
+         * require substantial heap space to avoid OutOfMemoryError.
+         */
+        `-Xmx${maxHeapMb}m`,
+        // DROP-24: an empty library path makes System.loadLibrary fail, so a
+        // plugin cannot pull in native code.
+        '-Djava.library.path=',
+        '-Dfile.encoding=UTF-8',
+        `-Djava.io.tmpdir=${jvmTemp}`,
+        '-cp',
+        classpath,
+        'com.cloudstream.desktop.sidecar.Main',
+        `--data-dir=${this.dataDir}`,
+        `--runtime-classpath=${runtimeClasspath}`,
+      ],
+      read: [
+        path.dirname(path.dirname(java)),
+        path.dirname(jarPath),
+        libDir,
+        runtimeClasspath,
+        ...(this.extensionsDir ? [this.extensionsDir] : []),
+      ],
+      write: [translatedDir, pluginDataDir, jvmTemp],
+    });
+    if (!plan.ok) {
+      this.sandbox = null;
+      this.startFailure = plan.reason;
+      return false;
+    }
+    this.sandbox = plan.status;
+    this.sandboxFailed = null;
 
     try {
-      this.proc = spawn(
-        java,
-        [
-          /*
-           * Scale max heap with system RAM (up to 4096m on >=16GB systems,
-           * 3072m on >=8GB, 2048m minimum). dex2jar holds the entire DEX
-           * graph in memory during translation, and multiple large plugins
-           * (e.g. StreamPlay 1MB+, CineStream ~700KB) in bulk update batches
-           * require substantial heap space to avoid OutOfMemoryError.
-           */
-          `-Xmx${maxHeapMb}m`,
-          // DROP-24: an empty library path makes System.loadLibrary fail, so a
-          // plugin cannot pull in native code.
-          '-Djava.library.path=',
-          '-Dfile.encoding=UTF-8',
-          `-Djava.io.tmpdir=${jvmTemp}`,
-          '-cp',
-          classpath,
-          'com.cloudstream.desktop.sidecar.Main',
-          `--data-dir=${this.dataDir}`,
-          `--runtime-classpath=${runtimeClasspath}`,
-        ],
-        { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
-      );
+      // TEMP too, not only java.io.tmpdir: the JVM's own files follow it, and
+      // in the sandbox the user's temp folder is not writable.
+      this.proc = spawn(plan.command, plan.args, {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: { ...process.env, TEMP: jvmTemp, TMP: jvmTemp },
+      });
     } catch (error) {
       this.startFailure = `The extension runtime failed to start: ${
         describeError(error)
@@ -256,6 +306,7 @@ export class SidecarSupervisor {
     }
 
     this.startFailure = null;
+    this.runs++;
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', (chunk: string) => this.onStdout(chunk));
 
@@ -265,6 +316,8 @@ export class SidecarSupervisor {
     this.proc.stderr.on('data', (chunk: string) => {
       for (const line of chunk.split('\n')) {
         if (!line.trim()) continue;
+        const refused = sandboxFailure(line.trim());
+        if (refused) this.sandboxFailed = refused;
         // Kept: a terminal is still the fastest way to watch a plugin load.
         console.warn(`[cs3-sidecar] ${line}`);
         this.absorbStderr(line);
@@ -279,7 +332,10 @@ export class SidecarSupervisor {
 
     const status = await this.call('status', {}, 10_000);
     if (!status.ok) {
-      this.startFailure = status.error ?? 'The extension runtime did not respond to a status probe.';
+      this.startFailure = this.sandboxFailed
+        ? `Extensions are stopped because their sandbox could not start: ${this.sandboxFailed}. ` +
+          'Settings → Extensions can run them without the sandbox.'
+        : (status.error ?? 'The extension runtime did not respond to a status probe.');
       return false;
     }
     // Tell the JVM whether a browser is on offer. Until this lands every reverse
@@ -365,6 +421,11 @@ export class SidecarSupervisor {
       p.resolve({ ok: false, errorKind: kind, error: message });
     }
     this.pending.clear();
+  }
+
+  /** Which process is running: changes on every start, and is 0 before the first. */
+  public currentRun(): number {
+    return this.proc && !this.proc.killed ? this.runs : 0;
   }
 
   public stop(): void {
@@ -573,6 +634,7 @@ export class SidecarSupervisor {
         canExecute: false,
         reason: this.startFailure ?? 'The extension runtime is unavailable.',
         sandboxGaps: [],
+        sandbox: this.sandbox,
         restarts: this.restarts,
       };
     }
@@ -596,7 +658,9 @@ export class SidecarSupervisor {
       reason: stale ?? this.lastStatus?.reason,
       javaVersion: probe.result?.javaVersion ? String(probe.result.javaVersion) : undefined,
       pid: typeof probe.result?.pid === 'number' ? probe.result.pid : undefined,
-      sandboxGaps: this.lastStatus?.sandboxGaps ?? [],
+      // The host knows how it started the JVM; the JVM's own list does not.
+      sandboxGaps: this.sandbox?.limits ?? this.lastStatus?.sandboxGaps ?? [],
+      sandbox: this.sandbox,
       restarts: this.restarts,
     };
   }

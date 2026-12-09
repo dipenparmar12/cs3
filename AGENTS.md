@@ -60,6 +60,7 @@ Working directory is `desktop/` unless noted.
 | Sidecar build | `sidecar/`: `mvn package` → `target/cs3-sidecar.jar`, `target/lib/*`, android shim into `runtime/` | |
 | Sidecar tests | `sidecar/`: `mvn test` | 56 `@Test` methods (counted 2026-10-23) |
 | Provider runtime classpath | repo root: `mvn -f sidecar/runtime-deps/pom.xml package` → `sidecar/runtime/` | 56 jars incl. `library-jvm-4.8.0.jar` |
+| Extension sandbox (Windows) | repo root: `node tools/package/build-sandbox.mjs` → `sidecar/target/cs3-sandbox.exe` | Compiled from `sidecar/sandbox/Cs3Sandbox.cs` with the .NET Framework `csc.exe` that ships with Windows; `bun run setup` builds it. Without it Windows refuses to run extensions (§5) |
 | Provider bridge | repo root: `mvn -f sidecar/bridge/pom.xml package` → `sidecar/runtime/cs3-provider-bridge.jar`; or `node tools/package/build-bridge.mjs` (no JitPack) | |
 
 ### 3.1 Tests
@@ -134,7 +135,7 @@ Working directory is `desktop/` unless noted.
 
 - `RuntimeProvisioner` copies sidecar and provider runtime into `%APPDATA%/<app>/cs3-runtime/` and resolves that copy **before** every build location. The most expensive trap in the repo: it once asked `findRuntimeDir()` where to copy *from* (answered with the app-managed copy first) and then skipped the copy as "already there". Installed apps kept the shim and bridge they shipped with. 5 of 8 failing extensions in one report were this bug alone.
 - Rules: (1) the copy carries `runtime-stamp.json` (generation + fingerprint of every jar's name, size, mtime); `getStatus()` reports `stale` separately from `ready`. (2) Provisioning reads from **build locations only** (`findSourceComponents`) and picks **newest, not first**; `sidecar/dist/` is generated from `sidecar/runtime/` and goes stale when Maven runs again. (3) Translations drop when the sidecar changes; an absent stamp counts as changed.
-- **Bump `RUNTIME_GENERATION`** whenever the shim, bridge or translator changes in a way an already-provisioned copy would get wrong. Currently **17** (one paragraph per generation in `runtimeProvisioner.ts`).
+- **Bump `RUNTIME_GENERATION`** whenever the shim, bridge or translator changes in a way an already-provisioned copy would get wrong. Currently **18** (one paragraph per generation in `runtimeProvisioner.ts`).
 - Debugging "a class that should exist doesn't"? Compare `%APPDATA%/<app>/cs3-runtime/runtime/` with `sidecar/runtime/` first.
 
 ## 4. Architecture of `desktop`
@@ -142,7 +143,7 @@ Working directory is `desktop/` unless noted.
 ```
 RENDERER (React 19, src/)   App.tsx · views/{Home,Search,Detail,Library,Settings} · components/VideoPlayer …
         │ contextBridge, allow-listed, typed (electron/preload.ts)
-MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 373 ipcMain.handle calls
+MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 384 ipcMain.handle calls
   ├─ Datastore           cs3_datastore.json in app.getPath('userData')
   ├─ ContentService      search → MetadataProvider → getSources → IndexerRegistry → startStream → TorrentEngine
   ├─ PluginManager       Sidecar Supervisor ──► JVM process (JSON-RPC over stdio) · WebView host
@@ -162,7 +163,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 
 ### 4.2 IPC surface
 
-`electron/preload.ts` is the only bridge. `contextIsolation: true`, `nodeIntegration: false`. **373 invoke channels** (recounted 2026-10-30; 361 on 2026-10-20) across the namespaces: `api: torrent: playback: search: indexer: sources: download: extension: library: datastore: binary: dialog: pages: natives: ott: issues: profiles: media: mpv: external: player: analytics: bookmarks: discover: subtitles: log: runtime: history: home: backup: network: ratings: metadata: regions: privacy: interactions: diagnostics: components: videos: window: app: shell: storage: userData: dev: userProfiles: appUpdate:`. `subscribe()` unifies 14 listener/teardown pairs; teardown prevents accumulation across React remounts.
+`electron/preload.ts` is the only bridge. `contextIsolation: true`, `nodeIntegration: false`. **384 invoke channels** (recounted 2026-12-09 from `preload.ts`; 373 on 2026-10-30) across the namespaces: `api: torrent: playback: search: indexer: sources: download: extension: library: datastore: binary: dialog: pages: natives: ott: issues: profiles: media: mpv: external: player: analytics: bookmarks: discover: subtitles: log: runtime: history: home: backup: network: ratings: metadata: regions: privacy: interactions: diagnostics: components: videos: window: app: shell: storage: userData: dev: userProfiles: appUpdate:`. `subscribe()` unifies 14 listener/teardown pairs; teardown prevents accumulation across React remounts.
 
 | Channel group | Shape and rules |
 |---|---|
@@ -298,6 +299,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 | `cs3/starterPlugins.ts` | Which extensions a new install starts with: the viewer's languages, working before beta before slow. Pure, tested. |
 | `cs3/regions.ts` | PRD-54 region table; catalogue `regions` and `languages` (fallback derived from `language` text); selection → add/install plan; removal review; locale suggestion. Pure, tested (`bun run test regions`). |
 | `cs3/runtimeAdvice.ts` | Which fix to name for an incomplete extension runtime. Pure, tested. |
+| `cs3/extensionSandbox.ts` | How the extension runtime starts: through `cs3-sandbox.exe` (a Windows AppContainer plus a job object) with the folders it may read and write, or directly (the viewer turned it off; other systems). Fails closed on Windows. Pure, tested. IPC `runtime:getSandbox`, `runtime:setSandbox`; Settings → Privacy. |
 | `cs3/rpcResult.ts` | `RpcResult` and `isTransportFailure`: "the runtime never answered" versus "the answer was no". `providerLatencyMs`: a call's wall time less its `queuedMs`, so the ranking never scores a provider for the app's own queue. Pure, tested. |
 | `cs3/titleInteractions.ts` | Every card's state, assembled. Owns **one** fact (a details page was opened) and joins the rest live. Batched, because a catalogue page is forty posters. |
 | `metadata/videoTitles.ts` | What a promotional video is, read from its own title: kind, label, season, ordinal, official. Pure, tested against real oEmbed titles. |
@@ -411,9 +413,10 @@ Crossing the boundary changes four places together: (1) the service in `electron
 **Rules**
 - Call `ensureProviderActive(name)` before using a provider. Loading is lazy and per archive, deduplicated by an in-flight map.
 - Provider loading cannot be parallelised: providers self-register into a global, and overlapping loads steal each other's providers (measured: 176 mis-attributed).
-- Bump `RUNTIME_GENERATION` whenever the shim, bridge or translator changes (currently **17**). The app runs a copy in `%APPDATA%`, not what you just built (§3.5).
+- Bump `RUNTIME_GENERATION` whenever the shim, bridge or translator changes (currently **18**). The app runs a copy in `%APPDATA%`, not what you just built (§3.5).
 - `cs3-provider-bridge.jar` must live in `sidecar/runtime/`, with the same loader as `library-jvm.jar`, or `BasePlugin` resolves as two different classes.
 - **The sidecar's stdout carries RPC frames and nothing else.** A stray `println` desyncs the channel; logs go to stderr.
+- **On Windows, extensions run in an AppContainer** (`cs3/extensionSandbox.ts`, `sidecar/sandbox/Cs3Sandbox.cs`, 2026-12-09). Read: the Java home, the sidecar folder, the provider runtime and `userData/extensions`. Write: `cs3-runtime/translated`, `plugin-data` and `temp/jvm`. Nothing else: not the datastore, not the user's files. A job object allows one process (no `Runtime.exec`), no clipboard or other windows, and ends the JVM with the launcher. Network is `internetClient` only; **Windows still allows loopback**, so every local server the app runs must require a secret. A missing or failing launcher **stops extensions with a reason**; only Settings → Privacy → Run extensions in a sandbox (`cs3_extension_sandbox_off`, never carried by a backup) runs them without it. Measured: start 1.0–1.7 s; same search results inside and out. A new folder the JVM must reach is a grant in `SidecarSupervisor.start`, or it fails with `AccessDeniedException` inside the sandbox only. **`Files.isWritable` answers false inside the AppContainer even where writing works**, so the zip file system opens read-only: the translator writes through a folder (`DexTranslator.jarFolder`). The e2e and audit harnesses start their own JVM, unsandboxed. macOS and Linux have no sandbox yet; the status says so.
 - **Shim rule: concede the type, refuse the operation.** Never widen a parameter or return type to `Object` (it renames the method; `ShimSignatureTest` enforces this). Never forge the package name. Never fake a platform number.
 - `PluginHost.call` must catch `LinkageError`, not only `ReflectiveOperationException`: `Class.getMethod` resolves every public method's types, so one missing class kills a whole extension after it registered.
 - A provider that works until you press Play → check `KotlinNameRepair` first (dex2jar corrupts Kotlin mangled names).

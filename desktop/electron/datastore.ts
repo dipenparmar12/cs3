@@ -80,7 +80,10 @@ export class DatastoreManager {
     /displaced_archives/i,
     // The profile list carries lock hashes, and a backup carries one profile
     // (`visible`), so the list of the others means nothing where it lands.
-    /user_profile/i
+    /user_profile/i,
+    // Turning the extension sandbox off is a choice made on this machine,
+    // never one a restored backup makes for it.
+    /extension_sandbox/i
   ];
 
   constructor() {
