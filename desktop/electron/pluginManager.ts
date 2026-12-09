@@ -1,4 +1,5 @@
 import { ProviderCooldown } from './cs3/providerCooldown.ts';
+import { localOutage } from './cs3/localOutage.ts';
 import { ProviderSlots } from './cs3/providerSlots.ts';
 import { serviceOf, servicesOff } from './cs3/sharedServices.ts';
 import fs from 'fs';
@@ -3430,7 +3431,7 @@ export class PluginManager {
 
   private adultGate: (() => boolean) | null = null;
   /** Per-launch backoff for providers that keep answering "not now". */
-  private readonly cooldown = new ProviderCooldown();
+  private readonly cooldown = new ProviderCooldown(Date.now, localOutage);
   /** Services switched off among the built-in providers (`cs3/sharedServices.ts`). */
   private serviceGate: (() => Set<string>) | null = null;
 

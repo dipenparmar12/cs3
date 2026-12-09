@@ -162,6 +162,7 @@ import { TitleOutcomeStore, type TitleOutcomeKind } from './cs3/titleOutcomes';
 import { TitleInteractionStore } from './cs3/titleInteractions';
 import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
+import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
@@ -1936,6 +1937,8 @@ startup.mark('services_constructed');
 
 app.whenReady().then(async () => {
   startup.mark('app_ready');
+  // `net` answers only after ready; offline, network failures blame nobody (AUDIT-0029).
+  localOutage.setOnlineCheck(() => net.isOnline());
   /**
    * Main-process scraping moves onto Chromium's network stack.
    *

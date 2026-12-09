@@ -1137,6 +1137,41 @@ export class ContentService {
     return scope === 'all' ? `${base}#all` : base;
   }
 
+  /** Last background refresh per cache entry; one per entry per 10 minutes. */
+  private readonly expiredRefreshAt = new Map<string, number>();
+
+  /**
+   * A cache hit that is partly expired is served at once, and the expired
+   * provider links are found again behind it (AUDIT-0027). Before, a title
+   * whose cache held magnets and provider links reopened hours later with the
+   * torrents only, until the whole entry lapsed. The next ask (a Play press,
+   * reopening the page) gets the refreshed links. A refresh that finds fewer
+   * sources keeps the still-valid ones it did not return.
+   */
+  private refreshExpired(
+    request: SourceQuery,
+    scope: SourceScope,
+    base: string,
+    fresh: TorrentResult[],
+    season: number | undefined,
+    episode: number | undefined
+  ): void {
+    const key = `${this.cacheUrlFor(base, scope)}|${season ?? ''}|${episode ?? ''}`;
+    const last = this.expiredRefreshAt.get(key) ?? 0;
+    if (Date.now() - last < 10 * 60_000) return;
+    this.expiredRefreshAt.set(key, Date.now());
+    void this.getSources({ ...request, scope }, undefined, { bypassCache: true, autoWiden: false })
+      .then((refreshed) => {
+        if (refreshed.sources.length === 0) return;
+        const found = new Set(refreshed.sources.map((source) => source.infoHash));
+        const kept = fresh.filter((source) => !found.has(source.infoHash));
+        if (kept.length > 0) {
+          this.cache.write(this.cacheUrlFor(base, scope), [...refreshed.sources, ...kept], season, episode);
+        }
+      })
+      .catch((error) => log.warn('expired_refresh_failed', { mediaId: base, error: describeError(error) }));
+  }
+
   /**
    * Discovery runs currently in flight, so a second caller joins rather than
    * starting an identical scrape.
@@ -1265,7 +1300,7 @@ export class ContentService {
      * re-opening something you watched yesterday and waiting through discovery
      * again. Only the still-valid half is served: magnets never expire, so they
      * survive indefinitely, while provider links past their deadline are
-     * dropped here and re-resolved below.
+     * dropped here and re-resolved behind the answer (`refreshExpired`).
      */
     if (!options.bypassCache) {
       let cached = this.cache.read(this.cacheUrlFor(base, requestedScope), season, episode);
@@ -1289,6 +1324,9 @@ export class ContentService {
           }
         }
         if (usable.length > 0) {
+          if (cached.expired.length > 0) {
+            this.refreshExpired(request, scopeUsedForCache, base, cached.fresh, season, episode);
+          }
           onProgress?.({
             results: usable,
             settled: 1,
