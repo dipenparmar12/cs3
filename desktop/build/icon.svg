@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172036"/>
+      <stop offset="55%" stop-color="#0e1422"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="44%" r="48%">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cloud" x1="20%" y1="10%" x2="82%" y2="95%">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="38%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+    <mask id="cloud-cutout">
+      <rect width="512" height="512" fill="#000"/>
+      <!-- Geometric cloud silhouette -->
+      <path
+        fill="#fff"
+        d="M168 358h186c45.287 0 82-35.37 82-79 0-39.84-30.635-72.796-70.517-78.21C353.39 149.49 306.85 112 251 112c-57.44 0-105.45 40.66-116.58 94.75C98.99 213.68 72 244.71 72 282c0 41.974 34.026 76 76 76h20z"
+      />
+      <!-- Play triangle punched out in negative space -->
+      <path
+        fill="#000"
+        d="M235.5 204.2c-6.4-3.8-14.5.8-14.5 8.3v97c0 7.5 8.1 12.1 14.5 8.3l81.8-48.5c6.3-3.7 6.3-12.9 0-16.6l-81.8-48.5z"
+      />
+    </mask>
+  </defs>
+
+  <!-- Squircle tile -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#glow)"/>
+  <rect x="26" y="26" width="460" height="460" rx="106" fill="none" stroke="url(#rim)" stroke-width="4"/>
+
+  <!-- Cloud with negative-space play glyph -->
+  <rect x="64" y="104" width="384" height="270" fill="url(#cloud)" mask="url(#cloud-cutout)"/>
+</svg>

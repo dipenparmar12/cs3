@@ -508,7 +508,9 @@ const EditorView: React.FC<{
               onChange={(on) => setLockMode(on ? 'set' : 'keep')}
               label="Lock with a PIN or password"
               description={
-                isActive || !profile ? 'Optional. Asked for whenever someone switches to this profile.' : undefined
+                isActive || !profile
+                  ? 'Optional. Asked for whenever someone switches to this profile in the app; it does not encrypt the profile’s files on this computer.'
+                  : undefined
               }
             />
           )}

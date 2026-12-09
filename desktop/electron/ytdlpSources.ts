@@ -147,7 +147,7 @@ export function mapYtDlpInfo(info: YtDlpInfo, pageUrl: string): TorrentResult[] 
     const parsed = parseReleaseName(`${title} ${format.height ? `${format.height}p` : ''}`.trim());
 
     rows.push({
-      infoHash: directSourceIdentity(format.url as string),
+      infoHash: directSourceIdentity(format.url as string, format.http_headers ?? info.http_headers),
       directUrl: format.url as string,
       // Many sites 403 without the Referer and User-Agent yt-dlp negotiated;
       // the per-format headers win, because a manifest and its segments can be

@@ -248,6 +248,18 @@ test('forgetting a title with nothing cached is a quiet zero', () => {
   assert.equal(cache.stats().entries, 1);
 });
 
+test('writing new sources for a key merges still-fresh cached sources instead of wiping them', () => {
+  const cache = makeCache();
+  cache.write(MEDIA, [magnet('tor1'), providerLink('p1', 'https://cdn.example/old.mkv')]);
+  cache.write(MEDIA, [providerLink('p2', 'https://cdn.example/new.mkv')]);
+
+  const read = cache.read(MEDIA);
+  assert.deepEqual(
+    read.fresh.map((s) => s.infoHash),
+    ['p2', 'tor1', 'p1'],
+  );
+});
+
 // --- runner ----------------------------------------------------------------
 
 let failed = 0;

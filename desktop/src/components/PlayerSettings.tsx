@@ -3,7 +3,7 @@ import { useFlash } from '../utils/useFlash';
 import { Tv, Play, Cpu, Download, Loader2, PictureInPicture2, Keyboard, Plus, X } from 'lucide-react';
 import { SettingGroup, SettingRow } from './settings/SettingRow';
 import { PlayerShortcutsPanel } from './settings/PlayerShortcutsPanel';
-import { AspectRatioMode } from '../types/player';
+import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
 import { Button, Switch } from './ui';
 
 /**
@@ -48,6 +48,7 @@ export const PlayerSettings: React.FC = () => {
   const [showSpeedControl, setShowSpeedControl] = useState(false);
   const [showAspectControl, setShowAspectControl] = useState(false);
   const [showSubtitlesControl, setShowSubtitlesControl] = useState(true);
+  const [controlLayout, setControlLayout] = useState<PlayerControlLayout>('overlay');
   const [defaultAspect, setDefaultAspect] = useState<string>(AspectRatioMode.Fit);
   const [defaultSpeed, setDefaultSpeed] = useState<string>('1');
   const { message: statusMessage, flash: setStatusMessage } = useFlash<string>(3000);
@@ -117,6 +118,7 @@ export const PlayerSettings: React.FC = () => {
           savedSpeed,
           subsEnabled,
           customSubs,
+          savedControlLayout,
         ] = await Promise.all([
           window.cloudstream.getSetting('playback_speed_enabled_key', 'false'),
           window.cloudstream.getSetting('player_resize_enabled_key', 'false'),
@@ -126,11 +128,13 @@ export const PlayerSettings: React.FC = () => {
           window.cloudstream.getSetting('default_playback_speed', '1'),
           window.cloudstream.getSetting('player_subtitles_enabled_key', 'true'),
           window.cloudstream.getSetting('player_show_subtitles', 'true'),
+          window.cloudstream.getSetting(PLAYER_CONTROL_LAYOUT_KEY, 'overlay'),
         ]);
         if (active) {
           setShowSpeedControl(speedEnabled === 'true' || customSpeed === 'true');
           setShowAspectControl(resizeEnabled === 'true' || customAspect === 'true');
           setShowSubtitlesControl(subsEnabled !== 'false' && customSubs !== 'false');
+          setControlLayout(savedControlLayout === 'dedicated' ? 'dedicated' : 'overlay');
           if (savedAspect) setDefaultAspect(savedAspect);
           if (savedSpeed) setDefaultSpeed(savedSpeed);
         }
@@ -221,7 +225,7 @@ export const PlayerSettings: React.FC = () => {
         window.cloudstream.setSetting('player_show_aspect_ratio', enabled),
       ]);
     }
-    flash(enabled ? 'Aspect ratio control enabled in player.' : 'Aspect ratio control hidden.');
+    flash(enabled ? 'Display settings control enabled in player.' : 'Display settings control hidden.');
   };
 
   const handleToggleSubtitles = async (enabled: boolean) => {
@@ -238,7 +242,7 @@ export const PlayerSettings: React.FC = () => {
   const handleChangeDefaultAspect = async (val: string) => {
     setDefaultAspect(val);
     await window.cloudstream?.setSetting('default_aspect_ratio', val);
-    flash(`Default aspect ratio set to ${val}.`);
+    flash(`Default video scaling set to ${val}.`);
   };
 
   const handleChangeDefaultSpeed = async (val: string) => {
@@ -349,11 +353,11 @@ export const PlayerSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Aspect ratio selector"
+          label="Display settings menu"
           note={showAspectControl ? 'Visible' : 'Hidden'}
           hint={
             <>
-              Adds an aspect ratio mode menu (Fit, Crop, Stretch, 16:9, 4:3) to the bottom toolbar
+              Shows video scaling and control layout in the player toolbar
               in the video player. Disabled by default to keep player controls clean and uncluttered.
             </>
           }
@@ -361,7 +365,7 @@ export const PlayerSettings: React.FC = () => {
           <Switch
             checked={showAspectControl}
             onChange={(checked) => handleToggleAspect(checked)}
-            label="Toggle aspect ratio control"
+            label="Toggle display settings control"
             stateLabel={showAspectControl ? 'Enabled' : 'Disabled'}
           />
         </SettingRow>
@@ -518,14 +522,14 @@ export const PlayerSettings: React.FC = () => {
 
       <SettingGroup title="Playback Defaults" icon={<Play size={15} />}>
         <SettingRow
-          label="Default aspect ratio"
+          label="Default video scaling"
           note={defaultAspect}
-          hint="The default video scaling / aspect ratio mode used when opening a video stream."
+          hint="How the picture fits the player when a video opens."
         >
           <select
             value={defaultAspect}
             onChange={(e) => handleChangeDefaultAspect(e.target.value)}
-            aria-label="Default aspect ratio"
+            aria-label="Default video scaling"
           >
             {Object.values(AspectRatioMode).map((mode) => (
               <option key={mode} value={mode}>
@@ -535,6 +539,16 @@ export const PlayerSettings: React.FC = () => {
           </select>
         </SettingRow>
 
+        <SettingRow label="Player control layout" hint="Overlay controls sit over the picture. Dedicated areas reserve space above and below it.">
+          <select aria-label="Player control layout" value={controlLayout} onChange={(event) => {
+            const layout = event.target.value === 'dedicated' ? 'dedicated' : 'overlay';
+            setControlLayout(layout);
+            void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
+          }}>
+            <option value="overlay">Overlay controls</option>
+            <option value="dedicated">Dedicated control areas</option>
+          </select>
+        </SettingRow>
         <SettingRow
           label="Default playback speed"
           note={`${defaultSpeed}×`}

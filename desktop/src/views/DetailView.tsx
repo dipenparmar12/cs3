@@ -1178,8 +1178,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     let sources = snapshot.sources;
     if (target) {
       const previous = retainedSources.current.get(target.key) ?? [];
-      const keep = !(target.refresh && snapshot.searchDone);
-      if (keep && previous.length > 0) {
+      if (previous.length > 0) {
         const identity = (s: (typeof sources)[number]) => s.infoHash || s.directUrl || s.title;
         const seen = new Set(sources.map(identity));
         sources = [...sources, ...previous.filter((s) => !seen.has(identity(s)))];
@@ -1531,10 +1530,16 @@ export const DetailView: React.FC<DetailViewProps> = ({
 
       if (state.sources && state.sources.length > 0) {
         const key = `${state.mediaUrl}|${state.season ?? ''}|${state.episode ?? ''}`;
-        retainedSources.current.set(key, state.sources);
+        const existing = retainedSources.current.get(key) ?? [];
+        const identity = (s: TorrentResult) => s.infoHash || s.directUrl || s.title;
+        const seen = new Set(state.sources.map(identity));
+        const merged = existing.length > 0
+          ? [...state.sources, ...existing.filter((s) => !seen.has(identity(s)))]
+          : state.sources;
+        retainedSources.current.set(key, merged);
         if (sourceTargetRef.current?.key === key) {
           setPickerData((current) => ({
-            sources: state.sources!,
+            sources: merged,
             filtered: current?.filtered ?? [],
             indexerOutcomes: current?.indexerOutcomes ?? [],
             query: current?.query ?? {

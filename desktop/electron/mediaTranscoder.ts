@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import crypto from 'crypto';
 import http from 'http';
 import os from 'os';
 import type { AddressInfo } from 'net';
@@ -151,7 +152,6 @@ export class MediaTranscoder {
   /** Live ffmpeg processes, keyed by session token, so each can be replaced. */
   private active = new Map<string, ChildProcessWithoutNullStreams>();
   private sessions = new Map<string, Session>();
-  private nextToken = 1;
   /** Where probe and encode failures are reported; see `setDiagnostics`. */
   private diagnostics: {
     record(entry: {
@@ -291,7 +291,9 @@ export class MediaTranscoder {
       await this.resolveVideoEncoder();
     }
 
-    const token = String(this.nextToken++);
+    // Random, not a counter: anything on this computer can reach loopback,
+    // sandboxed extensions included, and `/media/1` was the film playing.
+    const token = crypto.randomBytes(16).toString('hex');
     this.sessions.set(token, {
       url,
       plan,
@@ -570,13 +572,13 @@ export class MediaTranscoder {
 
   private handle(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = req.url ?? '';
-    const subtitle = url.match(/^\/subtitle\/(\d+)\/(\d+)/);
+    const subtitle = url.match(/^\/subtitle\/([0-9a-f]+)\/(\d+)/);
     if (subtitle) {
       void this.serveSubtitle(res, subtitle[1], Number(subtitle[2]));
       return;
     }
 
-    const match = url.match(/^\/media\/(\d+)/);
+    const match = url.match(/^\/media\/([0-9a-f]+)/);
     const token = match?.[1];
     const session = token ? this.sessions.get(token) : undefined;
 

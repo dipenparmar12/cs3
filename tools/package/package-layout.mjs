@@ -59,7 +59,7 @@ export function executable(appRoot, platform) {
  */
 export function expectedArtifacts(version, platform, arch) {
   const base = `CS3-${version}-${OS_LABEL[platform]}-${arch}`;
-  if (platform === 'win32') return [`${base}-installer.exe`, `${base}-portable.exe`, `${base}-portable.zip`];
+  if (platform === 'win32') return [`${base}-installer.exe`, `${base}-portable.exe`];
   if (platform === 'darwin') return [`${base}.dmg`, `${base}.zip`];
   if (platform === 'linux') return [`${base}.AppImage`, `${base}.deb`, `${base}.tar.gz`];
   throw new Error(`no artifacts defined for ${platform}`);

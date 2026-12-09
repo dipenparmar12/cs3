@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileRestoredTask } from './restoredTask.ts';
+import { reconcileRestoredTask, wasRunning } from './restoredTask.ts';
 import { DownloadState, type DownloadTask } from '../../src/types/download.ts';
 
 /**
@@ -76,4 +76,13 @@ test('an unfinished download with nothing on disk says it needs downloading agai
 test('a size the source never sent is not held against a finished file', () => {
   const { verdict } = reconcileRestoredTask(task('Completed', 0), disk({ 'D:/Movies/Film.mkv': 12345 }));
   assert.equal(verdict, 'verified');
+});
+
+test('a transfer, a queued task and a refresh in progress are all stopped by a restart', () => {
+  for (const state of ['Downloading', 'Queued', 'Retrying', 'RefreshingSource'] as const) {
+    assert.equal(wasRunning(state), true, state);
+  }
+  for (const state of ['Paused', 'Failed', 'Completed'] as const) {
+    assert.equal(wasRunning(state), false, state);
+  }
 });

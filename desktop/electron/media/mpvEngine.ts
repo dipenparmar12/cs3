@@ -10,6 +10,7 @@ import type {
   MpvSnapshot,
   MpvTrack,
 } from '../../src/types/mpv';
+import { AspectRatioMode } from '../../src/types/player.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { COALESCE_MS, isSignificantChange } from './mpvEmitPolicy.ts';
@@ -44,16 +45,7 @@ const log = scopedLogger('mpv');
  * applied it already. `http-header-fields` is still passed when headers arrive
  * with the request, because a caller may hold a link the proxy never saw.
  *
- * ## What this owns and what it does not
- *
- * mpv renders into **its own window**, driven entirely over JSON IPC — our React
- * player UI is the remote control, so the timeline, the track menus, resume
- * position and next-episode all keep working. What is *not* implemented is
- * embedding that surface inside the Electron window: that needs libmpv's render
- * API through a native addon (the roadmap's Option B), and shipping a
- * half-working compositing scheme would be worse than a separate surface that
- * behaves predictably. {@link MpvOpenRequest.windowHandle} exists and is passed
- * through as `--wid` for when that lands.
+ * The main process can supply a Windows child HWND. Both presentations use the same decoder and IPC transport.
  */
 
 /** How long to keep trying to reach the IPC endpoint mpv creates on startup. */
@@ -248,6 +240,7 @@ export class MpvEngine {
   private deps: MpvEngineDeps;
 
   private process: ChildProcess | null = null;
+  private windowHandle?: string;
   private socket: net.Socket | null = null;
   private buffer = '';
   private nextRequestId = 1;
@@ -421,17 +414,19 @@ export class MpvEngine {
    * source switch does exactly that, because an idle mpv window must not be
    * left on screen. {@link serialize} is what makes the two orderings safe.
    */
-  public open(request: MpvOpenRequest): Promise<MpvCommandResult> {
-    return this.serialize(() => this.openNow(request));
+  public open(request: MpvOpenRequest, windowHandle?: string): Promise<MpvCommandResult> {
+    return this.serialize(() => this.openNow(request, windowHandle));
   }
 
-  private async openNow(request: MpvOpenRequest): Promise<MpvCommandResult> {
+  private async openNow(request: MpvOpenRequest, windowHandle?: string): Promise<MpvCommandResult> {
     const binary = this.resolvePath();
     if (!binary) {
       return { ok: false, error: 'The native playback engine (mpv) is not installed.' };
     }
     if (!request.url) return { ok: false, error: 'No stream URL was given to the native engine.' };
 
+    if (this.process && this.windowHandle !== windowHandle) await this.shutdownNow();
+    this.windowHandle = windowHandle;
     this.currentUrl = request.url;
     this.currentTitle = request.title ?? '';
     this.lastError = null;
@@ -468,7 +463,7 @@ export class MpvEngine {
     }
 
     this.emit();
-    return { ok: true, sessionId: this.sessionId };
+    return { ok: true, sessionId: this.sessionId, embedded: Boolean(this.windowHandle) };
   }
 
   /**
@@ -499,8 +494,13 @@ export class MpvEngine {
       options.pause = 'yes';
       options.vid = 'no';
     }
+    if (request.paused) options.pause = 'yes';
+    if (typeof request.muted === 'boolean') options.mute = request.muted ? 'yes' : 'no';
+    if (typeof request.speed === 'number' && Number.isFinite(request.speed)) options.speed = String(Math.max(0.25, Math.min(4, request.speed)));
+    if (request.subtitleTrackId === null) options.sid = 'no';
+    else if (Number.isSafeInteger(request.subtitleTrackId)) options.sid = String(request.subtitleTrackId);
     if (request.startSeconds && request.startSeconds > 0) {
-      options.start = String(Math.floor(request.startSeconds));
+      options.start = String(request.startSeconds);
     }
     /**
      * A separately-sourced subtitle file is attached at load, not after.
@@ -589,12 +589,13 @@ export class MpvEngine {
     child.stderr?.on('data', (chunk: string) => this.readStderr(chunk));
 
     child.on('exit', (code) => {
+      if (this.process !== child) return;
       const wasPlaying = this.state === 'playing' || this.state === 'paused';
       this.teardown();
-      if (wasPlaying) {
+      if (wasPlaying && code === 0) {
         this.state = 'ended';
         this.emit();
-      } else if (code !== 0 && code !== null) {
+      } else if (code !== 0) {
         this.fail(this.lastError ?? `The native engine exited with code ${code}.`);
       }
     });
@@ -660,7 +661,7 @@ export class MpvEngine {
        * `--load-scripts=no` still applies to the user's own script directory;
        * the OSC is internal and is not loaded from there.
        */
-      '--osc=yes',
+      this.windowHandle ? '--osc=no' : '--osc=yes',
       /**
        * 1, not 2 or 3: the OSD appears on interaction and then goes away. The
        * higher levels pin the timer over the picture permanently.
@@ -672,7 +673,7 @@ export class MpvEngine {
        * before any binding can fire, which is what changed here.
        */
       '--input-default-bindings=no',
-      '--input-vo-keyboard=yes',
+      this.windowHandle ? '--input-vo-keyboard=no' : '--input-vo-keyboard=yes',
       /**
        * mpv's youtube-dl hook is off: link resolution is this app's job and the
        * extensions have already done it. Left on, every failed load spends
@@ -756,10 +757,10 @@ export class MpvEngine {
      * entirely, so the caller owns the geometry — which is why this is a
      * parameter rather than something decided here.
      */
-    if (request.windowHandle) args.push(`--wid=${request.windowHandle}`);
+    if (this.windowHandle) args.push(`--wid=${this.windowHandle}`);
     else args.push('--force-window=immediate');
 
-    if (request.fullscreen) args.push('--fullscreen=yes');
+    if (request.fullscreen && !this.windowHandle) args.push('--fullscreen=yes');
     if (typeof request.volume === 'number') {
       args.push(`--volume=${clampVolume(request.volume)}`);
     }
@@ -822,7 +823,7 @@ export class MpvEngine {
         socket.on('data', (chunk: string) => this.readIpc(chunk));
         socket.on('error', () => undefined);
         socket.on('close', () => {
-          this.socket = null;
+          if (this.socket === socket) this.socket = null;
         });
         return true;
       }
@@ -1339,6 +1340,16 @@ export class MpvEngine {
 
   public setOnTop(onTop: boolean): Promise<MpvCommandResult> {
     return this.command(['set_property', 'ontop', onTop]);
+  }
+
+  public async setVideoScaling(mode: AspectRatioMode): Promise<MpvCommandResult> {
+    const ratio = mode === AspectRatioMode.SixteenNine ? 16 / 9 : mode === AspectRatioMode.FourThree ? 4 / 3 : 'no';
+    const results = await Promise.all([
+      this.command(['set_property', 'keepaspect', mode !== AspectRatioMode.Stretch]),
+      this.command(['set_property', 'panscan', mode === AspectRatioMode.Crop ? 1 : 0]),
+      this.command(['set_property', 'video-aspect-override', ratio]),
+    ]);
+    return results.find(result => !result.ok) ?? { ok: true };
   }
 
   public setFullscreen(fullscreen: boolean): Promise<MpvCommandResult> {

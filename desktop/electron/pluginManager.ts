@@ -1,4 +1,5 @@
 import { ProviderCooldown } from './cs3/providerCooldown.ts';
+import { localOutage } from './cs3/localOutage.ts';
 import { ProviderSlots } from './cs3/providerSlots.ts';
 import { serviceOf, servicesOff } from './cs3/sharedServices.ts';
 import fs from 'fs';
@@ -29,6 +30,7 @@ import { fetchBuffer, fetchJson } from './torrent/http';
 import type { DatastoreManager } from './datastore';
 import { DisabledSet } from './util/disabledSet';
 import { SidecarSupervisor } from './cs3/sidecarSupervisor';
+import type { SandboxStatus } from './cs3/extensionSandbox.ts';
 import { isTransportFailure, providerLatencyMs, type RpcResult } from './cs3/rpcResult.ts';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
 import { getIssueLog } from './cs3/extensionIssues';
@@ -914,6 +916,8 @@ export class PluginManager {
    * draw a scope picker and needs a live object only to make a call.
    */
   private readonly liveInJvm = new Set<string>();
+  /** The sidecar process `liveInJvm` describes (`SidecarSupervisor.currentRun`). */
+  private liveRun = 0;
 
   /**
    * Who the fan-out asks first, supplied by `main.ts` from the ranking.
@@ -973,6 +977,7 @@ export class PluginManager {
       ? path.join(app.getPath('userData'), 'extensions')
       : path.join(process.cwd(), 'extensions');
     fs.mkdirSync(this.pluginsDir, { recursive: true });
+    this.sidecar.setExtensionsDir(this.pluginsDir);
     /**
      * Keyed to the runtime generation the sidecar will actually use, not to a
      * constant compiled in here. The shim and the bridge decide what a plugin
@@ -2152,6 +2157,7 @@ export class PluginManager {
     reason: string;
     javaVersion?: string;
     sandboxGaps: string[];
+    sandbox: SandboxStatus | null;
   }> {
     const status = await this.sidecar.status();
     return {
@@ -2165,7 +2171,18 @@ export class PluginManager {
         : (status.reason ?? 'The extension runtime is not available.'),
       javaVersion: status.javaVersion,
       sandboxGaps: status.sandboxGaps,
+      sandbox: status.sandbox,
     };
+  }
+
+  /**
+   * Starts the extension runtime again, for a change that only applies at
+   * start (the sandbox switch). Archives are loaded again on next use.
+   */
+  public async restartRuntime(): Promise<boolean> {
+    this.sidecar.stop();
+    this.liveInJvm.clear();
+    return this.sidecar.ensureStarted();
   }
 
   public shutdown(): void {
@@ -3069,7 +3086,7 @@ export class PluginManager {
 
         // Successfully loaded plugin into sidecar; remove any old failure report
         this.runtimeReports.delete(record.internalName);
-        this.liveInJvm.add(record.internalName);
+        this.markLive(record.internalName);
 
         const described = describeRegistered(response.result?.providers);
         this.registry?.write(record.internalName, record.filePath, described);
@@ -3148,6 +3165,15 @@ export class PluginManager {
    * throw on — the caller reports it through the existing provider-missing
    * path, which knows how to explain *why* a provider is absent.
    */
+  private markLive(internalName: string): void {
+    const run = this.sidecar.currentRun();
+    if (run !== this.liveRun) {
+      this.liveInJvm.clear();
+      this.liveRun = run;
+    }
+    this.liveInJvm.add(internalName);
+  }
+
   public async ensureProviderActive(providerName: string): Promise<boolean> {
     await this.ensureProvidersLoaded();
     const provider = this.providers.get(providerName);
@@ -3165,6 +3191,13 @@ export class PluginManager {
    * front door. `PluginHost.registrationLock` is the backstop; this is the fix.
    */
   private async activate(internalName: string): Promise<boolean> {
+    /*
+     * A restarted JVM (after a crash, or a sandbox change) holds none of what
+     * the last one loaded. Without this, archives loaded before stayed "live",
+     * nothing restarted the runtime, and every call answered that it was not
+     * running, or that the provider was missing, until the app restarted.
+     */
+    if (this.sidecar.currentRun() !== this.liveRun) this.liveInJvm.clear();
     if (this.liveInJvm.has(internalName)) return true;
 
     const inFlight = this.activating.get(internalName);
@@ -3235,7 +3268,7 @@ export class PluginManager {
       }
 
       this.runtimeReports.delete(internalName);
-      this.liveInJvm.add(internalName);
+      this.markLive(internalName);
 
       /**
        * Re-recorded from the live answer, which may differ from the cached one.
@@ -3398,7 +3431,7 @@ export class PluginManager {
 
   private adultGate: (() => boolean) | null = null;
   /** Per-launch backoff for providers that keep answering "not now". */
-  private readonly cooldown = new ProviderCooldown();
+  private readonly cooldown = new ProviderCooldown(Date.now, localOutage);
   /** Services switched off among the built-in providers (`cs3/sharedServices.ts`). */
   private serviceGate: (() => Set<string>) | null = null;
 

@@ -1,4 +1,4 @@
-import { DownloadState, type DownloadTask } from '../../src/types/download.ts';
+import { DownloadState, isFinishedFile, type DownloadTask } from '../../src/types/download.ts';
 
 /**
  * What a download record from a backup is, on this computer.
@@ -43,7 +43,7 @@ export function reconcileRestoredTask(
   const partial = probe.size(`${task.targetFilePath}.part`);
   const expected = task.totalBytes > 0 ? task.totalBytes : 0;
 
-  if (task.state === DownloadState.Completed && finished !== null && finished > 0) {
+  if (isFinishedFile(task.state) && finished !== null && finished > 0) {
     if (expected === 0 || finished >= expected * 0.99) {
       const size = finished || expected;
       return {
@@ -53,7 +53,7 @@ export function reconcileRestoredTask(
     }
   }
 
-  const onDisk = partial ?? (task.state === DownloadState.Completed ? null : finished);
+  const onDisk = partial ?? (isFinishedFile(task.state) ? null : finished);
   if (onDisk !== null && onDisk > 0) {
     return {
       task: {
@@ -71,7 +71,7 @@ export function reconcileRestoredTask(
       state: DownloadState.Failed,
       bytesDownloaded: 0,
       errorMessage:
-        task.state !== DownloadState.Completed
+        !isFinishedFile(task.state)
           ? 'Restored from a backup before it had finished. Download it again to fetch it.'
           : finished !== null && finished > 0
             ? 'Restored from a backup. The file on this computer is smaller than the download was — download it again.'
@@ -79,4 +79,23 @@ export function reconcileRestoredTask(
     },
     verdict: 'missing',
   };
+}
+
+/**
+ * Whether a saved state described work that was running when the app quit.
+ *
+ * Nothing runs after a restart. A task saved mid-refresh (`Retrying`,
+ * `RefreshingSource`) used to keep that state with nothing behind it: Resume
+ * accepts only Paused and Failed, a new press answered "already downloading",
+ * and the row offered neither (AUDIT-0018). Paused, not Queued, because
+ * silently restarting a dozen transfers on launch is not something anyone
+ * asked for; the partial file stays and resuming continues from it.
+ */
+export function wasRunning(state: DownloadTask['state']): boolean {
+  return (
+    state === DownloadState.Downloading ||
+    state === DownloadState.Queued ||
+    state === DownloadState.Retrying ||
+    state === DownloadState.RefreshingSource
+  );
 }

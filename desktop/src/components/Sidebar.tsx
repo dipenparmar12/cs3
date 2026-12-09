@@ -18,6 +18,7 @@ import {
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { StreamingServicePicker } from './StreamingServicePicker';
+import appIconUrl from '../assets/app-icon.svg';
 
 /**
  * The `ott:` arm is a template literal rather than a fixed union because the
@@ -339,19 +340,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }}>
       {/* Brand Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '0.5rem' }}>
-        <div style={{
-          width: '38px',
-          height: '38px',
-          borderRadius: '10px',
-          background: 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: '#fff',
-          boxShadow: '0 4px 12px rgba(59, 130, 246, 0.4)'
-        }}>
-          <Film size={22} />
-        </div>
+        <img
+          src={appIconUrl}
+          alt="CloudStream"
+          width={38}
+          height={38}
+          draggable={false}
+          style={{
+            width: '38px',
+            height: '38px',
+            borderRadius: '10px',
+            flexShrink: 0,
+            filter: 'drop-shadow(0 4px 10px rgba(59, 130, 246, 0.35))',
+          }}
+        />
         <div>
           <h1 style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em', color: '#fff' }}>
             CloudStream

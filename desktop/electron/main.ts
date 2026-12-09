@@ -54,7 +54,8 @@ import type { RestorePlan } from '../src/types/backup.ts';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { isAppPage } from './security/ipcSender.ts';
 import { DatastoreManager } from './datastore';
 import { HomeProviderRegistry, DEFAULT_PROVIDER_ID } from './cs3/homeProviderRegistry';
 import { Logger, LOG_LEVELS, setLogger, type LogLevel, type LogScope } from './logging/logger';
@@ -85,6 +86,8 @@ import {
 } from './platform/toolResolver.ts';
 import { FastChunkDownloader, type DownloadProgress } from './fastDownloader';
 import { spawn } from 'child_process';
+import { createMpvWindowsSurface } from './media/mpvWindowsSurface';
+import { attachMpvOverlay, mpvOverlayOptions } from './media/mpvOverlayWindow';
 import { MpvEngine } from './media/mpvEngine';
 import { TorrentEngine } from './torrent/torrentEngine';
 import { ContentService, type SourceQuery } from './contentService';
@@ -127,12 +130,15 @@ import type {
   PlaybackRuntimeReport,
   ProbeFailure,
 } from '../src/types/media';
-import type { MpvOpenRequest } from '../src/types/mpv';
+import { AspectRatioMode } from '../src/types/player';
+import { MPV_OVERLAY_FRAME, type MpvOpenRequest, type MpvViewport } from '../src/types/mpv';
+import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
   type ExtensionJobRequest,
+  type ExtensionJobScope,
 } from './cs3/extensionJobs';
 import { OttService } from './cs3/ottService';
 import { CatalogueCache } from './cs3/catalogueCache';
@@ -161,6 +167,7 @@ import { TitleOutcomeStore, type TitleOutcomeKind } from './cs3/titleOutcomes';
 import { TitleInteractionStore } from './cs3/titleInteractions';
 import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
+import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
@@ -188,7 +195,7 @@ import { areaSize, sweepCacheArea, sweepTemp } from './storage/storageCleanup.ts
 import { HistoryStore } from './cs3/historyStore';
 import { BookmarkStore } from './cs3/bookmarkStore';
 import { PageSnapshotStore, type PageSnapshotInput } from './cs3/pageSnapshot.ts';
-import { WebViewHost, type WebViewResolveRequest } from './cs3/webViewHost';
+import { WebViewHost, PARTITION as WEBVIEW_PARTITION, type WebViewResolveRequest } from './cs3/webViewHost';
 import { CLEARANCE_COOKIE, ClearanceService } from './cs3/clearance.ts';
 import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
@@ -229,6 +236,13 @@ import type { ProfileAvatarId, ProfileDraft } from '../src/types/profiles';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/** The page every window of the app shows; IPC from anything else is refused. */
+const APP_PAGE = process.env.VITE_DEV_SERVER_URL
+  ? process.env.VITE_DEV_SERVER_URL
+  : pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
+const fromAppPage = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean =>
+  isAppPage(event.senderFrame?.url, APP_PAGE, process.platform === 'win32');
 
 const IS_DEV = !app.isPackaged;
 export const APP_NAME = IS_DEV ? 'CloudStream 3 Desktop (Dev)' : 'CloudStream 3 Desktop';
@@ -298,6 +312,7 @@ const userProfiles = new UserProfileService({
   beforeSwitch: async () => {
     // What the previous profile was watching stops with it; its last progress
     // write already arrived (the window tears down before asking to switch).
+    resetMpvSurface();
     await mpvEngine.stop().catch(() => undefined);
     for (const store of [savedSearchProfiles]) store.each((entry) => entry.flush());
     await datastore.flush();
@@ -344,7 +359,14 @@ function profileDataDir(profileId: string): string {
 {
   const register = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, listener) =>
-    register(channel, (event, ...args) => runAsProfile(activeProfileId(), () => listener(event, ...args)));
+    register(channel, (event, ...args) => {
+      // Only the app's own page may call (`security/ipcSender.ts`).
+      if (!fromAppPage(event)) {
+        console.warn(`[ipc] refused ${channel} from a page that is not the app`);
+        throw new Error('Refused: this page is not part of the app.');
+      }
+      return runAsProfile(activeProfileId(), () => listener(event, ...args));
+    });
 }
 
 // Constructed before every store that records activity, so the first write any
@@ -365,6 +387,8 @@ privacyMode.onChange((state) => {
  */
 const logger = new Logger({ directory: path.join(app.getPath('userData'), 'logs') });
 setLogger(logger);
+// Incognito reaches the log file too (PRD-52 §12.1, AUDIT-0024).
+logger.setPrivateSessionCheck(isPrivateSession);
 /**
  * The level survives a restart, because what it is turned up for has not
  * happened yet: a `trace` setting that reset on launch would be back to normal
@@ -456,6 +480,9 @@ setPreferBundledProvider(() => datastore.getBool(PREFER_BUNDLED_RUNTIMES_KEY, fa
 const aria2 = new Aria2Engine();
 const downloadService = new DownloadService(datastore, aria2);
 const pluginManager = new PluginManager(datastore);
+// Read at each start of the extension runtime (`cs3/extensionSandbox.ts`).
+const EXTENSION_SANDBOX_OFF_KEY = 'cs3_extension_sandbox_off';
+pluginManager.getSidecar().setSandboxSetting(() => datastore.getBool(EXTENSION_SANDBOX_OFF_KEY, false, true));
 
 /*
  * The browser extensions could never open for themselves (PRD-36 step 7).
@@ -843,6 +870,17 @@ try {
 contentService.getCache().setVolatileMode(privacyMode.isActive());
 privacyMode.onChange((state) => contentService.getCache().setVolatileMode(state.active));
 privacyMode.onClearSession(() => pageSnapshots.discardPrivate());
+/*
+ * Chromium's HTTP cache keeps the posters and pages a private session fetched
+ * (AUDIT-0025). Cleared when a private session ends (or the app quits in one):
+ * clearers run before the state flips, so `isActive` here is the ending
+ * session's. Cookies stay: they hold bot-wall clearances for sites, not titles.
+ */
+privacyMode.onClearSession(() => {
+  if (!privacyMode.isActive()) return;
+  void session.defaultSession.clearCache().catch(() => {});
+  void session.fromPartition(WEBVIEW_PARTITION).clearCache().catch(() => {});
+});
 const playbackSessions = new PlaybackSessionManager(contentService);
 const searchSuggestions = new SearchSuggestionService();
 const searchHistory = new SearchHistoryStore(datastore);
@@ -897,6 +935,38 @@ function mpvToExternalSnapshot(snapshot: MpvSnapshot): ExternalPlaybackSnapshot 
     muted: snapshot.muted,
     error: snapshot.error,
   };
+}
+
+let mpvSurface: ReturnType<typeof createMpvWindowsSurface> | undefined;
+let surfaceSession: string | undefined;
+let surfaceRevision = 0;
+let surfacePointer: NodeJS.Timeout | undefined;
+
+function resetMpvSurface(): number {
+  surfaceSession = undefined;
+  stopSurfacePointer();
+  mpvSurface?.layout(null);
+  return ++surfaceRevision;
+}
+
+function stopSurfacePointer(): void {
+  clearInterval(surfacePointer);
+  surfacePointer = undefined;
+}
+
+function watchSurfacePointer(): void {
+  let last = screen.getCursorScreenPoint();
+  surfacePointer = setInterval(() => {
+    if (!surfaceSession || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return;
+    const point = screen.getCursorScreenPoint();
+    if (point.x === last.x && point.y === last.y) return;
+    last = point;
+    const bounds = mainWindow.getContentBounds();
+    if (point.x >= bounds.x && point.y >= bounds.y && point.x < bounds.x + bounds.width && point.y < bounds.y + bounds.height) {
+      mainWindow.webContents.send('mpv:pointerActivity', surfaceSession);
+    }
+  }, 80);
+  surfacePointer.unref();
 }
 
 const mpvEngine = new MpvEngine({
@@ -1487,7 +1557,7 @@ function loadWindowBounds(): WindowBounds {
 }
 
 function saveWindowBounds(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFullScreen()) return;
   try {
     // `getNormalBounds` rather than `getBounds`: the latter reports the
     // maximized rectangle, so un-maximizing after a restart would restore to a
@@ -1547,6 +1617,80 @@ function reportStartupOnce(): void {
   });
 }
 
+function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    path.join(__dirname, '../dist/icon.png'),
+    path.join(__dirname, '../public/icon.png'),
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate));
+}
+
+/**
+ * The saved data could not be read at launch and was kept aside, unchanged
+ * (`util/jsonFileStore.ts` readJsonOrSetAside). The app starts fresh; this
+ * says so once, instead of the viewer finding an empty library and no reason
+ * (AUDIT-0003a).
+ */
+function tellAboutSetAsideDatastore(): void {
+  const aside = datastore.setAsideFile;
+  if (!aside || !mainWindow) return;
+  datastore.setAsideFile = null;
+  void dialog
+    .showMessageBox(mainWindow, {
+      type: 'warning',
+      title: 'Saved data could not be read',
+      message: 'CloudStream could not read its saved data and started fresh.',
+      detail:
+        `Your library, history and settings were in that file. It was kept, unchanged, as ${path.basename(aside)}, ` +
+        'so it can be repaired or restored from a backup. Downloaded files are not affected.',
+      buttons: ['Show the file', 'OK'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (response === 0) shell.showItemInFolder(aside);
+    })
+    .catch(() => {});
+}
+
+/**
+ * A window showing the app may never show anything else.
+ *
+ * External links open in the system browser, never in-app (SEC-7 / DSK-36).
+ * `setWindowOpenHandler` covers `window.open` and target=_blank; it does not
+ * cover a top-level navigation, and Electron's default for one is to perform
+ * it. **Dropping a file or a link on a window is a top-level navigation.** The
+ * app would be replaced by the file with no way back, and a remote page loaded
+ * there would get the preload and so the app's whole IPC surface (AUDIT-0033:
+ * the floating player window had no guard).
+ *
+ * The renderer's own drop handler still sees the event (see `src/main.tsx`),
+ * so opening a dropped file remains possible — it just goes through
+ * `media:prepare` like every other source rather than through the address bar.
+ */
+function keepOnAppPage(win: BrowserWindow): void {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const current = win.isDestroyed() ? '' : win.webContents.getURL();
+    if (current && url !== current) {
+      event.preventDefault();
+      // A dragged http(s) link is a link, and links open in the browser.
+      if (/^https?:\/\//.test(url) && !url.startsWith('http://127.0.0.1')) {
+        void shell.openExternal(url);
+      }
+    }
+  });
+  // A subframe cannot navigate the app away either.
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return;
+    event.preventDefault();
+  });
+}
+
 function createWindow() {
   const bounds = loadWindowBounds();
 
@@ -1558,6 +1702,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: APP_TITLE,
+    icon: resolveAppIconPath(),
     backgroundColor: '#0c0f17',
     show: false,
     webPreferences: {
@@ -1605,13 +1750,13 @@ function createWindow() {
     boundsTimer.unref?.();
   };
   // Whoever changed it — the player, the menu, F11 — the renderer hears it.
-  const reportFullScreen = () => {
+  const reportFullScreen = (fullScreen: boolean) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('window:fullScreenChanged', mainWindow.isFullScreen());
+      mainWindow.webContents.send('window:fullScreenChanged', fullScreen);
     }
   };
-  mainWindow.on('enter-full-screen', reportFullScreen);
-  mainWindow.on('leave-full-screen', reportFullScreen);
+  mainWindow.on('enter-full-screen', () => reportFullScreen(true));
+  mainWindow.on('leave-full-screen', () => reportFullScreen(false));
   mainWindow.on('resize', rememberBounds);
   mainWindow.on('move', rememberBounds);
   mainWindow.on('maximize', rememberBounds);
@@ -1684,6 +1829,7 @@ function createWindow() {
     startup.mark('first_paint');
     mainWindow?.show();
     reportStartupOnce();
+    tellAboutSetAsideDatastore();
   });
 
   /*
@@ -1707,42 +1853,25 @@ function createWindow() {
     deliverPendingOpen();
   });
 
-  // External links open in the system browser, never in-app (SEC-7 / DSK-36).
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  keepOnAppPage(mainWindow);
+
+  // Replaces keepOnAppPage's popup rule for this window: the embedded player's
+  // overlay is the one window the app opens for itself (`attachMpvOverlay`
+  // gives it the same no-popup, no-navigation guards).
+  const owner = mainWindow;
+  let playerOverlay: BrowserWindow | undefined;
+  owner.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (url === 'about:blank' && frameName === MPV_OVERLAY_FRAME && surfaceSession && !playerOverlay) {
+      return { action: 'allow', overrideBrowserWindowOptions: mpvOverlayOptions(owner) };
+    }
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-
-  /**
-   * The window may never navigate away from the app it is showing.
-   *
-   * `setWindowOpenHandler` covers `window.open` and target=_blank; it does not
-   * cover a top-level navigation, and Electron's default for one is to perform
-   * it. **Dropping a file on the window is a top-level navigation** — and for a
-   * media player, dragging a video onto the picture is the most natural gesture
-   * a user has. The React app would be replaced by the file, and with no
-   * application menu there is no View → Reload to get back: the app is bricked
-   * until it is relaunched.
-   *
-   * The renderer's own drop handler still sees the event (see `src/main.tsx`),
-   * so opening a dropped file remains possible — it just goes through
-   * `media:prepare` like every other source rather than through the address bar.
-   */
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const current = mainWindow?.webContents.getURL();
-    if (current && url !== current) {
-      event.preventDefault();
-      // A dragged http(s) link is a link, and links open in the browser.
-      if (/^https?:\/\//.test(url) && !url.startsWith('http://127.0.0.1')) {
-        void shell.openExternal(url);
-      }
-    }
-  });
-
-  // A subframe cannot navigate the app away either.
-  mainWindow.webContents.on('will-frame-navigate', (event) => {
-    if (event.isMainFrame) return;
-    event.preventDefault();
+  owner.webContents.on('did-create-window', (overlay, { frameName }) => {
+    if (frameName !== MPV_OVERLAY_FRAME) return;
+    playerOverlay = overlay;
+    overlay.once('closed', () => { playerOverlay = undefined; });
+    attachMpvOverlay(owner, overlay);
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
@@ -1752,6 +1881,9 @@ function createWindow() {
   }
 
   mainWindow.on('closed', () => {
+    // Windows destroys child windows together with their parent.
+    mpvSurface = undefined;
+    resetMpvSurface();
     mainWindow = null;
   });
 }
@@ -1904,6 +2036,8 @@ startup.mark('services_constructed');
 
 app.whenReady().then(async () => {
   startup.mark('app_ready');
+  // `net` answers only after ready; offline, network failures blame nobody (AUDIT-0029).
+  localOutage.setOnlineCheck(() => net.isOnline());
   /**
    * Main-process scraping moves onto Chromium's network stack.
    *
@@ -3373,21 +3507,33 @@ function recordSavedPlayback(input: Parameters<BookmarkStore['save']>[0]): void 
   });
 }
 
-ipcMain.handle('bookmarks:save', async (_, input: Parameters<BookmarkStore['save']>[0]) => {
-  try {
-    if (isPrivateSession() && !allowsExplicitSaves()) {
-      return { ok: false, error: 'Explicit saves are disabled in Incognito mode.', bookmark: null };
+ipcMain.handle(
+  'bookmarks:save',
+  async (
+    _,
+    input: Parameters<BookmarkStore['save']>[0],
+    options?: Parameters<BookmarkStore['save']>[1],
+  ) => {
+    try {
+      if (isPrivateSession() && !allowsExplicitSaves()) {
+        return { ok: false, error: 'Explicit saves are disabled in Incognito mode.', bookmark: null };
+      }
+      const bookmark = bookmarks.save(input, options);
+      if (!isPrivateSession()) {
+        pageSnapshots.setPinned({ url: input?.mediaUrl, title: input?.title, year: input?.year }, true);
+        recordSavedPlayback(input);
+      }
+      return { ok: true, bookmark };
+    } catch (error) {
+      return { ...fail(error), bookmark: null };
     }
-    const bookmark = bookmarks.save(input);
-    if (!isPrivateSession()) {
-      pageSnapshots.setPinned({ url: input?.mediaUrl, title: input?.title, year: input?.year }, true);
-      recordSavedPlayback(input);
-    }
-    return { ok: true, bookmark };
-  } catch (error) {
-    return { ...fail(error), bookmark: null };
-  }
-});
+  },
+);
+
+ipcMain.handle('bookmarks:removePlayback', async (_, mediaUrl: string, sourceKey: string) => ({
+  ok: true,
+  bookmark: bookmarks.removePlayback(mediaUrl, sourceKey),
+}));
 
 ipcMain.handle('bookmarks:remove', async (_, mediaUrl: string) => ({
   ok: true,
@@ -3614,6 +3760,40 @@ ipcMain.handle('runtime:setPreference', async (_, preferBundled: boolean) => {
     };
   } catch (error) {
     return { ...fail(error), preferBundled: false, envOverride: preferBundledFromEnv() };
+  }
+});
+
+/**
+ * The extension sandbox switch. Answers with the live state, which starts the
+ * runtime if it is not running: "on" is a claim about the running process.
+ */
+async function extensionSandboxState() {
+  const status = await pluginManager.getRuntimeStatus();
+  return {
+    ok: true,
+    enabled: !datastore.getBool(EXTENSION_SANDBOX_OFF_KEY, false, true),
+    sandbox: status.sandbox,
+    available: status.available,
+    reason: status.reason,
+  };
+}
+
+ipcMain.handle('runtime:getSandbox', async () => {
+  try {
+    return await extensionSandboxState();
+  } catch (error) {
+    return { ...fail(error), enabled: true, sandbox: null, available: false, reason: '' };
+  }
+});
+
+ipcMain.handle('runtime:setSandbox', async (_, enabled: boolean) => {
+  try {
+    datastore.setBool(EXTENSION_SANDBOX_OFF_KEY, !enabled, true);
+    logger.info('runtime', 'extension_sandbox_changed', { enabled: Boolean(enabled) });
+    await pluginManager.restartRuntime();
+    return await extensionSandboxState();
+  } catch (error) {
+    return { ...fail(error), enabled: Boolean(enabled), sandbox: null, available: false, reason: '' };
   }
 });
 
@@ -4238,6 +4418,7 @@ ipcMain.handle('external:open', async (_, playerId: string, url: string) => {
      * second, dumber client gets the full contract — track lists, property
      * observation, seek that reports back — from code that is already tested.
      */
+    resetMpvSurface();
     const result = await mpvEngine.open({ url, title: 'CloudStream' });
     return { ...result, capability: result.ok ? 'full' : 'none', engine: 'mpv' };
   }
@@ -4350,9 +4531,8 @@ ipcMain.handle('external:setFullscreen', async () => {
   };
 });
 ipcMain.handle('external:stop', async () => {
-  if (mpvEngine.isRunning()) {
-    await mpvEngine.stop();
-  }
+  resetMpvSurface();
+  await mpvEngine.stop();
   await externalPlayers.shutdown();
   return { ok: true };
 });
@@ -4569,8 +4749,27 @@ ipcMain.handle('media:getPlaybackDiagnostics', async (_, sessionId?: string) => 
  */
 ipcMain.handle('mpv:status', async () => ({ ok: true, status: await mpvEngine.status() }));
 
-ipcMain.handle('mpv:open', async (_, request: MpvOpenRequest) => {
-  const result = await mpvEngine.open(request);
+ipcMain.handle('mpv:setViewport', (event, sessionId: string, bounds: MpvViewport | null) => {
+  if (!mpvSurface || !sessionId || sessionId !== surfaceSession || event.sender !== mainWindow?.webContents) return false;
+  mpvSurface.layout(bounds);
+  if (!bounds) stopSurfacePointer();
+  else if (!surfacePointer) watchSurfacePointer();
+  return true;
+});
+
+ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
+  const revision = resetMpvSurface();
+  let handle: string | undefined;
+  if (request.embed && process.platform === 'win32' && mainWindow && event.sender === mainWindow.webContents) {
+    try {
+      mpvSurface ??= createMpvWindowsSurface(mainWindow.getNativeWindowHandle());
+      handle = mpvSurface.handle;
+    } catch (error) {
+      console.warn('[mpv] Could not create the in-app video surface:', error);
+    }
+  }
+  const result = await mpvEngine.open(request, handle);
+  if (revision === surfaceRevision && result.embedded) surfaceSession = result.sessionId;
   if (!result.ok) {
     diagnostics.record({
       level: 'error',
@@ -4588,6 +4787,9 @@ ipcMain.handle('mpv:seek', async (_, seconds: number) => mpvEngine.seek(seconds)
 ipcMain.handle('mpv:setVolume', async (_, volume: number) => mpvEngine.setVolume(volume));
 ipcMain.handle('mpv:setMuted', async (_, muted: boolean) => mpvEngine.setMuted(muted));
 ipcMain.handle('mpv:setSpeed', async (_, speed: number) => mpvEngine.setSpeed(speed));
+ipcMain.handle('mpv:setVideoScaling', (_, mode: AspectRatioMode) =>
+  Object.values(AspectRatioMode).includes(mode) ? mpvEngine.setVideoScaling(mode) : { ok: false, error: 'Unknown video scaling mode.' }
+);
 ipcMain.handle('mpv:setFullscreen', async (_, on: boolean) => mpvEngine.setFullscreen(on));
 ipcMain.handle('mpv:setVideoTrack', async (_, id: number | 'auto' | 'no') =>
   mpvEngine.setVideoTrack(id)
@@ -4598,7 +4800,7 @@ ipcMain.handle('mpv:setSubtitleTrack', async (_, id: number | null) =>
 );
 ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, language?: string) => {
   let target = url;
-  if (url && (url.startsWith('WEBVTT') || url.includes('-->') || url.startsWith('blob:'))) {
+  if (url && (url.startsWith('WEBVTT') || url.includes('-->'))) {
     try {
       // This launch's temp directory: removed on quit, swept after a crash.
       const tempPath = storage.tempFile('mpv-subtitle', 'vtt');
@@ -4621,7 +4823,10 @@ ipcMain.handle('mpv:setSubtitleDelay', async (_, seconds: number) =>
 ipcMain.handle('mpv:setSubtitleStyle', async (_, properties: Record<string, unknown>) =>
   mpvEngine.setSubtitleStyle(properties)
 );
-ipcMain.handle('mpv:stop', async () => mpvEngine.stop());
+ipcMain.handle('mpv:stop', async () => {
+  resetMpvSurface();
+  return mpvEngine.stop();
+});
 
 /** A pull for the current state, for a player that mounted mid-playback. */
 ipcMain.handle('mpv:snapshot', async () => ({ ok: true, snapshot: mpvEngine.snapshot() }));
@@ -4705,6 +4910,7 @@ function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void 
     autoHideMenuBar: true,
     show: false,
     title: payload.title || APP_TITLE,
+    icon: resolveAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -4719,10 +4925,7 @@ function openOrUpdateFloatingPlayerWindow(payload: FloatingPlayerPayload): void 
   win.setAspectRatio(16 / 9);
   win.setMenuBarVisibility(false);
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  keepOnAppPage(win);
 
   const rememberFloatingBounds = () => {
     if (!win.isDestroyed()) floatingPlayerBounds = win.getBounds();
@@ -4808,7 +5011,8 @@ ipcMain.handle('floating:getBounds', async () => {
   return { ok: true, bounds: floatingPlayerWindow.getBounds() };
 });
 
-ipcMain.on('floating:setBounds', (_, bounds: Electron.Rectangle) => {
+ipcMain.on('floating:setBounds', (event, bounds: Electron.Rectangle) => {
+  if (!fromAppPage(event)) return;
   if (!floatingPlayerWindow || floatingPlayerWindow.isDestroyed()) return;
   if (
     !bounds ||
@@ -4829,14 +5033,16 @@ ipcMain.on('floating:setBounds', (_, bounds: Electron.Rectangle) => {
   floatingPlayerBounds = floatingPlayerWindow.getBounds();
 });
 
-ipcMain.on('floating:reportState', (_, state: FloatingPlayerStateSnapshot) => {
+ipcMain.on('floating:reportState', (event, state: FloatingPlayerStateSnapshot) => {
+  if (!fromAppPage(event)) return;
   floatingLastState = state;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('floating:state', state);
   }
 });
 
-ipcMain.on('floating:action', (_, action: FloatingPlayerAction) => {
+ipcMain.on('floating:action', (event, action: FloatingPlayerAction) => {
+  if (!fromAppPage(event)) return;
   if (action === 'expand' || action === 'protect') {
     pendingFloatingRestoreMain = action === 'expand';
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -4874,12 +5080,14 @@ ipcMain.on('floating:action', (_, action: FloatingPlayerAction) => {
  * surface (player button, menu, F11) reads and changes the same thing.
  * `window:fullScreenChanged` carries every transition, whoever started it.
  */
-ipcMain.handle('window:setFullScreen', async (_, fullScreen: boolean) => {
+ipcMain.handle('window:setFullScreen', async (_, fullScreen?: boolean) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return { ok: false, error: 'The window is gone.', fullScreen: false };
   }
-  mainWindow.setFullScreen(fullScreen === true);
-  return { ok: true, fullScreen: fullScreen === true };
+  // Read the live window for toggles. The renderer's last event can lag a key press.
+  const next = fullScreen === undefined ? !mainWindow.isFullScreen() : fullScreen === true;
+  mainWindow.setFullScreen(next);
+  return { ok: true, fullScreen: next };
 });
 
 ipcMain.handle('window:getFullScreen', async () => ({
@@ -5779,7 +5987,10 @@ ipcMain.handle('download:preview', async (_, task: DownloadTask) => {
     return fail(error);
   }
 });
-ipcMain.handle('download:getQueue', async () => downloadService.getTasks());
+ipcMain.handle('download:getQueue', async (_, checkFiles?: boolean) => {
+  if (checkFiles) await downloadService.checkFiles();
+  return downloadService.getTasks();
+});
 
 /**
  * Hands a finished download back as something the player can open.
@@ -5799,11 +6010,22 @@ ipcMain.handle('download:getQueue', async () => downloadService.getTasks());
 ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
   try {
     if (!filePath) return { ok: false, error: 'That download has no file path recorded.' };
+    // The list still says "Completed" for a file deleted or moved outside the
+    // app; say that in words rather than as an `ENOENT` stat error.
+    if (!fs.existsSync(filePath)) {
+      return {
+        ok: false,
+        error: 'This file is no longer where it was saved. It was moved or deleted; download it again from its title, or remove it from the list.',
+      };
+    }
     // Read here, not at module scope: it is a datastore lookup (§12).
     contentService.getProxy().addAllowedDirectory(storage.downloadsDir());
     return { ok: true, url: await contentService.serveLocalFile(filePath) };
   } catch (error) {
     logger.warn('download', 'local_playback_failed', { error: String(error) });
+    if (downloadService.getTasks().some(task => task.targetFilePath === filePath && task.state === DownloadState.Completed)) {
+      await downloadService.checkFiles();
+    }
     return fail(error);
   }
 });
@@ -5946,6 +6168,9 @@ ipcMain.handle('binary:setupAll', async () => {
  */
 
 // --- extensions ----------------------------------------------------------
+
+const repositoryDirectory = new RepositoryDirectory();
+ipcMain.handle('extension:discoverRepositories', async () => repositoryDirectory.read(fetch));
 
 /** Adult repositories are absent from this list until the user opts in. */
 ipcMain.handle('extension:getOfficialRepositories', async () => bootstrap.visibleRepositories());
@@ -6171,11 +6396,11 @@ ipcMain.handle('extension:getJobs', async () => extensionJobs.snapshot());
 
 ipcMain.handle('extension:cancelJob', async (_, id: string) => extensionJobs.cancel(id));
 
-ipcMain.handle('extension:cancelQueuedJobs', async () => extensionJobs.cancelQueued());
+ipcMain.handle('extension:cancelQueuedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.cancelQueued(scope));
 
 ipcMain.handle('extension:retryJob', async (_, id: string) => extensionJobs.retry(id));
 
-ipcMain.handle('extension:clearFinishedJobs', async () => extensionJobs.clearFinished());
+ipcMain.handle('extension:clearFinishedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.clearFinished(scope));
 
 ipcMain.handle(
   'extension:installRepository',
@@ -7572,7 +7797,7 @@ ipcMain.handle(
  * `cs3/userDataReset.ts` for the line between user data and infrastructure.
  * Each clear goes through the store that owns the data, never its file.
  */
-const FINISHED_DOWNLOAD_STATES = new Set<string>([DownloadState.Completed, DownloadState.Failed]);
+const FINISHED_DOWNLOAD_STATES = new Set<string>([DownloadState.Completed, DownloadState.Missing, DownloadState.Unavailable, DownloadState.Failed]);
 const userDataAreas: ResetAreaDefinition[] = [
   {
     id: 'history',

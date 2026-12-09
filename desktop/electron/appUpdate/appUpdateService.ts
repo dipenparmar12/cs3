@@ -8,6 +8,7 @@ import {
   type UpdateChannel,
   type UpdateOffer,
 } from './releaseSelection.ts';
+import { describeError } from '../../src/utils/errors.ts';
 
 /**
  * Whether a newer CloudStream 3 Desktop is published (App Update PRD, Phase 1).
@@ -246,7 +247,7 @@ export class AppUpdateService {
         this.finish(now, this.resultForOffer());
       }
     } catch (error) {
-      this.finish(now, { kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      this.finish(now, { kind: 'error', message: describeError(error) });
     } finally {
       this.checking = false;
       this.emit();
@@ -318,7 +319,7 @@ export class AppUpdateService {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       expected = parseChecksums(await response.text()).get(offer.asset.name);
     } catch (error) {
-      return fail(`The checksums could not be read (${error instanceof Error ? error.message : String(error)}).`);
+      return fail(`The checksums could not be read (${describeError(error)}).`);
     }
     if (!expected) return fail('This release lists no checksum for this file, so it cannot be verified.');
 

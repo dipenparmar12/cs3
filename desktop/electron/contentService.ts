@@ -221,6 +221,7 @@ export interface SourceResponse {
 
 /** Extracts `?s=1&e=2` appended to episode URLs by the metadata provider. */
 function parseEpisodeParams(url: string): { season?: number; episode?: number } {
+  if (!url.startsWith('cs3meta://')) return {};
   const query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '';
   if (!query) return {};
   const params = new URLSearchParams(query);
@@ -288,6 +289,8 @@ function describeLinkShape(link: ExtractorLink): string {
 }
 
 function stripQuery(url: string): string {
+  // Only catalogue episode addresses add synthetic ?s= and &e= parameters.
+  if (!url.startsWith('cs3meta://')) return url;
   const index = url.indexOf('?');
   return index >= 0 ? url.slice(0, index) : url;
 }
@@ -1137,6 +1140,32 @@ export class ContentService {
     return scope === 'all' ? `${base}#all` : base;
   }
 
+  /** Last background refresh per cache entry; one per entry per 10 minutes. */
+  private readonly expiredRefreshAt = new Map<string, number>();
+
+  /**
+   * A cache hit that is partly expired is served at once, and the expired
+   * provider links are found again behind it (AUDIT-0027). Before, a title
+   * whose cache held magnets and provider links reopened hours later with the
+   * torrents only, until the whole entry lapsed. The next ask (a Play press,
+   * reopening the page) gets the refreshed links; `SourceCache.write` keeps
+   * the still-valid sources a refresh does not return.
+   */
+  private refreshExpired(
+    request: SourceQuery,
+    scope: SourceScope,
+    base: string,
+    season: number | undefined,
+    episode: number | undefined
+  ): void {
+    const key = `${this.cacheUrlFor(base, scope)}|${season ?? ''}|${episode ?? ''}`;
+    const last = this.expiredRefreshAt.get(key) ?? 0;
+    if (Date.now() - last < 10 * 60_000) return;
+    this.expiredRefreshAt.set(key, Date.now());
+    void this.getSources({ ...request, scope }, undefined, { bypassCache: true, autoWiden: false })
+      .catch((error) => log.warn('expired_refresh_failed', { mediaId: base, error: describeError(error) }));
+  }
+
   /**
    * Discovery runs currently in flight, so a second caller joins rather than
    * starting an identical scrape.
@@ -1265,20 +1294,29 @@ export class ContentService {
      * re-opening something you watched yesterday and waiting through discovery
      * again. Only the still-valid half is served: magnets never expire, so they
      * survive indefinitely, while provider links past their deadline are
-     * dropped here and re-resolved below.
+     * dropped here and re-resolved behind the answer (`refreshExpired`).
      */
     if (!options.bypassCache) {
-      let cached = this.cache.read(this.cacheUrlFor(base, requestedScope), season, episode);
-      let scopeUsedForCache = requestedScope;
-      if ((!cached.hit || cached.fresh.length === 0) && requestedScope === 'origin') {
-        const allCached = this.cache.read(this.cacheUrlFor(base, 'all'), season, episode);
-        if (allCached.hit && allCached.fresh.length > 0) {
-          cached = allCached;
-          scopeUsedForCache = 'all';
+      // Merge still-fresh sources across both `origin` and `#all` caches so
+      // previously widened findings (e.g. torrents) never disappear when reopening
+      // a title whose origin provider also has a cached link.
+      const originCached = this.cache.read(this.cacheUrlFor(base, 'origin'), season, episode);
+      const allCached = this.cache.read(this.cacheUrlFor(base, 'all'), season, episode);
+      const mergedFresh: TorrentResult[] = [];
+      const seenHashes = new Set<string>();
+      const primary = requestedScope === 'all' ? [allCached, originCached] : [originCached, allCached];
+      for (const bucket of primary) {
+        for (const source of bucket.fresh) {
+          const id = source.infoHash || source.directUrl || source.title;
+          if (seenHashes.has(id)) continue;
+          seenHashes.add(id);
+          mergedFresh.push(source);
         }
       }
-      if (cached.hit && cached.fresh.length > 0) {
-        let usable = cached.fresh;
+      const hasAllFresh = allCached.hit && allCached.fresh.length > 0;
+      const scopeUsedForCache: SourceScope = hasAllFresh ? 'all' : requestedScope;
+      if (mergedFresh.length > 0) {
+        let usable = mergedFresh;
         if (this.scope.isActive()) {
           const sc = this.scope.get();
           if (sc.indexers.length === 0) {
@@ -1289,6 +1327,9 @@ export class ContentService {
           }
         }
         if (usable.length > 0) {
+          // Each cache that holds expired links is refreshed on its own scope.
+          if (originCached.expired.length > 0) this.refreshExpired(request, 'origin', base, season, episode);
+          if (allCached.expired.length > 0) this.refreshExpired(request, 'all', base, season, episode);
           onProgress?.({
             results: usable,
             settled: 1,
@@ -1302,7 +1343,7 @@ export class ContentService {
             indexerOutcomes: [],
             query: { title: request.titleOverride ?? '', season, episode },
             scopeUsed: scopeUsedForCache,
-            canWiden: scopeUsedForCache === 'origin',
+            canWiden: !hasAllFresh,
           };
         }
       }
@@ -1311,7 +1352,7 @@ export class ContentService {
     // A magnet needs no search at all — it *is* the source.
     if (base.startsWith('magnet:')) {
       const infoHash = infoHashFromMagnet(base) ?? '';
-      const title = decodeURIComponent(base.match(/dn=([^&]+)/)?.[1] ?? 'Magnet link');
+      const title = new URL(base).searchParams.get('dn') || 'Magnet link';
       const sources: TorrentResult[] = [
         {
           infoHash,
@@ -2230,7 +2271,7 @@ export class ContentService {
          */
         const identity =
           (address.startsWith('magnet:') ? infoHashFromMagnet(address) : null) ||
-          directSourceIdentity(address);
+          directSourceIdentity(address, torrent ? undefined : link.headers);
 
         /**
          * A torrent from a provider goes to the torrent engine, not the proxy.
@@ -2392,7 +2433,7 @@ export class ContentService {
       .map((link, index) => {
         const release = parseReleaseName(link.name || link.source || 'Stream');
         return {
-          infoHash: directSourceIdentity(link.url),
+          infoHash: directSourceIdentity(link.url, link.headers),
           magnet: '',
           torrentUrl: undefined,
           directUrl: link.url,
@@ -2532,7 +2573,7 @@ export class ContentService {
    * A fallback strategy, separate from "Providers searched at once".
    */
   private discoveryMode(): 'ranked' | 'all' {
-    return this.settings.getString(DISCOVERY_MODE_KEY, 'ranked', true) === 'all' ? 'all' : 'ranked';
+    return this.settings.getString(DISCOVERY_MODE_KEY, 'all', true) === 'ranked' ? 'ranked' : 'all';
   }
 
   public getProviderAttempts(): ProviderAttemptStore {

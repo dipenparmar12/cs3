@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'child_process';
+import crypto from 'crypto';
 import net from 'net';
 import type { ExternalPlaybackSnapshot, ExternalControlCapability } from '../src/types/player';
 import { describeError } from '../src/utils/errors.ts';
@@ -61,7 +62,9 @@ function freePort(): Promise<number> {
 }
 
 function randomPassword(): string {
-  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  // VLC's web interface can also browse the file system; a guessable
+  // password would hand that to anything that can reach loopback.
+  return crypto.randomBytes(16).toString('hex');
 }
 
 /** VLC's status.xml is small and regular; a parser dependency would be overkill. */

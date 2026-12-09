@@ -3,7 +3,7 @@ import { AttemptTokens } from './download/attemptTokens.ts';
 import fs from 'fs';
 import path from 'path';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
-import { DownloadAction, DownloadState } from '../src/types/download';
+import { DownloadAction, DownloadState, isFinishedFile } from '../src/types/download';
 import {
   downloadTaskId,
   downloadVariantKey,
@@ -19,7 +19,8 @@ import { YtDlpEngine } from './ytdlpEngine';
 import { startHttpDownload } from './httpDownloader';
 import { containersAgree, overlapWindow, planResume } from './download/resumePlan.ts';
 import { fetchRemoteWindow, readLocalWindow } from './download/resumeWindow.ts';
-import { reconcileRestoredTask } from './download/restoredTask.ts';
+import { completedFileState } from './download/fileState.ts';
+import { reconcileRestoredTask, wasRunning } from './download/restoredTask.ts';
 import type { TorrentEngine } from './torrent/torrentEngine';
 import { isInside } from './storage/appStorage.ts';
 import type { ContentService } from './contentService';
@@ -30,6 +31,7 @@ import type { HistoryAction, HistoryStatus } from '../src/types/history';
 import { isPrivateSession } from './cs3/privacyMode.ts';
 import { currentProfileId, DEFAULT_PROFILE_ID, runAsProfile } from './profiles/profileContext.ts';
 import { scopedLogger } from './logging/logger.ts';
+import { redactUrl } from './logging/redact.ts';
 import { describeError } from '../src/utils/errors.ts';
 import { companionPath, languageTag, vttToSrt } from './subtitles/companion.ts';
 
@@ -60,6 +62,15 @@ const log = scopedLogger('download');
  */
 const MAX_CONCURRENT_DOWNLOADS = 3;
 
+/**
+ * Progress alone is written to disk at most this often (AUDIT-0020). Every
+ * state change is written at once. Resuming reads the `.part` file, never the
+ * stored byte count, so a crash costs only the progress figure shown.
+ */
+const PROGRESS_CHECKPOINT_MS = 30_000;
+/** Progress pushes to the window are coalesced to one per this interval. */
+const PROGRESS_PUSH_MS = 250;
+
 /** Anything a running transfer needs to be able to stop. */
 interface ActiveHandle {
   cancel(): void;
@@ -74,6 +85,7 @@ export class DownloadService {
   private contentService: ContentService | null = null;
   /** Fetches a subtitle as WebVTT; injected so this module stays free of the subtitle service. */
   private subtitleFetcher: ((url: string) => Promise<string>) | null = null;
+  private fileCheck?: Promise<void>;
   private queue: Map<string, DownloadTask> = new Map();
   private gidToTaskId: Map<string, string> = new Map();
   /** taskId → infoHash, for downloads served by the torrent engine. */
@@ -84,6 +96,8 @@ export class DownloadService {
   private handles: Map<string, ActiveHandle> = new Map();
   private pollInterval: NodeJS.Timeout | null = null;
   private onProgressCallback?: (tasks: DownloadTask[]) => void;
+  private lastPersistAt = 0;
+  private pushTimer: NodeJS.Timeout | null = null;
   /** Where download outcomes are counted, when the host supplies a store. */
   private analytics: AnalyticsSink | null = null;
   /** Where user download events and history records are persisted. */
@@ -160,11 +174,8 @@ export class DownloadService {
     if (!saved || !Array.isArray(saved)) return;
 
     for (const task of saved) {
-      // Nothing is running after a restart. Marking these Paused rather than
-      // Queued is deliberate: a partial file is on disk and resuming continues
-      // from it, but silently restarting a dozen transfers on launch is not
-      // something the user asked for.
-      if (task.state === DownloadState.Downloading || task.state === DownloadState.Queued) {
+      // Nothing is running after a restart; see wasRunning.
+      if (wasRunning(task.state)) {
         task.state = DownloadState.Paused;
         task.downloadSpeed = 0;
         task.etaSeconds = 0;
@@ -182,9 +193,26 @@ export class DownloadService {
   private saveQueueToStorage(): void {
     const list = Array.from(this.queue.values());
     this.datastore.setObject('download_queue_list', list);
+    this.lastPersistAt = Date.now();
     if (this.onProgressCallback) {
       this.onProgressCallback(list);
     }
+  }
+
+  /**
+   * Bytes and speed changed, nothing else. Each tick used to rewrite the whole
+   * datastore (megabytes) and push the list once per running task.
+   */
+  private publishProgress(): void {
+    if (Date.now() - this.lastPersistAt >= PROGRESS_CHECKPOINT_MS) {
+      this.saveQueueToStorage();
+      return;
+    }
+    if (this.pushTimer) return;
+    this.pushTimer = setTimeout(() => {
+      this.pushTimer = null;
+      this.onProgressCallback?.(Array.from(this.queue.values()));
+    }, PROGRESS_PUSH_MS);
   }
 
   public setProgressCallback(cb: (tasks: DownloadTask[]) => void): void {
@@ -223,6 +251,7 @@ export class DownloadService {
           continue;
         }
 
+        const before = task.state;
         task.bytesDownloaded = status.completedLength;
         // aria2 reports 0 until the server has answered; an unknown size is
         // not a reason to forget the one already known.
@@ -261,14 +290,19 @@ export class DownloadService {
             );
             this.gidToTaskId.delete(gid);
             this.startHttpTask(task);
-            return;
+            continue;
           }
-          task.state = DownloadState.Failed;
-          task.errorMessage = status.errorMessage || 'aria2 transfer error';
+          // Through markFailed, as HTTP and yt-dlp failures are: an expired
+          // link is refreshed, the failure recorded and the slot freed
+          // (AUDIT-0021). It used to go straight to Failed.
           this.gidToTaskId.delete(gid);
+          if (task.state === DownloadState.Downloading) {
+            void this.markFailed(task, status.errorMessage || 'aria2 transfer error');
+          }
         }
 
-        this.saveQueueToStorage();
+        if (task.state !== before) this.saveQueueToStorage();
+        else this.publishProgress();
       } catch {
         // A single failed status poll is not worth surfacing; the next tick retries.
       }
@@ -279,6 +313,7 @@ export class DownloadService {
     if (!this.torrentEngine || this.torrentTasks.size === 0) return;
 
     let changed = false;
+    let stateChanged = false;
     for (const [taskId, infoHash] of this.torrentTasks.entries()) {
       const task = this.queue.get(taskId);
       if (!task) {
@@ -289,9 +324,10 @@ export class DownloadService {
       const stats = await this.torrentEngine.getStats(infoHash, this.torrentTaskFile.get(taskId));
       if (!stats) continue;
 
+      const before = task.state;
       task.bytesDownloaded = stats.downloaded;
       task.totalBytes = stats.fileSize;
-      task.downloadSpeed = smoothSpeed(task.downloadSpeed, stats.downloadSpeed);
+      task.downloadSpeed = stats.isPaused ? 0 : smoothSpeed(task.downloadSpeed, stats.downloadSpeed);
       // This file's remaining bytes, not the torrent's `timeRemaining`.
       task.etaSeconds = etaSeconds(stats.downloaded, stats.fileSize, task.downloadSpeed);
 
@@ -311,9 +347,11 @@ export class DownloadService {
         task.state = stats.isPaused ? DownloadState.Paused : DownloadState.Downloading;
       }
       changed = true;
+      if (task.state !== before) stateChanged = true;
     }
 
-    if (changed) this.saveQueueToStorage();
+    if (stateChanged) this.saveQueueToStorage();
+    else if (changed) this.publishProgress();
   }
 
   // --- queueing ------------------------------------------------------------
@@ -482,6 +520,8 @@ export class DownloadService {
           message: 'Already queued — it starts when a slot frees up',
         };
 
+      case DownloadState.Unavailable:
+      case DownloadState.Missing:
       case DownloadState.Completed: {
         /**
          * "Completed" is a claim about a file, so it is checked against one.
@@ -489,7 +529,12 @@ export class DownloadService {
          * startable again — reporting it as finished would leave the only
          * useful action unavailable, with the reason invisible.
          */
-        if (existing.targetFilePath && fs.existsSync(existing.targetFilePath)) {
+        const state = await completedFileState(existing.targetFilePath, existing.totalBytes);
+        if (!isFinishedFile(existing.state) || this.queue.get(existing.id) !== existing) return this.request(task);
+        if (state === DownloadState.Unavailable) {
+          return { ok: false, action: DownloadAction.Active, taskId: existing.id, message: 'Check the download folder and reconnect the drive, then try again.' };
+        }
+        if (state === DownloadState.Completed) {
           return {
             ok: true,
             action: DownloadAction.Completed,
@@ -665,7 +710,7 @@ export class DownloadService {
     if (total > 0) task.totalBytes = total;
     task.downloadSpeed = smoothSpeed(task.downloadSpeed, speed);
     task.etaSeconds = etaSeconds(downloaded, task.totalBytes, task.downloadSpeed);
-    this.saveQueueToStorage();
+    this.publishProgress();
   }
 
   /** An engine reported success. Whether that is true is decided below. */
@@ -850,7 +895,9 @@ export class DownloadService {
         providerName: task.providerName,
         source: {
           name: task.link?.name || task.title,
-          url: task.link?.url,
+          // Signatures and tokens dropped: the file sits beside the film and
+          // travels with it; host and path still say where it came from.
+          url: task.link?.url ? redactUrl(task.link.url) : undefined,
           referer: task.link?.referer,
           quality: task.quality,
           resolution: task.resolution,
@@ -905,7 +952,7 @@ export class DownloadService {
         task.parentMediaUrl && task.mediaUrl && task.parentMediaUrl !== task.mediaUrl
           ? `Episode Stream URL: ${task.mediaUrl}`
           : null,
-        task.link?.url ? `Direct Link / URI:  ${task.link.url}` : null,
+        task.link?.url ? `Direct Link / URI:  ${redactUrl(task.link.url)}` : null,
         task.sourceInfoHash ? `Torrent InfoHash:   ${task.sourceInfoHash}` : null,
         '================================================================================',
       ]
@@ -1171,6 +1218,15 @@ export class DownloadService {
       currentRetries < maxRetries &&
       this.isRecoverableError(message);
 
+    /*
+     * A refresh waits seconds to a minute on the provider, then on a backoff.
+     * The viewer may pause or remove the download meanwhile; carrying on would
+     * undo the pause, or download a removed task with no row to stop it
+     * (AUDIT-0019). So after every wait, go on only if the queue still holds
+     * this task in the state this path set.
+     */
+    const stillOurs = (state: DownloadState) => this.queue.get(task.id) === task && task.state === state;
+
     if (canRecover && this.contentService && task.mediaUrl) {
       const attemptNum = currentRetries + 1;
       task.retryCount = attemptNum;
@@ -1188,6 +1244,7 @@ export class DownloadService {
           undefined,
           { bypassCache: true }
         );
+        if (!stillOurs(DownloadState.RefreshingSource)) return;
 
         const matched = this.findMatchingSource(task, response.sources);
         if (matched && matched.directUrl) {
@@ -1213,6 +1270,7 @@ export class DownloadService {
            * is actually there and the right size before claiming success.
            */
           const resume = await this.decideResume(task, matched);
+          if (!stillOurs(DownloadState.RefreshingSource)) return;
           if (resume.action === 'restart') {
             try {
               fs.rmSync(`${task.targetFilePath}.part`, { force: true });
@@ -1255,13 +1313,14 @@ export class DownloadService {
           // 5. Exponential Backoff (1s, 2s, 4s, 8s)
           const delay = Math.min(1000 * Math.pow(2, currentRetries), 8000);
           setTimeout(() => {
-            void this.startTask(task);
+            if (stillOurs(DownloadState.Retrying)) void this.startTask(task);
           }, delay);
           return;
         }
       } catch (err) {
         console.warn(`[download] Source refresh attempt ${attemptNum} failed:`, err);
       }
+      if (!stillOurs(DownloadState.RefreshingSource)) return;
     }
 
     // Only after every refresh and retry has been exhausted. Counting the first
@@ -1290,7 +1349,7 @@ export class DownloadService {
   public async pause(id: string): Promise<void> {
     const task = this.queue.get(id);
     if (!task) return;
-    if (task.state === DownloadState.Completed || task.state === DownloadState.Failed) return;
+    if (isFinishedFile(task.state) || task.state === DownloadState.Failed) return;
 
     task.state = DownloadState.Paused;
     task.downloadSpeed = 0;
@@ -1298,7 +1357,7 @@ export class DownloadService {
 
     const infoHash = this.torrentTasks.get(id);
     if (infoHash && this.torrentEngine) {
-      await this.torrentEngine.pause(infoHash);
+      await this.torrentEngine.setDownloadPaused(infoHash, this.torrentTaskFile.get(id), true);
       this.saveQueueToStorage();
       this.pump();
       return;
@@ -1320,6 +1379,10 @@ export class DownloadService {
   public async resume(id: string): Promise<void> {
     const task = this.queue.get(id);
     if (!task) return;
+    if (task.state === DownloadState.Missing) {
+      await this.request(task);
+      return;
+    }
     if (task.state !== DownloadState.Paused && task.state !== DownloadState.Failed) return;
 
     // Reset retry count when manually retried by user to give a full retry budget
@@ -1338,7 +1401,7 @@ export class DownloadService {
     if (infoHash && this.torrentEngine) {
       task.state = DownloadState.Downloading;
       task.errorMessage = undefined;
-      await this.torrentEngine.resume(infoHash);
+      await this.torrentEngine.setDownloadPaused(infoHash, this.torrentTaskFile.get(id), false);
       this.saveQueueToStorage();
       return;
     }
@@ -1400,7 +1463,7 @@ export class DownloadService {
       await this.torrentEngine.stopDownload(
         infoHash,
         this.torrentTaskFile.get(id),
-        task.state === DownloadState.Completed && !deleteFile
+        isFinishedFile(task.state) && !deleteFile
       );
       this.torrentTasks.delete(id); this.torrentTaskFile.delete(id);
     }
@@ -1439,11 +1502,48 @@ export class DownloadService {
       } catch (error) {
         console.warn('[downloads] could not delete file for removed task:', describeError(error));
       }
+      // What was written beside it goes too: the info files and the source's
+      // subtitles (AUDIT-0022).
+      const ext = path.extname(task.targetFilePath);
+      const base = ext ? task.targetFilePath.slice(0, -ext.length) : task.targetFilePath;
+      const companions = [
+        `${base}.info.json`,
+        `${base}.info.txt`,
+        ...(task.subtitles ?? []).map((subtitle) => companionPath(task.targetFilePath, languageTag(subtitle.lang))),
+      ];
+      for (const file of companions) {
+        try {
+          fs.rmSync(file, { force: true });
+        } catch {
+          // A locked companion just stays, like the file.
+        }
+      }
     }
 
     this.queue.delete(id);
     this.saveQueueToStorage();
     this.pump();
+  }
+
+  public checkFiles(): Promise<void> {
+    this.fileCheck ??= this.checkFinishedFiles().finally(() => { this.fileCheck = undefined; });
+    return this.fileCheck;
+  }
+
+  private async checkFinishedFiles(): Promise<void> {
+    let changed = false;
+    for (const task of this.queue.values()) {
+      const previous = task.state;
+      if (!isFinishedFile(previous)) continue;
+      const file = task.targetFilePath;
+      const state = await completedFileState(file, task.totalBytes);
+      if (state === previous || this.queue.get(task.id) !== task || task.state !== previous || task.targetFilePath !== file) continue;
+      task.state = state;
+      task.errorMessage = state === DownloadState.Missing ? 'The file was moved or deleted. You can download it again.'
+        : state === DownloadState.Unavailable ? 'Check the file and reconnect its drive to play it again.' : undefined;
+      changed = true;
+    }
+    if (changed) this.saveQueueToStorage();
   }
 
   public getTasks(): DownloadTask[] {
@@ -1481,6 +1581,9 @@ export class DownloadService {
 
   public stop(): void {
     if (this.pollInterval) clearInterval(this.pollInterval);
+    if (this.pushTimer) clearTimeout(this.pushTimer);
+    // The last progress figures, before main flushes the datastore.
+    this.datastore.setObject('download_queue_list', Array.from(this.queue.values()));
     for (const handle of this.handles.values()) handle.cancel();
     this.handles.clear();
     this.aria2.stop();

@@ -39,6 +39,7 @@ const mainProcessExternals = [
   'electron',
   ...nodeBuiltins,
   ...runtimeDependencies,
+  ...Object.keys(pkg.optionalDependencies),
 ];
 
 export default defineConfig({

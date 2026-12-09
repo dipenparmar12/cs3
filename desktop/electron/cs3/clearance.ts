@@ -25,6 +25,7 @@
  *
  * Pure apart from its injected dependencies, so it is tested without Electron.
  */
+import { describeError } from '../../src/utils/errors.ts';
 
 /** The cookie Cloudflare issues once a challenge is passed. */
 export const CLEARANCE_COOKIE = 'cf_clearance';
@@ -134,7 +135,7 @@ export class ClearanceService {
     try {
       outcome = await this.deps.solve(url);
     } catch (error) {
-      outcome = { ok: false, error: error instanceof Error ? error.message : String(error) };
+      outcome = { ok: false, error: describeError(error) };
     }
     // Read back from the jar rather than trusting the solve's own cookie list:
     // the jar is what every later request will be answered from, so it is the

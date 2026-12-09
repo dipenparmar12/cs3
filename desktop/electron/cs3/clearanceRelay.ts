@@ -18,6 +18,7 @@
  * Free of Electron imports so it is tested with stubs.
  */
 import type { ClearanceService } from './clearance.ts';
+import { describeError } from '../../src/utils/errors.ts';
 
 /** The answer document; the bridge's `HostRelayAnswer` binds to it by name. */
 export interface RelayAnswer {
@@ -97,7 +98,7 @@ export async function relayInSession(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error: describeError(error) };
   }
 
   const declared = Number(response.headers.get('content-length') ?? 0);

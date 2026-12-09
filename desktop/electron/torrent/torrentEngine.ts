@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -7,7 +8,7 @@ import type { NodeServer, Torrent, TorrentFile } from 'webtorrent';
 import type { TorrentFileEntry, TorrentStreamStats } from '../../src/types/torrent';
 import { parseReleaseName } from './releaseParser';
 import { fileFitsEpisode } from '../cs3/episodeMatch.ts';
-import { DEFAULT_TRACKERS, mergeTrackers, trackersFromMagnet } from './indexers/base';
+import { DEFAULT_TRACKERS, trackersFromMagnet } from './indexers/base';
 import {
   censusPeers,
   diagnoseSwarm,
@@ -325,6 +326,14 @@ export class TorrentEngine {
   private client: WebTorrent | null = null;
   private server: NodeServer | null = null;
   private serverPort = 0;
+  /**
+   * The stream server's path, with a secret in it. WebTorrent's server answers
+   * any caller, sends `Access-Control-Allow-Origin: *` (the player's
+   * `crossOrigin` video needs CORS) and lists every torrent at its root, so
+   * without the secret any web page or sandboxed extension that found the port
+   * could read what is playing and its bytes (AUDIT-0032).
+   */
+  private readonly serverPath = `/webtorrent/${crypto.randomBytes(16).toString('hex')}`;
   /** In-flight startup, so concurrent callers share one client and one server. */
   private starting: Promise<{ client: WebTorrent; port: number }> | null = null;
   private downloadPath: string;
@@ -338,7 +347,7 @@ export class TorrentEngine {
    * player never stops a download of the same torrent, and the reverse.
    */
   private streams = new Set<string>();
-  private downloads = new Map<string, Set<number>>();
+  private downloads = new Map<string, Map<number, boolean>>();
   private readonly bitfieldDir: string;
   private readonly metadataCache: TorrentMetadataCache;
   private readonly dhtCache: DhtNodeCache;
@@ -528,6 +537,8 @@ export class TorrentEngine {
       dhtPort,
       lsd: true,
       webSeeds: true,
+      // WebTorrent adds client trackers only for public torrents.
+      tracker: { announce: [...DEFAULT_TRACKERS] },
       /**
        * Peer exchange, which WebTorrent enables by default and which is stated
        * here so nobody removes it as noise. On a swarm whose tracker is slow or
@@ -630,7 +641,10 @@ export class TorrentEngine {
      */
     this.armDhtPersistTimer();
 
-    const server = client.createServer({ pathname: '/webtorrent' }, 'node');
+    // `hostname` makes WebTorrent refuse any other Host header (DNS rebinding).
+    // Its typings omit the option the server reads (lib/server.js, 3.0.21).
+    const serverOptions = { pathname: this.serverPath, hostname: '127.0.0.1' };
+    const server = client.createServer(serverOptions, 'node');
 
     try {
       const port = await new Promise<number>((resolve, reject) => {
@@ -830,7 +844,7 @@ export class TorrentEngine {
     const hash = torrent.infoHash;
     const streamed = this.streams.has(hash) ? torrent.files[this.selectedFile.get(hash) ?? -1] : undefined;
     const downloaded = [...(this.downloads.get(hash) ?? [])]
-      .map((index) => torrent.files[index])
+      .flatMap(([index, active]) => active ? [torrent.files[index]] : [])
       .filter((file): file is TorrentFile => Boolean(file));
     const span = (file: TorrentFile) => ({ offset: this.offsetOf(torrent, file), length: file.length });
     const plan = planPieces({
@@ -856,9 +870,9 @@ export class TorrentEngine {
   }
 
   private fileUrl(port: number, infoHash: string, file: TorrentFile): string {
-    // The server routes /webtorrent/<infoHash>/<file path within torrent>.
+    // The server routes <serverPath>/<infoHash>/<file path within torrent>.
     const encoded = file.path.split(/[/\\]/).map(encodeURIComponent).join('/');
-    return `http://127.0.0.1:${port}/webtorrent/${infoHash}/${encoded}`;
+    return `http://127.0.0.1:${port}${this.serverPath}/${infoHash}/${encoded}`;
   }
 
   // --- streaming -----------------------------------------------------------
@@ -887,8 +901,8 @@ export class TorrentEngine {
       this.streams.add(torrent.infoHash);
       this.selectedFile.set(torrent.infoHash, index);
     } else {
-      const held = this.downloads.get(torrent.infoHash) ?? new Set<number>();
-      this.downloads.set(torrent.infoHash, held.add(index));
+      const held = this.downloads.get(torrent.infoHash) ?? new Map<number, boolean>();
+      this.downloads.set(torrent.infoHash, held.set(index, true));
       // The player's file stays the one stats default to.
       if (!this.streams.has(torrent.infoHash)) this.selectedFile.set(torrent.infoHash, index);
     }
@@ -1110,7 +1124,7 @@ export class TorrentEngine {
          * cache exists to make faster — a swarm that got quieter the second
          * time reads as the release dying, not as a cache.
          */
-        announce: mergeTrackers(DEFAULT_TRACKERS, trackersFromMagnet(torrentId)),
+        announce: cached ? trackersFromMagnet(torrentId) : undefined,
         // WebTorrent's default is 4. A web seed is plain HTTP and its
         // throughput scales with parallel requests like any other download, so
         // 4 is a ceiling the server never asked for — and a web seed is the one
@@ -1307,6 +1321,7 @@ export class TorrentEngine {
     const file = torrent.files[index] ?? torrent.files[0];
     if (!file) return null;
 
+    const downloadPaused = fileIndex !== undefined && this.downloads.get(infoHash)?.get(fileIndex) === false;
     const readyBytes = this.computeReadyBytes(torrent, file);
     const readyTargetBytes = Math.min(PLAYABLE_THRESHOLD_BYTES, file.length * 0.02);
     const stalledMs = this.updateWatch(infoHash, file, torrent._amInterested !== false);
@@ -1328,7 +1343,7 @@ export class TorrentEngine {
       isPlayable: readyBytes >= readyTargetBytes,
       readyTargetBytes,
       timeRemainingMs: Number.isFinite(torrent.timeRemaining) ? torrent.timeRemaining : 0,
-      isPaused: torrent.paused,
+      isPaused: downloadPaused || torrent.paused,
       stalledMs,
       isStalled: stalledMs >= STALL_THRESHOLD_MS && file.progress < 1,
       error: this.lastError.get(infoHash),
@@ -1424,19 +1439,12 @@ export class TorrentEngine {
     };
   }
 
-  public async pause(infoHash: string): Promise<void> {
+  public async setDownloadPaused(infoHash: string, fileIndex: number | undefined, paused: boolean): Promise<void> {
     const torrent = this.client ? await Promise.resolve(this.client.get(infoHash)) : null;
-    torrent?.pause();
-  }
-
-  public async resume(infoHash: string): Promise<void> {
-    const torrent = this.client ? await Promise.resolve(this.client.get(infoHash)) : null;
-    if (!torrent) return;
-    torrent.resume();
-    // A paused torrent makes no progress by definition; do not count the pause
-    // against the stall clock when it comes back.
-    const watch = this.watches.get(infoHash);
-    if (watch) watch.lastProgressAt = Date.now();
+    const downloads = this.downloads.get(infoHash);
+    if (!torrent || fileIndex === undefined || !downloads?.has(fileIndex)) return;
+    downloads.set(fileIndex, !paused);
+    this.applySelection(torrent);
   }
 
   /**

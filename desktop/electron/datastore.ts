@@ -8,6 +8,8 @@ import {
 } from './cs3/backup/datastoreCategories.ts';
 import { currentProfileId, DEFAULT_PROFILE_ID } from './profiles/profileContext.ts';
 import { profileKeyPrefix, storedKey, visibleEntries } from './profiles/profileKeys.ts';
+import { describeError } from '../src/utils/errors.ts';
+import { readJsonOrSetAside } from './util/jsonFileStore.ts';
 
 export interface DatastoreBucket {
   _Bool?: Record<string, boolean>;
@@ -60,7 +62,10 @@ export class DatastoreManager {
   private dbFile: string;
   private backupSnapshotFile: string;
   private data: DatastoreBackup;
-  private dirty = false;
+  private revision = 0;
+  private persistedRevision = 0;
+  /** Where a damaged file was kept at launch, so the viewer can be told (`main.ts`). */
+  public setAsideFile: string | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private writing: Promise<void> = Promise.resolve();
 
@@ -79,7 +84,10 @@ export class DatastoreManager {
     /displaced_archives/i,
     // The profile list carries lock hashes, and a backup carries one profile
     // (`visible`), so the list of the others means nothing where it lands.
-    /user_profile/i
+    /user_profile/i,
+    // Turning the extension sandbox off is a choice made on this machine,
+    // never one a restored backup makes for it.
+    /extension_sandbox/i
   ];
 
   constructor() {
@@ -93,14 +101,10 @@ export class DatastoreManager {
   }
 
   private loadFromFile(): DatastoreBackup {
-    try {
-      if (fs.existsSync(this.dbFile)) {
-        const raw = fs.readFileSync(this.dbFile, 'utf-8');
-        return JSON.parse(raw);
-      }
-    } catch (e) {
-      console.error('Failed to read datastore file:', e);
-    }
+    const read = readJsonOrSetAside<DatastoreBackup>(this.dbFile);
+    if (read.setAside) console.error(`Datastore file could not be read; kept as ${read.setAside}`);
+    this.setAsideFile = read.setAside;
+    if (read.value) return read.value;
     return {
       datastore: { _Bool: {}, _Int: {}, _String: {}, _Float: {}, _Long: {}, _StringSet: {} },
       settings: { _Bool: {}, _Int: {}, _String: {}, _Float: {}, _Long: {}, _StringSet: {} },
@@ -137,7 +141,7 @@ export class DatastoreManager {
    * the last {@link SAVE_DEBOUNCE_MS} on a hard kill is the right trade.
    */
   public save(): void {
-    this.dirty = true;
+    this.revision++;
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
@@ -159,8 +163,7 @@ export class DatastoreManager {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    await this.writing;
-    if (this.dirty) await this.writeNow();
+    await this.writeNow();
   }
 
   /**
@@ -171,68 +174,62 @@ export class DatastoreManager {
    * going away and a blocked main thread costs nothing.
    */
   public flushSync(): void {
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer);
-      this.saveTimer = null;
-    }
-    if (!this.dirty) return;
     try {
-      const temp = `${this.dbFile}.tmp`;
-      fs.writeFileSync(temp, JSON.stringify(this.data, null, 2), 'utf-8');
-      fs.renameSync(temp, this.dbFile);
-      this.dirty = false;
+      this.writeSync();
     } catch (e) {
       console.error('Failed to save datastore:', e);
     }
   }
 
-  private async writeNow(): Promise<void> {
-    await this.writing;
-    if (!this.dirty) return;
-    // Snapshotted before the await, so a setter running while the write is in
-    // flight marks the store dirty again rather than having its value silently
-    // folded into a write that had already serialised.
-    const payload = JSON.stringify(this.data, null, 2);
-    this.dirty = false;
-    const temp = `${this.dbFile}.tmp`;
-    this.writing = (async () => {
+  private writeSync(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (this.revision === this.persistedRevision) return;
+    const temp = `${this.dbFile}.sync.tmp`;
+    const fd = fs.openSync(temp, 'w');
+    try {
+      fs.writeFileSync(fd, JSON.stringify(this.data, null, 2), 'utf-8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, this.dbFile);
+    this.persistedRevision = this.revision;
+  }
+
+  private writeNow(): Promise<void> {
+    this.writing = this.writing.then(async () => {
+      const revision = this.revision;
+      if (revision === this.persistedRevision) return;
+      const temp = `${this.dbFile}.tmp`;
       try {
-        await fs.promises.writeFile(temp, payload, 'utf-8');
-        await fs.promises.rename(temp, this.dbFile);
+        /*
+         * On disk before the rename (AUDIT-0003a): a power cut after a rename
+         * whose bytes were still cached is how the file came back zero-filled.
+         * Off the main thread, so the sync costs no frame.
+         */
+        await fs.promises.writeFile(temp, JSON.stringify(this.data, null, 2), 'utf-8');
+        const handle = await fs.promises.open(temp, 'r+');
+        try {
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
+        if (revision <= this.persistedRevision) {
+          await fs.promises.rm(temp, { force: true });
+          return;
+        }
+        // A synchronous flush can commit while the large temp write is pending.
+        // Keep the revision check and atomic rename in the same JS turn.
+        fs.renameSync(temp, this.dbFile);
+        this.persistedRevision = revision;
       } catch (e) {
-        // Put the flag back: the state in memory is still unwritten, and the
-        // next setter should try again rather than assume this succeeded.
-        this.dirty = true;
         console.error('Failed to save datastore:', e);
       }
-    })();
-    await this.writing;
-  }
-
-  public createSnapshot(): void {
-    try {
-      fs.writeFileSync(this.backupSnapshotFile, JSON.stringify(this.data, null, 2), 'utf-8');
-    } catch (e) {
-      console.error('Failed to create datastore snapshot:', e);
-    }
-  }
-
-  public rollbackSnapshot(): boolean {
-    try {
-      if (fs.existsSync(this.backupSnapshotFile)) {
-        const raw = fs.readFileSync(this.backupSnapshotFile, 'utf-8');
-        this.data = JSON.parse(raw);
-        // Durable immediately: this is the recovery path from a failed import,
-        // and leaving the rescued state only in memory means a crash in the
-        // next 250ms loses the thing that was just rescued.
-        this.save();
-        this.flushSync();
-        return true;
-      }
-    } catch (e) {
-      console.error('Failed to rollback datastore snapshot:', e);
-    }
-    return false;
+    });
+    return this.writing;
   }
 
   private isKeyTransferable(key: string): boolean {
@@ -430,12 +427,14 @@ export class DatastoreManager {
   public importBackupFile(filePath: string): ImportBackupResult {
     const report: string[] = [];
     let importedKeysCount = 0;
+    let previous: string | undefined;
 
     try {
-      this.createSnapshot();
-
       const content = fs.readFileSync(filePath, 'utf-8');
       const backupData = JSON.parse(content) as DatastoreBackup;
+      const snapshot = JSON.stringify(this.data, null, 2);
+      fs.writeFileSync(this.backupSnapshotFile, snapshot, 'utf-8');
+      previous = snapshot;
 
       report.push(`Starting import from: ${path.basename(filePath)}`);
 
@@ -469,7 +468,7 @@ export class DatastoreManager {
       mergeBucket(backupData.settings, this.data.settings, 'settings');
 
       this.save();
-      this.flushSync();
+      this.writeSync();
       report.push(`Successfully imported ${importedKeysCount} keys into local Datastore.`);
 
       return {
@@ -477,9 +476,14 @@ export class DatastoreManager {
         importedKeysCount,
         report
       };
-    } catch (e: any) {
-      this.rollbackSnapshot();
-      report.push(`Import failed, rolled back snapshot: ${e.message}`);
+    } catch (error) {
+      if (previous !== undefined) {
+        // The database was never replaced. Restore memory before another
+        // autosave can capture the rejected import.
+        this.data = JSON.parse(previous);
+        this.save();
+      }
+      report.push(`Import failed. Your existing data was kept. ${describeError(error)}`);
       return {
         success: false,
         importedKeysCount: 0,

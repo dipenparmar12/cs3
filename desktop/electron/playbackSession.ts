@@ -328,6 +328,20 @@ export class PlaybackSessionManager {
     return this.snapshot(session);
   }
 
+  /**
+   * Merges incoming discovery results with sources already found in this session.
+   * Incoming (fresher) entries win on identity collisions while earlier findings
+   * are preserved so "Search again" and "Search all sources" never wipe prior results.
+   */
+  private mergeSources(incoming: TorrentResult[], existing: TorrentResult[]): TorrentResult[] {
+    if (existing.length === 0) return incoming;
+    if (incoming.length === 0) return existing;
+    const keyOf = (s: TorrentResult) => s.infoHash || s.directUrl || s.title;
+    const seen = new Set(incoming.map(keyOf));
+    const kept = existing.filter((s) => !seen.has(keyOf(s)));
+    return kept.length > 0 ? [...incoming, ...kept] : incoming;
+  }
+
   /** `list`, with the resumed source kept at the head when discovery did not find it. */
   private keepPinned(session: Session, list: TorrentResult[]): TorrentResult[] {
     const pinned = session.resume?.start;
@@ -453,7 +467,7 @@ export class PlaybackSessionManager {
         options.widen && session.request.scope !== 'all' ? { ...session.request, scope: 'all' as const } : session.request,
         (progress) => {
           if (session.disposed || controller.signal.aborted) return;
-          session.sources = this.keepPinned(session, progress.results);
+          session.sources = this.keepPinned(session, this.mergeSources(progress.results, session.sources));
           session.searched = progress.settled;
           session.totalIndexers = progress.totalRelevant;
           session.lastIndexerName = progress.lastIndexerName || session.lastIndexerName;
@@ -478,7 +492,7 @@ export class PlaybackSessionManager {
        */
       if (controller.signal.aborted) return;
 
-      session.sources = this.keepPinned(session, response.sources);
+      session.sources = this.keepPinned(session, this.mergeSources(response.sources, session.sources));
       session.emptyReason = response.emptyReason;
       session.diagnosis = response.diagnosis;
       session.canWiden = response.canWiden;
@@ -916,6 +930,9 @@ export class PlaybackSessionManager {
         }
       }
       session.sourceStates.set(result.handle.infoHash, { state: 'played' });
+      // A source that failed earlier and has now played is no longer unplayable:
+      // keeping it there excluded it from failover and counted it as tried.
+      session.unplayable.delete(result.handle.infoHash);
       session.phase = 'playing';
       session.retryingElsewhere = false;
       this.emit(session);

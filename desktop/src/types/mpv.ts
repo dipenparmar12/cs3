@@ -103,6 +103,10 @@ export interface MpvOpenRequest {
   /** Resume point, applied at load so the first frame is already in the right place. */
   startSeconds?: number;
   volume?: number;
+  muted?: boolean;
+  speed?: number;
+  paused?: boolean;
+  subtitleTrackId?: number | null;
   fullscreen?: boolean;
   /**
    * Privacy has this stream protected: launched paused and without a video
@@ -118,14 +122,17 @@ export interface MpvOpenRequest {
    */
   audioLanguage?: string;
   subtitleUrl?: string;
-  /**
-   * A native window handle to render into, passed straight to `--wid`.
-   *
-   * Unused today — the engine renders into its own window. It is here because
-   * embedding is the one change that would otherwise reach into every layer of
-   * this contract at once.
-   */
-  windowHandle?: string;
+  embed?: boolean;
+}
+
+export const MPV_OVERLAY_FRAME = 'cs3-mpv-overlay';
+
+export interface MpvViewport {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cutouts?: Array<Pick<MpvViewport, 'x' | 'y' | 'width' | 'height'>>;
 }
 
 export interface MpvCommandResult {
@@ -133,6 +140,7 @@ export interface MpvCommandResult {
   error?: string;
   data?: unknown;
   sessionId?: string;
+  embedded?: boolean;
 }
 
 export interface MpvEngineStatus {

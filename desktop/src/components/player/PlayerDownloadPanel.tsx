@@ -84,7 +84,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
       if (isActiveState(t.state)) downloading++;
       else if (t.state === DownloadState.Completed) completed++;
       else if (t.state === DownloadState.Paused) paused++;
-      else if (t.state === DownloadState.Failed) failed++;
+      else if ((t.state === DownloadState.Failed || t.state === DownloadState.Missing)) failed++;
     }
 
     return {
@@ -100,7 +100,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
     const list = tasks.filter((t) => {
       if (activeFilter === 'downloading') return isActiveState(t.state);
       if (activeFilter === 'paused') return t.state === DownloadState.Paused;
-      if (activeFilter === 'failed') return t.state === DownloadState.Failed;
+      if (activeFilter === 'failed') return (t.state === DownloadState.Failed || t.state === DownloadState.Missing);
       if (activeFilter === 'completed') return t.state === DownloadState.Completed;
       return true;
     });
@@ -118,7 +118,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
 
   const handleResumeAll = () => {
     for (const t of tasks) {
-      if (t.state === DownloadState.Paused || t.state === DownloadState.Failed) {
+      if (t.state === DownloadState.Paused || (t.state === DownloadState.Failed || t.state === DownloadState.Missing)) {
         onResume(t.id);
       }
     }
@@ -219,7 +219,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                   ? `${Math.min(100, Math.floor((current.bytesDownloaded / current.totalBytes) * 100))}%`
                   : current.state === DownloadState.Paused
                     ? 'Paused'
-                    : current.state === DownloadState.Failed
+                    : (current.state === DownloadState.Failed || current.state === DownloadState.Missing)
                       ? 'Failed'
                       : 'Starting…'}
               </span>
@@ -233,7 +233,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                 >
                   <Pause size={14} />
                 </button>
-              ) : current.state === DownloadState.Paused || current.state === DownloadState.Failed ? (
+              ) : current.state === DownloadState.Paused || (current.state === DownloadState.Failed || current.state === DownloadState.Missing) ? (
                 <button
                   type="button"
                   className="icon-button"
@@ -352,7 +352,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
             const isRefreshing =
               task.state === DownloadState.RefreshingSource || task.state === DownloadState.Retrying;
             const isPaused = task.state === DownloadState.Paused;
-            const isFailed = task.state === DownloadState.Failed;
+            const isFailed = task.state === DownloadState.Failed || task.state === DownloadState.Missing;
             const isCompleted = task.state === DownloadState.Completed;
             const showBar = !isCompleted && (isDownloading || isPaused || percent > 0);
             const subtitle = formatTaskSubtitle(task);
@@ -433,7 +433,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                     {isFailed
                       ? task.errorMessage || "Couldn't finish download"
                       : isDownloading && task.etaSeconds > 0
-                        ? `${subtitle}${subtitle ? ' · ' : ''}${formatEtaDuration(task.etaSeconds)} left`
+                        ? `${[task.state === DownloadState.Missing || task.state === DownloadState.Unavailable ? task.state : '', subtitle].filter(Boolean).join(' · ')}${subtitle ? ' · ' : ''}${formatEtaDuration(task.etaSeconds)} left`
                         : isPaused
                           ? `${subtitle}${subtitle ? ' · ' : ''}Paused`
                           : subtitle || (isCompleted ? 'Saved' : '')}

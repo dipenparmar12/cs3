@@ -331,7 +331,7 @@ export class SourceCache {
     return { fresh, expired, hit: true };
   }
 
-  /** Records the sources a discovery run produced. */
+  /** Records the sources a discovery run produced, merging with still-fresh cached sources for the same key. */
   public write(
     mediaUrl: string,
     sources: TorrentResult[],
@@ -342,27 +342,54 @@ export class SourceCache {
 
     const key = SourceCache.keyFor(mediaUrl, season, episode);
     const now = Date.now();
+    const allEntries = this.load();
+    const previous = allEntries.find((e) => e.key === key);
+
     const expiresAt: Record<string, number> = {};
+    const seen = new Set<string>();
+    const merged: TorrentResult[] = [];
 
     for (const source of sources) {
+      if (source.infoHash && seen.has(source.infoHash)) continue;
+      if (source.infoHash) seen.add(source.infoHash);
+      merged.push(source);
       if (isPermanent(source)) continue;
       const stated = source.directUrl ? deadlineFromUrl(source.directUrl) : null;
       expiresAt[source.infoHash] = stated ?? now + DEFAULT_LINK_TTL_MS;
     }
 
-    const entries = this.load().filter((e) => e.key !== key);
+    // Preserve previously cached sources that are still valid (permanent magnets or unexpired links)
+    // so a narrower or partial re-discovery never wipes earlier findings.
+    if (previous) {
+      for (const prev of previous.sources) {
+        if (prev.infoHash && seen.has(prev.infoHash)) continue;
+        if (isPermanent(prev)) {
+          if (prev.infoHash) seen.add(prev.infoHash);
+          merged.push(prev);
+          continue;
+        }
+        const prevDeadline = previous.expiresAt[prev.infoHash];
+        if (prevDeadline && prevDeadline > now) {
+          if (prev.infoHash) seen.add(prev.infoHash);
+          merged.push(prev);
+          expiresAt[prev.infoHash] = prevDeadline;
+        }
+      }
+    }
+
+    const entries = allEntries.filter((e) => e.key !== key);
     entries.push({
       key,
       query: { mediaUrl, season, episode },
-      sources,
+      sources: merged,
       expiresAt,
-      createdAt: now,
+      createdAt: previous?.createdAt ?? now,
       lastUsedAt: now,
     });
     this.save(entries);
 
     try {
-      if (!this.volatile) this.writeListener?.(mediaUrl, sources, season, episode);
+      if (!this.volatile) this.writeListener?.(mediaUrl, merged, season, episode);
     } catch {
       // A listener is a convenience; the cache write above is what matters.
     }

@@ -19,6 +19,7 @@ import type {
   UpdateSettings,
 } from '../../electron/cs3/extensionUpdater';
 import { describeError } from '../utils/errors';
+import { JobRow } from './extensions/JobsTray';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { ProgressBar } from './extensions/primitives';
 import { Button, Menu, Switch } from './ui';
@@ -75,7 +76,6 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
   const [updates, setUpdates] = useState<AvailableUpdate[]>([]);
   const [ignoredUpdates, setIgnoredUpdates] = useState<Record<string, IgnoredExtensionUpdate>>({});
   const [notices, setNotices] = useState<ExtensionNotice[]>([]);
-  const [failedOutcomes, setFailedOutcomes] = useState<UpdateOutcome[]>([]);
   const [settings, setSettings] = useState<UpdateSettings | null>(null);
   const [checking, setChecking] = useState(false);
   const [showIgnored, setShowIgnored] = useState(false);
@@ -122,14 +122,6 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
   }, [ignoredUpdates]);
 
   useEffect(() => {
-    onCountsChange?.({
-      pending: activeUpdates.length,
-      ignored: ignoredList.length,
-      failed: failedOutcomes.length,
-    });
-  }, [activeUpdates.length, ignoredList.length, failedOutcomes.length, onCountsChange]);
-
-  useEffect(() => {
     if (!api) return;
     return api.onExtensionUpdateEvent((event, payload) => {
       switch (event) {
@@ -159,6 +151,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           const map = payload as Record<string, IgnoredExtensionUpdate>;
           if (map && typeof map === 'object') {
             setIgnoredUpdates(map);
+            setUpdates(current => current.map(update => map[update.internalName] ? update : { ...update, ignored: false }));
           }
           break;
         }
@@ -171,7 +164,6 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           const safeOutcomes = Array.isArray(outcomes) ? outcomes : [];
           const ok = safeOutcomes.filter((o) => o?.ok).length;
           const failed = safeOutcomes.filter((o) => !o?.ok);
-          setFailedOutcomes(failed);
           setMessage({
             text:
               failed.length > 0
@@ -198,7 +190,6 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     if (!api) return;
     setChecking(true);
     setMessage(null);
-    setFailedOutcomes([]);
     try {
       const response = await api.checkExtensionUpdates();
       setChecking(false);
@@ -214,7 +205,9 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
 
       const nonIgnoredCount = safeUpdates.filter((u) => !u.ignored).length;
       setMessage(
-        nonIgnoredCount === 0
+        response.result.warnings?.length
+          ? { text: `The check was incomplete. ${nonIgnoredCount} updates found. Try checking again.`, isError: true }
+          : nonIgnoredCount === 0
           ? {
               text: `All active extensions are up to date (${response.result.repositoriesChecked ?? 0} repos checked).`,
               isError: false,
@@ -234,45 +227,33 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     () => jobs.snapshot.jobs.filter((job) => job.kind === 'update'),
     [jobs.snapshot]
   );
-  const updating = updateJobs.filter((job) => job.state === 'queued' || job.state === 'running');
-  const seenJobs = useRef<Set<string> | null>(null);
-
+  const latestJobs = new Map(updateJobs.map(job => [job.target, job]));
+  const currentJobs = [...latestJobs.values()];
+  const running = currentJobs.filter(job => job.state === 'running');
+  const queued = currentJobs.filter(job => job.state === 'queued');
+  const updating = [...running, ...queued];
+  const failed = currentJobs.filter(job => job.state === 'failed');
+  const completed = currentJobs.filter(job => job.state === 'done').reverse();
+  const waiting = activeUpdates.filter(update => {
+    const state = latestJobs.get('ext:' + update.internalName)?.state;
+    return !state || state === 'cancelled' || state === 'done';
+  });
+  const seenJobs = useRef(new Set<string>());
   useEffect(() => {
-    const finished = updateJobs.filter((job) => job.state === 'done' || job.state === 'failed');
-    if (seenJobs.current === null) {
-      seenJobs.current = new Set(finished.map((job) => job.id));
-      return;
-    }
-    const fresh = finished.filter((job) => !seenJobs.current!.has(job.id));
-    if (fresh.length === 0) return;
-    for (const job of fresh) seenJobs.current.add(job.id);
-
-    const names = (list: typeof fresh) => new Set(list.map((job) => job.target.slice('ext:'.length)));
-    const succeeded = names(fresh.filter((job) => job.state === 'done'));
-    const failed = fresh.filter((job) => job.state === 'failed');
-
-    setUpdates((prev) => prev.filter((u) => !succeeded.has(u.internalName)));
-    setFailedOutcomes((prev) => [
-      ...prev.filter((f) => !succeeded.has(f.internalName) && !names(failed).has(f.internalName)),
-      ...failed.map((job) => ({
-        internalName: job.target.slice('ext:'.length),
-        ok: false,
-        message: job.message ?? 'The update did not install.',
-      })),
-    ]);
-
-    if (succeeded.size > 0) {
+    const settled = updateJobs.filter(job => (job.state === 'done' || job.state === 'failed') && !seenJobs.current.has(job.id));
+    if (!settled.length) return;
+    for (const job of settled) seenJobs.current.add(job.id);
+    if (settled.some(job => job.state === 'done')) {
+      void api?.getCachedExtensionUpdates().then(setUpdates).catch(() => {});
       onUpdated?.();
-      fetchIgnored();
     }
-    if (failed.length > 0) {
-      fetchIgnored();
-    }
-  }, [updateJobs, onUpdated, fetchIgnored]);
+    fetchIgnored();
+  }, [api, updateJobs, onUpdated, fetchIgnored]);
 
-  const isUpdating = (internalName: string) =>
-    updating.some((job) => job.target === `ext:${internalName}`);
-
+  const isUpdating = (internalName: string) => updating.some(job => job.target === 'ext:' + internalName);
+  useEffect(() => {
+    onCountsChange?.({ pending: waiting.length + updating.length, ignored: ignoredList.length, failed: failed.length });
+  }, [waiting.length, updating.length, ignoredList.length, failed.length, onCountsChange]);
   const enqueueUpdates = useCallback(
     (targets: Array<{ internalName: string; name?: string }>) =>
       jobs.enqueue(
@@ -300,13 +281,16 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     setChecking(true);
     try {
       const response = await api.checkExtensionUpdates();
-      const fresh = response.ok && response.result ? response.result.updates ?? [] : updates;
+      if (!response.ok || !response.result) throw new Error(response.error || 'Could not check for updates. Try again.');
+      const fresh = response.result.updates ?? [];
       setUpdates(fresh);
       fetchIgnored();
 
       const actionable = fresh.filter((u) => !u.ignored && !ignoredUpdates[u.internalName]);
       if (actionable.length === 0) {
-        setMessage({ text: 'All active extensions are already up to date.', isError: false });
+        setMessage(response.result.warnings?.length
+          ? { text: 'The update check was incomplete. Try checking again.', isError: true }
+          : { text: 'No updates available for active extensions.', isError: false });
         return;
       }
       void enqueueUpdates(actionable);
@@ -317,16 +301,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     }
   }, [api, updates, ignoredUpdates, enqueueUpdates, fetchIgnored]);
 
-  const retryFailed = useCallback(() => {
-    if (failedOutcomes.length === 0) return;
-    setMessage(null);
-    void enqueueUpdates(
-      failedOutcomes.map((f) => ({
-        internalName: f.internalName,
-        name: updates.find((u) => u.internalName === f.internalName)?.name,
-      }))
-    );
-  }, [failedOutcomes, updates, enqueueUpdates]);
+  const retryFailed = () => { void enqueueUpdates(failed.map(job => ({ internalName: job.target.slice('ext:'.length), name: job.label }))); };
 
   const ignoreUpdate = useCallback(
     async (internalName: string, reason = 'Ignored by user') => {
@@ -379,16 +354,18 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
   return (
     <div className="ext-updates">
       <div className="ext-updates__summary">
-        {activeUpdates.length > 0 ? (
+        {(waiting.length > 0 || busyUpdating) ? (
           <ArrowUpCircle size={18} className="ext-updates__icon ext-updates__icon--pending" aria-hidden />
         ) : (
           <CheckCircle2 size={18} className="ext-updates__icon ext-updates__icon--ok" aria-hidden />
         )}
         <div className="ext-updates__status">
           <strong>
-            {activeUpdates.length > 0
-              ? `${activeUpdates.length} update${activeUpdates.length === 1 ? '' : 's'} available`
-              : 'Everything is up to date'}
+            {updating.length > 0
+              ? [running.length && 'Updating ' + running.length, queued.length && queued.length + ' waiting'].filter(Boolean).join(' · ')
+              : progress ? 'Updating ' + progress.current + ' of ' + progress.total + '…'
+              : waiting.length > 0 ? waiting.length + (waiting.length === 1 ? ' update available' : ' updates available')
+              : 'No pending updates'}
           </strong>
           <span className="ext-updates__meta">
             {[
@@ -439,7 +416,12 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               />
             </>
           )}
-          {activeUpdates.length > 0 && (
+          {queued.length > 0 && (
+            <Button size="compact" variant="ambient" onClick={() => void jobs.cancelQueued('updates')}>
+              Cancel waiting
+            </Button>
+          )}
+          {waiting.length > 0 && !busyUpdating && (
             <Button
               size="compact"
               variant="prominent"
@@ -448,11 +430,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               disabled={checking}
               onClick={updateEverything}
             >
-              {progress
-                ? `Updating ${progress.current} of ${progress.total}…`
-                : updating.length > 0
-                  ? `Updating ${updating.length}…`
-                  : `Update all (${activeUpdates.length})`}
+              Update all ({waiting.length})
             </Button>
           )}
         </div>
@@ -479,9 +457,10 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </p>
       ))}
 
-      {activeUpdates.length > 0 && (
-        <ul className="ext-updates__list" aria-label="Available updates">
-          {activeUpdates.map((u) => (
+      {(updating.length > 0 || waiting.length > 0) && (
+        <ul className="ext-updates__list ext-updates__work" aria-label="Extension updates">
+          {updating.map(job => <JobRow key={job.id} job={job} showKind={false} onCancel={id => void jobs.cancel(id)} onRetry={id => void jobs.retry(id)} />)}
+          {waiting.map((u) => (
             <li key={u.internalName} className="ext-updates__row">
               <span className="ext-updates__name" title={u.description || undefined}>
                 {u.name}
@@ -516,42 +495,17 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </ul>
       )}
 
-      {failedOutcomes.length > 0 && (
+      {failed.length > 0 && (
         <section className="ext-updates__group" aria-label="Updates that failed">
           <div className="ext-updates__group-head">
-            <span className="ext-updates__group-title ext-updates__group-title--error">
-              Couldn’t update ({failedOutcomes.length})
-            </span>
-            <Button size="compact" variant="ambient" icon={RotateCcw} disabled={progress !== null} onClick={retryFailed}>
-              Retry all
-            </Button>
+            <span className="ext-updates__group-title ext-updates__group-title--error">Couldn’t update ({failed.length})</span>
+            <Button size="compact" variant="ambient" icon={RotateCcw} disabled={busyUpdating} onClick={retryFailed}>Retry all</Button>
           </div>
-          <ul className="ext-updates__list">
-            {failedOutcomes.map((f) => (
-              <li key={`failed-${f.internalName}`} className="ext-updates__row">
-                <span className="ext-updates__name">
-                  {updates.find((u) => u.internalName === f.internalName)?.name ?? f.internalName}
-                </span>
-                <span className="ext-updates__reason" title={f.message}>
-                  {f.message}
-                </span>
-                <span className="ext-updates__row-actions">
-                  <Button
-                    size="compact"
-                    variant="ambient"
-                    loading={isUpdating(f.internalName)}
-                    disabled={progress !== null}
-                    onClick={() => updateOne(f.internalName)}
-                  >
-                    Retry
-                  </Button>
-                </span>
-              </li>
-            ))}
+          <ul className="ext-updates__list ext-updates__work">
+            {failed.map(job => <JobRow key={job.id} job={job} showKind={false} onCancel={id => void jobs.cancel(id)} onRetry={id => void jobs.retry(id)} />)}
           </ul>
         </section>
       )}
-
       {ignoredList.length > 0 && (
         <section className="ext-updates__group" aria-label="Ignored updates">
           <button
@@ -563,6 +517,11 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             {showIgnored ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             Ignored ({ignoredList.length})
           </button>
+          {showIgnored && ignoredList.length > 1 && (
+            <Button size="compact" variant="ambient" disabled={busyUpdating || checking} onClick={() => void enqueueUpdates(ignoredList)}>
+              Retry all ignored updates
+            </Button>
+          )}
           {showIgnored && (
             <ul className="ext-updates__list">
               {ignoredList.map((item) => (
@@ -575,7 +534,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                   </span>
                   <span className="ext-updates__row-actions">
                     <Button size="compact" variant="ambient" onClick={() => unignoreUpdate(item.internalName)}>
-                      Unignore
+                      Restore update
                     </Button>
                     <Button
                       size="compact"
@@ -592,6 +551,15 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             </ul>
           )}
         </section>
+      )}
+      {completed.length > 0 && (
+        <details className="ext-updates__group">
+          <summary className="ext-updates__disclosure">Updated ({completed.length})</summary>
+          <ul className="ext-updates__list ext-updates__work">
+            {completed.map(job => <JobRow key={job.id} job={job} showKind={false} onCancel={id => void jobs.cancel(id)} onRetry={id => void jobs.retry(id)} />)}
+          </ul>
+          <Button size="compact" variant="ambient" onClick={() => void jobs.clearFinished('updates')}>Clear update history</Button>
+        </details>
       )}
     </div>
   );

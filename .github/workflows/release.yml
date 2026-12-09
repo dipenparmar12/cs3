@@ -207,11 +207,11 @@ jobs:
           done
           node tools/package/build-installer.mjs --fast --arch ${{ matrix.arch }} --version "$VERSION"
       # Windows signing through SignPath Foundation (free for open source),
-      # once the repository variables name a SignPath project. The installer,
-      # the portable exe and the portable zip go up as one artifact; SignPath's
-      # artifact configuration signs each, and the app's own exe inside the
-      # zip. The signed copies replace these before anything is checked or
-      # launched. Every request waits for an approver in SignPath.
+      # once the repository variables name a SignPath project. The installer
+      # and portable exe go up as one artifact; SignPath's artifact
+      # configuration signs each. The signed copies replace these before
+      # anything is checked or launched. Every request waits for an approver in
+      # SignPath.
       - name: Upload Windows packages for signing
         id: unsigned
         if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
@@ -222,7 +222,6 @@ jobs:
           retention-days: 1
           path: |
             desktop/release/CS3-*.exe
-            desktop/release/CS3-*.zip
       - name: Sign with SignPath (waits for approval)
         if: steps.unsigned.outcome == 'success'
         uses: signpath/github-action-submit-signing-request@v3
@@ -243,7 +242,7 @@ jobs:
         run: node tools/package/verify-package.mjs --arch ${{ matrix.arch }} --version "$VERSION"
       - name: Install and launch every package (smoke test)
         # The unpacked app, then each artifact as a user gets it — installer,
-        # portable, zip; dmg, zip; AppImage, deb, tarball — each launched twice
+        # portable; dmg, zip; AppImage, deb, tarball — each launched twice
         # against one fresh profile. Linux runs under xvfb and without
         # Chromium's sandbox: that depends on the host's kernel policy, which
         # the deb's postinst sets up on a real install and a runner does not

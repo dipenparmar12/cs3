@@ -5,7 +5,7 @@
  *
  * `verify-package.mjs` answers "is everything in the box"; this answers "does
  * it run". Each subject — the unpacked app, and with `--installed` every
- * artifact a user downloads (Windows: installer, portable exe, zip; macOS: dmg,
+ * artifact a user downloads (Windows: installer, portable exe, and optional zip; macOS: dmg,
  * zip; Linux: AppImage, deb, tarball) — is launched twice against one
  * throwaway profile with `CS3_SMOKE_REPORT` set, which makes the app check
  * itself (`desktop/electron/smokeTest.ts`): the window and React mount, the
@@ -235,7 +235,8 @@ function installedSubjects() {
   const cleanups = [];
 
   if (platform === 'win32') {
-    const [installer, portable, zip] = names.map(artifact);
+    const [installer, portable] = names.map(artifact);
+    const optionalZip = path.join(RELEASE_DIR, `CS3-${version}-windows-${arch}-portable.zip`);
     const dir = path.join(work, 'installed');
     // NSIS takes /D unquoted and last, so the path must not contain spaces.
     if (/\s/.test(dir)) throw new Error(`the scratch path has spaces, which NSIS /D cannot take: ${dir}`);
@@ -258,17 +259,19 @@ function installedSubjects() {
       exitCodeUnreliable: true,
       prepare: () => portable,
     });
-    subjects.push({
-      id: 'zip',
-      label: `zip (${path.basename(zip)})`,
-      prepare: () => {
-        const out = path.join(work, 'zip');
-        fs.mkdirSync(out, { recursive: true });
-        const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-        run(tar, ['-xf', zip, '-C', out]);
-        return findExecutable(out, `${PRODUCT_NAME}.exe`);
-      },
-    });
+    if (fs.existsSync(optionalZip)) {
+      subjects.push({
+        id: 'zip',
+        label: `zip (${path.basename(optionalZip)})`,
+        prepare: () => {
+          const out = path.join(work, 'zip');
+          fs.mkdirSync(out, { recursive: true });
+          const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+          run(tar, ['-xf', optionalZip, '-C', out]);
+          return findExecutable(out, `${PRODUCT_NAME}.exe`);
+        },
+      });
+    }
   } else if (platform === 'darwin') {
     const [dmg, zip] = names.map(artifact);
     subjects.push({

@@ -53,14 +53,15 @@ const ProfileLockScreen: React.FC<{ state: UserProfilesState }> = ({ state }) =>
     requestAnimationFrame(() => setShaking(true));
   };
 
+  // No secret is the Open button of an unprotected profile; the locked paths
+  // (Unlock and the PIN auto-submit) only call this with one.
   const open = async (profileId: string, withSecret?: string) => {
-    if (!withSecret) return;
     setBusy(true);
     setError(null);
     const result = await switchProfile(profileId, withSecret);
     setBusy(false);
     if (!result.ok) {
-      lastFailedAttempt.current = withSecret;
+      lastFailedAttempt.current = withSecret ?? null;
       setError(result.error);
       triggerShake();
       setSecret('');

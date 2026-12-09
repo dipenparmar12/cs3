@@ -16,9 +16,13 @@ let subscribed = false;
 function ensureSubscribed(): void {
   if (subscribed || !window.cloudstream?.onWindowFullScreenChanged) return;
   subscribed = true;
-  window.cloudstream.onWindowFullScreenChanged((value) => publish(Boolean(value)));
+  let heardTransition = false;
+  window.cloudstream.onWindowFullScreenChanged((value) => {
+    heardTransition = true;
+    publish(Boolean(value));
+  });
   void window.cloudstream.getWindowFullScreen?.().then((response) => {
-    if (response?.ok) publish(response.fullScreen);
+    if (response?.ok && !heardTransition) publish(response.fullScreen);
   });
 }
 
@@ -31,6 +35,11 @@ function publish(value: boolean): void {
 /** Asks for a change; the state follows when the window reports it. */
 export function setWindowFullScreen(value: boolean): void {
   void window.cloudstream?.setWindowFullScreen?.(value);
+}
+
+export async function toggleWindowFullScreen(): Promise<boolean | undefined> {
+  const response = await window.cloudstream?.setWindowFullScreen?.();
+  if (response?.ok) return response.fullScreen;
 }
 
 export function isWindowFullScreen(): boolean {

@@ -22,13 +22,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * `availableFraction` bounds previews to what actually exists on disk.
  */
 
-export interface TimelinePreview {
-  /** Data URL of the frame nearest the requested time, if one is ready. */
-  image: string | null;
-  /** True while a frame for the current request is being decoded. */
-  loading: boolean;
-}
-
 interface Options {
   streamUrl: string;
   mimeType: string;
@@ -57,68 +50,14 @@ export function useTimelinePreview({
   const seekingRef = useRef(false);
   const readyRef = useRef(false);
 
-  const [preview, setPreview] = useState<TimelinePreview>({ image: null, loading: false });
-
-  // --- hidden decoder ------------------------------------------------------
-
-  useEffect(() => {
-    if (!enabled || !streamUrl) return;
-
-    const video = document.createElement('video');
-    video.preload = 'auto';
-    video.muted = true;
-    video.crossOrigin = 'anonymous';
-    video.playsInline = true;
-    videoRef.current = video;
-    canvasRef.current = document.createElement('canvas');
-
-    const cache = cacheRef.current;
-    cache.clear();
-    readyRef.current = false;
-    setPreview({ image: null, loading: false });
-
-    let hls: Hls | null = null;
-    const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || mimeType === 'application/x-mpegURL';
-
-    if (isHls && Hls.isSupported()) {
-      // Pin the preview decoder to the smallest rendition. Thumbnails are 208px
-      // wide; fetching 1080p segments to shrink them would compete for the same
-      // bandwidth the stream itself needs.
-      hls = new Hls({ startLevel: 0, capLevelToPlayerSize: false, maxBufferLength: 4 });
-      hls.loadSource(streamUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (hls) hls.currentLevel = 0;
-        readyRef.current = true;
-      });
-    } else {
-      video.src = streamUrl;
-    }
-
-    const onReady = () => {
-      readyRef.current = true;
-    };
-    video.addEventListener('loadeddata', onReady);
-
-    return () => {
-      video.removeEventListener('loadeddata', onReady);
-      hls?.destroy();
-      video.removeAttribute('src');
-      video.load();
-      videoRef.current = null;
-      canvasRef.current = null;
-      cache.clear();
-      pendingRef.current = null;
-      seekingRef.current = false;
-    };
-  }, [streamUrl, mimeType, enabled]);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   // --- frame capture -------------------------------------------------------
 
   const capture = useCallback((bucket: number) => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas || !video.videoWidth) return null;
+    if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return null;
 
     const ratio = video.videoHeight / video.videoWidth;
     canvas.width = THUMB_WIDTH;
@@ -155,13 +94,14 @@ export function useTimelinePreview({
       seekingRef.current = true;
       const onSeeked = () => {
         video.removeEventListener('seeked', onSeeked);
+        if (videoRef.current !== video) return;
         const image = capture(bucket);
         seekingRef.current = false;
 
         // Only paint if this is still the bucket the pointer is over; the user
         // may have moved on while the seek completed.
         if (pendingRef.current === bucket) {
-          setPreview({ image, loading: image === null });
+          setPreviewImage(image);
           pendingRef.current = null;
         } else if (pendingRef.current !== null) {
           runSeek(pendingRef.current);
@@ -179,6 +119,60 @@ export function useTimelinePreview({
     [capture]
   );
 
+  // --- hidden decoder ------------------------------------------------------
+
+  useEffect(() => {
+    if (!enabled || !streamUrl) return;
+
+    const video = document.createElement('video');
+    video.preload = 'auto';
+    video.muted = true;
+    video.crossOrigin = 'anonymous';
+    video.playsInline = true;
+    videoRef.current = video;
+    canvasRef.current = document.createElement('canvas');
+
+    const cache = cacheRef.current;
+    cache.clear();
+    readyRef.current = false;
+    setPreviewImage(null);
+
+    let hls: Hls | null = null;
+    const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || mimeType === 'application/x-mpegURL';
+
+    if (isHls && Hls.isSupported()) {
+      // Pin the preview decoder to the smallest rendition. Thumbnails are 208px
+      // wide; fetching 1080p segments to shrink them would compete for the same
+      // bandwidth the stream itself needs.
+      hls = new Hls({ startLevel: 0, capLevelToPlayerSize: false, maxBufferLength: 4 });
+      hls.loadSource(streamUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (hls) hls.currentLevel = 0;
+      });
+    } else {
+      video.src = streamUrl;
+    }
+
+    const onReady = () => {
+      readyRef.current = true;
+      if (pendingRef.current !== null && !seekingRef.current) runSeek(pendingRef.current);
+    };
+    video.addEventListener('loadeddata', onReady);
+
+    return () => {
+      video.removeEventListener('loadeddata', onReady);
+      hls?.destroy();
+      video.removeAttribute('src');
+      video.load();
+      videoRef.current = null;
+      canvasRef.current = null;
+      cache.clear();
+      pendingRef.current = null;
+      seekingRef.current = false;
+    };
+  }, [streamUrl, mimeType, enabled, runSeek]);
+
   /** Called as the pointer moves along the seek bar. */
   const requestPreview = useCallback(
     (time: number) => {
@@ -187,20 +181,22 @@ export function useTimelinePreview({
       // Refuse positions the torrent has not downloaded: seeking there stalls
       // the decoder and returns nothing anyway.
       if (availableFraction < 1 && time > duration * availableFraction) {
-        setPreview({ image: null, loading: false });
+        pendingRef.current = null;
+        setPreviewImage(null);
         return;
       }
 
       const bucket = Math.max(0, Math.floor(time / BUCKET_SECONDS) * BUCKET_SECONDS);
       const cached = cacheRef.current.get(bucket);
       if (cached) {
-        setPreview({ image: cached, loading: false });
+        setPreviewImage(cached);
         pendingRef.current = null;
         return;
       }
 
+      if (pendingRef.current === bucket) return;
       pendingRef.current = bucket;
-      setPreview((prev) => ({ image: prev.image, loading: true }));
+      setPreviewImage(null);
       if (!seekingRef.current) runSeek(bucket);
     },
     [enabled, duration, availableFraction, runSeek]
@@ -208,8 +204,8 @@ export function useTimelinePreview({
 
   const clearPreview = useCallback(() => {
     pendingRef.current = null;
-    setPreview({ image: null, loading: false });
+    setPreviewImage(null);
   }, []);
 
-  return { preview, requestPreview, clearPreview };
+  return { previewImage, requestPreview, clearPreview };
 }

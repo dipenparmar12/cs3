@@ -60,3 +60,48 @@ export function applySearchOrder(
 
   return ranked;
 }
+
+export interface ProviderOrderInput {
+  preference?: 'preferred' | 'blocked';
+  score: number;
+  confidence: number;
+}
+
+/**
+ * Pure ordering decision for provider lists.
+ *
+ * When `applyScores` is false (the default), caller order is preserved for
+ * neutral providers while explicit user pin (`preferred`) and block (`blocked`)
+ * preferences still take effect. When `applyScores` is true, neutral providers
+ * are sorted by score descending, then confidence, then name.
+ */
+export function orderProviders(
+  providers: string[],
+  applyScores: boolean,
+  describe: (provider: string) => ProviderOrderInput,
+): string[] {
+  const prefRank = (pref?: 'preferred' | 'blocked') =>
+    pref === 'preferred' ? 0 : pref === 'blocked' ? 2 : 1;
+
+  if (!applyScores) {
+    const indexOf = new Map(providers.map((p, i) => [p, i]));
+    return [...providers].sort((a, b) => {
+      const pa = prefRank(describe(a).preference);
+      const pb = prefRank(describe(b).preference);
+      if (pa !== pb) return pa - pb;
+      return (indexOf.get(a) ?? 0) - (indexOf.get(b) ?? 0);
+    });
+  }
+
+  const info = new Map(providers.map((p) => [p, describe(p)]));
+  return [...providers].sort((a, b) => {
+    const sa = info.get(a)!;
+    const sb = info.get(b)!;
+    const pa = prefRank(sa.preference);
+    const pb = prefRank(sb.preference);
+    if (pa !== pb) return pa - pb;
+    if (sb.score !== sa.score) return sb.score - sa.score;
+    if (sb.confidence !== sa.confidence) return sb.confidence - sa.confidence;
+    return a.localeCompare(b);
+  });
+}

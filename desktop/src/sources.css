@@ -676,7 +676,59 @@
 .library-empty p { font-weight: 600; color: #e5e7eb; }
 .library-empty span { font-size: 0.82rem; max-width: 52ch; line-height: 1.55; }
 
+.saved-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
 .saved-filters { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.saved-row__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.saved-row__time {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.saved-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  border-radius: var(--control-radius-compact, 6px);
+  background: rgba(255, 255, 255, 0.03);
+}
+.saved-source-pill__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--duration-fast, 120ms) ease, color var(--duration-fast, 120ms) ease;
+}
+.saved-source-pill:hover .saved-source-pill__remove,
+.saved-source-pill:focus-within .saved-source-pill__remove {
+  opacity: 1;
+}
+.saved-source-pill__remove:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.08);
+}
+@media (hover: none) {
+  .saved-source-pill__remove { opacity: 1; }
+}
 
 /* A list, not a grid: what separates two saved pages is usually their origin,
    and a wall of identical posters hides exactly that. */
@@ -849,7 +901,8 @@
   transition: opacity 0.18s ease;
 }
 
-.detail-art:hover .detail-art__scrim { opacity: 1; }
+.detail-art:hover .detail-art__scrim,
+.detail-art:focus-visible .detail-art__scrim { opacity: 1; }
 
 .detail-art__play {
   position: absolute;
@@ -1269,6 +1322,7 @@
 }
 
 .player--mini:hover .player-mini__top,
+.player--mini:focus-within .player-mini__top,
 .player--mini.player--dragging .player-mini__top {
   opacity: 1;
 }
@@ -1344,6 +1398,7 @@
 }
 
 .player--mini:hover .player-mini__bar,
+.player--mini:focus-within .player-mini__bar,
 .player--mini.player--dragging .player-mini__bar {
   opacity: 1;
 }
@@ -1770,43 +1825,34 @@
 /* Frame preview on hover. Clamped inside the bar so it never runs off-screen at
    the extremes, and non-interactive so it cannot swallow the seek click. */
 .player__preview {
+  --preview-half: min(72px, 50%);
   position: absolute;
-  bottom: 26px;
+  bottom: 22px;
+  left: clamp(var(--preview-half), var(--preview-x), calc(100% - var(--preview-half)));
   transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 4px;
-  background: rgba(12, 15, 23, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
   pointer-events: none;
   z-index: 5;
-  max-width: min(216px, 40vw);
+  width: min(144px, 100%);
+  text-align: center;
+}
+.player__preview--image {
+  --preview-half: min(130px, 22vw, 50%);
+  width: min(260px, 44vw, 100%);
+}
+.player__preview--image .player__preview-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+  background: #000;
 }
 .player__preview img {
   display: block;
-  width: 208px;
-  max-width: 100%;
-  border-radius: 5px;
-  background: #000;
-}
-.player__preview-placeholder {
-  width: 208px;
-  max-width: 100%;
-  height: 117px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-muted);
-}
-.player__preview span {
-  font-size: 0.74rem;
-  font-variant-numeric: tabular-nums;
-  color: #e5e7eb;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* Hover-to-open menus replace the two-click native selects. */
@@ -2844,7 +2890,8 @@
   opacity: 0;
   transition: opacity 0.12s ease;
 }
-.player-panel__sources > li:hover .player-panel__source-download { opacity: 1; }
+.player-panel__sources > li:hover .player-panel__source-download,
+.player-panel__sources > li:focus-within .player-panel__source-download { opacity: 1; }
 .player-panel__source-download:hover { color: #fff; border-color: var(--accent-primary); }
 
 /* --- Resolve overlay: the wait between pressing play and the picture ---- */
@@ -3070,6 +3117,7 @@
   background: rgba(255, 255, 255, 0.08);
 }
 .search-suggest__row--history:hover .search-suggest__action-btn,
+.search-suggest__row--history:focus-within .search-suggest__action-btn,
 .search-suggest__row--active .search-suggest__action-btn {
   opacity: 1;
 }
@@ -3567,29 +3615,191 @@
   text-align: center;
 }
 
-/* --- Source panel: sticky header, separated play/download --------------- */
+/* --- Source panel: pinned header + group jump bar, independent scroll ---- */
 
-/* The panel scrolls; its header must not go with it. Search and refresh stay
-   reachable no matter how far down the source list the viewer has gone. */
-.player-panel--sources { padding-top: 0; }
+.player-panel--sources {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
 .player-panel__head--sticky {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 1rem 0 0.6rem;
-  margin-bottom: 0.1rem;
+  flex: 0 0 auto;
+  padding: 0.95rem 1.15rem 0.65rem;
   background: rgba(9, 11, 18, 0.98);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Compact pinned bar: jump to playing, jump to any source group, expand/collapse all. */
+.player-panel__group-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 1.15rem;
+  background: rgba(11, 14, 22, 0.98);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  min-width: 0;
+}
+.player-panel__jump-playing {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.16);
+  color: var(--accent-light, #93c5fd);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
+}
+.player-panel__jump-playing:hover {
+  background: rgba(59, 130, 246, 0.26);
+  border-color: rgba(59, 130, 246, 0.7);
+}
+.player-panel__group-chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.player-panel__group-chips::-webkit-scrollbar { display: none; }
+.player-panel__group-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.player-panel__group-chip--playing {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--text-main);
+}
+.player-panel__group-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-primary, #3b82f6);
+  flex-shrink: 0;
+}
+.player-panel__fold-toggle {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--control-radius-compact, 6px);
+  color: var(--text-muted);
+}
+.player-panel__fold-toggle:hover {
+  color: var(--text-main);
+}
+
+.player-panel__search-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.player-panel__search-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 26px;
+  padding: 0 0.55rem;
+  border-radius: var(--control-radius-compact, 6px);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-main);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
+}
+.player-panel__search-pill:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--border-default, #262d3d);
+}
+.player-panel__search-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.player-panel__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.55rem 0.9rem 1rem;
+}
+
+.player-panel__group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.player-panel--sources .source-group {
+  margin-bottom: 0;
+  scroll-margin-top: 0.25rem;
+}
+.player-panel--sources .source-group__head {
+  top: 0;
+  z-index: 2;
+  padding: 0.36rem 0.55rem;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.07));
+  background: #141926;
+  font-size: 0.76rem;
+  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
+}
+.player-panel--sources .source-group__head:hover {
+  background: #1a2132;
+  border-color: var(--border-default, #262d3d);
+}
+.player-panel--sources .source-group__head--playing {
+  border-color: rgba(59, 130, 246, 0.38);
+  background: #141d31;
+}
+.source-group__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player-panel--sources .source-group > .player-panel__sources {
+  margin-top: 0.25rem;
+  padding-left: 0.3rem;
+  border-left: 2px solid rgba(255, 255, 255, 0.06);
+}
+.player-panel--sources .source-group--playing > .player-panel__sources {
+  border-left-color: rgba(59, 130, 246, 0.32);
 }
 
 .player-panel__source-row {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.5rem 0.55rem;
-  border-radius: var(--control-radius, 8px);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
-  background: var(--surface-subtle, rgba(255, 255, 255, 0.03));
+  gap: 0.45rem;
+  padding: 0.36rem 0.45rem;
+  border-radius: var(--control-radius-compact, 6px);
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.025);
   min-width: 0;
   overflow: hidden;
   transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease),
@@ -3597,11 +3807,11 @@
 }
 .player-panel__source-row:hover {
   background: rgba(255, 255, 255, 0.065);
-  border-color: var(--border-default, #262d3d);
+  border-color: var(--border-subtle, rgba(255, 255, 255, 0.08));
 }
 .player-panel__source-row--current {
   background: var(--control-selected-bg, rgba(59, 130, 246, 0.16));
-  border-color: rgba(59, 130, 246, 0.45);
+  border-color: rgba(59, 130, 246, 0.42);
 }
 
 /* Play: quiet at rest so rows don't compete; prominent on the active source or row hover. */
@@ -3611,11 +3821,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text-main);
   cursor: pointer;
   transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease),
@@ -3636,8 +3846,8 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 0.16rem;
-  padding: 0.1rem 0;
+  gap: 0.12rem;
+  padding: 0;
   border: none;
   background: none;
   color: inherit;
@@ -3645,54 +3855,95 @@
   cursor: pointer;
 }
 .player-panel__source-body:disabled { cursor: default; }
-.player-panel__source-body strong {
-  font-size: 0.78rem;
-  font-weight: 600;
-  line-height: 1.3;
+.player-panel__source-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.player-panel__source-head strong {
+  font-size: 0.77rem;
+  font-weight: 500;
+  line-height: 1.25;
   color: var(--text-main);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  flex: 1;
 }
-.player-panel__source-body > span {
-  font-size: 0.71rem;
+.player-panel__source-row--current .player-panel__source-head strong {
+  font-weight: 600;
+}
+.player-panel__source-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.69rem;
+  line-height: 1.2;
   color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.player-panel__source-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  flex-shrink: 0;
+}
+.player-panel__source-meta > span:first-child {
+  flex-shrink: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.player-panel__source-chain {
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+.player-panel__source-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  opacity: 0;
+  transition: opacity var(--duration-fast, 120ms) ease;
+}
+.player-panel__source-row:hover .player-panel__source-actions,
+.player-panel__source-row:focus-within .player-panel__source-actions {
+  opacity: 1;
 }
 
 /* Download & link: quiet secondary actions revealed on engagement. */
-.player-panel__source-download {
+.player-panel__source-download,
+.player-panel__source-link {
   position: static;
   flex: 0 0 auto;
   align-self: center;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border-radius: var(--control-radius-compact, 6px);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  opacity: 0.35;
-  transition: opacity var(--duration-fast, 120ms) ease, background-color var(--duration-fast, 120ms) ease, color var(--duration-fast, 120ms) ease;
+  transition: background-color var(--duration-fast, 120ms) ease, color var(--duration-fast, 120ms) ease;
 }
-.player-panel__source-row:hover .player-panel__source-download,
-.player-panel__source-row:focus-within .player-panel__source-download,
-.player-panel__source-download:focus-visible {
-  opacity: 1;
-}
-.player-panel__source-download:hover {
+.player-panel__source-download:hover,
+.player-panel__source-link:hover {
   color: var(--text-main);
   background: var(--control-ambient-hover, rgba(255, 255, 255, 0.08));
 }
 @media (hover: none) {
-  .player-panel__source-download,
-  .player-panel__source-link { opacity: 1; }
+  .player-panel__source-actions { opacity: 1; }
 }
 
 /* --- First-run setup strip ----------------------------------------------- */
@@ -4420,7 +4671,8 @@
   border-radius: 50%;
   opacity: 0.75;
 }
-.facet__clear:hover {
+.facet__clear:hover,
+.facet__clear:focus-visible {
   opacity: 1;
 }
 
@@ -6203,6 +6455,26 @@
   background: rgba(255, 255, 255, 0.045);
 }
 
+/* Row actions: quiet at rest, full when the row is pointed at or holds focus,
+   always full where there is no hover. Dimmed, never hidden. */
+.download-row-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+.download-item-card:hover .download-row-actions,
+.download-group-card:hover .download-row-actions,
+.download-row-actions:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .download-row-actions {
+    opacity: 1;
+  }
+}
+
 .download-tab--active {
   background: rgba(59, 130, 246, 0.18);
   border-color: var(--accent-primary, #3b82f6);
@@ -6826,104 +7098,58 @@
 .diag__row--info { opacity: 0.72; }
 .diag__row--info .diag__message { color: var(--text-muted); }
 
-/* --- native playback engine (mpv) -----------------------------------------
-   The stage that stands in for the `<video>` element when a stream is decoded
-   by mpv instead. It fills the player because there is nothing behind it: the
-   element is mounted and empty, and a transparent surface would show black and
-   read as a broken player rather than as video living in another window. */
 .native-stage {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  background: linear-gradient(160deg, #10131a 0%, #05070b 100%);
-  z-index: 3;
-  /* Nothing may spill out of the stage. Without this the control row's overflow
-     escaped the player and produced a horizontal scrollbar on a surface with
-     nothing to scroll to — a bar the viewer could drag that moved nothing, over
-     controls it covered. */
-  overflow: hidden;
-  min-width: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 1;
 }
-
-.native-stage__surface {
-  flex: 1 1 auto;
-  /* `min-height: 0` is load-bearing, not defensive. A flex item defaults to
-     `min-height: auto`, so this refused to shrink below its own text and pushed
-     the control row off the bottom of the player — the reported "cannot click
-     the controls". It shrinks now, and scrolls only if it genuinely has to. */
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.6rem;
-  padding: 2rem;
-  text-align: center;
-  color: #fff;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-}
-.native-stage__surface p { font-weight: 600; margin: 0; }
-.native-stage__detail {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-.native-stage__why { font-size: 0.8rem; color: var(--text-muted); max-width: 52ch; }
-
-/* Audio and subtitle pickers, and fullscreening mpv's own window — the only
-   things the player's control bar cannot do for this engine. They live in the
-   surface rather than in a bar of their own: a second bar along the bottom was
-   covered by `.player__controls` and could not be clicked at all. */
-.native-stage__tracks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  margin-top: 0.9rem;
-  max-width: 100%;
-}
-.native-stage__field {
+.native-stage__status {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  min-width: 0;
-  color: var(--text-muted);
+  gap: 0.6rem;
+  color: #e6e9f0;
+  font-size: 0.88rem;
 }
-.native-stage__field svg { flex-shrink: 0; }
-.native-stage__select {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  padding: 0.3rem 0.45rem;
-  font-size: 0.78rem;
-  max-width: 220px;
-  /* Shrinkable: a track named "Hindi 5.1 Commentary · EAC3" must give way
-     before it forces the row wider than the player. */
-  min-width: 0;
-  flex: 0 1 auto;
-  text-overflow: ellipsis;
+.player--docked {
+  --player-picture-top: var(--player-header-height, 0px);
+  --player-picture-bottom: var(--player-controls-height, 0px);
 }
+.player--docked :is(.player__video, .native-stage) {
+  position: absolute;
+  inset: var(--player-picture-top) 0 var(--player-picture-bottom);
+  height: auto;
+}
+.player--docked .player__video {
+  height: calc(100% - var(--player-picture-top) - var(--player-picture-bottom));
+}
+.player--docked :is(.player__top, .player__controls) { background: #0b0d12; }
+.player--overlay:not(.player--idle) { --player-cue-clearance: var(--player-controls-height, 0px); }
+.player.player--native-overlay { background: transparent; }
 
-/* At 420px there is room for the fact that mpv has the stream and nothing
-   else — same rule the `<video>` path already follows for its own chrome. */
-.player--mini .native-stage__why,
-.player--mini .native-stage__tracks { display: none; }
-.player--mini .native-stage__surface { padding: 0.75rem; gap: 0.3rem; }
+/* A native child window has its own drawing area. Keep the matte limited to
+   the controls we actually draw, leaving the picture visible in the gaps. */
+.player--overlay:has(.native-stage--embedded) :is(.player__top, .player__controls) { background: transparent; }
+.player--overlay:has(.native-stage--embedded) :is(
+  .player__top > button, .player__titles, .player__top-right > *, .player__seek,
+  .player__buttons button, .player__buttons input, .player__buffer-ahead, .player__media-status
+) { background-color: #0a0d13; border-radius: 5px; }
 
-/* The control bar's gradient is drawn for video, and over the stage's flat
-   panel it reads as a smudge. Given a real edge instead. */
-.native-stage ~ .player__controls {
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 45%, rgba(0, 0, 0, 0.7));
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+.player[data-aspect='16:9'] { --video-aspect: 1.777778; }
+.player[data-aspect='4:3'] { --video-aspect: 1.333333; }
+.player:is([data-aspect='16:9'], [data-aspect='4:3']):not(.player--mini) .player__video {
+  --picture-height: calc(var(--player-height, 100vh) - var(--player-picture-top, 0px) - var(--player-picture-bottom, 0px));
+  position: absolute;
+  inset: auto;
+  top: calc((100% + var(--player-picture-top, 0px) - var(--player-picture-bottom, 0px)) / 2);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100%, calc(var(--picture-height) * var(--video-aspect)));
+  height: min(var(--picture-height), calc(var(--player-width, 100vw) / var(--video-aspect)));
+  object-fit: fill;
 }
-/* The stage is a panel, not a picture: leave room for the bar that drives it
-   so the decoder note is never behind the seek control. */
-.native-stage__surface { padding-bottom: 5.5rem; }
 
 /* --- delete-download confirmation ----------------------------------------
    Two choices presented as equal-weight targets rather than an OK/Cancel pair,
@@ -7192,7 +7418,9 @@
 .floating-player-win--controls .floating-player-win__top,
 .floating-player-win--controls .floating-player-win__bottom,
 .floating-player-win:hover .floating-player-win__top,
-.floating-player-win:hover .floating-player-win__bottom {
+.floating-player-win:hover .floating-player-win__bottom,
+.floating-player-win:focus-within .floating-player-win__top,
+.floating-player-win:focus-within .floating-player-win__bottom {
   opacity: 1;
 }
 
@@ -11049,15 +11277,17 @@ video::cue {
  */
 .trailer-popup__backdrop { padding: 1.5rem; }
 
+/* The trailer modal is the app's player in a window: the same black surface,
+   plain icon buttons and gradient bar as `.player__controls`, not a card. */
 .trailer-popup {
-  width: min(880px, 100%);
-  max-height: 90vh;
+  width: min(1100px, 94vw);
+  max-height: 92vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg-card);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+  background: #000;
+  border-radius: 10px;
   overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
 }
 
 .trailer-popup__head {
@@ -11065,8 +11295,8 @@ video::cue {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.7rem 0.85rem;
-  border-bottom: 1px solid var(--border-color);
+  padding: 0.6rem 0.75rem 0.6rem 1.1rem;
+  background: #000;
 }
 .trailer-popup__titles { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
 .trailer-popup__actions-group { display: flex; align-items: center; gap: 0.5rem; }
@@ -11130,8 +11360,8 @@ video::cue {
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 0.5rem 0.85rem 0.6rem;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.45) 60%, transparent 100%);
+  padding: 0.8rem 1.25rem 1rem;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent);
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -11221,8 +11451,8 @@ video::cue {
   background: none;
   border: none;
   color: #e5e7eb;
-  padding: 0.3rem;
-  border-radius: 4px;
+  padding: 0.4rem;
+  border-radius: 6px;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -11313,8 +11543,9 @@ video::cue {
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  padding: 0.6rem 0.85rem;
-  border-top: 1px solid var(--border-color);
+  padding: 0.6rem 1.1rem;
+  background: #000;
+  color: var(--text-subtle);
 }
 .trailer-popup__steps { display: flex; gap: 0.4rem; }
 .trailer-popup__autoplay {
@@ -11519,7 +11750,8 @@ video::cue {
   transition: opacity 0.2s ease, background 0.2s ease;
 }
 
-.trailer-card:hover .trailer-card__play {
+.trailer-card:hover .trailer-card__play,
+.trailer-card:focus-within .trailer-card__play {
   opacity: 1;
 }
 
@@ -13434,30 +13666,7 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.45);
 }
 .player__seek:hover .player__seek-handle { transform: translateX(-50%) scale(1.45); }
-.player__preview {
-  bottom: 22px;
-  padding: 0;
-  gap: 0;
-  background: transparent;
-  border: 0;
-  max-width: min(260px, 44vw);
-}
-.player__preview-frame {
-  position: relative;
-  border-radius: 6px;
-  overflow: hidden;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-  background: #000;
-}
-.player__preview img,
-.player__preview-placeholder { width: 256px; max-width: 100%; border-radius: 0; }
-.player__preview-placeholder { height: 144px; }
 .player__preview-time {
-  position: absolute;
-  left: 50%;
-  bottom: 6px;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: baseline;
   gap: 0.35rem;
@@ -13469,6 +13678,12 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.player__preview--image .player__preview-time {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
 }
 .player__preview-time .player__preview-delta {
   display: inline;
@@ -13556,7 +13771,8 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 /* Why a source was left (sourceVerdict.ts), under its description. */
 .source-outcome-label { color: #fbbf24; font-size: 0.75rem; }
 .player-panel__source-row--failed .player-panel__source-body { opacity: 0.72; }
-.player-panel__source-row--failed:hover .player-panel__source-body { opacity: 1; }
+.player-panel__source-row--failed:hover .player-panel__source-body,
+.player-panel__source-row--failed:focus-within .player-panel__source-body { opacity: 1; }
 
 /* --- trailer, minimised ---------------------------------------------------
    A corner card that keeps playing while the rest of the app is used. The

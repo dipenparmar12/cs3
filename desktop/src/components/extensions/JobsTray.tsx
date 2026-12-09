@@ -49,11 +49,12 @@ function outcomeText(job: ExtensionJob, technical: boolean): string | undefined 
   return plainMessage(job.message).summary;
 }
 
-const JobRow: React.FC<{
+export const JobRow: React.FC<{
   job: ExtensionJob;
+  showKind?: boolean;
   onCancel: (id: string) => void;
   onRetry: (id: string) => void;
-}> = ({ job, onCancel, onRetry }) => {
+}> = ({ job, onCancel, onRetry, showKind = true }) => {
   const technical = useReveal('technical');
   const outcome = outcomeText(job, technical);
   return (
@@ -68,7 +69,7 @@ const JobRow: React.FC<{
       <span className="ext-job__main">
         <span className="ext-job__label">
           {job.label}
-          <span className="ext-job__kind">{KIND_LABEL[job.kind]}</span>
+          {showKind && <span className="ext-job__kind">{KIND_LABEL[job.kind]}</span>}
         </span>
         {job.state === 'running' ? (
           <ProgressBar step={job.step ?? 'Starting…'} percent={job.percent ?? 0} />
@@ -101,23 +102,27 @@ const JobRow: React.FC<{
   );
 };
 
-export const JobsTray: React.FC = () => {
+export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) => {
   const { snapshot, cancel, cancelQueued, retry, clearFinished } = useExtensionJobs();
   const [open, setOpen] = useState(false);
 
-  const done = snapshot.jobs.filter((job) => job.state === 'done').length;
-  const finished = snapshot.jobs.length - snapshot.queued - snapshot.running;
-  const busy = snapshot.queued + snapshot.running > 0;
+  const jobs = snapshot.jobs.filter(job => !hideUpdates || job.kind !== 'update');
+  const queued = jobs.filter(job => job.state === 'queued');
+  const running = jobs.filter(job => job.state === 'running').length;
+  const failed = jobs.filter(job => job.state === 'failed').length;
+  const done = jobs.filter(job => job.state === 'done').length;
+  const finished = jobs.length - queued.length - running;
+  const busy = queued.length + running > 0;
 
   // A failure opens the list: it is the one outcome that needs a decision.
   useEffect(() => {
-    if (snapshot.failed > 0) setOpen(true);
-  }, [snapshot.failed]);
+    if (failed > 0) setOpen(true);
+  }, [failed]);
 
-  if (snapshot.jobs.length === 0) return null;
+  if (jobs.length === 0) return null;
 
   // Newest first, with anything still working ahead of what has finished.
-  const ordered = [...snapshot.jobs].sort((a, b) => {
+  const ordered = [...jobs].sort((a, b) => {
     const rank = (job: ExtensionJob) =>
       job.state === 'running' ? 0 : job.state === 'failed' ? 1 : job.state === 'queued' ? 2 : 3;
     return rank(a) - rank(b) || b.enqueuedAt - a.enqueuedAt;
@@ -128,17 +133,17 @@ export const JobsTray: React.FC = () => {
       <div className="ext-jobs__head">
         {busy ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
         <span className="ext-jobs__summary">
-          {summary(snapshot.queued, snapshot.running, snapshot.failed, done)}
+          {summary(queued.length, running, failed, done)}
         </span>
         <span className="ext-jobs__hint">Keeps going if you leave this screen</span>
         <span className="ext-bulk__spacer" />
-        {snapshot.queued > 0 ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancelQueued()}>
+        {queued.length > 0 ? (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancelQueued(hideUpdates ? 'other' : undefined)}>
             Cancel waiting
           </button>
         ) : null}
         {finished > 0 ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void clearFinished()}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void clearFinished(hideUpdates ? 'other' : undefined)}>
             Clear finished
           </button>
         ) : null}

@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findJdk as doctorFindJdk } from './doctor.mjs';
+import { buildSandbox, sandboxIsCurrent, SANDBOX_EXE } from './build-sandbox.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
@@ -247,6 +248,14 @@ function main() {
   if (!fs.existsSync(jar)) die(`${jar} is missing. Run: mvn -f sidecar/pom.xml package`);
   fs.copyFileSync(jar, path.join(DIST, 'cs3-sidecar.jar'));
   ok('cs3-sidecar.jar');
+
+  // The launcher that runs extensions in an AppContainer; the app refuses to
+  // run them on Windows without it, so a Windows package must carry it.
+  if (process.platform === 'win32') {
+    if (!sandboxIsCurrent()) buildSandbox();
+    fs.copyFileSync(SANDBOX_EXE, path.join(DIST, 'cs3-sandbox.exe'));
+    ok('cs3-sandbox.exe');
+  }
 
   copyDir(path.join(SIDECAR, 'target', 'lib'), path.join(DIST, 'lib'), 'sidecar dependencies');
 

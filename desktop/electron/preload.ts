@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { AspectRatioMode } from '../src/types/player';
 import type { LogLevel } from './logging/logger';
 import type {
   ProviderCatalog,
@@ -66,7 +67,7 @@ import type {
   TorrentStreamStats,
 } from '../src/types/torrent';
 import type { OfficialRepository } from './officialRepositories';
-import type { ExtensionJobRequest, ExtensionJobsSnapshot, RefusedRequest } from './cs3/extensionJobs';
+import type { ExtensionJobRequest, ExtensionJobScope, ExtensionJobsSnapshot, RefusedRequest } from './cs3/extensionJobs';
 import type { SaveSearchInput, SavedSearch, SavedSearchSummary } from './savedSearches';
 import type { MetadataDetail } from './metadataProvider';
 import type { ExtendedMetadata, PromoResolution, TitleVideo } from '../src/types/metadata';
@@ -163,6 +164,7 @@ import type {
   MpvCommandResult,
   MpvEngineStatus,
   MpvOpenRequest,
+  MpvViewport,
   MpvSnapshot,
 } from '../src/types/mpv';
 
@@ -177,6 +179,16 @@ import type {
 export interface Envelope {
   ok: boolean;
   error?: string;
+}
+
+/** The extension sandbox switch and what the running runtime actually has. */
+export interface ExtensionSandboxState extends Envelope {
+  /** The viewer's switch. */
+  enabled: boolean;
+  /** Live state; null while the runtime cannot start (`reason` says why). */
+  sandbox: { state: 'on' | 'off' | 'unavailable'; detail: string; limits: string[] } | null;
+  available: boolean;
+  reason: string;
 }
 
 export interface CloudStreamElectronAPI {
@@ -883,12 +895,14 @@ export interface CloudStreamElectronAPI {
    * `preparePlaybackStream`, which inspects the source first.
    */
   getMpvStatus: () => Promise<Envelope & { status: MpvEngineStatus }>;
+  setMpvViewport: (sessionId: string, bounds: MpvViewport | null) => Promise<boolean>;
   openInNativeEngine: (request: MpvOpenRequest) => Promise<MpvCommandResult>;
   mpvSetPaused: (paused: boolean) => Promise<MpvCommandResult>;
   mpvSeek: (seconds: number) => Promise<MpvCommandResult>;
   mpvSetVolume: (volume: number) => Promise<MpvCommandResult>;
   mpvSetMuted: (muted: boolean) => Promise<MpvCommandResult>;
   mpvSetSpeed: (speed: number) => Promise<MpvCommandResult>;
+  mpvSetVideoScaling: (mode: AspectRatioMode) => Promise<MpvCommandResult>;
   mpvSetFullscreen: (fullscreen: boolean) => Promise<MpvCommandResult>;
   /** mpv track ids, which are 1-based and per type — not ffprobe ordinals. */
   mpvSetVideoTrack: (id: number | 'auto' | 'no') => Promise<MpvCommandResult>;
@@ -901,6 +915,7 @@ export interface CloudStreamElectronAPI {
   mpvStop: () => Promise<MpvCommandResult>;
   /** A pull, for a player that mounted while something was already playing. */
   getMpvSnapshot: () => Promise<Envelope & { snapshot: MpvSnapshot }>;
+  onMpvPointerActivity: (callback: (sessionId: string) => void) => () => void;
   onMpvUpdate: (callback: (snapshot: MpvSnapshot) => void) => () => void;
   /** A key pressed in mpv's own window asking the app to do something (`mpvEngine.NATIVE_APP_ACTIONS`). */
   onMpvAction: (callback: (action: 'subtitles') => void) => () => void;
@@ -1167,7 +1182,7 @@ export interface CloudStreamElectronAPI {
    * drives this rather than the HTML Fullscreen API so the two never stack;
    * see `window:setFullScreen` in main.
    */
-  setWindowFullScreen: (fullScreen: boolean) => Promise<Envelope & { fullScreen: boolean }>;
+  setWindowFullScreen: (fullScreen?: boolean) => Promise<Envelope & { fullScreen: boolean }>;
   getWindowFullScreen: () => Promise<Envelope & { fullScreen: boolean }>;
   /** Every fullscreen transition, including F11 and the View menu. */
   onWindowFullScreenChanged: (callback: (fullScreen: boolean) => void) => () => void;
@@ -1218,7 +1233,7 @@ export interface CloudStreamElectronAPI {
       existingTaskId?: string;
     }
   >;
-  getDownloadQueue: () => Promise<DownloadTask[]>;
+  getDownloadQueue: (checkFiles?: boolean) => Promise<DownloadTask[]>;
   /**
    * A finished download, as a URL the player can open.
    *
@@ -1288,6 +1303,10 @@ export interface CloudStreamElectronAPI {
   setRuntimeResolutionPreference: (
     preferBundled: boolean
   ) => Promise<Envelope & { preferBundled: boolean; envOverride: boolean }>;
+  /** Whether extensions run in the OS sandbox (`cs3/extensionSandbox.ts`); starts the runtime to answer. */
+  getExtensionSandbox: () => Promise<ExtensionSandboxState>;
+  /** Turns the sandbox on or off and restarts the extension runtime. */
+  setExtensionSandbox: (enabled: boolean) => Promise<ExtensionSandboxState>;
   provisionSystemRuntime: () => Promise<Envelope & { ready: boolean }>;
   repairSystemRuntime: () => Promise<Envelope & { ready: boolean }>;
   testSystemRuntime: () => Promise<{
@@ -1486,7 +1505,13 @@ export interface CloudStreamElectronAPI {
   removeBookmark: (mediaUrl: string) => Promise<Envelope & { removed: boolean }>;
   /** Saves or updates without toggling — the player's "keep this playback". */
   saveBookmark: (
-    input: Omit<Bookmark, 'id' | 'savedAt' | 'openCount'>
+    input: Omit<Bookmark, 'id' | 'savedAt' | 'openCount'>,
+    options?: { mode?: 'add' | 'replace' }
+  ) => Promise<Envelope & { bookmark: Bookmark | null }>;
+  /** Removes one saved source from a bookmark while keeping the page and any other saved sources. */
+  removeBookmarkPlayback: (
+    mediaUrl: string,
+    sourceKey: string
   ) => Promise<Envelope & { bookmark: Bookmark | null }>;
   setBookmarkNote: (
     mediaUrl: string,
@@ -1571,6 +1596,7 @@ export interface CloudStreamElectronAPI {
   }) => Promise<Envelope>;
 
   // Extensions
+  discoverRepositories: () => Promise<{ addresses: string[]; stale: boolean }>;
   getOfficialRepositories: () => Promise<OfficialRepository[]>;
   fetchRepository: (
     repoUrl: string
@@ -1778,9 +1804,9 @@ export interface CloudStreamElectronAPI {
   ) => Promise<Envelope & { snapshot: ExtensionJobsSnapshot; refused?: RefusedRequest[] }>;
   getExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
   cancelExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
-  cancelQueuedExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
+  cancelQueuedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
   retryExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
-  clearFinishedExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
+  clearFinishedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
   onExtensionJobs: (callback: (snapshot: ExtensionJobsSnapshot) => void) => () => void;
   onExtensionInstallProgress: (
     callback: (progress: {
@@ -2355,12 +2381,14 @@ const api: CloudStreamElectronAPI = {
   openExternalLink: (url) => ipcRenderer.invoke('shell:openExternal', url),
 
   getMpvStatus: () => ipcRenderer.invoke('mpv:status'),
+  setMpvViewport: (sessionId, bounds) => ipcRenderer.invoke('mpv:setViewport', sessionId, bounds),
   openInNativeEngine: (request) => ipcRenderer.invoke('mpv:open', request),
   mpvSetPaused: (paused) => ipcRenderer.invoke('mpv:setPaused', paused),
   mpvSeek: (seconds) => ipcRenderer.invoke('mpv:seek', seconds),
   mpvSetVolume: (volume) => ipcRenderer.invoke('mpv:setVolume', volume),
   mpvSetMuted: (muted) => ipcRenderer.invoke('mpv:setMuted', muted),
   mpvSetSpeed: (speed) => ipcRenderer.invoke('mpv:setSpeed', speed),
+  mpvSetVideoScaling: (mode) => ipcRenderer.invoke('mpv:setVideoScaling', mode),
   mpvSetFullscreen: (fullscreen) => ipcRenderer.invoke('mpv:setFullscreen', fullscreen),
   mpvSetVideoTrack: (id) => ipcRenderer.invoke('mpv:setVideoTrack', id),
   mpvSetAudioTrack: (id) => ipcRenderer.invoke('mpv:setAudioTrack', id),
@@ -2381,6 +2409,7 @@ const api: CloudStreamElectronAPI = {
   mpvSetSubtitleStyle: (properties) => ipcRenderer.invoke('mpv:setSubtitleStyle', properties),
   mpvStop: () => ipcRenderer.invoke('mpv:stop'),
   getMpvSnapshot: () => ipcRenderer.invoke('mpv:snapshot'),
+  onMpvPointerActivity: (callback) => subscribe('mpv:pointerActivity', callback),
   onMpvUpdate: (callback) => subscribe('mpv:update', callback),
   onMpvAction: (callback) => subscribe('mpv:action', callback),
   getNativeEnginePolicy: () => ipcRenderer.invoke('mpv:getPolicy'),
@@ -2491,7 +2520,7 @@ const api: CloudStreamElectronAPI = {
   setDownloadConfirmPreference: (preference) =>
     ipcRenderer.invoke('download:setConfirmPreference', preference),
   previewDownload: (task) => ipcRenderer.invoke('download:preview', task),
-  getDownloadQueue: () => ipcRenderer.invoke('download:getQueue'),
+  getDownloadQueue: (checkFiles) => ipcRenderer.invoke('download:getQueue', checkFiles),
   getPlayableDownloadUrl: (filePath) => ipcRenderer.invoke('download:getPlayableUrl', filePath),
   revealInFolder: (filePath) => ipcRenderer.invoke('download:revealInFolder', filePath),
   onDownloadProgress: (callback) => subscribe('download:progress', callback),
@@ -2518,6 +2547,8 @@ const api: CloudStreamElectronAPI = {
   getRuntimeResolutionPreference: () => ipcRenderer.invoke('runtime:getPreference'),
   setRuntimeResolutionPreference: (preferBundled) =>
     ipcRenderer.invoke('runtime:setPreference', preferBundled),
+  getExtensionSandbox: () => ipcRenderer.invoke('runtime:getSandbox'),
+  setExtensionSandbox: (enabled) => ipcRenderer.invoke('runtime:setSandbox', enabled),
   provisionSystemRuntime: () => ipcRenderer.invoke('runtime:provision'),
   repairSystemRuntime: () => ipcRenderer.invoke('runtime:repair'),
   testSystemRuntime: () => ipcRenderer.invoke('runtime:test'),
@@ -2558,7 +2589,9 @@ const api: CloudStreamElectronAPI = {
   listBookmarks: () => ipcRenderer.invoke('bookmarks:list'),
   getBookmark: (mediaUrl) => ipcRenderer.invoke('bookmarks:get', mediaUrl),
   toggleBookmark: (input) => ipcRenderer.invoke('bookmarks:toggle', input),
-  saveBookmark: (input) => ipcRenderer.invoke('bookmarks:save', input),
+  saveBookmark: (input, options) => ipcRenderer.invoke('bookmarks:save', input, options),
+  removeBookmarkPlayback: (mediaUrl, sourceKey) =>
+    ipcRenderer.invoke('bookmarks:removePlayback', mediaUrl, sourceKey),
   removeBookmark: (mediaUrl) => ipcRenderer.invoke('bookmarks:remove', mediaUrl),
   setBookmarkNote: (mediaUrl, note) => ipcRenderer.invoke('bookmarks:setNote', mediaUrl, note),
   markBookmarkOpened: (mediaUrl) => ipcRenderer.invoke('bookmarks:markOpened', mediaUrl),
@@ -2581,6 +2614,7 @@ const api: CloudStreamElectronAPI = {
   applyProviderAutoEnable: () => ipcRenderer.invoke('analytics:applyAutoEnable'),
   recordProviderOutcome: (input) => ipcRenderer.invoke('analytics:observe', input),
 
+  discoverRepositories: () => ipcRenderer.invoke('extension:discoverRepositories'),
   getOfficialRepositories: () => ipcRenderer.invoke('extension:getOfficialRepositories'),
   fetchRepository: (repoUrl) => ipcRenderer.invoke('extension:fetchRepository', repoUrl),
   peekRepository: (repoUrl) => ipcRenderer.invoke('extension:peekRepository', repoUrl),
@@ -2625,9 +2659,9 @@ const api: CloudStreamElectronAPI = {
   enqueueExtensionJobs: (requests) => ipcRenderer.invoke('extension:enqueueJobs', requests),
   getExtensionJobs: () => ipcRenderer.invoke('extension:getJobs'),
   cancelExtensionJob: (id) => ipcRenderer.invoke('extension:cancelJob', id),
-  cancelQueuedExtensionJobs: () => ipcRenderer.invoke('extension:cancelQueuedJobs'),
+  cancelQueuedExtensionJobs: (scope) => ipcRenderer.invoke('extension:cancelQueuedJobs', scope),
   retryExtensionJob: (id) => ipcRenderer.invoke('extension:retryJob', id),
-  clearFinishedExtensionJobs: () => ipcRenderer.invoke('extension:clearFinishedJobs'),
+  clearFinishedExtensionJobs: (scope) => ipcRenderer.invoke('extension:clearFinishedJobs', scope),
   onExtensionJobs: (callback) => subscribe('extension:jobsUpdate', callback),
   onExtensionInstallProgress: (callback) => subscribe('extension:installProgress', callback),
 

@@ -1,4 +1,5 @@
 import { classifyFailure } from './failureTaxonomy.ts';
+import type { LocalOutage } from './localOutage.ts';
 
 /**
  * Giving a struggling extension provider room (Content Validation PRD §10).
@@ -34,9 +35,11 @@ interface Entry {
 export class ProviderCooldown {
   private entries = new Map<string, Entry>();
   private readonly now: () => number;
+  private readonly outage: LocalOutage | null;
 
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = Date.now, outage: LocalOutage | null = null) {
     this.now = now;
+    this.outage = outage;
   }
 
   /** Records one call's outcome: `undefined` for success. */
@@ -46,6 +49,8 @@ export class ProviderCooldown {
       return;
     }
     if (!isTransientFailure(error)) return;
+    // The viewer's connection dropping is not the provider saying "not now".
+    if (this.outage?.excuses(provider, classifyFailure(error))) return;
     const entry = this.entries.get(provider) ?? { streak: 0, level: -1, until: 0 };
     entry.streak += 1;
     entry.reason = error;

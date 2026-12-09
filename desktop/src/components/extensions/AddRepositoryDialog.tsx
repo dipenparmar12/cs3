@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, Dialog, DialogActions, Input } from '../ui';
 import { InfoHint } from '../settings/InfoHint';
@@ -12,18 +12,31 @@ import { InfoHint } from '../settings/InfoHint';
  * fetch and keeping it is a commitment; neither installs anything.
  */
 export const AddRepositoryDialog: React.FC<{
+  knownAddresses: string[];
   onBrowse(url: string): void;
   onAdd(url: string): void;
   onClose(): void;
-}> = ({ onBrowse, onAdd, onClose }) => {
+}> = ({ knownAddresses, onBrowse, onAdd, onClose }) => {
   const [url, setUrl] = useState('');
   const value = url.trim();
+  const [directory, setDirectory] = useState<{ addresses: string[]; stale: boolean }>();
+  useEffect(() => {
+    let live = true;
+    void window.cloudstream?.discoverRepositories().then(result => {
+      if (live) setDirectory(result);
+    }).catch(() => { if (live) setDirectory({ addresses: [], stale: true }); });
+    return () => { live = false; };
+  }, []);
+  const canonical = (address: string) => address.replace('/refs/heads/', '/').replace(/\/$/, '');
+  const known = new Set(knownAddresses.map(canonical));
+  const suggestions = directory?.addresses.filter(address => !known.has(canonical(address))) ?? [];
 
   return (
     <Dialog
       size="sm"
       icon={<Plus size={18} />}
       title="Add a repository"
+      description="Its extensions are written by other people. Add only repositories you trust; on Windows they run in a sandbox that keeps them away from your files."
       onClose={onClose}
       footer={
         <DialogActions>
@@ -71,13 +84,31 @@ export const AddRepositoryDialog: React.FC<{
         </label>
         <Input
           id="add-repository-url"
-          type="url"
+          type="text"
+          inputMode="url"
           autoFocus
           value={url}
           placeholder="https://example.com/repo.json"
           onChange={(event) => setUrl(event.target.value)}
         />
       </form>
+      {suggestions.length > 0 && (
+        <label>
+          From the CloudStream community directory
+          <select className="input" value={suggestions.includes(value) ? value : ''} onChange={event => setUrl(event.target.value)}>
+            <option value="">Choose a repository</option>
+            {suggestions.map(address => <option key={address} value={address}>{address}</option>)}
+          </select>
+        </label>
+      )}
+      <div role="status">
+        {!directory && <p className="muted">Checking the community directory…</p>}
+        {directory?.stale && (
+          <p className="muted">{suggestions.length
+            ? 'Showing saved suggestions. The community directory could not be refreshed.'
+            : 'The community directory is unavailable. You can still enter an address.'}</p>
+        )}
+      </div>
     </Dialog>
   );
 };

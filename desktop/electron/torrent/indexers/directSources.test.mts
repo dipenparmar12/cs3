@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 
 import { stremioStreamToRaw } from './aggregators.ts';
-import { directSourceIdentity, finaliseResult } from './base.ts';
+import { directSourceIdentity, finaliseResult, infoHashFromMagnet } from './base.ts';
 
 const tests: Array<[string, () => void]> = [];
 const test = (name: string, fn: () => void) => tests.push([name, fn]);
@@ -138,6 +138,19 @@ test('two indexers offering the same URL agree on the identity', () => {
     { id: 'mediafusion', name: 'MediaFusion' }
   );
   assert.equal(a?.infoHash, b?.infoHash);
+});
+
+test('direct streams with different request headers remain separate fallbacks', () => {
+  const address = 'https://cdn.example/d.mkv';
+  const raw = { title: 'Film', directUrl: address };
+  const first = finaliseResult({ ...raw, directHeaders: { Referer: 'https://a.example/' } }, INDEXER);
+  const second = finaliseResult({ ...raw, directHeaders: { referer: 'https://b.example/' } }, INDEXER);
+  assert.notEqual(first?.infoHash, second?.infoHash);
+  assert.equal(first?.infoHash, directSourceIdentity(address, { referer: 'https://a.example/' }));
+});
+
+test('a malformed hash field does not reject the entire magnet search', () => {
+  assert.equal(infoHashFromMagnet('magnet:?xt=urn:btih:%E0%A4%A'), undefined);
 });
 
 test('a direct source clears the minimum-seeders floor', () => {

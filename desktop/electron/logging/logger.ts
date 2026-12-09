@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { redact, redactUrl } from './redact.ts';
+import { describeError } from '../../src/utils/errors.ts';
 
 /**
  * The application's structured log.
@@ -183,6 +184,8 @@ export class Logger {
   private static sessionCounter = 0;
 
   private listeners = new Set<(record: LogRecord) => void>();
+  /** Incognito (`cs3/privacyMode.ts`), asked per record; injected to keep this module free of app imports. */
+  private isPrivate: () => boolean = () => false;
 
   constructor(options: LoggerOptions = {}) {
     /**
@@ -249,11 +252,16 @@ export class Logger {
     return new ScopedLogger(this, scope, base);
   }
 
+  /** Which check says the session is private; see `redactContext`. */
+  public setPrivateSessionCheck(check: () => boolean): void {
+    this.isPrivate = check;
+  }
+
   public write(level: LogLevel, scope: LogScope, event: string, context: LogContext = {}): void {
     if (LEVEL_ORDER[level] < LEVEL_ORDER[this.minLevel]) return;
 
     const record: LogRecord = {
-      ...redactContext(context),
+      ...redactContext(context, this.isPrivate()),
       t: Date.now(),
       seq: ++this.seq,
       level,
@@ -570,11 +578,48 @@ export class ScopedLogger {
   }
 }
 
+/**
+ * Fields a private session still logs as written: what the app did, never what
+ * the viewer watched or typed (PRD-52 §12.1). An allowlist, because a field
+ * nobody listed may be a title; numbers and booleans are kept everywhere.
+ */
+const PRIVATE_KEPT_KEYS = new Set([
+  'provider', 'extension', 'repository', 'operation', 'action', 'status', 'engine',
+  'playbackState', 'errorKind', 'kind', 'method', 'stage', 'phase', 'state', 'strategy',
+  'transport', 'codec', 'container', 'accelerator', 'level', 'cause', 'code',
+]);
+export const PRIVATE_MASK = '[private]';
+
+/** A link reduced to where it pointed: the host says which site failed, the path says which title. */
+function hostOnly(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'magnet:' ? PRIVATE_MASK : `${parsed.protocol}//${parsed.host}/…`;
+  } catch {
+    return PRIVATE_MASK;
+  }
+}
+
+function hostsInText(text: string): string {
+  return text
+    .replace(/\bhttps?:\/\/[^\s"'<>]+/gi, (url) => hostOnly(url))
+    .replace(/\bmagnet:\?[^\s"'<>]+/gi, PRIVATE_MASK);
+}
+
 /** Applied to every record, so a call site cannot forget it. See `redact`. */
-function redactContext(context: LogContext): LogContext {
+function redactContext(context: LogContext, privateSession = false): LogContext {
   const out: LogContext = {};
   for (const [key, value] of Object.entries(context)) {
     if (value === undefined) continue;
+    if (privateSession && !PRIVATE_KEPT_KEYS.has(key)) {
+      if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+      // The error's words are the diagnosis; its links are the activity.
+      else if (key === 'error' || value instanceof Error) {
+        out[key] = hostsInText(redact(value instanceof Error ? describeError(value) : String(value)));
+      } else if (typeof value === 'string' && /url|href|address|link/i.test(key)) out[key] = hostOnly(value);
+      else out[key] = PRIVATE_MASK;
+      continue;
+    }
     if (typeof value === 'string') {
       out[key] = /url|href|address|link|magnet/i.test(key) ? redactUrl(value) : redact(value);
     } else if (value instanceof Error) {

@@ -51,6 +51,7 @@ asarUnpack:
 copyright: Copyright © 2026 CloudStream Desktop contributors. GPL-3.0.
 
 win:
+  icon: build/icon.ico
   # Signed when a certificate is provided: CSC_LINK/CSC_KEY_PASSWORD (or
   # WIN_CSC_LINK) for a .pfx, or Microsoft Artifact Signing (Azure Trusted
   # Signing) through the AZURE_* variables that tools/package/build-installer.mjs
@@ -65,10 +66,7 @@ win:
       arch: [x64]
     - target: portable
       arch: [x64]
-    - target: zip
-      arch: [x64]
-  # The zip of the unpacked app, for machines whose policy forbids running a
-  # self-extracting portable exe. Same contents as the portable build.
+  # Used if the optional `zip` target is explicitly requested (`--zip` or `--target zip`).
   artifactName: CS3-${version}-windows-${arch}-portable.${ext}
 
 # macOS: a dmg to drag into Applications and a zip of the same .app.
@@ -84,6 +82,7 @@ win:
 # `scripts/after-pack.cjs` signs it ad hoc so it launches on Apple silicon. Such
 # a build is a preview: the release workflow publishes it only as a prerelease.
 mac:
+  icon: build/icon.icns
   category: public.app-category.entertainment
   target:
     - dmg
@@ -101,6 +100,7 @@ dmg:
 # bundled copies (the packaged mpv is the one wired to VA-API/VDPAU), so the
 # deb recommends them and the app tells an AppImage user how to install them.
 linux:
+  icon: build/icons
   category: AudioVideo
   synopsis: Stream and download with CloudStream extensions
   description: Desktop CloudStream 3 — runs community .cs3 extensions, streams torrents and plays everything through ffmpeg and mpv.
@@ -150,6 +150,9 @@ protocols:
       - magnet
 
 nsis:
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

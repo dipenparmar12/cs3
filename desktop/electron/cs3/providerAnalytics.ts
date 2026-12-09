@@ -12,6 +12,7 @@ import {
   type StageOutcome,
 } from '../../src/types/analytics';
 import { classifyFailure, isScoredFailure } from './failureTaxonomy';
+import { localOutage } from './localOutage.ts';
 import { isPrivateSession } from './privacyMode.ts';
 import { countVerdict } from './validationCounts.ts';
 import type { SourceVerdict } from '../../src/utils/sourceVerdict.ts';
@@ -65,7 +66,7 @@ const LATENCY_ALPHA = 0.25;
 
 const DEFAULT_SETTINGS: AnalyticsSettings = {
   enabled: true,
-  applyToRanking: true,
+  applyToRanking: false,
   autoEnableProven: false,
   autoEnableMinScore: 70,
   autoEnableMinSamples: 25,
@@ -271,7 +272,11 @@ export class ProviderAnalytics {
      * at all — so whether the ranking followed its own stated rules depended on
      * which call site you happened to be looking at.
      */
-    if (input.outcome === 'failure' && !isScoredFailure(classifyFailure(input.error))) return;
+    if (input.outcome === 'failure') {
+      const kind = classifyFailure(input.error);
+      // Nor is the viewer's own connection dropping (`localOutage.ts`).
+      if (!isScoredFailure(kind) || localOutage.excuses(input.provider, kind)) return;
+    }
 
     let record = this.records.get(input.provider);
     if (!record) {
