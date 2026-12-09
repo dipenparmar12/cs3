@@ -95,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-14]
+        os: [windows-latest, ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -139,7 +139,8 @@ jobs:
           # macos-13 was retired in December 2025; macos-15-intel is the last
           # Intel image GitHub offers (until autumn 2027).
           - { label: macos-x64, os: macos-15-intel, arch: x64 }
-          - { label: macos-arm64, os: macos-14, arch: arm64 }
+          # macos-14 was refused as unsupported on 2026-12-09 (Beta run #2).
+          - { label: macos-arm64, os: macos-15, arch: arm64 }
           # 22.04 on both Linux architectures: a package links against the
           # build machine's glibc, and 2.35 runs on far more installs than 2.39.
           - { label: linux-x64, os: ubuntu-22.04, arch: x64 }
