@@ -203,6 +203,11 @@ export interface SourceState {
 export interface ResumePreference {
   start?: TorrentResult;
   match?: (candidates: TorrentResult[]) => TorrentResult | null;
+  /**
+   * `match` finds the very release that played, not a neighbouring episode's
+   * choice: it starts the moment discovery finds it (`startResumedRelease`).
+   */
+  sameRelease?: boolean;
 }
 
 /**
@@ -342,6 +347,32 @@ export class PlaybackSessionManager {
     return kept.length > 0 ? [...incoming, ...kept] : incoming;
   }
 
+  /**
+   * Starts the release a resume played last time the moment discovery finds it
+   * again, and says whether it did.
+   *
+   * A resume whose saved link had passed its deadline waited for every provider
+   * to answer (33 to 60 s on a catalogue title with Search mode set to all), and
+   * a search that widened started nothing at all, so coming back to a film
+   * looked like a new search. The provider that served it is asked first, and
+   * `sameRelease` means a strict match of that release (`matchesRelease`), not
+   * a title match, so it is safe to start early and after a widening. In a
+   * widened search it is the only source started by itself; the rest are
+   * offered, as before.
+   */
+  private startResumedRelease(session: Session, options: { isRecovery?: boolean } = {}): boolean {
+    if (!session.resume?.sameRelease || session.disposed) return false;
+    const untried = session.sources.filter((source) => !source.infoHash || !session.unplayable.has(source.infoHash));
+    const match = session.resume.match?.(untried);
+    if (!match) return false;
+    void this.beginStream(
+      session,
+      session.widened ? [match] : this.preferResumed(session, untried),
+      session.widened ? { ...options, failover: false, userChoice: true } : options
+    );
+    return true;
+  }
+
   /** `list`, with the resumed source kept at the head when discovery did not find it. */
   private keepPinned(session: Session, list: TorrentResult[]): TorrentResult[] {
     const pinned = session.resume?.start;
@@ -477,6 +508,7 @@ export class PlaybackSessionManager {
           if (progress.widened) session.widened = true;
           this.emit(session);
           options.onProgress?.();
+          if (options.autoStartWhenDone && !session.started) this.startResumedRelease(session);
         },
         { bypassCache: options.bypassCache, signal: controller.signal }
       );
@@ -527,7 +559,11 @@ export class PlaybackSessionManager {
     // provider the viewer chose — and a title match can be a different work.
     // They are offered, never started (errors audit, Part 2 §4): the overlay
     // already holds "Play now" and "Choose source" for exactly this state.
-    if (session.widened) return;
+    // The one exception is the release a resume played last time.
+    if (session.widened) {
+      this.startResumedRelease(session);
+      return;
+    }
     await this.beginStream(session, this.preferResumed(session, session.sources));
   }
 
@@ -663,6 +699,22 @@ export class PlaybackSessionManager {
     );
 
     if (remaining.length === 0) {
+      /*
+       * A resume's saved link died before discovery answered. The title is not
+       * unplayable: the search started beside it is still running, and the same
+       * release, freshly resolved, starts when its provider answers
+       * (`startResumedRelease`) or the usual start follows when the search ends.
+       * Measured: "None of the 1 source(s) could be played" 0.1 s in, with the
+       * search for a fresh link of that release still under way.
+       */
+      if (session.resume && !session.searchDone && session.discovery && !session.discovery.signal.aborted) {
+        if (session.resume.start?.infoHash === current) session.resume = { ...session.resume, start: undefined };
+        session.started = false;
+        session.phase = 'searching';
+        session.error = undefined;
+        this.emit(session);
+        return this.snapshot(session);
+      }
       if (await this.widenAndContinue(session)) return this.snapshot(session);
       session.phase = 'error';
       session.error =
@@ -678,7 +730,8 @@ export class PlaybackSessionManager {
 
     // Failover off: this *is* the failover step. Letting `beginStream` run its
     // own would consume the rest of the list on a single decode failure.
-    await this.beginStream(session, [remaining[0]], { failover: false, immediate: true });
+    // A resume moves on to the same release, freshly resolved, when the list has it.
+    await this.beginStream(session, [this.preferResumed(session, remaining)[0]], { failover: false, immediate: true });
 
     session.attempts = [...history, ...session.attempts];
     this.emit(session);
@@ -990,7 +1043,16 @@ export class PlaybackSessionManager {
           .getCache()
           .invalidate(session.request.mediaUrl, session.request.season, session.request.episode);
 
-        await this.discover(session, { autoStartWhenDone: false, bypassCache: true });
+        // The same release, freshly resolved, starts as soon as it is found
+        // again (that start moves the generation on, so this one stops below).
+        let resumedEarly = false;
+        await this.discover(session, {
+          autoStartWhenDone: false,
+          bypassCache: true,
+          onProgress: () => {
+            if (!resumedEarly) resumedEarly = this.startResumedRelease(session, { isRecovery: true });
+          },
+        });
         if (session.disposed || generation !== session.generation) return;
 
         const recoverable = session.sources.filter(

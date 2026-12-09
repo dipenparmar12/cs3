@@ -50,6 +50,22 @@ export function planDiscoveryWalk(input: WalkPlanInput): string[][] {
   return batches;
 }
 
+/**
+ * An exhaustive search's batches: everyone, but the providers a source of this
+ * work played from go first, on their own. One batch of everyone is re-sorted
+ * by ranking (`searchEach`), which put the provider a resume needs anywhere
+ * among 170, answering up to a minute in (logs, 2026-12-09).
+ */
+export function planExhaustiveWalk(ranked: string[], preferred: string[]): string[][] {
+  const all = [...new Set(ranked)];
+  const known = new Set(all);
+  const first = [...new Set(preferred)].filter((name) => known.has(name));
+  if (first.length === 0) return [all];
+  const asked = new Set(first);
+  const rest = all.filter((name) => !asked.has(name));
+  return rest.length > 0 ? [first, rest] : [first];
+}
+
 export type WalkStop = 'finished' | 'verified' | 'budget' | 'cancelled';
 
 export interface WalkOutcome {

@@ -618,7 +618,9 @@ contentService.setPlayedProviders((title, year) => [
     libraryStore
       .getPlayedSourcesForKey(canonicalKey(title, year))
       .sort((a, b) => b.playedAt - a.playedAt)
-      .map((entry) => entry.origin.provider ?? entry.source.providerName)
+      // The provider that served the source first: a catalogue row's page is
+      // labelled "Catalogue", which is no provider anyone can ask.
+      .flatMap((entry) => [entry.source.providerName, entry.source.indexerName, entry.origin.provider])
       .filter((name): name is string => Boolean(name))
   ),
 ]);
@@ -7403,11 +7405,12 @@ ipcMain.handle(
  * session's own discovery is already re-asking, and `pickReplacement` finds the
  * same release in its answer.
  */
-/** A stored source as a session preference: started while its link holds, re-found after. */
+/** A stored source as a session preference: started first unless its link says it expired, re-found after. */
 function preferenceFor(source: StoredSource): ResumePreference {
   return {
-    start: isLinkUsable(source) ? storedSourceToTorrentResult(source) : undefined,
+    start: isWorthTryingFirst(source) ? storedSourceToTorrentResult(source) : undefined,
     match: (candidates) => pickReplacement(source, candidates),
+    sameRelease: true,
   };
 }
 
@@ -7424,6 +7427,7 @@ function resumePreference(
       // Tried first even without a stated deadline; discovery runs alongside.
       start: isWorthTryingFirst(record.source) ? storedSourceToTorrentResult(record.source) : undefined,
       match: (candidates) => pickReplacement(record.source, candidates),
+      sameRelease: true,
     };
   }
 
