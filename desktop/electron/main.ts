@@ -5799,6 +5799,14 @@ ipcMain.handle('download:getQueue', async () => downloadService.getTasks());
 ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
   try {
     if (!filePath) return { ok: false, error: 'That download has no file path recorded.' };
+    // The list still says "Completed" for a file deleted or moved outside the
+    // app; say that in words rather than as an `ENOENT` stat error.
+    if (!fs.existsSync(filePath)) {
+      return {
+        ok: false,
+        error: 'This file is no longer where it was saved. It was moved or deleted; download it again from its title, or remove it from the list.',
+      };
+    }
     // Read here, not at module scope: it is a datastore lookup (§12).
     contentService.getProxy().addAllowedDirectory(storage.downloadsDir());
     return { ok: true, url: await contentService.serveLocalFile(filePath) };

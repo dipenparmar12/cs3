@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { App, BrowserWindow } from 'electron';
+import { describeError } from '../src/utils/errors.ts';
 
 const REPORT_PATH = process.env.CS3_SMOKE_REPORT?.trim() || null;
 
@@ -119,7 +120,7 @@ async function timed(
     ]);
     return { id, required, ...outcome, ms: Date.now() - started };
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = describeError(error);
     return { id, required, ok: false, detail, ms: Date.now() - started };
   } finally {
     clearTimeout(timer);

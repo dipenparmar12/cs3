@@ -27,6 +27,7 @@ import type { PageSnapshot } from './pageSnapshot.ts';
 import type { TitleOutcome } from './titleOutcomes.ts';
 import type { SavedSearch } from '../savedSearches.ts';
 import type { ExtensionJobRequest } from './extensionJobs.ts';
+import { describeError } from '../../src/utils/errors.ts';
 
 /**
  * Every store's backup registration, in one table.
@@ -436,7 +437,7 @@ function repositoriesSection(deps: BackupSectionDeps): BackupSection {
                 const added = await deps.plugins.addRepository(url);
                 if (!added.ok) failed.push({ label: url, reason: added.message || 'It is no longer available.' });
               } catch (error) {
-                failed.push({ label: url, reason: error instanceof Error ? error.message : String(error) });
+                failed.push({ label: url, reason: describeError(error) });
               }
             })
           );
@@ -547,7 +548,7 @@ async function restoreExtensions(
       try {
         offered = (await deps.plugins.fetchRepository(repositoryUrl, { remember: false })).plugins;
       } catch (error) {
-        const reason = `Its repository could not be reached (${error instanceof Error ? error.message : String(error)}).`;
+        const reason = `Its repository could not be reached (${describeError(error)}).`;
         for (const row of list) failed.push({ label: row.name || row.internalName, reason });
         return;
       }
