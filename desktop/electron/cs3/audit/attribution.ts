@@ -25,7 +25,7 @@ export interface AttributionInput {
 const HOST_REASONS: ReadonlySet<Reason> = new Set<Reason>(['needs-webview', 'challenge', 'host-capability-absent']);
 const ENVIRONMENT_REASONS: ReadonlySet<Reason> = new Set<Reason>(['geo-blocked', 'network-flaky']);
 const ENVIRONMENT_CAUSES: ReadonlySet<FailureKind> = new Set<FailureKind>(['network', 'timeout']);
-const RUNTIME_CAUSES: ReadonlySet<FailureKind> = new Set<FailureKind>(['runtime-unavailable', 'unsupported-operation']);
+const RUNTIME_CAUSES: ReadonlySet<FailureKind> = new Set<FailureKind>(['runtime-unavailable', 'runtime-down', 'unsupported-operation']);
 const SITE_CAUSES: ReadonlySet<FailureKind> = new Set<FailureKind>(['not-found', 'server-error', 'network', 'blocked']);
 
 export function attribute(input: AttributionInput): Owner {

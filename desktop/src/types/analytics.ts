@@ -95,6 +95,13 @@ export type FailureKind =
   | 'timeout'
   | 'runtime-unavailable'
   /**
+   * The app's extension runtime was not running, so the provider was never
+   * asked: it crashed, was stopping, or could not start. Not scored. In 1.0.2
+   * a crashing runtime recorded 2,646 search failures in one evening, one
+   * against every provider in turn.
+   */
+  | 'runtime-down'
+  /**
    * The runtime is fine; *this provider* is not registered in it.
    *
    * Deliberately not folded into `runtime-unavailable`, whose hint sends the

@@ -56,6 +56,30 @@ test('a cancelled call is not scored — the app stopped waiting, not the provid
   }
 });
 
+/**
+ * 1.0.2, 2026-12-12: the runtime crashed and every search recorded one failure
+ * per provider, 2,646 in an evening, each ranking a working provider down.
+ * The messages are the supervisor's own, as the search call site reports them.
+ */
+test('a runtime that was not running is nobody’s failure', () => {
+  for (const message of [
+    'SIDECAR_UNAVAILABLE: The extension runtime has crashed 4 times this session and will not be restarted again. Extensions are unavailable until the app is restarted.',
+    'SIDECAR_CRASHED: The extension runtime stopped (exit code 1). A plugin can crash it; the app itself is unaffected.',
+    'The extension runtime stopped (exit code 1). A plugin can crash it; the app itself is unaffected.',
+    'The extension runtime was shut down.',
+    'Extensions are stopped because their sandbox could not start: Access is denied. Settings → Privacy & safety can run them without the sandbox.',
+  ]) {
+    assert.equal(classifyFailure(message), 'runtime-down', message);
+    assert.equal(isScoredFailure('runtime-down'), false);
+  }
+});
+
+test('a missing shim class is still the runtime, and still scored', () => {
+  const kind = classifyFailure("NoSuchFieldError: Class com.lagradost.cloudstream3.plugins.Plugin does not have member field 'int $stable'");
+  assert.equal(kind, 'runtime-unavailable');
+  assert.equal(isScoredFailure(kind), true);
+});
+
 test('a provider that was never asked is not scored', () => {
   const kind = classifyFailure('PROVIDER_NOT_LOADED: no loaded provider is named "X"');
   assert.equal(kind, 'provider-missing');

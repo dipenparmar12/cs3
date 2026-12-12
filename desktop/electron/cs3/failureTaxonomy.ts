@@ -58,6 +58,13 @@ const RULES: Rule[] = [
   { kind: 'cancelled', test: /\b(?:cancell?ed|Cancelling)\b|CancellationException/i },
 
   /**
+   * Written by the host, never by a provider: `SidecarSupervisor`'s transport
+   * kinds and its own sentences. Ahead of everything, because a start failure
+   * can quote anything (an OS error, a path).
+   */
+  { kind: 'runtime-down', test: /\bSIDECAR_(?:UNAVAILABLE|STOPPED|CRASHED)\b|^(?:The extension runtime\b|Extensions are stopped because)/ },
+
+  /**
    * First, because it is unambiguous and because the rules below would misread
    * it. The message carries a URL, and a host like `a.5xx.xyz` trips
    * `server-error`'s three-digit test — filing an extension's own resource leak
@@ -214,6 +221,7 @@ export const UNSCORED_FAILURE_KINDS: ReadonlySet<FailureKind> = new Set<FailureK
   'provider-missing',
   'unsupported-operation',
   'resource-leak',
+  'runtime-down',
 ]);
 
 /** Whether a failure of this kind should count against the provider that produced it. */
@@ -273,6 +281,10 @@ export const FAILURE_KIND_LABELS: Record<FailureKind, { label: string; hint: str
   'provider-error': {
     label: 'Extension error',
     hint: 'The extension itself threw. Worth reporting to its maintainer with the copied report.',
+  },
+  'runtime-down': {
+    label: 'Extension runtime stopped',
+    hint: 'The app’s extension runtime was not running, so the provider was never asked. Not the provider’s fault, and not counted against it. Settings → Help & repair shows the runtime.',
   },
   'resource-leak': {
     label: 'Connection leaked',
