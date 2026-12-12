@@ -108,6 +108,13 @@ data class Editor(
 
 object DataStore {
 
+    /**
+     * Upstream keeps this, deprecated, as an alias of the library's mapper, and
+     * extensions still call `getMapper()Lcom/fasterxml/jackson/databind/json/JsonMapper;`
+     * (AniyomiProvider lost every provider to the missing method, 2026-12-12).
+     */
+    val mapper = com.lagradost.cloudstream3.mapper
+
     private fun getPreferences(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     }

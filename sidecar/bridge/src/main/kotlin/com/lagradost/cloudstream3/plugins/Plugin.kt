@@ -70,4 +70,19 @@ abstract class Plugin : BasePlugin() {
      * do with it during `load`.
      */
     var openSettings: ((context: Context) -> Unit)? = null
+
+    companion object {
+        /**
+         * The field the Compose compiler adds to every class it compiles.
+         *
+         * Upstream's app module is now built with Compose, so an extension class
+         * extending `Plugin` reads `Plugin.$stable` in its static initialiser.
+         * Without it the extension fails to load with `NoSuchFieldError`: 25
+         * phisher98 extensions (HDhub4u, VegaMovies, MoviesDrive, SuperStream…)
+         * after their 2026-12-12 republish. Only Compose reads the value; the
+         * desktop never does.
+         */
+        @JvmField
+        val `$stable`: Int = 0
+    }
 }
