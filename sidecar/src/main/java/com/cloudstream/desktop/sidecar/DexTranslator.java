@@ -81,8 +81,11 @@ public final class DexTranslator {
      *
      * <p>3 — a DEX 037+ archive was translated to Java 8 class files without
      * stack-map frames and failed verification ({@link ClassVersions}).
+     *
+     * <p>4 — two classes one case apart were one file in the folder the jar
+     * was packed from, on Windows ({@link #writeJar}).
      */
-    private static final int CACHE_GENERATION = 3;
+    private static final int CACHE_GENERATION = 4;
 
     /**
      * Serializes dex2jar translations across worker threads.
@@ -246,14 +249,6 @@ public final class DexTranslator {
             // Translate to a temp file and move into place, so an interrupted run can
             // never leave a partial jar that a later load would treat as cached.
             Path tmp = cacheRoot.resolve(sha + "." + UUID.randomUUID() + ".jar.tmp");
-            /*
-             * Classes go into a folder first and are packed afterwards. dex2jar's
-             * own jar output goes through the zip file system, which opens
-             * read-only when `Files.isWritable` says no, and inside the Windows
-             * extension sandbox (an AppContainer) the JDK's check says no even
-             * where writing works: every translation failed there.
-             */
-            Path classFolder = cacheRoot.resolve(tmp.getFileName() + ".d");
             // Superseded jars for this archive are dead weight the moment the
             // generation moves; removing them here rather than in a startup sweep
             // keeps the clean-up next to the thing that caused it.
@@ -265,14 +260,14 @@ public final class DexTranslator {
                     System.err.println("DexTranslator: " + oversized.size()
                             + " method(s) too large for the JVM will throw when called: " + oversized);
                 }
+                ByteArrayOutputStream classes = new ByteArrayOutputStream();
                 Dex2jar.from(OversizedMethods.stubbing(reader, oversized))
                         .withExceptionHandler(REFUSE_FAILED_METHOD)
                         .skipDebug(false)
                         .topoLogicalSort()
                         .noCode(false)
-                        .doTranslate(Files.createDirectories(classFolder));
-                ClassVersions.lowerWherePossible(classFolder);
-                jarFolder(classFolder, tmp);
+                        .doTranslate(classes);
+                writeJar(classes.toByteArray(), tmp);
 
                 // Before the jar becomes a cache entry, not after: the cache is
                 // keyed by the archive's hash and a repaired jar must be what a
@@ -297,8 +292,6 @@ public final class DexTranslator {
                 // machine at this moment, not about the archive, and is retried.
                 if (!(t instanceof java.nio.file.FileSystemException)) recordFailure(failed, detail);
                 return Outcome.failure("TRANSLATION_FAILED", detail);
-            } finally {
-                deleteTree(classFolder);
             }
 
             int classes = countClasses(out);
@@ -368,18 +361,35 @@ public final class DexTranslator {
         }
     }
 
-    /** Packs a folder of translated classes into a jar, in a stable order. */
-    static void jarFolder(Path folder, Path jar) throws IOException {
-        List<Path> entries;
-        try (var walk = Files.walk(folder)) {
-            entries = walk.filter(p -> !p.equals(folder)).sorted().toList();
+    /**
+     * Writes dex2jar's in-memory output as a jar, each class at the lowest
+     * version it can run at ({@link ClassVersions}), in a stable order.
+     *
+     * <p>Never through a folder or the zip file system. The zip file system
+     * opens read-only inside the Windows extension sandbox (`Files.isWritable`
+     * says no even where writing works), and a folder on Windows is
+     * case-insensitive: Gayxx's {@code FileMoon} and {@code Filemoon} became one
+     * file and the other class was lost (2026-12-12).
+     *
+     * <p>{@code classes} is dex2jar's stream: per class, the internal name's
+     * length and UTF-8 bytes, then the class file's length and bytes. A class
+     * written twice keeps the later copy, as the folder did.
+     */
+    static void writeJar(byte[] classes, Path jar) throws IOException {
+        java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(classes);
+        java.util.TreeMap<String, byte[]> byName = new java.util.TreeMap<>();
+        while (in.remaining() > 0) {
+            byte[] name = new byte[in.getInt()];
+            in.get(name);
+            byte[] bytes = new byte[in.getInt()];
+            in.get(bytes);
+            byte[] lowered = ClassVersions.lower(bytes);
+            byName.put(new String(name, StandardCharsets.UTF_8) + ".class", lowered != null ? lowered : bytes);
         }
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
-            for (Path p : entries) {
-                String name = folder.relativize(p).toString().replace('\\', '/');
-                boolean isFolder = Files.isDirectory(p);
-                out.putNextEntry(new ZipEntry(isFolder ? name + "/" : name));
-                if (!isFolder) Files.copy(p, out);
+            for (var entry : byName.entrySet()) {
+                out.putNextEntry(new ZipEntry(entry.getKey()));
+                out.write(entry.getValue());
                 out.closeEntry();
             }
         }

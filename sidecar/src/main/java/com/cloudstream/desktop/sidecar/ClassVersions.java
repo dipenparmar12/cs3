@@ -6,12 +6,6 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.stream.Stream;
-
 /**
  * Java 6 class files, with sound stack sizes, for every translated class that
  * needs nothing newer.
@@ -37,23 +31,6 @@ final class ClassVersions {
     private static final int JAVA_8 = 52;
 
     private ClassVersions() { }
-
-    /** Rewrites every eligible class file under {@code classFolder}; returns how many. */
-    static int lowerWherePossible(Path classFolder) throws IOException {
-        List<Path> classes;
-        try (Stream<Path> files = Files.walk(classFolder)) {
-            classes = files.filter(p -> p.toString().endsWith(".class")).toList();
-        }
-        int lowered = 0;
-        for (Path file : classes) {
-            byte[] rewritten = lower(Files.readAllBytes(file));
-            if (rewritten != null) {
-                Files.write(file, rewritten);
-                lowered++;
-            }
-        }
-        return lowered;
-    }
 
     /** The class at version 50 with recomputed sizes, or null when it must stay as it is. */
     static byte[] lower(byte[] bytes) {

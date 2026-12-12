@@ -112,6 +112,31 @@ class DexTranslatorTest {
         }
     }
 
+    /**
+     * Gayxx ships {@code FileMoon} and {@code Filemoon}. Written through a folder
+     * on Windows they were one file, and the extension failed with
+     * {@code NoClassDefFoundError (wrong name)} (2026-12-12). Only a
+     * case-insensitive file system shows the old bug.
+     */
+    @Test
+    void twoClassesOneCaseApartBothSurviveTranslation(@TempDir Path dir) throws Exception {
+        DexFileWriter writer = new DexFileWriter();
+        for (String[] c : new String[][] {{"FileMoon", "0x1"}, {"Filemoon", "0x2"}}) {
+            Smali.smaliFile(c[0] + ".smali", ".class public Lt/" + c[0] + ";\n.super Ljava/lang/Object;\n"
+                    + ".method public static id()I\n  .registers 1\n  const/4 v0, " + c[1] + "\n  return v0\n.end method\n",
+                    writer);
+        }
+        writer.visitEnd();
+
+        DexTranslator.Outcome o = new DexTranslator(dir.resolve("cache")).translate(archive(dir, "case.cs3", writer.toByteArray()));
+
+        assertTrue(o.ok(), o.failureKind() + ": " + o.failureDetail());
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {o.translatedJar().toUri().toURL()}, null)) {
+            assertEquals(1, loader.loadClass("t.FileMoon").getMethod("id").invoke(null));
+            assertEquals(2, loader.loadClass("t.Filemoon").getMethod("id").invoke(null));
+        }
+    }
+
     @Test
     void aStackSizeDex2jarGotWrongIsRecomputed() throws Exception {
         // What dex2jar wrote for Latanime's load(): ALOAD 0, NEW, DUP under MAXSTACK = 2.
