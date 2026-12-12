@@ -74,6 +74,15 @@ public class PackageManager {
      * code about the platform it is running on, and any bug that followed would
      * be undiagnosable.
      */
+    /**
+     * No: a desktop has none of the hardware or TV features Android names here.
+     * StreamPlay asks for {@code android.software.leanback} in {@code load()}
+     * and lost every provider to a {@code NoSuchMethodError} without it.
+     */
+    public boolean hasSystemFeature(String name) {
+        return false;
+    }
+
     public String[] getPackagesForUid(int uid) {
         return null;
     }

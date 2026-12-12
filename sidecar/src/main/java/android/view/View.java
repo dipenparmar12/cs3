@@ -60,6 +60,11 @@ public class View {
         boolean onKey(View v, int keyCode, KeyEvent event);
     }
 
+    public interface OnLayoutChangeListener {
+        void onLayoutChange(View v, int left, int top, int right, int bottom,
+                            int oldLeft, int oldTop, int oldRight, int oldBottom);
+    }
+
     public View() {
     }
 
