@@ -7,7 +7,7 @@
  * JVM worker behind a search fan-out was scored for that wait.
  */
 import assert from 'node:assert/strict';
-import { providerLatencyMs } from './rpcResult.ts';
+import { CRASH_WINDOW_MS, crashedTooOften, providerLatencyMs } from './rpcResult.ts';
 
 const tests: Array<[string, () => void]> = [];
 const test = (name: string, fn: () => void) => tests.push([name, fn]);
@@ -22,6 +22,25 @@ test('a runtime that reports no queue time is timed as before', () => {
 
 test('a queue time longer than the call never gives a negative latency', () => {
   assert.equal(providerLatencyMs(1_000, { ok: false, errorKind: 'TIMEOUT', queuedMs: 9_000 }, 2_000), 0);
+});
+
+test('crashes spread over a long session never switch the runtime off', () => {
+  const minute = 60_000;
+  const times = [0, 11 * minute, 22 * minute, 33 * minute, 44 * minute];
+  assert.equal(crashedTooOften(times, 44 * minute), false);
+});
+
+test('a burst of crashes does', () => {
+  assert.equal(crashedTooOften([0, 1_000, 2_000, 3_000], 3_000), true);
+  assert.equal(crashedTooOften([0, 1_000, 2_000], 2_000), false);
+});
+
+test('no crashes, no verdict', () => {
+  assert.equal(crashedTooOften([], 0), false);
+});
+
+test('a crash older than the window no longer counts', () => {
+  assert.equal(crashedTooOften([0, 1, 2, 3], CRASH_WINDOW_MS + 3), false);
 });
 
 let failed = 0;

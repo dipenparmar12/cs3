@@ -8,7 +8,7 @@ import { scopedLogger } from '../logging/logger';
 import { SidecarStderrReader } from './sidecarStderr';
 import { getIssueLog } from './extensionIssues';
 import { describeError } from '../../src/utils/errors.ts';
-import type { RpcResult } from './rpcResult.ts';
+import { crashedTooOften, type RpcResult } from './rpcResult.ts';
 import { jvmHeapMb } from './jvmHeap.ts';
 import { appStorage } from '../storage/appStorage.ts';
 import { sweepTemp } from '../storage/storageCleanup.ts';
@@ -34,8 +34,6 @@ export interface SidecarStatus {
 }
 
 const CALL_TIMEOUT_MS = 60_000;
-/** Beyond this many restarts in a session the sidecar is treated as unusable. */
-const MAX_RESTARTS = 3;
 
 /**
  * Answers a call the *sidecar* made. Registered by `main.ts`.
@@ -129,6 +127,9 @@ export class SidecarSupervisor {
   private pending = new Map<string, Pending>();
   private nextId = 1;
   private restarts = 0;
+  /** When each crash happened; a burst of them stops restarts (`crashedTooOften`). */
+  private crashTimes: number[] = [];
+  private gaveUp = false;
   /** Counts processes started; a new one holds nothing the last one loaded. */
   private runs = 0;
   private stdoutBuffer = '';
@@ -183,7 +184,7 @@ export class SidecarSupervisor {
 
   public async ensureStarted(): Promise<boolean> {
     if (this.proc && !this.proc.killed) return true;
-    if (this.restarts > MAX_RESTARTS) return false;
+    if (this.gaveUp) return false;
     if (this.starting) return this.starting;
 
     // Provision when components are missing, and re-provision when the
@@ -262,6 +263,9 @@ export class SidecarSupervisor {
          * require substantial heap space to avoid OutOfMemoryError.
          */
         `-Xmx${maxHeapMb}m`,
+        // In the AppContainer the JVM's temp folder is the container's, not
+        // TEMP: its crash reports went to %LOCALAPPDATA%\Packages, unseen.
+        `-XX:ErrorFile=${path.join(jvmTemp, 'hs_err_pid%p.log')}`,
         // DROP-24: an empty library path makes System.loadLibrary fail, so a
         // plugin cannot pull in native code.
         '-Djava.library.path=',
@@ -409,9 +413,11 @@ export class SidecarSupervisor {
         `A plugin can crash it; the app itself is unaffected.`
     );
     this.restarts++;
-    if (this.restarts > MAX_RESTARTS) {
+    this.crashTimes.push(Date.now());
+    if (crashedTooOften(this.crashTimes)) {
+      this.gaveUp = true;
       this.startFailure =
-        `The extension runtime has crashed ${this.restarts} times this session and will not be ` +
+        `The extension runtime crashed repeatedly within a few minutes and will not be ` +
         `restarted again. Extensions are unavailable until the app is restarted.`;
     }
   }
@@ -481,7 +487,10 @@ export class SidecarSupervisor {
     try {
       frame = JSON.parse(line);
     } catch {
-      console.warn(`[cs3-sidecar] unparsable frame: ${line.slice(0, 200)}`);
+      // Main sends plugin output to stderr, so what reaches stdout unframed is
+      // the JVM's own: a fatal error names its cause and its report file here,
+      // and nowhere else.
+      sidecarLog.warn('sidecar_stdout_unframed', { line: line.slice(0, 300) });
       return;
     }
 

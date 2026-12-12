@@ -68,3 +68,18 @@ export function isTransportFailure(result: RpcResult): boolean {
 export function providerLatencyMs(startedAt: number, result: RpcResult, now = Date.now()): number {
   return Math.max(0, now - startedAt - (result.queuedMs ?? 0));
 }
+
+/** More crashes than this inside {@link CRASH_WINDOW_MS} and the runtime stays down for the session. */
+export const MAX_CRASHES_IN_WINDOW = 3;
+export const CRASH_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Whether the runtime keeps crashing, so starting it again would only crash it
+ * again. A burst, not a lifetime count: one plugin crashing the runtime every
+ * few minutes used to reach the old limit of 3 in a long session and left
+ * every extension switched off until the app restarted (2026-12-12: an evening
+ * of searches returned torrents only).
+ */
+export function crashedTooOften(crashTimes: readonly number[], now = Date.now()): boolean {
+  return crashTimes.filter((t) => now - t < CRASH_WINDOW_MS).length > MAX_CRASHES_IN_WINDOW;
+}

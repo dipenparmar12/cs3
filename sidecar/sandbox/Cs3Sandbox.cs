@@ -142,12 +142,27 @@ static class Cs3Sandbox
         IntPtr handleList = Marshal.AllocHGlobal(IntPtr.Size * Math.Max(1, handles.Count));
         for (int k = 0; k < handles.Count; k++) Marshal.WriteIntPtr(handleList, k * IntPtr.Size, handles[k]);
 
+        /*
+         * Strict handle checks off. An AppContainer process gets them by
+         * default, and they turn a closed handle into a fatal exception instead
+         * of an error code. The JDK relies on the error code: OkHttp's cancel
+         * closes a socket while another thread is in WSAPoll waiting for it to
+         * connect, and with the checks on that killed the whole runtime
+         * (EXCEPTION_INVALID_HANDLE in ntdll, exit code 1; five crashes in one
+         * evening of 1.0.2, measured 2026-12-12).
+         */
+        IntPtr mitigation = Marshal.AllocHGlobal(8);
+        Marshal.WriteInt64(mitigation, STRICT_HANDLE_CHECKS_ALWAYS_OFF);
+
         IntPtr size = IntPtr.Zero;
-        InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
+        InitializeProcThreadAttributeList(IntPtr.Zero, 3, 0, ref size);
         IntPtr attributes = Marshal.AllocHGlobal(size);
-        if (!InitializeProcThreadAttributeList(attributes, 2, 0, ref size)) throw new Win32Exception();
+        if (!InitializeProcThreadAttributeList(attributes, 3, 0, ref size)) throw new Win32Exception();
         if (!UpdateProcThreadAttribute(attributes, 0, (IntPtr)PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
                 securityPtr, (IntPtr)Marshal.SizeOf(security), IntPtr.Zero, IntPtr.Zero))
+            throw new Win32Exception();
+        if (!UpdateProcThreadAttribute(attributes, 0, (IntPtr)PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
+                mitigation, (IntPtr)8, IntPtr.Zero, IntPtr.Zero))
             throw new Win32Exception();
         if (handles.Count > 0 && !UpdateProcThreadAttribute(attributes, 0, (IntPtr)PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 handleList, (IntPtr)(IntPtr.Size * handles.Count), IntPtr.Zero, IntPtr.Zero))
@@ -214,6 +229,8 @@ static class Cs3Sandbox
     const int STD_INPUT = -10, STD_OUTPUT = -11, STD_ERROR = -12;
     const int PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002;
     const int PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009;
+    const int PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY = 0x00020007;
+    const long STRICT_HANDLE_CHECKS_ALWAYS_OFF = 0x2L << 24;
 
     [StructLayout(LayoutKind.Sequential)] struct SID_AND_ATTRIBUTES { public IntPtr Sid; public uint Attributes; }
     [StructLayout(LayoutKind.Sequential)]
