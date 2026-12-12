@@ -470,8 +470,8 @@ if (SKIP_MEDIA) {
       },
     );
   }
-  // Apple silicon uses system media tools, so staging intentionally produces no
-  // binaries. electron-builder still requires its extraResources source to exist.
+  // Ensure electron-builder's extraResources media directory always exists
+  // (e.g. under --allow-missing).
   fs.mkdirSync(mediaDir, { recursive: true });
 }
 

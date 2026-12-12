@@ -87,7 +87,7 @@ export const MediaComponentsCard: React.FC = () => {
             : bundled
               ? 'These ship with the app, so wider format support works out of the box. Nothing to install.'
               : 'Everything needed for wider format support is installed. Media with unusual audio will play normally.'
-          : 'Some media uses audio formats Windows cannot play on its own. Installing these components fixes that, and improves download handling.'}
+          : 'Some media uses audio formats the built-in player cannot decode on its own. Installing these components fixes that, and improves download handling.'}
       </p>
 
       {installing && progress && (
@@ -131,10 +131,9 @@ export const MediaComponentsCard: React.FC = () => {
       {showAdvanced && (
         <div className="settings-card__advanced">
           <p>
-            Installs <code>ffmpeg</code> and <code>ffprobe</code> from the BtbN
-            FFmpeg-Builds GPL release into the app's private <code>bin</code>
-            directory. Nothing is added to <code>PATH</code> and no system
-            component is modified.
+            Installs static <code>ffmpeg</code> and <code>ffprobe</code> builds for
+            your platform into the app's private <code>bin</code> directory. Nothing
+            is added to <code>PATH</code> and no system component is modified.
           </p>
           <ul>
             <li>

@@ -5182,7 +5182,9 @@ ipcMain.handle('mpv:setPolicy', async (_, policy: NativeEngineCapability['policy
  */
 ipcMain.handle('binary:setupMpv', async () => {
   try {
+    let lastStatus = '';
     const ok = await binaryDownloader.setupMpv((status, percent) => {
+      lastStatus = status;
       mainWindow?.webContents.send('binary:setupProgress', { component: 'mpv', status, percent });
     });
     /**
@@ -5190,7 +5192,11 @@ ipcMain.handle('binary:setupMpv', async () => {
      * record in the cache was decided on the assumption that it did not.
      */
     if (ok) playbackEngine.invalidateCapabilityCache();
-    return { ok, status: await mpvEngine.status() };
+    return {
+      ok,
+      ...(ok ? {} : { error: lastStatus || 'mpv could not be installed.' }),
+      status: await mpvEngine.status(),
+    };
   } catch (error) {
     return { ...fail(error), status: await mpvEngine.status() };
   }
@@ -6141,11 +6147,13 @@ ipcMain.handle('binary:remove', async (_, name: 'aria2c' | 'yt-dlp' | 'ffmpeg' |
 
 ipcMain.handle('binary:setupAria2', async () => {
   try {
+    let lastStatus = '';
     const ok = await binaryDownloader.setupAria2((status, percent) => {
+      lastStatus = status;
       mainWindow?.webContents.send('binary:setupProgress', { component: 'aria2c', status, percent });
     });
     if (ok) await aria2.start().catch(() => {});
-    return { ok, message: ok ? 'aria2c ready' : 'aria2c installation failed' };
+    return { ok, message: ok ? 'aria2c ready' : (lastStatus || 'aria2c installation failed') };
   } catch (error) {
     return { ...fail(error), ok: false, message: 'aria2c installation failed' };
   }
@@ -6153,10 +6161,12 @@ ipcMain.handle('binary:setupAria2', async () => {
 
 ipcMain.handle('binary:setupYtDlp', async () => {
   try {
+    let lastStatus = '';
     const ok = await binaryDownloader.setupYtDlp((status, percent) => {
+      lastStatus = status;
       mainWindow?.webContents.send('binary:setupProgress', { component: 'yt-dlp', status, percent });
     });
-    return { ok, message: ok ? 'yt-dlp ready' : 'yt-dlp installation failed' };
+    return { ok, message: ok ? 'yt-dlp ready' : (lastStatus || 'yt-dlp installation failed') };
   } catch (error) {
     return { ...fail(error), ok: false, message: 'yt-dlp installation failed' };
   }
@@ -6168,7 +6178,9 @@ ipcMain.handle('binary:setupYtDlp', async () => {
  */
 ipcMain.handle('binary:setupFfmpeg', async () => {
   try {
+    let lastStatus = '';
     const ok = await binaryDownloader.setupFfmpeg((status, percent) => {
+      lastStatus = status;
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('binary:setupProgress', { component: 'ffmpeg', status, percent });
       }
@@ -6179,7 +6191,7 @@ ipcMain.handle('binary:setupFfmpeg', async () => {
       ok,
       message: ok
         ? 'Media components are installed.'
-        : 'The media components could not be installed.',
+        : (lastStatus || 'The media components could not be installed.'),
     };
   } catch (error) {
     return { ...fail(error), message: 'The media components could not be installed.' };

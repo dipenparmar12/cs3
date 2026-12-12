@@ -155,30 +155,50 @@ const SOURCES = {
     ffmpeg: {
       required: true,
       archive: 'ffmpeg.zip',
-      mirrors: ['https://ffmpeg.martin-riedl.de/download/macos/amd64/1789931006_9.0.2/ffmpeg.zip'],
+      mirrors: [
+        'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffmpeg.zip',
+        'https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip',
+      ],
       members: { ffmpeg: (p) => /(^|\/)ffmpeg$/.test(p) },
     },
     ffprobe: {
       required: true,
       archive: 'ffprobe.zip',
-      mirrors: ['https://ffmpeg.martin-riedl.de/download/macos/amd64/1789931006_9.0.2/ffprobe.zip'],
+      mirrors: [
+        'https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffprobe.zip',
+        'https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffprobe.zip',
+      ],
       members: { ffprobe: (p) => /(^|\/)ffprobe$/.test(p) },
     },
-    mpv: { required: false, reason: 'ship the mpv.app bundle from mpv.io, or `brew install mpv`' },
+    mpv: { required: false, reason: 'in-app download from mpv.io (stolendata) or `brew install mpv`' },
   },
 };
 
 /*
- * Apple silicon: the macOS build above is Intel-only, and an x86 binary
- * spawned by the app fails with "Bad CPU type" wherever Rosetta is not
- * installed — which is most new Macs. Rather than ship a binary that may not
- * run, the arm64 package uses Homebrew's ffmpeg (`brew install ffmpeg`); the
- * app searches Homebrew's prefix even though a Finder-launched app's PATH
- * lacks it (`electron/platform/binarySources.ts`).
+ * Apple silicon: native arm64 static builds from Martin Riedl — signed,
+ * notarized, and linked only against Apple system frameworks (including
+ * VideoToolbox), so Apple silicon packages carry ffmpeg and ffprobe out of the
+ * box just like Intel macOS, Linux and Windows.
  */
 SOURCES['darwin-arm64'] = {
-  ffmpeg: { required: false, reason: 'use Homebrew on Apple silicon (`brew install ffmpeg`)' },
-  ffprobe: { required: false, reason: 'installed with Homebrew ffmpeg' },
+  ffmpeg: {
+    required: true,
+    archive: 'ffmpeg.zip',
+    mirrors: [
+      'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip',
+      'https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip',
+    ],
+    members: { ffmpeg: (p) => /(^|\/)ffmpeg$/.test(p) },
+  },
+  ffprobe: {
+    required: true,
+    archive: 'ffprobe.zip',
+    mirrors: [
+      'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffprobe.zip',
+      'https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip',
+    ],
+    members: { ffprobe: (p) => /(^|\/)ffprobe$/.test(p) },
+  },
   mpv: SOURCES['darwin-x64'].mpv,
 };
 

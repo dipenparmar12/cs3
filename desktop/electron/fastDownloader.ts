@@ -30,8 +30,13 @@ export interface DownloadProgress {
  */
 export type DownloadMirror = string | { url: string; sha256: string };
 
-/** Hosts that *are* the publisher: GitHub's release storage and gyan.dev's FFmpeg builds. */
-const FIRST_PARTY_HOSTS = /^(?:github\.com|api\.github\.com|(?:[a-z0-9-]+\.)*githubusercontent\.com|www\.gyan\.dev)$/i;
+/**
+ * Hosts that *are* the publisher: GitHub's release storage, gyan.dev's Windows
+ * FFmpeg builds, Martin Riedl's signed/notarized macOS FFmpeg builds, and
+ * stolendata's official mpv.io macOS app bundles.
+ */
+const FIRST_PARTY_HOSTS =
+  /^(?:github\.com|api\.github\.com|(?:[a-z0-9-]+\.)*githubusercontent\.com|www\.gyan\.dev|ffmpeg\.martin-riedl\.de|laboratory\.stolendata\.net)$/i;
 
 export function isFirstPartyMirror(url: string): boolean {
   try {

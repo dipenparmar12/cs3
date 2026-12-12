@@ -1,6 +1,14 @@
 import fs from 'fs';
 import os from 'node:os';
-import { aria2Mirrors, extraSearchDirs, installHint, windowsTar, ytDlpMirrors } from './platform/binarySources.ts';
+import {
+  aria2Source,
+  extraSearchDirs,
+  ffmpegSources,
+  installHint,
+  mpvMacMirrors,
+  windowsTar,
+  ytDlpMirrors,
+} from './platform/binarySources.ts';
 import {
   getSharedProbeCache,
   isPreferBundled,
@@ -28,18 +36,7 @@ export interface BinaryTestResult {
 
 const MANAGED_TOOLS = new Set<string>(['aria2c', 'yt-dlp', 'ffmpeg', 'ffprobe', 'mpv']);
 
-const MIRRORS_FFMPEG = [
-  // 1. Gyan Essentials: Highly optimized package (~38MB vs ~130MB), fast CDN, contains both ffmpeg & ffprobe
-  'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
-  // 2. Official GitHub Release upstream
-  'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
-  // (No ghproxy.net copy: "latest" has no digest to verify a mirror against — SEC-03.)
-  // 4. Gyan Codex GitHub mirror
-  'https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip',
-];
-
 /** Per-platform sources live in `platform/binarySources.ts`; these are this machine's. */
-const MIRRORS_ARIA2 = aria2Mirrors(process.platform);
 const MIRRORS_YTDLP = ytDlpMirrors(process.platform, process.arch);
 
 export class BinaryDownloader {
@@ -238,8 +235,9 @@ export class BinaryDownloader {
       if (fs.existsSync(comPath)) probePath = comPath;
     }
 
+    const timeout = name === 'yt-dlp' ? 20_000 : 10_000;
     return new Promise((resolve) => {
-      child_process.execFile(probePath, [flag], { timeout: 8000, windowsHide: true }, (err, stdout, stderr) => {
+      child_process.execFile(probePath, [flag], { timeout, windowsHide: true }, (err, stdout, stderr) => {
         if (err && !stdout && !stderr) {
           resolve({ ok: false, path: binPath, error: err.message });
           return;
@@ -310,13 +308,75 @@ export class BinaryDownloader {
         }
       }
     }
+    if (name === 'mpv' || name === 'all') {
+      const mpvApp = path.join(this.binDir, 'mpv.app');
+      if (fs.existsSync(mpvApp)) {
+        try {
+          fs.rmSync(mpvApp, { recursive: true, force: true });
+          anyRemoved = true;
+        } catch (e) {
+          console.warn(`Could not remove ${mpvApp}:`, e);
+        }
+      }
+    }
     return anyRemoved;
   }
 
   /**
-   * Fast native archive extraction with fallback.
+   * Makes a downloaded Unix executable runnable on macOS and Linux.
+   *
+   * On Apple silicon macOS, the kernel refuses to run an arm64 Mach-O binary
+   * without a valid code signature (killing it with SIGKILL / exit 137). Valid
+   * Developer ID signatures (e.g. Martin Riedl's notarized ffmpeg) are kept
+   * untouched; only unsigned or invalidated binaries receive an ad-hoc
+   * signature. Any `com.apple.quarantine` attribute is stripped best-effort.
    */
-  private extractZip(zipPath: string, destinationDir: string): boolean {
+  private prepareUnixBinary(targetPath: string, bundleDir?: string): void {
+    if (process.platform === 'win32') return;
+    if (fs.existsSync(targetPath)) {
+      try {
+        fs.chmodSync(targetPath, 0o755);
+      } catch {
+        /* reported by the verification probe */
+      }
+    }
+    if (process.platform !== 'darwin') return;
+
+    const xattrTarget = bundleDir ?? targetPath;
+    if (fs.existsSync(xattrTarget)) {
+      try {
+        child_process.execFileSync(
+          'xattr',
+          bundleDir ? ['-dr', 'com.apple.quarantine', xattrTarget] : ['-d', 'com.apple.quarantine', xattrTarget],
+          { timeout: 10_000, stdio: 'pipe' }
+        );
+      } catch {
+        /* attribute absent or xattr unavailable — fine */
+      }
+    }
+
+    if (fs.existsSync(targetPath)) {
+      const verified = child_process.spawnSync('codesign', ['-v', targetPath], {
+        timeout: 10_000,
+        stdio: 'pipe',
+      });
+      if (verified.status !== 0) {
+        try {
+          child_process.execFileSync('codesign', ['--force', '--sign', '-', targetPath], {
+            timeout: 15_000,
+            stdio: 'pipe',
+          });
+        } catch {
+          /* verification probe below reports if execution still fails */
+        }
+      }
+    }
+  }
+
+  /**
+   * Fast native archive extraction (zip, 7z, tar.gz, tar.xz) with cross-platform fallbacks.
+   */
+  private extractArchive(archivePath: string, destinationDir: string): { ok: boolean; error?: string } {
     try {
       fs.mkdirSync(destinationDir, { recursive: true });
     } catch {
@@ -329,49 +389,71 @@ export class BinaryDownloader {
      * /bin/sh, where a `$(…)` or backtick in the path is executed. PowerShell
      * reads the paths from its environment, so they are never parsed as script.
      */
+    const runAttempt = (cmd: string, args: string[], timeout = 60_000, env?: NodeJS.ProcessEnv): string | null => {
+      const res = child_process.spawnSync(cmd, args, {
+        windowsHide: true,
+        timeout,
+        stdio: 'pipe',
+        ...(env ? { env } : {}),
+      });
+      if (res.status === 0) return null;
+      return res.error?.message || res.stderr?.toString().trim() || `${cmd} exited with code ${res.status}`;
+    };
+
+    const errors: string[] = [];
+
     if (process.platform === 'win32') {
-      try {
-        // System32's libarchive tar by path: a GNU tar earlier on PATH reads
-        // neither zip nor mpv's 7z, and Expand-Archive below cannot read 7z.
-        child_process.execFileSync(windowsTar() ?? 'tar.exe', ['-xf', zipPath, '-C', destinationDir], {
-          windowsHide: true,
-          timeout: 45000,
-          stdio: 'pipe',
-        });
-        return true;
-      } catch {
-        // Fall back to PowerShell Expand-Archive
-        try {
-          child_process.execFileSync(
-            'powershell',
-            [
-              '-NoProfile',
-              '-NonInteractive',
-              '-Command',
-              'Expand-Archive -LiteralPath $env:CS3_ARCHIVE -DestinationPath $env:CS3_DESTINATION -Force',
-            ],
-            {
-              windowsHide: true,
-              timeout: 60000,
-              stdio: 'pipe',
-              env: { ...process.env, CS3_ARCHIVE: zipPath, CS3_DESTINATION: destinationDir },
-            }
-          );
-          return true;
-        } catch (psErr) {
-          console.warn('[BinaryDownloader] PowerShell unzip error:', psErr);
-        }
+      // System32's libarchive tar by path: a GNU tar earlier on PATH reads
+      // neither zip nor mpv's 7z, and Expand-Archive below cannot read 7z.
+      const tar = windowsTar() ?? 'tar.exe';
+      const tarErr = runAttempt(tar, ['-xf', archivePath, '-C', destinationDir]);
+      if (tarErr === null) return { ok: true };
+      errors.push(`tar: ${tarErr}`);
+
+      if (archivePath.toLowerCase().endsWith('.zip')) {
+        const psErr = runAttempt(
+          'powershell',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            'Expand-Archive -LiteralPath $env:CS3_ARCHIVE -DestinationPath $env:CS3_DESTINATION -Force',
+          ],
+          60_000,
+          { ...process.env, CS3_ARCHIVE: archivePath, CS3_DESTINATION: destinationDir }
+        );
+        if (psErr === null) return { ok: true };
+        errors.push(`powershell: ${psErr}`);
       }
-    } else {
-      try {
-        child_process.execFileSync('unzip', ['-o', zipPath, '-d', destinationDir], {
-          timeout: 45000,
-          stdio: 'pipe',
-        });
-        return true;
-      } catch {}
+      return { ok: false, error: errors.join('; ') };
     }
-    return false;
+
+    const lower = archivePath.toLowerCase();
+    const attempts: Array<[string, string[]]> = lower.endsWith('.tar.xz')
+      ? [['tar', ['-xJf', archivePath, '-C', destinationDir]]]
+      : lower.endsWith('.tar.gz') || lower.endsWith('.tgz')
+        ? [['tar', ['-xzf', archivePath, '-C', destinationDir]]]
+        : [
+            // macOS `/usr/bin/tar` is bsdtar and unpacks zip without needing unzip;
+            // on Linux try unzip first, then bsdtar/tar, then python3's zipfile module.
+            ...(process.platform === 'darwin'
+              ? ([
+                  ['tar', ['-xf', archivePath, '-C', destinationDir]],
+                  ['unzip', ['-o', '-q', archivePath, '-d', destinationDir]],
+                ] as Array<[string, string[]]>)
+              : ([
+                  ['unzip', ['-o', '-q', archivePath, '-d', destinationDir]],
+                  ['bsdtar', ['-xf', archivePath, '-C', destinationDir]],
+                  ['python3', ['-m', 'zipfile', '-e', archivePath, destinationDir]],
+                ] as Array<[string, string[]]>)),
+          ];
+
+    for (const [cmd, args] of attempts) {
+      const err = runAttempt(cmd, args);
+      if (err === null) return { ok: true };
+      errors.push(`${cmd}: ${err}`);
+    }
+    return { ok: false, error: errors.join('; ') };
   }
 
   /**
@@ -395,56 +477,73 @@ export class BinaryDownloader {
         return true;
       }
 
-      if (process.platform !== 'win32') {
-        if (onStatus) onStatus(installHint('ffmpeg', process.platform), 100);
+      const plan = ffmpegSources(process.platform, process.arch);
+      if (plan.length === 0) {
+        if (onStatus) onStatus(installHint('ffmpeg', process.platform), 0);
         return false;
       }
 
-      const zipPath = path.join(this.binDir, 'ffmpeg.zip');
       if (onStatus) onStatus('Connecting to high-speed media mirrors...', 5);
 
-      try {
-        await FastChunkDownloader.download({
-          mirrors: MIRRORS_FFMPEG,
-          targetPath: zipPath,
-          maxConnections: 8,
-          onProgress: (_p: DownloadProgress, statusText: string) => {
-            const mappedPercent = Math.min(85, Math.floor(5 + _p.percent * 0.8));
-            if (onStatus) onStatus(statusText, mappedPercent);
-          },
-        });
-      } catch (err: any) {
-        console.error('[BinaryDownloader] FFmpeg download failed:', err);
-        if (onStatus) onStatus(`Download failed: ${err?.message || 'Network error'}`, 0);
-        return false;
-      }
+      const ext = process.platform === 'win32' ? '.exe' : '';
+      const totalItems = plan.length;
 
-      if (!fs.existsSync(zipPath)) {
-        if (onStatus) onStatus('Download failed. Please check your internet connection.', 0);
-        return false;
-      }
+      for (let i = 0; i < totalItems; i++) {
+        const item = plan[i];
+        const label = item.tools.join(' & ');
+        const archivePath = path.join(this.binDir, `ffmpeg-${i}.${item.archive}`);
+        const extractDir = path.join(this.binDir, `ffmpeg-tmp-${i}`);
+        const bandStart = Math.floor(5 + (i / totalItems) * 80);
+        const bandSpan = Math.floor(80 / totalItems);
 
-      if (onStatus) onStatus('Extracting media components (ffmpeg & ffprobe)...', 88);
-      const extractDir = path.join(this.binDir, 'ffmpeg-tmp');
-      try {
-        const extracted = this.extractZip(zipPath, extractDir);
-        if (extracted) {
-          for (const tool of ['ffmpeg.exe', 'ffprobe.exe']) {
-            const found = this.findFile(extractDir, tool);
-            if (found) {
-              const dest = path.join(this.binDir, tool);
-              try { if (fs.existsSync(dest)) fs.unlinkSync(dest); } catch {}
-              fs.copyFileSync(found, dest);
-            }
-          }
+        try {
+          await FastChunkDownloader.download({
+            mirrors: item.mirrors,
+            targetPath: archivePath,
+            maxConnections: 8,
+            onProgress: (_p: DownloadProgress, statusText: string) => {
+              const mappedPercent = Math.min(bandStart + bandSpan, Math.floor(bandStart + (_p.percent / 100) * bandSpan));
+              if (onStatus) onStatus(`${label}: ${statusText}`, mappedPercent);
+            },
+          });
+        } catch (err: any) {
+          console.error(`[BinaryDownloader] FFmpeg (${label}) download failed:`, err);
+          if (onStatus) onStatus(`Download failed (${label}): ${err?.message || 'Network error'}`, 0);
+          return false;
         }
-      } catch (error) {
-        console.warn('ffmpeg extraction failed:', error);
-        if (onStatus) onStatus('Could not extract media components.', 0);
-        return false;
-      } finally {
-        try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
-        try { fs.unlinkSync(zipPath); } catch {}
+
+        if (!fs.existsSync(archivePath)) {
+          if (onStatus) onStatus('Download failed. Please check your internet connection.', 0);
+          return false;
+        }
+
+        if (onStatus) onStatus(`Extracting media components (${label})...`, Math.min(92, bandStart + bandSpan + 2));
+        try {
+          const extracted = this.extractArchive(archivePath, extractDir);
+          if (!extracted.ok) {
+            if (onStatus) onStatus(`Could not extract ${label}: ${extracted.error || 'archive tool missing'}`, 0);
+            return false;
+          }
+          for (const tool of item.tools) {
+            const binaryName = `${tool}${ext}`;
+            const found = this.findFile(extractDir, binaryName);
+            if (!found) {
+              if (onStatus) onStatus(`Archive did not contain ${binaryName}.`, 0);
+              return false;
+            }
+            const dest = path.join(this.binDir, binaryName);
+            try { if (fs.existsSync(dest)) fs.unlinkSync(dest); } catch {}
+            fs.copyFileSync(found, dest);
+            this.prepareUnixBinary(dest);
+          }
+        } catch (error: any) {
+          console.warn('ffmpeg extraction failed:', error);
+          if (onStatus) onStatus(`Could not extract media components: ${error?.message || 'error'}`, 0);
+          return false;
+        } finally {
+          try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
+          try { fs.unlinkSync(archivePath); } catch {}
+        }
       }
 
       // Verify installed tools
@@ -453,10 +552,13 @@ export class BinaryDownloader {
       const installed = Boolean(verifyFfmpeg.ok && verifyFfprobe.ok);
 
       if (onStatus) {
+        const failReason = !verifyFfmpeg.ok
+          ? `ffmpeg verification failed: ${verifyFfmpeg.error || 'could not run'}`
+          : `ffprobe verification failed: ${verifyFfprobe.error || 'could not run'}`;
         onStatus(
           installed
             ? `Media components ready (${verifyFfmpeg.version || 'FFmpeg Active'})`
-            : 'Installation incomplete.',
+            : failReason,
           installed ? 100 : 0
         );
       }
@@ -489,69 +591,98 @@ export class BinaryDownloader {
         return true;
       }
 
-      // aria2 publishes Windows builds only; elsewhere it is a system package,
-      // and downloads still work without it through the built-in downloader.
-      if (MIRRORS_ARIA2.length === 0) {
-        if (onStatus) onStatus(installHint('aria2c', process.platform), 100);
+      const plan = aria2Source(process.platform, process.arch);
+      if (!plan || plan.mirrors.length === 0) {
+        if (onStatus) onStatus(installHint('aria2c', process.platform), 0);
         return false;
       }
 
       const binaryName = process.platform === 'win32' ? 'aria2c.exe' : 'aria2c';
       const targetBinaryPath = path.join(this.binDir, binaryName);
-      const zipPath = path.join(this.binDir, 'aria2.zip');
 
       if (onStatus) onStatus('Connecting to high-speed aria2c mirrors...', 10);
 
-      try {
-        await FastChunkDownloader.download({
-          mirrors: MIRRORS_ARIA2,
-          targetPath: zipPath,
-          maxConnections: 4,
-          onProgress: (_p: DownloadProgress, statusText: string) => {
-            const mappedPercent = Math.min(85, Math.floor(10 + _p.percent * 0.75));
-            if (onStatus) onStatus(statusText, mappedPercent);
-          },
-        });
-      } catch (err: any) {
-        console.warn('[BinaryDownloader] aria2 zip download error:', err);
-      }
-
-      // If downloaded as direct executable or as zip archive:
-      if (fs.existsSync(zipPath)) {
-        // Check if the zipPath is actually a raw executable or a real zip
-        const extractDir = path.join(this.binDir, 'aria2-tmp');
+      if (plan.archive === 'raw') {
         try {
-          if (onStatus) onStatus('Extracting aria2c engine...', 90);
-          const extracted = this.extractZip(zipPath, extractDir);
-          if (extracted) {
-            const found = this.findFile(extractDir, 'aria2c.exe');
-            if (found) {
-              try { if (fs.existsSync(targetBinaryPath)) fs.unlinkSync(targetBinaryPath); } catch {}
-              fs.copyFileSync(found, targetBinaryPath);
-            }
-          }
-        } catch (e) {
-          console.warn('aria2c extraction error:', e);
-        } finally {
-          try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
-          try { fs.unlinkSync(zipPath); } catch {}
-        }
-      }
-
-      // If zip extraction didn't yield executable, try direct download to targetBinaryPath
-      if (!fs.existsSync(targetBinaryPath)) {
-        try {
-          if (onStatus) onStatus('Downloading aria2c direct binary...', 50);
           await FastChunkDownloader.download({
-            mirrors: ['https://raw.githubusercontent.com/dipenparmar12/cs3/main/bin/aria2c.exe'],
+            mirrors: plan.mirrors,
             targetPath: targetBinaryPath,
-            maxConnections: 2,
+            maxConnections: 4,
             onProgress: (_p: DownloadProgress, statusText: string) => {
-              if (onStatus) onStatus(statusText, Math.min(90, Math.floor(50 + _p.percent * 0.4)));
+              const mappedPercent = Math.min(90, Math.floor(10 + _p.percent * 0.8));
+              if (onStatus) onStatus(statusText, mappedPercent);
             },
           });
-        } catch {
-          /* best effort */
+        } catch (err: any) {
+          console.error('[BinaryDownloader] aria2c download failed:', err);
+          if (onStatus) onStatus(`aria2c download failed: ${err?.message || 'Network error'}`, 0);
+          return false;
+        }
+        this.prepareUnixBinary(targetBinaryPath);
+      } else {
+        const zipPath = path.join(this.binDir, 'aria2.zip');
+        let downloadErr: string | null = null;
+        try {
+          await FastChunkDownloader.download({
+            mirrors: plan.mirrors,
+            targetPath: zipPath,
+            maxConnections: 4,
+            onProgress: (_p: DownloadProgress, statusText: string) => {
+              const mappedPercent = Math.min(85, Math.floor(10 + _p.percent * 0.75));
+              if (onStatus) onStatus(statusText, mappedPercent);
+            },
+          });
+        } catch (err: any) {
+          downloadErr = err?.message || 'Network error';
+          console.warn('[BinaryDownloader] aria2 zip download error:', err);
+        }
+
+        if (fs.existsSync(zipPath)) {
+          const extractDir = path.join(this.binDir, 'aria2-tmp');
+          try {
+            if (onStatus) onStatus('Extracting aria2c engine...', 90);
+            const extracted = this.extractArchive(zipPath, extractDir);
+            if (extracted.ok) {
+              const found = this.findFile(extractDir, binaryName);
+              if (found) {
+                try { if (fs.existsSync(targetBinaryPath)) fs.unlinkSync(targetBinaryPath); } catch {}
+                fs.copyFileSync(found, targetBinaryPath);
+                this.prepareUnixBinary(targetBinaryPath);
+              } else {
+                downloadErr = `Archive did not contain ${binaryName}`;
+              }
+            } else {
+              downloadErr = `Could not extract aria2c archive: ${extracted.error || 'extractor missing'}`;
+            }
+          } catch (e: any) {
+            downloadErr = e?.message || 'Extraction error';
+            console.warn('aria2c extraction error:', e);
+          } finally {
+            try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
+            try { fs.unlinkSync(zipPath); } catch {}
+          }
+        }
+
+        // Windows-only legacy fallback to bare executable in repository
+        if (process.platform === 'win32' && !fs.existsSync(targetBinaryPath)) {
+          try {
+            if (onStatus) onStatus('Downloading aria2c direct binary...', 50);
+            await FastChunkDownloader.download({
+              mirrors: ['https://raw.githubusercontent.com/dipenparmar12/cs3/main/bin/aria2c.exe'],
+              targetPath: targetBinaryPath,
+              maxConnections: 2,
+              onProgress: (_p: DownloadProgress, statusText: string) => {
+                if (onStatus) onStatus(statusText, Math.min(90, Math.floor(50 + _p.percent * 0.4)));
+              },
+            });
+          } catch {
+            /* best effort */
+          }
+        }
+
+        if (!fs.existsSync(targetBinaryPath)) {
+          if (onStatus) onStatus(`aria2c setup failed: ${downloadErr || 'Download failed'}`, 0);
+          return false;
         }
       }
 
@@ -561,7 +692,7 @@ export class BinaryDownloader {
         onStatus(
           installed
             ? `aria2c engine configured successfully (${verify.version || 'Operational'})`
-            : 'aria2c setup failed.',
+            : `aria2c verification failed: ${verify.error || 'could not execute binary'}`,
           installed ? 100 : 0
         );
       }
@@ -615,14 +746,8 @@ export class BinaryDownloader {
         return false;
       }
 
-      // A downloaded file is not executable on macOS or Linux until it is made so.
-      if (process.platform !== 'win32' && fs.existsSync(targetBinaryPath)) {
-        try {
-          fs.chmodSync(targetBinaryPath, 0o755);
-        } catch {
-          /* reported by the test below */
-        }
-      }
+      // Mark executable and satisfy Apple silicon code-signing / quarantine checks.
+      this.prepareUnixBinary(targetBinaryPath);
 
       const verify = await this.testBinary('yt-dlp');
       const installed = Boolean(verify.ok && fs.existsSync(targetBinaryPath));
@@ -630,7 +755,7 @@ export class BinaryDownloader {
         onStatus(
           installed
             ? `yt-dlp configured successfully (v${verify.version || 'Active'})`
-            : 'yt-dlp setup failed.',
+            : `yt-dlp verification failed: ${verify.error || 'could not execute binary'}`,
           installed ? 100 : 0
         );
       }
@@ -734,14 +859,75 @@ export class BinaryDownloader {
         return true;
       }
 
+      if (process.platform === 'darwin') {
+        const macMirrors = mpvMacMirrors(process.arch);
+        if (macMirrors.length === 0) {
+          if (onStatus) onStatus(installHint('mpv', process.platform), 0);
+          return false;
+        }
+        const archivePath = path.join(this.binDir, 'mpv-macos.tar.gz');
+        if (onStatus) onStatus('Downloading the native playback engine for macOS (~22 MB)...', 8);
+        try {
+          await FastChunkDownloader.download({
+            mirrors: macMirrors,
+            targetPath: archivePath,
+            maxConnections: 6,
+            onProgress: (progress: DownloadProgress, statusText: string) => {
+              if (onStatus) onStatus(statusText, Math.min(85, Math.floor(8 + progress.percent * 0.77)));
+            },
+          });
+        } catch (error: any) {
+          console.error('[BinaryDownloader] macOS mpv download failed:', error);
+          if (onStatus) onStatus(`Download failed: ${error?.message || 'Network error'}`, 0);
+          return false;
+        }
+
+        if (onStatus) onStatus('Extracting mpv.app bundle...', 88);
+        const extractDir = path.join(this.binDir, 'mpv-tmp');
+        try {
+          const extracted = this.extractArchive(archivePath, extractDir);
+          if (!extracted.ok) {
+            if (onStatus) onStatus(`Could not extract mpv: ${extracted.error || 'tar failed'}`, 0);
+            return false;
+          }
+          const foundBundle = this.findDir(extractDir, 'mpv.app');
+          if (!foundBundle) {
+            if (onStatus) onStatus('Downloaded archive did not contain mpv.app.', 0);
+            return false;
+          }
+          const destBundle = path.join(this.binDir, 'mpv.app');
+          fs.rmSync(destBundle, { recursive: true, force: true });
+          // Rename preserves symlinks and bundled dylibs inside mpv.app.
+          fs.renameSync(foundBundle, destBundle);
+          const mpvExe = path.join(destBundle, 'Contents', 'MacOS', 'mpv');
+          this.prepareUnixBinary(mpvExe, destBundle);
+        } catch (error: any) {
+          console.warn('[BinaryDownloader] macOS mpv extraction failed:', error);
+          if (onStatus) onStatus(`Could not extract mpv: ${error?.message || 'error'}`, 0);
+          return false;
+        } finally {
+          try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
+          try { fs.unlinkSync(archivePath); } catch {}
+        }
+
+        const verified = await this.testBinary('mpv');
+        if (onStatus) {
+          onStatus(
+            verified.ok
+              ? `Native engine ready (${verified.version || 'mpv'}).`
+              : `mpv verification failed: ${verified.error || installHint('mpv', process.platform)}`,
+            verified.ok ? 100 : 0
+          );
+        }
+        return verified.ok;
+      }
+
       /**
-       * mpv is packaged everywhere but Windows, and the packaged build is the
-       * one with the platform's own hardware decoding wired up. Downloading a
-       * binary over the distribution's is how you end up with a player that
-       * cannot open VA-API.
+       * On Linux mpv comes from the distribution so VA-API / VDPAU / Wayland
+       * wiring matches the system libraries. Report the real install command.
        */
       if (process.platform !== 'win32') {
-        if (onStatus) onStatus(installHint('mpv', process.platform), 100);
+        if (onStatus) onStatus(installHint('mpv', process.platform), 0);
         return false;
       }
 
@@ -774,7 +960,8 @@ export class BinaryDownloader {
       if (onStatus) onStatus('Extracting the native playback engine...', 88);
       const extractDir = path.join(this.binDir, 'mpv-tmp');
       try {
-        if (!this.extractZip(archivePath, extractDir)) {
+        const extracted = this.extractArchive(archivePath, extractDir);
+        if (!extracted.ok) {
           if (onStatus) {
             onStatus('Could not extract the engine: this system has no 7-Zip-capable tar.', 0);
           }
@@ -841,28 +1028,52 @@ export class BinaryDownloader {
       const results: string[] = [];
 
       // Run download engines (aria2c + yt-dlp) and media components (ffmpeg)
+      let lastAria2 = '';
       onProgress?.('aria2c', 'Configuring aria2c...', 5);
-      const aria2Ok = await this.setupAria2((status, p) => onProgress?.('aria2c', status, p));
-      results.push(aria2Ok ? 'aria2c ready' : 'aria2c failed');
+      const aria2Ok = await this.setupAria2((status, p) => {
+        lastAria2 = status;
+        onProgress?.('aria2c', status, p);
+      });
+      results.push(aria2Ok ? 'aria2c ready' : `aria2c failed (${lastAria2 || 'unknown error'})`);
 
+      let lastYtDlp = '';
       onProgress?.('yt-dlp', 'Configuring yt-dlp...', 5);
-      const ytdlpOk = await this.setupYtDlp((status, p) => onProgress?.('yt-dlp', status, p));
-      results.push(ytdlpOk ? 'yt-dlp ready' : 'yt-dlp failed');
+      const ytdlpOk = await this.setupYtDlp((status, p) => {
+        lastYtDlp = status;
+        onProgress?.('yt-dlp', status, p);
+      });
+      results.push(ytdlpOk ? 'yt-dlp ready' : `yt-dlp failed (${lastYtDlp || 'unknown error'})`);
 
+      let lastFfmpeg = '';
       onProgress?.('ffmpeg', 'Configuring media components...', 5);
-      const ffmpegOk = await this.setupFfmpeg((status, p) => onProgress?.('ffmpeg', status, p));
-      results.push(ffmpegOk ? 'ffmpeg/ffprobe ready' : 'ffmpeg/ffprobe failed');
+      const ffmpegOk = await this.setupFfmpeg((status, p) => {
+        lastFfmpeg = status;
+        onProgress?.('ffmpeg', status, p);
+      });
+      results.push(ffmpegOk ? 'ffmpeg/ffprobe ready' : `ffmpeg/ffprobe failed (${lastFfmpeg || 'unknown error'})`);
 
       const allOk = aria2Ok && ytdlpOk && ffmpegOk;
       return {
         ok: allOk,
-        message: results.join(', '),
+        message: results.join('; '),
       };
     })().finally(() => {
       this.inFlightAll = null;
     });
 
     return this.inFlightAll;
+  }
+
+  private findDir(root: string, dirName: string): string | null {
+    if (!fs.existsSync(root)) return null;
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(root, entry.name);
+      if (entry.name.toLowerCase() === dirName.toLowerCase()) return full;
+      const nested = this.findDir(full, dirName);
+      if (nested) return nested;
+    }
+    return null;
   }
 
   private findFile(root: string, fileName: string): string | null {

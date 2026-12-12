@@ -75,12 +75,12 @@ export interface SmokeReport {
 
 /**
  * Which tools a package for this target carries itself — the same table as
- * `tools/package/verify-package.mjs` and `build-media-runtime.mjs`. ffmpeg is
- * everywhere but Apple silicon (no static build exists; Homebrew's is used);
- * mpv only on Windows (elsewhere the distribution's or Homebrew's).
+ * `tools/package/verify-package.mjs` and `build-media-runtime.mjs`. ffmpeg and
+ * ffprobe ship on every target (including Apple silicon); mpv ships on Windows
+ * (macOS installs mpv.app on demand; Linux uses the distribution package).
  */
-export function bundledTools(platform: string, arch: string): { ffmpeg: boolean; mpv: boolean } {
-  return { ffmpeg: !(platform === 'darwin' && arch === 'arm64'), mpv: platform === 'win32' };
+export function bundledTools(platform: string, _arch: string): { ffmpeg: boolean; mpv: boolean } {
+  return { ffmpeg: true, mpv: platform === 'win32' };
 }
 
 type ToolName = 'ffmpeg' | 'ffprobe' | 'mpv';

@@ -433,6 +433,17 @@ export function orderBinaryCandidates(options: OrderBinaryOptions): ToolCandidat
       origin: 'app-managed',
       label: 'App-managed',
     },
+    // On macOS `setupMpv` extracts a standalone `mpv.app` bundle into `binDir`
+    // so its bundled dylibs stay alongside the executable.
+    ...(platform === 'darwin' && options.name === 'mpv'
+      ? [
+          {
+            exePath: path.join(options.binDir, 'mpv.app', 'Contents', 'MacOS', 'mpv'),
+            origin: 'app-managed' as const,
+            label: 'App-managed (mpv.app)',
+          },
+        ]
+      : []),
     {
       exePath: path.join(options.cwdBinDir, exe),
       origin: 'app-managed',
@@ -802,9 +813,12 @@ export function probeManagedBinarySync(
 
   try {
     const { command, flag } = probeCommandForBinary(name, exePath, platform);
+    // Standalone PyInstaller yt-dlp unpacks embedded Python on cold start (and
+    // triggers macOS XProtect/Gatekeeper checks), which can exceed 6 seconds.
+    const timeout = name === 'yt-dlp' ? 15_000 : 6_000;
     const probe = spawnSync(command, [flag], {
       encoding: 'utf8',
-      timeout: 6_000,
+      timeout,
       windowsHide: true,
     });
     const out = `${probe.stdout ?? ''}${probe.stderr ?? ''}`;
@@ -835,7 +849,8 @@ export async function probeManagedBinaryAsync(
   }
 
   const { command, flag } = probeCommandForBinary(name, exePath, platform);
-  const res = await runToolOffThread(command, [flag], 8_000);
+  const timeout = name === 'yt-dlp' ? 20_000 : 8_000;
+  const res = await runToolOffThread(command, [flag], timeout);
   const outcome = evaluateBinaryProbe(name, `${res.stdout}${res.stderr}`, res.ok);
   if (answered(res)) {
     cache.set(cacheKey, exePath, outcome);

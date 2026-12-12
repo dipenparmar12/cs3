@@ -64,10 +64,10 @@ const check = (report: Report, id: string) => report.checks.find((c) => c.id ===
 const tests: Array<[string, () => Promise<void> | void]> = [];
 const test = (name: string, fn: () => Promise<void> | void) => tests.push([name, fn]);
 
-test('ffmpeg is expected in every package but Apple silicon; mpv only on Windows', () => {
+test('ffmpeg is expected in every package including Apple silicon; mpv only on Windows', () => {
   assert.deepEqual(bundledTools('win32', 'x64'), { ffmpeg: true, mpv: true });
   assert.deepEqual(bundledTools('darwin', 'x64'), { ffmpeg: true, mpv: false });
-  assert.deepEqual(bundledTools('darwin', 'arm64'), { ffmpeg: false, mpv: false });
+  assert.deepEqual(bundledTools('darwin', 'arm64'), { ffmpeg: true, mpv: false });
   assert.deepEqual(bundledTools('linux', 'arm64'), { ffmpeg: true, mpv: false });
 });
 
@@ -93,7 +93,7 @@ test("ffmpeg resolved from the machine rather than the package fails where one i
   assert.match(check(report, 'ffmpeg').detail, /not the copy this package should carry/);
 
   const appleSilicon = await run({ ...fallback(), target: { platform: 'darwin', arch: 'arm64' } });
-  assert.equal(appleSilicon.ok, true, 'Homebrew ffmpeg is the design there');
+  assert.equal(appleSilicon.ok, false, 'Apple silicon packages now bundle native arm64 ffmpeg');
 });
 
 test('a missing mpv fails only the Windows package', async () => {

@@ -4,7 +4,17 @@
  *   node --experimental-strip-types electron/platform/binarySources.test.mts
  */
 import assert from 'node:assert/strict';
-import { aria2Mirrors, extraSearchDirs, installHint, windowsTar, ytDlpAsset, ytDlpMirrors } from './binarySources.ts';
+import {
+  aria2Mirrors,
+  aria2Source,
+  extraSearchDirs,
+  ffmpegSources,
+  installHint,
+  mpvMacMirrors,
+  windowsTar,
+  ytDlpAsset,
+  ytDlpMirrors,
+} from './binarySources.ts';
 
 const tests: Array<[string, () => void]> = [];
 const test = (name: string, fn: () => void) => tests.push([name, fn]);
@@ -18,16 +28,92 @@ test('yt-dlp is the standalone build for each platform and architecture', () => 
   assert.equal(ytDlpAsset('freebsd', 'x64'), null);
 });
 
-test('no platform is ever handed a Windows executable it cannot run', () => {
-  for (const [platform, arch] of [['darwin', 'arm64'], ['linux', 'x64'], ['linux', 'arm64']]) {
-    assert.ok(ytDlpMirrors(platform, arch).every((m) => !(typeof m === 'string' ? m : m.url).endsWith('.exe')), platform);
-    assert.deepEqual(aria2Mirrors(platform), [], platform);
+test('no non-Windows platform is ever handed a Windows executable it cannot run', () => {
+  for (const [platform, arch] of [
+    ['darwin', 'arm64'],
+    ['darwin', 'x64'],
+    ['linux', 'x64'],
+    ['linux', 'arm64'],
+  ]) {
+    assert.ok(
+      ytDlpMirrors(platform, arch).every((m) => !(typeof m === 'string' ? m : m.url).endsWith('.exe')),
+      `yt-dlp ${platform}-${arch}`
+    );
+    const aria2 = aria2Source(platform, arch);
+    assert.ok(aria2 && aria2.mirrors.length > 0, `aria2 ${platform}-${arch}`);
+    assert.ok(
+      aria2.mirrors.every((m) => !/win-64bit|\.exe$/i.test(typeof m === 'string' ? m : m.url)),
+      `aria2 non-win ${platform}-${arch}`
+    );
+    const ffmpeg = ffmpegSources(platform, arch);
+    assert.ok(ffmpeg.length > 0, `ffmpeg ${platform}-${arch}`);
+    assert.ok(
+      ffmpeg.every((item) => item.mirrors.every((m) => !/win64|gyan\.dev/i.test(typeof m === 'string' ? m : m.url))),
+      `ffmpeg non-win ${platform}-${arch}`
+    );
   }
-  assert.ok(aria2Mirrors('win32').length > 0);
+  assert.ok(aria2Mirrors('win32', 'x64').length > 0);
+  assert.equal(aria2Source('freebsd', 'x64'), null);
+  assert.deepEqual(ffmpegSources('freebsd', 'x64'), []);
+});
+
+test('aria2 selects architecture-matched static builds with archive kinds', () => {
+  const macArm = aria2Source('darwin', 'arm64');
+  assert.equal(macArm?.archive, 'raw');
+  assert.match(typeof macArm!.mirrors[0] === 'string' ? macArm!.mirrors[0] : macArm!.mirrors[0].url, /darwin\/arm64/);
+
+  const macX64 = aria2Source('darwin', 'x64');
+  assert.equal(macX64?.archive, 'raw');
+  assert.match(typeof macX64!.mirrors[0] === 'string' ? macX64!.mirrors[0] : macX64!.mirrors[0].url, /darwin\/x64/);
+
+  const linuxX64 = aria2Source('linux', 'x64');
+  assert.equal(linuxX64?.archive, 'zip');
+  assert.match(typeof linuxX64!.mirrors[0] === 'string' ? linuxX64!.mirrors[0] : linuxX64!.mirrors[0].url, /x86_64-linux-musl/);
+
+  const linuxArm = aria2Source('linux', 'arm64');
+  assert.equal(linuxArm?.archive, 'zip');
+  assert.match(typeof linuxArm!.mirrors[0] === 'string' ? linuxArm!.mirrors[0] : linuxArm!.mirrors[0].url, /aarch64-linux-musl/);
+});
+
+test('ffmpeg sources provide native builds for Apple silicon, Intel Mac, Linux x64/arm64, and Windows', () => {
+  const macArm = ffmpegSources('darwin', 'arm64');
+  assert.equal(macArm.length, 2);
+  assert.deepEqual(macArm.map((x) => x.tools), [['ffmpeg'], ['ffprobe']]);
+  assert.match(String(macArm[0].mirrors[0]), /macos\/arm64\/release\/ffmpeg\.zip$/);
+  assert.match(String(macArm[1].mirrors[0]), /macos\/arm64\/release\/ffprobe\.zip$/);
+
+  const macX64 = ffmpegSources('darwin', 'x64');
+  assert.equal(macX64.length, 2);
+  assert.match(String(macX64[0].mirrors[0]), /macos\/amd64\/release\/ffmpeg\.zip$/);
+
+  const linuxArm = ffmpegSources('linux', 'arm64');
+  assert.equal(linuxArm.length, 1);
+  assert.equal(linuxArm[0].archive, 'tar.xz');
+  assert.match(String(linuxArm[0].mirrors[0]), /linuxarm64-gpl\.tar\.xz$/);
+
+  const linuxX64 = ffmpegSources('linux', 'x64');
+  assert.equal(linuxX64.length, 1);
+  assert.equal(linuxX64[0].archive, 'tar.xz');
+  assert.match(String(linuxX64[0].mirrors[0]), /linux64-gpl\.tar\.xz$/);
+});
+
+test('mpv macOS mirrors return arch-matched stolendata bundles', () => {
+  assert.match(String(mpvMacMirrors('arm64')[0]), /mpv-arm64-latest\.tar\.gz$/);
+  assert.match(String(mpvMacMirrors('x64')[0]), /mpv-latest\.tar\.gz$/);
+  assert.deepEqual(mpvMacMirrors('ia32'), []);
 });
 
 test('a third-party mirror is only listed with the digest that verifies it (SEC-03)', () => {
-  for (const mirrors of [ytDlpMirrors('win32', 'x64'), ytDlpMirrors('linux', 'arm64'), aria2Mirrors('win32')]) {
+  for (const mirrors of [
+    ytDlpMirrors('win32', 'x64'),
+    ytDlpMirrors('darwin', 'arm64'),
+    ytDlpMirrors('linux', 'arm64'),
+    aria2Mirrors('win32', 'x64'),
+    aria2Mirrors('darwin', 'arm64'),
+    aria2Mirrors('darwin', 'x64'),
+    aria2Mirrors('linux', 'x64'),
+    aria2Mirrors('linux', 'arm64'),
+  ]) {
     for (const mirror of mirrors) {
       const url = typeof mirror === 'string' ? mirror : mirror.url;
       if (!/^https:\/\/(github\.com|[a-z.]*githubusercontent\.com)\//.test(url)) {

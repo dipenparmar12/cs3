@@ -261,6 +261,25 @@ test('pairedSystemDir prefers ffprobe beside the resolved system ffmpeg', () => 
   assert.equal(resolved.path, path.join('/opt/ffmpeg/bin', 'ffprobe'));
 });
 
+test('macOS mpv candidates include app-managed mpv.app bundle inside binDir', () => {
+  const candidates = orderBinaryCandidates({
+    name: 'mpv',
+    preferBundled: false,
+    bundledDirs: ['/app/resources/media'],
+    binDir: '/Users/a/Library/Application Support/CS3/bin',
+    cwdBinDir: '/cwd/bin',
+    systemDirs: ['/opt/homebrew/bin'],
+    platform: 'darwin',
+  });
+  const bundleCandidate = candidates.find((c) => c.exePath.includes('mpv.app'));
+  assert.ok(bundleCandidate, 'expected mpv.app candidate inside app-managed binDir');
+  assert.equal(bundleCandidate.origin, 'app-managed');
+  assert.equal(
+    bundleCandidate.exePath,
+    path.join('/Users/a/Library/Application Support/CS3/bin', 'mpv.app', 'Contents', 'MacOS', 'mpv')
+  );
+});
+
 test('preferBundled env parser handles truthy and falsy values', () => {
   assert.equal(preferBundledFromEnv({ CS3_PREFER_BUNDLED: '1' }), true);
   assert.equal(preferBundledFromEnv({ CS3_PREFER_BUNDLED: 'true' }), true);

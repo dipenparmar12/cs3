@@ -276,9 +276,17 @@ export const UnifiedComponentManager: React.FC = () => {
           message: 'Installing aria2c and yt-dlp...',
           percent: 10,
         });
-        await window.cloudstream?.setupAria2?.();
-        await window.cloudstream?.setupYtDlp?.();
-        flash('Download engines installed and ready.');
+        const aria2Res = await window.cloudstream?.setupAria2?.();
+        const ytdlpRes = await window.cloudstream?.setupYtDlp?.();
+        if (aria2Res?.ok && ytdlpRes?.ok) {
+          flash('Download engines installed and ready.');
+        } else {
+          const issues = [
+            aria2Res && !aria2Res.ok ? aria2Res.message || 'aria2c installation failed' : null,
+            ytdlpRes && !ytdlpRes.ok ? ytdlpRes.message || 'yt-dlp installation failed' : null,
+          ].filter(Boolean);
+          flash(issues.join(' · ') || 'Some download engines could not be installed.');
+        }
       } else if (key === 'media') {
         setActiveProgress({
           component: 'media',
@@ -287,12 +295,19 @@ export const UnifiedComponentManager: React.FC = () => {
           percent: 10,
         });
         const res = await window.cloudstream?.setupFfmpeg?.();
-        flash(res?.ok ? 'Media components installed.' : (res?.message || 'Installation finished.'));
+        flash(res?.ok ? 'Media components installed.' : (res?.message || 'Installation failed.'));
       }
     } catch (err: any) {
       flash('Installation failed: ' + (err?.message || 'Error occurred'));
     } finally {
       setBusyMap((prev) => ({ ...prev, [key]: false }));
+      setActiveProgress((prev) => {
+        if (!prev || prev.step === 'completed') return prev;
+        if (prev.component === key) return null;
+        if (key === 'downloads' && (prev.component === 'aria2c' || prev.component === 'yt-dlp')) return null;
+        if (key === 'media' && prev.component === 'ffmpeg') return null;
+        return prev;
+      });
       await refreshStatus();
     }
   };

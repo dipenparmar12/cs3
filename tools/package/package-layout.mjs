@@ -75,13 +75,14 @@ export const RELEASE_TARGETS = [
 ];
 
 /**
- * The tools a package for this target carries itself: ffmpeg everywhere but
- * Apple silicon (no static arm64 build; Homebrew's is used), mpv only on
- * Windows (elsewhere the distribution's or Homebrew's, wired to the GPU).
+ * The tools a package for this target carries itself: ffmpeg and ffprobe on
+ * every target (including Apple silicon, using native arm64 static builds),
+ * and mpv on Windows (on macOS it downloads on demand; on Linux the
+ * distribution's package keeps VA-API/VDPAU wired).
  * The same table as `electron/smokeTest.ts` `bundledTools`.
  */
-export function bundledTools(platform, arch) {
-  return { ffmpeg: !(platform === 'darwin' && arch === 'arm64'), mpv: platform === 'win32' };
+export function bundledTools(platform, _arch) {
+  return { ffmpeg: true, mpv: platform === 'win32' };
 }
 
 const ELF_MACHINE = { 0x03: 'ia32', 0x28: 'arm', 0x3e: 'x64', 0xb7: 'arm64' };

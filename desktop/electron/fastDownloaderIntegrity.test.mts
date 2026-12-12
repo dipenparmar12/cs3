@@ -11,6 +11,8 @@ test('publishers are first-party; a proxy mirror is not', () => {
   assert.equal(isFirstPartyMirror('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'), true);
   assert.equal(isFirstPartyMirror('https://objects.githubusercontent.com/x'), true);
   assert.equal(isFirstPartyMirror('https://www.gyan.dev/ffmpeg/builds/x.zip'), true);
+  assert.equal(isFirstPartyMirror('https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip'), true);
+  assert.equal(isFirstPartyMirror('https://laboratory.stolendata.net/~djinn/mpv_osx/mpv-arm64-latest.tar.gz'), true);
   assert.equal(isFirstPartyMirror('https://ghproxy.net/https://github.com/a/b'), false);
   assert.equal(isFirstPartyMirror('http://github.com/a'), false); // no TLS, no trust
   assert.equal(isFirstPartyMirror('https://github.com.evil.example/a'), false);

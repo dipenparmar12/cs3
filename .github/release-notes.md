@@ -15,8 +15,8 @@
 ### First launch
 
 - **Windows**: the packages are not code-signed, so SmartScreen may say "Windows protected your PC" — choose *More info → Run anyway*.
-- **macOS**: the app is not notarised. Open it with right-click → *Open* the first time, or run `xattr -dr com.apple.quarantine "/Applications/CloudStream 3 Desktop.app"`. On Apple silicon, install ffmpeg with `brew install ffmpeg`; mpv (`brew install mpv`) adds the native engine for formats the built-in player cannot decode.
-- **Linux**: make the AppImage executable (`chmod +x CS3-*.AppImage`). It needs FUSE 2 (`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04), or run it with `--appimage-extract-and-run`; on Ubuntu 23.10 and later, started from a terminal it may also need `--no-sandbox`. The `.deb` needs neither. The native engine and the fast downloader come from your distribution: `sudo apt install mpv aria2` (the `.deb` recommends both).
+- **macOS**: the app is not notarised. Open it with right-click → *Open* the first time, or run `xattr -dr com.apple.quarantine "/Applications/CloudStream 3 Desktop.app"`. FFmpeg and FFprobe ship inside both the Apple silicon and Intel packages; download tools (`aria2c`, `yt-dlp`) and the native player (`mpv`) can be installed in-app from Settings, or via Homebrew (`brew install mpv aria2`).
+- **Linux**: make the AppImage executable (`chmod +x CS3-*.AppImage`). It needs FUSE 2 (`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04), or run it with `--appimage-extract-and-run`; on Ubuntu 23.10 and later, started from a terminal it may also need `--no-sandbox`. The `.deb` needs neither. FFmpeg and FFprobe ship in the package, and `aria2c` / `yt-dlp` install in-app from Settings; for hardware-accelerated native playback install your distribution's `mpv` package (e.g. `sudo apt install mpv` — the `.deb` recommends it).
 
 Everything you set up — repositories, extensions, library, history — is kept across updates.
 
