@@ -217,10 +217,14 @@ jobs:
           node tools/package/build-installer.mjs --fast --arch ${{ matrix.arch }} --version "$VERSION"
       - name: Upload Sentry source maps
         if: vars.CS3_SENTRY_DSN != '' && matrix.label == 'linux-x64'
+        # Source maps only make crash reports readable; a Sentry outage or a bad
+        # token must not hold back a release (v1.0.0 stopped here on a 401).
+        continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG || 'dipenapps' }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'cs3-desktop' }}
+          SENTRY_URL: ${{ vars.SENTRY_URL || 'https://de.sentry.io' }}
         working-directory: desktop
         shell: bash
         run: |
@@ -392,10 +396,12 @@ jobs:
           gh release edit "v$VERSION" --repo "${{ github.repository }}" --draft=false "${latest[@]}"
       - name: Associate the published release with its commit in Sentry
         if: vars.CS3_SENTRY_DSN != ''
+        continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG || 'dipenapps' }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'cs3-desktop' }}
+          SENTRY_URL: ${{ vars.SENTRY_URL || 'https://de.sentry.io' }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then exit 0; fi

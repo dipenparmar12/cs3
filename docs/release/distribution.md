@@ -77,6 +77,24 @@ An Apple Developer Program membership (paid), a **Developer ID Application** cer
 
 The build signs with the hardened runtime and `desktop/build/entitlements.mac.plist`. That grants JIT and unsigned executable memory (V8 and the bundled JRE generate code) and disables library validation (the JRE's own dylibs, third-party media binaries), and nothing else. electron-builder notarises and staples when the Apple variables are present.
 
+### Sentry (crash reports with readable stack traces)
+
+Optional. Without it a release builds and ships; crash reports just point into minified code. The organisation (`dipenapps`) is in Sentry's **EU region**, so the CLI talks to `https://de.sentry.io` (`SENTRY_URL`, overridable by a repository variable of that name).
+
+- Repository **variable** `CS3_SENTRY_DSN`: the project's DSN (Project → Settings → Client Keys). Turns Sentry on in the build. A DSN is not a secret; it is compiled into the app.
+- Repository **secret** `SENTRY_AUTH_TOKEN`: an **organization token** (Settings → Developer Settings → Organization Tokens → Create New Token). It carries only `org:ci`, which covers source map upload and release creation, and it records its region, so it cannot be sent to the wrong one. A personal token works only with *Project: Read & Write* and *Release: Admin*, and is tied to one person; prefer the organisation token.
+- Optional variables `SENTRY_ORG` (default `dipenapps`), `SENTRY_PROJECT` (default `cs3-desktop`).
+
+Set or replace the token without it ever appearing on screen or in shell history (`gh` prompts for the value):
+
+```powershell
+gh secret set SENTRY_AUTH_TOKEN --repo dipenparmar12/cs3
+```
+
+Where it is used: the `linux-x64` build uploads `dist/` and `dist-electron/` source maps for release `cs3-desktop@<version>` (dist = the build id), and the publish job creates and finalises that release against the commit. Both steps are `continue-on-error`: a bad token, a Sentry outage or a 401 (how v1.0.0's first run stopped, 2026-12-12) leaves a release without source maps, never without packages. Look for the step's warning in the run.
+
+To fill in source maps for a version whose upload failed: fix the token, then re-run that tag's failed jobs (`gh run rerun <run-id> --failed`). The re-run builds the same commit, whose hash is the build id (`--dist`) the shipped app reports, so its maps match. Maps from a different commit never match.
+
 ### Turning signing on as a requirement
 
 Once credentials work, set the repository variable **`REQUIRE_SIGNING=true`**. From then on, a Windows or macOS build whose final artifacts are not validly signed **fails**, so a signing failure cannot become a release.
