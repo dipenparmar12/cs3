@@ -35,7 +35,8 @@
     "dist:linux": "node ../tools/package/build-installer.mjs",
     "e2e:providers": "node ../tools/e2e/provider-e2e.mjs",
     "e2e:network": "node ../tools/e2e/network-resilience.mjs",
-    "e2e:sources": "node ../tools/e2e/source-discovery.mjs"
+    "e2e:sources": "node ../tools/e2e/source-discovery.mjs",
+    "e2e:search": "node --experimental-strip-types ../tools/e2e/search-e2e.mjs"
   },
   "//trustedDependencies": "webtorrent pulls in native modules (node-datachannel for WebRTC peers, utp-native for uTP). Their install scripts MUST run or the app fails at runtime with 'Cannot find module node_datachannel.node'. These also need rebuilding per platform/arch against the Electron ABI before packaging.",
   "//overrides": "webtorrent's tracker client nests its own ws; trackers are third parties, and ws below 8.23.0 can be made to exhaust memory with pings (GHSA-37g9-w4hg-h9qr). Every dependent declares ws 8.",

@@ -60,3 +60,5 @@ desktop/release
 
 # Provider audit runs: journals and reports from live sites, never committed (anchored).
 /tools/audit/runs/
+# Extension search runs (`search-e2e.mjs`): reports and a translation cache (anchored).
+/tools/e2e/runs/

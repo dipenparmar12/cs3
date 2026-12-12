@@ -77,11 +77,16 @@ function resolveJava(explicit) {
 
 /** Line-delimited JSON-RPC over the sidecar's stdio. Same protocol as the app. */
 class Sidecar {
-  /** `heapMb`: the provider audit passes the app's own (`cs3/jvmHeap.ts`). */
-  constructor(java, dataDir, { heapMb = 768 } = {}) {
+  /**
+   * `heapMb`: the provider audit passes the app's own (`cs3/jvmHeap.ts`).
+   * `wrap(java, javaArgs)` returns the `{ command, args }` to spawn instead:
+   * `search-e2e.mjs` starts the runtime through the sandbox launcher with it.
+   */
+  constructor(java, dataDir, { heapMb = 768, wrap = null } = {}) {
     this.java = java;
     this.dataDir = dataDir;
     this.heapMb = heapMb;
+    this.wrap = wrap;
     this.pending = new Map();
     this.nextId = 1;
     this.buffer = '';
@@ -91,21 +96,33 @@ class Sidecar {
   start() {
     const jar = path.join(SIDECAR_TARGET, 'cs3-sidecar.jar');
     if (!fs.existsSync(jar)) throw new Error(`${jar} is missing — mvn -f sidecar/pom.xml package`);
-    fs.mkdirSync(this.dataDir, { recursive: true });
-    this.proc = spawn(
-      this.java,
-      [
-        `-Xmx${this.heapMb}m`,
-        '-Djava.library.path=',
-        '-Dfile.encoding=UTF-8',
-        '-cp',
-        [jar, path.join(SIDECAR_TARGET, 'lib', '*')].join(path.delimiter),
-        'com.cloudstream.desktop.sidecar.Main',
-        `--data-dir=${this.dataDir}`,
-        `--runtime-classpath=${path.join(REPO_ROOT, 'sidecar', 'runtime')}`,
-      ],
-      { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
-    );
+    const tmp = path.join(this.dataDir, 'tmp');
+    fs.mkdirSync(tmp, { recursive: true });
+    const javaArgs = [
+      `-Xmx${this.heapMb}m`,
+      '-Djava.library.path=',
+      '-Dfile.encoding=UTF-8',
+      // Inside the data dir: a sandboxed JVM may write nowhere else, and a crash report is found here.
+      `-Djava.io.tmpdir=${tmp}`,
+      `-XX:ErrorFile=${path.join(tmp, 'hs_err_pid%p.log')}`,
+      '-cp',
+      [jar, path.join(SIDECAR_TARGET, 'lib', '*')].join(path.delimiter),
+      'com.cloudstream.desktop.sidecar.Main',
+      `--data-dir=${this.dataDir}`,
+      `--runtime-classpath=${path.join(REPO_ROOT, 'sidecar', 'runtime')}`,
+    ];
+    const { command, args } = this.wrap ? this.wrap(this.java, javaArgs) : { command: this.java, args: javaArgs };
+    this.proc = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    this.exitCode = null;
+    this.proc.on('exit', (code) => {
+      this.exitCode = code ?? -1;
+      // A dead runtime answers nothing: settle every waiting call now rather than at its timeout.
+      for (const [id, entry] of this.pending) {
+        clearTimeout(entry.timer);
+        entry.resolve({ ok: false, error: `runtime exited with code ${this.exitCode}` });
+        this.pending.delete(id);
+      }
+    });
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', (chunk) => this.onStdout(chunk));
     this.proc.stderr.setEncoding('utf8');
@@ -140,6 +157,7 @@ class Sidecar {
 
   call(method, params = {}, timeoutMs = CALL_TIMEOUT_MS) {
     const id = String(this.nextId++);
+    if (this.exitCode != null) return Promise.resolve({ ok: false, error: `runtime exited with code ${this.exitCode}` });
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
