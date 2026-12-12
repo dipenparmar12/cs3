@@ -8424,9 +8424,23 @@ const appUpdates = new AppUpdateService({
       return;
     }
     if (process.platform === 'linux' && file.endsWith('.AppImage')) {
-      // A new AppImage replaces nothing: it is made runnable, started, and this copy quits.
+      // The new AppImage takes the running one's place (a rename over a running
+      // file is allowed on Linux), so the viewer's shortcuts open the new version.
+      // Without write access to that folder it is started from where it was saved.
       fs.chmodSync(file, 0o755);
-      spawn(file, [], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
+      let target = file;
+      const running = process.env.APPIMAGE;
+      if (running) {
+        try {
+          await fs.promises.copyFile(file, `${running}.update`);
+          await fs.promises.chmod(`${running}.update`, 0o755);
+          await fs.promises.rename(`${running}.update`, running);
+          target = running;
+        } catch (error) {
+          logger.warn('app', 'app_update_appimage_in_place_failed', { reason: describeError(error) });
+        }
+      }
+      spawn(target, [], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
       setTimeout(() => app.quit(), 1_000);
       return;
     }

@@ -37,7 +37,7 @@ export const AppUpdateNotice: React.FC<{ held: boolean }> = ({ held }) => {
               variant="prominent"
               onClick={() => {
                 setNotesOpen(false);
-                void window.cloudstream?.openAppUpdateDownload?.();
+                void window.cloudstream?.downloadAppUpdate?.();
               }}
             >
               Download
