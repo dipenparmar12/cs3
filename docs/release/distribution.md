@@ -95,6 +95,39 @@ Where it is used: the `linux-x64` build uploads `dist/` and `dist-electron/` sou
 
 To fill in source maps for a version whose upload failed: fix the token, then re-run that tag's failed jobs (`gh run rerun <run-id> --failed`). The re-run builds the same commit, whose hash is the build id (`--dist`) the shipped app reports, so its maps match. Maps from a different commit never match.
 
+### Google Analytics (usage analytics)
+
+Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers still choose it themselves: Settings → Privacy, off by default (`PRIVACY.md`).
+
+1. Google Analytics → Admin → Data streams → the stream (`G-DKBYRHZX4E` is the default the relay uses) → **Measurement Protocol API secrets** → Create. Copy the secret.
+2. Generate the relay and paste it into a new Apps Script project (script.google.com) as `Code.gs`:
+   ```powershell
+   node tools/telemetry/apps-script.mjs > Code.gs
+   ```
+3. In the Apps Script project: Project Settings → **Script properties**: `GA4_API_SECRET` = the secret; optional `GA4_MEASUREMENT_ID` for another stream.
+4. Deploy → New deployment → **Web app**, Execute as *Me*, Who has access *Anyone*. Copy the `/exec` URL. A changed script needs Deploy → Manage deployments → Edit → New version, or the URL keeps serving the old code.
+5. Repository **variable** `CS3_ANALYTICS_URL` = that URL (not a secret: it is compiled into the app and only accepts the validated event shape):
+   ```powershell
+   gh variable set CS3_ANALYTICS_URL --repo dipenparmar12/cs3 --body "https://script.google.com/macros/s/<id>/exec"
+   ```
+
+The next tagged build carries it. A build made before the variable existed sends nothing, whatever the viewer chooses.
+
+### Repository settings the pipeline relies on
+
+Settings that only the owner can change, and what each must be:
+
+| Where | Setting | Why |
+|---|---|---|
+| Settings → Actions → General → Actions permissions | Allow all actions, or allow `softprops/action-gh-release`, `signpath/*` and the `actions/*` ones | The release uses them |
+| Settings → Actions → General → Workflow permissions | Either choice works | Each job asks for what it needs; only the publish job gets `contents: write` |
+| Settings → Secrets and variables → Actions | `CS3_SENTRY_DSN`, `CS3_ANALYTICS_URL` (variables); `SENTRY_AUTH_TOKEN` (secret); signing ones when ready | Above |
+| Settings → General → Releases | Leave *immutable releases* off unless a release never needs re-uploading | The publish job drafts, uploads, then publishes |
+
+**Do not push to `master` while a release or beta run is building.** `GITHUB_TOKEN` may create a tag only at a branch head. A tag push no longer names its commit when creating the release, so it is safe (fixed after v1.0.0 and v1.0.1 both failed publishing with `403 Resource not accessible by integration` on 2026-12-12, each because `master` had moved on during its build). A beta run still names its commit, because its tag does not exist yet: pushing to `master` during a beta build fails it the same way. Re-run it, or wait for it to finish before pushing.
+
+A run that failed after building can be finished without rebuilding: `gh run rerun <run-id> --failed`. It runs with the workflow file from the tag's own commit, so a workflow fix needs a new tag.
+
 ### Turning signing on as a requirement
 
 Once credentials work, set the repository variable **`REQUIRE_SIGNING=true`**. From then on, a Windows or macOS build whose final artifacts are not validly signed **fails**, so a signing failure cannot become a release.

@@ -371,7 +371,12 @@ jobs:
           # The tag for a called (beta) run, which has no tag of its own; a tag
           # push names the same tag it was started by.
           tag_name: v${{ needs.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
+          # Only a called (beta) run has no tag yet and must name the commit. A
+          # pushed tag already exists, and naming its commit makes GitHub check
+          # that GITHUB_TOKEN may create a ref there: allowed only at a branch
+          # head, so a commit pushed to master during the build turned the
+          # publish into a 403 (v1.0.0 and v1.0.1, 2026-12-12).
+          target_commitish: ${{ github.event_name != 'push' && github.sha || '' }}
           draft: true
           name: CloudStream 3 Desktop ${{ needs.version.outputs.version }}
           generate_release_notes: true
