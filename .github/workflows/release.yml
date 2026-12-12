@@ -216,11 +216,11 @@ jobs:
           done
           node tools/package/build-installer.mjs --fast --arch ${{ matrix.arch }} --version "$VERSION"
       - name: Upload Sentry source maps
-        if: vars.CS3_SENTRY_DSN != ''
+        if: vars.CS3_SENTRY_DSN != '' && matrix.label == 'linux-x64'
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: dipenapps
-          SENTRY_PROJECT: cs3-desktop
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'dipenapps' }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'cs3-desktop' }}
         working-directory: desktop
         shell: bash
         run: |
@@ -229,8 +229,8 @@ jobs:
             exit 0
           fi
           CLI=(bunx --package @sentry/cli@4.8.0 sentry)
-          "${CLI[@]}" sourcemap upload --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist' dist
-          "${CLI[@]}" sourcemap upload --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist-electron' dist-electron
+          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist' dist
+          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist-electron' dist-electron
       # Windows signing through SignPath Foundation (free for open source),
       # once the repository variables name a SignPath project. The installer
       # and portable exe go up as one artifact; SignPath's artifact
@@ -394,9 +394,11 @@ jobs:
         if: vars.CS3_SENTRY_DSN != ''
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'dipenapps' }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || 'cs3-desktop' }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then exit 0; fi
-          npx --yes --package=@sentry/cli@4.8.0 sentry release create "dipenapps/cs3-desktop@$VERSION" \
-            --project cs3-desktop --ref "$GITHUB_SHA" --finalize \
+          npx --yes --package=@sentry/cli@4.8.0 sentry release create "$SENTRY_ORG/cs3-desktop@$VERSION" \
+            --project "$SENTRY_PROJECT" --ref "$GITHUB_SHA" --finalize \
             --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION"

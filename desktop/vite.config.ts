@@ -126,6 +126,7 @@ export default defineConfig({
         vite: {
           build: {
             outDir: 'dist-electron',
+            sourcemap: telemetrySourceMaps,
             /*
              * CommonJS, as `preload.cjs`: the window runs sandboxed (audit
              * SEC-01), and a sandboxed preload cannot be an ES module. Set on
