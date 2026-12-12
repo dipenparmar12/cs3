@@ -23,6 +23,7 @@ directories:
 files:
   - dist/**/*
   - dist-electron/**/*
+  - '!{dist,dist-electron}/**/*.map'
   - node_modules/**/*
 
 # The end user installs one thing and streams. That means the JVM, the sidecar

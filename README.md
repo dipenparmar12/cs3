@@ -457,7 +457,9 @@ Windows releases are being prepared for free code signing provided by [SignPath.
 
 Signed files are built by this repository's [release workflow](.github/workflows/release.yml) from the tagged source, and every signing request is approved by hand.
 
-**Privacy.** The app sends nothing to its developers: no telemetry, no analytics, no accounts. It connects to other services only to do what you use it for: the catalogues behind search and title pages (Cinemeta, TVmaze, AniList, Wikidata, Wikipedia), OpenSubtitles for subtitles, torrent peers and indexers, the extension repositories you add and the sites their extensions reach, and GitHub once a day to check for app and extension updates (Settings turns both off). Those services' own privacy policies apply to what they receive.
+**Privacy.** Optional error reports, performance diagnostics and usage analytics start off. Choose each separately in Settings → Privacy. Sharing pauses during Incognito and while adult content is enabled. Read the [privacy notice](PRIVACY.md) for data categories, recipients and controls.
+
+**Updates.** CloudStream checks GitHub after launch and daily while running. It downloads available updates in the background and verifies their SHA-256 checksums. On an installed Windows copy, choose **Restart to update** to run the installer silently. Other package types open the downloaded update for you to finish. Settings → About → Updates lets you disable downloads or automatic checks and choose a release channel.
 
 ---
 

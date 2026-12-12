@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
+import { scopedLogger } from './logging/logger.ts';
 import {
   DATASTORE_VALUE_TYPES,
   rowsFromBuckets,
@@ -71,6 +72,7 @@ export class DatastoreManager {
 
   // Non-transferable Android key grammar patterns (tokens, ephemeral state, device IDs)
   private nonTransferableKeyPatterns: RegExp[] = [
+    /^telemetry_/i,
     /token/i,
     /session_id/i,
     /device_id/i,
@@ -178,6 +180,7 @@ export class DatastoreManager {
       this.writeSync();
     } catch (e) {
       console.error('Failed to save datastore:', e);
+      scopedLogger('app').error('datastore_write_failed');
     }
   }
 
@@ -227,6 +230,7 @@ export class DatastoreManager {
         this.persistedRevision = revision;
       } catch (e) {
         console.error('Failed to save datastore:', e);
+        scopedLogger('app').error('datastore_write_failed');
       }
     });
     return this.writing;

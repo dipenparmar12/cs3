@@ -156,6 +156,7 @@ import type {
   PlaybackDiagnosticEvent,
   PlaybackStreamRequest,
   PlaybackStreamResponse,
+import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
   RendererCapabilities,
   SourceCapabilityModel,
   PlaybackRuntimeReport,
@@ -421,6 +422,11 @@ export interface CloudStreamElectronAPI {
     callback: (
       state: Partial<AdultStateSnapshot> & { mode: 'off' | 'ask' | 'on'; allowed: boolean }
     ) => void
+  getTelemetrySettings: () => Promise<TelemetrySettings>;
+  setTelemetryConsent: (key: keyof TelemetryConsent, enabled: boolean) => Promise<TelemetrySettings>;
+  resetTelemetryIdentity: () => Promise<TelemetrySettings>;
+  recordTelemetryScreen: (screen: TelemetryScreen) => Promise<void>;
+  reportRendererError: (failure: RendererFailure, stack?: string) => Promise<void>;
   ) => () => void;
   /** Saves a subtitle to the subtitle folder; reuses an existing copy unless `refresh`. */
   downloadSubtitle: (request: SubtitleDownloadRequest) => Promise<Envelope & { entry: SavedSubtitle | null; reused: boolean }>;
@@ -2294,6 +2300,11 @@ const api: CloudStreamElectronAPI = {
   startPlayback: (request, title, episodeTitle, options) =>
     ipcRenderer.invoke('playback:start', request, title, episodeTitle, options),
   playbackPlayNow: (sessionId) => ipcRenderer.invoke('playback:playNow', sessionId),
+  getTelemetrySettings: () => ipcRenderer.invoke('telemetry:getSettings'),
+  setTelemetryConsent: (key, enabled) => ipcRenderer.invoke('telemetry:setConsent', key, enabled),
+  resetTelemetryIdentity: () => ipcRenderer.invoke('telemetry:resetIdentity'),
+  recordTelemetryScreen: (screen) => ipcRenderer.invoke('telemetry:screen', screen),
+  reportRendererError: (failure, stack) => ipcRenderer.invoke('telemetry:rendererError', failure, stack),
   skipPlaybackSource: (sessionId, reason, verdict) =>
     ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict),
   playbackSelectSource: (sessionId, infoHash) =>

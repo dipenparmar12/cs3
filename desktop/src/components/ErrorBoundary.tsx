@@ -25,6 +25,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error('Unhandled UI Error caught by ErrorBoundary:', error, errorInfo);
+    void window.cloudstream?.reportRendererError('react_boundary', error.stack?.slice(0, 12_000)).catch(() => undefined);
     this.setState({ errorInfo });
   }
 

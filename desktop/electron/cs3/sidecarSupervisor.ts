@@ -400,6 +400,7 @@ export class SidecarSupervisor {
   }
 
   private onExit(code: number | null, signal: string | null): void {
+    if (this.proc && (code !== 0 || signal)) sidecarLog.error('sidecar_crashed', { code, signal });
     this.proc = null;
     const detail = `exit code ${code ?? 'none'}${signal ? `, signal ${signal}` : ''}`;
     this.failAllPending(

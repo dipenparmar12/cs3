@@ -36,7 +36,7 @@ startup.watch();
  */
 const endServiceGraph = startup.span('constructServices');
 
-import { app, BrowserWindow, ipcMain, dialog, Menu, net, screen, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, net, powerMonitor, screen, session, shell } from 'electron';
 import { byteStringHeaders, isElectronHeaderByteStringError } from './util/headerBytes.ts';
 import { SMOKE_LAUNCH_KEY, prepareSmokeTest, runSmokeTest, smokeTestRequested } from './smokeTest.ts';
 import { appMayUse } from './security/permissions.ts';
@@ -110,6 +110,9 @@ import { PlaybackEngine } from './media/playbackEngine';
 import { InspectionStore } from './media/inspectionStore';
 import {
   answered,
+import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
+import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
+import { rendererFailures } from '../src/types/telemetry.ts';
   fingerprintOf,
   runToolOffThread,
   sameBinary,
@@ -366,7 +369,41 @@ function profileDataDir(profileId: string): string {
         console.warn(`[ipc] refused ${channel} from a page that is not the app`);
         throw new Error('Refused: this page is not part of the app.');
       }
-      return runAsProfile(activeProfileId(), () => listener(event, ...args));
+      return runAsProfile(activeProfileId(), () => {
+        const operation = telemetryOperation(channel);
+        if (!operation) return listener(event, ...args);
+        const epoch = telemetry.epoch;
+        const usage = telemetry.permits('usage');
+        const timing = telemetry.permits('performance');
+        if (!usage && !timing && !telemetry.permits('errors')) return listener(event, ...args);
+        const started = performance.now();
+        if (usage) telemetry.operation('desktop_operation_started', operation);
+        return (async () => {
+          let outcome: 'desktop_operation_completed' | 'desktop_operation_failed' | 'desktop_operation_cancelled' = 'desktop_operation_failed';
+          try {
+            const result = await listener(event, ...args);
+            outcome = result === false || result?.ok === false ? 'desktop_operation_failed'
+              : operation === 'search_cancel' || result?.cancelled === true ? 'desktop_operation_cancelled'
+              : 'desktop_operation_completed';
+            if (outcome === 'desktop_operation_failed' && epoch === telemetry.epoch) {
+              if (operation === 'update_install') void remoteDiagnostics.report('update_install_failed', 'updates');
+              if (operation === 'runtime_repair') void remoteDiagnostics.report('runtime_provision_failed', 'runtime');
+            }
+            return result;
+          } catch (error) {
+            if (epoch === telemetry.epoch && !classifyNetworkError(error).code) {
+              void remoteDiagnostics.report('ipc_rejected', 'ipc', error instanceof Error ? error.stack : undefined);
+            }
+            throw error;
+          } finally {
+            const duration = performance.now() - started;
+            if (epoch === telemetry.epoch) {
+              if (usage) telemetry.operation(outcome, operation, duration);
+              if (timing) remoteDiagnostics.timing(`ipc.${operation}`, duration);
+            }
+          }
+        })();
+      });
     });
 }
 
@@ -717,6 +754,41 @@ contentService.getNativeProviders().setAdultGate(() => bootstrap.isAdultAllowed(
  * Install, update and add-repository presses, run behind the screen.
  *
  * Pushed to the renderer at most every 120ms: install progress arrives per
+declare const __CS3_TELEMETRY__: {
+  sentryDsn: string; analyticsUrl: string; build: string; distribution: string; errorSample: number; traceSample: number;
+};
+const telemetryConfig = __CS3_TELEMETRY__;
+const telemetryVersion = app.getVersion();
+const telemetryChannel = app.isPackaged ? (telemetryVersion.includes('-') ? 'beta' : 'stable') : 'development';
+const telemetryStore = datastore.forProfile(DEFAULT_PROFILE_ID);
+const telemetry = new Telemetry({
+  store: {
+    getString: (key) => telemetryStore.getString(key, '', true),
+    setString: (key, value) => telemetryStore.setString(key, value, true),
+  },
+  // Gate both the current viewer and the profile that initiated asynchronous work.
+  isPrivate: () => isPrivateSession() || runAsProfile(activeProfileId(), () =>
+    isPrivateSession() || bootstrap.isAdultAllowed()),
+  analyticsUrl: smokeTestRequested ? undefined : telemetryConfig.analyticsUrl,
+  diagnosticsConfigured: !smokeTestRequested && Boolean(telemetryConfig.sentryDsn),
+  version: telemetryVersion,
+  channel: telemetryChannel,
+  platform: ['win32', 'darwin', 'linux'].includes(process.platform)
+    ? process.platform as 'win32' | 'darwin' | 'linux' : 'other',
+  distribution: app.isPackaged && telemetryConfig.distribution === 'github_release' ? 'github_release' : undefined,
+});
+const remoteDiagnostics = new RemoteDiagnostics(telemetry, {
+  dsn: telemetryConfig.sentryDsn, build: telemetryConfig.build,
+  release: `cs3-desktop@${telemetryVersion}`, environment: telemetryChannel,
+  sampleRate: telemetryConfig.traceSample, errorSampleRate: telemetryConfig.errorSample,
+});
+function resetTelemetryContext() {
+  telemetry.privacyChanged();
+  remoteDiagnostics.clearContext();
+}
+privacyMode.onChange(resetTelemetryContext);
+userProfiles.onChange(resetTelemetryContext);
+logger.subscribe((record) => remoteDiagnostics.log(record));
  * downloaded chunk, and the tray does not need to repaint for each one.
  */
 let jobsPushTimer: NodeJS.Timeout | null = null;
@@ -1345,6 +1417,7 @@ function installProcessGuards(): void {
       message: describeError(reason),
       detail: reason instanceof Error ? reason.stack : undefined,
     });
+    void remoteDiagnostics.report('uncaught_exception', 'main', error.stack, 'fatal');
   });
 }
 
@@ -1364,6 +1437,7 @@ installProcessGuards();
  * 3. **Every shortcut became undiscoverable**, which is why the app's own
  *    provider inspector was invisible even before F12 was being swallowed.
  *
+    void remoteDiagnostics.report('unhandled_rejection', 'main', reason instanceof Error ? reason.stack : undefined);
  * Reload is deliberately absent on a packaged build for the reason given at the
  * `before-input-event` handler: it destroys live playback, and a viewer reaching
  * for browser muscle memory should not lose the film they are watching.
@@ -1634,6 +1708,9 @@ function resolveAppIconPath(): string | undefined {
  * says so once, instead of the viewer finding an empty library and no reason
  * (AUDIT-0003a).
  */
+  remoteDiagnostics.timing('startup.interactive', profile.marks.interactive ?? 0);
+  remoteDiagnostics.timing('startup.first_paint', profile.marks.first_paint ?? 0);
+  remoteDiagnostics.timing('startup.blocked', profile.stalledMs);
 function tellAboutSetAsideDatastore(): void {
   const aside = datastore.setAsideFile;
   if (!aside || !mainWindow) return;
@@ -1907,6 +1984,16 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     // Windows destroys child windows together with their parent.
+  mainWindow.webContents.on('render-process-gone', (_, details) => {
+    if (details.reason !== 'clean-exit' && details.reason !== 'killed') {
+      void remoteDiagnostics.report('renderer_crash', 'renderer', undefined, 'fatal');
+    }
+  });
+  mainWindow.webContents.on('did-fail-load', (_, code, _description, _url, isMainFrame) => {
+    if (isMainFrame && code !== -3) void remoteDiagnostics.report('startup_failed', 'renderer');
+  });
+  mainWindow.on('blur', () => telemetry.activity(false));
+  mainWindow.on('minimize', () => telemetry.activity(false));
     mpvSurface = undefined;
     resetMpvSurface();
     mainWindow = null;
@@ -2091,6 +2178,16 @@ app.whenReady().then(async () => {
    * Permissions are an allowlist (audit SEC-02, `security/permissions.ts`):
    * Electron grants every request when no handler is set. The app's own page
    * keeps clipboard writes, HTML fullscreen and ClearKey EME; nothing else, and
+  const telemetryTimer = setInterval(() => {
+    telemetry.activity(telemetryWindowActive());
+    if (net.isOnline()) void telemetry.flush();
+  }, analyticsInterval).unref();
+  app.once('before-quit', () => clearInterval(telemetryTimer));
+  app.on('child-process-gone', (_, details) => {
+    if (details.reason !== 'clean-exit' && details.reason !== 'killed') {
+      void remoteDiagnostics.report('subprocess_crash', 'runtime');
+    }
+  });
    * no other origin, gets anything. The WebView partition refuses everything
    * itself (`webViewHost.ts`).
    */
@@ -2528,6 +2625,8 @@ app.on('before-quit', async (event) => {
     logger.warn('app', 'shutdown_incomplete', {
       error: describeError(error),
     });
+  telemetry.close();
+  remoteDiagnostics.discardPending();
   }
   // Every service has let go of its working files by now. Anything still
   // locked stays, and the next launch's sweep removes it.
@@ -2843,6 +2942,24 @@ ipcMain.handle('search:saveResults', async (_, input: SaveSearchInput) => {
 ipcMain.handle('search:listSaved', async () => savedSearches.list());
 
 ipcMain.handle('search:getSaved', async (_, id: string) => {
+function telemetryWindowActive(): boolean {
+  return Boolean(mainWindow?.isFocused() && !mainWindow.isMinimized() && powerMonitor.getSystemIdleTime() < 60);
+}
+
+ipcMain.handle('telemetry:getSettings', () => telemetry.settings());
+ipcMain.handle('telemetry:setConsent', (_, key: unknown, enabled: unknown) => {
+  try { return telemetry.updateConsent(key, enabled); }
+  finally { remoteDiagnostics.discardPending(); }
+});
+ipcMain.handle('telemetry:resetIdentity', () => telemetry.resetIdentity());
+ipcMain.handle('telemetry:screen', (event, screen: unknown) => {
+  if (event.sender === mainWindow?.webContents) telemetry.screenViewed(screen, telemetryWindowActive());
+});
+ipcMain.handle('telemetry:rendererError', (_, failure: unknown, stack: unknown) => {
+  const operation = rendererFailures.find((candidate) => candidate === failure);
+  if (operation) void remoteDiagnostics.report(operation, 'renderer', stack);
+});
+
   const search = savedSearches.get(id);
   if (search) contentService.rememberSearchRows(search.results);
   return search;
@@ -6404,6 +6521,7 @@ ipcMain.handle('extension:uninstallPlugin', async (_, internalName: string) =>
 
 ipcMain.handle('extension:getInstalledRepositories', async () =>
   pluginManager.getInstalledRepositories()
+    resetTelemetryContext();
 );
 
 /**
@@ -6420,6 +6538,7 @@ ipcMain.handle('extension:getInstalledRepositories', async () =>
  * would mean a user who wanted to browse has committed to a catalogue.
  *
  * The adult setting is read here rather than passed by the renderer: it is the
+    resetTelemetryContext();
  * kind of gate that must not be decidable by its caller.
  */
 ipcMain.handle('extension:addRepository', async (_, repoUrl: string) => {
@@ -6432,6 +6551,7 @@ ipcMain.handle('extension:addRepository', async (_, repoUrl: string) => {
 
 /**
  * The background queue behind the extensions screen.
+    resetTelemetryContext();
  *
  * `enqueueJobs` returns as soon as the work is queued — the reply is the whole
  * queue, and `extension:jobsUpdate` carries every change after it. The direct

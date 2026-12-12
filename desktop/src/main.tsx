@@ -13,6 +13,16 @@ const isFloatingPlayerWindow =
   typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).get('floatingPlayer') === '1';
 
+window.addEventListener('error', (event) => {
+  if (event.error instanceof Error) {
+    void window.cloudstream?.reportRendererError('renderer_exception', event.error.stack?.slice(0, 12_000)).catch(() => undefined);
+  }
+});
+window.addEventListener('unhandledrejection', (event) => {
+  const stack = event.reason instanceof Error ? event.reason.stack : undefined;
+  void window.cloudstream?.reportRendererError('renderer_rejection', stack?.slice(0, 12_000)).catch(() => undefined);
+});
+
 /**
  * The experience mode wraps everything, including `App` itself.
  *

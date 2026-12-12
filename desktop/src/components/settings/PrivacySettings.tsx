@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button, Switch } from '../ui';
 import { EraseDataDialog } from './EraseDataDialog';
@@ -6,6 +6,60 @@ import { ExtensionSandboxSetting } from './ExtensionSandboxSetting';
 import { SettingGroup, SettingRow } from './SettingRow';
 import { usePrivacy } from '../../utils/usePrivacy';
 import type { IncognitoSettings } from '../../../electron/cs3/privacyMode';
+import type { TelemetryConsent, TelemetrySettings } from '../../types/telemetry';
+
+const sharingOptions = [
+  ['errors', 'Share crash and error reports', 'Send Sentry application error categories, stack locations and build details.'],
+  ['usage', 'Share anonymous usage analytics', 'Send Google Analytics screen names, feature usage and timing with a resettable random identifier.'],
+  ['performance', 'Share performance diagnostics', 'Send Sentry a sample of startup and operation timings.'],
+] as const;
+
+function TelemetrySettingsGroup() {
+  const [telemetry, setTelemetry] = useState<TelemetrySettings>();
+  const [pending, setPending] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const api = window.cloudstream;
+  useEffect(() => {
+    void api?.getTelemetrySettings().then(setTelemetry, () => setFeedback('Sharing preferences could not be loaded.'));
+  }, [api]);
+
+  async function save(action: Promise<TelemetrySettings>, success = '') {
+    setPending(true);
+    setFeedback('');
+    try {
+      setTelemetry(await action);
+      setFeedback(success);
+    } catch {
+      setFeedback('Could not save the sharing preference.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const update = (key: keyof TelemetryConsent, enabled: boolean) => {
+    if (api) void save(api.setTelemetryConsent(key, enabled));
+  };
+
+  return (
+    <SettingGroup title="Diagnostics and analytics" keywords="privacy telemetry crash reports usage performance analytics"
+      description="Sharing is optional and pauses in Incognito and while adult content is enabled. Reports exclude searches, media titles, links, local paths and account information.">
+      {sharingOptions.map(([key, label, description]) => (
+        <SettingRow key={key} label={label} description={description}
+          hint={telemetry && !telemetry.available[key] ? 'This service is unavailable in this build.' : undefined}>
+          <Switch label={label} checked={telemetry?.consent[key] ?? false}
+            disabled={pending || !telemetry || (!telemetry.available[key] && !telemetry.consent[key])}
+            onChange={(checked) => update(key, checked)} />
+        </SettingRow>
+      ))}
+      <SettingRow label="Reset analytics identifier" description="Discard queued usage events and start with a new random identifier.">
+        <Button size="compact" disabled={pending || !telemetry} onClick={() => {
+          if (api) void save(api.resetTelemetryIdentity(), 'Analytics identifier reset.');
+        }}>Reset</Button>
+      </SettingRow>
+      {feedback && <p role="status">{feedback}</p>}
+    </SettingGroup>
+  );
+}
 
 /**
  * Incognito (PRD-52 §14). Every row writes through `privacy:updateSettings`,
@@ -73,6 +127,8 @@ export const PrivacySettings: React.FC<{
       </SettingGroup>
 
       {adultContent}
+
+      <TelemetrySettingsGroup />
 
       <SettingGroup
         title="Your data"

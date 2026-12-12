@@ -11,6 +11,30 @@ import { sourceLocator } from './vite-plugins/sourceLocator';
 
 let electronProcess: ChildProcess | null = null;
 
+function sampleRate(value: string | undefined, fallback: number) {
+  const rate = value?.trim() ? Number(value) : NaN;
+  return Number.isFinite(rate) && rate >= 0 && rate <= 1 ? rate : fallback;
+}
+
+function httpsEndpoint(value: string | undefined, dsn = false) {
+  try {
+    const url = new URL(value ?? '');
+    if (url.protocol === 'https:' && !url.password && !url.search && !url.hash &&
+      (dsn ? /^[a-f0-9]+$/.test(url.username) && /^\/\d+$/.test(url.pathname) : !url.username)) return url.href;
+  } catch { /* Invalid or absent configuration disables its adapter. */ }
+  return '';
+}
+
+const telemetry = {
+  sentryDsn: httpsEndpoint(process.env.CS3_SENTRY_DSN, true),
+  analyticsUrl: httpsEndpoint(process.env.CS3_ANALYTICS_URL),
+  build: /^[a-f0-9]{7,40}$/.test(process.env.CS3_BUILD_ID ?? '') ? process.env.CS3_BUILD_ID : 'local',
+  distribution: process.env.CS3_DISTRIBUTION_CHANNEL === 'github_release' ? 'github_release' : '',
+  errorSample: sampleRate(process.env.CS3_SENTRY_ERROR_SAMPLE, 1),
+  traceSample: sampleRate(process.env.CS3_SENTRY_TRACE_SAMPLE, 0.05),
+};
+const telemetrySourceMaps = process.env.CS3_SENTRY_SOURCEMAPS === '1' ? 'hidden' as const : false;
+
 /**
  * Main-process externals.
  *
@@ -84,10 +108,12 @@ export default defineConfig({
           }
         },
         vite: {
+          define: { __CS3_TELEMETRY__: JSON.stringify(telemetry) },
           build: {
             outDir: 'dist-electron',
+            sourcemap: telemetrySourceMaps,
             rollupOptions: {
-              external: mainProcessExternals,
+              external: [...mainProcessExternals, '@sentry/electron/main'],
             },
           },
         },
@@ -119,6 +145,7 @@ export default defineConfig({
     renderer(),
   ],
   build: {
+    sourcemap: telemetrySourceMaps,
     rollupOptions: {
       output: {
         /**
