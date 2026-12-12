@@ -36,6 +36,11 @@ export function validateBatch(input, now = Date.now()) {
     if (name === 'desktop_screen_engagement') {
       if (!isInteger(params.engagement_time_msec, 1, 30_000)) return;
       cleaned.engagement_time_msec = params.engagement_time_msec;
+    } else if (params.engagement_time_msec !== undefined) {
+      if (!isInteger(params.engagement_time_msec, 1, 30_000)) return;
+      cleaned.engagement_time_msec = params.engagement_time_msec;
+    } else {
+      cleaned.engagement_time_msec = 1;
     }
     if (name.startsWith('desktop_operation_')) {
       if (!telemetryOperations.includes(params.operation_type)) return;

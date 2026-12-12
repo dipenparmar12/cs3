@@ -34,10 +34,12 @@ function doPost(e) {
     } finally {
       lock.releaseLock();
     }
-    const url = 'https://www.google-analytics.com/mp/collect?measurement_id=G-DKBYRHZX4E&api_secret=' + encodeURIComponent(secret);
+    const measurementId = properties.getProperty('GA4_MEASUREMENT_ID') || 'G-DKBYRHZX4E';
+    const url = 'https://www.google-analytics.com/mp/collect?measurement_id=' + encodeURIComponent(measurementId) + '&api_secret=' + encodeURIComponent(secret);
     const result = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload,
       followRedirects: false, muteHttpExceptions: true });
-    if (result.getResponseCode() !== 204) return reply('retry');
+    const code = result.getResponseCode();
+    if (code < 200 || code >= 300) return reply('retry');
     cache.put(key, '1', 600);
     return reply('ok');
   } catch (error) {

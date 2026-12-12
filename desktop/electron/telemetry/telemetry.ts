@@ -220,6 +220,7 @@ export class Telemetry {
     this.queued.push({ name, params: {
       ...params, app_version: this.options.version, release_channel: this.options.channel,
       platform: this.options.platform, session_id: this.session, timestamp_micros: now * 1000,
+      engagement_time_msec: params.engagement_time_msec ?? 1,
       ...(this.options.distribution ? { distribution_channel: this.options.distribution } : {}),
     } });
   }

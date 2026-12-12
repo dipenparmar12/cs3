@@ -14,8 +14,11 @@ const isFloatingPlayerWindow =
   new URLSearchParams(window.location.search).get('floatingPlayer') === '1';
 
 window.addEventListener('error', (event) => {
-  if (event.error instanceof Error) {
-    void window.cloudstream?.reportRendererError('renderer_exception', event.error.stack?.slice(0, 12_000)).catch(() => undefined);
+  const stack = event.error instanceof Error
+    ? event.error.stack
+    : event.filename ? `    at ${event.filename}:${event.lineno}:${event.colno}` : undefined;
+  if (event.error instanceof Error || event.filename) {
+    void window.cloudstream?.reportRendererError('renderer_exception', stack?.slice(0, 12_000)).catch(() => undefined);
   }
 });
 window.addEventListener('unhandledrejection', (event) => {

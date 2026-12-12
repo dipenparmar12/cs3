@@ -366,6 +366,15 @@ function profileDataDir(profileId: string): string {
  * to. Patched once, here, before any handler is registered — 340 call sites
  * should not each have to remember it.
  */
+function errorMeta(error: unknown, channel?: string) {
+  return {
+    errorName: error instanceof Error ? error.name : undefined,
+    errorCode: typeof (error as { code?: unknown })?.code === 'string'
+      ? (error as { code: string }).code : undefined,
+    ...(channel ? { channel } : {}),
+  };
+}
+
 {
   const register = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, listener) =>
@@ -377,11 +386,27 @@ function profileDataDir(profileId: string): string {
       }
       return runAsProfile(activeProfileId(), () => {
         const operation = telemetryOperation(channel);
-        if (!operation) return listener(event, ...args);
         const epoch = telemetry.epoch;
+        const errors = telemetry.permits('errors');
+        if (!operation) {
+          if (!errors) return listener(event, ...args);
+          return (async () => {
+            try {
+              return await listener(event, ...args);
+            } catch (error) {
+              if (epoch === telemetry.epoch && !classifyNetworkError(error).code) {
+                void remoteDiagnostics.report(
+                  'ipc_rejected', 'ipc', error instanceof Error ? error.stack : undefined,
+                  'error', errorMeta(error, channel),
+                );
+              }
+              throw error;
+            }
+          })();
+        }
         const usage = telemetry.permits('usage');
         const timing = telemetry.permits('performance');
-        if (!usage && !timing && !telemetry.permits('errors')) return listener(event, ...args);
+        if (!usage && !timing && !errors) return listener(event, ...args);
         const started = performance.now();
         if (usage) telemetry.operation('desktop_operation_started', operation);
         return (async () => {
@@ -398,7 +423,10 @@ function profileDataDir(profileId: string): string {
             return result;
           } catch (error) {
             if (epoch === telemetry.epoch && !classifyNetworkError(error).code) {
-              void remoteDiagnostics.report('ipc_rejected', 'ipc', error instanceof Error ? error.stack : undefined);
+              void remoteDiagnostics.report(
+                'ipc_rejected', 'ipc', error instanceof Error ? error.stack : undefined,
+                'error', errorMeta(error, channel),
+              );
             }
             throw error;
           } finally {
@@ -782,9 +810,13 @@ const remoteDiagnostics = new RemoteDiagnostics(telemetry, {
   release: `cs3-desktop@${telemetryVersion}`, environment: telemetryChannel,
   sampleRate: telemetryConfig.traceSample, errorSampleRate: telemetryConfig.errorSample,
 });
+let lastTelemetryScreen: unknown;
 function resetTelemetryContext() {
   telemetry.privacyChanged();
   remoteDiagnostics.clearContext();
+  if (lastTelemetryScreen && telemetry.permits('usage')) {
+    telemetry.screenViewed(lastTelemetryScreen, telemetryWindowActive());
+  }
 }
 privacyMode.onChange(resetTelemetryContext);
 userProfiles.onChange(resetTelemetryContext);
@@ -1393,6 +1425,7 @@ function installProcessGuards(): void {
     return true;
   };
 
+  let fatalExitInFlight = false;
   process.on('uncaughtException', (error) => {
     if (swallow(error, 'uncaughtException')) return;
     /*
@@ -1430,7 +1463,20 @@ function installProcessGuards(): void {
     // keeping cluster at shutdown — a session that ended badly is exactly the
     // one whose last few seconds matter.
     issueLog.flush();
-    void remoteDiagnostics.report('uncaught_exception', 'main', error.stack, 'fatal');
+    if (telemetry.permits('errors')) {
+      if (fatalExitInFlight) return;
+      fatalExitInFlight = true;
+      const exitTimer = setTimeout(() => process.exit(1), 2000);
+      exitTimer.unref();
+      void remoteDiagnostics
+        .report('uncaught_exception', 'main', error.stack, 'fatal', errorMeta(error))
+        .then(() => remoteDiagnostics.flush(1500))
+        .finally(() => {
+          clearTimeout(exitTimer);
+          process.exit(1);
+        });
+      return;
+    }
     throw error;
   });
 
@@ -1448,7 +1494,10 @@ function installProcessGuards(): void {
       message: describeError(reason),
       detail: reason instanceof Error ? reason.stack : undefined,
     });
-    void remoteDiagnostics.report('unhandled_rejection', 'main', reason instanceof Error ? reason.stack : undefined);
+    void remoteDiagnostics.report(
+      'unhandled_rejection', 'main', reason instanceof Error ? reason.stack : undefined,
+      'error', errorMeta(reason),
+    );
   });
 }
 
@@ -2658,9 +2707,21 @@ app.on('before-quit', async (event) => {
     logger.warn('app', 'shutdown_incomplete', {
       error: describeError(error),
     });
+  }
+  // Best-effort bounded flush for any queued analytics or in-flight Sentry
+  // envelopes before closing telemetry for shutdown.
+  try {
+    telemetry.activity(telemetryWindowActive());
+    await Promise.race([
+      Promise.allSettled([
+        net.isOnline() ? telemetry.flush() : Promise.resolve(),
+        remoteDiagnostics.flush(1500),
+      ]),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  } catch { /* Never block quit on telemetry delivery. */ }
   telemetry.close();
   remoteDiagnostics.discardPending();
-  }
   // Every service has let go of its working files by now. Anything still
   // locked stays, and the next launch's sweep removes it.
   storage.disposeSession();
@@ -2988,12 +3049,22 @@ function telemetryWindowActive(): boolean {
 
 ipcMain.handle('telemetry:getSettings', () => telemetry.settings());
 ipcMain.handle('telemetry:setConsent', (_, key: unknown, enabled: unknown) => {
-  try { return telemetry.updateConsent(key, enabled); }
-  finally { remoteDiagnostics.discardPending(); }
+  try {
+    const updated = telemetry.updateConsent(key, enabled);
+    if (key === 'usage' && enabled === true) {
+      telemetry.screenViewed(lastTelemetryScreen ?? 'settings', telemetryWindowActive());
+    }
+    return updated;
+  } finally {
+    remoteDiagnostics.discardPending();
+  }
 });
 ipcMain.handle('telemetry:resetIdentity', () => telemetry.resetIdentity());
 ipcMain.handle('telemetry:screen', (event, screen: unknown) => {
-  if (event.sender === mainWindow?.webContents) telemetry.screenViewed(screen, telemetryWindowActive());
+  if (event.sender === mainWindow?.webContents) {
+    lastTelemetryScreen = screen;
+    telemetry.screenViewed(screen, telemetryWindowActive());
+  }
 });
 ipcMain.handle('telemetry:rendererError', (_, failure: unknown, stack: unknown) => {
   const operation = rendererFailures.find((candidate) => candidate === failure);
