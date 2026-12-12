@@ -156,7 +156,6 @@ import type {
   PlaybackDiagnosticEvent,
   PlaybackStreamRequest,
   PlaybackStreamResponse,
-import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
   RendererCapabilities,
   SourceCapabilityModel,
   PlaybackRuntimeReport,
@@ -167,6 +166,7 @@ import type {
   MpvOpenRequest,
   MpvViewport,
   MpvSnapshot,
+import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
 } from '../src/types/mpv';
 
 /**

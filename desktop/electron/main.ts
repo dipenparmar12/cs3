@@ -110,9 +110,6 @@ import { PlaybackEngine } from './media/playbackEngine';
 import { InspectionStore } from './media/inspectionStore';
 import {
   answered,
-import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
-import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
-import { rendererFailures } from '../src/types/telemetry.ts';
   fingerprintOf,
   runToolOffThread,
   sameBinary,
@@ -124,6 +121,9 @@ import {
   setFfmpegExtensionPicky,
   setFfmpegToneMapSupport,
   setProbeConfig,
+import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
+import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
+import { rendererFailures } from '../src/types/telemetry.ts';
   getProbeConfig,
   type ProbeConfig,
 } from './media/mediaInspector';
@@ -789,6 +789,12 @@ function resetTelemetryContext() {
 privacyMode.onChange(resetTelemetryContext);
 userProfiles.onChange(resetTelemetryContext);
 logger.subscribe((record) => remoteDiagnostics.log(record));
+contentService.getNativeProviders().setAdultGate(() => bootstrap.isAdultAllowed());
+
+/**
+ * Install, update and add-repository presses, run behind the screen.
+ *
+ * Pushed to the renderer at most every 120ms: install progress arrives per
  * downloaded chunk, and the tray does not need to repaint for each one.
  */
 let jobsPushTimer: NodeJS.Timeout | null = null;
@@ -1417,13 +1423,14 @@ function installProcessGuards(): void {
       message: describeError(reason),
       detail: reason instanceof Error ? reason.stack : undefined,
     });
-    void remoteDiagnostics.report('uncaught_exception', 'main', error.stack, 'fatal');
+    void remoteDiagnostics.report('unhandled_rejection', 'main', reason instanceof Error ? reason.stack : undefined);
   });
 }
 
 installProcessGuards();
 
 /**
+    void remoteDiagnostics.report('uncaught_exception', 'main', error.stack, 'fatal');
  * The application menu, which was `null`.
  *
  * Removing it looked like a clean-chrome decision and cost three things:
@@ -1437,7 +1444,6 @@ installProcessGuards();
  * 3. **Every shortcut became undiscoverable**, which is why the app's own
  *    provider inspector was invisible even before F12 was being swallowed.
  *
-    void remoteDiagnostics.report('unhandled_rejection', 'main', reason instanceof Error ? reason.stack : undefined);
  * Reload is deliberately absent on a packaged build for the reason given at the
  * `before-input-event` handler: it destroys live playback, and a viewer reaching
  * for browser muscle memory should not lose the film they are watching.
@@ -1708,14 +1714,14 @@ function resolveAppIconPath(): string | undefined {
  * says so once, instead of the viewer finding an empty library and no reason
  * (AUDIT-0003a).
  */
-  remoteDiagnostics.timing('startup.interactive', profile.marks.interactive ?? 0);
-  remoteDiagnostics.timing('startup.first_paint', profile.marks.first_paint ?? 0);
-  remoteDiagnostics.timing('startup.blocked', profile.stalledMs);
 function tellAboutSetAsideDatastore(): void {
   const aside = datastore.setAsideFile;
   if (!aside || !mainWindow) return;
   datastore.setAsideFile = null;
   void dialog
+  remoteDiagnostics.timing('startup.interactive', profile.marks.interactive ?? 0);
+  remoteDiagnostics.timing('startup.first_paint', profile.marks.first_paint ?? 0);
+  remoteDiagnostics.timing('startup.blocked', profile.stalledMs);
     .showMessageBox(mainWindow, {
       type: 'warning',
       title: 'Saved data could not be read',
@@ -2175,9 +2181,6 @@ app.whenReady().then(async () => {
   });
 
   /**
-   * Permissions are an allowlist (audit SEC-02, `security/permissions.ts`):
-   * Electron grants every request when no handler is set. The app's own page
-   * keeps clipboard writes, HTML fullscreen and ClearKey EME; nothing else, and
   const telemetryTimer = setInterval(() => {
     telemetry.activity(telemetryWindowActive());
     if (net.isOnline()) void telemetry.flush();
@@ -2188,6 +2191,9 @@ app.whenReady().then(async () => {
       void remoteDiagnostics.report('subprocess_crash', 'runtime');
     }
   });
+   * Permissions are an allowlist (audit SEC-02, `security/permissions.ts`):
+   * Electron grants every request when no handler is set. The app's own page
+   * keeps clipboard writes, HTML fullscreen and ClearKey EME; nothing else, and
    * no other origin, gets anything. The WebView partition refuses everything
    * itself (`webViewHost.ts`).
    */
@@ -2959,13 +2965,6 @@ ipcMain.handle('telemetry:rendererError', (_, failure: unknown, stack: unknown) 
   const operation = rendererFailures.find((candidate) => candidate === failure);
   if (operation) void remoteDiagnostics.report(operation, 'renderer', stack);
 });
-
-  const search = savedSearches.get(id);
-  if (search) contentService.rememberSearchRows(search.results);
-  return search;
-});
-
-ipcMain.handle('search:removeSaved', async (_, id: string) => savedSearches.remove(id));
 
 // --- diagnostics ----------------------------------------------------------
 
@@ -6523,6 +6522,7 @@ ipcMain.handle('extension:getInstalledRepositories', async () =>
   pluginManager.getInstalledRepositories()
     resetTelemetryContext();
 );
+    resetTelemetryContext();
 
 /**
  * Removing a repository now uninstalls the extensions it brought with it, so the
@@ -6538,6 +6538,7 @@ ipcMain.handle('extension:getInstalledRepositories', async () =>
  * would mean a user who wanted to browse has committed to a catalogue.
  *
  * The adult setting is read here rather than passed by the renderer: it is the
+    resetTelemetryContext();
     resetTelemetryContext();
  * kind of gate that must not be decidable by its caller.
  */

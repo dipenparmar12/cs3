@@ -2122,13 +2122,13 @@ export const App: React.FC = () => {
    * Back like a browser: the mouse's back button and Alt+←, one page on the
    * current screen — and Escape on a details page. Not while the player is in
    * front — there, Back belongs to the player.
+  const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini);
    */
   useEffect(() => {
     const screen = playerInFront ? 'player' : selectedMedia ? 'details' :
       activeTab.startsWith('ott:') ? 'catalogue' : activeTab as Exclude<ActiveTab, `ott:${string}`>;
     void window.cloudstream?.recordTelemetryScreen(screen).catch(() => undefined);
   }, [activeTab, Boolean(selectedMedia), playerInFront]);
-  const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini);
   useEffect(() => {
     const canGoBack = () => !playerInFront && depthOf(navigationRef.current, activeTabRef.current) > 0;
     const onMouse = (event: MouseEvent) => {
