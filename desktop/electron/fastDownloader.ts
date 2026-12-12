@@ -54,7 +54,7 @@ export function usableMirrors(mirrors: readonly DownloadMirror[]): Array<{ url: 
     .filter((mirror) => Boolean(mirror.sha256) || isFirstPartyMirror(mirror.url));
 }
 
-function sha256OfFile(filePath: string): Promise<string> {
+export function sha256OfFile(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256');
     fs.createReadStream(filePath)

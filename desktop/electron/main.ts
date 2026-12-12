@@ -84,7 +84,8 @@ import {
   preferBundledFromEnv,
   setPreferBundledProvider,
 } from './platform/toolResolver.ts';
-import { FastChunkDownloader, type DownloadProgress } from './fastDownloader';
+import { FastChunkDownloader, sha256OfFile, type DownloadProgress } from './fastDownloader';
+import { once } from 'node:events';
 import { spawn } from 'child_process';
 import { createMpvWindowsSurface } from './media/mpvWindowsSurface';
 import { attachMpvOverlay, mpvOverlayOptions } from './media/mpvOverlayWindow';
@@ -8139,14 +8140,29 @@ const appUpdates = new AppUpdateService({
   log: (event, data) => logger.info('app', event, data),
   // Phase 3: through FastChunkDownloader with the published digest; a file that
   // does not match is deleted there and never reaches launchInstaller.
-  downloadVerified: async ({ url, sha256, targetPath, onProgress }) =>
-    FastChunkDownloader.download({
+  downloadVerified: async ({ url, sha256, targetPath, onProgress, signal }) => {
+    await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+    if (fs.existsSync(targetPath) && await sha256OfFile(targetPath) === sha256) return true;
+    return FastChunkDownloader.download({
+      signal,
       mirrors: [{ url, sha256 }],
       targetPath,
       onProgress: (progress: DownloadProgress) => onProgress(progress.downloadedBytes, progress.totalBytes),
-    }),
-  downloadDir: () => app.getPath('downloads'),
-  launchInstaller: async (file) => {
+    });
+  },
+  downloadDir: () => process.platform === 'win32' && !process.env.PORTABLE_EXECUTABLE_DIR
+    ? path.join(app.getPath('userData'), 'updates') : app.getPath('downloads'),
+  launchInstaller: async (file, digest) => {
+    if (await sha256OfFile(file) !== digest || appUpdates.getState().download?.path !== file) {
+      throw new Error('The staged update changed.');
+    }
+    if (appUpdates.getState().restartSupported) {
+      const installer = spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' });
+      await once(installer, 'spawn');
+      installer.unref();
+      app.quit();
+      return;
+    }
     if (process.platform === 'linux' && file.endsWith('.AppImage')) {
       // A new AppImage replaces nothing: it is made runnable, started, and this copy quits.
       fs.chmodSync(file, 0o755);

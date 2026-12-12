@@ -22,16 +22,19 @@ function describeResult(state: NonNullable<ReturnType<typeof useAppUpdate>>): st
 export const AppUpdateSettings: React.FC = () => {
   const state = useAppUpdate();
   if (!state) return null;
+  const download = state.download?.version === state.available?.version ? state.download : undefined;
+  const ready = download?.phase === 'verified';
   return (
     <>
       <SettingRow
         label={state.current ? `CloudStream ${state.current}` : 'This version'}
-        note={describeResult(state)}
+        note={download?.message ?? describeResult(state)}
         keywords="update version new release"
       >
         {state.available && (
-          <Button size="compact" variant="prominent" onClick={() => void window.cloudstream?.openAppUpdateDownload?.()}>
-            Download {state.available.version}
+          <Button size="compact" variant="prominent" loading={download?.phase === 'downloading'}
+            onClick={() => ready ? void window.cloudstream?.installAppUpdate() : void window.cloudstream?.downloadAppUpdate()}>
+            {ready ? (state.restartSupported ? 'Restart to update' : 'Open update') : 'Download ' + state.available.version}
           </Button>
         )}
         <Button
@@ -67,14 +70,20 @@ export const AppUpdateSettings: React.FC = () => {
 
       <SettingRow
         label="Check for updates automatically"
-        description="Once a day. The app tells you when a new version is out."
-        hint="Once a day, from the project's GitHub releases. Nothing about you is sent; off means the app never contacts GitHub for this."
+        description="Check GitHub releases after each launch and daily while the app stays open."
       >
         <Switch
           label="Check for updates automatically"
           checked={state.autoCheck}
           onChange={(autoCheck) => void window.cloudstream?.setAppUpdateSettings?.({ autoCheck })}
         />
+      </SettingRow>
+
+      <SettingRow label="Download updates automatically"
+        description="Download and verify new versions in the background. On installed Windows copies, choose when to restart to apply the update.">
+        <Switch label="Download updates automatically" checked={state.autoCheck && state.autoDownload}
+          disabled={!state.autoCheck}
+          onChange={(autoDownload) => void window.cloudstream?.setAppUpdateSettings?.({ autoDownload })} />
       </SettingRow>
 
       {state.skipped && (

@@ -1,4 +1,3 @@
-import { automaticCheckDelay } from '../cs3/updateSchedule.ts';
 import {
   checksumsAsset,
   parseChecksums,
@@ -10,26 +9,15 @@ import {
 } from './releaseSelection.ts';
 import { describeError } from '../../src/utils/errors.ts';
 
-/**
- * Whether a newer CloudStream 3 Desktop is published (App Update PRD, Phase 1).
- *
- * GitHub's public release list is the only source: no server of ours. Checked
- * at most once per calendar day (the extension-update rule,
- * `cs3/updateSchedule.ts`), 60 s after launch, with `If-None-Match` so a
- * repeat costs nothing against GitHub's 60-an-hour limit; a manual check never
- * uses up the day's automatic one. A rate limit backs off until GitHub says;
- * a 404 (private or renamed repository) stops automatic checks. Phase 1 only
- * opens the download in the browser: the app fetches and runs nothing.
- *
- * Installation-wide (one program on disk), never per viewer profile.
- */
+/** Check each launch and daily thereafter. Downloads never initiate installation. */
 
 export const RELEASES_URL = 'https://api.github.com/repos/dipenparmar12/cs3/releases?per_page=20';
-const SETTLE_MS = 60_000;
+const SETTLE_MS = 15_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const KEY = {
   channel: 'app_update_channel',
+  autoDownload: 'app_update_auto_download',
   autoCheck: 'app_update_auto_check',
   skipped: 'app_update_skipped_version',
   state: 'app_update_last_check',
@@ -47,6 +35,8 @@ export interface AppUpdateState {
   current: string;
   channel: UpdateChannel;
   autoCheck: boolean;
+  autoDownload: boolean;
+  restartSupported: boolean;
   /** False in a development build or smoke run: nothing is ever checked. */
   enabled: boolean;
   checking: boolean;
@@ -98,13 +88,14 @@ export interface AppUpdateDeps {
   downloadVerified?: (input: {
     url: string;
     sha256: string;
+    signal: AbortSignal;
     targetPath: string;
     onProgress: (received: number, total: number) => void;
   }) => Promise<boolean>;
   /** Where an update is saved (the viewer's Downloads folder). */
   downloadDir?: () => string;
   /** Runs a verified installer (and, where the installer replaces the app, quits). */
-  launchInstaller?: (path: string) => Promise<void> | void;
+  launchInstaller?: (path: string, sha256: string) => Promise<void> | void;
   log: (event: string, data?: Record<string, unknown>) => void;
   now?: () => number;
 }
@@ -116,6 +107,19 @@ export class AppUpdateService {
   private checking = false;
   private listeners = new Set<(state: AppUpdateState) => void>();
   private download: AppUpdateState['download'];
+
+  private transfer?: AbortController;
+  private background = false;
+  private digest?: string;
+  private installing = false;
+  private disposed = false;
+  private checkedThisLaunch = false;
+
+  private cancelTransfer(): void {
+    this.transfer?.abort();
+    this.download = undefined;
+    this.digest = undefined;
+  }
 
   constructor(deps: AppUpdateDeps) {
     this.deps = deps;
@@ -168,6 +172,9 @@ export class AppUpdateService {
       current: this.deps.currentVersion,
       channel: this.channel(),
       autoCheck: this.autoCheck(),
+      autoDownload: this.deps.store.getBool(KEY.autoDownload, true),
+      restartSupported: this.deps.platform.os === 'win32' && this.deps.platform.kind === 'installed'
+        && Boolean(this.offer()?.asset.name.endsWith('-installer.exe')),
       enabled: this.deps.enabled,
       checking: this.checking,
       lastCheckedAt: stored.lastCheckedAt,
@@ -185,14 +192,9 @@ export class AppUpdateService {
     if (!this.deps.enabled) return;
     const stored = this.stored();
     if (stored.stoppedForVersion === this.deps.currentVersion) return;
-    const delay = automaticCheckDelay({
-      policy: this.autoCheck() ? 'daily' : 'manual',
-      lastAutoCheckAt: stored.lastAutoCheckAt ?? 0,
-      now: this.now(),
-      settleMs: SETTLE_MS,
-    });
-    if (delay === null) return;
-    const wait = Math.max(delay, (stored.backoffUntil ?? 0) - this.now());
+    if (this.disposed || !this.autoCheck()) return;
+    const delay = this.checkedThisLaunch ? DAY_MS : SETTLE_MS;
+    const wait = Math.min(2_147_483_647, Math.max(delay, (stored.backoffUntil ?? 0) - this.now()));
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.check({ automatic: true }).finally(() => this.schedule());
@@ -201,8 +203,9 @@ export class AppUpdateService {
   }
 
   async check(options: { automatic?: boolean } = {}): Promise<AppUpdateState> {
-    if (!this.deps.enabled || this.checking) return this.getState();
+    if (this.disposed || !this.deps.enabled || this.checking || (options.automatic && !this.autoCheck())) return this.getState();
     const now = this.now();
+    if (options.automatic) this.checkedThisLaunch = true;
     if (options.automatic) this.record({ lastAutoCheckAt: now });
     this.checking = true;
     this.emit();
@@ -250,6 +253,11 @@ export class AppUpdateService {
       this.finish(now, { kind: 'error', message: describeError(error) });
     } finally {
       this.checking = false;
+      const state = this.getState();
+      if (this.download && state.available?.version !== this.download.version) this.cancelTransfer();
+      if (options.automatic && state.autoCheck && state.autoDownload && state.lastResult?.kind === 'available') {
+        void this.downloadUpdate(true).catch(() => this.deps.log('app_update_download_failed'));
+      }
       this.emit();
     }
     return this.getState();
@@ -265,15 +273,20 @@ export class AppUpdateService {
     this.deps.log('app_update_check', { result: result.kind, ...(result.kind === 'available' ? { version: result.version } : {}) });
   }
 
-  setSettings(patch: { channel?: UpdateChannel; autoCheck?: boolean }): AppUpdateState {
+  setSettings(patch: { channel?: UpdateChannel; autoCheck?: boolean; autoDownload?: boolean }): AppUpdateState {
     if (patch.channel === 'stable' || patch.channel === 'beta') this.deps.store.setString(KEY.channel, patch.channel);
     if (typeof patch.autoCheck === 'boolean') this.deps.store.setBool(KEY.autoCheck, patch.autoCheck);
+    if (typeof patch.autoDownload === 'boolean') this.deps.store.setBool(KEY.autoDownload, patch.autoDownload);
+    if (this.download && (this.download.version !== this.offer()?.version ||
+      (this.background && this.transfer && (!this.autoCheck() || !this.getState().autoDownload)))) this.cancelTransfer();
+    this.checkedThisLaunch = false;
     this.schedule();
     this.emit();
     return this.getState();
   }
 
   skip(version: string): AppUpdateState {
+    if (this.download?.version === version.replace(/^v/, '')) this.cancelTransfer();
     this.deps.store.setString(KEY.skipped, version.replace(/^v/, ''));
     this.emit();
     return this.getState();
@@ -298,29 +311,47 @@ export class AppUpdateService {
    * `SHA256SUMS.txt` (decided 2026-10-23). No checksum for the file, or a
    * mismatch: nothing is kept, and the release page opens instead.
    */
-  async downloadUpdate(): Promise<AppUpdateState> {
+  async downloadUpdate(automatic = false): Promise<AppUpdateState> {
+    if (this.disposed || !this.deps.enabled || this.transfer || this.installing) return this.getState();
+    const offer = this.offer();
+    if (!offer || !this.deps.downloadVerified || !this.deps.downloadDir ||
+        (this.download?.phase === 'verified' && this.download.version === offer.version)) return this.getState();
+    const controller = new AbortController();
+    this.transfer = controller;
+    this.background = automatic;
+    this.download = { version: offer.version, phase: 'downloading', received: 0, total: offer.asset.size };
+    this.emit();
+    try {
+      return await this.fetchUpdate(automatic, controller.signal);
+    } finally {
+      this.transfer = undefined;
+    }
+  }
+
+  private async fetchUpdate(automatic: boolean, signal: AbortSignal): Promise<AppUpdateState> {
     const offer = this.offer();
     if (!offer || !this.deps.downloadVerified || !this.deps.downloadDir) return this.getState();
-    if (this.download?.phase === 'downloading' && this.download.version === offer.version) return this.getState();
     const fail = async (message: string) => {
+      if (signal.aborted) return this.getState();
       this.download = { version: offer.version, phase: 'failed', received: 0, total: offer.asset.size, message };
       this.deps.log('app_update_download_failed', { version: offer.version, reason: message });
       this.emit();
-      if (offer.pageUrl) await this.deps.openExternal(offer.pageUrl);
+      if (!automatic && offer.pageUrl) await this.deps.openExternal(offer.pageUrl);
       return this.getState();
     };
 
     const releases = this.deps.store.getObject<GithubRelease[]>(KEY.releases, []) ?? [];
     const sumsAsset = checksumsAsset(releases, offer.version);
-    if (!sumsAsset) return fail('This release publishes no checksums, so it cannot be verified. Its page is open instead.');
+    if (!sumsAsset) return fail('This release publishes no checksums, so it cannot be verified.');
     let expected: string | undefined;
     try {
-      const response = await this.deps.fetch(sumsAsset.browser_download_url);
+      const response = await this.deps.fetch(sumsAsset.browser_download_url, { signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       expected = parseChecksums(await response.text()).get(offer.asset.name);
     } catch (error) {
       return fail(`The checksums could not be read (${describeError(error)}).`);
     }
+    if (signal.aborted) return this.getState();
     if (!expected) return fail('This release lists no checksum for this file, so it cannot be verified.');
 
     const targetPath = `${this.deps.downloadDir()}/${offer.asset.name}`;
@@ -330,8 +361,10 @@ export class AppUpdateService {
     const ok = await this.deps.downloadVerified({
       url: offer.asset.url,
       sha256: expected,
+      signal,
       targetPath,
       onProgress: (received, total) => {
+        if (signal.aborted) return;
         this.download = { version: offer.version, phase: 'downloading', received, total: total || offer.asset.size };
         if (this.now() - lastEmit > 500) {
           lastEmit = this.now();
@@ -339,7 +372,9 @@ export class AppUpdateService {
         }
       },
     }).catch(() => false);
+    if (signal.aborted) return this.getState();
     if (!ok) return fail('The download did not match its published checksum, so it was deleted.');
+    this.digest = expected;
     this.download = { version: offer.version, phase: 'verified', received: offer.asset.size, total: offer.asset.size, path: targetPath };
     this.deps.log('app_update_downloaded', { version: offer.version, file: offer.asset.name });
     this.emit();
@@ -349,11 +384,26 @@ export class AppUpdateService {
   /** Runs only a file this launch downloaded and verified. */
   async installUpdate(): Promise<boolean> {
     if (this.download?.phase !== 'verified' || !this.download.path || !this.deps.launchInstaller) return false;
-    await this.deps.launchInstaller(this.download.path);
-    return true;
+    if (this.installing || !this.digest || this.download.version !== this.offer()?.version) return false;
+    this.installing = true;
+    const current = this.download;
+    try {
+      await this.deps.launchInstaller(this.download.path, this.digest);
+      return true;
+    } catch {
+      if (this.download === current) {
+        this.download = { ...current, phase: 'failed', message: 'Could not install the update. Download it again.' };
+        this.emit();
+      }
+      return false;
+    } finally {
+      this.installing = false;
+    }
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.cancelTransfer();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }

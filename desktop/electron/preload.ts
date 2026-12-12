@@ -2045,7 +2045,7 @@ export interface CloudStreamElectronAPI {
   /** App update notifications (App Update PRD). Whole state every time. */
   getAppUpdateState: () => Promise<AppUpdateState>;
   checkAppUpdate: () => Promise<AppUpdateState>;
-  setAppUpdateSettings: (patch: { channel?: 'stable' | 'beta'; autoCheck?: boolean }) => Promise<AppUpdateState>;
+  setAppUpdateSettings: (patch: { channel?: 'stable' | 'beta'; autoCheck?: boolean; autoDownload?: boolean }) => Promise<AppUpdateState>;
   skipAppUpdate: (version: string) => Promise<AppUpdateState>;
   unskipAppUpdate: () => Promise<AppUpdateState>;
   openAppUpdateDownload: () => Promise<{ ok: boolean }>;

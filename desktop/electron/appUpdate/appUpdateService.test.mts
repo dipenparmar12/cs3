@@ -156,3 +156,37 @@ test('a release without checksums is never downloaded', async () => {
   assert.equal(state.download?.phase, 'failed');
   assert.equal(asked.length, 0);
 });
+
+test('automatic checks stage one verified installer and wait for restart approval', async () => {
+  const { svc, asked, launched, opened } = downloading(true);
+  assert.equal(svc.getState().autoDownload, true);
+  await svc.check({ automatic: true });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(svc.getState().download?.phase, 'verified');
+  assert.equal(svc.getState().restartSupported, true);
+  await svc.downloadUpdate();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(launched, []);
+  assert.deepEqual(opened, []);
+  svc.skip('1.4.0');
+  assert.equal(await svc.installUpdate(), false);
+  svc.dispose();
+});
+
+test('automatic downloads respect opt-out and manual downloads remain available', async () => {
+  const { svc, asked } = downloading(true);
+  svc.setSettings({ autoDownload: false });
+  await svc.check({ automatic: true });
+  assert.equal(asked.length, 0);
+  assert.equal((await svc.downloadUpdate()).download?.phase, 'verified');
+  svc.dispose();
+});
+
+test('background verification failure never opens a browser', async () => {
+  const { svc, opened } = downloading(false);
+  await svc.check({ automatic: true });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(svc.getState().download?.phase, 'failed');
+  assert.deepEqual(opened, []);
+  svc.dispose();
+});

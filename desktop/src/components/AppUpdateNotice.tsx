@@ -23,6 +23,7 @@ export const AppUpdateNotice: React.FC<{ held: boolean }> = ({ held }) => {
   const percent = download?.total ? Math.min(100, Math.round((download.received / download.total) * 100)) : 0;
 
   if (!offer) return null;
+  if (state.autoCheck && state.autoDownload && (!download || download.phase === 'downloading')) return null;
   if (notesOpen) {
     return (
       <Dialog
@@ -68,7 +69,7 @@ export const AppUpdateNotice: React.FC<{ held: boolean }> = ({ held }) => {
       </span>
       {download?.phase === 'verified' ? (
         <Button size="compact" variant="prominent" onClick={() => void window.cloudstream?.installAppUpdate?.()}>
-          Install now
+          {state.restartSupported ? 'Restart to update' : 'Open update'}
         </Button>
       ) : download?.phase === 'downloading' ? (
         <span className="app-update-notice__hint" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
