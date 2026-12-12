@@ -219,8 +219,18 @@ export interface SystemRuntimeStatus {
  * must carry `cs3-sandbox.exe` beside the jar, and a translator that writes
  * through a folder: the old one translated nothing inside the AppContainer
  * (`ReadOnlyFileSystemException`, measured 2026-12-09).
+ *
+ * Generation 19 carries a launcher that turns off the AppContainer's strict
+ * handle checks (a cancelled OkHttp connect killed the runtime, exit code 1)
+ * and a bridge whose `Plugin` has Compose's `$stable` field. The provider
+ * registry's cached load failures are keyed on the generation, so the 25
+ * extensions that failed on `$stable` are tried again. It also carries a
+ * translator that writes Java 6 class files for DEX 037+ archives (five never
+ * loaded on desktop: `VerifyError`), the shim types the allforu announcement
+ * popup names, `PackageManager.hasSystemFeature` (StreamPlay), and the bridge's
+ * `DataStore.mapper` and `MainActivity` events (Ultima).
  */
-const RUNTIME_GENERATION = 18;
+const RUNTIME_GENERATION = 19;
 
 /** Records which build the app-managed copy was taken from. */
 interface RuntimeStamp {

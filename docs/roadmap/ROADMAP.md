@@ -17,7 +17,7 @@ Requirement: finish the PRDs that are partly built, decide the ones that are not
 | Extension platform standard | [41](./41-desktop-extension-platform-and-community-standard.md) | Pending | Nothing built (§6–23) |
 | Native standards (superseded) | [39](./39-native-extension-and-playback-standards.md) | Superseded by 41 | Header and index say so (2026-10-23) |
 | Resume continuity | [42](./42-resume-continuity-and-seekable-sources.md) | Partial | `resumePoint.ts`, `playedSource.ts` built. The PRD now points at `resumePoint.ts` (fixed 2026-10-23) |
-| Source & provider expansion | [43](./43-source-and-provider-expansion.md) | Partial | Items 1–4 built (`nativeProviders/*`); later items not started |
+| Source & provider expansion | [43](./43-source-and-provider-expansion.md) | Partial | Items 1–4 built (`nativeProviders/*`); later items not started. Next (§0.1, 2026-12-12): Free-TV playlist, then Odysee |
 | UX & developer research | [44](./44-user-and-developer-experience-research-and-roadmap.md) | Partial | Startup profile and inspector built; §6–8 not built |
 | New source integration | [45](./45-new-source-integration-movies-series-documentaries.md) | Partial | §6–7 not built |
 | Platform catalogue discovery | [53](./53-research-platform-catalogue-discovery.md) | Partial | `ottService` discovers platforms and pins; the PRD still says "nothing built" |

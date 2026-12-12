@@ -59,6 +59,22 @@ set staying small. It fetches nothing; liveness is the survey script, run delibe
 
 **Items 5–10 are untouched**, and §9 still applies to all of them.
 
+### 0.1 Re-checked 2026-12-12: what is still worth building next
+
+Built since: Internet Archive, PeerTube (SepiaSearch), iptv-org, any Stremio addon by manifest
+URL, Jellyfin/Emby (`cs3/nativeProviders/*`). Probed from a Windows install on 2026-12-12:
+
+| Candidate | Measured | Shape | Note |
+|---|---|---|---|
+| **Odysee / LBRY** | `lighthouse.odysee.tv/search?s=…&mediaType=video` answered with claim ids; `api.na-backend.odysee.com/api/v1/proxy` `claim_search` answered with full claims. Keyless. | Native provider: search via Lighthouse, resolve via `claim_search`/`get`. | Large user-uploaded catalogue, including public-domain films. Wikipedia lists Odysee as active; LBRY Inc. itself is near-defunct, so the backend is Odysee's. |
+| **Free-TV/IPTV** | `raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8` 200, 586 KB. | Second dataset for the live-TV lane. M3U, so it needs a parser; `iptvOrg.ts` reads iptv-org's JSON API. | Lists only channels the broadcaster offers free (Pluto TV, Plex, Samsung TV Plus, Roku). Curated, so fewer dead rows than iptv-org's ~30%. |
+| **Public Domain Movies** Stremio addon | Not probed. | Nothing to build: add by manifest URL (Settings → built-in providers). | Worth offering as a suggestion beside Cinemeta once its manifest is checked. |
+| FAST services directly (Pluto, Tubi, Plex) | Not probed. | Undocumented JSON. | §9 still applies; Free-TV already carries their legal free channels. |
+
+Order, cheapest first: Free-TV (one parser, reuses the live lane), then Odysee (one new provider
+with tests against captured replies). Neither changes the search fan-out: both join the
+`providers` dimension through `NativeProviderRegistry`, as every built-in provider does.
+
 ---
 
 ## 1. The short answer

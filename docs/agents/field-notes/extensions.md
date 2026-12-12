@@ -33,6 +33,8 @@ Dated post-mortems and measurements moved verbatim out of `AGENTS.md` (nothing r
 - `InvalidHeader` was every unclassified record (2026-08-27)
 - Extensions: browse opens where you asked (2026-08-27)
 - The provider audit's first live runs (2026-10-28)
+- 1.0.2: every search returned torrents only (2026-12-12)
+- Extensions that never loaded on desktop (2026-12-12)
 
 ---
 
@@ -1608,3 +1610,72 @@ found nothing.
 - AniStream's HLS needs its Referer and ignores Range. AllWish's MegaPlay playlist fails with
   `net::ERR_FAILED` on 3 of 3 tries; this was not investigated. CineTmdb's MovieBox CDN answers
   429 (`inconclusive: rate-limited`).
+
+## 1.0.2: every search returned torrents only (2026-12-12)
+
+The first CI-built release with the extension sandbox (`d88f474`) found nothing but torrents
+on a 523-extension install. Two independent causes, either enough to empty a search.
+
+- **The sandbox killed the JVM.** All five crash reports (`hs_err_pid*.log`, written to
+  `%LOCALAPPDATA%\Packages\cloudstream3.extensions\AC\Temp`, because GetTempPath inside an
+  AppContainer ignores `TEMP`) were `EXCEPTION_INVALID_HANDLE (0xc0000008)` in ntdll, under
+  `sun.nio.ch.Net.pollConnect` on an `OkHttp https://…` thread: OkHttp cancelling a call
+  closes the socket while another thread waits in WSAPoll for it to connect. An AppContainer
+  process gets strict handle checks by default, which turn that closed handle into a fatal
+  exception. A 20-line `CloseDuringConnect` repro: plain JVM `SocketException`, survives;
+  through the 1.0.2 launcher, exit 1; through the fixed one, survives. Fix: the launcher passes
+  `PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY` with `STRICT_HANDLE_CHECKS_ALWAYS_OFF`
+  (`Cs3Sandbox.cs`). The supervisor gave up after the 4th crash in a session, so one bad
+  evening disabled every extension until restart; it now gives up only on more than 3 crashes
+  in 10 minutes (`crashedTooOften`, `rpcResult.ts`). The JVM's fatal-error lines on stdout are
+  logged (`sidecar_stdout_unframed`), and `-XX:ErrorFile` puts the report in `temp/jvm/`.
+- **Compose's `$stable`.** Upstream's app module is now compiled with Compose, which adds
+  `public static final int $stable` to every class, and extensions built against it read
+  `Plugin.$stable` in their static initialiser. 25 phisher98 and SaurabhKaperwan extensions
+  republished that day (HDhub4u, VegaMovies, MoviesDrive, SuperStream, XDMovies, Cinefreak…)
+  failed to load with `NoSuchFieldError` (364 log lines). The bridge's `Plugin` now has the
+  field; `RUNTIME_GENERATION` 19 drops the cached load failures. Measured with the old bridge:
+  3 of 3 failed; with the new one, 6 of 6 loaded and 5 of 6 answered a search (Cinefreak timed
+  out reading its site).
+- Not the cause: the uncommitted repository-directory sync (not in 1.0.2), the 4 updated
+  archives (they inspect fine in the sandbox), and the 25 translated jars that reference
+  `exit`/`exitProcess` (all in settings UI classes).
+- **Counted afterwards, with every enabled archive in one sandboxed JVM** (523 archives, the
+  new launcher and bridge, query "Avengers", 8 at once): 505 loaded, 556 providers; 215
+  answered with results, 212 empty, 129 failed (timeouts, DNS/TLS, login walls; 2 linkage).
+  No crash in 609 s. The 18 that did not load were older gaps, fixed below where cheap.
+
+## Extensions that never loaded on desktop (2026-12-12)
+
+Found by the fan-out above; all were failing before 1.0.2 too.
+
+- **DEX 037/038 archives failed verification.** dex2jar writes Java 8 class files (version
+  52) for a whole archive once its DEX format is 037 or newer, and never writes stack-map
+  frames, which Java 7+ require: `VerifyError: Expecting a stackmap frame at branch target 10`
+  in `Plugin.load`. Every other archive is DEX 035 and comes out at version 50, where the JVM
+  falls back to the type-inference verifier. Lowering the version alone was not enough: in
+  that output dex2jar also wrote `MAXSTACK = 2` for `ALOAD 0, NEW, DUP` (Latanime's `load`).
+  `ClassVersions` rewrites each translated class at version 50 with sizes recomputed, unless
+  it needs Java 8 (default or static interface methods, a static or super call to an
+  interface method, invokedynamic, method handle or type constants). `CACHE_GENERATION` 3.
+  AnimeUnity, MovieBox (Faisal0786), Latanime (Kraptor123), Netcinez and OHLI24 (phisher98
+  builds) now load; three answer a search, OHLI24 answers empty, AnimeUnity's site says 403.
+  The DEX 035 copies of the same names elsewhere always loaded, which hid this.
+- **The allforu announcement popup** in four of those names 13 Android UI and media types
+  (`MediaPlayer`, `ValueAnimator`, `TextureView`, `ImageView`…). The verifier loads them
+  before the popup's class runs, and the `NoClassDefFoundError` is an `Error` the extension's
+  own `catch (Exception)` around the popup does not catch. Type-only shims suffice (measured:
+  all four load and register with nothing else added).
+- **StreamPlay** asked `PackageManager.hasSystemFeature("android.software.leanback")`;
+  desktop answers false. **AniyomiProvider** called `DataStore.getMapper()` (upstream keeps it
+  as an alias of the library's `JsonMapper`). **Ultima** subscribed to
+  `MainActivity.bookmarksUpdatedEvent`; the bridge now has upstream's `Event` and all seven
+  companion events (extensions use four of them).
+- **Still not loading** (one extension each unless counted): CineVood (`ComponentName`; type
+  stubs alone did not converge), AnimeON and Film4K (`MediaCodecInfo`), NTV
+  (`ServiceWorkerController`), Coomer and SimpCity (`coil3.ImageLoader`, a library the app
+  bundles), FamilyPornHD (`RadioGroup`), Gayxx (`FileMoon` and `Filemoon`: two classes one
+  case apart collide in the translator's folder on Windows), AnimeHay and AnimeVietsub (check
+  the app's label and signature before registering; the shim will not fake either).
+  MegaProvider, M3UPlaylistPlayerProvider, SubscriptionManager and Stremio load and register no
+  provider.
