@@ -1668,12 +1668,14 @@ Found by the fan-out above; all were failing before 1.0.2 too.
   all four load and register with nothing else added).
 - **StreamPlay** asked `PackageManager.hasSystemFeature("android.software.leanback")`;
   desktop answers false. **AniyomiProvider** called `DataStore.getMapper()` (upstream keeps it
-  as an alias of the library's `JsonMapper`). **Ultima** subscribed to
-  `MainActivity.bookmarksUpdatedEvent`; the bridge now has upstream's `Event` and all seven
-  companion events (extensions use four of them).
-- **Still not loading** (one extension each unless counted): CineVood (`ComponentName`; type
-  stubs alone did not converge), AnimeON and Film4K (`MediaCodecInfo`), NTV
-  (`ServiceWorkerController`), Coomer and SimpCity (`coil3.ImageLoader`, a library the app
+  as an alias of the library's `JsonMapper`). Ultima's older copy (phisher98's main
+  repository) subscribed to `MainActivity.bookmarksUpdatedEvent`; the bridge now has upstream's
+  `Event` and all seven companion events (extensions use four of them).
+- **Still not loading** (one extension each unless counted): Ultima from phisher98's `builds`
+  repository (the copy installs pick; past `ConnectivityManager` and `ContextWrapper` it needs
+  the bridge's missing `DataStoreHelper`: accounts and resume-watching records), CineVood
+  (`ComponentName`; type stubs alone did not converge), AnimeON and Film4K (`MediaCodecInfo`),
+  NTV (`ServiceWorkerController`), Coomer and SimpCity (`coil3.ImageLoader`, a library the app
   bundles), FamilyPornHD (`RadioGroup`), Gayxx (`FileMoon` and `Filemoon`: two classes one
   case apart collide in the translator's folder on Windows), AnimeHay and AnimeVietsub (check
   the app's label and signature before registering; the shim will not fake either).
