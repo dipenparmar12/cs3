@@ -3,6 +3,9 @@ package com.cloudstream.desktop.sidecar;
 import com.googlecode.d2j.dex.writer.DexFileWriter;
 import com.googlecode.d2j.smali.Smali;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.reflect.InvocationTargetException;
@@ -68,6 +71,117 @@ class DexTranslatorTest {
                     assertThrows(InvocationTargetException.class, () -> big.getMethod("huge").invoke(null));
             assertEquals("java.lang.UnsupportedOperationException", thrown.getCause().getClass().getName());
         }
+    }
+
+    /**
+     * DEX 037 and later came out as Java 8 class files without stack-map frames,
+     * and every method with a branch failed verification: Latanime, Netcinez,
+     * OHLI24, AnimeUnity and MovieBox (2026-12-12). See {@link ClassVersions}.
+     * The method has Latanime's {@code load()} shape: a guarded call, then
+     * {@code this.register(new Provider())}, whose stack size dex2jar got wrong.
+     */
+    @Test
+    void aPluginLoadShapedMethodVerifiesWhenTheDexIsVersion038(@TempDir Path dir) throws Exception {
+        String smali = ".class public Lt/Big;\n.super Ljava/lang/Object;\n"
+                + ".method public constructor <init>()V\n  .registers 1\n"
+                + "  invoke-direct {p0}, Ljava/lang/Object;-><init>()V\n  return-void\n.end method\n"
+                + ".method public register(Ljava/lang/Object;)V\n  .registers 2\n  return-void\n.end method\n"
+                + ".method public load()I\n  .registers 3\n"
+                + "  :start\n  invoke-static {}, Ljava/lang/System;->nanoTime()J\n  :end\n"
+                + "  .catch Ljava/lang/Exception; {:start .. :end} :handler\n"
+                + "  :after\n  new-instance v0, Ljava/lang/Object;\n"
+                + "  invoke-direct {v0}, Ljava/lang/Object;-><init>()V\n"
+                + "  invoke-virtual {p0, v0}, Lt/Big;->register(Ljava/lang/Object;)V\n"
+                + "  const/4 v0, 0x1\n  return v0\n"
+                + "  :handler\n  move-exception v1\n  goto :after\n.end method\n";
+        DexFileWriter writer = new DexFileWriter();
+        Smali.smaliFile("Big.smali", smali, writer);
+        writer.visitEnd();
+        byte[] dex = writer.toByteArray();
+        // The format version is in the magic, which no checksum covers.
+        dex[4] = '0';
+        dex[5] = '3';
+        dex[6] = '8';
+
+        DexTranslator.Outcome o = new DexTranslator(dir.resolve("cache")).translate(archive(dir, "new.cs3", dex));
+
+        assertTrue(o.ok(), o.failureKind() + ": " + o.failureDetail());
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {o.translatedJar().toUri().toURL()}, null)) {
+            Class<?> big = loader.loadClass("t.Big");
+            assertEquals(1, big.getMethod("load").invoke(big.getConstructor().newInstance()));
+        }
+    }
+
+    @Test
+    void aStackSizeDex2jarGotWrongIsRecomputed() throws Exception {
+        // What dex2jar wrote for Latanime's load(): ALOAD 0, NEW, DUP under MAXSTACK = 2.
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "t/Plugin", null, "java/lang/Object", null);
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(1, 1);
+        init.visitEnd();
+        MethodVisitor register = cw.visitMethod(Opcodes.ACC_PUBLIC, "register", "(Ljava/lang/Object;)V", null, null);
+        register.visitCode();
+        register.visitInsn(Opcodes.RETURN);
+        register.visitMaxs(0, 2);
+        register.visitEnd();
+        MethodVisitor load = cw.visitMethod(Opcodes.ACC_PUBLIC, "load", "()V", null, null);
+        load.visitCode();
+        load.visitVarInsn(Opcodes.ALOAD, 0);
+        load.visitTypeInsn(Opcodes.NEW, "java/lang/Object");
+        load.visitInsn(Opcodes.DUP);
+        load.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        load.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "t/Plugin", "register", "(Ljava/lang/Object;)V", false);
+        load.visitInsn(Opcodes.RETURN);
+        load.visitMaxs(2, 1);
+        load.visitEnd();
+        cw.visitEnd();
+
+        byte[] lowered = ClassVersions.lower(cw.toByteArray());
+
+        assertNotNull(lowered);
+        assertEquals(50, lowered[7]);
+        Class<?> plugin = new ClassLoader(null) {
+            Class<?> define() { return defineClass("t.Plugin", lowered, 0, lowered.length); }
+        }.define();
+        plugin.getMethod("load").invoke(plugin.getConstructor().newInstance());
+    }
+
+    @Test
+    void anInterfaceWithADefaultMethodKeepsJava8() {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT,
+                "t/Named", null, "java/lang/Object", null);
+        MethodVisitor m = cw.visitMethod(Opcodes.ACC_PUBLIC, "name", "()Ljava/lang/String;", null, null);
+        m.visitCode();
+        m.visitLdcInsn("x");
+        m.visitInsn(Opcodes.ARETURN);
+        m.visitMaxs(1, 1);
+        m.visitEnd();
+        cw.visitEnd();
+
+        assertNull(ClassVersions.lower(cw.toByteArray()));
+    }
+
+    @Test
+    void aClassCallingAStaticInterfaceMethodKeepsJava8() {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "t/Sorts", null, "java/lang/Object", null);
+        MethodVisitor m = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "order",
+                "()Ljava/util/Comparator;", null, null);
+        m.visitCode();
+        m.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/Comparator", "naturalOrder",
+                "()Ljava/util/Comparator;", true);
+        m.visitInsn(Opcodes.ARETURN);
+        m.visitMaxs(1, 0);
+        m.visitEnd();
+        cw.visitEnd();
+
+        assertNull(ClassVersions.lower(cw.toByteArray()));
     }
 
     @Test

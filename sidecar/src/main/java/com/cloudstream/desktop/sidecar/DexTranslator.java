@@ -78,8 +78,11 @@ public final class DexTranslator {
      *
      * <p>2 — KotlinNameRepair rewrote only the first class carrying each broken
      * reference; every later class kept the underscore spelling.
+     *
+     * <p>3 — a DEX 037+ archive was translated to Java 8 class files without
+     * stack-map frames and failed verification ({@link ClassVersions}).
      */
-    private static final int CACHE_GENERATION = 2;
+    private static final int CACHE_GENERATION = 3;
 
     /**
      * Serializes dex2jar translations across worker threads.
@@ -268,6 +271,7 @@ public final class DexTranslator {
                         .topoLogicalSort()
                         .noCode(false)
                         .doTranslate(Files.createDirectories(classFolder));
+                ClassVersions.lowerWherePossible(classFolder);
                 jarFolder(classFolder, tmp);
 
                 // Before the jar becomes a cache entry, not after: the cache is
