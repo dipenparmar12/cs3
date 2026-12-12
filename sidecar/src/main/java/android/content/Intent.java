@@ -45,9 +45,21 @@ public class Intent {
     private Uri data;
     private String type;
     private int flags;
+    private ComponentName component;
     private final Bundle extras = new Bundle();
 
     public Intent() {
+    }
+
+    /** Built and never started: {@code Context.startActivity} refuses. */
+    public static Intent makeRestartActivityTask(ComponentName mainActivity) {
+        Intent intent = new Intent(ACTION_MAIN);
+        intent.component = mainActivity;
+        return intent;
+    }
+
+    public ComponentName getComponent() {
+        return component;
     }
 
     public Intent(String action) {

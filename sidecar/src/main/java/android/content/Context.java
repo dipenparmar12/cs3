@@ -33,11 +33,25 @@ public class Context {
 
     private final String pluginId;
     private final Path scopedDir;
-    private final ConcurrentHashMap<String, SharedPreferences> prefs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, SharedPreferences> prefs;
 
     protected Context(String pluginId, Path scopedDir) {
+        this(pluginId, scopedDir, new ConcurrentHashMap<>());
+    }
+
+    /**
+     * For {@link ContextWrapper}: the wrapper is the context it wraps, with the
+     * same plugin, storage and preference objects, so nothing written through
+     * one is missing from the other.
+     */
+    Context(Context base) {
+        this(base.pluginId, base.scopedDir, base.prefs);
+    }
+
+    private Context(String pluginId, Path scopedDir, ConcurrentHashMap<String, SharedPreferences> prefs) {
         this.pluginId = pluginId;
         this.scopedDir = scopedDir;
+        this.prefs = prefs;
     }
 
     /**

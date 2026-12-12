@@ -48,6 +48,11 @@ public class PackageManager {
                 "android.content.pm.PackageManager.getPackageInfo(" + packageName + ")");
     }
 
+    /** {@code null}, Android's answer for a package with no launcher activity: desktop has none. */
+    public android.content.Intent getLaunchIntentForPackage(String packageName) {
+        return null;
+    }
+
     public ApplicationInfo getApplicationInfo(String packageName, int flags)
             throws NameNotFoundException {
         throw new UnsupportedAndroidApiException(

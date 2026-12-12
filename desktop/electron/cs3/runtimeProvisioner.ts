@@ -229,8 +229,15 @@ export interface SystemRuntimeStatus {
  * loaded on desktop: `VerifyError`), the shim types the allforu announcement
  * popup names, `PackageManager.hasSystemFeature` (StreamPlay), and the bridge's
  * `DataStore.mapper` and `MainActivity` events (Ultima).
+ *
+ * Generation 20: a translator that writes jars from memory (two classes one
+ * case apart were one file on Windows: Gayxx), and shim types seven more
+ * extensions failed on at load (`ContextWrapper`, `ComponentName`,
+ * `MediaCodecList`, `ServiceWorkerController`, `RadioGroup`, the `android.net`
+ * connectivity types) or at search (`Settings.Secure`). A copy provisioned as
+ * 19 during development still carries the older shim.
  */
-const RUNTIME_GENERATION = 19;
+const RUNTIME_GENERATION = 20;
 
 /** Records which build the app-managed copy was taken from. */
 interface RuntimeStamp {

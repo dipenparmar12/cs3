@@ -178,6 +178,11 @@ public class View {
         throw new UnsupportedAndroidApiException("android.view.View.invalidate");
     }
 
+    /** FamilyPornHD sizes a WebView before loading a page (2026-12-12); there is no window to lay out in. */
+    public void layout(int left, int top, int right, int bottom) {
+        throw new UnsupportedAndroidApiException("android.view.View.layout");
+    }
+
     public boolean post(Runnable action) {
         throw new UnsupportedAndroidApiException("android.view.View.post");
     }
