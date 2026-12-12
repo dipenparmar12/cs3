@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
 import { Download, ExternalLink, Plus, RefreshCw, X } from 'lucide-react';
 import { useReveal } from '../utils/ExperienceModeContext';
+import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import { SettingGroup, SettingRow } from './settings/SettingRow';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
 import { Button, Select, Switch } from './ui';
@@ -90,8 +91,14 @@ export const PlayerSettings: React.FC = () => {
   const [nativeVersion, setNativeVersion] = useState<string | null>(null);
   const [nativeDecoders, setNativeDecoders] = useState<string[]>([]);
   const [nativePolicy, setNativePolicy] = useState<NativePolicy>('auto');
-  const [installingNative, setInstallingNative] = useState(false);
-  const [nativeProgress, setNativeProgress] = useState<string | null>(null);
+  const { byId, install: installDeps } = useDependencies();
+  const mpvDep = byId('mpv');
+  const installingNative = Boolean(mpvDep && isDependencyBusy(mpvDep.state));
+  const nativeProgress = installingNative
+    ? `${stateLabel(mpvDep!.state)}${mpvDep!.percent > 0 ? ` · ${mpvDep!.percent}%` : ''}${mpvDep!.statusMessage ? ` — ${mpvDep!.statusMessage}` : ''}`
+    : mpvDep?.state === 'failed'
+      ? mpvDep.error ?? null
+      : null;
 
   const flash = (message: string) => {
     setStatusMessage(message);
@@ -157,7 +164,7 @@ export const PlayerSettings: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [mpvDep?.state]);
 
   const handleChangeNativePolicy = async (policy: NativePolicy) => {
     setNativePolicy(policy);
@@ -165,30 +172,18 @@ export const PlayerSettings: React.FC = () => {
   };
 
   const handleInstallNative = async () => {
-    setInstallingNative(true);
-    setNativeProgress('Starting…');
-    /**
-     * Progress arrives on the shared binary channel, so it is filtered by
-     * component: the ffmpeg install can be running at the same time from the
-     * components screen, and showing its percentage here would be a lie.
-     */
-    const stop = window.cloudstream?.onBinarySetupProgress?.((update) => {
-      if (update.component === 'mpv') setNativeProgress(update.status);
-    });
-    try {
-      const result = await window.cloudstream?.setupMpv();
-      if (result?.ok) {
-        setNativeAvailable(true);
-        setNativeVersion(result.status?.version ?? null);
-        setNativeDecoders(result.status?.hardwareDecoders ?? []);
-        flash('The high-performance player is installed and ready.');
-      } else {
-        flash(result?.error ?? 'The high-performance player could not be installed. Check your connection and try again.');
-      }
-    } finally {
-      stop?.();
-      setInstallingNative(false);
-      setNativeProgress(null);
+    if (mpvDep && !mpvDep.canInstallInApp && mpvDep.installHint) {
+      flash(mpvDep.installHint);
+      return;
+    }
+    const snap = await installDeps(['mpv']);
+    const updated = snap?.items.find((i) => i.id === 'mpv');
+    if (updated?.state === 'failed') {
+      flash(updated.error ?? 'The high-performance player could not be installed.');
+    } else if (updated?.state === 'ready') {
+      flash('The high-performance player is installed and ready.');
+    } else {
+      flash('Downloading the high-performance player in the background — you can leave this screen.');
     }
   };
 
@@ -499,10 +494,14 @@ export const PlayerSettings: React.FC = () => {
               variant="prominent"
               icon={Download}
               loading={installingNative}
-              onClick={handleInstallNative}
+              onClick={() => void handleInstallNative()}
               disabled={installingNative}
             >
-              {installingNative ? 'Installing…' : 'Install'}
+              {installingNative
+                ? 'Installing in background…'
+                : mpvDep && !mpvDep.canInstallInApp
+                  ? 'How to install'
+                  : 'Download in background'}
             </Button>
           </SettingRow>
         )}

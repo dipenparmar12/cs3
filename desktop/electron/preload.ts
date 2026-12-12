@@ -16,6 +16,12 @@ import type { OttPlatformView } from './cs3/ottPlatforms';
 import type { AppUpdateState } from './appUpdate/appUpdateService';
 import type { PlaybackTelemetryRecord, TelemetrySummary } from './media/playbackTelemetry';
 import type { ManagedToolName, ToolOrigin, ToolResolution } from './platform/toolResolver.ts';
+import type {
+  DependencyManagerSnapshot,
+  DependencyReminderAction,
+  DependencyReminderPrefs,
+  OptionalDependencyId,
+} from '../src/types/dependencies';
 import type { ProfileState, SourceProfile } from './cs3/sourceProfiles.ts';
 import type {
   ProfileActionResult,
@@ -160,13 +166,13 @@ import type {
   SourceCapabilityModel,
   PlaybackRuntimeReport,
 } from '../src/types/media';
+import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
 import type {
   MpvCommandResult,
   MpvEngineStatus,
   MpvOpenRequest,
   MpvViewport,
   MpvSnapshot,
-import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
 } from '../src/types/mpv';
 
 /**
@@ -422,12 +428,12 @@ export interface CloudStreamElectronAPI {
     callback: (
       state: Partial<AdultStateSnapshot> & { mode: 'off' | 'ask' | 'on'; allowed: boolean }
     ) => void
+  ) => () => void;
   getTelemetrySettings: () => Promise<TelemetrySettings>;
   setTelemetryConsent: (key: keyof TelemetryConsent, enabled: boolean) => Promise<TelemetrySettings>;
   resetTelemetryIdentity: () => Promise<TelemetrySettings>;
   recordTelemetryScreen: (screen: TelemetryScreen) => Promise<void>;
   reportRendererError: (failure: RendererFailure, stack?: string) => Promise<void>;
-  ) => () => void;
   /** Saves a subtitle to the subtitle folder; reuses an existing copy unless `refresh`. */
   downloadSubtitle: (request: SubtitleDownloadRequest) => Promise<Envelope & { entry: SavedSubtitle | null; reused: boolean }>;
   /** Subtitles saved for one title (and episode). */
@@ -1307,6 +1313,24 @@ export interface CloudStreamElectronAPI {
   onBinarySetupProgress: (
     callback: (progress: { component?: string; status: string; percent: number }) => void
   ) => () => void;
+
+  // Background Optional Dependencies & Smart Reminders
+  getDependenciesSnapshot: () => Promise<DependencyManagerSnapshot>;
+  installDependencies: (ids: OptionalDependencyId[]) => Promise<DependencyManagerSnapshot>;
+  pauseDependencyInstall: (id: OptionalDependencyId) => Promise<DependencyManagerSnapshot>;
+  resumeDependencyInstall: (id: OptionalDependencyId) => Promise<DependencyManagerSnapshot>;
+  cancelDependencyInstall: (id: OptionalDependencyId) => Promise<DependencyManagerSnapshot>;
+  retryDependencyInstall: (id: OptionalDependencyId) => Promise<DependencyManagerSnapshot>;
+  onDependenciesChanged: (callback: (snapshot: DependencyManagerSnapshot) => void) => () => void;
+  getDependencyReminderPrefs: () => Promise<DependencyReminderPrefs>;
+  updateDependencyReminderPrefs: (
+    partial: Partial<DependencyReminderPrefs>
+  ) => Promise<DependencyReminderPrefs>;
+  recordDependencyReminderAction: (
+    action: DependencyReminderAction,
+    suppressedId?: OptionalDependencyId
+  ) => Promise<DependencyReminderPrefs>;
+  recordDependencyUsage: (elapsedMs: number) => Promise<DependencyReminderPrefs>;
 
   // Plug-and-Play Runtime Provisioner
   getSystemRuntimeStatus: () => Promise<Envelope & SystemRuntimeStatus>;
@@ -2558,6 +2582,20 @@ const api: CloudStreamElectronAPI = {
   setupAllBinaries: () => ipcRenderer.invoke('binary:setupAll'),
   setupFfmpeg: () => ipcRenderer.invoke('binary:setupFfmpeg'),
   onBinarySetupProgress: (callback) => subscribe('binary:setupProgress', callback),
+
+  // Background Optional Dependencies & Smart Reminders
+  getDependenciesSnapshot: () => ipcRenderer.invoke('deps:getSnapshot'),
+  installDependencies: (ids) => ipcRenderer.invoke('deps:install', ids),
+  pauseDependencyInstall: (id) => ipcRenderer.invoke('deps:pause', id),
+  resumeDependencyInstall: (id) => ipcRenderer.invoke('deps:resume', id),
+  cancelDependencyInstall: (id) => ipcRenderer.invoke('deps:cancel', id),
+  retryDependencyInstall: (id) => ipcRenderer.invoke('deps:retry', id),
+  onDependenciesChanged: (callback) => subscribe('deps:stateChanged', callback),
+  getDependencyReminderPrefs: () => ipcRenderer.invoke('deps:getReminderPrefs'),
+  updateDependencyReminderPrefs: (partial) => ipcRenderer.invoke('deps:updateReminderPrefs', partial),
+  recordDependencyReminderAction: (action, suppressedId) =>
+    ipcRenderer.invoke('deps:reminderAction', action, suppressedId),
+  recordDependencyUsage: (elapsedMs) => ipcRenderer.invoke('deps:recordUsage', elapsedMs),
 
   // Plug-and-Play Runtime Provisioner
   getSystemRuntimeStatus: () => ipcRenderer.invoke('runtime:getStatus'),

@@ -79,6 +79,12 @@ import { AppUpdateService } from './appUpdate/appUpdateService.ts';
 import { classifyNonMedia, looksLikeHtml, nonMediaReason } from './media/nonMediaResponse.ts';
 import { ResilientFetch, classifyNetworkError } from './networkResilience';
 import { BinaryDownloader } from './binaryDownloader';
+import { DependencyManager } from './dependencyManager.ts';
+import type {
+  DependencyReminderAction,
+  DependencyReminderPrefs,
+  OptionalDependencyId,
+} from '../src/types/dependencies.ts';
 import {
   configureProbeCache,
   preferBundledFromEnv,
@@ -115,15 +121,15 @@ import {
   sameBinary,
   type ToolCapabilities,
 } from './media/toolCapabilities';
+import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
+import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
+import { rendererFailures } from '../src/types/telemetry.ts';
 import {
   detectExtensionPicky,
   detectToneMapSupport,
   setFfmpegExtensionPicky,
   setFfmpegToneMapSupport,
   setProbeConfig,
-import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
-import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
-import { rendererFailures } from '../src/types/telemetry.ts';
   getProbeConfig,
   type ProbeConfig,
 } from './media/mediaInspector';
@@ -748,12 +754,6 @@ function captureLibrarySources(
     .finally(() => libraryCapturing.delete(mediaUrl));
 }
 const bootstrap = new BootstrapService(datastore, pluginManager);
-contentService.getNativeProviders().setAdultGate(() => bootstrap.isAdultAllowed());
-
-/**
- * Install, update and add-repository presses, run behind the screen.
- *
- * Pushed to the renderer at most every 120ms: install progress arrives per
 declare const __CS3_TELEMETRY__: {
   sentryDsn: string; analyticsUrl: string; build: string; distribution: string; errorSample: number; traceSample: number;
 };
@@ -1242,6 +1242,30 @@ const playbackEngine = new PlaybackEngine({
   diagnostics,
 });
 
+const dependencyManager = new DependencyManager({
+  binaryDownloader,
+  store: {
+    getObject: (key, defaultValue) =>
+      datastore.forProfile(DEFAULT_PROFILE_ID).getObject(key, defaultValue) ?? defaultValue,
+    setObject: (key, value) => datastore.forProfile(DEFAULT_PROFILE_ID).setObject(key, value),
+  },
+  onConfigured: async (id) => {
+    if (id === 'aria2c') {
+      await aria2.start().catch(() => {});
+    } else if (id === 'ffmpeg') {
+      await refreshFfmpegOptionSupport().catch(() => {});
+      playbackEngine.invalidateCapabilityCache();
+    } else if (id === 'mpv') {
+      playbackEngine.invalidateCapabilityCache();
+    }
+  },
+  onSnapshot: (snapshot) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('deps:stateChanged', snapshot);
+    }
+  },
+});
+
 /**
  * Asks the probe binary which HLS options it understands.
  *
@@ -1406,6 +1430,7 @@ function installProcessGuards(): void {
     // keeping cluster at shutdown — a session that ended badly is exactly the
     // one whose last few seconds matter.
     issueLog.flush();
+    void remoteDiagnostics.report('uncaught_exception', 'main', error.stack, 'fatal');
     throw error;
   });
 
@@ -1430,7 +1455,6 @@ function installProcessGuards(): void {
 installProcessGuards();
 
 /**
-    void remoteDiagnostics.report('uncaught_exception', 'main', error.stack, 'fatal');
  * The application menu, which was `null`.
  *
  * Removing it looked like a clean-chrome decision and cost three things:
@@ -1698,6 +1722,9 @@ function reportStartupOnce(): void {
     worstStall: worst ? (worst.during ?? 'uninstrumented') : null,
     worstStallMs: worst ? Math.round(worst.durationMs) : 0,
   });
+  remoteDiagnostics.timing('startup.interactive', profile.marks.interactive ?? 0);
+  remoteDiagnostics.timing('startup.first_paint', profile.marks.first_paint ?? 0);
+  remoteDiagnostics.timing('startup.blocked', profile.stalledMs);
 }
 
 function resolveAppIconPath(): string | undefined {
@@ -1719,9 +1746,6 @@ function tellAboutSetAsideDatastore(): void {
   if (!aside || !mainWindow) return;
   datastore.setAsideFile = null;
   void dialog
-  remoteDiagnostics.timing('startup.interactive', profile.marks.interactive ?? 0);
-  remoteDiagnostics.timing('startup.first_paint', profile.marks.first_paint ?? 0);
-  remoteDiagnostics.timing('startup.blocked', profile.stalledMs);
     .showMessageBox(mainWindow, {
       type: 'warning',
       title: 'Saved data could not be read',
@@ -1988,8 +2012,6 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
-  mainWindow.on('closed', () => {
-    // Windows destroys child windows together with their parent.
   mainWindow.webContents.on('render-process-gone', (_, details) => {
     if (details.reason !== 'clean-exit' && details.reason !== 'killed') {
       void remoteDiagnostics.report('renderer_crash', 'renderer', undefined, 'fatal');
@@ -2000,6 +2022,9 @@ function createWindow() {
   });
   mainWindow.on('blur', () => telemetry.activity(false));
   mainWindow.on('minimize', () => telemetry.activity(false));
+
+  mainWindow.on('closed', () => {
+    // Windows destroys child windows together with their parent.
     mpvSurface = undefined;
     resetMpvSurface();
     mainWindow = null;
@@ -2156,6 +2181,16 @@ app.whenReady().then(async () => {
   startup.mark('app_ready');
   // `net` answers only after ready; offline, network failures blame nobody (AUDIT-0029).
   localOutage.setOnlineCheck(() => net.isOnline());
+  const telemetryTimer = setInterval(() => {
+    telemetry.activity(telemetryWindowActive());
+    if (net.isOnline()) void telemetry.flush();
+  }, analyticsInterval).unref();
+  app.once('before-quit', () => clearInterval(telemetryTimer));
+  app.on('child-process-gone', (_, details) => {
+    if (details.reason !== 'clean-exit' && details.reason !== 'killed') {
+      void remoteDiagnostics.report('subprocess_crash', 'runtime');
+    }
+  });
   /**
    * Main-process scraping moves onto Chromium's network stack.
    *
@@ -2181,16 +2216,6 @@ app.whenReady().then(async () => {
   });
 
   /**
-  const telemetryTimer = setInterval(() => {
-    telemetry.activity(telemetryWindowActive());
-    if (net.isOnline()) void telemetry.flush();
-  }, analyticsInterval).unref();
-  app.once('before-quit', () => clearInterval(telemetryTimer));
-  app.on('child-process-gone', (_, details) => {
-    if (details.reason !== 'clean-exit' && details.reason !== 'killed') {
-      void remoteDiagnostics.report('subprocess_crash', 'runtime');
-    }
-  });
    * Permissions are an allowlist (audit SEC-02, `security/permissions.ts`):
    * Electron grants every request when no handler is set. The app's own page
    * keeps clipboard writes, HTML fullscreen and ClearKey EME; nothing else, and
@@ -2579,6 +2604,8 @@ async function shutdownServices(): Promise<void> {
   // Hidden windows keep running their pages — timers, requests and all — with
   // nothing on screen to reveal them.
   webViewHost.destroy();
+  // Abort any in-flight background dependency downloads cleanly on exit.
+  dependencyManager.dispose();
   // The sidecar is a child process; leaving it running orphans a JVM.
   pluginManager.shutdown();
   // A child process with its own window: without this it survives the app and
@@ -2948,6 +2975,13 @@ ipcMain.handle('search:saveResults', async (_, input: SaveSearchInput) => {
 ipcMain.handle('search:listSaved', async () => savedSearches.list());
 
 ipcMain.handle('search:getSaved', async (_, id: string) => {
+  const search = savedSearches.get(id);
+  if (search) contentService.rememberSearchRows(search.results);
+  return search;
+});
+
+ipcMain.handle('search:removeSaved', async (_, id: string) => savedSearches.remove(id));
+
 function telemetryWindowActive(): boolean {
   return Boolean(mainWindow?.isFocused() && !mainWindow.isMinimized() && powerMonitor.getSystemIdleTime() < 60);
 }
@@ -6259,6 +6293,7 @@ ipcMain.handle('binary:testOne', async (_, name: 'aria2c' | 'yt-dlp' | 'ffmpeg' 
 
 ipcMain.handle('binary:remove', async (_, name: 'aria2c' | 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'mpv' | 'media' | 'downloads' | 'all') => {
   const removed = binaryDownloader.removeBinary(name);
+  dependencyManager.refresh();
   return { ok: removed };
 });
 
@@ -6321,11 +6356,44 @@ ipcMain.handle('binary:setupAll', async () => {
       mainWindow?.webContents.send('binary:setupProgress', { component, status, percent });
     });
     await aria2.start().catch(() => {});
+    dependencyManager.refresh();
     return res;
   } catch (error) {
     return { ...fail(error), ok: false, message: 'Component setup failed' };
   }
 });
+
+// --- background optional dependencies & smart reminders ------------------
+
+ipcMain.handle('deps:getSnapshot', async () => dependencyManager.refresh());
+
+ipcMain.handle('deps:install', async (_, ids: OptionalDependencyId[]) =>
+  dependencyManager.install(Array.isArray(ids) ? ids : [])
+);
+
+ipcMain.handle('deps:pause', async (_, id: OptionalDependencyId) => dependencyManager.pause(id));
+
+ipcMain.handle('deps:resume', async (_, id: OptionalDependencyId) => dependencyManager.resume(id));
+
+ipcMain.handle('deps:cancel', async (_, id: OptionalDependencyId) => dependencyManager.cancel(id));
+
+ipcMain.handle('deps:retry', async (_, id: OptionalDependencyId) => dependencyManager.retry(id));
+
+ipcMain.handle('deps:getReminderPrefs', async () => dependencyManager.getReminderPrefs());
+
+ipcMain.handle('deps:updateReminderPrefs', async (_, partial: Partial<DependencyReminderPrefs>) =>
+  dependencyManager.updateReminderPrefs(partial ?? {})
+);
+
+ipcMain.handle(
+  'deps:reminderAction',
+  async (_, action: DependencyReminderAction, suppressedId?: OptionalDependencyId) =>
+    dependencyManager.recordReminderAction(action, suppressedId)
+);
+
+ipcMain.handle('deps:recordUsage', async (_, elapsedMs: number) =>
+  dependencyManager.recordUsageTick(elapsedMs)
+);
 
 /*
  * There was a second setup handler here (`binary:setup`), reporting
@@ -6454,6 +6522,7 @@ ipcMain.handle(
       };
     }
     bootstrap.setAdultMode(mode, options);
+    resetTelemetryContext();
     return {
       ok: true,
       ...bootstrap.adultState(),
@@ -6470,6 +6539,7 @@ ipcMain.handle(
   'extension:unlockAdultForSession',
   async (_, options?: { doNotAskAgain?: boolean; blurred?: boolean }) => {
     bootstrap.unlockAdultForSession(options);
+    resetTelemetryContext();
     return {
       ok: true,
       ...bootstrap.adultState(),
@@ -6482,6 +6552,7 @@ ipcMain.handle(
   'extension:lockAdultForSession',
   async (_, options?: { doNotAskAgain?: boolean; blurred?: boolean }) => {
     bootstrap.lockAdultForSession(options);
+    resetTelemetryContext();
     return {
       ok: true,
       ...bootstrap.adultState(),
@@ -6520,9 +6591,7 @@ ipcMain.handle('extension:uninstallPlugin', async (_, internalName: string) =>
 
 ipcMain.handle('extension:getInstalledRepositories', async () =>
   pluginManager.getInstalledRepositories()
-    resetTelemetryContext();
 );
-    resetTelemetryContext();
 
 /**
  * Removing a repository now uninstalls the extensions it brought with it, so the
@@ -6538,7 +6607,6 @@ ipcMain.handle('extension:getInstalledRepositories', async () =>
  * would mean a user who wanted to browse has committed to a catalogue.
  *
  * The adult setting is read here rather than passed by the renderer: it is the
-    resetTelemetryContext();
     resetTelemetryContext();
  * kind of gate that must not be decidable by its caller.
  */

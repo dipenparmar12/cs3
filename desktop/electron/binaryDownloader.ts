@@ -34,6 +34,21 @@ export interface BinaryTestResult {
   error?: string;
 }
 
+export interface BinarySetupDetail {
+  stage: 'downloading' | 'installing' | 'verifying';
+  status: string;
+  percent: number;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  speedFormatted?: string;
+  etaFormatted?: string;
+}
+
+export interface BinarySetupOptions {
+  signal?: AbortSignal;
+  onDetail?: (detail: BinarySetupDetail) => void;
+}
+
 const MANAGED_TOOLS = new Set<string>(['aria2c', 'yt-dlp', 'ffmpeg', 'ffprobe', 'mpv']);
 
 /** Per-platform sources live in `platform/binarySources.ts`; these are this machine's. */
@@ -323,6 +338,38 @@ export class BinaryDownloader {
   }
 
   /**
+   * Removes orphaned `.part` files and `*-tmp*` extraction folders left behind
+   * after a cancelled download or an unexpected app exit.
+   */
+  public cleanupTempArtifacts(): number {
+    let removed = 0;
+    try {
+      if (!fs.existsSync(this.binDir)) return 0;
+      for (const entry of fs.readdirSync(this.binDir)) {
+        const isTemp =
+          entry.endsWith('.part') ||
+          /^ffmpeg-\d+\./.test(entry) ||
+          /^ffmpeg-tmp/.test(entry) ||
+          entry === 'aria2.zip' ||
+          entry === 'aria2-tmp' ||
+          entry === 'mpv.7z' ||
+          entry === 'mpv-macos.tar.gz' ||
+          entry === 'mpv-tmp';
+        if (!isTemp) continue;
+        try {
+          fs.rmSync(path.join(this.binDir, entry), { recursive: true, force: true });
+          removed++;
+        } catch {
+          /* best effort */
+        }
+      }
+    } catch {
+      /* best effort */
+    }
+    return removed;
+  }
+
+  /**
    * Makes a downloaded Unix executable runnable on macOS and Linux.
    *
    * On Apple silicon macOS, the kernel refuses to run an arm64 Mach-O binary
@@ -459,8 +506,29 @@ export class BinaryDownloader {
   /**
    * High-speed parallel download & configuration for FFmpeg and FFprobe.
    */
-  public async setupFfmpeg(onStatus?: (status: string, percent: number) => void): Promise<boolean> {
+  public async setupFfmpeg(
+    onStatus?: (status: string, percent: number) => void,
+    options?: BinarySetupOptions
+  ): Promise<boolean> {
     if (this.inFlightFfmpeg) return this.inFlightFfmpeg;
+
+    const emit = (
+      stage: BinarySetupDetail['stage'],
+      status: string,
+      percent: number,
+      p?: DownloadProgress
+    ) => {
+      onStatus?.(status, percent);
+      options?.onDetail?.({
+        stage,
+        status,
+        percent,
+        downloadedBytes: p?.downloadedBytes,
+        totalBytes: p?.totalBytes,
+        speedFormatted: p?.speedFormatted,
+        etaFormatted: p?.etaFormatted,
+      });
+    };
 
     this.inFlightFfmpeg = (async () => {
       // Test before downloading if binaries already exist (system-native or bundled/managed)
@@ -473,22 +541,23 @@ export class BinaryDownloader {
           ffmpegOrigin === 'system' && ffprobeOrigin === 'system'
             ? `Using system-installed FFmpeg & FFprobe (${test.version || 'verified'}).`
             : 'Media components verified and ready.';
-        if (onStatus) onStatus(msg, 100);
+        emit('verifying', msg, 100);
         return true;
       }
 
       const plan = ffmpegSources(process.platform, process.arch);
       if (plan.length === 0) {
-        if (onStatus) onStatus(installHint('ffmpeg', process.platform), 0);
+        emit('downloading', installHint('ffmpeg', process.platform), 0);
         return false;
       }
 
-      if (onStatus) onStatus('Connecting to high-speed media mirrors...', 5);
+      emit('downloading', 'Connecting to high-speed media mirrors...', 5);
 
       const ext = process.platform === 'win32' ? '.exe' : '';
       const totalItems = plan.length;
 
       for (let i = 0; i < totalItems; i++) {
+        if (options?.signal?.aborted) return false;
         const item = plan[i];
         const label = item.tools.join(' & ');
         const archivePath = path.join(this.binDir, `ffmpeg-${i}.${item.archive}`);
@@ -501,34 +570,45 @@ export class BinaryDownloader {
             mirrors: item.mirrors,
             targetPath: archivePath,
             maxConnections: 8,
+            signal: options?.signal,
             onProgress: (_p: DownloadProgress, statusText: string) => {
               const mappedPercent = Math.min(bandStart + bandSpan, Math.floor(bandStart + (_p.percent / 100) * bandSpan));
-              if (onStatus) onStatus(`${label}: ${statusText}`, mappedPercent);
+              emit('downloading', `${label}: ${statusText}`, mappedPercent, _p);
             },
           });
         } catch (err: any) {
+          if (options?.signal?.aborted) {
+            try { fs.rmSync(archivePath, { force: true }); } catch {}
+            try { fs.rmSync(`${archivePath}.part`, { force: true }); } catch {}
+            return false;
+          }
           console.error(`[BinaryDownloader] FFmpeg (${label}) download failed:`, err);
-          if (onStatus) onStatus(`Download failed (${label}): ${err?.message || 'Network error'}`, 0);
+          emit('downloading', `Download failed (${label}): ${err?.message || 'Network error'}`, 0);
+          return false;
+        }
+
+        if (options?.signal?.aborted) {
+          try { fs.rmSync(archivePath, { force: true }); } catch {}
           return false;
         }
 
         if (!fs.existsSync(archivePath)) {
-          if (onStatus) onStatus('Download failed. Please check your internet connection.', 0);
+          emit('downloading', 'Download failed. Please check your internet connection.', 0);
           return false;
         }
 
-        if (onStatus) onStatus(`Extracting media components (${label})...`, Math.min(92, bandStart + bandSpan + 2));
+        emit('installing', `Extracting media components (${label})...`, Math.min(92, bandStart + bandSpan + 2));
         try {
           const extracted = this.extractArchive(archivePath, extractDir);
           if (!extracted.ok) {
-            if (onStatus) onStatus(`Could not extract ${label}: ${extracted.error || 'archive tool missing'}`, 0);
+            emit('installing', `Could not extract ${label}: ${extracted.error || 'archive tool missing'}`, 0);
             return false;
           }
           for (const tool of item.tools) {
             const binaryName = `${tool}${ext}`;
             const found = this.findFile(extractDir, binaryName);
             if (!found) {
-              if (onStatus) onStatus(`Archive did not contain ${binaryName}.`, 0);
+              emit('installing', `Archive did not contain ${binaryName}.`, 0);
               return false;
             }
             const dest = path.join(this.binDir, binaryName);
@@ -538,7 +618,7 @@ export class BinaryDownloader {
           }
         } catch (error: any) {
           console.warn('ffmpeg extraction failed:', error);
-          if (onStatus) onStatus(`Could not extract media components: ${error?.message || 'error'}`, 0);
+          emit('installing', `Could not extract media components: ${error?.message || 'error'}`, 0);
           return false;
         } finally {
           try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
@@ -546,22 +626,22 @@ export class BinaryDownloader {
         }
       }
 
+      emit('verifying', 'Verifying FFmpeg & FFprobe...', 95);
       // Verify installed tools
       const verifyFfmpeg = await this.testBinary('ffmpeg');
       const verifyFfprobe = await this.testBinary('ffprobe');
       const installed = Boolean(verifyFfmpeg.ok && verifyFfprobe.ok);
 
-      if (onStatus) {
-        const failReason = !verifyFfmpeg.ok
-          ? `ffmpeg verification failed: ${verifyFfmpeg.error || 'could not run'}`
-          : `ffprobe verification failed: ${verifyFfprobe.error || 'could not run'}`;
-        onStatus(
-          installed
-            ? `Media components ready (${verifyFfmpeg.version || 'FFmpeg Active'})`
-            : failReason,
-          installed ? 100 : 0
-        );
-      }
+      const failReason = !verifyFfmpeg.ok
+        ? `ffmpeg verification failed: ${verifyFfmpeg.error || 'could not run'}`
+        : `ffprobe verification failed: ${verifyFfprobe.error || 'could not run'}`;
+      emit(
+        'verifying',
+        installed
+          ? `Media components ready (${verifyFfmpeg.version || 'FFmpeg Active'})`
+          : failReason,
+        installed ? 100 : 0
+      );
       return installed;
     })().finally(() => {
       this.inFlightFfmpeg = null;
@@ -573,34 +653,54 @@ export class BinaryDownloader {
   /**
    * High-speed parallel download & configuration for aria2c.
    */
-  public async setupAria2(onStatus?: (status: string, percent: number) => void): Promise<boolean> {
+  public async setupAria2(
+    onStatus?: (status: string, percent: number) => void,
+    options?: BinarySetupOptions
+  ): Promise<boolean> {
     if (this.inFlightAria2) return this.inFlightAria2;
+
+    const emit = (
+      stage: BinarySetupDetail['stage'],
+      status: string,
+      percent: number,
+      p?: DownloadProgress
+    ) => {
+      onStatus?.(status, percent);
+      options?.onDetail?.({
+        stage,
+        status,
+        percent,
+        downloadedBytes: p?.downloadedBytes,
+        totalBytes: p?.totalBytes,
+        speedFormatted: p?.speedFormatted,
+        etaFormatted: p?.etaFormatted,
+      });
+    };
 
     this.inFlightAria2 = (async () => {
       const origin = this.resolveBinaryWithOrigin('aria2c').origin;
       const test = await this.testBinary('aria2c');
       if (test.ok) {
-        if (onStatus) {
-          onStatus(
-            origin === 'system'
-              ? `Using system-installed aria2c (${test.version || 'verified'}).`
-              : 'aria2c verified and ready.',
-            100
-          );
-        }
+        emit(
+          'verifying',
+          origin === 'system'
+            ? `Using system-installed aria2c (${test.version || 'verified'}).`
+            : 'aria2c verified and ready.',
+          100
+        );
         return true;
       }
 
       const plan = aria2Source(process.platform, process.arch);
       if (!plan || plan.mirrors.length === 0) {
-        if (onStatus) onStatus(installHint('aria2c', process.platform), 0);
+        emit('downloading', installHint('aria2c', process.platform), 0);
         return false;
       }
 
       const binaryName = process.platform === 'win32' ? 'aria2c.exe' : 'aria2c';
       const targetBinaryPath = path.join(this.binDir, binaryName);
 
-      if (onStatus) onStatus('Connecting to high-speed aria2c mirrors...', 10);
+      emit('downloading', 'Connecting to high-speed aria2c mirrors...', 10);
 
       if (plan.archive === 'raw') {
         try {
@@ -608,16 +708,22 @@ export class BinaryDownloader {
             mirrors: plan.mirrors,
             targetPath: targetBinaryPath,
             maxConnections: 4,
+            signal: options?.signal,
             onProgress: (_p: DownloadProgress, statusText: string) => {
               const mappedPercent = Math.min(90, Math.floor(10 + _p.percent * 0.8));
-              if (onStatus) onStatus(statusText, mappedPercent);
+              emit('downloading', statusText, mappedPercent, _p);
             },
           });
         } catch (err: any) {
+          if (options?.signal?.aborted) {
+            try { fs.rmSync(`${targetBinaryPath}.part`, { force: true }); } catch {}
+            return false;
+          }
           console.error('[BinaryDownloader] aria2c download failed:', err);
-          if (onStatus) onStatus(`aria2c download failed: ${err?.message || 'Network error'}`, 0);
+          emit('downloading', `aria2c download failed: ${err?.message || 'Network error'}`, 0);
           return false;
         }
+        emit('installing', 'Preparing aria2c executable...', 92);
         this.prepareUnixBinary(targetBinaryPath);
       } else {
         const zipPath = path.join(this.binDir, 'aria2.zip');
@@ -627,20 +733,28 @@ export class BinaryDownloader {
             mirrors: plan.mirrors,
             targetPath: zipPath,
             maxConnections: 4,
+            signal: options?.signal,
             onProgress: (_p: DownloadProgress, statusText: string) => {
               const mappedPercent = Math.min(85, Math.floor(10 + _p.percent * 0.75));
-              if (onStatus) onStatus(statusText, mappedPercent);
+              emit('downloading', statusText, mappedPercent, _p);
             },
           });
         } catch (err: any) {
+          if (options?.signal?.aborted) {
+            try { fs.rmSync(zipPath, { force: true }); } catch {}
+            try { fs.rmSync(`${zipPath}.part`, { force: true }); } catch {}
+            return false;
+          }
           downloadErr = err?.message || 'Network error';
           console.warn('[BinaryDownloader] aria2 zip download error:', err);
         }
 
+        if (options?.signal?.aborted) return false;
+
         if (fs.existsSync(zipPath)) {
           const extractDir = path.join(this.binDir, 'aria2-tmp');
           try {
-            if (onStatus) onStatus('Extracting aria2c engine...', 90);
+            emit('installing', 'Extracting aria2c engine...', 90);
             const extracted = this.extractArchive(zipPath, extractDir);
             if (extracted.ok) {
               const found = this.findFile(extractDir, binaryName);
@@ -664,15 +778,16 @@ export class BinaryDownloader {
         }
 
         // Windows-only legacy fallback to bare executable in repository
-        if (process.platform === 'win32' && !fs.existsSync(targetBinaryPath)) {
+        if (process.platform === 'win32' && !fs.existsSync(targetBinaryPath) && !options?.signal?.aborted) {
           try {
-            if (onStatus) onStatus('Downloading aria2c direct binary...', 50);
+            emit('downloading', 'Downloading aria2c direct binary...', 50);
             await FastChunkDownloader.download({
               mirrors: ['https://raw.githubusercontent.com/dipenparmar12/cs3/main/bin/aria2c.exe'],
               targetPath: targetBinaryPath,
               maxConnections: 2,
+              signal: options?.signal,
               onProgress: (_p: DownloadProgress, statusText: string) => {
-                if (onStatus) onStatus(statusText, Math.min(90, Math.floor(50 + _p.percent * 0.4)));
+                emit('downloading', statusText, Math.min(90, Math.floor(50 + _p.percent * 0.4)), _p);
               },
             });
           } catch {
@@ -680,22 +795,24 @@ export class BinaryDownloader {
           }
         }
 
+        if (options?.signal?.aborted) return false;
+
         if (!fs.existsSync(targetBinaryPath)) {
-          if (onStatus) onStatus(`aria2c setup failed: ${downloadErr || 'Download failed'}`, 0);
+          emit('downloading', `aria2c setup failed: ${downloadErr || 'Download failed'}`, 0);
           return false;
         }
       }
 
+      emit('verifying', 'Verifying aria2c...', 95);
       const verify = await this.testBinary('aria2c');
       const installed = Boolean(verify.ok && fs.existsSync(targetBinaryPath));
-      if (onStatus) {
-        onStatus(
-          installed
-            ? `aria2c engine configured successfully (${verify.version || 'Operational'})`
-            : `aria2c verification failed: ${verify.error || 'could not execute binary'}`,
-          installed ? 100 : 0
-        );
-      }
+      emit(
+        'verifying',
+        installed
+          ? `aria2c engine configured successfully (${verify.version || 'Operational'})`
+          : `aria2c verification failed: ${verify.error || 'could not execute binary'}`,
+        installed ? 100 : 0
+      );
       return installed;
     })().finally(() => {
       this.inFlightAria2 = null;
@@ -707,58 +824,86 @@ export class BinaryDownloader {
   /**
    * High-speed parallel download & configuration for yt-dlp.
    */
-  public async setupYtDlp(onStatus?: (status: string, percent: number) => void): Promise<boolean> {
+  public async setupYtDlp(
+    onStatus?: (status: string, percent: number) => void,
+    options?: BinarySetupOptions
+  ): Promise<boolean> {
     if (this.inFlightYtDlp) return this.inFlightYtDlp;
+
+    const emit = (
+      stage: BinarySetupDetail['stage'],
+      status: string,
+      percent: number,
+      p?: DownloadProgress
+    ) => {
+      onStatus?.(status, percent);
+      options?.onDetail?.({
+        stage,
+        status,
+        percent,
+        downloadedBytes: p?.downloadedBytes,
+        totalBytes: p?.totalBytes,
+        speedFormatted: p?.speedFormatted,
+        etaFormatted: p?.etaFormatted,
+      });
+    };
 
     this.inFlightYtDlp = (async () => {
       const origin = this.resolveBinaryWithOrigin('yt-dlp').origin;
       const test = await this.testBinary('yt-dlp');
       if (test.ok) {
-        if (onStatus) {
-          onStatus(
-            origin === 'system'
-              ? `Using system-installed yt-dlp (${test.version || 'verified'}).`
-              : 'yt-dlp verified and ready.',
-            100
-          );
-        }
+        emit(
+          'verifying',
+          origin === 'system'
+            ? `Using system-installed yt-dlp (${test.version || 'verified'}).`
+            : 'yt-dlp verified and ready.',
+          100
+        );
         return true;
       }
 
       const binaryName = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
       const targetBinaryPath = path.join(this.binDir, binaryName);
 
-      if (onStatus) onStatus('Connecting to high-speed yt-dlp mirrors...', 10);
+      emit('downloading', 'Connecting to high-speed yt-dlp mirrors...', 10);
 
       try {
         await FastChunkDownloader.download({
           mirrors: MIRRORS_YTDLP,
           targetPath: targetBinaryPath,
           maxConnections: 6,
+          signal: options?.signal,
           onProgress: (_p: DownloadProgress, statusText: string) => {
             const mappedPercent = Math.min(92, Math.floor(10 + _p.percent * 0.82));
-            if (onStatus) onStatus(statusText, mappedPercent);
+            emit('downloading', statusText, mappedPercent, _p);
           },
         });
       } catch (err: any) {
+        if (options?.signal?.aborted) {
+          try { fs.rmSync(`${targetBinaryPath}.part`, { force: true }); } catch {}
+          return false;
+        }
         console.error('[BinaryDownloader] yt-dlp download failed:', err);
-        if (onStatus) onStatus(`yt-dlp download failed: ${err?.message || 'Network error'}`, 0);
+        emit('downloading', `yt-dlp download failed: ${err?.message || 'Network error'}`, 0);
         return false;
       }
 
+      if (options?.signal?.aborted) return false;
+
+      emit('installing', 'Preparing yt-dlp executable...', 93);
       // Mark executable and satisfy Apple silicon code-signing / quarantine checks.
       this.prepareUnixBinary(targetBinaryPath);
 
+      emit('verifying', 'Verifying yt-dlp...', 96);
       const verify = await this.testBinary('yt-dlp');
       const installed = Boolean(verify.ok && fs.existsSync(targetBinaryPath));
-      if (onStatus) {
-        onStatus(
-          installed
-            ? `yt-dlp configured successfully (v${verify.version || 'Active'})`
-            : `yt-dlp verification failed: ${verify.error || 'could not execute binary'}`,
-          installed ? 100 : 0
-        );
-      }
+      emit(
+        'verifying',
+        installed
+          ? `yt-dlp configured successfully (v${verify.version || 'Active'})`
+          : `yt-dlp verification failed: ${verify.error || 'could not execute binary'}`,
+        installed ? 100 : 0
+      );
       return installed;
     })().finally(() => {
       this.inFlightYtDlp = null;
@@ -841,58 +986,86 @@ export class BinaryDownloader {
    * system where bsdtar is missing the honest outcome is a named failure rather
    * than a half-extracted directory.
    */
-  public async setupMpv(onStatus?: (status: string, percent: number) => void): Promise<boolean> {
+  public async setupMpv(
+    onStatus?: (status: string, percent: number) => void,
+    options?: BinarySetupOptions
+  ): Promise<boolean> {
     if (this.inFlightMpv) return this.inFlightMpv;
+
+    const emit = (
+      stage: BinarySetupDetail['stage'],
+      status: string,
+      percent: number,
+      p?: DownloadProgress
+    ) => {
+      onStatus?.(status, percent);
+      options?.onDetail?.({
+        stage,
+        status,
+        percent,
+        downloadedBytes: p?.downloadedBytes,
+        totalBytes: p?.totalBytes,
+        speedFormatted: p?.speedFormatted,
+        etaFormatted: p?.etaFormatted,
+      });
+    };
 
     this.inFlightMpv = (async () => {
       const origin = this.resolveBinaryWithOrigin('mpv').origin;
       const existing = await this.testBinary('mpv');
       if (existing.ok) {
-        if (onStatus) {
-          onStatus(
-            origin === 'system'
-              ? `Using system-installed mpv (${existing.version || 'mpv'}).`
-              : `Native engine ready (${existing.version || 'mpv'}).`,
-            100
-          );
-        }
+        emit(
+          'verifying',
+          origin === 'system'
+            ? `Using system-installed mpv (${existing.version || 'mpv'}).`
+            : `Native engine ready (${existing.version || 'mpv'}).`,
+          100
+        );
         return true;
       }
 
       if (process.platform === 'darwin') {
         const macMirrors = mpvMacMirrors(process.arch);
         if (macMirrors.length === 0) {
-          if (onStatus) onStatus(installHint('mpv', process.platform), 0);
+          emit('downloading', installHint('mpv', process.platform), 0);
           return false;
         }
         const archivePath = path.join(this.binDir, 'mpv-macos.tar.gz');
-        if (onStatus) onStatus('Downloading the native playback engine for macOS (~22 MB)...', 8);
+        emit('downloading', 'Downloading the native playback engine for macOS (~22 MB)...', 8);
         try {
           await FastChunkDownloader.download({
             mirrors: macMirrors,
             targetPath: archivePath,
             maxConnections: 6,
+            signal: options?.signal,
             onProgress: (progress: DownloadProgress, statusText: string) => {
-              if (onStatus) onStatus(statusText, Math.min(85, Math.floor(8 + progress.percent * 0.77)));
+              emit('downloading', statusText, Math.min(85, Math.floor(8 + progress.percent * 0.77)), progress);
             },
           });
         } catch (error: any) {
+          if (options?.signal?.aborted) {
+            try { fs.rmSync(archivePath, { force: true }); } catch {}
+            try { fs.rmSync(`${archivePath}.part`, { force: true }); } catch {}
+            return false;
+          }
           console.error('[BinaryDownloader] macOS mpv download failed:', error);
-          if (onStatus) onStatus(`Download failed: ${error?.message || 'Network error'}`, 0);
+          emit('downloading', `Download failed: ${error?.message || 'Network error'}`, 0);
           return false;
         }
 
-        if (onStatus) onStatus('Extracting mpv.app bundle...', 88);
+        if (options?.signal?.aborted) return false;
+
+        emit('installing', 'Extracting mpv.app bundle...', 88);
         const extractDir = path.join(this.binDir, 'mpv-tmp');
         try {
           const extracted = this.extractArchive(archivePath, extractDir);
           if (!extracted.ok) {
-            if (onStatus) onStatus(`Could not extract mpv: ${extracted.error || 'tar failed'}`, 0);
+            emit('installing', `Could not extract mpv: ${extracted.error || 'tar failed'}`, 0);
             return false;
           }
           const foundBundle = this.findDir(extractDir, 'mpv.app');
           if (!foundBundle) {
-            if (onStatus) onStatus('Downloaded archive did not contain mpv.app.', 0);
+            emit('installing', 'Downloaded archive did not contain mpv.app.', 0);
             return false;
           }
           const destBundle = path.join(this.binDir, 'mpv.app');
@@ -903,22 +1076,22 @@ export class BinaryDownloader {
           this.prepareUnixBinary(mpvExe, destBundle);
         } catch (error: any) {
           console.warn('[BinaryDownloader] macOS mpv extraction failed:', error);
-          if (onStatus) onStatus(`Could not extract mpv: ${error?.message || 'error'}`, 0);
+          emit('installing', `Could not extract mpv: ${error?.message || 'error'}`, 0);
           return false;
         } finally {
           try { fs.rmSync(extractDir, { recursive: true, force: true }); } catch {}
           try { fs.unlinkSync(archivePath); } catch {}
         }
 
+        emit('verifying', 'Verifying mpv...', 95);
         const verified = await this.testBinary('mpv');
-        if (onStatus) {
-          onStatus(
-            verified.ok
-              ? `Native engine ready (${verified.version || 'mpv'}).`
-              : `mpv verification failed: ${verified.error || installHint('mpv', process.platform)}`,
-            verified.ok ? 100 : 0
-          );
-        }
+        emit(
+          'verifying',
+          verified.ok
+            ? `Native engine ready (${verified.version || 'mpv'}).`
+            : `mpv verification failed: ${verified.error || installHint('mpv', process.platform)}`,
+          verified.ok ? 100 : 0
+        );
         return verified.ok;
       }
 
@@ -927,44 +1100,51 @@ export class BinaryDownloader {
        * wiring matches the system libraries. Report the real install command.
        */
       if (process.platform !== 'win32') {
-        if (onStatus) onStatus(installHint('mpv', process.platform), 0);
+        emit('downloading', installHint('mpv', process.platform), 0);
         return false;
       }
 
-      if (onStatus) onStatus('Locating the current native engine build...', 4);
+      emit('downloading', 'Locating the current native engine build...', 4);
       const mirrors = await this.resolveMpvMirrors();
+      if (options?.signal?.aborted) return false;
 
       const archivePath = path.join(this.binDir, 'mpv.7z');
-      if (onStatus) onStatus('Downloading the native playback engine (~32 MB)...', 8);
+      emit('downloading', 'Downloading the native playback engine (~32 MB)...', 8);
 
       try {
         await FastChunkDownloader.download({
           mirrors,
           targetPath: archivePath,
           maxConnections: 8,
+          signal: options?.signal,
           onProgress: (progress: DownloadProgress, statusText: string) => {
-            if (onStatus) onStatus(statusText, Math.min(85, Math.floor(8 + progress.percent * 0.77)));
+            emit('downloading', statusText, Math.min(85, Math.floor(8 + progress.percent * 0.77)), progress);
           },
         });
       } catch (error: any) {
+        if (options?.signal?.aborted) {
+          try { fs.rmSync(archivePath, { force: true }); } catch {}
+          try { fs.rmSync(`${archivePath}.part`, { force: true }); } catch {}
+          return false;
+        }
         console.error('[BinaryDownloader] mpv download failed:', error);
-        if (onStatus) onStatus(`Download failed: ${error?.message || 'Network error'}`, 0);
+        emit('downloading', `Download failed: ${error?.message || 'Network error'}`, 0);
         return false;
       }
+
+      if (options?.signal?.aborted) return false;
 
       if (!fs.existsSync(archivePath)) {
-        if (onStatus) onStatus('Download failed. Please check your internet connection.', 0);
+        emit('downloading', 'Download failed. Please check your internet connection.', 0);
         return false;
       }
 
-      if (onStatus) onStatus('Extracting the native playback engine...', 88);
+      emit('installing', 'Extracting the native playback engine...', 88);
       const extractDir = path.join(this.binDir, 'mpv-tmp');
       try {
         const extracted = this.extractArchive(archivePath, extractDir);
         if (!extracted.ok) {
-          if (onStatus) {
-            onStatus('Could not extract the engine: this system has no 7-Zip-capable tar.', 0);
-          }
+          emit('installing', 'Could not extract the engine: this system has no 7-Zip-capable tar.', 0);
           return false;
         }
         /**
@@ -987,7 +1167,7 @@ export class BinaryDownloader {
         }
       } catch (error) {
         console.warn('[BinaryDownloader] mpv extraction failed:', error);
-        if (onStatus) onStatus('Could not extract the native playback engine.', 0);
+        emit('installing', 'Could not extract the native playback engine.', 0);
         return false;
       } finally {
         try {
@@ -1002,15 +1182,15 @@ export class BinaryDownloader {
         }
       }
 
+      emit('verifying', 'Verifying mpv...', 95);
       const verified = await this.testBinary('mpv');
-      if (onStatus) {
-        onStatus(
-          verified.ok
-            ? `Native engine ready (${verified.version || 'mpv'}).`
-            : 'Installation incomplete.',
-          verified.ok ? 100 : 0
-        );
-      }
+      emit(
+        'verifying',
+        verified.ok
+          ? `Native engine ready (${verified.version || 'mpv'}).`
+          : 'Installation incomplete.',
+        verified.ok ? 100 : 0
+      );
       return verified.ok;
     })().finally(() => {
       this.inFlightMpv = null;

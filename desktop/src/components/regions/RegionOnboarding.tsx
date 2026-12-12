@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Globe2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Download, Globe2 } from 'lucide-react';
 import type { RegionState } from '../../../electron/cs3/bootstrap';
 import type { RegionId } from '../../../electron/cs3/regions';
+import type { OptionalDependencyId } from '../../types/dependencies';
 import { describeError } from '../../utils/errors';
 import { setAdultMode, useAdultState } from '../../utils/useAdultMode';
+import { isDependencyBusy, useDependencies } from '../../utils/useDependencies';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
 
 /**
@@ -25,6 +27,42 @@ export const RegionOnboarding: React.FC = () => {
   const [crossRegion, setCrossRegion] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { items: depItems, install: installDeps } = useDependencies();
+  const [selectedDeps, setSelectedDeps] = useState<Set<OptionalDependencyId>>(new Set());
+  const [depsInitialized, setDepsInitialized] = useState(false);
+
+  const optionalMissing = useMemo(
+    () =>
+      depItems.filter(
+        (item) => item.canInstallInApp && item.state !== 'ready' && !isDependencyBusy(item.state)
+      ),
+    [depItems]
+  );
+
+  // Pre-select recommended download tools once on first load; user can uncheck any or click Not now.
+  useEffect(() => {
+    if (depsInitialized || depItems.length === 0) return;
+    setDepsInitialized(true);
+    const defaults = depItems
+      .filter(
+        (item) =>
+          item.canInstallInApp &&
+          item.state !== 'ready' &&
+          !isDependencyBusy(item.state) &&
+          item.id !== 'mpv'
+      )
+      .map((item) => item.id);
+    setSelectedDeps(new Set(defaults));
+  }, [depItems, depsInitialized]);
+
+  const toggleDep = (id: OptionalDependencyId) => {
+    setSelectedDeps((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   useEffect(() => {
     const api = window.cloudstream;
@@ -42,7 +80,7 @@ export const RegionOnboarding: React.FC = () => {
 
   if (!state?.needsSelection) return null;
 
-  const save = async (choice: RegionId[]) => {
+  const save = async (choice: RegionId[], depsToInstall: OptionalDependencyId[]) => {
     const api = window.cloudstream;
     if (!api) return;
     setBusy(true);
@@ -54,6 +92,15 @@ export const RegionOnboarding: React.FC = () => {
       }
       const result = await api.setRegions(choice, { crossRegion });
       if (!result.ok) throw new Error(result.error);
+      // Mark onboarding completed and kick off any user-selected optional tools
+      // asynchronously in the background without holding this dialog open.
+      await api.updateDependencyReminderPrefs?.({
+        onboardingSeen: true,
+        firstSeenAt: Date.now(),
+      });
+      if (depsToInstall.length > 0) {
+        void installDeps(depsToInstall);
+      }
       setState(result.state);
     } catch (cause) {
       setError(describeError(cause));
@@ -87,6 +134,34 @@ export const RegionOnboarding: React.FC = () => {
           disabled={busy}
         />
 
+        {optionalMissing.length > 0 && (
+          <section className="region-onboarding__deps" aria-label="Optional download and playback tools">
+            <div className="region-onboarding__deps-head">
+              <strong>
+                <Download size={14} aria-hidden /> Optional tools (downloaded in the background)
+              </strong>
+              <span>Skip or choose what you want — you can start using the app immediately.</span>
+            </div>
+            <ul className="region-onboarding__deps-list">
+              {optionalMissing.map((item) => (
+                <li key={item.id}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={selectedDeps.has(item.id)}
+                      disabled={busy}
+                      onChange={() => toggleDep(item.id)}
+                    />
+                    <span>
+                      <strong>{item.title}</strong> — {item.benefit}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <details className="region-onboarding__optional">
           <summary>Optional content</summary>
           <label>
@@ -96,18 +171,30 @@ export const RegionOnboarding: React.FC = () => {
         </details>
 
         <p className="region-onboarding__next">
-          Nothing else to set up: after Continue, CloudStream installs and switches everything on in the
-          background — search and press Play. Settings → General → Regions and the Extensions screen change any of it.
+          After continuing, CloudStream sets up your extensions and any selected tools in the background —
+          you can browse, search, and play right away.
         </p>
 
         {error && <p className="region-onboarding__error">{error}</p>}
 
         <footer className="modal__foot">
-          <button className="btn btn-secondary" disabled={busy} onClick={() => save(state.suggested)}>
-            Skip
+          <button
+            className="btn btn-secondary"
+            disabled={busy}
+            onClick={() => void save(state.suggested, [])}
+          >
+            Not now
           </button>
-          <button className="btn btn-primary" disabled={busy || selected.length === 0} onClick={() => save(selected)}>
-            {busy ? 'Saving…' : 'Continue'}
+          <button
+            className="btn btn-primary"
+            disabled={busy || selected.length === 0}
+            onClick={() => void save(selected, Array.from(selectedDeps))}
+          >
+            {busy
+              ? 'Saving…'
+              : selectedDeps.size > 0
+                ? 'Download in background & continue'
+                : 'Continue'}
           </button>
         </footer>
       </div>

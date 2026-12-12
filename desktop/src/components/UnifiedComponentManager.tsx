@@ -11,14 +11,20 @@ import {
   Loader2,
   Info,
   MoreHorizontal,
+  Pause,
+  Play,
+  RotateCcw,
   ShieldCheck,
+  X,
   Zap,
   Wrench,
 } from 'lucide-react';
 import { InfoHint } from './settings/InfoHint';
-import { Button, Menu, Switch } from './ui';
+import { Button, Menu, Select, Switch } from './ui';
+import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import type { SystemRuntimeStatus, RuntimeProgress } from '../../electron/cs3/runtimeProvisioner';
 import type { ManagedToolName, ToolOrigin, ToolResolution } from '../../electron/platform/toolResolver';
+import type { DependencyReminderPrefs, OptionalDependencyId, ReminderIntervalDays } from '../types/dependencies';
 
 function originLabel(origin: ToolOrigin | undefined): string {
   switch (origin) {
@@ -84,6 +90,16 @@ export const UnifiedComponentManager: React.FC = () => {
   const [openDisclosures, setOpenDisclosures] = useState<Record<string, boolean>>({});
   const [preferBundled, setPreferBundled] = useState(false);
   const [envOverride, setEnvOverride] = useState(false);
+  const [reminderPrefs, setReminderPrefs] = useState<DependencyReminderPrefs | null>(null);
+  const {
+    snapshot: depSnapshot,
+    items: depItems,
+    install: installDeps,
+    pause: pauseDep,
+    resume: resumeDep,
+    cancel: cancelDep,
+    retry: retryDep,
+  } = useDependencies();
   const { message: statusMessage, flash: setStatusMessage } = useFlash<string>(4000);
 
   const flash = (msg: string) => {
@@ -92,10 +108,11 @@ export const UnifiedComponentManager: React.FC = () => {
 
   const refreshStatus = useCallback(async () => {
     try {
-      const [runtimeRes, binariesRes, prefRes] = await Promise.all([
+      const [runtimeRes, binariesRes, prefRes, remPrefs] = await Promise.all([
         window.cloudstream?.getSystemRuntimeStatus?.(),
         window.cloudstream?.checkBinaries?.(),
         window.cloudstream?.getRuntimeResolutionPreference?.(),
+        window.cloudstream?.getDependencyReminderPrefs?.(),
       ]);
 
       setSuiteState((prev) => ({
@@ -107,10 +124,46 @@ export const UnifiedComponentManager: React.FC = () => {
         setPreferBundled(Boolean(prefRes.preferBundled));
         setEnvOverride(Boolean(prefRes.envOverride));
       }
+      if (remPrefs) {
+        setReminderPrefs(remPrefs);
+      }
     } catch (err) {
       console.warn('Failed to refresh component status:', err);
     }
   }, []);
+
+  // Refresh disk status automatically whenever background installs finish or change ready count.
+  useEffect(() => {
+    if (!depSnapshot) return;
+    void refreshStatus();
+  }, [depSnapshot?.readyCount, depSnapshot?.failedCount, refreshStatus]);
+
+  const handleToggleReminders = async (enabled: boolean) => {
+    const next = await window.cloudstream?.updateDependencyReminderPrefs?.({
+      enabled,
+      ...(enabled ? { suppressedIds: [], snoozedUntil: 0 } : {}),
+    });
+    if (next) {
+      setReminderPrefs(next);
+      flash(enabled ? 'Optional tool reminders enabled.' : 'Optional tool reminders turned off.');
+    }
+  };
+
+  const handleChangeReminderInterval = async (intervalDays: ReminderIntervalDays) => {
+    const next = await window.cloudstream?.updateDependencyReminderPrefs?.({ intervalDays });
+    if (next) {
+      setReminderPrefs(next);
+      flash(`Reminder interval set to every ${intervalDays} days.`);
+    }
+  };
+
+  const handleResetReminders = async () => {
+    const next = await window.cloudstream?.recordDependencyReminderAction?.('reset');
+    if (next) {
+      setReminderPrefs(next);
+      flash('Reminder schedule reset.');
+    }
+  };
 
   const handleTogglePreferBundled = async (next: boolean) => {
     try {
@@ -270,32 +323,12 @@ export const UnifiedComponentManager: React.FC = () => {
         if (res?.ready) flash('CloudStream Extension Runtime installed successfully.');
         else flash('Runtime installation could not be completed.');
       } else if (key === 'downloads') {
-        setActiveProgress({
-          component: 'downloads',
-          step: 'checking',
-          message: 'Installing aria2c and yt-dlp...',
-          percent: 10,
-        });
-        const aria2Res = await window.cloudstream?.setupAria2?.();
-        const ytdlpRes = await window.cloudstream?.setupYtDlp?.();
-        if (aria2Res?.ok && ytdlpRes?.ok) {
-          flash('Download engines installed and ready.');
-        } else {
-          const issues = [
-            aria2Res && !aria2Res.ok ? aria2Res.message || 'aria2c installation failed' : null,
-            ytdlpRes && !ytdlpRes.ok ? ytdlpRes.message || 'yt-dlp installation failed' : null,
-          ].filter(Boolean);
-          flash(issues.join(' · ') || 'Some download engines could not be installed.');
-        }
+        const targets: OptionalDependencyId[] = ['aria2c', 'yt-dlp'];
+        await installDeps(targets);
+        flash('Downloading aria2c and yt-dlp in the background — you can keep using the app.');
       } else if (key === 'media') {
-        setActiveProgress({
-          component: 'media',
-          step: 'checking',
-          message: 'Installing media components (ffmpeg & ffprobe)...',
-          percent: 10,
-        });
-        const res = await window.cloudstream?.setupFfmpeg?.();
-        flash(res?.ok ? 'Media components installed.' : (res?.message || 'Installation failed.'));
+        await installDeps(['ffmpeg']);
+        flash('Downloading FFmpeg & FFprobe in the background — you can keep using the app.');
       }
     } catch (err: any) {
       flash('Installation failed: ' + (err?.message || 'Error occurred'));
@@ -367,7 +400,15 @@ export const UnifiedComponentManager: React.FC = () => {
   const readyCount = (isRuntimeReady ? 1 : 0) + (isDownloadsReady ? 1 : 0) + (isMediaReady ? 1 : 0);
   const totalCount = 3;
   const anyMissing = readyCount < totalCount;
-  const isAnyBusy = Object.values(busyMap).some(Boolean);
+  const downloadsDepBusy = depItems.some(
+    (d) => (d.id === 'aria2c' || d.id === 'yt-dlp') && isDependencyBusy(d.state)
+  );
+  const mediaDepBusy = depItems.some((d) => d.id === 'ffmpeg' && isDependencyBusy(d.state));
+  const isAnyBusy = Object.values(busyMap).some(Boolean) || downloadsDepBusy || mediaDepBusy;
+
+  const activeBackgroundDeps = depItems.filter(
+    (d) => isDependencyBusy(d.state) || d.state === 'paused' || d.state === 'failed'
+  );
 
   type SuiteKey = 'runtime' | 'downloads' | 'media';
   type TestLine = { name: string; result: { ok: boolean; version?: string; error?: string } | undefined };
@@ -582,6 +623,67 @@ export const UnifiedComponentManager: React.FC = () => {
         </div>
       )}
 
+      {activeBackgroundDeps.length > 0 && (
+        <section className="setting-group component-bg-jobs" aria-live="polite">
+          <header className="setting-group__header">
+            <h3 className="setting-group__head">Background setup activity</h3>
+          </header>
+          <div className="setting-group__body">
+            {activeBackgroundDeps.map((dep) => {
+              const busy = isDependencyBusy(dep.state);
+              return (
+                <div key={dep.id} className="component-bg-job">
+                  <div className="component-bg-job__head">
+                    <div className="component-bg-job__title">
+                      {busy ? <Loader2 size={14} className="spin" /> : dep.state === 'failed' ? <AlertCircle size={14} /> : <Pause size={14} />}
+                      <strong>{dep.title}</strong>
+                      <span className="component-row__muted">({dep.technicalName}) · {stateLabel(dep.state)}</span>
+                    </div>
+                    <div className="component-bg-job__actions">
+                      {busy && (
+                        <>
+                          <Button size="compact" variant="ambient" icon={Pause} onClick={() => void pauseDep(dep.id)}>
+                            Pause
+                          </Button>
+                          <Button size="compact" variant="ambient" icon={X} onClick={() => void cancelDep(dep.id)}>
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                      {dep.state === 'paused' && (
+                        <>
+                          <Button size="compact" variant="prominent" icon={Play} onClick={() => void resumeDep(dep.id)}>
+                            Resume
+                          </Button>
+                          <Button size="compact" variant="ambient" icon={X} onClick={() => void cancelDep(dep.id)}>
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                      {dep.state === 'failed' && dep.canInstallInApp && (
+                        <Button size="compact" variant="prominent" icon={RotateCcw} onClick={() => void retryDep(dep.id)}>
+                          Retry
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {(busy || dep.state === 'paused') && (
+                    <div className="component-progress__track" role="progressbar" aria-valuenow={dep.percent} aria-valuemin={0} aria-valuemax={100}>
+                      <div className="component-progress__bar" style={{ width: `${Math.max(4, dep.percent)}%` }} />
+                    </div>
+                  )}
+                  <div className="component-row__muted">
+                    {dep.state === 'failed'
+                      ? dep.error || 'Installation failed.'
+                      : [dep.statusMessage, dep.speedFormatted, dep.etaFormatted].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="setting-group">
         <header className="setting-group__header component-list__head">
           <h3 className="setting-group__head">Parts of the app</h3>
@@ -715,6 +817,57 @@ export const UnifiedComponentManager: React.FC = () => {
               />
             </div>
           </div>
+
+          {reminderPrefs && (
+            <>
+              <div className="setting-row">
+                <div className="setting-row__label">
+                  <span className="setting-row__title">Remind me about missing optional tools</span>
+                  <span className="setting-row__description">
+                    Shows a quiet reminder after a while if optional download or playback tools are still uninstalled. Never interrupts playback.
+                  </span>
+                </div>
+                <div className="setting-row__control">
+                  <Switch
+                    checked={reminderPrefs.enabled}
+                    onChange={(checked) => void handleToggleReminders(checked)}
+                    label="Remind me about missing optional tools"
+                  />
+                </div>
+              </div>
+
+              {reminderPrefs.enabled && (
+                <div className="setting-row">
+                  <div className="setting-row__label">
+                    <span className="setting-row__title">Reminder frequency</span>
+                    <span className="setting-row__description">
+                      How long to wait before suggesting uninstalled optional tools again.
+                    </span>
+                  </div>
+                  <div className="setting-row__control component-reminder-controls">
+                    <Select
+                      size="compact"
+                      aria-label="Reminder frequency"
+                      value={String(reminderPrefs.intervalDays)}
+                      onChange={(e) =>
+                        void handleChangeReminderInterval(Number(e.target.value) as ReminderIntervalDays)
+                      }
+                      options={[
+                        { value: '7', label: 'Every 7 days' },
+                        { value: '14', label: 'Every 14 days' },
+                        { value: '30', label: 'Every 30 days' },
+                      ]}
+                    />
+                    {(reminderPrefs.snoozedUntil > Date.now() || reminderPrefs.suppressedIds.length > 0) && (
+                      <Button size="compact" variant="ambient" onClick={() => void handleResetReminders()}>
+                        Reset schedule
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </section>
     </div>

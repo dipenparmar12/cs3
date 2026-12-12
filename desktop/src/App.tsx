@@ -11,6 +11,8 @@ import type { TorrentPlayRequest } from './views/TorrentView';
 import { ProviderInspector } from './components/ProviderInspector';
 import { useIsDeveloper } from './utils/ExperienceModeContext';
 import { BinarySetupModal } from './components/BinarySetupModal';
+import { DependencyProgressIndicator } from './components/DependencyProgressIndicator';
+import { DependencyReminderNotice } from './components/DependencyReminderNotice';
 import {
   DownloadConfirmDialog,
   type DownloadConfirmPreference,
@@ -486,7 +488,7 @@ export const App: React.FC = () => {
   /** The last search was for trailers only (Trailers chip): shown by TrailerResults, not SearchView. */
   const [trailerSearch, setTrailerSearch] = useState<{ query: string; categories: SearchCategory[] } | null>(null);
   /** Which Settings pane to open on, when something deep-links into it. */
-  const [settingsTab, setSettingsTab] = useState<'general' | 'about'>('general');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'about' | 'help'>('general');
   /** Which Extensions tab opens next — Updates when the update notice is followed. */
   const [extensionsTab, setExtensionsTab] = useState<ExtensionsTab | undefined>(undefined);
   useEffect(() => {
@@ -569,37 +571,21 @@ export const App: React.FC = () => {
   const [hasBinaries, setHasBinaries] = useState(true);
 
   /**
-   * One offer, on the first launch that needs it, to fetch what the installer
-   * could not ship.
-   *
-   * The package carries the JVM, ffmpeg and mpv; the download tools arrive on
-   * first use. A new user was told so by a number on a sidebar badge and had
-   * to find the installer themselves. This opens it — once, ever: someone who
-   * closes it has answered, and the badge and Settings are still there.
-   *
-   * The runtime is not counted: it provisions itself on first start, and
-   * prompting for it would be a dialog about nothing.
+   * Returning users who already completed region onboarding before background
+   * dependency reminders existed should have `onboardingSeen` recorded so the
+   * calm reminder schedule applies without popping up a blocking modal.
    */
   useEffect(() => {
-    let offered = false;
-    try {
-      offered = localStorage.getItem('cs3.setupOffered') === '1';
-    } catch {
-      // Storage refused: offering once per launch is the worse outcome to
-      // avoid, so treat it as offered.
-      offered = true;
-    }
-    if (offered) return;
     let cancelled = false;
-    void window.cloudstream?.getComponentStatus?.().then((status) => {
-      if (cancelled || !status?.ok) return;
-      if (status.suites.downloads && status.suites.media) return;
-      try {
-        localStorage.setItem('cs3.setupOffered', '1');
-      } catch {
-        // Not remembered; the flag above keeps it to this launch.
-      }
-      setIsBinaryModalOpen(true);
+    void window.cloudstream?.getRegions?.().then((regionState) => {
+      if (cancelled || !regionState || regionState.needsSelection) return;
+      void window.cloudstream?.getDependencyReminderPrefs?.().then((prefs) => {
+        if (cancelled || !prefs || prefs.onboardingSeen) return;
+        void window.cloudstream?.updateDependencyReminderPrefs?.({
+          onboardingSeen: true,
+          firstSeenAt: prefs.firstSeenAt || Date.now(),
+        });
+      });
     });
     return () => {
       cancelled = true;
@@ -614,6 +600,7 @@ export const App: React.FC = () => {
     let disposeBootstrap: (() => void) | undefined;
     let disposeInstallProgress: (() => void) | undefined;
     let disposeAdultChanged: (() => void) | undefined;
+    let disposeDepsChanged: (() => void) | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
     if (window.cloudstream) {
@@ -622,6 +609,10 @@ export const App: React.FC = () => {
       // on every remount and fired the setter N times per tick.
       disposeProgress = window.cloudstream.onDownloadProgress(setDownloadQueue);
       window.cloudstream.checkBinaries().then((status) => setHasBinaries(status.aria2));
+      disposeDepsChanged = window.cloudstream.onDependenciesChanged?.((snapshot) => {
+        const aria2Item = snapshot.items.find((i) => i.id === 'aria2c');
+        if (aria2Item) setHasBinaries(aria2Item.state === 'ready');
+      });
       window.cloudstream
         .getIndexerConfigs()
         .then((configs) => setProvidersList(configs.filter((c) => c.enabled).map((c) => c.name)));
@@ -774,6 +765,7 @@ export const App: React.FC = () => {
       disposeBootstrap?.();
       disposeInstallProgress?.();
       disposeAdultChanged?.();
+      disposeDepsChanged?.();
       disposePlayback?.();
       disposeSearch?.();
       disposeInspector?.();
@@ -2114,7 +2106,14 @@ export const App: React.FC = () => {
   };
 
   const handleBinarySetupSuccess = () => {
-    setHasBinaries(true);
+    // Background installs update `hasBinaries` live via `onDependenciesChanged`
+    // once verified and configured; refresh once in case tools were already present.
+    void window.cloudstream?.checkBinaries?.().then((status) => setHasBinaries(status.aria2));
+  };
+
+  const openComponentsSettings = () => {
+    setSettingsTab('help');
+    switchTab('settings');
   };
 
 
@@ -2122,8 +2121,8 @@ export const App: React.FC = () => {
    * Back like a browser: the mouse's back button and Alt+←, one page on the
    * current screen — and Escape on a details page. Not while the player is in
    * front — there, Back belongs to the player.
-  const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini);
    */
+  const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini);
   useEffect(() => {
     const screen = playerInFront ? 'player' : selectedMedia ? 'details' :
       activeTab.startsWith('ott:') ? 'catalogue' : activeTab as Exclude<ActiveTab, `ott:${string}`>;
@@ -2830,6 +2829,17 @@ export const App: React.FC = () => {
       )}
 
       <AppUpdateNotice held={playerInFront} />
+
+      <DependencyProgressIndicator
+        held={playerInFront}
+        onOpenSettings={openComponentsSettings}
+      />
+
+      <DependencyReminderNotice
+        held={playerInFront || isBinaryModalOpen || Boolean(pendingDownload)}
+        isOffline={isOffline}
+        onViewDetails={openComponentsSettings}
+      />
 
       {/* Dismissed by clicking it, because it reports something the viewer
           asked for and may want to read twice — not a status that ages out. */}

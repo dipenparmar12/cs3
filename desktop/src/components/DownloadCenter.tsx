@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Button, Menu, Select, SelectionToolbar, SelectMark } from './ui';
+import { isDependencyBusy, useDependencies } from '../utils/useDependencies';
 import { groupState, useListSelection } from '../utils/listSelection';
 import { ScreenSearch } from './ScreenSearch';
 import { episodeTerms, matchesScreenQuery } from '../utils/screenSearch';
@@ -417,6 +418,17 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
   const [activeFilter, setActiveFilter] = useSessionState<DownloadFilterTab>('downloads.filter', 'all');
   const [searchQuery, setSearchQuery] = useSessionState('downloads.query', '');
   const [sortMode, setSortMode] = useSessionState<DownloadSortMode>('downloads.sort', 'recent');
+  const { byId } = useDependencies();
+  const aria2Dep = byId('aria2c');
+  const ytdlpDep = byId('yt-dlp');
+  const downloadsToolsBusy = Boolean(
+    (aria2Dep && isDependencyBusy(aria2Dep.state)) || (ytdlpDep && isDependencyBusy(ytdlpDep.state))
+  );
+  const downloadsToolsPercent = (() => {
+    const active = [aria2Dep, ytdlpDep].filter((d) => d && isDependencyBusy(d.state));
+    if (active.length === 0) return 0;
+    return Math.round(active.reduce((sum, d) => sum + (d?.percent ?? 0), 0) / active.length);
+  })();
 
   const toggleGroupCollapse = (groupKey: string) => {
     setCollapsedGroups((prev) => ({
@@ -760,11 +772,15 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               hint="titles, providers and file names"
             />
           )}
-          {!hasBinaries && onOpenBinarySetup && (
+          {!hasBinaries && downloadsToolsBusy ? (
+            <span className="download-tools-progress" role="status">
+              Setting up download tools… {downloadsToolsPercent}%
+            </span>
+          ) : !hasBinaries && onOpenBinarySetup ? (
             <Button size="compact" icon={Zap} onClick={onOpenBinarySetup}>
               Set up faster downloads
             </Button>
-          )}
+          ) : null}
           {counts.downloading > 0 ? (
             <Button size="compact" variant="ambient" icon={Pause} onClick={handlePauseAll}>
               Pause all
@@ -861,10 +877,12 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
           description={
             hasBinaries
               ? 'Press Download on any source and it appears here. Downloads keep going while you browse, and resume after a restart.'
-              : 'Press Download on any source and it appears here. Installing the transfer components first makes downloads considerably faster.'
+              : downloadsToolsBusy
+                ? `Setting up faster download tools in the background (${downloadsToolsPercent}%). You can already start downloads right away.`
+                : 'Press Download on any source and it appears here. Downloads work right now — adding the optional transfer tools makes them faster and supports HLS/DASH streams.'
           }
           action={
-            !hasBinaries && onOpenBinarySetup
+            !hasBinaries && !downloadsToolsBusy && onOpenBinarySetup
               ? { label: 'Set up faster downloads', onClick: onOpenBinarySetup }
               : undefined
           }
