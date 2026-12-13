@@ -111,7 +111,7 @@ Optional, and off in every build until set up. The app never holds the GA4 API s
    gh variable set CS3_ANALYTICS_URL --repo dipenparmar12/cs3 --body "https://script.google.com/macros/s/<id>/exec"
    ```
 
-The next tagged build carries it. A build made before the variable existed sends nothing, whatever the viewer chooses.
+The next tagged build carries it. A build made before the variable existed sends nothing, whatever the viewer chooses. A repository **secret** of the same name is read when the variable is absent (it was set as one on 2026-12-12); the variable wins when both exist.
 
 ### Repository settings the pipeline relies on
 

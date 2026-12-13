@@ -153,7 +153,9 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       CS3_SENTRY_DSN: ${{ vars.CS3_SENTRY_DSN }}
-      CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL }}
+      # A variable by design (docs/release/distribution.md); the secret of the
+      # same name is read too, since it was set as one on 2026-12-12.
+      CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL || secrets.CS3_ANALYTICS_URL }}
       CS3_BUILD_ID: ${{ github.sha }}
       CS3_DISTRIBUTION_CHANNEL: ${{ github.ref_type == 'tag' && 'github_release' || '' }}
       # Code signing, from repository secrets only (docs/release/distribution.md).
