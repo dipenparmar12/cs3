@@ -180,6 +180,18 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           onUpdated?.();
           break;
         }
+        case 'extension:repositoriesSynced': {
+          const synced = payload as { added?: Array<{ name: string }> };
+          const addedCount = Array.isArray(synced?.added) ? synced.added.length : 0;
+          if (addedCount > 0) {
+            setMessage({
+              text: `Auto-added ${addedCount} new ${addedCount === 1 ? 'repository' : 'repositories'} from the community directory.`,
+              isError: false,
+            });
+          }
+          onUpdated?.();
+          break;
+        }
         default:
           break;
       }
@@ -204,16 +216,22 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       fetchIgnored();
 
       const nonIgnoredCount = safeUpdates.filter((u) => !u.ignored).length;
+      const addedRepoCount = response.result.addedRepositories?.length ?? 0;
+      const addedSuffix =
+        addedRepoCount > 0
+          ? ` · ${addedRepoCount} new ${addedRepoCount === 1 ? 'repository' : 'repositories'} added`
+          : '';
+      if (addedRepoCount > 0) onUpdated?.();
       setMessage(
         response.result.warnings?.length
-          ? { text: `The check was incomplete. ${nonIgnoredCount} updates found. Try checking again.`, isError: true }
+          ? { text: `The check was incomplete. ${nonIgnoredCount} updates found${addedSuffix}. Try checking again.`, isError: true }
           : nonIgnoredCount === 0
           ? {
-              text: `All active extensions are up to date (${response.result.repositoriesChecked ?? 0} repos checked).`,
+              text: `All active extensions are up to date (${response.result.repositoriesChecked ?? 0} repos checked${addedSuffix}).`,
               isError: false,
             }
           : {
-              text: `Found ${nonIgnoredCount} new update(s).`,
+              text: `Found ${nonIgnoredCount} new update(s)${addedSuffix}.`,
               isError: false,
             }
       );
@@ -221,7 +239,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       setChecking(false);
       setMessage({ text: `Check failed: ${describeError(err)}`, isError: true });
     }
-  }, [api, fetchIgnored]);
+  }, [api, fetchIgnored, onUpdated]);
 
   const updateJobs = useMemo(
     () => jobs.snapshot.jobs.filter((job) => job.kind === 'update'),
@@ -334,11 +352,14 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       if (!api) return;
       try {
         setSettings(await api.saveUpdateSettings(patch));
+        if ('syncCommunityDirectory' in patch || 'autoAddRepositories' in patch) {
+          onUpdated?.();
+        }
       } catch (err) {
         setMessage({ text: `Could not save settings: ${describeError(err)}`, isError: true });
       }
     },
-    [api]
+    [api, onUpdated]
   );
 
   /*
@@ -435,6 +456,46 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           )}
         </div>
       </div>
+
+      {settings && (
+        <div className="ext-updates__prefs" aria-label="Automatic repository and extension settings">
+          <span
+            className="ext-updates__pref"
+            title="Automatically install newly published providers from repositories you already use"
+          >
+            <Switch
+              checked={settings.autoInstallNewExtensions !== false}
+              disabled={mode !== 'automatic'}
+              onChange={(on) => void changeSettings({ autoInstallNewExtensions: on })}
+              label="Auto-install new extensions"
+              stateLabel="Auto-install new extensions"
+            />
+          </span>
+          <span
+            className="ext-updates__pref"
+            title="Dynamically show newly published Android CloudStream repositories in Browse"
+          >
+            <Switch
+              checked={settings.syncCommunityDirectory !== false}
+              onChange={(on) => void changeSettings({ syncCommunityDirectory: on })}
+              label="Sync community directory"
+              stateLabel="Sync community directory"
+            />
+          </span>
+          <span
+            className="ext-updates__pref"
+            title="Automatically add newly discovered community repositories to your list (never re-adds removed repositories)"
+          >
+            <Switch
+              checked={settings.autoAddRepositories !== false}
+              disabled={settings.syncCommunityDirectory === false}
+              onChange={(on) => void changeSettings({ autoAddRepositories: on })}
+              label="Auto-add new repositories"
+              stateLabel="Auto-add repositories"
+            />
+          </span>
+        </div>
+      )}
 
       {progress && progress.total > 0 && (
         <ProgressBar

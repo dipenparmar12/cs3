@@ -843,6 +843,8 @@
 .ext-updates__meta { font-size: 0.72rem; color: var(--text-subtle); }
 .ext-updates__actions, .ext-updates__row-actions { display: inline-flex; align-items: center; gap: 0.35rem; }
 .ext-updates__auto { display: inline-flex; align-items: center; padding: 0 0.35rem; font-size: 0.78rem; color: var(--text-muted); }
+.ext-updates__prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 0.5rem 0.9rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.ext-updates__pref { display: inline-flex; align-items: center; font-size: 0.76rem; color: var(--text-muted); }
 .ext-updates__message, .ext-updates__notice { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.78rem; color: var(--text-muted); }
 .ext-updates__message--error { color: #fca5a5; }
 .ext-updates__notice svg { color: #f59e0b; flex-shrink: 0; }

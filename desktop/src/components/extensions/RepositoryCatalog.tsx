@@ -437,6 +437,11 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
                     unverified
                   </Badge>
                 )}
+                {repository.source === 'directory' ? (
+                  <Badge tone="neutral" title="Synced dynamically from the CloudStream community directory">
+                    directory
+                  </Badge>
+                ) : null}
                 {here ? <Badge tone="accent">installed</Badge> : null}
               </div>
               <p className="ext-card__description">{repository.description}</p>

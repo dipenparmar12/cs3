@@ -131,9 +131,11 @@ export const ExtensionsScreen: React.FC<{
         const safe = Array.isArray(result?.updates) ? result.updates : [];
         const pending = safe.filter((u) => !u.ignored).length;
         setUpdateCounts((prev) => ({ ...prev, pending }));
+      } else if (event === 'extension:repositoriesSynced') {
+        void refresh();
       }
     });
-  }, []);
+  }, [refresh]);
 
   const [browsing, setBrowsing] = useState<{ name: string; url: string } | null>(null);
   const [plugins, setPlugins] = useState<SitePlugin[]>([]);
