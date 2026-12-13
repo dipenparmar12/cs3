@@ -801,12 +801,12 @@
     "id": "toxicwind_optimized_cr3_repo",
     "name": "Optimized CR3 (18+)",
     "internalName": "optimized-cr3-repo",
-    "description": "ForgeScript V2 generated. All .cs3 hosted in this repo. Enable NSFW in CloudStream. — adult only; 19 extensions found nowhere else. 20 of 20 working, measured 2026-10-08.",
+    "description": "ForgeScript V2 generated. All .cs3 hosted in this repo. Enable NSFW in CloudStream. — adult only; unreachable on 2026-12-12.",
     "url": "https://github.com/toxicwind/optimized-cr3-repo",
     "rawRepoUrl": "https://raw.githubusercontent.com/toxicwind/optimized-cr3-repo/master/repo.json",
     "category": "Adult",
     "language": "Multilingual",
-    "verified": true,
+    "verified": false,
     "documentKind": "repository",
     "adult": true,
     "regions": [
@@ -1040,6 +1040,391 @@
     ],
     "languages": [
       "en"
+    ]
+  },
+  {
+    "id": "f0rextasy_bigbullapp",
+    "name": "BigBullApp",
+    "internalName": "bigbullapp-cs",
+    "description": "Turkish movies, series, anime and live TV providers from the upstream CloudStream community directory — 140 of 140 working (75 net-new), measured 2026-12-12.",
+    "url": "https://github.com/F0Rextasy/bigbullapp-cs",
+    "rawRepoUrl": "https://raw.githubusercontent.com/F0Rextasy/bigbullapp-cs/master/repo.json",
+    "category": "Regional",
+    "language": "Turkish (TR)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "ME"
+    ],
+    "languages": [
+      "tr"
+    ]
+  },
+  {
+    "id": "kotlinsyd_plaviohd",
+    "name": "PlavioHD",
+    "internalName": "plaviohd",
+    "description": "English movies, series and anime extensions (4KHDHub, AniKage, AniZone, CineCalidad, Cinezo, etc.) from the CloudStream directory — 46 of 46 working (22 net-new), measured 2026-12-12.",
+    "url": "https://github.com/kotlinsyd/plaviohd",
+    "rawRepoUrl": "https://raw.githubusercontent.com/kotlinsyd/plaviohd/builds/repo.json",
+    "category": "Movies & Shows",
+    "language": "English",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "*"
+    ],
+    "languages": [
+      "en"
+    ]
+  },
+  {
+    "id": "mo7ammed64_cs_ar",
+    "name": "CS-AR",
+    "internalName": "cs-ar",
+    "description": "Arabic, English and Hindi providers (Shabakaty Cinemana, Cinema Box, AnimeWitcher, Cima Cloud, etc.) — 36 of 36 working (12 net-new), measured 2026-12-12.",
+    "url": "https://github.com/mo7AmMeD64/cs-ar",
+    "rawRepoUrl": "https://raw.githubusercontent.com/mo7AmMeD64/cs-ar/main/repo/repo.json",
+    "category": "Regional",
+    "language": "Arabic (AR)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "ME",
+      "AF"
+    ],
+    "languages": [
+      "ar",
+      "en",
+      "hi"
+    ]
+  },
+  {
+    "id": "mehdigm_stream",
+    "name": "Mehdi GM (الوجهة العربية)",
+    "internalName": "mehdigm-stream",
+    "description": "Arabic movie, series, cartoon and anime providers (Anime4Up, Animezid, FaselHD, Shahid4u, TukTuk, CimaCloud) — 27 of 27 working (13 net-new), measured 2026-12-12.",
+    "url": "https://github.com/mehdigm4life/mehdigm-stream",
+    "rawRepoUrl": "https://raw.githubusercontent.com/mehdigm4life/mehdigm-stream/main/Mehdi.json",
+    "category": "Regional",
+    "language": "Arabic (AR)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "ME",
+      "AF"
+    ],
+    "languages": [
+      "ar"
+    ]
+  },
+  {
+    "id": "sagemoon_sm_arb",
+    "name": "SM-ARB",
+    "internalName": "sagemoon-cloudstream-repo",
+    "description": "Arabic drama and sports providers (Arabdrama, AsiaShow, FiveTV, HayyaShoot, OurDrama) from the CloudStream directory — 7 of 7 working, measured 2026-12-12.",
+    "url": "https://github.com/sagemoon1996/cloudstream-repo",
+    "rawRepoUrl": "https://raw.githubusercontent.com/sagemoon1996/cloudstream-repo/builds/repo.json",
+    "category": "Regional",
+    "language": "Arabic (AR)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "ME",
+      "AF"
+    ],
+    "languages": [
+      "ar"
+    ]
+  },
+  {
+    "id": "eclipsia",
+    "name": "Eclipsia",
+    "internalName": "eclipsia",
+    "description": "English movies, anime, BDIX, live sports and NetMirror providers from the CloudStream directory — 5 of 5 working, measured 2026-12-12.",
+    "url": "https://cs.eclipsia.dpdns.org/",
+    "rawRepoUrl": "https://cs.eclipsia.dpdns.org/repo.json",
+    "category": "Community",
+    "language": "English",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "*"
+    ],
+    "languages": [
+      "en"
+    ]
+  },
+  {
+    "id": "mamun015_bdix",
+    "name": "Mamun015 BDIX",
+    "internalName": "mamun015-cloudstream-bdix",
+    "description": "Bengali and English BDIX media servers (DhakaFlix, CircleFTP, Dflix, ICCFtp, AnirexTo) from the CloudStream directory — 6 of 6 working, measured 2026-12-12.",
+    "url": "https://github.com/Mamun015/mamun015-cloudstream-bdix",
+    "rawRepoUrl": "https://raw.githubusercontent.com/Mamun015/mamun015-cloudstream-bdix/master/repo.json",
+    "category": "Regional",
+    "language": "Bengali / English",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "IN"
+    ],
+    "languages": [
+      "bn",
+      "en"
+    ]
+  },
+  {
+    "id": "dipender98_indflix",
+    "name": "Indflix",
+    "internalName": "Indflix",
+    "description": "Hindi streaming providers (IndStream, Vegamovies) from the CloudStream directory — 2 of 2 working, measured 2026-12-12.",
+    "url": "https://github.com/dipender98/Indflix",
+    "rawRepoUrl": "https://raw.githubusercontent.com/dipender98/Indflix/main/repo.json",
+    "category": "Regional",
+    "language": "Hindi",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "IN"
+    ],
+    "languages": [
+      "hi"
+    ]
+  },
+  {
+    "id": "ayza_fstream",
+    "name": "FStream",
+    "internalName": "FStream",
+    "description": "French streaming provider hosted on Disroot from the CloudStream directory — 1 of 1 working, measured 2026-12-12.",
+    "url": "https://git.disroot.org/ayza/FStream",
+    "rawRepoUrl": "https://git.disroot.org/ayza/FStream/raw/branch/main/repo.json",
+    "category": "Regional",
+    "language": "French",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "EU"
+    ],
+    "languages": [
+      "fr"
+    ]
+  },
+  {
+    "id": "latrixz_cloudstream_asian",
+    "name": "CloudStream Asian",
+    "internalName": "cloudstream-asian",
+    "description": "Asian dramas, donghua, anime and multilingual movies across Chinese, English, Japanese, Korean, Thai, Vietnamese and Indonesian — 77 of 79 working (57 net-new), measured 2026-12-12.",
+    "url": "https://github.com/Latrixz/cloudstream-asian",
+    "rawRepoUrl": "https://raw.githubusercontent.com/Latrixz/cloudstream-asian/master/repo.json",
+    "category": "Community",
+    "language": "Multilingual",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "*",
+      "CN",
+      "JP",
+      "KR",
+      "SEA"
+    ],
+    "languages": [
+      "zh",
+      "en",
+      "ja",
+      "ko",
+      "th",
+      "vi",
+      "id",
+      "fil"
+    ]
+  },
+  {
+    "id": "ptmy53_nuvio",
+    "name": "PT Nuvio Turkce",
+    "internalName": "nuvio-ptmy53",
+    "description": "Large Turkish and multilingual movie, series and anime repository — 292 of 298 working (117 net-new), measured 2026-12-12.",
+    "url": "https://github.com/ptmy53/nuvio-ptmy53",
+    "rawRepoUrl": "https://raw.githubusercontent.com/ptmy53/nuvio-ptmy53/master/repo.json",
+    "category": "Regional",
+    "language": "Turkish (TR) / Multilingual",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "ME"
+    ],
+    "languages": [
+      "tr",
+      "en"
+    ]
+  },
+  {
+    "id": "qnhouu_movie",
+    "name": "Qnhouu Movie",
+    "internalName": "qnhouu-movie",
+    "description": "Vietnamese and English movies, shorts and anime providers — 60 of 60 working (50 net-new), measured 2026-12-12.",
+    "url": "https://github.com/qnhouu/qnhouu-movie.github.io",
+    "rawRepoUrl": "https://raw.githubusercontent.com/qnhouu/qnhouu-movie.github.io/master/plugins.json",
+    "category": "Regional",
+    "language": "Vietnamese (VI)",
+    "verified": true,
+    "documentKind": "pluginList",
+    "regions": [
+      "SEA"
+    ],
+    "languages": [
+      "vi",
+      "en"
+    ]
+  },
+  {
+    "id": "istarvin",
+    "name": "IstarVin Repo",
+    "internalName": "cloudstream-extensions-istarvin",
+    "description": "English movies, TV and anime providers (AnimeFlix, AniPm, Arc018, ArrowTV, etc.) — 36 of 36 working (23 net-new), measured 2026-12-12.",
+    "url": "https://github.com/IstarVin/cloudstream-extensions-istarvin",
+    "rawRepoUrl": "https://raw.githubusercontent.com/IstarVin/cloudstream-extensions-istarvin/builds/repo.json",
+    "category": "Community",
+    "language": "English",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "*"
+    ],
+    "languages": [
+      "en"
+    ]
+  },
+  {
+    "id": "guilhermehanti_guirepo",
+    "name": "guirepo",
+    "internalName": "guirepo",
+    "description": "Brazilian Portuguese and English movies, TV and anime providers (AnimeFire, AniTube, BRFlix, CineAgora, etc.) — 34 of 34 working (22 net-new), measured 2026-12-12.",
+    "url": "https://github.com/guilhermehanti/guirepo",
+    "rawRepoUrl": "https://raw.githubusercontent.com/guilhermehanti/guirepo/master/builds/repo.json",
+    "category": "Regional",
+    "language": "Portuguese (BR)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "LATAM"
+    ],
+    "languages": [
+      "pt",
+      "en"
+    ]
+  },
+  {
+    "id": "lepotane_mrc",
+    "name": "MRC Turkish Repo",
+    "internalName": "MRC-builds",
+    "description": "Turkish movies, series and anime collection (AnimeciX, Anizium, AsyaAnimeleri, etc.) — 62 of 73 working (19 net-new), measured 2026-12-12.",
+    "url": "https://github.com/lepotane/MRC-builds",
+    "rawRepoUrl": "https://raw.githubusercontent.com/lepotane/MRC-builds/builds/repo.json",
+    "category": "Regional",
+    "language": "Turkish (TR)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "ME"
+    ],
+    "languages": [
+      "tr",
+      "en"
+    ]
+  },
+  {
+    "id": "himadarski_fr",
+    "name": "French Plugins (himadarski)",
+    "internalName": "c3-fr-plugins",
+    "description": "French movies, series and manga/anime providers (Flemmix, FrenchStream, Coflix, WookaFR, Xalaflix, Frembed) — 20 of 20 working (15 net-new), measured 2026-12-12.",
+    "url": "https://github.com/himadarski/c3-fr-plugins",
+    "rawRepoUrl": "https://raw.githubusercontent.com/himadarski/c3-fr-plugins/master/repo.json",
+    "category": "Regional",
+    "language": "French",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "EU"
+    ],
+    "languages": [
+      "fr"
+    ]
+  },
+  {
+    "id": "wizdier_bdix",
+    "name": "Wizdier BDIX",
+    "internalName": "Wizdier-CloudstreamRepo-Builds",
+    "description": "Bengali BDIX FTP and media servers (Cineplex BD, Circle FTP, CTG Hall, DhakaFlix, FlixHub, FTPBD) — 14 of 14 working (14 net-new), measured 2026-12-12.",
+    "url": "https://github.com/Wizdier/Wizdier-CloudstreamRepo-Builds",
+    "rawRepoUrl": "https://raw.githubusercontent.com/Wizdier/Wizdier-CloudstreamRepo-Builds/master/repo.json",
+    "category": "Regional",
+    "language": "Bengali (BN)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "IN"
+    ],
+    "languages": [
+      "bn"
+    ]
+  },
+  {
+    "id": "ramailo1_arprov",
+    "name": "Arabic CloudStream Repo (arprov)",
+    "internalName": "arprov",
+    "description": "Arabic movies, TV and anime providers (Akwam, Anime4up, ArabSeed, Cima4U, CimaClub, CimaLeek) — 23 of 25 working (11 net-new), measured 2026-12-12.",
+    "url": "https://github.com/ramailo1/arprov",
+    "rawRepoUrl": "https://raw.githubusercontent.com/ramailo1/arprov/builds/repo.json",
+    "category": "Regional",
+    "language": "Arabic (AR)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "ME",
+      "AF"
+    ],
+    "languages": [
+      "ar"
+    ]
+  },
+  {
+    "id": "anonimo_latinos",
+    "name": "Proveedor Latinos",
+    "internalName": "MiPlugin",
+    "description": "Spanish and Latin American movies, TV and anime providers (AnimeOnline, Cinecalidad, FlixLatam, Gnula, Hdfull, Latanime) — 14 of 14 working (8 net-new), measured 2026-12-12.",
+    "url": "https://github.com/Anonimo-00/MiPlugin",
+    "rawRepoUrl": "https://raw.githubusercontent.com/Anonimo-00/MiPlugin/builds/repo.json",
+    "category": "Regional",
+    "language": "Spanish (ES)",
+    "verified": true,
+    "documentKind": "repository",
+    "regions": [
+      "LATAM",
+      "EU"
+    ],
+    "languages": [
+      "es"
+    ]
+  },
+  {
+    "id": "niloy_cloudstream",
+    "name": "Niloy BDIX",
+    "internalName": "niloy-cloudstream",
+    "description": "Bengali, English and Hindi BDIX providers (CineBDIX, CTGMovies, Dflix, DhakaFlix-tmdb, FMFTP, FTPBD, Roarzone) — 6 of 7 working, measured 2026-12-12.",
+    "url": "https://github.com/Niloy-Sarker/niloy-cloudstream",
+    "rawRepoUrl": "https://raw.githubusercontent.com/Niloy-Sarker/niloy-cloudstream/builds/plugins.json",
+    "category": "Regional",
+    "language": "Bengali / English",
+    "verified": true,
+    "documentKind": "pluginList",
+    "regions": [
+      "IN"
+    ],
+    "languages": [
+      "bn",
+      "en",
+      "hi"
     ]
   }
 ]
