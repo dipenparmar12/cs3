@@ -522,3 +522,49 @@ test('ignored updates can be manually ignored and unignored', async () => {
   ignored = updater.getIgnoredUpdates();
   assert.equal(ignored.ShowBox, undefined);
 });
+
+test('dynamic directory sync and auto-add settings default to enabled and honour user toggles', async () => {
+  const ds = fakeDatastore();
+  const { plugins } = fakePlugins({
+    repositories: [RAW],
+    catalogue: { [RAW]: [remote({ version: 6, fileHash: 'aaaa' })] },
+    installed: [local({ version: 6 })],
+  });
+
+  const updater = new ExtensionUpdater(ds, plugins);
+  const defaults = updater.getSettings();
+  assert.equal(defaults.autoInstall, true);
+  assert.equal(defaults.autoInstallNewExtensions, true);
+  assert.equal(defaults.syncCommunityDirectory, true);
+  assert.equal(defaults.autoAddRepositories, true);
+
+  const syncCalls: Array<{ autoAdd: boolean; adultAllowed: boolean }> = [];
+  updater.setDirectorySyncer(async (options) => {
+    syncCalls.push({ autoAdd: options.autoAdd, adultAllowed: options.adultAllowed });
+    return {
+      discovered: 3,
+      added: options.autoAdd ? [{ name: 'PlavioHD', url: 'https://example.test/plavio.json', plugins: 46 }] : [],
+      stale: false,
+    };
+  });
+
+  // Default ON: checkForUpdates invokes syncer with autoAdd: true and reports added repositories.
+  const first = await updater.checkForUpdates();
+  assert.equal(syncCalls.length, 1);
+  assert.equal(syncCalls[0].autoAdd, true);
+  assert.equal(first.addedRepositories?.length, 1);
+  assert.equal(first.discoveredRepositories, 3);
+
+  // User disables autoAddRepositories while keeping syncCommunityDirectory enabled.
+  updater.saveSettings({ autoAddRepositories: false });
+  const second = await updater.checkForUpdates();
+  assert.equal(syncCalls.length, 2);
+  assert.equal(syncCalls[1].autoAdd, false);
+  assert.equal(second.addedRepositories?.length, 0);
+
+  // User disables syncCommunityDirectory: syncer is not called at all.
+  updater.saveSettings({ syncCommunityDirectory: false });
+  const third = await updater.checkForUpdates();
+  assert.equal(syncCalls.length, 2);
+  assert.equal(third.addedRepositories, undefined);
+});

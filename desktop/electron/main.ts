@@ -143,6 +143,8 @@ import type {
 import { AspectRatioMode } from '../src/types/player';
 import { MPV_OVERLAY_FRAME, type MpvOpenRequest, type MpvViewport } from '../src/types/mpv';
 import { RepositoryDirectory } from './cs3/repositoryDirectory';
+import { mergeCatalogueRepositories } from './cs3/newRepositories';
+import { OFFICIAL_REPOSITORIES } from './officialRepositories';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
@@ -628,6 +630,7 @@ const torrentEngine = new TorrentEngine({
 });
 const contentService = new ContentService(datastore, pluginManager, torrentEngine);
 const extensionUpdater = new ExtensionUpdater(datastore, pluginManager);
+const repositoryDirectory = new RepositoryDirectory();
 /**
  * Opening `.torrent` files and magnets as browsable content.
  *
@@ -2357,6 +2360,17 @@ app.whenReady().then(async () => {
       ];
     },
     () => bootstrap.isAdultAllowed()
+  );
+  extensionUpdater.setDirectorySyncer((options) =>
+    repositoryDirectory.sync({
+      fetchIndex: fetch,
+      datastore,
+      plugins: pluginManager,
+      officialRepositories: OFFICIAL_REPOSITORIES,
+      autoAdd: options.autoAdd,
+      adultAllowed: options.adultAllowed,
+      force: options.force,
+    })
   );
   extensionUpdater.schedule();
   appUpdates.schedule();
@@ -6479,11 +6493,32 @@ ipcMain.handle('deps:recordUsage', async (_, elapsedMs: number) =>
 
 // --- extensions ----------------------------------------------------------
 
-const repositoryDirectory = new RepositoryDirectory();
 ipcMain.handle('extension:discoverRepositories', async () => repositoryDirectory.read(fetch));
 
 /** Adult repositories are absent from this list until the user opts in. */
-ipcMain.handle('extension:getOfficialRepositories', async () => bootstrap.visibleRepositories());
+ipcMain.handle('extension:getOfficialRepositories', async () => {
+  const settings = extensionUpdater.getSettings();
+  if (!settings.syncCommunityDirectory) return bootstrap.visibleRepositories();
+  const cached = repositoryDirectory.getCachedRepositories(datastore);
+  if (repositoryDirectory.needsRefresh()) {
+    void repositoryDirectory
+      .sync({
+        fetchIndex: fetch,
+        datastore,
+        plugins: pluginManager,
+        officialRepositories: OFFICIAL_REPOSITORIES,
+        autoAdd: settings.autoAddRepositories,
+        adultAllowed: bootstrap.isAdultAllowed(),
+      })
+      .then((outcome) => {
+        if ((outcome.added.length > 0 || outcome.discovered > cached.length) && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('extension:updateEvent', 'extension:repositoriesSynced', outcome);
+        }
+      })
+      .catch(() => {});
+  }
+  return mergeCatalogueRepositories(OFFICIAL_REPOSITORIES, cached, bootstrap.isAdultAllowed());
+});
 
 ipcMain.handle('extension:getBootstrapProgress', async () => bootstrap.getProgress());
 

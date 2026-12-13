@@ -55,6 +55,8 @@ export interface OfficialRepository {
    * parse differently.
    */
   documentKind: 'repository' | 'pluginList' | 'unknown';
+  /** Where this catalogue entry originated: curated in-app or synced live from the community directory. */
+  source?: 'curated' | 'directory';
 }
 
 export const OFFICIAL_REPOSITORIES: OfficialRepository[] = officialReposData as OfficialRepository[];

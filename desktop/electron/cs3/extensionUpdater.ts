@@ -120,6 +120,10 @@ export interface UpdateCheckResult {
    * automatic-update setting; a manual check reports them.
    */
   newExtensions?: Array<{ internalName: string; name: string; repositoryUrl: string; plugin: SitePlugin }>;
+  /** Community repositories auto-added from the upstream directory during this check. */
+  addedRepositories?: Array<{ name: string; url: string; plugins: number }>;
+  /** Total dynamically synced community directory repositories currently cached. */
+  discoveredRepositories?: number;
   repositoriesChecked: number;
 }
 
@@ -143,6 +147,12 @@ export interface UpdateSettings {
   policy: UpdatePolicy;
   /** Download and install automatically, versus only notifying. */
   autoInstall: boolean;
+  /** Automatically install newly published extensions from repositories already in use. */
+  autoInstallNewExtensions: boolean;
+  /** Dynamically sync the live CloudStream community repository directory into Browse. */
+  syncCommunityDirectory: boolean;
+  /** Automatically add newly discovered community repositories from the directory. */
+  autoAddRepositories: boolean;
   lastCheckedAt: number;
   /**
    * When the *automatic* check last ran — its own timestamp, so a check the
@@ -151,7 +161,7 @@ export interface UpdateSettings {
   lastAutoCheckAt?: number;
   lastResult?: { updateCount: number; installed: number; failed: number };
   /**
-   * Which of the two choices a person actually made.
+   * Which of the choices a person actually made.
    *
    * `saveSettings` persisted the whole merged object on every bookkeeping
    * write, so a stored `autoInstall: false` could equally be a decision or a
@@ -159,7 +169,19 @@ export interface UpdateSettings {
    * choice made in Settings is honoured over the default; the rest follow it,
    * which is what lets the default change reach installs that never chose.
    */
-  chosen?: { policy?: boolean; autoInstall?: boolean };
+  chosen?: {
+    policy?: boolean;
+    autoInstall?: boolean;
+    autoInstallNewExtensions?: boolean;
+    syncCommunityDirectory?: boolean;
+    autoAddRepositories?: boolean;
+  };
+}
+
+export interface DirectorySyncResult {
+  discovered: number;
+  added: Array<{ name: string; url: string; plugins: number }>;
+  stale: boolean;
 }
 
 const SETTINGS_KEY = 'extension_update_settings';
@@ -187,6 +209,9 @@ const IGNORED_UPDATES_KEY = 'extension_ignored_updates';
  */
 const DEFAULT_POLICY: UpdatePolicy = 'startup';
 const DEFAULT_AUTO_INSTALL = true;
+const DEFAULT_AUTO_INSTALL_NEW_EXTENSIONS = true;
+const DEFAULT_SYNC_COMMUNITY_DIRECTORY = true;
+const DEFAULT_AUTO_ADD_REPOSITORIES = true;
 
 /** How long after launch (or midnight) the daily check runs, so it never competes with first paint. */
 const STARTUP_DELAY_MS = 30_000;
@@ -244,6 +269,9 @@ export class ExtensionUpdater {
   private newInstaller:
     | ((extensions: NonNullable<UpdateCheckResult['newExtensions']>) => Promise<UpdateOutcome[]>)
     | null = null;
+  private directorySyncer:
+    | ((options: { autoAdd: boolean; adultAllowed: boolean; force?: boolean }) => Promise<DirectorySyncResult>)
+    | null = null;
   private adultAllowed: () => boolean = () => false;
 
   constructor(datastore: DatastoreManager, plugins: PluginManager) {
@@ -258,6 +286,13 @@ export class ExtensionUpdater {
   ): void {
     this.newInstaller = installer;
     this.adultAllowed = adultAllowed;
+  }
+
+  /** Syncs the live community repository directory and optionally auto-adds new repositories. */
+  public setDirectorySyncer(
+    syncer: (options: { autoAdd: boolean; adultAllowed: boolean; force?: boolean }) => Promise<DirectorySyncResult>
+  ): void {
+    this.directorySyncer = syncer;
   }
 
   public setInstaller(installer: (updates: AvailableUpdate[]) => Promise<UpdateOutcome[]>): void {
@@ -293,6 +328,18 @@ export class ExtensionUpdater {
         chosen.autoInstall && typeof stored?.autoInstall === 'boolean'
           ? stored.autoInstall
           : DEFAULT_AUTO_INSTALL,
+      autoInstallNewExtensions:
+        chosen.autoInstallNewExtensions && typeof stored?.autoInstallNewExtensions === 'boolean'
+          ? stored.autoInstallNewExtensions
+          : DEFAULT_AUTO_INSTALL_NEW_EXTENSIONS,
+      syncCommunityDirectory:
+        chosen.syncCommunityDirectory && typeof stored?.syncCommunityDirectory === 'boolean'
+          ? stored.syncCommunityDirectory
+          : DEFAULT_SYNC_COMMUNITY_DIRECTORY,
+      autoAddRepositories:
+        chosen.autoAddRepositories && typeof stored?.autoAddRepositories === 'boolean'
+          ? stored.autoAddRepositories
+          : DEFAULT_AUTO_ADD_REPOSITORIES,
       lastCheckedAt: stored?.lastCheckedAt ?? 0,
       lastAutoCheckAt: stored?.lastAutoCheckAt ?? 0,
       lastResult: stored?.lastResult,
@@ -317,6 +364,9 @@ export class ExtensionUpdater {
         ...current.chosen,
         ...('policy' in patch ? { policy: true } : {}),
         ...('autoInstall' in patch ? { autoInstall: true } : {}),
+        ...('autoInstallNewExtensions' in patch ? { autoInstallNewExtensions: true } : {}),
+        ...('syncCommunityDirectory' in patch ? { syncCommunityDirectory: true } : {}),
+        ...('autoAddRepositories' in patch ? { autoAddRepositories: true } : {}),
       },
     };
     this.datastore.setObject(SETTINGS_KEY, next);
@@ -453,7 +503,7 @@ export class ExtensionUpdater {
       }
 
       const fresh = result.newExtensions ?? [];
-      if (settings.autoInstall && fresh.length > 0 && this.newInstaller) {
+      if (settings.autoInstall && settings.autoInstallNewExtensions && fresh.length > 0 && this.newInstaller) {
         const outcomes = await this.newInstaller(fresh);
         logger.info('extension_new_installed', {
           installed: outcomes.filter((o) => o.ok).map((o) => o.internalName),
@@ -681,6 +731,27 @@ export class ExtensionUpdater {
       });
     }
 
+    let syncOutcome: DirectorySyncResult | null = null;
+    const currentSettings = this.getSettings();
+    if (currentSettings.syncCommunityDirectory && this.directorySyncer) {
+      try {
+        syncOutcome = await this.directorySyncer({
+          autoAdd: currentSettings.autoAddRepositories,
+          adultAllowed: this.adultAllowed(),
+        });
+        if (syncOutcome.added.length > 0 || syncOutcome.discovered > 0) {
+          logger.info('extension_directory_synced', {
+            discovered: syncOutcome.discovered,
+            added: syncOutcome.added.map((entry) => entry.name),
+            stale: syncOutcome.stale,
+          });
+          this.emit('extension:repositoriesSynced', syncOutcome);
+        }
+      } catch (error) {
+        logger.warn('extension_directory_sync_failed', { reason: describeError(error) });
+      }
+    }
+
     const result: UpdateCheckResult = {
       checkedAt: Date.now(),
       updates,
@@ -694,6 +765,12 @@ export class ExtensionUpdater {
         repositoryUrl,
         plugin,
       })),
+      ...(syncOutcome
+        ? {
+            addedRepositories: syncOutcome.added,
+            discoveredRepositories: syncOutcome.discovered,
+          }
+        : {}),
     };
 
     this.datastore.setObject(CACHED_UPDATES_KEY, updates);

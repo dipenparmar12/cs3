@@ -33,6 +33,7 @@ import { SidecarSupervisor } from './cs3/sidecarSupervisor';
 import type { SandboxStatus } from './cs3/extensionSandbox.ts';
 import { isTransportFailure, providerLatencyMs, type RpcResult } from './cs3/rpcResult.ts';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
+import { clearRemovedRepository, recordRemovedRepository } from './cs3/repositoryDirectory.ts';
 import { getIssueLog } from './cs3/extensionIssues';
 import { scopedLogger } from './logging/logger';
 import { ProviderRegistryCache, type CachedProvider } from './cs3/providerRegistry';
@@ -1366,6 +1367,7 @@ export class PluginManager {
     }
 
     this.installedRepoUrls.add(result.repositoryUrl);
+    clearRemovedRepository(this.datastore, result.repositoryUrl);
     this.persist();
     return {
       ok: true,
@@ -1477,6 +1479,7 @@ export class PluginManager {
     const plugins = targets.filter((plugin) => !this.installedPlugins.has(plugin.internalName));
 
     this.installedRepoUrls.add(result.repositoryUrl);
+    clearRemovedRepository(this.datastore, result.repositoryUrl);
     this.persist();
 
     return {
@@ -1525,6 +1528,10 @@ export class PluginManager {
     if (this.getDisabledRepositories().some((id) => urls.has(id))) {
       this.setRepositoriesEnabled([...urls], true);
     }
+
+    // Remember that the viewer removed this repository so automatic directory
+    // sync does not add it back behind their back.
+    recordRemovedRepository(this.datastore, repoUrl);
 
     // `uninstallPlugin` persists per plugin; this covers the URL removal when
     // the repository had no installed extensions at all.
