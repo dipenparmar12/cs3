@@ -111,6 +111,19 @@ public class Context {
         return "com.lagradost.cloudstream3.desktop";
     }
 
+    /**
+     * The plugin's own data directory, as {@code dataDir}. Ultima lists
+     * {@code dataDir/shared_prefs} for its backup; preferences here are JSON
+     * under {@code prefs/}, so that folder is absent and the listing is null,
+     * which it handles.
+     */
+    public android.content.pm.ApplicationInfo getApplicationInfo() {
+        android.content.pm.ApplicationInfo info = new android.content.pm.ApplicationInfo();
+        info.packageName = getPackageName();
+        info.dataDir = scopedDir.toString();
+        return info;
+    }
+
     public Context getApplicationContext() {
         return this;
     }

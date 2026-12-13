@@ -236,8 +236,13 @@ export interface SystemRuntimeStatus {
  * `MediaCodecList`, `ServiceWorkerController`, `RadioGroup`, the `android.net`
  * connectivity types) or at search (`Settings.Secure`). A copy provisioned as
  * 19 during development still carries the older shim.
+ *
+ * Generation 21: the bridge's `DataStoreHelper` (accounts, resume-watching
+ * records) and `Context.getApplicationInfo()`, the last two things Ultima's
+ * `builds` copy failed on at load (its cached load failure is retried), and
+ * `OpenSubtitlesApi.headers`, which 3isk's search sends to its own site.
  */
-const RUNTIME_GENERATION = 20;
+const RUNTIME_GENERATION = 21;
 
 /** Records which build the app-managed copy was taken from. */
 interface RuntimeStamp {

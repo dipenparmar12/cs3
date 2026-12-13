@@ -1671,13 +1671,18 @@ Found by the fan-out above; all were failing before 1.0.2 too.
   as an alias of the library's `JsonMapper`). Ultima's older copy (phisher98's main
   repository) subscribed to `MainActivity.bookmarksUpdatedEvent`; the bridge now has upstream's
   `Event` and all seven companion events (extensions use four of them).
-- **Still not loading** (one extension each unless counted): Ultima from phisher98's `builds`
-  repository (the copy installs pick; past `ConnectivityManager` and `ContextWrapper` it needs
-  the bridge's missing `DataStoreHelper`: accounts and resume-watching records), CineVood
-  (`ComponentName`; type stubs alone did not converge), AnimeON and Film4K (`MediaCodecInfo`),
-  NTV (`ServiceWorkerController`), Coomer and SimpCity (`coil3.ImageLoader`, a library the app
-  bundles), FamilyPornHD (`RadioGroup`), Gayxx (`FileMoon` and `Filemoon`: two classes one
-  case apart collide in the translator's folder on Windows), AnimeHay and AnimeVietsub (check
-  the app's label and signature before registering; the shim will not fake either).
-  MegaProvider, M3UPlaylistPlayerProvider, SubscriptionManager and Stremio load and register no
-  provider.
+- **Fixed afterwards** (`RUNTIME_GENERATION` 20 and 21, `CACHE_GENERATION` 4): Gayxx
+  (`FileMoon` and `Filemoon`, two classes one case apart, were one file in the translator's
+  folder on Windows; jars are now written from memory), CineVood (`ComponentName`,
+  `ContextWrapper`), AnimeON and Film4K (`MediaCodecList`/`MediaCodecInfo`, empty list), NTV
+  (`ServiceWorkerController`), FamilyPornHD (`RadioGroup`; its search then refuses honestly at
+  `View.layout`), EasyPlay at search (`Settings.Secure`, null), Ultima's `builds` copy
+  (`ConnectivityManager`, the bridge's `DataStoreHelper` accounts and resume records,
+  `Context.getApplicationInfo()` naming the plugin's own folder), and 3isk at search
+  (`OpenSubtitlesApi.headers`, sent to its own site; upstream's OpenSubtitles API key is left
+  out and the site answers without it). Each measured on the real runtime in the sandbox.
+- **Still not loading:** Coomer and SimpCity (build a `coil3.ImageLoader` with disk and
+  memory caches in `load()` for an image viewer: a whole Android library, not shimmed),
+  AnimeHay and AnimeVietsub (check the app's label and signature before registering; the shim
+  will not fake either). MegaProvider, M3UPlaylistPlayerProvider, SubscriptionManager and
+  Stremio load and register no provider.
