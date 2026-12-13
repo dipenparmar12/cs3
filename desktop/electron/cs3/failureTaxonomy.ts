@@ -111,7 +111,9 @@ const RULES: Rule[] = [
    * author for a method we failed to provide.
    */
   { kind: 'runtime-unavailable', test: /\b(?:NoSuchMethodError|NoSuchFieldError|IncompatibleClassChangeError|AbstractMethodError|VerifyError|IllegalAccessError)\b/ },
-  { kind: 'timeout', test: /timeout|timed out|deadline|ETIMEDOUT|ERR_(?:CONNECTION_)?TIMED_OUT/i },
+  // `did not answer within` is the bridge's own deadline (`ProviderBridge.guarded`):
+  // 23 of one search run's failures read as unknown without it (2026-12-13).
+  { kind: 'timeout', test: /timeout|timed out|deadline|did not answer within|ETIMEDOUT|ERR_(?:CONNECTION_)?TIMED_OUT/i },
 
   { kind: 'expired', test: /expired|link has expired|token.*(expired|invalid)|signature.*(expired|mismatch)/i },
   { kind: 'not-found', test: /\b404\b|not found|no longer (has|exists)|gone\b|\b410\b/i },

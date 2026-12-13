@@ -40,6 +40,10 @@ test("Chromium's net::ERR_* codes are network failures, not unknown", () => {
   assert.equal(classifyFailure('net::ERR_TIMED_OUT'), 'timeout');
 });
 
+test("the bridge's own deadline is a timeout, not unknown", () => {
+  assert.equal(classifyFailure('The provider did not answer within 35000 ms.'), 'timeout');
+});
+
 test('a provider that does not implement search is not scored for it', () => {
   const kind = classifyFailure('This provider does not implement that operation.');
   assert.equal(kind, 'unsupported-operation');
