@@ -9,9 +9,9 @@ import {
   type ResultMenuActions,
 } from '../components/search/ResultContextMenu';
 import { useFlash } from '../utils/useFlash';
-import { groupResults, type ResultGroup, type ResultGroupId } from '../utils/resultGroups';
+import { groupResults, isBareGroup, isRelevant, type ResultGroup, type ResultGroupId } from '../utils/resultGroups';
 import type { SearchSnapshot, SearchSourceOutcome } from '../../electron/searchSession';
-import { AlertTriangle, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, Filter, Loader2, MoreHorizontal, RotateCw, Search, SearchX, Server, Target, Trash2, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, Eye, EyeOff, Filter, Loader2, MoreHorizontal, RotateCcw, RotateCw, Search, SearchX, Server, Target, Trash2, Wrench, X } from 'lucide-react';
 import { PosterCard } from '../components/PosterCard';
 import { Poster } from '../components/Poster';
 import { partitionDeadRows } from '../utils/deadRows';
@@ -23,7 +23,12 @@ import { FixProvidersModal } from '../components/FixProvidersModal';
 import { useTitleEnrichment } from '../components/useTitleEnrichment';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { plainMessage } from '../utils/experienceMode';
-import { type SearchUiState } from './searchUiState';
+import {
+  clearHiddenSearchProviders,
+  hideSearchProvider,
+  unhideSearchProvider,
+  type SearchUiState,
+} from './searchUiState';
 import { Button, Menu } from '../components/ui';
 import { filterAdultItems, isSensitiveTitle } from '../utils/adultContent';
 import { useAdultMode } from '../utils/useAdultMode';
@@ -56,7 +61,7 @@ interface SearchViewProps {
    * they looked at a poster is the kind of thing that makes an app tiring.
    */
   ui: SearchUiState;
-  onUiChange: (next: SearchUiState) => void;
+  onUiChange: React.Dispatch<React.SetStateAction<SearchUiState>>;
   /**
    * Re-run this query against every source, dropping the scope.
    *
@@ -162,6 +167,56 @@ const MoreActions: React.FC<{ onClearResults: () => void }> = ({ onClearResults 
     ]}
   />
 );
+
+/** Quiet toolbar control to restore providers hidden from the current search. */
+const HiddenProvidersMenu: React.FC<{
+  providers: readonly string[];
+  counts: ReadonlyMap<string, number>;
+  onUnhide: (provider: string) => void;
+  onUnhideAll: () => void;
+}> = ({ providers, counts, onUnhide, onUnhideAll }) => {
+  const totalHidden = providers.reduce((sum, name) => sum + (counts.get(name) ?? 0), 0);
+  const items = providers.map((provider) => {
+    const count = counts.get(provider) ?? 0;
+    return {
+      label: `Show ${provider}`,
+      description: count > 0 ? `${count} hidden result${count === 1 ? '' : 's'}` : 'Hidden in this search',
+      icon: Eye,
+      onSelect: () => onUnhide(provider),
+    };
+  });
+  if (providers.length > 1) {
+    items.push({
+      label: 'Show all hidden',
+      description:
+        totalHidden > 0
+          ? `Restore ${totalHidden} result${totalHidden === 1 ? '' : 's'} from ${providers.length} sources`
+          : `Restore all ${providers.length} hidden sources`,
+      icon: RotateCcw,
+      onSelect: onUnhideAll,
+    });
+  }
+  return (
+    <Menu
+      label="Hidden sources"
+      header="Hidden in this search"
+      trigger={(props) => (
+        <Button
+          {...props}
+          size="compact"
+          variant="ambient"
+          icon={EyeOff}
+          title="Restore results from hidden sources"
+        >
+          Hidden ({providers.length})
+        </Button>
+      )}
+      items={items.map((item, idx) =>
+        providers.length > 1 && idx === items.length - 1 ? { ...item, separatorBefore: true } : item
+      )}
+    />
+  );
+};
 
 /** A row's sources for the Source filter, never empty so every row can be filtered to. */
 function sourcesOf(item: SearchResponse): string[] {
@@ -348,7 +403,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onSearch,
   onOpenEntity,
 }) => {
-  const { sourceFilter, typeTab, openGroups } = ui;
+  const { sourceFilter, typeTab, openGroups, hiddenProviders, showDead } = ui;
   const adult = useAdultMode();
   const named = useCreditsForQuery(search?.query ?? query);
   const credits = named?.credits ?? null;
@@ -356,18 +411,28 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [fixing, setFixing] = useState<string[] | null>(null);
   const missingCount =
     (search?.scope.missingProviders.length ?? 0) + (search?.scope.missingIndexers.length ?? 0);
-  const setSourceFilter = (value: string) => onUiChange({ ...ui, sourceFilter: value });
-  const setTypeTab = (value: string) => onUiChange({ ...ui, typeTab: value });
+  const setSourceFilter = useCallback(
+    (value: string) => onUiChange((current) => ({ ...current, sourceFilter: value })),
+    [onUiChange]
+  );
+  const setTypeTab = useCallback(
+    (value: string) => onUiChange((current) => ({ ...current, typeTab: value })),
+    [onUiChange]
+  );
+  const setShowDead = useCallback(
+    (value: boolean) => onUiChange((current) => ({ ...current, showDead: value })),
+    [onUiChange]
+  );
 
   const onToggleGroup = useCallback(
     (id: ResultGroupId) => {
       const fallback = id !== 'other';
-      onUiChange({
-        ...ui,
-        openGroups: { ...ui.openGroups, [id]: !(ui.openGroups[id] ?? fallback) },
-      });
+      onUiChange((current) => ({
+        ...current,
+        openGroups: { ...current.openGroups, [id]: !(current.openGroups[id] ?? fallback) },
+      }));
     },
-    [ui, onUiChange]
+    [onUiChange]
   );
 
   /**
@@ -381,15 +446,25 @@ export const SearchView: React.FC<SearchViewProps> = ({
    * are both called *Avengers: Endgame*.
    */
   const rawResults = useTitleEnrichment(search?.results ?? []);
-  /** Providers hidden from this search by the card menu; a new query shows them again. */
-  const [hiddenProviders, setHiddenProviders] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => setHiddenProviders(new Set()), [query]);
+  const activeQuery = search?.query || query;
+  const adultSafeResults = useMemo(
+    () => filterAdultItems(rawResults, adult.allowed, adult.adultProviders),
+    [rawResults, adult.allowed, adult.adultProviders]
+  );
+  const hiddenProviderSet = useMemo(() => new Set(hiddenProviders), [hiddenProviders]);
+  const hiddenProviderCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (hiddenProviderSet.size === 0) return counts;
+    for (const item of adultSafeResults) {
+      if (hiddenProviderSet.has(item.apiName)) {
+        counts.set(item.apiName, (counts.get(item.apiName) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [adultSafeResults, hiddenProviderSet]);
   const results = useMemo(
-    () =>
-      filterAdultItems(rawResults, adult.allowed, adult.adultProviders).filter(
-        (item) => !hiddenProviders.has(item.apiName)
-      ),
-    [rawResults, adult.allowed, adult.adultProviders, hiddenProviders]
+    () => adultSafeResults.filter((item) => !hiddenProviderSet.has(item.apiName)),
+    [adultSafeResults, hiddenProviderSet]
   );
   const { message: menuNotice, flash: setMenuNotice } = useFlash<string>(4000);
 
@@ -412,7 +487,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         onSelectMedia(item);
       },
       hideProvider(provider) {
-        setHiddenProviders((current) => new Set([...current, provider]));
+        onUiChange((current) => hideSearchProvider(current, provider));
         setMenuNotice(`Hiding results from ${provider} in this search.`);
       },
       async excludeProvider(provider) {
@@ -431,16 +506,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
           providers: current.filter((name) => name !== provider),
           indexers: options.scope.indexers,
         });
-        setHiddenProviders((now) => new Set([...now, provider]));
+        onUiChange((now) => hideSearchProvider(now, provider));
         setMenuNotice(`${provider} is left out of your searches. Change it under Search sources.`);
       },
       async disableProvider(provider) {
         await window.cloudstream?.setProviderEnabled(provider, false);
-        setHiddenProviders((now) => new Set([...now, provider]));
+        onUiChange((now) => hideSearchProvider(now, provider));
         setMenuNotice(`${provider} is turned off. Turn it back on in Extensions.`);
       },
     }),
-    [setMenuNotice, onSelectMedia]
+    [setMenuNotice, onSelectMedia, onUiChange]
   );
 
   /**
@@ -463,14 +538,25 @@ export const SearchView: React.FC<SearchViewProps> = ({
    * appearing only once it finishes.
    */
   const sourceOptions = useMemo<FacetOption[]>(() => {
-    const counts = new Map<string, number>();
+    const stats = new Map<string, { total: number; matched: number }>();
     for (const item of results) {
-      for (const name of sourcesOf(item)) counts.set(name, (counts.get(name) ?? 0) + 1);
+      const relevant = Boolean(item.isExactMatch) || isRelevant(item, activeQuery);
+      for (const name of sourcesOf(item)) {
+        const entry = stats.get(name) ?? { total: 0, matched: 0 };
+        entry.total += 1;
+        if (relevant) entry.matched += 1;
+        stats.set(name, entry);
+      }
     }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([value, count]) => ({ value, label: value, count }));
-  }, [results]);
+    return [...stats.entries()]
+      .sort(
+        (a, b) =>
+          b[1].matched - a[1].matched ||
+          b[1].total - a[1].total ||
+          a[0].localeCompare(b[0])
+      )
+      .map(([value, { total }]) => ({ value, label: value, count: total }));
+  }, [results, activeQuery]);
 
   const filtered = useMemo(
     () =>
@@ -487,7 +573,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
    * Grouped after filtering so the counts on each heading describe what is
    * actually on screen rather than what would be there without the tabs.
    */
-  const groups = useMemo(() => groupResults(filtered, query), [filtered, query]);
+  const groups = useMemo(() => groupResults(filtered, activeQuery), [filtered, activeQuery]);
 
   const running = Boolean(search && !search.done);
   const scopeLabel = describeScope(search);
@@ -611,6 +697,20 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
 
         <div className="search-toolbar__actions">
+          {hiddenProviders.length > 0 && (
+            <HiddenProvidersMenu
+              providers={hiddenProviders}
+              counts={hiddenProviderCounts}
+              onUnhide={(provider) => {
+                onUiChange((current) => unhideSearchProvider(current, provider));
+                setMenuNotice(`Showing results from ${provider} again.`);
+              }}
+              onUnhideAll={() => {
+                onUiChange(clearHiddenSearchProviders);
+                setMenuNotice('Showing results from all hidden sources again.');
+              }}
+            />
+          )}
           {sourceOptions.length > 1 && (
             <FacetMenu
               label="Source"
@@ -710,20 +810,27 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
       {filtered.length === 0 ? (
         <div className="search-empty">
-          {sourceFilter !== 'all' || activeTab !== 'all' ? (
+          {sourceFilter !== 'all' || activeTab !== 'all' || hiddenProviders.length > 0 ? (
             <>
               <p>
                 Nothing matched
                 {activeTab !== 'all'
                   ? ` in ${TYPE_TABS.find((t) => t.id === activeTab)?.label ?? activeTab}`
                   : ''}
-                {sourceFilter !== 'all' ? ` from ${sourceFilter}` : ''}.
+                {sourceFilter !== 'all' ? ` from ${sourceFilter}` : ''}
+                {hiddenProviders.length > 0 && sourceFilter === 'all' && activeTab === 'all'
+                  ? ' after hiding providers'
+                  : ''}.
               </p>
               <button
                 className="btn btn-secondary"
                 onClick={() => {
-                  setSourceFilter('all');
-                  setTypeTab('all');
+                  onUiChange((current) => ({
+                    ...current,
+                    sourceFilter: 'all',
+                    typeTab: 'all',
+                    hiddenProviders: [],
+                  }));
                 }}
               >
                 Clear filters
@@ -759,6 +866,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
           groups={groups}
           openGroups={openGroups}
           onToggleGroup={onToggleGroup}
+          showDead={showDead}
+          onShowDead={() => setShowDead(true)}
           onSelectMedia={onSelectMedia}
           onPlayDirectly={onPlayDirectly}
         />
@@ -788,13 +897,25 @@ const ResultGrid: React.FC<{
   groups: ResultGroup[];
   openGroups: Record<string, boolean>;
   onToggleGroup: (id: ResultGroupId) => void;
+  showDead: boolean;
+  onShowDead: () => void;
   onSelectMedia: (item: SearchResponse) => void;
   onPlayDirectly?: (item: SearchResponse) => void;
-}> = ({ groups, openGroups, onToggleGroup, onSelectMedia, onPlayDirectly }) => {
-  // One group and nothing to separate it from: a heading over the only thing on
-  // screen is a label for the obvious.
-  if (groups.length === 1) {
-    return <Grid items={groups[0].items} onSelectMedia={onSelectMedia} onPlayDirectly={onPlayDirectly} />;
+}> = ({ groups, openGroups, onToggleGroup, showDead, onShowDead, onSelectMedia, onPlayDirectly }) => {
+  // One matching group and nothing to separate it from: a heading over the only
+  // thing on screen is a label for the obvious. Non-matching (`other`) results
+  // never take this shortcut, so filtering to a noise-only source still keeps
+  // unrelated items collapsed instead of dumping them into the grid.
+  if (isBareGroup(groups)) {
+    return (
+      <Grid
+        items={groups[0].items}
+        showDead={showDead}
+        onShowDead={onShowDead}
+        onSelectMedia={onSelectMedia}
+        onPlayDirectly={onPlayDirectly}
+      />
+    );
   }
 
   return (
@@ -873,6 +994,8 @@ const ResultGrid: React.FC<{
               <div id={`group-${group.id}`}>
                 <Grid
                   items={group.items}
+                  showDead={showDead}
+                  onShowDead={onShowDead}
                   onSelectMedia={onSelectMedia}
                   onPlayDirectly={onPlayDirectly}
                 />
@@ -1129,9 +1252,11 @@ const VirtualCardGrid: React.FC<VirtualCardGridProps> = ({
 
 const Grid: React.FC<{
   items: SearchResponse[];
+  showDead: boolean;
+  onShowDead: () => void;
   onSelectMedia: (item: SearchResponse) => void;
   onPlayDirectly?: (item: SearchResponse) => void;
-}> = ({ items, onSelectMedia, onPlayDirectly }) => {
+}> = ({ items, showDead, onShowDead, onSelectMedia, onPlayDirectly }) => {
   const outcomes = useTitleOutcomes();
   /**
    * Card states for every row on screen.
@@ -1141,15 +1266,6 @@ const Grid: React.FC<{
    * and one that has to be answered before this list exists.
    */
   const { interactionFor } = useTitleInteractions(items);
-  /**
-   * Per mount, not persisted.
-   *
-   * "Show me the dead ones too" is a decision about this search, not a
-   * preference — and a stored one would leave someone permanently looking at
-   * rows they asked to see once, with nothing on screen saying why the page got
-   * longer.
-   */
-  const [showDead, setShowDead] = useState(false);
   const { visible, hidden } = useMemo(
     () => partitionDeadRows(items, outcomes, { hideDeadRows: !showDead }),
     [items, outcomes, showDead]
@@ -1173,7 +1289,7 @@ const Grid: React.FC<{
         direction. So the count is stated and the rows are one click away.
       */}
       {hidden.length > 0 && (
-        <button type="button" className="search-dead-rows" onClick={() => setShowDead(true)}>
+        <button type="button" className="search-dead-rows" onClick={onShowDead}>
           {hidden.length} result{hidden.length === 1 ? '' : 's'} hidden —{' '}
           {hidden.length === 1 ? 'it had' : 'they had'} no playable source last time. Show{' '}
           {hidden.length === 1 ? 'it' : 'them'} anyway

@@ -106,3 +106,14 @@ export function groupResults(items: SearchResponse[], query: string): ResultGrou
     { id: 'other', label: 'Also returned by these sources', items: other, defaultOpen: false },
   ].filter((group) => group.items.length > 0) as ResultGroup[];
 }
+
+/**
+ * Whether a single group can be drawn as a bare grid without a section header.
+ *
+ * Non-matching results (`other`) must never bypass their collapsed disclosure,
+ * even when they are the only group left (e.g. after filtering by a source
+ * that returned only unrelated catalogue items).
+ */
+export function isBareGroup(groups: readonly ResultGroup[]): boolean {
+  return groups.length === 1 && groups[0].id !== 'other';
+}

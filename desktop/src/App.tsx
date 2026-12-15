@@ -60,6 +60,7 @@ import { isWindowFullScreen, setWindowFullScreen, useWindowFullScreen } from './
 import {
   depthOf,
   emptyNavigation,
+  isSameNavigationItem,
   pop,
   push,
   reset,
@@ -275,11 +276,15 @@ export const App: React.FC = () => {
   const openDetail = useCallback(
     (item: SearchResponse) => {
       const tab = activeTabRef.current;
-      rememberScroll(tab);
-      setNavigation((current) => push(current, tab, item));
+      const currentTop = topOf(navigationRef.current, tab);
+      if (currentTop && isSameNavigationItem(currentTop, item)) return;
+      const next = push(navigationRef.current, tab, item, 30, isSameNavigationItem);
+      const returnDepth = Math.max(0, depthOf(next, tab) - 1);
+      scrollMemory.current.set(scrollKey(tab, returnDepth), viewportRef.current?.scrollTop ?? 0);
+      setNavigation((current) => push(current, tab, item, 30, isSameNavigationItem));
       scrollAfterPaint(0);
     },
-    [rememberScroll, scrollAfterPaint]
+    [scrollAfterPaint]
   );
 
   /** One step back on the current screen, to the scroll that level had. */
