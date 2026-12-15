@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { X, SlidersHorizontal } from 'lucide-react';
+import { Globe, X, SlidersHorizontal } from 'lucide-react';
 import { Chip } from './primitives';
 import { isAdultTag, type FacetOption, type StatusFilter } from './useExtensionFilters';
 import { SearchInput, Select } from '../ui';
+import { FlagIcon } from '../FlagIcon';
+import { getLanguageFlag } from '../../utils/languageFlag';
 
 /**
  * Search, status, and the multi-select tag filter.
@@ -167,6 +169,11 @@ export const FilterBar: React.FC<Props> = ({
               pressed
               onClick={() => onToggleLanguage(language.value)}
             >
+              {language.value === 'multi' || language.value === 'universal' ? (
+                <Globe size={12} aria-hidden />
+              ) : (
+                <FlagIcon flag={getLanguageFlag(language.value, language.label)} size={15} />
+              )}
               {language.label} ×
             </Chip>
           ))}
@@ -228,6 +235,11 @@ export const FilterBar: React.FC<Props> = ({
                   count={language.count}
                   onClick={() => onToggleLanguage(language.value)}
                 >
+                  {language.value === 'multi' || language.value === 'universal' ? (
+                    <Globe size={12} aria-hidden />
+                  ) : (
+                    <FlagIcon flag={getLanguageFlag(language.value, language.label)} size={15} />
+                  )}
                   {language.label}
                 </Chip>
               ))}
