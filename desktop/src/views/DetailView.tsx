@@ -14,6 +14,7 @@ import { RECOVERY_SEARCH_MS, sameWorkMatches } from '../utils/sameWork';
 import type { TorrentResult } from '../types/torrent';
 import type { PlaybackSnapshot } from '../../electron/playbackSession';
 import { SourcePicker, type SourcePickerData } from '../components/SourcePicker';
+import { nextCandidateSources } from '../utils/sourceFilter';
 import {
   episodeKey,
   loadWatchState,
@@ -1874,9 +1875,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
 
         if (options?.autoAdvance) {
           unplayableSources.current.add(activeSource.infoHash);
-          const next = others.find(
-            (candidate) => !unplayableSources.current.has(candidate.infoHash)
-          );
+          const next = nextCandidateSources(others, unplayableSources.current, activeSource.infoHash)[0];
           if (next) {
             activeSource = next;
             continue;
@@ -1933,9 +1932,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           onDownload: (next) => downloadSourceRef.current(next, pendingEpisode),
           onUnplayable: () => {
             unplayableSources.current.add(activeSource.infoHash);
-            const next = others.find(
-              (candidate) => !unplayableSources.current.has(candidate.infoHash)
-            );
+            const next = nextCandidateSources(others, unplayableSources.current, activeSource.infoHash)[0];
             if (next) void playSourceRef.current(next, { autoAdvance: true });
           },
         },

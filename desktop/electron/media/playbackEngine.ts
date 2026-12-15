@@ -371,9 +371,9 @@ export class PlaybackEngine {
   /**
    * Inspects a stream with exponential backoff retry for transient network/probe hiccups.
    */
-  private async inspectWithRetry(resolvedUrl: string, isM3u8?: boolean): Promise<any> {
+  private async inspectWithRetry(resolvedUrl: string, isM3u8?: boolean, isDash?: boolean): Promise<any> {
     const MAX_RETRIES = 2;
-    let lastResult = await this.inspector.inspect(resolvedUrl, isM3u8);
+    let lastResult = await this.inspector.inspect(resolvedUrl, isM3u8, isDash);
     if (lastResult.metadata) return lastResult;
 
     // Retry only on timeouts or transient network glitches
@@ -384,7 +384,7 @@ export class PlaybackEngine {
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
-      const retryResult = await this.inspector.inspect(resolvedUrl, isM3u8);
+      const retryResult = await this.inspector.inspect(resolvedUrl, isM3u8, isDash);
       if (retryResult.metadata) return retryResult;
       lastResult = retryResult;
     }
@@ -448,7 +448,7 @@ export class PlaybackEngine {
        */
       return this.unmeasured(
         resolvedUrl,
-        transportFromUrl(originUrl, isM3u8),
+        transportFromUrl(originUrl, isM3u8, request.isDash),
         'Media components are not installed, so this stream could not be inspected. ' +
           'Install them in Settings to play Matroska, HEVC and Dolby audio sources.'
       );
@@ -462,10 +462,15 @@ export class PlaybackEngine {
      * below from this machine's current capabilities — only the ffprobe round
      * trip is skipped, which is the 1.6-second part.
      */
+    // The proxied loopback URL (`/stream/<hex>`) strips the origin's `.mpd` /
+    // `.m3u8` path, so derive the manifest hints from `originUrl` before probing.
+    const originTransport = transportFromUrl(originUrl, isM3u8, request.isDash);
+    const hintM3u8 = Boolean(isM3u8 || originTransport === 'hls');
+    const hintDash = Boolean(request.isDash || originTransport === 'dash');
     const remembered = this.deps.inspections?.read(originUrl);
     const inspection = remembered
       ? { ...remembered, error: undefined, timedOut: false, latencyMs: 0 }
-      : await this.inspectWithRetry(resolvedUrl, isM3u8);
+      : await this.inspectWithRetry(resolvedUrl, hintM3u8, hintDash);
 
     // A playlist whose segments could not be read is a guess, not a measurement
     // (see `InspectionResult.segmentsUnread`); keeping it would answer "one

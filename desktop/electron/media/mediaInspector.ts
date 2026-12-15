@@ -180,8 +180,9 @@ export function inputOptionsFor(url: string, transport: MediaTransport): string[
 
 export type ContainerTypeCategory = 'manifest-hls' | 'manifest-dash' | 'mp4' | 'ts' | 'mkv' | 'unknown';
 
-export function detectUrlType(url: string, hintM3u8?: boolean): ContainerTypeCategory {
+export function detectUrlType(url: string, hintM3u8?: boolean, hintDash?: boolean): ContainerTypeCategory {
   if (hintM3u8) return 'manifest-hls';
+  if (hintDash) return 'manifest-dash';
   const path = url.split(/[?#]/)[0].toLowerCase();
   if (
     path.endsWith('.m3u8') ||
@@ -196,8 +197,8 @@ export function detectUrlType(url: string, hintM3u8?: boolean): ContainerTypeCat
   return 'unknown';
 }
 
-export function transportFromUrl(url: string, isM3u8?: boolean): MediaTransport {
-  const category = detectUrlType(url, isM3u8);
+export function transportFromUrl(url: string, isM3u8?: boolean, isDash?: boolean): MediaTransport {
+  const category = detectUrlType(url, isM3u8, isDash);
   if (category === 'manifest-hls') return 'hls';
   if (category === 'manifest-dash') return 'dash';
   return 'progressive';
@@ -1030,10 +1031,10 @@ export class MediaInspector {
     };
   }
 
-  public async inspect(url: string, hintM3u8?: boolean): Promise<InspectionResult> {
+  public async inspect(url: string, hintM3u8?: boolean, hintDash?: boolean): Promise<InspectionResult> {
     const finish = log.begin('inspect', { url });
     try {
-      const result = await this.probe(url, hintM3u8);
+      const result = await this.probe(url, hintM3u8, hintDash);
       finish({
         status: result.metadata ? 'ok' : result.timedOut ? 'timeout' : 'failed',
         strategy: result.inspectionStrategy,
@@ -1056,9 +1057,9 @@ export class MediaInspector {
     }
   }
 
-  private async probe(url: string, hintM3u8?: boolean): Promise<InspectionResult> {
+  private async probe(url: string, hintM3u8?: boolean, hintDash?: boolean): Promise<InspectionResult> {
     const startedAt = Date.now();
-    const category = detectUrlType(url, hintM3u8);
+    const category = detectUrlType(url, hintM3u8, hintDash);
     let transport: MediaTransport = category === 'manifest-hls' ? 'hls' : category === 'manifest-dash' ? 'dash' : 'progressive';
     let drm: DrmConfiguration = { type: 'none' };
     let inspectionStrategy: InspectionStrategyType = 'head';

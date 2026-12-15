@@ -948,7 +948,10 @@ export class MediaProxy {
     if (!prefix) return null
     prefix.lastAccess = Date.now()
     try {
-      const target = new URL(rest, prefix.url)
+      const q = rest.indexOf('?')
+      const decodedPath = decodeURIComponent(q >= 0 ? rest.slice(0, q) : rest)
+      const suffix = q >= 0 ? `${decodedPath}${rest.slice(q)}` : decodedPath
+      const target = new URL(suffix, prefix.url)
       const base = new URL(prefix.url)
       if (target.origin !== base.origin) return null
       if (!target.pathname.startsWith(base.pathname)) return null
@@ -1042,7 +1045,7 @@ export class MediaProxy {
     const route = direct
       ? this.routes.get(direct)
       : prefixed
-        ? this.resolvePrefixed(prefixed[1], decodeURIComponent(prefixed[2]))
+        ? this.resolvePrefixed(prefixed[1], prefixed[2])
         : undefined
     if (!route) {
       res.writeHead(404).end('Unknown stream')
@@ -1883,17 +1886,44 @@ export class MediaProxy {
   ): string {
     const directoryOf = (url: string): string => url.slice(0, url.lastIndexOf('/') + 1)
     const manifestBase = directoryOf(manifestUrl)
+    const decodeXmlEntities = (raw: string): string =>
+      raw
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+
+    /**
+     * A `<BaseURL>` in a SegmentBase / byte-range MPD names an actual media file
+     * (e.g. `video_1080.mp4` or `https://cdn/.../video.mp4?sig=...`) rather than
+     * a directory. Routing it through `prefixRouteFor` would append a trailing
+     * `/` and turn every range fetch into a 404/403.
+     */
+    const looksLikeFileBaseUrl = (raw: string, absolute: string): boolean => {
+      if (raw.endsWith('/')) return false
+      try {
+        const parsed = new URL(absolute)
+        if (parsed.search.length > 0) return true
+        return /\.(?:mp4|m4s|m4a|m4v|webm|ts|mkv|cmfv|cmfa|mp3|aac|ogg|opus)$/i.test(parsed.pathname)
+      } catch {
+        return false
+      }
+    }
 
     const proxiedDirectory = (absolute: string): string =>
       this.prefixRouteFor(directoryOf(absolute), headers)
 
-    let sawBaseUrl = false
+    let sawDirectoryBaseUrl = false
     let rewritten = body.replace(DASH_BASE_URL, (match, attrs: string, value: string) => {
-      const trimmed = value.trim()
+      const trimmed = decodeXmlEntities(value.trim())
       if (!trimmed) return match
-      sawBaseUrl = true
       try {
         const absolute = new URL(trimmed, manifestBase).toString()
+        if (looksLikeFileBaseUrl(trimmed, absolute)) {
+          return `<BaseURL${attrs}>${this.routeFor(absolute, headers, true)}</BaseURL>`
+        }
+        sawDirectoryBaseUrl = true
         return `<BaseURL${attrs}>${this.prefixRouteFor(absolute, headers)}</BaseURL>`
       } catch {
         return match
@@ -1901,10 +1931,11 @@ export class MediaProxy {
     })
 
     rewritten = rewritten.replace(DASH_URL_ATTRIBUTE, (match, name: string, value: string) => {
+      const decoded = decodeXmlEntities(value)
       // Relative values are handled by BaseURL; only absolute ones escape it.
-      if (!/^https?:\/\//i.test(value)) return match
+      if (!/^https?:\/\//i.test(decoded)) return match
       try {
-        const directory = proxiedDirectory(value)
+        const directory = proxiedDirectory(decoded)
         const file = value.slice(value.lastIndexOf('/') + 1)
         return `${name}="${directory}${file}"`
       } catch {
@@ -1912,7 +1943,7 @@ export class MediaProxy {
       }
     })
 
-    if (!sawBaseUrl) {
+    if (!sawDirectoryBaseUrl) {
       const base = this.prefixRouteFor(manifestBase, headers)
       rewritten = rewritten.replace(
         /(<MPD[^>]*>)/i,

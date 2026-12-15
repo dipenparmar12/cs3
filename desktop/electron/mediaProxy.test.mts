@@ -49,6 +49,14 @@ const MPD_ABSOLUTE = `<?xml version="1.0"?>
  </Representation></AdaptationSet></Period>
 </MPD>`
 
+const MPD_FILE_BASE = `<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011">
+ <Period><AdaptationSet><Representation id="v1">
+  <BaseURL>video_1080_h265.mp4?exp=123&amp;sig=abc%2Bdef</BaseURL>
+  <SegmentBase indexRange="800-1500"><Initialization range="0-799"/></SegmentBase>
+ </Representation></AdaptationSet></Period>
+</MPD>`
+
 const HLS_PLAYLIST = `#EXTM3U
 #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
 #EXTINF:6.0,
@@ -84,6 +92,10 @@ const bodies: Record<
     length: true,
   },
   'https://cdn.origin.test/abs.mpd': { body: MPD_ABSOLUTE, type: 'application/dash+xml' },
+  'https://cdn.origin.test/dash/index_web.mpd': {
+    body: MPD_FILE_BASE,
+    type: 'application/dash+xml',
+  },
   'https://cdn.origin.test/noext': {
     body: MPD_RELATIVE,
     type: 'application/octet-stream',
@@ -294,6 +306,32 @@ test('one directory route is minted per base, not one per segment', async () => 
   const base = baseUrlIn(await (await fetch(wrapped)).text())
   const again = baseUrlIn(await (await fetch(wrapped)).text())
   assert.equal(base, again)
+})
+
+test('a file BaseURL (SegmentBase DASH) is routed as a file with XML entities decoded, not a trailing-slash directory', async () => {
+  const wrapped = await proxy.wrap('https://cdn.origin.test/dash/index_web.mpd', {
+    Referer: 'https://moviebox.example/',
+  })
+  const text = await (await fetch(wrapped)).text()
+  const repBase = /<Representation[^>]*>\s*<BaseURL>([^<]+)<\/BaseURL>/.exec(text)?.[1]
+  assert.ok(repBase, `no Representation BaseURL in:\n${text}`)
+  assert.match(repBase, /^http:\/\/127\.0\.0\.1:\d+\/stream\/[0-9a-f]{32}$/)
+
+  seen.length = 0
+  await fetch(repBase, { headers: { Range: 'bytes=0-799' } })
+  assert.equal(
+    seen.at(-1)?.url,
+    'https://cdn.origin.test/dash/video_1080_h265.mp4?exp=123&sig=abc%2Bdef'
+  )
+  assert.equal(seen.at(-1)?.referer, 'https://moviebox.example/')
+})
+
+test('percent-encoded query parameters on /base/ DASH segments are preserved', async () => {
+  const wrapped = await proxy.wrap('https://cdn.origin.test/base.mpd', {})
+  const text = await (await fetch(wrapped)).text()
+  seen.length = 0
+  await fetch(`${baseUrlIn(text)}seg-1.m4s?sig=a%2Bb%3D`)
+  assert.equal(seen.at(-1)?.url, 'https://cdn.origin.test/v1/seg-1.m4s?sig=a%2Bb%3D')
 })
 
 // --- HLS, unchanged --------------------------------------------------------

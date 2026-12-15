@@ -999,7 +999,12 @@ export function shouldRouteToNativeEngine(
 
   if (native.policy === 'aggressive') return true;
 
-  if (decision.strategy === 'VIDEO_TRANSCODE' || decision.strategy === 'FULL_TRANSCODE') {
+  if (
+    decision.strategy === 'VIDEO_TRANSCODE' ||
+    decision.strategy === 'FULL_TRANSCODE' ||
+    decision.plan.videoAction === 'transcode' ||
+    decision.plan.videoAction === 'downscale'
+  ) {
     return true;
   }
 
