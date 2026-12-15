@@ -692,6 +692,7 @@ export class MpvEngine {
        */
       '--cache=yes',
       '--demuxer-max-bytes=256MiB',
+      '--demuxer-max-back-bytes=128MiB',
       '--demuxer-readahead-secs=30',
       /**
        * Seekability is read from the stream, never forced.
@@ -967,11 +968,19 @@ export class MpvEngine {
         this.emit();
         break;
       }
-      case 'file-loaded':
-      case 'playback-restart': {
-        if (this.state !== 'error') this.state = 'playing';
+      case 'file-loaded': {
+        this.deriveState();
         void this.applyStoredSubtitleStyle();
         this.emit();
+        break;
+      }
+      case 'playback-restart': {
+        // Fires after every seek as well as initial load: do not re-send the 8
+        // subtitle style commands per seek, preserve paused state via deriveState(),
+        // and deliver immediately so the UI sees the landed position without waiting
+        // for the 200ms playhead coalesce window.
+        this.deriveState();
+        this.deliver(this.snapshot());
         break;
       }
       case 'end-file': {
@@ -1293,8 +1302,42 @@ export class MpvEngine {
     return this.command(['set_property', 'pause', paused]);
   }
 
-  public seek(seconds: number): Promise<MpvCommandResult> {
-    return this.command(['seek', Math.max(0, seconds), 'absolute']);
+  private seekInFlight = false;
+  private queuedSeek: {
+    seconds: number;
+    mode: 'fast' | 'exact';
+    resolve: (result: MpvCommandResult) => void;
+  } | null = null;
+
+  public seek(seconds: number, mode: 'fast' | 'exact' = 'exact'): Promise<MpvCommandResult> {
+    const target = Math.max(0, seconds);
+    if (this.seekInFlight) {
+      if (this.queuedSeek) {
+        this.queuedSeek.resolve({ ok: true, sessionId: this.sessionId });
+      }
+      return new Promise<MpvCommandResult>((resolve) => {
+        this.queuedSeek = { seconds: target, mode, resolve };
+      });
+    }
+    return this.dispatchSeek(target, mode);
+  }
+
+  private async dispatchSeek(
+    target: number,
+    mode: 'fast' | 'exact'
+  ): Promise<MpvCommandResult> {
+    this.seekInFlight = true;
+    const flags = mode === 'fast' ? 'absolute+keyframes' : 'absolute';
+    try {
+      return await this.command(['seek', target, flags]);
+    } finally {
+      this.seekInFlight = false;
+      const next = this.queuedSeek;
+      if (next) {
+        this.queuedSeek = null;
+        void this.dispatchSeek(next.seconds, next.mode).then(next.resolve);
+      }
+    }
   }
 
   public setVolume(volume: number): Promise<MpvCommandResult> {
@@ -1499,6 +1542,11 @@ export class MpvEngine {
   }
 
   private teardown(): void {
+    this.seekInFlight = false;
+    if (this.queuedSeek) {
+      this.queuedSeek.resolve({ ok: false, error: 'The native engine stopped.' });
+      this.queuedSeek = null;
+    }
     if (this.coalesceTimer) {
       clearTimeout(this.coalesceTimer);
       this.coalesceTimer = null;

@@ -4758,9 +4758,9 @@ ipcMain.handle('external:setPaused', async (_, paused: boolean) => {
     ok: (await externalPlayers.controller()?.setPaused(paused)) ?? false,
   };
 });
-ipcMain.handle('external:seek', async (_, seconds: number) => {
+ipcMain.handle('external:seek', async (_, seconds: number, mode?: 'fast' | 'exact') => {
   if (mpvEngine.isRunning()) {
-    const res = await mpvEngine.seek(seconds);
+    const res = await mpvEngine.seek(seconds, mode);
     return { ok: res.ok };
   }
   return {
@@ -5057,7 +5057,9 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
 });
 
 ipcMain.handle('mpv:setPaused', async (_, paused: boolean) => mpvEngine.setPaused(paused));
-ipcMain.handle('mpv:seek', async (_, seconds: number) => mpvEngine.seek(seconds));
+ipcMain.handle('mpv:seek', async (_, seconds: number, mode?: 'fast' | 'exact') =>
+  mpvEngine.seek(seconds, mode)
+);
 ipcMain.handle('mpv:setVolume', async (_, volume: number) => mpvEngine.setVolume(volume));
 ipcMain.handle('mpv:setMuted', async (_, muted: boolean) => mpvEngine.setMuted(muted));
 ipcMain.handle('mpv:setSpeed', async (_, speed: number) => mpvEngine.setSpeed(speed));

@@ -886,7 +886,7 @@ export interface CloudStreamElectronAPI {
   getExternalSnapshot: () => Promise<Envelope & { snapshot: ExternalPlaybackSnapshot | null }>;
   onExternalUpdate: (callback: (snapshot: ExternalPlaybackSnapshot) => void) => () => void;
   externalSetPaused: (paused: boolean) => Promise<Envelope>;
-  externalSeek: (seconds: number) => Promise<Envelope>;
+  externalSeek: (seconds: number, mode?: 'fast' | 'exact') => Promise<Envelope>;
   externalSetVolume: (percent: number) => Promise<Envelope>;
   externalSetMuted: (muted: boolean) => Promise<Envelope>;
   externalSetSpeed: (rate: number) => Promise<Envelope>;
@@ -910,7 +910,7 @@ export interface CloudStreamElectronAPI {
   setMpvViewport: (sessionId: string, bounds: MpvViewport | null) => Promise<boolean>;
   openInNativeEngine: (request: MpvOpenRequest) => Promise<MpvCommandResult>;
   mpvSetPaused: (paused: boolean) => Promise<MpvCommandResult>;
-  mpvSeek: (seconds: number) => Promise<MpvCommandResult>;
+  mpvSeek: (seconds: number, mode?: 'fast' | 'exact') => Promise<MpvCommandResult>;
   mpvSetVolume: (volume: number) => Promise<MpvCommandResult>;
   mpvSetMuted: (muted: boolean) => Promise<MpvCommandResult>;
   mpvSetSpeed: (speed: number) => Promise<MpvCommandResult>;
@@ -2412,7 +2412,7 @@ const api: CloudStreamElectronAPI = {
   getExternalSnapshot: () => ipcRenderer.invoke('external:snapshot'),
   onExternalUpdate: (callback) => subscribe('external:update', callback),
   externalSetPaused: (paused) => ipcRenderer.invoke('external:setPaused', paused),
-  externalSeek: (seconds) => ipcRenderer.invoke('external:seek', seconds),
+  externalSeek: (seconds, mode) => ipcRenderer.invoke('external:seek', seconds, mode),
   externalSetVolume: (percent) => ipcRenderer.invoke('external:setVolume', percent),
   externalSetMuted: (muted) => ipcRenderer.invoke('external:setMuted', muted),
   externalSetSpeed: (rate) => ipcRenderer.invoke('external:setSpeed', rate),
@@ -2424,7 +2424,7 @@ const api: CloudStreamElectronAPI = {
   setMpvViewport: (sessionId, bounds) => ipcRenderer.invoke('mpv:setViewport', sessionId, bounds),
   openInNativeEngine: (request) => ipcRenderer.invoke('mpv:open', request),
   mpvSetPaused: (paused) => ipcRenderer.invoke('mpv:setPaused', paused),
-  mpvSeek: (seconds) => ipcRenderer.invoke('mpv:seek', seconds),
+  mpvSeek: (seconds, mode) => ipcRenderer.invoke('mpv:seek', seconds, mode),
   mpvSetVolume: (volume) => ipcRenderer.invoke('mpv:setVolume', volume),
   mpvSetMuted: (muted) => ipcRenderer.invoke('mpv:setMuted', muted),
   mpvSetSpeed: (speed) => ipcRenderer.invoke('mpv:setSpeed', speed),
