@@ -23,6 +23,8 @@ import {
 } from '../utils/sourceExport';
 import {
   DEFAULT_FILTER_STATE,
+  TORRENTS_SHOWN_ALONE,
+  TORRENTS_SHOWN_BESIDE_STREAMS,
   filterAndSortSources,
   foldTorrents,
   groupSourcesByOrigin,
@@ -215,20 +217,32 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
   const best = useMemo(() => data?.sources[0] ?? null, [data]);
 
-  const [showAllTorrents, setShowAllTorrents] = useState(false);
-  const { shown: displayedSources, hidden: foldedTorrents } = useMemo(() => {
-    const filtered = data ? filterAndSortSources(data.sources, filterState) : [];
-    return showAllTorrents ? { shown: filtered, hidden: 0 } : foldTorrents(filtered, filterState);
-  }, [data, filterState, showAllTorrents]);
+  const [expandedTorrentOrigins, setExpandedTorrentOrigins] = useState<Set<string>>(() => new Set());
+  const filteredSources = useMemo(
+    () => (data ? filterAndSortSources(data.sources, filterState) : []),
+    [data, filterState]
+  );
 
   /**
-   * One section per provider or indexer once there is more than one, foldable,
-   * with chips to jump to each: a list of a thousand rows was one long scroll
-   * (2026-10-23). The best-ranked group opens; with more than 30 rows the
-   * others start folded. Rank order is untouched inside each group, and the
-   * "best" badge stays on the overall first row.
+   * One section per provider or indexer, foldable, with chips to jump to each.
+   * Extra torrents fold per group so "Show N more torrents" stays inside the
+   * expanded group it relates to instead of floating below collapsed groups.
    */
-  const groups = useMemo(() => groupSourcesByOrigin(displayedSources), [displayedSources]);
+  const groups = useMemo(() => {
+    const hasDirectOverall = filteredSources.some((source) => Boolean(source.directUrl));
+    const perGroupLimit =
+      hasDirectOverall && filterState.kind !== 'torrent'
+        ? TORRENTS_SHOWN_BESIDE_STREAMS
+        : TORRENTS_SHOWN_ALONE;
+    return groupSourcesByOrigin(filteredSources).map((group) => {
+      if (expandedTorrentOrigins.has(group.origin)) {
+        return { origin: group.origin, sources: group.sources, total: group.sources.length, hidden: 0 };
+      }
+      const { shown, hidden } = foldTorrents(group.sources, filterState, undefined, perGroupLimit);
+      return { origin: group.origin, sources: shown, total: group.sources.length, hidden };
+    });
+  }, [filteredSources, filterState, expandedTorrentOrigins]);
+  const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
   const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => loadFoldState());
   const updateFoldState = useCallback(
@@ -674,7 +688,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                       );
                     }}
                   >
-                    {group.origin} <span>{group.sources.length}</span>
+                    {group.origin} <span>{group.total}</span>
                   </button>
                 ))}
                 <button type="button" className="link-button" onClick={() => updateFoldState(() => expandAllOrigins())}>
@@ -692,7 +706,24 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
             <div className="source-picker__scroll">
               {groups.length <= 1 && !onRefreshOrigin && !onRemoveOrigin ? (
-                <ul className="source-list">{displayedSources.map((source, index) => renderSourceRow(source, index))}</ul>
+                <>
+                  <ul className="source-list">{displayedSources.map((source, index) => renderSourceRow(source, index))}</ul>
+                  {groups[0] && groups[0].hidden > 0 && (
+                    <button
+                      type="button"
+                      className="link-button source-picker__more"
+                      onClick={() =>
+                        setExpandedTorrentOrigins((prev) => {
+                          const next = new Set(prev);
+                          next.add(groups[0].origin);
+                          return next;
+                        })
+                      }
+                    >
+                      Show {groups[0].hidden} more torrent{groups[0].hidden === 1 ? '' : 's'}
+                    </button>
+                  )}
+                </>
               ) : (
                 groups.map((group, groupIndex) => {
                   const folded = isOriginCollapsed(
@@ -717,7 +748,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                           {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                           <span className="source-group__name">{group.origin}</span>
                           <span className="source-group__count">
-                            {group.sources.length} source{group.sources.length === 1 ? '' : 's'}
+                            {group.total} source{group.total === 1 ? '' : 's'}
                           </span>
                         </button>
                         {onRefreshOrigin && (
@@ -746,18 +777,30 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                         )}
                       </div>
                       {!folded && (
-                        <ul className="source-list">
-                          {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
-                        </ul>
+                        <>
+                          <ul className="source-list">
+                            {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
+                          </ul>
+                          {group.hidden > 0 && (
+                            <button
+                              type="button"
+                              className="link-button source-picker__more"
+                              onClick={() =>
+                                setExpandedTorrentOrigins((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(group.origin);
+                                  return next;
+                                })
+                              }
+                            >
+                              Show {group.hidden} more torrent{group.hidden === 1 ? '' : 's'}
+                            </button>
+                          )}
+                        </>
                       )}
                     </section>
                   );
                 })
-              )}
-              {foldedTorrents > 0 && (
-                <button type="button" className="link-button source-picker__more" onClick={() => setShowAllTorrents(true)}>
-                  Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
-                </button>
               )}
             </div>
           </>

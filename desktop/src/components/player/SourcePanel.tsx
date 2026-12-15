@@ -12,6 +12,8 @@ import { providerLabel, provenanceChain, sourceAddress, sourceHost } from '../..
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import {
   DEFAULT_FILTER_STATE,
+  TORRENTS_SHOWN_ALONE,
+  TORRENTS_SHOWN_BESIDE_STREAMS,
   filterAndSortSources,
   foldTorrents,
   groupSourcesByOrigin,
@@ -174,13 +176,11 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     }
   }, [setCopiedLink]);
 
-  const [showAllTorrents, setShowAllTorrents] = useState(false);
-  const { shown: displayedSources, hidden: foldedTorrents } = useMemo(() => {
-    const filtered = filterAndSortSources(sources, filterState);
-    return showAllTorrents
-      ? { shown: filtered, hidden: 0 }
-      : foldTorrents(filtered, filterState, (source) => source.infoHash === activeInfoHash);
-  }, [sources, filterState, showAllTorrents, activeInfoHash]);
+  const [expandedTorrentOrigins, setExpandedTorrentOrigins] = useState<Set<string>>(() => new Set());
+  const filteredSources = useMemo(
+    () => filterAndSortSources(sources, filterState),
+    [sources, filterState]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -198,10 +198,30 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
 
   /**
    * The same provider groups as the detail page's picker (`groupSourcesByOrigin`):
-   * foldable, with jump chips. With more than 30 rows only the best group and
-   * the one playing start open.
+   * foldable, with jump chips. Extra torrents fold per group so "Show N more
+   * torrents" lives inside the expanded group it belongs to rather than floating
+   * at the bottom of the panel while groups are collapsed.
    */
-  const groups = useMemo(() => groupSourcesByOrigin(displayedSources), [displayedSources]);
+  const groups = useMemo(() => {
+    const hasDirectOverall = filteredSources.some((source) => Boolean(source.directUrl));
+    const perGroupLimit =
+      hasDirectOverall && filterState.kind !== 'torrent'
+        ? TORRENTS_SHOWN_BESIDE_STREAMS
+        : TORRENTS_SHOWN_ALONE;
+    return groupSourcesByOrigin(filteredSources).map((group) => {
+      if (expandedTorrentOrigins.has(group.origin)) {
+        return { origin: group.origin, sources: group.sources, total: group.sources.length, hidden: 0 };
+      }
+      const { shown, hidden } = foldTorrents(
+        group.sources,
+        filterState,
+        (source) => source.infoHash === activeInfoHash,
+        perGroupLimit
+      );
+      return { origin: group.origin, sources: shown, total: group.sources.length, hidden };
+    });
+  }, [filteredSources, filterState, activeInfoHash, expandedTorrentOrigins]);
+  const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
   const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => loadFoldState());
   const updateFoldState = useCallback(
@@ -495,7 +515,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                     title={`Jump to ${group.origin} (${group.sources.length})`}
                   >
                     {isPlayingGroup && <span className="player-panel__group-dot" aria-hidden="true" />}
-                    {group.origin} <span>{group.sources.length}</span>
+                    {group.origin} <span>{group.total}</span>
                   </button>
                 );
               })}
@@ -646,7 +666,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                       {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                       <span className="source-group__name">{group.origin}</span>
                       {isPlayingGroup && <span className="player-panel__now">Playing</span>}
-                      <span className="source-group__count">{group.sources.length}</span>
+                      <span className="source-group__count">{group.total}</span>
                     </button>
                     {onRefreshOrigin && (
                       <button
@@ -674,20 +694,31 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                     )}
                   </div>
                   {!folded && (
-                    <ul className="player-panel__sources">
-                      {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
-                    </ul>
+                    <>
+                      <ul className="player-panel__sources">
+                        {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
+                      </ul>
+                      {group.hidden > 0 && (
+                        <button
+                          type="button"
+                          className="link-button player-panel__more"
+                          onClick={() =>
+                            setExpandedTorrentOrigins((prev) => {
+                              const next = new Set(prev);
+                              next.add(group.origin);
+                              return next;
+                            })
+                          }
+                        >
+                          Show {group.hidden} more torrent{group.hidden === 1 ? '' : 's'}
+                        </button>
+                      )}
+                    </>
                   )}
                 </section>
               );
             })}
           </div>
-        )}
-
-        {foldedTorrents > 0 && (
-          <button type="button" className="link-button player-panel__more" onClick={() => setShowAllTorrents(true)}>
-            Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
-          </button>
         )}
 
         {sources.length === 0 && (
