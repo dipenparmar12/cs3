@@ -377,3 +377,46 @@ test('invertMatch excludes matching repositories, extensions and providers', () 
     ['movie_ext']
   );
 });
+
+test('language filtering treats English/ENGLISH/en and Hindi/HIDHI/Hi as the same language', () => {
+  const repos = [
+    official({ id: 'r-en1', name: 'EN Code Repo', language: 'en', rawRepoUrl: 'https://example.com/en1.json', url: 'https://example.com/en1' }),
+    official({ id: 'r-en2', name: 'ENGLISH Repo', language: 'ENGLISH', rawRepoUrl: 'https://example.com/en2.json', url: 'https://example.com/en2' }),
+    official({ id: 'r-hi1', name: 'Hi Repo', language: 'Hi', rawRepoUrl: 'https://example.com/hi1.json', url: 'https://example.com/hi1' }),
+    official({ id: 'r-hi2', name: 'HIDHI Repo', language: 'HIDHI', rawRepoUrl: 'https://example.com/hi2.json', url: 'https://example.com/hi2' }),
+    official({ id: 'r-tr', name: 'Turkish Repo', language: 'Turkish (TR) / Multilingual', rawRepoUrl: 'https://example.com/tr.json', url: 'https://example.com/tr' }),
+  ];
+
+  const enMatches = buildInventory({
+    tree: [],
+    official: repos,
+    adultAllowed: true,
+    filters: { ...NONE, languages: new Set(['en']) },
+  });
+  assert.deepEqual(
+    enMatches.repositories.map((r) => r.name),
+    ['EN Code Repo', 'ENGLISH Repo']
+  );
+
+  const hiMatches = buildInventory({
+    tree: [],
+    official: repos,
+    adultAllowed: true,
+    filters: { ...NONE, languages: new Set(['hi']) },
+  });
+  assert.deepEqual(
+    hiMatches.repositories.map((r) => r.name),
+    ['Hi Repo', 'HIDHI Repo']
+  );
+
+  const trMatches = buildInventory({
+    tree: [],
+    official: repos,
+    adultAllowed: true,
+    filters: { ...NONE, languages: new Set(['tr']) },
+  });
+  assert.deepEqual(
+    trMatches.repositories.map((r) => r.name),
+    ['Turkish Repo']
+  );
+});

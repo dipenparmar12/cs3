@@ -116,10 +116,7 @@ function repoStateHasProblems(repository: ProviderTreeRepository): boolean {
 
 function pluginPassesFacets(plugin: SitePlugin, filters: InventoryFilters): boolean {
   if (!matchesTags(plugin.tvTypes, filters.tags)) return false;
-  if (
-    filters.languages.size > 0 &&
-    !(plugin.language && filters.languages.has(plugin.language.toLowerCase()))
-  ) {
+  if (!matchesLanguages(plugin.language, filters.languages)) {
     return false;
   }
   return true;
@@ -229,7 +226,7 @@ export function buildInventory(input: {
 
     const repoLanguageMatches =
       filters.languages.size === 0 ||
-      (!!language && filters.languages.has(language.toLowerCase())) ||
+      matchesLanguages(language, filters.languages) ||
       extensions.some(
         (ext) =>
           matchesLanguages(ext.language, filters.languages) ||
@@ -277,7 +274,7 @@ export function buildInventory(input: {
       const repoExcludedByCategory =
         filters.categories.size > 0 && Boolean(category && filters.categories.has(category));
       const repoExcludedByLanguage =
-        filters.languages.size > 0 && Boolean(language && filters.languages.has(language.toLowerCase()));
+        filters.languages.size > 0 && matchesLanguages(language, filters.languages);
       if (repoExcludedByQuery || repoExcludedByCategory || repoExcludedByLanguage) {
         continue;
       }

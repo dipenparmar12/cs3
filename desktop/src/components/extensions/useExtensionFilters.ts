@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import type { SitePlugin, ProviderTreeRepository } from '../../types/plugin';
 import type { OfficialRepository } from '../../../electron/officialRepositories';
+import { canonicalLanguageCode, extractLanguageCodes } from './bulkSelection';
 
 /**
  * Filtering for the extensions screen.
@@ -82,49 +83,50 @@ export function isAdultTag(tag: string): boolean {
   return tag.toUpperCase() === 'NSFW';
 }
 
-/** Language codes seen in the corpus, mapped to something readable. */
+/** Language codes seen in the corpus, mapped to readable labels with flags. */
 const LANGUAGE_LABELS: Record<string, string> = {
-  en: 'English',
-  de: 'German',
-  fr: 'French',
-  es: 'Spanish',
-  it: 'Italian',
-  pt: 'Portuguese',
-  nl: 'Dutch',
-  ar: 'Arabic',
-  hi: 'Hindi',
-  ta: 'Tamil',
-  te: 'Telugu',
-  tr: 'Turkish',
-  ru: 'Russian',
-  pl: 'Polish',
-  sv: 'Swedish',
-  no: 'Norwegian',
-  da: 'Danish',
-  fi: 'Finnish',
-  id: 'Indonesian',
-  vi: 'Vietnamese',
-  th: 'Thai',
-  ko: 'Korean',
-  ja: 'Japanese',
-  zh: 'Chinese',
-  uk: 'Ukrainian',
-  fa: 'Persian',
-  he: 'Hebrew',
-  ro: 'Romanian',
-  cs: 'Czech',
-  el: 'Greek',
-  bn: 'Bengali',
-  ml: 'Malayalam',
-  mr: 'Marathi',
-  kn: 'Kannada',
-  universal: 'Universal',
-  multi: 'Multi-language',
+  en: '🇺🇸 English',
+  de: '🇩🇪 German',
+  fr: '🇫🇷 French',
+  es: '🇪🇸 Spanish',
+  it: '🇮🇹 Italian',
+  pt: '🇧🇷 Portuguese',
+  nl: '🇳🇱 Dutch',
+  ar: '🇸🇦 Arabic',
+  hi: '🇮🇳 Hindi',
+  ta: '🇮🇳 Tamil',
+  te: '🇮🇳 Telugu',
+  tr: '🇹🇷 Turkish',
+  ru: '🇷🇺 Russian',
+  pl: '🇵🇱 Polish',
+  sv: '🇸🇪 Swedish',
+  no: '🇳🇴 Norwegian',
+  da: '🇩🇰 Danish',
+  fi: '🇫🇮 Finnish',
+  id: '🇮🇩 Indonesian',
+  vi: '🇻🇳 Vietnamese',
+  th: '🇹🇭 Thai',
+  ko: '🇰🇷 Korean',
+  ja: '🇯🇵 Japanese',
+  zh: '🇨🇳 Chinese',
+  uk: '🇺🇦 Ukrainian',
+  fa: '🇮🇷 Persian',
+  he: '🇮🇱 Hebrew',
+  ro: '🇷🇴 Romanian',
+  cs: '🇨🇿 Czech',
+  el: '🇬🇷 Greek',
+  bn: '🇧🇩 Bengali',
+  ml: '🇮🇳 Malayalam',
+  mr: '🇮🇳 Marathi',
+  kn: '🇮🇳 Kannada',
+  universal: '🌐 Universal',
+  multi: '🌐 Multilingual',
 };
 
 export function languageLabel(code: string): string {
   if (!code) return 'Unknown';
-  return LANGUAGE_LABELS[code.toLowerCase()] ?? code.toUpperCase();
+  const canonical = canonicalLanguageCode(code);
+  return LANGUAGE_LABELS[canonical] ?? canonical.toUpperCase();
 }
 
 function bump(counts: Map<string, number>, key: string | undefined | null): void {
@@ -172,20 +174,20 @@ export function useExtensionFilters(
 
     for (const repo of tree) {
       if (repo.category) bump(categoryCounts, repo.category);
-      if (repo.language) bump(languageCounts, repo.language.toLowerCase());
+      for (const code of extractLanguageCodes(repo.language)) bump(languageCounts, code);
       for (const extension of repo.extensions) {
         for (const tag of extension.tvTypes ?? []) bump(tagCounts, tag.toUpperCase());
-        bump(languageCounts, extension.language?.toLowerCase());
+        for (const code of extractLanguageCodes(extension.language)) bump(languageCounts, code);
       }
     }
     for (const plugin of plugins) {
       if (installedPluginNames.has(plugin.internalName)) continue;
       for (const tag of plugin.tvTypes ?? []) bump(tagCounts, String(tag).toUpperCase());
-      bump(languageCounts, plugin.language?.toLowerCase());
+      for (const code of extractLanguageCodes(plugin.language)) bump(languageCounts, code);
     }
     for (const repo of officialRepos) {
       if (repo.category) bump(categoryCounts, repo.category);
-      if (repo.language) bump(languageCounts, repo.language.toLowerCase());
+      for (const code of extractLanguageCodes(repo.language)) bump(languageCounts, code);
     }
 
     return {
