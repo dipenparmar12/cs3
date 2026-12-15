@@ -6,6 +6,7 @@ import type { SourceDiagnosis } from '../src/types/diagnostics';
 import type { BufferHealthMetrics } from '../src/types/media';
 import { describeError } from '../src/utils/errors.ts';
 import type { SourceVerdict } from '../src/utils/sourceVerdict.ts';
+import { nextCandidateSources } from '../src/utils/sourceFilter.ts';
 
 /**
  * Owns one "the user pressed play" interaction, from the first click to the
@@ -362,7 +363,7 @@ export class PlaybackSessionManager {
    */
   private startResumedRelease(session: Session, options: { isRecovery?: boolean } = {}): boolean {
     if (!session.resume?.sameRelease || session.disposed) return false;
-    const untried = session.sources.filter((source) => !source.infoHash || !session.unplayable.has(source.infoHash));
+    const untried = this.nextCandidates(session);
     const match = session.resume.match?.(untried);
     if (!match) return false;
     void this.beginStream(
@@ -564,7 +565,7 @@ export class PlaybackSessionManager {
       this.startResumedRelease(session);
       return;
     }
-    await this.beginStream(session, this.preferResumed(session, session.sources));
+    await this.beginStream(session, this.preferResumed(session, this.nextCandidates(session)));
   }
 
   /**
@@ -580,9 +581,7 @@ export class PlaybackSessionManager {
     if (session.started) return this.snapshot(session);
     // After a widened offer the list still holds the sources that already
     // failed here; pressing Play must not start the walk over with them.
-    const untried = session.sources.filter(
-      (source) => !source.infoHash || !session.unplayable.has(source.infoHash)
-    );
+    const untried = this.nextCandidates(session);
     if (untried.length === 0) return this.snapshot(session);
 
     await this.beginStream(session, untried);
@@ -694,9 +693,7 @@ export class PlaybackSessionManager {
         );
     }
 
-    const remaining = session.sources.filter(
-      (source) => !session.unplayable.has(source.infoHash)
-    );
+    const remaining = this.nextCandidates(session, current);
 
     if (remaining.length === 0) {
       /*
@@ -730,8 +727,15 @@ export class PlaybackSessionManager {
 
     // Failover off: this *is* the failover step. Letting `beginStream` run its
     // own would consume the rest of the list on a single decode failure.
-    // A resume moves on to the same release, freshly resolved, when the list has it.
-    await this.beginStream(session, [this.preferResumed(session, remaining)[0]], { failover: false, immediate: true });
+    // Only when the expired pinned resume link itself just died do we jump to
+    // the freshly resolved copy of that same release; every other skip walks
+    // strictly to the next item in the list.
+    const wasPinnedStart = Boolean(current && session.resume?.start?.infoHash === current);
+    if (wasPinnedStart) {
+      session.resume = { ...session.resume, start: undefined };
+    }
+    const next = wasPinnedStart ? this.preferResumed(session, remaining)[0] : remaining[0];
+    await this.beginStream(session, [next], { failover: false, immediate: true });
 
     session.attempts = [...history, ...session.attempts];
     this.emit(session);
@@ -807,11 +811,21 @@ export class PlaybackSessionManager {
    * they are excluded from what comes back rather than risking a loop that
    * retries the same unidentifiable source forever.
    */
+  private nextCandidates(
+    session: Session,
+    afterInfoHash?: string,
+    options: { requireInfoHash?: boolean } = {}
+  ): TorrentResult[] {
+    return nextCandidateSources(session.sources, session.unplayable, afterInfoHash, options);
+  }
+
   private retireAndRemain(session: Session, tried: Iterable<string>): TorrentResult[] {
-    for (const infoHash of tried) session.unplayable.add(infoHash);
-    return session.sources.filter(
-      (source) => source.infoHash && !session.unplayable.has(source.infoHash)
-    );
+    let lastTried: string | undefined;
+    for (const infoHash of tried) {
+      session.unplayable.add(infoHash);
+      lastTried = infoHash;
+    }
+    return this.nextCandidates(session, lastTried, { requireInfoHash: true });
   }
 
   /**
@@ -845,8 +859,7 @@ export class PlaybackSessionManager {
     const generation = session.generation;
     this.emit(session);
 
-    const untried = () =>
-      session.sources.filter((source) => source.infoHash && !session.unplayable.has(source.infoHash));
+    const untried = () => this.nextCandidates(session, undefined, { requireInfoHash: true });
 
     let arrived: () => void = () => {};
     const firstNew = new Promise<void>((resolve) => {
@@ -1055,9 +1068,7 @@ export class PlaybackSessionManager {
         });
         if (session.disposed || generation !== session.generation) return;
 
-        const recoverable = session.sources.filter(
-          (source) => !source.infoHash || !session.unplayable.has(source.infoHash)
-        );
+        const recoverable = this.nextCandidates(session);
         if (recoverable.length > 0) {
           await this.beginStream(session, this.preferResumed(session, recoverable), {
             ...options,

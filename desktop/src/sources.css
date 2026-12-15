@@ -4153,11 +4153,15 @@
   gap: 0.18rem;
   flex-shrink: 0;
 }
-.player-panel__source-meta > span:first-child {
+.player-panel__source-meta > .player-panel__source-desc {
+  display: block;
   flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.player-panel__source-highlight {
+  color: var(--accent-light, #60a5fa);
 }
 .player-panel__source-chain {
   opacity: 0.75;

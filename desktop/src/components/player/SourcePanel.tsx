@@ -90,7 +90,6 @@ interface SourcePanelProps {
 function describe(source: TorrentResult, technical: boolean): string {
   const p = source.parsed;
   const parts: string[] = [];
-  if (p.resolution) parts.push(`${p.resolution}p`);
   if (p.source && p.source !== 'Unknown') parts.push(p.source);
   if (technical && p.videoCodec && p.videoCodec !== 'Unknown') parts.push(p.videoCodec);
   if (p.hdr.length > 0) parts.push(p.hdr.join('/'));
@@ -286,6 +285,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     const playedBefore = !outcome && rememberedHash !== undefined && source.infoHash === rememberedHash;
 
     const isTorrent = !source.directUrl && Boolean(source.magnet);
+    const resolutionText = source.parsed.resolution ? `${source.parsed.resolution}p` : '';
     const metaDesc = describe(source, isDeveloper);
     const sizeText = source.sizeBytes > 0 ? formatReleaseSize(source.sizeBytes) : '';
     const hostLabel = host ?? source.indexerName;
@@ -347,9 +347,14 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
           </div>
 
           <div className="player-panel__source-meta">
-            {metaDesc && <span>{metaDesc}</span>}
+            {resolutionText && (
+              <span className="player-panel__source-highlight" title="Quality">
+                {resolutionText}
+              </span>
+            )}
+            {metaDesc && <span className="player-panel__source-desc">{metaDesc}</span>}
             {sizeText && (
-              <span title="Size">
+              <span className="player-panel__source-highlight" title="Size">
                 <HardDrive size={10} /> {sizeText}
               </span>
             )}

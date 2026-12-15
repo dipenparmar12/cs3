@@ -370,6 +370,132 @@ test('skipping a direct source does not re-try the skipped source during recover
   );
 });
 
+test('skipCurrentSource walks one by one in SourcePanel grouped order instead of bouncing between providers', async () => {
+  const mk = (id: string, providerName: string, score: number): TorrentResult =>
+    ({
+      title: `${providerName} ${id}`,
+      infoHash: id,
+      directUrl: `https://cdn.example/${id}.mp4`,
+      seeders: 0,
+      score,
+      providerName,
+      indexerName: providerName,
+    }) as TorrentResult;
+
+  // Score-interleaved across providers, as discovery returns them.
+  // SourcePanel displays: ProviderA [a1, a2], ProviderB [b1, b2].
+  const list = [
+    mk('a1', 'ProviderA', 100),
+    mk('b1', 'ProviderB', 95),
+    mk('a2', 'ProviderA', 90),
+    mk('b2', 'ProviderB', 80),
+  ];
+  // Every direct source "starts" immediately; the renderer skips each failed one in turn.
+  const { content, offered } = stubContent(new Set(['a1', 'a2', 'b1', 'b2']));
+  const manager = new PlaybackSessionManager(content);
+  const id = persistentSessionWith(manager, list);
+
+  const after1 = await manager.skipCurrentSource(id, 'HTTP 404');
+  assert.equal(after1?.activeInfoHash, 'a2', 'next after a1 must be a2 (next item in ProviderA), not b1');
+
+  const after2 = await manager.skipCurrentSource(id, 'HTTP 404');
+  assert.equal(after2?.activeInfoHash, 'b1', 'after ProviderA is exhausted, move to b1');
+
+  const after3 = await manager.skipCurrentSource(id, 'HTTP 404');
+  assert.equal(after3?.activeInfoHash, 'b2', 'next after b1 must be b2');
+
+  assert.deepEqual(offered, [['a2'], ['b1'], ['b2']]);
+});
+
+test('skipCurrentSource continues from the next item after a mid-list source and wraps around to try all', async () => {
+  const mk = (id: string, providerName: string, score: number): TorrentResult =>
+    ({
+      title: `${providerName} ${id}`,
+      infoHash: id,
+      directUrl: `https://cdn.example/${id}.mp4`,
+      seeders: 0,
+      score,
+      providerName,
+      indexerName: providerName,
+    }) as TorrentResult;
+
+  // Visual order: a1, a2, b1, b2
+  const list = [
+    mk('a1', 'ProviderA', 100),
+    mk('b1', 'ProviderB', 95),
+    mk('a2', 'ProviderA', 90),
+    mk('b2', 'ProviderB', 80),
+  ];
+  const { content, offered } = stubContent(new Set(['a1', 'a2', 'b1', 'b2']));
+  const manager = new PlaybackSessionManager(content);
+  const id = persistentSessionWith(manager, list);
+
+  // Start partway down the list on b1.
+  await manager.selectSource(id, 'b1');
+
+  const after1 = await manager.skipCurrentSource(id, 'decode error');
+  assert.equal(after1?.activeInfoHash, 'b2', 'next after b1 must be b2, not a jump back to a1');
+
+  const after2 = await manager.skipCurrentSource(id, 'decode error');
+  assert.equal(after2?.activeInfoHash, 'a1', 'after the end of the list, wrap around to a1');
+
+  const after3 = await manager.skipCurrentSource(id, 'decode error');
+  assert.equal(after3?.activeInfoHash, 'a2', 'continue one by one to a2');
+
+  const after4 = await manager.skipCurrentSource(id, 'decode error');
+  assert.equal(after4?.phase, 'error', 'only stop once every source has been tried');
+
+  assert.deepEqual(offered, [['b1'], ['b2'], ['a1'], ['a2']]);
+});
+
+test('skipCurrentSource does not jump to a resume match when skipping an ordinary source', async () => {
+  const mk = (id: string, providerName: string, score: number): TorrentResult =>
+    ({
+      title: `${providerName} ${id}`,
+      infoHash: id,
+      directUrl: `https://cdn.example/${id}.mp4`,
+      seeders: 0,
+      score,
+      providerName,
+      indexerName: providerName,
+    }) as TorrentResult;
+
+  // Visual order: a1, a2, b1, b2
+  const list = [
+    mk('a1', 'ProviderA', 100),
+    mk('a2', 'ProviderA', 90),
+    mk('b1', 'ProviderB', 85),
+    mk('b2', 'ProviderB', 80),
+  ];
+  const { content, offered } = stubContent(new Set(['a1', 'a2', 'b1', 'b2']));
+  const manager = new PlaybackSessionManager(content);
+  const snapshot = manager.start(
+    { mediaUrl: 'cs3ext://HDO/abc', season: 1, episode: 1 } as never,
+    'The Little Prince',
+    undefined,
+    {
+      persistent: true,
+      // Simulates a title played previously where resume.match points at b2.
+      resume: { match: (candidates) => candidates.find((c) => c.infoHash === 'b2') ?? null },
+    }
+  );
+  const session = (
+    manager as unknown as {
+      sessions: Map<string, { sources: TorrentResult[]; activeInfoHash?: string }>;
+    }
+  ).sessions.get(snapshot.sessionId)!;
+  session.sources = list;
+  session.activeInfoHash = 'a1';
+
+  const after1 = await manager.skipCurrentSource(snapshot.sessionId, 'HTTP 404');
+  assert.equal(after1?.activeInfoHash, 'a2', 'must move to a2, not jump out of order to b2');
+
+  const after2 = await manager.skipCurrentSource(snapshot.sessionId, 'HTTP 404');
+  assert.equal(after2?.activeInfoHash, 'b1', 'must move to b1, not jump out of order to b2');
+
+  assert.deepEqual(offered, [['a2'], ['b1']]);
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try {
