@@ -586,6 +586,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     []
   );
 
+  // Entering mini player closes any open side panel automatically.
+  useEffect(() => {
+    if (!mini) return;
+    setPanelOpen(false);
+    setSourcePanelOpen(false);
+    setSubtitlePanelOpen(false);
+    setDownloadPanelOpen(false);
+  }, [mini]);
+
   // `s` in mpv's own window asks for the subtitle search, which lives here.
   useEffect(
     () =>
@@ -6169,7 +6178,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {series && (
         <EpisodePanel
           series={series}
-          open={panelOpen}
+          open={!mini && panelOpen}
           onClose={() => setPanelOpen(false)}
           onSelectEpisode={(episode) => {
             setPanelOpen(false);
@@ -6180,7 +6189,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
       {sourceSession && (
         <SourcePanel
-          open={sourcePanelOpen}
+          open={!mini && sourcePanelOpen}
           sources={sourceSession.sources}
           activeInfoHash={sourceSession.activeInfoHash}
           searching={!sourceSession.searchDone}
@@ -6213,7 +6222,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       <SubtitlePanel
-        open={subtitlePanelOpen}
+        open={!mini && subtitlePanelOpen}
         imdbId={subtitleContext?.imdbId}
         title={title}
         episodeTitle={episodeTitle}
@@ -6236,7 +6245,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       />
 
       <PlayerDownloadPanel
-        open={downloadPanelOpen}
+        open={!mini && downloadPanelOpen}
         tasks={downloadQueue}
         current={currentDownload ?? null}
         currentTitle={episodeTitle ? `${title} — ${episodeTitle}` : title}
