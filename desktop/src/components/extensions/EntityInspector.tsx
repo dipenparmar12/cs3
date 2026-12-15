@@ -186,77 +186,74 @@ export const EntityInspector: React.FC<{
 
   const renderRepository = () => (
     <>
-      <div className="ext-inspector__status">
-        {row.installed ? (
-          row.listedCount === null ? (
-            <span>{row.installedCount} installed · listing not checked</span>
+      <div className="ext-inspector__bar">
+        <span className="ext-inspector__status-text">
+          {row.installed ? (
+            row.listedCount === null ? (
+              `${row.installedCount} installed · unchecked`
+            ) : (
+              `${row.installedCount} / ${row.listedCount} installed`
+            )
+          ) : row.listedCount === null ? (
+            'Not added · unchecked'
           ) : (
-            <span>
-              {row.installedCount} of {row.listedCount} extensions installed
+            `Not added · ${row.listedCount} extensions`
+          )}
+        </span>
+        <div className="ext-inspector__actions">
+          {!row.installed ? (
+            <Button
+              size="compact"
+              variant="prominent"
+              icon={Plus}
+              loading={working(addJob)}
+              onClick={() => onAdd(row)}
+            >
+              Add
+            </Button>
+          ) : null}
+          {missing > 0 ? (
+            <Button
+              size="compact"
+              variant={row.installed ? 'prominent' : 'ambient'}
+              icon={Download}
+              loading={working(installJob)}
+              disabled={loading}
+              onClick={() =>
+                onInstall(
+                  plugins.filter((plugin) => !installedNames.has(plugin.internalName)),
+                  row.fetchUrl
+                )
+              }
+            >
+              Install {missing}
+            </Button>
+          ) : plugins.length > 0 && row.installed ? (
+            <span className="ext-drawer__ok">
+              <Check size={13} /> All installed
             </span>
-          )
-        ) : (
-          <span>
-            {row.listedCount === null
-              ? 'Not in your list · listing not checked'
-              : `Not in your list · ${row.listedCount} extensions`}
-          </span>
-        )}
-        {row.installed ? (
-          <Toggle
-            on={row.installedRepository?.enabled !== false}
-            label={`Ask ${row.name} providers when searching`}
-            disabled={busy === `repo:${row.installedRepository?.id ?? row.installedRepository?.url}`}
-            onChange={(next) => onToggleRepository(row, next)}
-          />
-        ) : null}
-      </div>
-
-      <div className="ext-inspector__actions">
-        {!row.installed ? (
-          <Button
-            size="compact"
-            variant="prominent"
-            icon={Plus}
-            loading={working(addJob)}
-            onClick={() => onAdd(row)}
-          >
-            Add repository
-          </Button>
-        ) : null}
-        {missing > 0 ? (
-          <Button
-            size="compact"
-            variant={row.installed ? 'prominent' : 'ambient'}
-            icon={Download}
-            loading={working(installJob)}
-            disabled={loading}
-            onClick={() =>
-              onInstall(
-                plugins.filter((plugin) => !installedNames.has(plugin.internalName)),
-                row.fetchUrl
-              )
-            }
-          >
-            Install {missing}
-          </Button>
-        ) : plugins.length > 0 && row.installed ? (
-          <span className="ext-drawer__ok">
-            <Check size={13} /> All {plugins.length} extensions installed
-          </span>
-        ) : null}
-        {row.installed ? (
-          <Button
-            size="compact"
-            variant="ambient"
-            icon={Trash2}
-            disabled={busy === `remove:${row.installedRepository?.url ?? row.fetchUrl}`}
-            title="Remove the repository and uninstall the extensions it installed"
-            onClick={() => onRemoveRepository(row)}
-          >
-            Remove
-          </Button>
-        ) : null}
+          ) : null}
+          {row.installed ? (
+            <>
+              <Button
+                size="compact"
+                variant="ambient"
+                icon={Trash2}
+                disabled={busy === `remove:${row.installedRepository?.url ?? row.fetchUrl}`}
+                title="Remove the repository and uninstall the extensions it installed"
+                onClick={() => onRemoveRepository(row)}
+              >
+                Remove
+              </Button>
+              <Toggle
+                on={row.installedRepository?.enabled !== false}
+                label={`Ask ${row.name} providers when searching`}
+                disabled={busy === `repo:${row.installedRepository?.id ?? row.installedRepository?.url}`}
+                onChange={(next) => onToggleRepository(row, next)}
+              />
+            </>
+          ) : null}
+        </div>
       </div>
 
       {row.description ? <p className="ext-inspector__description">{row.description}</p> : null}
@@ -720,28 +717,30 @@ export const EntityInspector: React.FC<{
         />
       </div>
 
-      <nav className="ext-inspector__trail" aria-label="Inspector trail">
-        {resolution.trail.map((step, index) => {
-          const isCurrent = sameTarget(step.target, target);
-          return (
-            <React.Fragment key={targetKey(step.target)}>
-              {index > 0 ? (
-                <span className="ext-inspector__sep" aria-hidden>
-                  /
-                </span>
-              ) : null}
-              <button
-                type="button"
-                aria-current={isCurrent ? 'page' : undefined}
-                disabled={isCurrent}
-                onClick={() => onNavigate(step.target)}
-              >
-                {step.label}
-              </button>
-            </React.Fragment>
-          );
-        })}
-      </nav>
+      {resolution.trail.length > 1 ? (
+        <nav className="ext-inspector__trail" aria-label="Inspector trail">
+          {resolution.trail.map((step, index) => {
+            const isCurrent = sameTarget(step.target, target);
+            return (
+              <React.Fragment key={targetKey(step.target)}>
+                {index > 0 ? (
+                  <span className="ext-inspector__sep" aria-hidden>
+                    /
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  aria-current={isCurrent ? 'page' : undefined}
+                  disabled={isCurrent}
+                  onClick={() => onNavigate(step.target)}
+                >
+                  {step.label}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </nav>
+      ) : null}
 
       <header className="ext-inspector__head">
         <div className="ext-inspector__title">

@@ -84,12 +84,24 @@ export const FilterBar: React.FC<Props> = ({
   showCategories,
   scope,
 }) => {
-  const [showMore, setShowMore] = useState(false);
-  const hasSecondary = facets.languages.length > 0 || (showCategories && facets.categories.length > 0);
+  const [showFacets, setShowFacets] = useState(false);
+  const hasCategories = Boolean(showCategories && facets.categories.length > 0);
+  const hasTags = facets.tags.length > 0;
+  const hasLanguages = facets.languages.length > 0;
+  const hasAnyFacets = hasCategories || hasTags || hasLanguages;
+  const activeFacetCount = categories.size + tags.size + languages.size;
+
+  const activeCategoryChips = hasCategories
+    ? facets.categories.filter((c) => categories.has(c.value))
+    : [];
+  const activeTagChips = hasTags ? facets.tags.filter((t) => tags.has(t.value)) : [];
+  const activeLanguageChips = hasLanguages
+    ? facets.languages.filter((l) => languages.has(l.value))
+    : [];
 
   return (
-    <div className="ext-panel ext-filters">
-      <div className="ext-filters__row">
+    <div className={`ext-filters${showFacets ? ' ext-filters--expanded' : ''}`}>
+      <div className="ext-filters__row ext-filters__row--bar">
         <SearchInput
           className="ext-search"
           variant="compact"
@@ -107,18 +119,16 @@ export const FilterBar: React.FC<Props> = ({
           options={STATUS_OPTIONS[scope].map((option) => ({ value: option.value, label: option.label }))}
         />
 
-        {hasSecondary && (
+        {hasAnyFacets && (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            aria-pressed={showMore}
-            onClick={() => setShowMore((open) => !open)}
+            aria-pressed={showFacets}
+            onClick={() => setShowFacets((open) => !open)}
           >
             <SlidersHorizontal size={12} />
-            More filters
-            {languages.size + categories.size > 0 && (
-              <span className="ext-chip__count">{languages.size + categories.size}</span>
-            )}
+            Filters
+            {activeFacetCount > 0 && <span className="ext-chip__count">{activeFacetCount}</span>}
           </button>
         )}
 
@@ -130,62 +140,99 @@ export const FilterBar: React.FC<Props> = ({
         )}
       </div>
 
-      {showCategories && facets.categories.length > 0 && (
-        <div className="ext-filters__row ext-filters__row--categories">
-          <span className="ext-filters__label">Category</span>
-          <Chip
-            pressed={categories.size === 0}
-            onClick={() => {
-              if (categories.size > 0) {
-                categories.forEach((c) => onToggleCategory(c));
-              }
-            }}
-          >
-            All
-          </Chip>
-          {facets.categories.map((category) => (
+      {!showFacets && activeFacetCount > 0 && (
+        <div className="ext-filters__row ext-filters__active-summary">
+          {activeCategoryChips.map((category) => (
             <Chip
-              key={category.value}
-              pressed={categories.has(category.value)}
-              count={category.count}
+              key={`cat:${category.value}`}
+              pressed
               onClick={() => onToggleCategory(category.value)}
             >
-              {category.label}
+              {category.label} ×
             </Chip>
           ))}
-        </div>
-      )}
-
-      {facets.tags.length > 0 && (
-        <div className="ext-filters__row">
-          <span className="ext-filters__label">Content</span>
-          {facets.tags.map((tag) => (
+          {activeTagChips.map((tag) => (
             <Chip
-              key={tag.value}
-              pressed={tags.has(tag.value)}
-              count={tag.count}
+              key={`tag:${tag.value}`}
+              pressed
               adult={isAdultTag(tag.value)}
               onClick={() => onToggleTag(tag.value)}
             >
-              {tag.label}
+              {tag.label} ×
+            </Chip>
+          ))}
+          {activeLanguageChips.map((language) => (
+            <Chip
+              key={`lang:${language.value}`}
+              pressed
+              onClick={() => onToggleLanguage(language.value)}
+            >
+              {language.label} ×
             </Chip>
           ))}
         </div>
       )}
 
-      {showMore && facets.languages.length > 0 && (
-        <div className="ext-filters__row">
-          <span className="ext-filters__label">Language</span>
-          {facets.languages.map((language) => (
-            <Chip
-              key={language.value}
-              pressed={languages.has(language.value)}
-              count={language.count}
-              onClick={() => onToggleLanguage(language.value)}
-            >
-              {language.label}
-            </Chip>
-          ))}
+      {showFacets && (
+        <div className="ext-filters__drawer">
+          {hasCategories && (
+            <div className="ext-filters__row ext-filters__row--categories">
+              <span className="ext-filters__label">Category</span>
+              <Chip
+                pressed={categories.size === 0}
+                onClick={() => {
+                  if (categories.size > 0) {
+                    categories.forEach((c) => onToggleCategory(c));
+                  }
+                }}
+              >
+                All
+              </Chip>
+              {facets.categories.map((category) => (
+                <Chip
+                  key={category.value}
+                  pressed={categories.has(category.value)}
+                  count={category.count}
+                  onClick={() => onToggleCategory(category.value)}
+                >
+                  {category.label}
+                </Chip>
+              ))}
+            </div>
+          )}
+
+          {hasTags && (
+            <div className="ext-filters__row">
+              <span className="ext-filters__label">Content</span>
+              {facets.tags.map((tag) => (
+                <Chip
+                  key={tag.value}
+                  pressed={tags.has(tag.value)}
+                  count={tag.count}
+                  adult={isAdultTag(tag.value)}
+                  onClick={() => onToggleTag(tag.value)}
+                >
+                  {tag.label}
+                </Chip>
+              ))}
+            </div>
+          )}
+
+          {hasLanguages && (
+            <div className="ext-filters__row">
+              <span className="ext-filters__label">Language</span>
+              {facets.languages.map((language) => (
+                <Chip
+                  key={language.value}
+                  pressed={languages.has(language.value)}
+                  count={language.count}
+                  onClick={() => onToggleLanguage(language.value)}
+                >
+                  {language.label}
+                </Chip>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

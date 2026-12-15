@@ -853,51 +853,52 @@ export const ExtensionsScreen: React.FC<{
           <div className="ext-workspace__main">
             {!state.loading && displayedRepositories.length > 0 ? (
               <div className="ext-inventory-summary">
-                <span>
-                  <strong>{displayedRepositories.length}</strong>{' '}
-                  {displayedRepositories.length === 1 ? 'repository' : 'repositories'}{' '}
-                  {revealOutsideFilters ? 'in all repositories' : 'shown'}
-                </span>
-                {revealOutsideFilters ? (
-                  <span className="ext-inventory-reveal">
-                    Showing all repositories to reveal the inspected item.
+                <div className="ext-inventory-summary__meta">
+                  <span>
+                    <strong>{displayedRepositories.length}</strong>{' '}
+                    {displayedRepositories.length === 1 ? 'repo' : 'repos'}
+                  </span>
+                  {revealOutsideFilters ? (
+                    <span className="ext-inventory-reveal">
+                      · all shown
+                      <button
+                        type="button"
+                        className="ext-link"
+                        onClick={() => setRevealOutsideFilters(false)}
+                      >
+                        Return to filters
+                      </button>
+                    </span>
+                  ) : null}
+                  {inventoryVisible.uncheckedCount > 0 && !revealOutsideFilters ? (
+                    <span>· {inventoryVisible.uncheckedCount} unchecked</span>
+                  ) : null}
+                  {(inventoryVisible.hiddenUnavailableCount > 0 || showUnavailable) &&
+                  filters.state.status !== 'problems' ? (
                     <button
                       type="button"
                       className="ext-link"
-                      onClick={() => setRevealOutsideFilters(false)}
+                      onClick={() => setShowUnavailable((current) => !current)}
+                      title="Non-working extensions (e.g. duplicate provider name conflicts) are hidden by default"
                     >
-                      Return to your filters
+                      {showUnavailable
+                        ? '· Hide unavailable'
+                        : `· ${inventoryVisible.hiddenUnavailableCount} unavailable (Show)`}
                     </button>
-                  </span>
-                ) : null}
-                {inventoryVisible.uncheckedCount > 0 && !revealOutsideFilters ? (
-                  <span>{inventoryVisible.uncheckedCount} installed listings not checked</span>
-                ) : null}
-                {(inventoryVisible.hiddenUnavailableCount > 0 || showUnavailable) &&
-                filters.state.status !== 'problems' ? (
-                  <button
-                    type="button"
-                    className="ext-link"
-                    onClick={() => setShowUnavailable((current) => !current)}
-                    title="Non-working extensions (e.g. duplicate provider name conflicts) are hidden by default"
-                  >
-                    {showUnavailable
-                      ? 'Hide unavailable'
-                      : `${inventoryVisible.hiddenUnavailableCount} unavailable hidden · Show`}
-                  </button>
-                ) : null}
-                {filters.activeCount > 0 ? (
-                  <button
-                    type="button"
-                    className="ext-link"
-                    onClick={() => {
-                      setInvertMatch(false);
-                      filters.reset();
-                    }}
-                  >
-                    Reset filters
-                  </button>
-                ) : null}
+                  ) : null}
+                  {filters.activeCount > 0 ? (
+                    <button
+                      type="button"
+                      className="ext-link"
+                      onClick={() => {
+                        setInvertMatch(false);
+                        filters.reset();
+                      }}
+                    >
+                      · Reset
+                    </button>
+                  ) : null}
+                </div>
                 <div className="ext-inventory-summary__controls">
                   {hasSearchCriteria ? (
                     <Button
