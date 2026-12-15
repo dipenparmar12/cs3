@@ -420,3 +420,64 @@ test('language filtering treats English/ENGLISH/en and Hindi/HIDHI/Hi as the sam
     ['Turkish Repo']
   );
 });
+
+test('repositories present in installedRepositories or with installed extensions are not marked Not added', () => {
+  const addedEmpty = official({
+    id: 'added-empty',
+    name: 'Added Empty Repo',
+    rawRepoUrl: 'https://raw.githubusercontent.com/owner/empty/main/plugins.json',
+    url: 'https://github.com/owner/empty',
+  });
+  const mirrorInstalled = official({
+    id: 'dogior',
+    name: 'doGiors Repo',
+    rawRepoUrl: 'https://raw.githubusercontent.com/doGior/doGiors-Repo/builds/plugins.json',
+    url: 'https://github.com/doGior/doGiors-Repo',
+  });
+  const genuinelyNotAdded = official({
+    id: 'unadded',
+    name: 'Unadded Repo',
+    rawRepoUrl: 'https://raw.githubusercontent.com/owner/unadded/main/plugins.json',
+    url: 'https://github.com/owner/unadded',
+  });
+
+  const listings = new Map<string, SitePlugin[] | null>([
+    [
+      mirrorInstalled.rawRepoUrl,
+      [
+        { internalName: 'AltaDefinizione', name: 'AltaDefinizione', url: 'https://example.com/a.cs3', status: 1, version: 8 },
+        { internalName: 'AnimeUnity', name: 'AnimeUnity', url: 'https://example.com/b.cs3', status: 1, version: 30 },
+      ],
+    ],
+  ]);
+
+  const all = buildInventory({
+    tree: [],
+    official: [addedEmpty, mirrorInstalled, genuinelyNotAdded],
+    installedRepositories: ['https://github.com/owner/empty'],
+    installedNames: new Set(['AltaDefinizione', 'AnimeUnity']),
+    listings,
+    adultAllowed: true,
+    filters: NONE,
+  });
+
+  const byName = new Map(all.repositories.map((r) => [r.name, r]));
+  assert.equal(byName.get('Added Empty Repo')?.installed, true);
+  assert.equal(byName.get('doGiors Repo')?.installed, true);
+  assert.equal(byName.get('doGiors Repo')?.installedCount, 2);
+  assert.equal(byName.get('Unadded Repo')?.installed, false);
+
+  const notInstalledOnly = buildInventory({
+    tree: [],
+    official: [addedEmpty, mirrorInstalled, genuinelyNotAdded],
+    installedRepositories: ['https://github.com/owner/empty'],
+    installedNames: new Set(['AltaDefinizione', 'AnimeUnity']),
+    listings,
+    adultAllowed: true,
+    filters: { ...NONE, status: 'available' },
+  });
+  assert.deepEqual(
+    notInstalledOnly.repositories.map((r) => r.name),
+    ['Unadded Repo']
+  );
+});

@@ -125,13 +125,23 @@ function pluginPassesFacets(plugin: SitePlugin, filters: InventoryFilters): bool
 export function buildInventory(input: {
   tree: readonly ProviderTreeRepository[];
   official: readonly OfficialRepository[];
+  installedRepositories?: readonly string[];
+  installedNames?: ReadonlySet<string>;
   listings?: ReadonlyMap<string, SitePlugin[] | null>;
   adultAllowed: boolean;
   filters: InventoryFilters;
 }): InventorySnapshot {
-  const { tree, official, adultAllowed, filters } = input;
+  const { tree, official, installedRepositories, installedNames, adultAllowed, filters } = input;
   const listings = input.listings ?? EMPTY_PLUGINS;
   const query = filters.query;
+
+  const installedRepoIds = new Set<string>();
+  for (const addr of installedRepositories ?? []) {
+    const id = identityOf(addr);
+    if (id) installedRepoIds.add(id);
+    const canon = canonicalRepoAddress(addr);
+    if (canon) installedRepoIds.add(canon);
+  }
 
   const rows = new Map<
     string,
@@ -197,18 +207,27 @@ export function buildInventory(input: {
     const language = repoOfficial?.language ?? repoInstalled?.language;
     const verified = repoOfficial?.verified ?? repoInstalled?.verified;
     const adult = Boolean(repoOfficial?.adult);
-    const installed = Boolean(repoInstalled);
     const extensions = repoInstalled?.extensions ?? [];
 
-    const installedCount = extensions.length;
+    const plugins = listingFor(listings, [fetchUrl, ...aliases]);
+    const listedCount = Array.isArray(plugins) ? plugins.length : null;
+    const listedInstalledCount =
+      Array.isArray(plugins) && installedNames
+        ? plugins.filter((plugin) => installedNames.has(plugin.internalName)).length
+        : 0;
+    const addedInSettings = [fetchUrl, url, ...aliases].some(
+      (addr) =>
+        Boolean(addr) &&
+        (installedRepoIds.has(identityOf(addr)) || installedRepoIds.has(canonicalRepoAddress(addr)))
+    );
+    const installed = Boolean(repoInstalled) || addedInSettings || listedInstalledCount > 0;
+
+    const installedCount = Math.max(extensions.length, listedInstalledCount);
     const providerCount = extensions.reduce((sum, ext) => sum + ext.providers.length, 0);
     const enabledProviderCount = extensions.reduce(
       (sum, ext) => sum + ext.providers.filter((provider) => provider.effectivelyEnabled !== false).length,
       0
     );
-
-    const plugins = listingFor(listings, [fetchUrl, ...aliases]);
-    const listedCount = Array.isArray(plugins) ? plugins.length : null;
 
     const repoOwnQueryMatch =
       query !== '' &&

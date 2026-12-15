@@ -193,6 +193,11 @@ export function repositoryState(row: InventoryRepositoryRow): {
 } {
   if (!row.installed) return { label: 'Not added', tone: 'neutral' };
   if (row.installedRepository?.enabled === false) return { label: 'Off', tone: 'neutral' };
+  if (!row.installedRepository) {
+    return row.installedCount > 0
+      ? { label: 'Installed', tone: 'success' }
+      : { label: 'Added', tone: 'neutral' };
+  }
   if (row.providerCount === 0) return { label: 'No providers', tone: 'warning' };
   if (row.enabledProviderCount < row.providerCount) return { label: 'Mixed', tone: 'warning' };
   return { label: 'On', tone: 'success' };

@@ -306,22 +306,34 @@ export const ExtensionsScreen: React.FC<{
       buildInventory({
         tree: state.tree,
         official: state.official,
+        installedRepositories: state.installedRepositories,
+        installedNames,
         listings: catalogListings,
         adultAllowed: adult.allowed,
         filters: ALL_INVENTORY_FILTERS,
       }),
-    [state.tree, state.official, catalogListings, adult.allowed]
+    [state.tree, state.official, state.installedRepositories, installedNames, catalogListings, adult.allowed]
   );
   const inventoryVisible = useMemo(
     () =>
       buildInventory({
         tree: state.tree,
         official: state.official,
+        installedRepositories: state.installedRepositories,
+        installedNames,
         listings: catalogListings,
         adultAllowed: adult.allowed,
         filters: deferredInventoryFilters,
       }),
-    [state.tree, state.official, catalogListings, adult.allowed, deferredInventoryFilters]
+    [
+      state.tree,
+      state.official,
+      state.installedRepositories,
+      installedNames,
+      catalogListings,
+      adult.allowed,
+      deferredInventoryFilters,
+    ]
   );
 
   const inventoryRef = useRef(inventoryAll);
