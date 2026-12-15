@@ -672,46 +672,48 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
               </nav>
             )}
 
-            {groups.length <= 1 ? (
-              <ul className="source-list">{displayedSources.map((source, index) => renderSourceRow(source, index))}</ul>
-            ) : (
-              groups.map((group) => {
-                const folded = collapsedOrigins.has(group.origin);
-                return (
-                  <section key={group.origin} id={`source-group-${originSlug(group.origin)}`} className="source-group">
-                    <button
-                      type="button"
-                      className="source-group__head"
-                      aria-expanded={!folded}
-                      onClick={() =>
-                        setCollapsedOrigins((now) => {
-                          const next = new Set(now);
-                          if (next.has(group.origin)) next.delete(group.origin);
-                          else next.add(group.origin);
-                          return next;
-                        })
-                      }
-                    >
-                      {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                      {group.origin}
-                      <span className="source-group__count">
-                        {group.sources.length} source{group.sources.length === 1 ? '' : 's'}
-                      </span>
-                    </button>
-                    {!folded && (
-                      <ul className="source-list">
-                        {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
-                      </ul>
-                    )}
-                  </section>
-                );
-              })
-            )}
-            {foldedTorrents > 0 && (
-              <button type="button" className="link-button source-picker__more" onClick={() => setShowAllTorrents(true)}>
-                Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
-              </button>
-            )}
+            <div className="source-picker__scroll">
+              {groups.length <= 1 ? (
+                <ul className="source-list">{displayedSources.map((source, index) => renderSourceRow(source, index))}</ul>
+              ) : (
+                groups.map((group) => {
+                  const folded = collapsedOrigins.has(group.origin);
+                  return (
+                    <section key={group.origin} id={`source-group-${originSlug(group.origin)}`} className="source-group">
+                      <button
+                        type="button"
+                        className="source-group__head"
+                        aria-expanded={!folded}
+                        onClick={() =>
+                          setCollapsedOrigins((now) => {
+                            const next = new Set(now);
+                            if (next.has(group.origin)) next.delete(group.origin);
+                            else next.add(group.origin);
+                            return next;
+                          })
+                        }
+                      >
+                        {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                        {group.origin}
+                        <span className="source-group__count">
+                          {group.sources.length} source{group.sources.length === 1 ? '' : 's'}
+                        </span>
+                      </button>
+                      {!folded && (
+                        <ul className="source-list">
+                          {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
+                        </ul>
+                      )}
+                    </section>
+                  );
+                })
+              )}
+              {foldedTorrents > 0 && (
+                <button type="button" className="link-button source-picker__more" onClick={() => setShowAllTorrents(true)}>
+                  Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
+                </button>
+              )}
+            </div>
           </>
         )}
 

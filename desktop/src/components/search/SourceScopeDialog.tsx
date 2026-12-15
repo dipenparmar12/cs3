@@ -251,7 +251,6 @@ const SourceVirtualTree: React.FC<SourceVirtualTreeProps> = ({
 }) => {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(ASSUMED_VIEWPORT);
-  const rafId = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const element = scrollerRef.current;
@@ -265,27 +264,28 @@ const SourceVirtualTree: React.FC<SourceVirtualTreeProps> = ({
   }, [scrollerRef]);
 
   const handleScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
-    const targetScrollTop = event.currentTarget.scrollTop;
-    if (rafId.current !== null) return;
-    rafId.current = requestAnimationFrame(() => {
-      rafId.current = null;
-      setScrollTop(targetScrollTop);
-    });
+    setScrollTop(event.currentTarget.scrollTop);
   }, []);
+
+  const totalHeight = rows.length * ROW_HEIGHT;
 
   useEffect(() => {
-    return () => {
-      if (rafId.current !== null) {
-        cancelAnimationFrame(rafId.current);
-        rafId.current = null;
-      }
-    };
-  }, []);
+    const element = scrollerRef.current;
+    if (!element) return;
+    const maxScroll = Math.max(0, totalHeight - (element.clientHeight || viewport));
+    if (element.scrollTop > maxScroll) {
+      element.scrollTop = maxScroll;
+    }
+    if (element.scrollTop !== scrollTop) {
+      setScrollTop(element.scrollTop);
+    }
+  }, [totalHeight, viewport, scrollerRef]);
 
-  const firstVisible = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const clampedScrollTop = Math.min(scrollTop, Math.max(0, totalHeight - viewport));
+  const firstVisible = Math.max(0, Math.floor(clampedScrollTop / ROW_HEIGHT) - OVERSCAN);
   const lastVisible = Math.min(
     rows.length,
-    Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN
+    Math.ceil((clampedScrollTop + viewport) / ROW_HEIGHT) + OVERSCAN
   );
   const windowed = rows.slice(firstVisible, lastVisible);
 
