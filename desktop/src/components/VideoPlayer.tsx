@@ -12,6 +12,7 @@ import { useMpvOverlay } from './player/useMpvOverlay';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
 import { mediaSessionRecord } from './player/playbackPrivacy';
 import { PlaybackStats } from './player/playbackStats';
+import { SeekController, type SeekMode, type SeekRequest } from './player/seekController';
 import { shouldSkipStalledTorrent, startOfFilePercent } from './player/torrentStall';
 import { usePlaybackPrivacy } from './player/usePlaybackPrivacy';
 import {
@@ -534,9 +535,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setActiveMenuCount((c) => Math.max(0, c + (open ? 1 : -1)));
   }, []);
 
-  const pendingSeekTargetRef = useRef<number | null>(null);
-  const seekDebounceTimerRef = useRef<any>(null);
-  const seekSettlingTimerRef = useRef<any>(null);
+  const isScrubbingRef = useRef(false);
+  const commitSeekRef = useRef<(req: SeekRequest) => void>(() => {});
+  const seekControllerRef = useRef<SeekController | null>(null);
+  if (seekControllerRef.current === null) {
+    seekControllerRef.current = new SeekController({
+      onDisplayPosition: (target) => setCurrentTime(target),
+      onCommit: (req) => commitSeekRef.current(req),
+    });
+  }
   const currentPositionRef = useRef<number>(0);
   const durationRef = useRef<number>(0);
   const clickTimerRef = useRef<any>(null);
@@ -709,6 +716,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           subsEnabled,
           customSubs,
           savedControlLayout,
+          savedBufferedTime,
+          savedDownloadBtn,
         ] = await Promise.all([
           window.cloudstream.getSetting('playback_speed_enabled_key', 'false'),
           window.cloudstream.getSetting('player_resize_enabled_key', 'false'),
@@ -719,9 +728,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           window.cloudstream.getSetting('player_subtitles_enabled_key', 'true'),
           window.cloudstream.getSetting('player_show_subtitles', 'true'),
           window.cloudstream.getSetting(PLAYER_CONTROL_LAYOUT_KEY, 'overlay'),
+          window.cloudstream.getSetting('player_show_buffered_time', 'false'),
+          window.cloudstream.getSetting('player_show_download_btn', 'true'),
         ]);
         if (active) {
           setControlLayout(savedControlLayout === 'dedicated' ? 'dedicated' : 'overlay');
+          setShowBufferedTime(savedBufferedTime === 'true');
+          setShowDownloadButton(savedDownloadBtn !== 'false');
           if (showPlaybackSpeedControl === undefined) {
             setShowSpeedControl(speedEnabled === 'true' || customSpeed === 'true');
           }
@@ -1304,7 +1317,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
   }, []);
 
-  const [showNativePlayerBtn, setShowNativePlayerBtn] = useState(true);
+  const [showNativePlayerBtn, setShowNativePlayerBtn] = useState(false);
+  const [showBufferedTime, setShowBufferedTime] = useState(false);
+  const [showDownloadButton, setShowDownloadButton] = useState(true);
   const [externalPlayers, setExternalPlayers] = useState<Array<{ id: string; name: string }>>([]);
   const { message: extPlayerStatus, flash: setExtPlayerStatus } = useFlash<string>(5000);
 
@@ -1315,8 +1330,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setExternalPlayers(res.players);
       }
     });
-    void window.cloudstream?.getSetting?.('player_show_native_player_btn', 'true').then((val) => {
-      if (active) setShowNativePlayerBtn(val !== 'false');
+    void window.cloudstream?.getSetting?.('player_show_native_player_btn', 'false').then((val) => {
+      if (active) setShowNativePlayerBtn(val === 'true');
     });
     return () => {
       active = false;
@@ -2312,7 +2327,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       currentPositionRef.current = realPos;
       // A remuxed stream always starts at zero regardless of where the viewer
       // seeked to, so the offset is what makes the scrubber tell the truth.
-      if (pendingSeekTargetRef.current === null) {
+      if (seekControllerRef.current!.acceptEnginePosition(realPos)) {
         setCurrentTime(realPos);
       }
       syncBuffered();
@@ -2393,8 +2408,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
 
     const onSeeked = () => {
-      currentPositionRef.current = offsetRef.current + video.currentTime;
-      pendingSeekTargetRef.current = null;
+      const realPos = offsetRef.current + video.currentTime;
+      currentPositionRef.current = realPos;
+      seekControllerRef.current!.onSeekSettled(realPos);
       setIsWaitingForBuffer(false);
     };
 
@@ -2702,12 +2718,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * the scrubber honest — the element always believes it is at zero.
    */
   const commitSeek = useCallback(
-    (target: number) => {
+    ({ target, mode }: SeekRequest) => {
       currentPositionRef.current = target;
       if (externalControl?.capability === 'full') {
-        void window.cloudstream?.externalSeek(target);
+        void window.cloudstream?.externalSeek(target, mode);
       } else if (isNativeEngine) {
-        void window.cloudstream?.mpvSeek(target);
+        void window.cloudstream?.mpvSeek(target, mode);
       } else {
         const video = videoRef.current;
         if (video) {
@@ -2723,31 +2739,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           }
         }
       }
-
-      if (seekSettlingTimerRef.current) clearTimeout(seekSettlingTimerRef.current);
-      seekSettlingTimerRef.current = setTimeout(() => {
-        pendingSeekTargetRef.current = null;
-      }, 400);
     },
     [externalControl?.capability, isNativeEngine, isConverted, prepared]
   );
+  commitSeekRef.current = commitSeek;
 
   const seekTo = useCallback(
-    (time: number) => {
-      const maxDur = durationRef.current > 0 ? durationRef.current : Infinity;
-      const target = Math.max(0, Math.min(time, maxDur));
-
-      pendingSeekTargetRef.current = target;
-      setCurrentTime(target);
-
-      if (seekDebounceTimerRef.current) clearTimeout(seekDebounceTimerRef.current);
-      if (seekSettlingTimerRef.current) clearTimeout(seekSettlingTimerRef.current);
-
-      seekDebounceTimerRef.current = setTimeout(() => {
-        commitSeek(target);
-      }, 120);
+    (time: number, opts?: { scrubbing?: boolean; mode?: SeekMode }) => {
+      seekControllerRef.current!.seekTo(time, {
+        isConverted,
+        scrubbing: opts?.scrubbing,
+        mode: opts?.mode,
+        duration: durationRef.current,
+        currentPosition: currentPositionRef.current,
+      });
     },
-    [commitSeek]
+    [isConverted]
   );
 
   useEffect(() => {
@@ -2766,28 +2773,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   /** Seeks relative to where the last seek landed; returns where this one lands. */
   const seekBy = useCallback(
     (delta: number): number => {
-      const base = pendingSeekTargetRef.current ?? currentPositionRef.current;
-      const maxDur = durationRef.current > 0 ? durationRef.current : Infinity;
-      const target = Math.max(0, Math.min(base + delta, maxDur));
-
-      pendingSeekTargetRef.current = target;
-      setCurrentTime(target);
-
-      if (seekDebounceTimerRef.current) clearTimeout(seekDebounceTimerRef.current);
-      if (seekSettlingTimerRef.current) clearTimeout(seekSettlingTimerRef.current);
-
-      seekDebounceTimerRef.current = setTimeout(() => {
-        commitSeek(target);
-      }, 120);
-      return target;
+      const decision = seekControllerRef.current!.seekBy(delta, {
+        isConverted,
+        duration: durationRef.current,
+        currentPosition: currentPositionRef.current,
+      });
+      return decision.target;
     },
-    [commitSeek]
+    [isConverted]
   );
 
   useEffect(() => {
+    seekControllerRef.current?.reset();
+  }, [streamUrl]);
+
+  useEffect(() => {
     return () => {
-      if (seekDebounceTimerRef.current) clearTimeout(seekDebounceTimerRef.current);
-      if (seekSettlingTimerRef.current) clearTimeout(seekSettlingTimerRef.current);
+      seekControllerRef.current?.reset();
       if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
     };
   }, []);
@@ -5487,7 +5489,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // save interval, the resume point and the up-next card all work
             // without knowing which engine produced the numbers.
             currentPositionRef.current = position;
-            if (pendingSeekTargetRef.current === null) {
+            if (seekControllerRef.current!.acceptEnginePosition(position)) {
               setCurrentTime(position);
             }
             if (total > 0) {
@@ -6318,28 +6320,41 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             max={duration || 0}
             step={0.1}
             value={effectiveTime}
+            onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => {
               e.stopPropagation();
+              isScrubbingRef.current = true;
               setIsInteracting(true);
-              setScrubbingTime(Number((e.target as HTMLInputElement).value));
+              const time = timeFromPointer(e.clientX);
+              if (time !== null) {
+                setScrubbingTime(time);
+                seekTo(time, { scrubbing: true });
+              }
               revealControls();
-            }}
-            onInput={(e) => {
-              const val = Number((e.target as HTMLInputElement).value);
-              setScrubbingTime(val);
-              revealControls();
-            }}
-            onPointerUp={(e) => {
-              setIsInteracting(false);
-              const val = Number((e.target as HTMLInputElement).value);
-              seekTo(val);
-              setScrubbingTime(null);
             }}
             onChange={(e) => {
               const val = Number(e.target.value);
-              seekTo(val);
-              setScrubbingTime(null);
+              if (isScrubbingRef.current) {
+                setScrubbingTime(val);
+                seekTo(val, { scrubbing: true });
+              } else {
+                seekTo(val, { mode: 'exact' });
+              }
               revealControls();
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              const val = Number((e.target as HTMLInputElement).value);
+              isScrubbingRef.current = false;
+              setIsInteracting(false);
+              setScrubbingTime(null);
+              seekTo(val, { mode: 'exact' });
+              seekControllerRef.current?.flush();
+            }}
+            onPointerCancel={() => {
+              isScrubbingRef.current = false;
+              setIsInteracting(false);
+              setScrubbingTime(null);
             }}
             aria-label="Seek"
           />
@@ -6422,11 +6437,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             type="button"
             className="player__time player__time-toggle"
             onClick={toggleTimeMode}
-            title={timeMode === 'total' ? 'Show remaining time' : 'Show total time'}
+            title={timeMode === 'total' ? 'Click to show remaining time' : 'Click to show total time'}
           >
             {formatTimecode(currentTime)} / {rightHandLabel}
           </button>
-          {bufferAhead && (
+          {showBufferedTime && bufferAhead && (
             <span className="player__buffer-ahead" title="Buffered ahead of the playhead">
               {bufferAhead}
             </span>
@@ -6508,6 +6523,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             leads with "Download this video" (or this video's progress), so the
             single icon covers both and the difference is explained in words.
           */}
+          {showDownloadButton && (
           <button
             className={`icon-button ${downloadPanelOpen ? 'active' : ''}`}
             data-panel-toggle
@@ -6535,6 +6551,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <span className="icon-button__badge icon-button__badge--count">{activeDownloadsCount}</span>
             ) : null}
           </button>
+          )}
 
           <div className="player__media-controls" aria-label="Tracks and quality">
             {(showSubtitlesControl || subtitleChoices.length > 0) && (
@@ -6829,6 +6846,36 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onOpenChange={onMenuOpenChange}
             externalPlayers={isNativeEngine ? externalPlayers.filter(player => player.id !== 'mpv') : externalPlayers}
             onOpenExternal={(playerId) => void handleOpenExternalPlayer(playerId)}
+            controlToggles={{
+              showSpeed: showSpeedControl,
+              onToggleSpeed: (next) => {
+                setShowSpeedControl(next);
+                void window.cloudstream?.setSetting('playback_speed_enabled_key', String(next));
+                void window.cloudstream?.setSetting('player_show_playback_speed', String(next));
+              },
+              showAspect: showAspectControl,
+              onToggleAspect: (next) => {
+                setShowAspectControl(next);
+                void window.cloudstream?.setSetting('player_resize_enabled_key', String(next));
+                void window.cloudstream?.setSetting('player_show_aspect_ratio', String(next));
+              },
+              showExternalButton: showNativePlayerBtn,
+              onToggleExternalButton: (next) => {
+                setShowNativePlayerBtn(next);
+                void window.cloudstream?.setSetting('player_show_native_player_btn', String(next));
+              },
+              showBufferedTime,
+              onToggleBufferedTime: (next) => {
+                setShowBufferedTime(next);
+                void window.cloudstream?.setSetting('player_show_buffered_time', String(next));
+              },
+              showDownloadButton,
+              onToggleDownloadButton: (next) => {
+                setShowDownloadButton(next);
+                if (!next) setDownloadPanelOpen(false);
+                void window.cloudstream?.setSetting('player_show_download_btn', String(next));
+              },
+            }}
             playerState={() => ({
               position: `${Math.floor(currentTime)}s`,
               duration: duration ? `${Math.floor(duration)}s` : undefined,

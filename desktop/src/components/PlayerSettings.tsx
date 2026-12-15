@@ -568,11 +568,11 @@ export const PlayerSettings: React.FC = () => {
  * are listed under "Other players".
  */
 const OpenElsewhereButtonRow: React.FC = () => {
-  const [showNativeButton, setShowNativeButton] = useState(true);
+  const [showNativeButton, setShowNativeButton] = useState(false);
   useEffect(() => {
     void window.cloudstream
-      ?.getSetting('player_show_native_player_btn', 'true')
-      .then((value) => setShowNativeButton(value !== 'false'));
+      ?.getSetting('player_show_native_player_btn', 'false')
+      .then((value) => setShowNativeButton(value === 'true'));
   }, []);
   return (
     <SettingRow
