@@ -1191,7 +1191,30 @@
   min-height: 0;
   overflow-y: auto;
   padding-right: 0.25rem;
-  contain: layout style;
+}
+
+.ext-inventory-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ext-inventory-vrow {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ext-inventory-vrow--child {
+  margin-left: 1.4rem;
+  padding: 0.35rem 0.6rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-left: 2px solid var(--border-color);
+  border-radius: var(--radius-sm);
 }
 
 .ext-jobs--floating {
@@ -1229,21 +1252,6 @@
 }
 
 .ext-jobs__toggle:hover { color: var(--accent-light); }
-.ext-inventory-canvas { position: relative; width: 100%; }
-.ext-inventory-vrow {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.ext-inventory-vrow--child {
-  left: 1.4rem !important;
-  padding: 0.3rem 0.6rem;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-left: 2px solid var(--border-color);
-  border-radius: var(--radius-sm);
-}
 .ext-truncate {
   overflow: hidden;
   text-overflow: ellipsis;

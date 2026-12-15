@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { RegionAffectedRepository, RegionState } from '../../../electron/cs3/bootstrap';
-import { matchRepository, type RegionId } from '../../../electron/cs3/regions';
+import { planRegionReset, type RegionId } from '../../../electron/cs3/regions';
 import { describeError } from '../../utils/errors';
 import { useFlash } from '../../utils/useFlash';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
@@ -66,28 +66,32 @@ export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged
       setCrossRegion(result.state.crossRegion);
       setAffected([]);
 
-      const effectiveSelection: RegionId[] =
-        crossRegion && !selected.includes('ALL') && !selected.includes('GLOBAL')
-          ? [...selected, 'GLOBAL']
-          : selected;
-
       const treeResult = await api.getProviderTree();
       const tree = Array.isArray(treeResult?.tree) ? treeResult.tree : [];
-      const enableUrls: string[] = [];
-      const disableUrls: string[] = [];
-      for (const repo of tree) {
-        const key = repo.id || repo.url;
-        if (!key) continue;
-        const matched = matchRepository({ language: repo.language ?? '' }, effectiveSelection) !== null;
-        if (matched) enableUrls.push(key);
-        else disableUrls.push(key);
+      const plan = planRegionReset(tree, selected, crossRegion);
+
+      if (plan.enableRepositories.length > 0) {
+        await api.setRepositoriesEnabled(plan.enableRepositories, true);
       }
-      if (enableUrls.length > 0) await api.setRepositoriesEnabled(enableUrls, true);
-      if (disableUrls.length > 0) await api.setRepositoriesEnabled(disableUrls, false);
+      if (plan.disableRepositories.length > 0) {
+        await api.setRepositoriesEnabled(plan.disableRepositories, false);
+      }
+      if (plan.enableExtensions.length > 0) {
+        await api.setExtensionsEnabled(plan.enableExtensions, true);
+      }
+      if (plan.disableExtensions.length > 0) {
+        await api.setExtensionsEnabled(plan.disableExtensions, false);
+      }
+      if (plan.enableProviders.length > 0) {
+        await api.setProvidersEnabled(plan.enableProviders, true);
+      }
+      if (plan.disableProviders.length > 0) {
+        await api.setProvidersEnabled(plan.disableProviders, false);
+      }
 
       flash(
-        `Applied region defaults: ${enableUrls.length} enabled, ${disableUrls.length} turned off.`,
-        4500
+        `Applied region defaults: ${plan.enableRepositories.length} repos & ${plan.enableExtensions.length} extensions enabled; ${plan.disableRepositories.length} repos & ${plan.disableExtensions.length} extensions turned off.`,
+        5000
       );
       onChanged?.();
     } catch (cause) {

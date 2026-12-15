@@ -920,7 +920,11 @@ export const ExtensionsScreen: React.FC<{
           onToggleCategory={filters.toggleCategory}
           facets={filters.facets}
           activeCount={filters.activeCount}
-          onReset={filters.reset}
+          onReset={() => {
+            setInvertMatch(false);
+            setRevealOutsideFilters(false);
+            filters.reset();
+          }}
           showCategories={true}
           scope={tab === 'repositories' ? 'repositories' : tab === 'all' ? 'all' : 'sources'}
         />

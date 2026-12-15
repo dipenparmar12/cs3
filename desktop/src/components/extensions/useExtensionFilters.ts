@@ -206,6 +206,7 @@ export function useExtensionFilters(
 
   const reset = () => {
     setQuery('');
+    setDebouncedQuery('');
     setTags(new Set());
     setLanguages(new Set());
     setCategories(new Set());

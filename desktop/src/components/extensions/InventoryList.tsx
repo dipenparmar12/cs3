@@ -28,8 +28,7 @@ import {
 const REPO_ROW_HEIGHT = 64;
 const EXT_ROW_HEIGHT = 56;
 const MORE_ROW_HEIGHT = 34;
-const ROW_GAP = 6;
-const OVERSCAN = 10;
+const OVERSCAN = 12;
 
 type FlatItem =
   | {
@@ -58,6 +57,7 @@ type FlatItem =
     };
 
 function findStartIndex(offsets: number[], scrollTop: number): number {
+  if (offsets.length === 0) return 0;
   let lo = 0;
   let hi = offsets.length - 1;
   while (lo < hi) {
@@ -75,8 +75,6 @@ const RepoRow = memo<{
   missingCount: number;
   selectedTarget: InspectorTarget | null;
   busy: string | null;
-  top: number;
-  height: number;
   onToggleExpand(key: string, next: boolean): void;
   onInspect(target: InspectorTarget): void;
   onToggleRepository(row: InventoryRepositoryRow, enabled: boolean): void;
@@ -91,8 +89,6 @@ const RepoRow = memo<{
     missingCount,
     selectedTarget,
     busy,
-    top,
-    height,
     onToggleExpand,
     onInspect,
     onToggleRepository,
@@ -165,13 +161,6 @@ const RepoRow = memo<{
         data-inv-kind="repo"
         data-inv-repo={row.key}
         tabIndex={0}
-        style={{
-          position: 'absolute',
-          top,
-          left: 0,
-          right: 0,
-          height: height - ROW_GAP,
-        }}
         className={`ext-inventory-repo ext-inventory-vrow${
           rowSelected ? ' ext-inventory-repo--open' : ''
         }`}
@@ -215,7 +204,7 @@ const RepoRow = memo<{
                   {row.listedCount === null ? 'Not checked' : `${row.listedCount} extensions`}
                 </span>
               )}
-              {row.installed ? (
+              {row.installed && row.providerCount > 0 ? (
                 <span>
                   {row.enabledProviderCount} / {row.providerCount} sources on
                 </span>
@@ -279,11 +268,9 @@ const ExtRow = memo<{
   repoEnabled: boolean;
   selectedTarget: InspectorTarget | null;
   busy: string | null;
-  top: number;
-  height: number;
   onInspect(target: InspectorTarget): void;
   onToggleExtension(internalName: string, enabled: boolean): void;
-}>(({ row, entry, repoEnabled, selectedTarget, busy, top, height, onInspect, onToggleExtension }) => {
+}>(({ row, entry, repoEnabled, selectedTarget, busy, onInspect, onToggleExtension }) => {
   const { extension, providers } = entry;
   const extTarget = extensionTarget(row.key, extension.internalName);
   const active = sameTarget(selectedTarget, extTarget);
@@ -299,13 +286,6 @@ const ExtRow = memo<{
       data-inv-repo={row.key}
       data-inv-ext={extension.internalName}
       tabIndex={0}
-      style={{
-        position: 'absolute',
-        top,
-        left: 0,
-        right: 0,
-        height: height - ROW_GAP,
-      }}
       className={`ext-node ext-node--extension ext-inventory-vrow ext-inventory-vrow--child${
         active ? ' ext-inventory-ext--active' : ''
       }`}
@@ -377,8 +357,8 @@ const ExtRow = memo<{
 /**
  * Virtualized All view: repositories first, installed children on request.
  *
- * Only mounts rows inside the visible viewport (+ overscan), keeping scroll,
- * search, expand-all and keyboard navigation smooth even with 1,500+ items.
+ * Uses flow-based top/bottom padding so rows stay in normal document flow and
+ * move smoothly with native scrolling, while mounting only the visible slice.
  */
 export const InventoryList: React.FC<{
   rows: InventoryRepositoryRow[];
@@ -412,8 +392,7 @@ export const InventoryList: React.FC<{
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(600);
-  const scrollRaf = useRef(0);
+  const [viewportHeight, setViewportHeight] = useState(720);
 
   const onToggleExpand = useCallback((key: string, next: boolean) => {
     setOpen((current) => (current[key] === next ? current : { ...current, [key]: next }));
@@ -431,7 +410,7 @@ export const InventoryList: React.FC<{
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    setViewportHeight(el.clientHeight || 600);
+    if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver((entries) => {
       const h = entries[0]?.contentRect.height;
@@ -442,18 +421,7 @@ export const InventoryList: React.FC<{
   }, [rows.length > 0]);
 
   const handleScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
-    const top = event.currentTarget.scrollTop;
-    if (scrollRaf.current) return;
-    scrollRaf.current = requestAnimationFrame(() => {
-      scrollRaf.current = 0;
-      setScrollTop(top);
-    });
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
-    };
+    setScrollTop(event.currentTarget.scrollTop);
   }, []);
 
   const { flatItems, offsets, totalHeight, indexByKey } = useMemo(() => {
@@ -515,6 +483,19 @@ export const InventoryList: React.FC<{
 
     return { flatItems: items, offsets: offs, totalHeight: y, indexByKey: keyMap };
   }, [rows, open]);
+
+  // Keep React scrollTop in sync when filtering/clearing changes list height.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, totalHeight - el.clientHeight);
+    if (el.scrollTop > maxScroll) {
+      el.scrollTop = maxScroll;
+    }
+    if (el.scrollTop !== scrollTop) {
+      setScrollTop(el.scrollTop);
+    }
+  }, [totalHeight, rows.length]);
 
   const scrollToAndFocus = useCallback(
     (index: number, itemKey?: string) => {
@@ -622,7 +603,6 @@ export const InventoryList: React.FC<{
         return;
       }
 
-      // Row-level shortcuts only fire when focus is on the row itself, not a nested button.
       if (target !== currentRow) return;
 
       if (event.key === 'Enter') {
@@ -689,13 +669,19 @@ export const InventoryList: React.FC<{
     return <p className="ext-empty">{emptyMessage ?? 'Nothing matches those filters.'}</p>;
   }
 
-  const startIdx = Math.max(0, findStartIndex(offsets, scrollTop) - OVERSCAN);
-  const bottomEdge = scrollTop + viewportHeight;
+  const effectiveHeight = Math.max(viewportHeight, 480);
+  const clampedScrollTop = Math.min(scrollTop, Math.max(0, totalHeight - effectiveHeight));
+  const startIdx = Math.max(0, findStartIndex(offsets, clampedScrollTop) - OVERSCAN);
+  const bottomEdge = clampedScrollTop + effectiveHeight;
   let endIdx = startIdx;
   while (endIdx < flatItems.length && offsets[endIdx] < bottomEdge) {
     endIdx++;
   }
   endIdx = Math.min(flatItems.length, endIdx + OVERSCAN);
+
+  const paddingTop = offsets[startIdx] ?? 0;
+  const endOffset = endIdx < flatItems.length ? offsets[endIdx] : totalHeight;
+  const paddingBottom = Math.max(0, totalHeight - endOffset);
 
   return (
     <div
@@ -706,10 +692,11 @@ export const InventoryList: React.FC<{
       onScroll={handleScroll}
       onKeyDown={handleListKeyDown}
     >
-      <div className="ext-inventory-canvas" style={{ height: totalHeight }}>
-        {flatItems.slice(startIdx, endIdx).map((item, localIdx) => {
-          const idx = startIdx + localIdx;
-          const top = offsets[idx];
+      <div
+        className="ext-inventory-canvas"
+        style={{ paddingTop, paddingBottom }}
+      >
+        {flatItems.slice(startIdx, endIdx).map((item) => {
           if (item.kind === 'repo') {
             return (
               <RepoRow
@@ -720,8 +707,6 @@ export const InventoryList: React.FC<{
                 missingCount={item.missingCount}
                 selectedTarget={selectedTarget}
                 busy={busy}
-                top={top}
-                height={item.height}
                 onToggleExpand={onToggleExpand}
                 onInspect={onInspect}
                 onToggleRepository={onToggleRepository}
@@ -740,8 +725,6 @@ export const InventoryList: React.FC<{
                 repoEnabled={item.repoEnabled}
                 selectedTarget={selectedTarget}
                 busy={busy}
-                top={top}
-                height={item.height}
                 onInspect={onInspect}
                 onToggleExtension={onToggleExtension}
               />
@@ -751,13 +734,6 @@ export const InventoryList: React.FC<{
             <div
               key={item.key}
               role="listitem"
-              style={{
-                position: 'absolute',
-                top,
-                left: 0,
-                right: 0,
-                height: item.height - ROW_GAP,
-              }}
               className="ext-inventory-more ext-inventory-vrow--child"
             >
               <button
