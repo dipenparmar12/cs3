@@ -1,6 +1,6 @@
 # 2026-12-15 / 2026-12-16 — Engineering Session Summary
 
-Comprehensive record of all changes landed on branch `feat/2026-12-updates` across **18 commits** (`8a85bf0`..`c5068fa`).
+Comprehensive record of all changes landed on branch `feat/2026-12-updates` across **24 commits** (`8a85bf0`..`13bd7ab`).
 
 ---
 
@@ -117,10 +117,50 @@ Comprehensive record of all changes landed on branch `feat/2026-12-updates` acro
 
 ---
 
+## 8. Source Panel Highlights, Sequential Failover & Persisted Group Controls
+
+**Commits:** `b6488c2`, `a641641`, `77064f8`, `6e009e1`, `13bd7ab`
+
+- **Quality & File Size Highlights (`SourcePanel.tsx`, `sources.css`):**
+  - Split `resolutionText` (`1080p`, `720p`, etc.) out of `describe()` and styled quality and file size (`2.03 GB`, `650 MB`, etc.) in plain accent blue (`var(--accent-light, #60a5fa)`) without boxes or size inflation, while keeping ellipsis truncation scoped to `.player-panel__source-desc`.
+- **Sequential One-by-One Source Failover (`sourceFilter.ts`, `playbackSession.ts`, `DetailView.tsx`, `playbackFailover.test.mts`):**
+  - Added shared `orderedSourcesForWalk()` and `nextCandidateSources()` matching `SourcePanel`/`SourcePicker` grouped order (`groupSourcesByOrigin(sortSources(..., 'score'))`), walking strictly to the next item after the failed source and wrapping around until a playable source is found.
+  - Applied the shared walk to both `PlaybackSessionManager` (all failover paths) and `DetailView`'s manual-pick `handlePlaySource` / `onUnplayable` path.
+  - Scoped `preferResumed()` in `skipCurrentSource()` so it only jumps to a freshly resolved release when replacing an expired pinned resume link, preventing mid-walk jumps on previously played titles.
+- **Persisted Group Collapse State & Per-Provider Refresh / Remove (`sourceGroupFold.ts` + tests, `contentService.ts`, `playbackSession.ts`, `main.ts`, `preload.ts`, `SourcePanel.tsx`, `SourcePicker.tsx`, `VideoPlayer.tsx`, `DetailView.tsx`, `App.tsx`, `sources.css`):**
+  - Persisted group fold preferences (`defaultCollapsed`, individually collapsed/expanded origins) and `showFilterBar` in `localStorage` and re-synced on reopen so Collapse all and per-group folds remain consistent across views and reopenings.
+  - Added `SourceQuery.onlyOrigin`, `replaceOriginInCache()`, `clearCachedOrigin()`, and `playbackRefreshSources(sessionId, widen?, origin?, removeOnly?)` to invalidate & re-fetch or remove a single provider/indexer's results without affecting other providers or active playback.
+  - Added quiet Refresh and Remove icon controls to every provider group header in both `SourcePanel` and `DetailView`'s `SourcePicker`.
+- **Mini Player Auto-Hide Panels (`VideoPlayer.tsx`):**
+  - Automatically closes and hides all side panels (`EpisodePanel`, `SourcePanel`, `SubtitlePanel`, `PlayerDownloadPanel`) when entering mini player mode.
+
+---
+
+## 9. MPEG-DASH Inspection, Proxy Rewriting & Native `mpv` Routing
+
+**Commit:** `77064f8`
+
+- **Manifest Hint Propagation (`playbackEngine.ts`, `mediaInspector.ts`):**
+  - Derived `hintM3u8` and `hintDash` from `originUrl` (and `request.isDash`) before calling `MediaInspector.inspect()`, fixing proxied `/stream/<hex>` URLs for `.mpd` manifests that previously lost their `.mpd`/`/dash/` path, bypassed `parseDashManifest()`, and failed in progressive `ffprobe`/`ffmpeg` with `Unable to read to manifest`.
+- **H.265 / HEVC DASH Native Routing (`decisionEngine.ts` + `decisionEngine.test.mts`):**
+  - Updated `shouldRouteToNativeEngine()` to also check `decision.plan.videoAction === 'transcode' || decision.plan.videoAction === 'downscale'`, routing HEVC DASH streams directly to `NATIVE_MPV` under the default `auto` policy instead of falling back to FFmpeg re-encoding.
+- **DASH Manifest Proxy Rewriting (`mediaProxy.ts` + `mediaProxy.test.mts`):**
+  - Decoded XML entities (`&amp;` → `&`) in `<BaseURL>` and segment URL attributes before resolving upstream URLs.
+  - Routed file `<BaseURL>`s (SegmentBase / byte-range DASH) through `/stream/<token>` instead of `/base/<token>/` to prevent trailing-slash 404/403 errors.
+  - Preserved percent-encoded query parameters on `/base/` segment requests while still decoding and validating path segments against traversal.
+
+---
+
 ## Verification Summary (Current Session)
 - `node --experimental-strip-types vite-plugins/sourceLocator.test.mts`: **10/10 passed**
 - `node --experimental-strip-types src/components/devtools/inspectorModel.test.mts`: **13/13 passed**
 - `node --experimental-strip-types src/components/player/seekController.test.mts`: **8/8 passed**
+- `node --experimental-strip-types src/components/player/sourceGroupFold.test.mts`: **passed**
+- `node --experimental-strip-types electron/playbackFailover.test.mts`: **16/16 passed**
+- `node --experimental-strip-types electron/playbackResume.test.mts`: **6/6 passed**
+- `node --experimental-strip-types electron/mediaProxy.test.mts`: **36/36 passed**
+- `node --experimental-strip-types electron/media/decisionEngine.test.mts`: **79/79 passed**
+- `node --experimental-strip-types electron/media/playbackEngine.test.mts`: **10/10 passed**
 - `node --experimental-strip-types electron/media/mpvEmitPolicy.test.mts`: **14/14 passed**
 - `bun run test ipc`: **5/5 passed**
 - `node_modules/.bin/tsc -b`: **passed (0 errors)**
