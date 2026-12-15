@@ -6,7 +6,7 @@ import type { SourceDiagnosis } from '../src/types/diagnostics';
 import type { BufferHealthMetrics } from '../src/types/media';
 import { describeError } from '../src/utils/errors.ts';
 import type { SourceVerdict } from '../src/utils/sourceVerdict.ts';
-import { nextCandidateSources } from '../src/utils/sourceFilter.ts';
+import { nextCandidateSources, originOf } from '../src/utils/sourceFilter.ts';
 
 /**
  * Owns one "the user pressed play" interaction, from the first click to the
@@ -113,6 +113,8 @@ export interface PlaybackSnapshot {
   episodeTitle?: string;
   /** Per source (by infoHash): played or failed in this session. */
   sourceStates?: Record<string, { state: 'played' | 'failed'; reason?: string; verdict?: SourceVerdict }>;
+  /** Set while a single provider/indexer group is being invalidated and refreshed. */
+  refreshingOrigin?: string;
 }
 
 interface Session {
@@ -183,6 +185,7 @@ interface Session {
    * A source only the viewer *chose* and never failed carries nothing.
    */
   sourceStates: Map<string, SourceState>;
+  refreshingOrigin?: string;
 }
 
 /** One source's outcome in this session: it played, or it was tried and failed. */
@@ -264,6 +267,7 @@ export class PlaybackSessionManager {
       title: session.title,
       episodeTitle: session.episodeTitle,
       sourceStates: Object.fromEntries(session.sourceStates),
+      refreshingOrigin: session.refreshingOrigin,
     };
   }
 
@@ -752,16 +756,22 @@ export class PlaybackSessionManager {
   public async refresh(
     sessionId: string,
     /**
-     * Look beyond the providers this title came from.
-     *
-     * Distinct from a plain refresh, which re-asks the same sources. This is
-     * the viewer saying "that was not enough", and it is the only thing that
-     * reaches torrent indexers and providers that never claimed this title.
+     * Look beyond the providers this title came from, refresh a single
+     * provider/indexer (`origin`), or remove its results (`removeOnly`).
      */
-    options: { widen?: boolean } = {}
+    options: { widen?: boolean; origin?: string; removeOnly?: boolean } = {}
   ): Promise<PlaybackSnapshot | null> {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
+    const origin = options.origin?.trim();
+    if (origin) {
+      if (options.removeOnly) {
+        this.removeOriginFromSession(session, origin);
+        return this.snapshot(session);
+      }
+      await this.refreshOrigin(session, origin);
+      return this.snapshot(session);
+    }
     if (options.widen) session.request = widened(session.request);
     await this.discover(session, {
       autoStartWhenDone: false,
@@ -769,6 +779,57 @@ export class PlaybackSessionManager {
       widen: options.widen,
     });
     return this.snapshot(session);
+  }
+
+  /** Removes a single provider/indexer's results from this session and invalidates its cache rows. */
+  private removeOriginFromSession(session: Session, origin: string): TorrentResult[] {
+    const target = origin.toLowerCase();
+    const removedHashes = new Set<string>();
+    const kept: TorrentResult[] = [];
+    for (const source of session.sources) {
+      if (originOf(source).toLowerCase() === target) {
+        if (source.infoHash) removedHashes.add(source.infoHash);
+      } else {
+        kept.push(source);
+      }
+    }
+    for (const hash of removedHashes) {
+      session.unplayable.delete(hash);
+      session.sourceStates.delete(hash);
+    }
+    session.sources = kept;
+    this.content.clearCachedOrigin?.(session.request, origin);
+    this.emit(session);
+    return kept;
+  }
+
+  /**
+   * Invalidates and re-fetches sources for a single provider/indexer without
+   * disturbing other providers' results or the active stream.
+   */
+  private async refreshOrigin(session: Session, origin: string): Promise<void> {
+    const kept = this.removeOriginFromSession(session, origin);
+    session.refreshingOrigin = origin;
+    this.emit(session);
+
+    try {
+      const response = await this.content.getSources(
+        { ...session.request, onlyOrigin: origin },
+        (progress) => {
+          if (session.disposed) return;
+          session.sources = this.keepPinned(session, this.mergeSources(progress.results, kept));
+          this.emit(session);
+        },
+        { bypassCache: true, autoWiden: false }
+      );
+      if (session.disposed) return;
+      session.sources = this.keepPinned(session, this.mergeSources(response.sources, kept));
+    } finally {
+      if (!session.disposed && session.refreshingOrigin === origin) {
+        session.refreshingOrigin = undefined;
+        this.emit(session);
+      }
+    }
   }
 
   /**

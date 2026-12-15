@@ -236,6 +236,12 @@ interface VideoPlayerProps {
      */
     onSourceUnplayable?: (reason: string, verdict?: SourceVerdict) => void;
     onRefresh: () => void;
+    /** Invalidates and re-fetches sources for a single provider/indexer. */
+    onRefreshOrigin?: (origin: string) => void;
+    /** Removes a single provider/indexer's results from the list and cache. */
+    onRemoveOrigin?: (origin: string) => void;
+    /** The provider/indexer currently being refreshed, if any. */
+    refreshingOrigin?: string;
     /**
      * Look beyond the providers this title was found on — every other
      * installed provider, plus the torrent indexers.
@@ -6193,6 +6199,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             setSourcePanelOpen(false);
           }}
           onRefresh={sourceSession.onRefresh}
+          onRefreshOrigin={sourceSession.onRefreshOrigin}
+          onRemoveOrigin={sourceSession.onRemoveOrigin}
+          refreshingOrigin={sourceSession.refreshingOrigin}
           onWiden={sourceSession.onWiden}
           canWiden={sourceSession.canWiden}
           widened={sourceSession.widened}

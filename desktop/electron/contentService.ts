@@ -76,6 +76,7 @@ const WALK_BUDGET_MS = 45_000;
 import { describeError } from '../src/utils/errors.ts';
 import type { PageSnapshotStore } from './cs3/pageSnapshot.ts';
 import { tidyReleaseName } from '../src/utils/releaseName.ts';
+import { originOf } from '../src/utils/sourceFilter.ts';
 
 /** The catalogue's answer to "what is this title", as `TitleEnricher` gives it. */
 export interface CanonicalTitle {
@@ -177,6 +178,11 @@ export interface SourceQuery {
    * looking" after a ranked walk stopped early.
    */
   exhaustive?: boolean;
+  /**
+   * Restricts discovery to one provider or indexer (case-insensitive origin
+   * name) and replaces only that origin's cached rows, for per-source refresh.
+   */
+  onlyOrigin?: string;
 }
 
 export interface SourceResponse {
@@ -1094,6 +1100,42 @@ export class ContentService {
     );
   }
 
+  /** Invalidates cached sources for a single provider/indexer on this title/episode. */
+  public clearCachedOrigin(request: SourceQuery, origin: string): void {
+    const base = stripQuery(request.mediaUrl);
+    if (!base || base.startsWith('magnet:') || !origin.trim()) return;
+    const fromUrl = parseEpisodeParams(request.mediaUrl);
+    this.replaceOriginInCache(
+      base,
+      origin.trim(),
+      [],
+      request.season ?? fromUrl.season,
+      request.episode ?? fromUrl.episode
+    );
+  }
+
+  /**
+   * Replaces only one origin's rows inside any cached entry for this title/episode,
+   * leaving every other provider's cached sources intact.
+   */
+  private replaceOriginInCache(
+    base: string,
+    origin: string,
+    fresh: TorrentResult[],
+    season?: number,
+    episode?: number
+  ): void {
+    const target = origin.toLowerCase();
+    for (const key of [this.cacheUrlFor(base, 'origin'), this.cacheUrlFor(base, 'all')]) {
+      const existing = this.cache.peek(key, season, episode);
+      if (!existing.hit) continue;
+      const kept = existing.fresh.filter((s) => originOf(s).toLowerCase() !== target);
+      const next = [...fresh, ...kept];
+      if (next.length > 0) this.cache.write(key, next, season, episode);
+      else this.cache.forget([key], season, episode);
+    }
+  }
+
   /**
    * Hears about every discovery that found something, keyed by page address.
    *
@@ -1120,6 +1162,7 @@ export class ContentService {
       // so "search everywhere" would be answered by the narrow result that just
       // came back — the button would appear to do nothing.
       request.scope ?? 'origin',
+      request.onlyOrigin?.toLowerCase() ?? '',
       // And so is whether an empty answer may widen itself, for the same
       // reason one level down. The prefetcher deliberately does not escalate;
       // without this it would share a slot with the play that does, and the
@@ -1426,14 +1469,46 @@ export class ContentService {
       };
     }
 
+    const onlyOrigin = request.onlyOrigin?.trim() || undefined;
+    const originNorm = onlyOrigin?.toLowerCase();
+
     // An extension provider already knows its own links; there is nothing to
     // search for. Asking indexers for a title the provider serves directly
     // would be slower and worse than what the provider just handed us.
-    if (base.startsWith('cs3ext://') && requestedScope === 'origin') {
+    if (
+      base.startsWith('cs3ext://') &&
+      (onlyOrigin
+        ? parseExtensionUrl(base)?.provider.toLowerCase() === originNorm
+        : requestedScope === 'origin')
+    ) {
       // Season and episode are forwarded because the URL may address the show
       // rather than the episode — the detail view hands over an episode handle,
       // but a quick-play straight from a search row does not.
       const { sources, diagnosis } = await this.extensionSources(base, season, episode);
+
+      if (onlyOrigin) {
+        this.replaceOriginInCache(base, onlyOrigin, sources, season, episode);
+        onProgress?.({
+          results: sources,
+          settled: 1,
+          totalRelevant: 1,
+          lastIndexerName: onlyOrigin,
+          done: true,
+        });
+        return {
+          sources,
+          filtered: [],
+          indexerOutcomes: [],
+          emptyReason:
+            sources.length === 0
+              ? (diagnosis?.summary ?? `${onlyOrigin} returned no playable links for this item.`)
+              : undefined,
+          diagnosis: sources.length === 0 ? diagnosis : undefined,
+          query: { title: request.titleOverride ?? '', season, episode },
+          scopeUsed: requestedScope,
+          canWiden: requestedScope === 'origin',
+        };
+      }
 
       /**
        * The provider that produced this row has nothing, so the narrow answer
@@ -1633,15 +1708,28 @@ export class ContentService {
      * find peers first — so they are streamed into progress as they land rather
      * than appended once the indexers finish.
      */
-    const indexerScope = this.scope.resolveIndexers(
-      this.registry.getConfigs().filter((c) => c.enabled).map((c) => c.id)
-    );
-    const allowedIndexers = new Set(indexerScope.allowed);
+    const enabledIndexerConfigs = this.registry.getConfigs().filter((c) => c.enabled);
+    const enabledProviders = await this.plugins.listEnabledProviders();
 
-    const providerScope = this.scope.resolveProviders(
-      await this.plugins.listEnabledProviders()
+    const indexerScope = this.scope.resolveIndexers(enabledIndexerConfigs.map((c) => c.id));
+    const allowedIndexers = new Set(
+      originNorm
+        ? enabledIndexerConfigs
+            .filter(
+              (c) =>
+                c.name.toLowerCase() === originNorm ||
+                c.id.toLowerCase() === originNorm
+            )
+            .map((c) => c.id)
+        : indexerScope.allowed
     );
-    const allowedProviders = new Set(providerScope.allowed);
+
+    const providerScope = this.scope.resolveProviders(enabledProviders);
+    const allowedProviders = new Set(
+      originNorm
+        ? enabledProviders.filter((p) => p.toLowerCase() === originNorm)
+        : providerScope.allowed
+    );
 
     /**
      * The providers this row came from.
@@ -1654,24 +1742,34 @@ export class ContentService {
       ...(base.startsWith('cs3ext://') ? [base] : []),
       ...(this.alternateRoutes.get(base) ?? []),
     ].filter((route) => {
-      if (!providerScope.narrowed) return true;
+      if (!originNorm && !providerScope.narrowed) return true;
       const ref = parseExtensionUrl(route);
-      return ref ? allowedProviders.has(ref.provider) : false;
+      if (!ref) return false;
+      return originNorm
+        ? ref.provider.toLowerCase() === originNorm
+        : allowedProviders.has(ref.provider);
     });
 
     // The decision itself is pure and lives in `cs3/sourceScope.ts`, where it
     // can be tested — every wrong answer here still plays something, so a
     // regression shows up months later as "the app got slower again".
     const plan = planSourceScope({
-      requested: requestedScope,
+      requested: onlyOrigin ? 'all' : requestedScope,
       routes,
       hasTitle: Boolean(title),
       providersNarrowedToNothing: providerScope.narrowed && allowedProviders.size === 0,
       indexersExcluded: indexerScope.narrowed && allowedIndexers.size === 0,
     });
-    const { scopeUsed, askIndexers } = plan;
-    const needProviderSearch = plan.searchAllProviders;
-    const targetProviders = providerScope.narrowed ? providerScope.allowed : undefined;
+    const scopeUsed = onlyOrigin ? requestedScope : plan.scopeUsed;
+    const askIndexers = onlyOrigin ? allowedIndexers.size > 0 : plan.askIndexers;
+    const needProviderSearch = onlyOrigin
+      ? routes.length === 0 && allowedProviders.size > 0
+      : plan.searchAllProviders;
+    const targetProviders = originNorm
+      ? [...allowedProviders]
+      : providerScope.narrowed
+        ? providerScope.allowed
+        : undefined;
     const providerList = needProviderSearch
       ? this.plugins.narrowToEnabled(targetProviders)
       : [];
@@ -1859,7 +1957,7 @@ export class ContentService {
                     }
                   },
                   options.signal,
-                  { ignoreCooldown: Boolean(request.exhaustive) }
+                  { ignoreCooldown: Boolean(request.exhaustive || onlyOrigin) }
                 ),
             }).then((outcome) => {
               walk = outcome;
@@ -1922,7 +2020,9 @@ export class ContentService {
         : {}),
     };
 
-    if (response.sources.length === 0) {
+    if (onlyOrigin) {
+      this.replaceOriginInCache(base, onlyOrigin, response.sources, season, episode);
+    } else if (response.sources.length === 0) {
       // A merged catalogue row whose originating providers had nothing. Same
       // argument as the `cs3ext://` path above: the saving is on an answer that
       // cannot be played.

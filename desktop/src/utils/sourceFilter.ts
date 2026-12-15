@@ -289,13 +289,17 @@ export function originSlug(origin: string): string {
   return origin.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
+export function originOf(source: TorrentResult): string {
+  // A row several indexers listed reads 'Torrentio, The Pirate Bay': the first names it.
+  return (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
+}
+
 export function groupSourcesByOrigin(
   sources: TorrentResult[]
 ): Array<{ origin: string; sources: TorrentResult[] }> {
   const groups = new Map<string, TorrentResult[]>();
   for (const source of sources) {
-    // A row several indexers listed reads 'Torrentio, The Pirate Bay': the first names it.
-    const origin = (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
+    const origin = originOf(source);
     const list = groups.get(origin) ?? [];
     list.push(source);
     groups.set(origin, list);

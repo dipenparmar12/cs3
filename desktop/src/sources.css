@@ -4021,9 +4021,12 @@
   margin-bottom: 0;
   scroll-margin-top: 0.25rem;
 }
-.player-panel--sources .source-group__head {
+.player-panel--sources .source-group__bar {
+  position: sticky;
   top: 0;
   z-index: 2;
+}
+.player-panel--sources .source-group__head {
   padding: 0.36rem 0.55rem;
   border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.07));
   background: #141926;
@@ -14268,9 +14271,13 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .source-picker__group-chip { cursor: pointer; }
 .source-picker__group-chip span { margin-left: 0.25rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .source-group { margin-bottom: 0.5rem; }
-.source-group__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 0.4rem; width: 100%; padding: 0.45rem 0.6rem; border: 0; border-radius: 8px; background: var(--bg-card); color: var(--text-main); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.source-group__bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 0.25rem; }
+.source-group__head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4rem; width: 100%; padding: 0.45rem 0.6rem; border: 0; border-radius: 8px; background: var(--bg-card); color: var(--text-main); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .source-group__head:hover { background: var(--control-ambient-hover); }
 .source-group__count { margin-left: auto; font-weight: 400; font-size: 0.8rem; color: var(--text-muted); }
+.source-group__refresh { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; transition: color var(--duration-fast, 120ms) ease, background-color var(--duration-fast, 120ms) ease; }
+.source-group__refresh:hover:not(:disabled) { color: var(--text-main); background: var(--control-ambient-hover, rgba(255, 255, 255, 0.08)); }
+.source-group__refresh:disabled { opacity: 0.45; cursor: default; }
 /* A possible mismatch (contentValidation.ts): said once, with the way out. */
 .player__mismatch { position: absolute; left: 50%; top: 5.5rem; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; max-width: min(640px, calc(100% - 2rem)); padding: 0.6rem 0.75rem 0.6rem 1rem; border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 10px; background: rgba(15, 17, 24, 0.92); color: #fde68a; font-size: 0.85rem; }
 .player__mismatch > span { flex: 1 1 16rem; }

@@ -14,7 +14,7 @@ import { RECOVERY_SEARCH_MS, sameWorkMatches } from '../utils/sameWork';
 import type { TorrentResult } from '../types/torrent';
 import type { PlaybackSnapshot } from '../../electron/playbackSession';
 import { SourcePicker, type SourcePickerData } from '../components/SourcePicker';
-import { nextCandidateSources } from '../utils/sourceFilter';
+import { nextCandidateSources, originOf } from '../utils/sourceFilter';
 import {
   episodeKey,
   loadWatchState,
@@ -452,6 +452,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
     canWiden: boolean;
     /** The app asked everything else on its own; the picker says so. */
     widened: boolean;
+    /** Set while one provider/indexer group is being invalidated and refreshed. */
+    refreshingOrigin?: string;
   } | null>(null);
   const discoveryRef = useRef<string | null>(null);
   /**
@@ -1171,6 +1173,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
             // about to answer.
             canWiden: snapshot.canWiden,
             widened: snapshot.widened,
+            refreshingOrigin: snapshot.refreshingOrigin,
           }
         : current
     );
@@ -1219,6 +1222,41 @@ export const DetailView: React.FC<DetailViewProps> = ({
     if (!id) return;
     setDiscovery((current) => (current ? { ...current, done: false, cancelled: false } : current));
     void window.cloudstream?.playbackRefreshSources?.(id, true);
+  }, []);
+
+  const refreshOriginSources = useCallback((origin: string) => {
+    const id = discoveryRef.current;
+    if (!id) return;
+    const target = sourceTargetRef.current;
+    if (target) {
+      const prev = retainedSources.current.get(target.key) ?? [];
+      const norm = origin.toLowerCase();
+      retainedSources.current.set(
+        target.key,
+        prev.filter((s) => originOf(s).toLowerCase() !== norm)
+      );
+    }
+    setDiscovery((current) => (current ? { ...current, refreshingOrigin: origin } : current));
+    void window.cloudstream?.playbackRefreshSources?.(id, false, origin);
+  }, []);
+
+  const removeOriginSources = useCallback((origin: string) => {
+    const id = discoveryRef.current;
+    const target = sourceTargetRef.current;
+    const norm = origin.toLowerCase();
+    if (target) {
+      const prev = retainedSources.current.get(target.key) ?? [];
+      retainedSources.current.set(
+        target.key,
+        prev.filter((s) => originOf(s).toLowerCase() !== norm)
+      );
+    }
+    setPickerData((current) =>
+      current
+        ? { ...current, sources: current.sources.filter((s) => originOf(s).toLowerCase() !== norm) }
+        : current
+    );
+    if (id) void window.cloudstream?.playbackRefreshSources?.(id, false, origin, true);
   }, []);
 
   const openSources = useCallback(
@@ -2590,6 +2628,9 @@ export const DetailView: React.FC<DetailViewProps> = ({
         onPlay={handlePlaySource}
         onDownload={handleDownloadSource}
         onRetry={() => openSources(pendingEpisode, { refresh: true })}
+        onRefreshOrigin={refreshOriginSources}
+        onRemoveOrigin={removeOriginSources}
+        refreshingOrigin={discovery?.refreshingOrigin}
         onClearCache={() => void clearCachedSources()}
         notice={pickerNotice}
         onWiden={widenSources}

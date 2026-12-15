@@ -528,7 +528,9 @@ export interface CloudStreamElectronAPI {
    */
   playbackRefreshSources: (
     sessionId: string,
-    widen?: boolean
+    widen?: boolean,
+    origin?: string,
+    removeOnly?: boolean
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
   /**
    * Finds sources without starting one — the detail screen's picker.
@@ -2333,8 +2335,8 @@ const api: CloudStreamElectronAPI = {
     ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict),
   playbackSelectSource: (sessionId, infoHash) =>
     ipcRenderer.invoke('playback:selectSource', sessionId, infoHash),
-  playbackRefreshSources: (sessionId, widen) =>
-    ipcRenderer.invoke('playback:refreshSources', sessionId, widen ?? false),
+  playbackRefreshSources: (sessionId, widen, origin, removeOnly) =>
+    ipcRenderer.invoke('playback:refreshSources', sessionId, widen ?? false, origin, removeOnly ?? false),
   startSourceDiscovery: (request, title, episodeTitle, options) =>
     ipcRenderer.invoke('playback:startDiscovery', request, title, episodeTitle, options),
   playbackCancelSourceSearch: (sessionId) =>

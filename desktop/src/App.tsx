@@ -37,6 +37,7 @@ import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
 import type { DownloadRequestResult, DownloadTask } from './types/download';
 import { buildDownloadTask } from './utils/downloadIdentity';
+import { originOf } from './utils/sourceFilter';
 import type { TorrentResult } from './types/torrent';
 import type { ResumeTarget } from './types/player';
 import type { TitleVideo } from './types/metadata';
@@ -1845,6 +1846,16 @@ export const App: React.FC = () => {
     window.cloudstream?.playbackRefreshSources(sessionRef.current.id);
   }, []);
 
+  const handleRefreshOrigin = useCallback((origin: string) => {
+    if (!sessionRef.current) return;
+    window.cloudstream?.playbackRefreshSources(sessionRef.current.id, false, origin);
+  }, []);
+
+  const handleRemoveOrigin = useCallback((origin: string) => {
+    if (!sessionRef.current) return;
+    window.cloudstream?.playbackRefreshSources(sessionRef.current.id, false, origin, true);
+  }, []);
+
   /**
    * Ask beyond the providers this title was found on.
    *
@@ -1889,20 +1900,54 @@ export const App: React.FC = () => {
     total: number;
     done: boolean;
     error?: string;
+    origin?: string;
   } | null>(null);
-  const playbackRefreshRef = useRef<string | null>(null);
+  const playbackRefreshRef = useRef<{ id: string; origin?: string } | null>(null);
 
-  const handleRefreshPlaybackSources = useCallback(async () => {
+  const handleRemovePlaybackOrigin = useCallback((origin: string) => {
+    const norm = origin.trim().toLowerCase();
+    if (!norm) return;
+    setPlayback((request) =>
+      request?.sources
+        ? {
+            ...request,
+            sources: {
+              ...request.sources,
+              list: request.sources.list.filter((s) => originOf(s).toLowerCase() !== norm),
+            },
+          }
+        : request
+    );
+  }, []);
+
+  const handleRefreshPlaybackSources = useCallback(async (origin?: string) => {
     const current = playbackRef.current;
     if (!current || !window.cloudstream) return;
 
-    setPlaybackRefresh({ sessionId: '', searched: 0, total: 0, done: false });
+    const targetOrigin = origin?.trim() || undefined;
+    if (targetOrigin) {
+      const norm = targetOrigin.toLowerCase();
+      setPlayback((request) =>
+        request?.sources
+          ? {
+              ...request,
+              sources: {
+                ...request.sources,
+                list: request.sources.list.filter((s) => originOf(s).toLowerCase() !== norm),
+              },
+            }
+          : request
+      );
+    }
+
+    setPlaybackRefresh({ sessionId: '', searched: 0, total: 0, done: false, origin: targetOrigin });
 
     const response = await window.cloudstream.startSourceDiscovery(
       {
         mediaUrl: current.progress?.mediaUrl ?? current.streamUrl,
         season: current.progress?.season,
         episode: current.progress?.episode,
+        ...(targetOrigin ? { onlyOrigin: targetOrigin } : {}),
       },
       current.title,
       current.episodeTitle,
@@ -1925,12 +1970,13 @@ export const App: React.FC = () => {
       return;
     }
 
-    playbackRefreshRef.current = response.snapshot.sessionId;
+    playbackRefreshRef.current = { id: response.snapshot.sessionId, origin: targetOrigin };
     setPlaybackRefresh({
       sessionId: response.snapshot.sessionId,
       searched: 0,
       total: response.snapshot.totalIndexers ?? 0,
       done: false,
+      origin: targetOrigin,
     });
   }, []);
 
@@ -1946,7 +1992,8 @@ export const App: React.FC = () => {
     if (!refreshSessionId) return;
 
     const dispose = window.cloudstream?.onPlaybackUpdate((snapshot) => {
-      if (snapshot.sessionId !== playbackRefreshRef.current) return;
+      const activeRefresh = playbackRefreshRef.current;
+      if (!activeRefresh || snapshot.sessionId !== activeRefresh.id) return;
 
       setPlaybackRefresh((state) =>
         state && state.sessionId === snapshot.sessionId
@@ -1961,11 +2008,18 @@ export const App: React.FC = () => {
 
       // The active source is preserved across a refresh: the viewer asked for
       // more choices, not for their film to be restarted from a new link.
-      setPlayback((request) =>
-        request?.sources
-          ? { ...request, sources: { ...request.sources, list: snapshot.sources } }
-          : request
-      );
+      setPlayback((request) => {
+        if (!request?.sources) return request;
+        if (activeRefresh.origin) {
+          const norm = activeRefresh.origin.toLowerCase();
+          const kept = request.sources.list.filter((s) => originOf(s).toLowerCase() !== norm);
+          return {
+            ...request,
+            sources: { ...request.sources, list: [...snapshot.sources, ...kept] },
+          };
+        }
+        return { ...request, sources: { ...request.sources, list: snapshot.sources } };
+      });
     });
 
     return dispose;
@@ -2399,6 +2453,9 @@ export const App: React.FC = () => {
                 onPlayNow: handlePlayNow,
                 onSelectSource: handleSelectSource,
                 onRefresh: handleRefreshSources,
+                onRefreshOrigin: handleRefreshOrigin,
+                onRemoveOrigin: handleRemoveOrigin,
+                refreshingOrigin: session.snapshot.refreshingOrigin,
                 onWiden: handleWidenSources,
                 canWiden: session.snapshot.canWiden,
                 widened: session.snapshot.widened,
@@ -2515,7 +2572,11 @@ export const App: React.FC = () => {
                       attempts: [],
                       onPlayNow: () => {},
                       onSelectSource: playback.sources.onSelect,
-                      onRefresh: handleRefreshPlaybackSources,
+                      onRefresh: () => void handleRefreshPlaybackSources(),
+                      onRefreshOrigin: (origin) => void handleRefreshPlaybackSources(origin),
+                      onRemoveOrigin: handleRemovePlaybackOrigin,
+                      refreshingOrigin:
+                        playbackRefresh && !playbackRefresh.done ? playbackRefresh.origin : undefined,
                       onSourceUnplayable: playback.sources.onUnplayable,
                       onDownloadSource: playback.sources.onDownload,
                     }

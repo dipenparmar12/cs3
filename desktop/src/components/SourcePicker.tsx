@@ -30,7 +30,16 @@ import {
   type SourceFilterState,
 } from '../utils/sourceFilter';
 import { formatBytes } from '../utils/format';
-import { foldNewGroups } from './player/sourceGroupFold';
+import {
+  collapseAllOrigins,
+  expandAllOrigins,
+  expandOriginFold,
+  isOriginCollapsed,
+  loadFoldState,
+  saveFoldState,
+  toggleOriginFold,
+  type SourceGroupFoldState,
+} from './player/sourceGroupFold';
 
 export interface SourcePickerData {
   sources: TorrentResult[];
@@ -105,6 +114,12 @@ interface SourcePickerProps {
    * from extensions the viewer never chose.
    */
   widened?: boolean;
+  /** Invalidates and re-fetches sources for a single provider/indexer. */
+  onRefreshOrigin?: (origin: string) => void;
+  /** Removes a single provider/indexer's results from the list and cache. */
+  onRemoveOrigin?: (origin: string) => void;
+  /** The provider/indexer currently being refreshed, if any. */
+  refreshingOrigin?: string;
 }
 
 /** Seeder count is the strongest predictor of whether a stream will actually start. */
@@ -140,6 +155,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
   isOpen, isLoading, data, error, contextLabel, onClose, onPlay, onDownload, onRetry,
   searching = false, searched = 0, totalSources = 0, cancelled = false, onCancelSearch,
   onWiden, canWiden = false, widened = false, onClearCache, notice,
+  onRefreshOrigin, onRemoveOrigin, refreshingOrigin,
 }) => {
   const [showFiltered, setShowFiltered] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -214,15 +230,21 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
    */
   const groups = useMemo(() => groupSourcesByOrigin(displayedSources), [displayedSources]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
-  const [collapsedOrigins, setCollapsedOrigins] = useState<Set<string>>(() => new Set());
-  const seenOriginsRef = React.useRef<Set<string>>(new Set());
+  const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => loadFoldState());
+  const updateFoldState = useCallback(
+    (updater: (prev: SourceGroupFoldState) => SourceGroupFoldState) => {
+      setFoldState((prev) => {
+        const next = updater(prev);
+        if (next !== prev) saveFoldState(next);
+        return next;
+      });
+    },
+    []
+  );
   useEffect(() => {
-    const origins = groups.map((g) => g.origin);
-    setCollapsedOrigins((current) =>
-      foldNewGroups(current, seenOriginsRef.current, origins, displayedSources.length, undefined),
-    );
-    for (const origin of origins) seenOriginsRef.current.add(origin);
-  }, [groups, displayedSources.length]);
+    if (!isOpen) return;
+    setFoldState(loadFoldState());
+  }, [isOpen]);
 
   const renderSourceRow = (source: TorrentResult, index: number) => {
       const isExpanded = expandedHash === source.infoHash;
@@ -644,11 +666,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                     type="button"
                     className="chip source-picker__group-chip"
                     onClick={() => {
-                      setCollapsedOrigins((now) => {
-                        const next = new Set(now);
-                        next.delete(group.origin);
-                        return next;
-                      });
+                      updateFoldState((now) => expandOriginFold(now, group.origin));
                       requestAnimationFrame(() =>
                         document
                           .getElementById(`source-group-${originSlug(group.origin)}`)
@@ -659,13 +677,13 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                     {group.origin} <span>{group.sources.length}</span>
                   </button>
                 ))}
-                <button type="button" className="link-button" onClick={() => setCollapsedOrigins(new Set())}>
+                <button type="button" className="link-button" onClick={() => updateFoldState(() => expandAllOrigins())}>
                   Expand all
                 </button>
                 <button
                   type="button"
                   className="link-button"
-                  onClick={() => setCollapsedOrigins(new Set(groups.map((g) => g.origin)))}
+                  onClick={() => updateFoldState(() => collapseAllOrigins())}
                 >
                   Collapse all
                 </button>
@@ -673,32 +691,60 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             )}
 
             <div className="source-picker__scroll">
-              {groups.length <= 1 ? (
+              {groups.length <= 1 && !onRefreshOrigin && !onRemoveOrigin ? (
                 <ul className="source-list">{displayedSources.map((source, index) => renderSourceRow(source, index))}</ul>
               ) : (
-                groups.map((group) => {
-                  const folded = collapsedOrigins.has(group.origin);
+                groups.map((group, groupIndex) => {
+                  const folded = isOriginCollapsed(
+                    foldState,
+                    group.origin,
+                    groupIndex,
+                    displayedSources.length,
+                    undefined
+                  );
+                  const isRefreshing =
+                    Boolean(refreshingOrigin) &&
+                    refreshingOrigin!.toLowerCase() === group.origin.toLowerCase();
                   return (
                     <section key={group.origin} id={`source-group-${originSlug(group.origin)}`} className="source-group">
-                      <button
-                        type="button"
-                        className="source-group__head"
-                        aria-expanded={!folded}
-                        onClick={() =>
-                          setCollapsedOrigins((now) => {
-                            const next = new Set(now);
-                            if (next.has(group.origin)) next.delete(group.origin);
-                            else next.add(group.origin);
-                            return next;
-                          })
-                        }
-                      >
-                        {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                        {group.origin}
-                        <span className="source-group__count">
-                          {group.sources.length} source{group.sources.length === 1 ? '' : 's'}
-                        </span>
-                      </button>
+                      <div className="source-group__bar">
+                        <button
+                          type="button"
+                          className="source-group__head"
+                          aria-expanded={!folded}
+                          onClick={() => updateFoldState((now) => toggleOriginFold(now, group.origin, folded))}
+                        >
+                          {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                          <span className="source-group__name">{group.origin}</span>
+                          <span className="source-group__count">
+                            {group.sources.length} source{group.sources.length === 1 ? '' : 's'}
+                          </span>
+                        </button>
+                        {onRefreshOrigin && (
+                          <button
+                            type="button"
+                            className="source-group__refresh"
+                            onClick={() => onRefreshOrigin(group.origin)}
+                            disabled={Boolean(refreshingOrigin)}
+                            title={`Refresh ${group.origin} sources (clears cached links)`}
+                            aria-label={`Refresh ${group.origin} sources`}
+                          >
+                            <RefreshCw size={13} className={isRefreshing ? 'spin' : undefined} />
+                          </button>
+                        )}
+                        {onRemoveOrigin && (
+                          <button
+                            type="button"
+                            className="source-group__refresh"
+                            onClick={() => onRemoveOrigin(group.origin)}
+                            disabled={Boolean(refreshingOrigin)}
+                            title={`Remove ${group.origin} results`}
+                            aria-label={`Remove ${group.origin} results`}
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
                       {!folded && (
                         <ul className="source-list">
                           {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}

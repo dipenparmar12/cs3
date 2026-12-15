@@ -496,6 +496,94 @@ test('skipCurrentSource does not jump to a resume match when skipping an ordinar
   assert.deepEqual(offered, [['a2'], ['b1']]);
 });
 
+test('refresh with origin invalidates and replaces only that provider while preserving others', async () => {
+  const mk = (id: string, providerName: string, score: number): TorrentResult =>
+    ({
+      title: `${providerName} ${id}`,
+      infoHash: id,
+      directUrl: `https://cdn.example/${id}.mp4`,
+      seeders: 0,
+      score,
+      providerName,
+      indexerName: providerName,
+    }) as TorrentResult;
+
+  const initial = [
+    mk('a-old', 'ProviderA', 100),
+    mk('b-keep', 'ProviderB', 90),
+  ];
+  const freshA = [mk('a-new', 'ProviderA', 100)];
+  const asked: Array<{ onlyOrigin?: string; bypassCache?: boolean }> = [];
+  const { content } = stubContent(new Set(['a-new', 'b-keep']));
+  Object.assign(content, {
+    getSources: (
+      request: { onlyOrigin?: string },
+      _onProgress?: unknown,
+      options?: { bypassCache?: boolean }
+    ) => {
+      asked.push({ onlyOrigin: request.onlyOrigin, bypassCache: options?.bypassCache });
+      return Promise.resolve({ sources: freshA, canWiden: false });
+    },
+  });
+
+  const manager = new PlaybackSessionManager(content);
+  const id = persistentSessionWith(manager, initial);
+  // Mark a-old as failed before refreshing ProviderA.
+  await manager.skipCurrentSource(id, 'HTTP 404');
+
+  const after = await manager.refresh(id, { origin: 'ProviderA' });
+  assert.deepEqual(asked.at(-1), { onlyOrigin: 'ProviderA', bypassCache: true });
+  const hashes = after?.sources.map((s) => s.infoHash) ?? [];
+  assert.ok(hashes.includes('a-new'), 'fresh ProviderA source must be present');
+  assert.ok(!hashes.includes('a-old'), 'stale ProviderA source must be removed');
+  assert.ok(hashes.includes('b-keep'), 'other provider sources must remain untouched');
+  assert.equal(after?.sourceStates?.['a-old'], undefined, 'old failed state for refreshed provider is cleared');
+  assert.equal(after?.refreshingOrigin, undefined, 'refreshingOrigin clears once done');
+});
+
+test('refresh with origin and removeOnly removes only that provider without re-fetching', async () => {
+  const mk = (id: string, providerName: string, score: number): TorrentResult =>
+    ({
+      title: `${providerName} ${id}`,
+      infoHash: id,
+      directUrl: `https://cdn.example/${id}.mp4`,
+      seeders: 0,
+      score,
+      providerName,
+      indexerName: providerName,
+    }) as TorrentResult;
+
+  const initial = [
+    mk('a-1', 'ProviderA', 100),
+    mk('b-1', 'ProviderB', 90),
+  ];
+  let fetched = 0;
+  const cleared: string[] = [];
+  const { content } = stubContent(new Set(['a-1', 'b-1']));
+  Object.assign(content, {
+    getSources: () => {
+      fetched++;
+      return Promise.resolve({ sources: [], canWiden: false });
+    },
+    clearCachedOrigin: (_req: unknown, origin: string) => {
+      cleared.push(origin);
+    },
+  });
+
+  const manager = new PlaybackSessionManager(content);
+  const id = persistentSessionWith(manager, initial);
+  fetched = 0;
+
+  const after = await manager.refresh(id, { origin: 'ProviderA', removeOnly: true });
+  assert.equal(fetched, 0, 'removeOnly must not trigger a network re-fetch');
+  assert.deepEqual(cleared, ['ProviderA'], 'cache entries for ProviderA must be invalidated');
+  assert.deepEqual(
+    after?.sources.map((s) => s.infoHash),
+    ['b-1'],
+    'only ProviderB should remain'
+  );
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try {

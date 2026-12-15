@@ -4486,9 +4486,12 @@ ipcMain.handle(
    * every enabled provider and every torrent indexer — the superset, entered
    * deliberately rather than by accident.
    */
-  async (_, sessionId: string, widen = false) => {
+  async (_, sessionId: string, widen = false, origin?: string, removeOnly = false) => {
     try {
-      return { ok: true, snapshot: await playbackSessions.refresh(sessionId, { widen }) };
+      return {
+        ok: true,
+        snapshot: await playbackSessions.refresh(sessionId, { widen, origin, removeOnly }),
+      };
     } catch (error) {
       return { ...fail(error), snapshot: null };
     }
