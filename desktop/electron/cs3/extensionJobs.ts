@@ -101,7 +101,14 @@ export interface ExtensionJobQueueOptions {
 /** Finished jobs kept so the tray can say what happened, oldest dropped first. */
 const MAX_FINISHED = 60;
 
-export const DEFAULT_JOB_CONCURRENCY = 3;
+export const MIN_JOB_CONCURRENCY = 1;
+export const DEFAULT_JOB_CONCURRENCY = 5;
+export const MAX_JOB_CONCURRENCY = 20;
+
+export function clampJobConcurrency(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_JOB_CONCURRENCY;
+  return Math.max(MIN_JOB_CONCURRENCY, Math.min(MAX_JOB_CONCURRENCY, Math.round(value)));
+}
 
 export function targetOf(request: ExtensionJobRequest): string {
   switch (request.kind) {
@@ -165,7 +172,7 @@ export interface RefusedRequest {
 
 export class ExtensionJobQueue {
   private readonly run: JobRunner;
-  private readonly concurrency: number;
+  private concurrency: number;
   private readonly notify?: (snapshot: ExtensionJobsSnapshot) => void;
   private readonly now: () => number;
 
@@ -184,9 +191,21 @@ export class ExtensionJobQueue {
 
   constructor(options: ExtensionJobQueueOptions) {
     this.run = options.run;
-    this.concurrency = Math.max(1, options.concurrency ?? DEFAULT_JOB_CONCURRENCY);
+    this.concurrency = clampJobConcurrency(options.concurrency);
     this.notify = options.notify;
     this.now = options.now ?? Date.now;
+  }
+
+  public getConcurrency(): number {
+    return this.concurrency;
+  }
+
+  /** Updates the parallel job limit and immediately pumps waiting work if raised. */
+  public setConcurrency(limit: number): void {
+    const next = clampJobConcurrency(limit);
+    if (next === this.concurrency) return;
+    this.concurrency = next;
+    this.pump();
   }
 
   /**

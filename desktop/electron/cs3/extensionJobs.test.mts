@@ -2,7 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  clampJobConcurrency,
+  DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
+  MAX_JOB_CONCURRENCY,
+  MIN_JOB_CONCURRENCY,
   targetOf,
   type ExtensionJobRequest,
   type JobOutcome,
@@ -352,4 +356,31 @@ test('whenSettled on work already finished answers at once', async () => {
   await gate.finish('ext:a');
   const jobs = await queue.whenSettled(ids);
   assert.equal(jobs[0].state, 'done');
+});
+
+test('default concurrency is 5 and setConcurrency clamps and pumps waiting jobs immediately', async () => {
+  assert.equal(DEFAULT_JOB_CONCURRENCY, 5);
+  assert.equal(clampJobConcurrency(undefined), 5);
+  assert.equal(clampJobConcurrency(0), MIN_JOB_CONCURRENCY);
+  assert.equal(clampJobConcurrency(99), MAX_JOB_CONCURRENCY);
+  assert.equal(clampJobConcurrency(10), 10);
+
+  const gate = gatedRunner();
+  const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 2 });
+  queue.enqueue([install('a'), install('b'), install('c'), install('d')]);
+  assert.equal(queue.snapshot().running, 2);
+  assert.equal(queue.snapshot().queued, 2);
+
+  queue.setConcurrency(10);
+  assert.equal(queue.getConcurrency(), 10);
+  assert.equal(queue.snapshot().running, 4);
+  assert.equal(queue.snapshot().queued, 0);
+
+  await Promise.all([
+    gate.finish('ext:a'),
+    gate.finish('ext:b'),
+    gate.finish('ext:c'),
+    gate.finish('ext:d'),
+  ]);
+  assert.equal(queue.snapshot().running, 0);
 });

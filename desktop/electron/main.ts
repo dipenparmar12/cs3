@@ -840,7 +840,7 @@ const JOB_STEP_LABEL: Record<string, string | undefined> = {
   complete: 'Finishing',
 };
 const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
-  concurrency: DEFAULT_JOB_CONCURRENCY,
+  concurrency: extensionUpdater.getSettings().concurrency ?? DEFAULT_JOB_CONCURRENCY,
   notify: () => {
     if (jobsPushTimer) return;
     jobsPushTimer = setTimeout(() => {
@@ -2321,6 +2321,9 @@ app.whenReady().then(async () => {
 
   // Extension updates flow from the original Android maintainers straight to the
   // user's install, so a provider fix never waits on an app release.
+  extensionUpdater.setOnConcurrencyChange((limit) => {
+    extensionJobs.setConcurrency(limit);
+  });
   extensionUpdater.setNotifier((event, payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('extension:updateEvent', event, payload);

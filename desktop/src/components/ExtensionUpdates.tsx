@@ -62,6 +62,13 @@ const MODE_LABEL: Record<UpdateMode, string> = {
   manual: 'Only when I check',
 };
 
+const CONCURRENCY_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 3, label: '3 parallel downloads' },
+  { value: 5, label: '5 parallel downloads (default)' },
+  { value: 10, label: '10 parallel downloads' },
+  { value: 20, label: '20 parallel downloads' },
+];
+
 export interface StatusMessage {
   text: string;
   isError?: boolean;
@@ -429,11 +436,19 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                 trigger={(props) => (
                   <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" />
                 )}
-                items={(['automatic', 'notify', 'manual'] as const).map((choice) => ({
-                  label: MODE_LABEL[choice],
-                  icon: mode === choice ? Check : undefined,
-                  onSelect: () => void changeSettings(MODE_SETTINGS[choice]),
-                }))}
+                items={[
+                  ...(['automatic', 'notify', 'manual'] as const).map((choice) => ({
+                    label: MODE_LABEL[choice],
+                    icon: mode === choice ? Check : undefined,
+                    onSelect: () => void changeSettings(MODE_SETTINGS[choice]),
+                  })),
+                  ...CONCURRENCY_OPTIONS.map((option, idx) => ({
+                    label: option.label,
+                    icon: (settings.concurrency ?? 5) === option.value ? Check : undefined,
+                    separatorBefore: idx === 0,
+                    onSelect: () => void changeSettings({ concurrency: option.value }),
+                  })),
+                ]}
               />
             </>
           )}

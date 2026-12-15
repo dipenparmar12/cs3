@@ -853,6 +853,19 @@ function describeRegistered(raw: unknown): CachedProvider[] {
   return out;
 }
 
+export interface StagedPluginArtifact {
+  plugin: SitePlugin;
+  repoUrl: string;
+  artifact: {
+    url: string;
+    hash?: string;
+    lane: 'jar' | 'cs3';
+    declaredSize?: number;
+  };
+  buffer: Buffer;
+  digest: string;
+}
+
 export class PluginManager {
   private pluginsDir: string;
   private analyzer = new PluginCompatibilityAnalyzer();
@@ -1612,21 +1625,19 @@ export class PluginManager {
     return turn;
   }
 
-  public async installPlugin(
+  /**
+   * Downloads and verifies an extension archive without touching disk or the
+   * JVM, so downloads can run concurrently and even ahead of installation.
+   */
+  public async downloadPluginArtifact(
     plugin: SitePlugin,
     repositoryUrl?: string
-  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+  ): Promise<{ ok: true; staged: StagedPluginArtifact } | { ok: false; message: string }> {
     if (!plugin.url) return { ok: false, message: 'Plugin has no download URL.' };
 
     const repoUrl = repositoryUrl ?? plugin.repositoryUrl ?? 'unknown-repository';
-    const target = this.installPathFor(repoUrl, plugin.internalName);
-    // Unique, because a temp file left by a failed attempt can itself be held
-    // by an antivirus scan, and a fixed name would then fail every retry.
-    const tempPath = `${target}.${process.pid}.${Date.now()}.tmp`;
 
     try {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-
       this.notifyInstallProgress({
         internalName: plugin.internalName,
         name: plugin.name,
@@ -1736,19 +1747,6 @@ export class PluginManager {
           }
 
           if (expected && expected !== digest) {
-            /**
-             * Who published the hash, and how far off it was.
-             *
-             * The message used to be one sentence about "the download", which is
-             * the one explanation that is almost never right: measured on a real
-             * install, 61 consecutive mismatches were a *mirror index* pointing
-             * `url` at another repository's artifacts while publishing its own
-             * stale hashes and sizes. Sixty identical rows blaming the transfer
-             * gave the reader nothing to act on; naming the index — and the size
-             * it claimed against the size that arrived — identifies that in one
-             * line, and a genuinely corrupted download looks different because
-             * the sizes agree.
-             */
             const publisher = hostOf(plugin.repositoryUrl) ?? 'the repository';
             const sizes =
               artifact.declaredSize && artifact.declaredSize !== buffer.length
@@ -1768,6 +1766,42 @@ export class PluginManager {
           }
         }
       }
+
+      return {
+        ok: true,
+        staged: { plugin, repoUrl, artifact, buffer, digest },
+      };
+    } catch (error) {
+      this.notifyInstallProgress({
+        internalName: plugin.internalName,
+        name: plugin.name,
+        step: 'error',
+        percent: 0,
+        message: `Download failed`,
+      });
+      return {
+        ok: false,
+        message: describeError(error),
+      };
+    }
+  }
+
+  /**
+   * Places a previously downloaded & verified archive into place, analyses it
+   * and loads it into the JVM. Serialised via `oneAtATime` so provider
+   * registration never overlaps.
+   */
+  public async installStagedPlugin(
+    staged: StagedPluginArtifact
+  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    const { plugin, repoUrl, artifact, buffer, digest } = staged;
+    const target = this.installPathFor(repoUrl, plugin.internalName);
+    // Unique, because a temp file left by a failed attempt can itself be held
+    // by an antivirus scan, and a fixed name would then fail every retry.
+    const tempPath = `${target}.${process.pid}.${Date.now()}.tmp`;
+
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
 
       // Downloads may overlap; placing the archive and loading it may not. See
       // `oneAtATime` — this is what makes the background job queue safe.
@@ -1856,6 +1890,15 @@ export class PluginManager {
         message: describeError(error),
       };
     }
+  }
+
+  public async installPlugin(
+    plugin: SitePlugin,
+    repositoryUrl?: string
+  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    const downloaded = await this.downloadPluginArtifact(plugin, repositoryUrl);
+    if (!downloaded.ok) return downloaded;
+    return this.installStagedPlugin(downloaded.staged);
   }
 
   /**
