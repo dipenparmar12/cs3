@@ -119,7 +119,7 @@ test('a stored listing gives a listed count; no listing remains null', () => {
   assert.equal(unread.uncheckedCount, 0, 'an uninstalled unread repository is not an installed stale row');
 });
 
-test('a repository name match shows the parent collapsed and keeps its children available', () => {
+test('a repository name match shows the parent collapsed and keeps its working children available', () => {
   const inventory = buildInventory({
     tree: tree(),
     official: [official({})],
@@ -129,7 +129,8 @@ test('a repository name match shows the parent collapsed and keeps its children 
   const row = inventory.repositories[0];
   assert.equal(row.matchedItself, true);
   assert.equal(row.autoExpand, false);
-  assert.deepEqual(row.extensions.map((entry) => entry.extension.internalName), ['AnimeExt', 'EmptyExt']);
+  assert.deepEqual(row.extensions.map((entry) => entry.extension.internalName), ['AnimeExt']);
+  assert.equal(row.hiddenUnavailableCount, 1);
 });
 
 test('a provider query shows only the matching path and opens it', () => {
@@ -242,5 +243,137 @@ test('the remembered view rejects unknown values and survives unavailable storag
       },
     }),
     null
+  );
+});
+
+test('non-working extensions with unavailableReason are filtered out by default and shown on request', () => {
+  const tree: ProviderTreeRepository[] = [
+    {
+      id: 'r1',
+      name: 'Community Repo',
+      url: 'https://example.com/community.json',
+      enabled: true,
+      extensions: [
+        {
+          internalName: 'working_ext',
+          name: 'WorkingExt',
+          enabled: true,
+          providers: [{ name: 'WorkingWatch', supportedTypes: [], enabled: true, effectivelyEnabled: true }],
+        },
+        {
+          internalName: 'dup_ext',
+          name: 'NekokunDup',
+          enabled: true,
+          unavailableReason:
+            'Its provider name is already registered by another extension: Nekokun (held by NekokunProvider).',
+          providers: [],
+        },
+      ],
+    },
+  ];
+
+  const defaultView = buildInventory({
+    tree,
+    official: [],
+    adultAllowed: true,
+    filters: NONE,
+  });
+  assert.equal(defaultView.hiddenUnavailableCount, 1);
+  assert.deepEqual(
+    defaultView.repositories[0].extensions.map((e) => e.extension.internalName),
+    ['working_ext']
+  );
+
+  const revealedView = buildInventory({
+    tree,
+    official: [],
+    adultAllowed: true,
+    filters: { ...NONE, includeUnavailable: true },
+  });
+  assert.equal(revealedView.hiddenUnavailableCount, 0);
+  assert.deepEqual(
+    revealedView.repositories[0].extensions.map((e) => e.extension.internalName),
+    ['working_ext', 'dup_ext']
+  );
+
+  const problemsView = buildInventory({
+    tree,
+    official: [],
+    adultAllowed: true,
+    filters: { ...NONE, status: 'problems' },
+  });
+  assert.equal(problemsView.hiddenUnavailableCount, 0);
+  assert.deepEqual(
+    problemsView.repositories[0].extensions.map((e) => e.extension.internalName),
+    ['dup_ext']
+  );
+});
+
+test('invertMatch excludes matching repositories, extensions and providers', () => {
+  const tree: ProviderTreeRepository[] = [
+    {
+      id: 'anime-repo',
+      name: 'Anime Hub',
+      url: 'https://example.com/anime.json',
+      enabled: true,
+      extensions: [
+        {
+          internalName: 'ani_ext',
+          name: 'AniWatch',
+          enabled: true,
+          providers: [{ name: 'AniWatch', supportedTypes: ['Anime'], enabled: true, effectivelyEnabled: true }],
+        },
+      ],
+    },
+    {
+      id: 'mixed-repo',
+      name: 'General Media',
+      url: 'https://example.com/general.json',
+      enabled: true,
+      extensions: [
+        {
+          internalName: 'anime_ext',
+          name: 'AnimeStream',
+          enabled: true,
+          providers: [{ name: 'AnimeStream', supportedTypes: ['Anime'], enabled: true, effectivelyEnabled: true }],
+        },
+        {
+          internalName: 'movie_ext',
+          name: 'MovieBox',
+          enabled: true,
+          providers: [{ name: 'MovieBox', supportedTypes: ['Movie'], enabled: true, effectivelyEnabled: true }],
+        },
+      ],
+    },
+  ];
+
+  const excludedByQuery = buildInventory({
+    tree,
+    official: [],
+    adultAllowed: true,
+    filters: { ...NONE, query: 'anime', invertMatch: true },
+  });
+  assert.deepEqual(
+    excludedByQuery.repositories.map((r) => r.name),
+    ['General Media']
+  );
+  assert.deepEqual(
+    excludedByQuery.repositories[0].extensions.map((e) => e.extension.internalName),
+    ['movie_ext']
+  );
+
+  const excludedByTag = buildInventory({
+    tree,
+    official: [],
+    adultAllowed: true,
+    filters: { ...NONE, tags: new Set(['ANIME']), invertMatch: true },
+  });
+  assert.deepEqual(
+    excludedByTag.repositories.map((r) => r.name),
+    ['General Media']
+  );
+  assert.deepEqual(
+    excludedByTag.repositories[0].extensions.map((e) => e.extension.internalName),
+    ['movie_ext']
   );
 });

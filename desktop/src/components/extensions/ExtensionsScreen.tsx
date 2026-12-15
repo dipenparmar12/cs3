@@ -23,8 +23,22 @@
  * originals won — `Toggle` carrying a `suppressedReason` says something the
  * reconstruction's plain switch could not.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Boxes, Eye, EyeOff, Library, Loader2, Plus, RefreshCw } from 'lucide-react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  Boxes,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Download,
+  Eye,
+  EyeOff,
+  Library,
+  Loader2,
+  Plus,
+  PowerOff,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { useExtensionCatalog } from './useExtensionCatalog';
 import { useExtensionFilters } from './useExtensionFilters';
 import { FilterBar } from './FilterBar';
@@ -37,6 +51,8 @@ import {
   extKey,
   filterTree,
   invertSelection,
+  matchesLanguages,
+  matchesTags,
   planBulk,
   provKey,
   selectEverything,
@@ -58,14 +74,32 @@ import { describeError } from '../../utils/errors';
 import { AdultContentSetting } from '../AdultContentSetting';
 import { useAdultState } from '../../utils/useAdultMode';
 import { useCatalogListings } from './useCatalogListings';
-import type { CatalogInstallPlan } from './catalogInstall';
+import {
+  describeExclusions,
+  planCatalogInstall,
+  pluginMatches,
+  type CatalogInstallPlan,
+} from './catalogInstall';
 import {
   buildInventory,
   readStoredExtensionView,
   storeExtensionView,
+  type InventoryRepositoryRow,
 } from './inventoryView';
 import { InventoryList } from './InventoryList';
-import { RepositoryInspector } from './RepositoryInspector';
+import { EntityInspector } from './EntityInspector';
+import {
+  currentInspectorTarget,
+  EMPTY_INSPECTOR_HISTORY,
+  historyHasNext,
+  historyHasPrevious,
+  openInspectorTarget,
+  resolveInspectorTarget,
+  stepInspectorHistory,
+  targetInInventory,
+  type InspectorHistory,
+  type InspectorTarget,
+} from './inspectorModel';
 
 /**
  * Task views of one inventory:
@@ -92,6 +126,7 @@ const ALL_INVENTORY_FILTERS = {
   languages: new Set<string>(),
   categories: new Set<string>(),
   status: 'all',
+  includeUnavailable: true,
 };
 
 function storedView(): Tab {
@@ -234,6 +269,19 @@ export const ExtensionsScreen: React.FC<{
     return { repositories: state.tree.length, extensions, providers, answering };
   }, [state.tree]);
 
+  const [showUnavailable, setShowUnavailable] = useState(false);
+  const [invertMatch, setInvertMatch] = useState(false);
+
+  const hasSearchCriteria =
+    filters.state.query !== '' ||
+    filters.state.tags.size > 0 ||
+    filters.state.languages.size > 0 ||
+    filters.state.categories.size > 0;
+
+  useEffect(() => {
+    if (!hasSearchCriteria && invertMatch) setInvertMatch(false);
+  }, [hasSearchCriteria, invertMatch]);
+
   const inventoryFilters = useMemo(
     () => ({
       query: filters.state.query,
@@ -241,9 +289,13 @@ export const ExtensionsScreen: React.FC<{
       languages: filters.state.languages,
       categories: filters.state.categories,
       status: filters.state.status,
+      includeUnavailable: showUnavailable,
+      invertMatch,
     }),
-    [filters.state]
+    [filters.state, showUnavailable, invertMatch]
   );
+  const deferredInventoryFilters = useDeferredValue(inventoryFilters);
+
   const inventoryAll = useMemo(
     () =>
       buildInventory({
@@ -262,33 +314,42 @@ export const ExtensionsScreen: React.FC<{
         official: state.official,
         listings: catalogListings,
         adultAllowed: adult.allowed,
-        filters: inventoryFilters,
+        filters: deferredInventoryFilters,
       }),
-    [state.tree, state.official, catalogListings, adult.allowed, inventoryFilters]
+    [state.tree, state.official, catalogListings, adult.allowed, deferredInventoryFilters]
   );
 
-  const [inspectedKey, setInspectedKey] = useState<string | null>(null);
-  const inspectedRow = useMemo(
-    () => inventoryAll.repositories.find((row) => row.key === inspectedKey) ?? null,
-    [inventoryAll, inspectedKey]
-  );
+  const inventoryRef = useRef(inventoryAll);
+  inventoryRef.current = inventoryAll;
+  const [history, setHistory] = useState<InspectorHistory>(EMPTY_INSPECTOR_HISTORY);
+  const inspectedTarget = currentInspectorTarget(history);
+  const inspectedRepoKey = inspectedTarget?.repoKey ?? null;
   const inspectToken = useRef(0);
   const [inspectPlugins, setInspectPlugins] = useState<SitePlugin[]>([]);
   const [inspectWarnings, setInspectWarnings] = useState<string[]>([]);
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
 
-  const openInspector = useCallback(
-    async (row: (typeof inventoryAll.repositories)[number]) => {
-      const token = ++inspectToken.current;
-      const current = () => token === inspectToken.current;
-      setInspectedKey(row.key);
-      setInspectError(null);
-      setInspectPlugins([]);
-      setInspectWarnings([]);
-      setInspectLoading(true);
-      const address = row.fetchUrl || row.url;
-
+  // Read the inspected repository's stored listing once per repository key.
+  // Moving between its extensions and providers keeps the loaded listing.
+  useEffect(() => {
+    const token = ++inspectToken.current;
+    const current = () => token === inspectToken.current;
+    setInspectError(null);
+    setInspectPlugins([]);
+    setInspectWarnings([]);
+    if (!inspectedRepoKey) {
+      setInspectLoading(false);
+      return;
+    }
+    const row = inventoryRef.current.repositories.find((entry) => entry.key === inspectedRepoKey);
+    if (!row) {
+      setInspectLoading(false);
+      return;
+    }
+    setInspectLoading(true);
+    const address = row.fetchUrl || row.url;
+    void (async () => {
       const cached = await peekRepository(address).catch(() => null);
       if (!current()) return;
       if (cached) {
@@ -307,14 +368,176 @@ export const ExtensionsScreen: React.FC<{
       } finally {
         if (current()) setInspectLoading(false);
       }
-    },
-    [browseRepository, peekRepository, inventoryAll.repositories]
+    })();
+  }, [inspectedRepoKey, browseRepository, peekRepository]);
+
+  const resolution = useMemo(
+    () =>
+      inspectedTarget
+        ? resolveInspectorTarget(inventoryAll, inspectedTarget, inspectPlugins)
+        : null,
+    [inventoryAll, inspectedTarget, inspectPlugins]
   );
 
-  const closeInspector = useCallback(() => {
-    inspectToken.current += 1;
-    setInspectedKey(null);
+  const openInspector = useCallback((target: InspectorTarget) => {
+    setHistory((current) => openInspectorTarget(current, target));
   }, []);
+
+  const stepInspector = useCallback((delta: number) => {
+    setHistory((current) => stepInspectorHistory(current, delta).history);
+  }, []);
+
+  const closeInspector = useCallback(() => {
+    setHistory(EMPTY_INSPECTOR_HISTORY);
+  }, []);
+
+  const [reveal, setReveal] = useState<{ target: InspectorTarget; token: number } | null>(null);
+  const revealToken = useRef(0);
+  const [revealOutsideFilters, setRevealOutsideFilters] = useState(false);
+  const [allExpanded, setAllExpanded] = useState(false);
+  const expandToken = useRef(0);
+  const [expandCommand, setExpandCommand] = useState<{ open: boolean; token: number } | null>(null);
+
+  const toggleExpandAll = useCallback(() => {
+    setAllExpanded((current) => {
+      const next = !current;
+      setExpandCommand({ open: next, token: ++expandToken.current });
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    setRevealOutsideFilters(false);
+  }, [filters.state]);
+
+  const toggleInventoryRepository = useCallback(
+    (row: InventoryRepositoryRow, enabled: boolean) => {
+      void actions.setRepositoryEnabled(
+        row.installedRepository?.id ?? row.installedRepository?.url ?? row.key,
+        enabled
+      );
+    },
+    [actions]
+  );
+
+  const toggleInventoryExtension = useCallback(
+    (internalName: string, enabled: boolean) => {
+      void actions.setExtensionEnabled(internalName, enabled);
+    },
+    [actions]
+  );
+
+  const addInventoryRepository = useCallback(
+    (row: InventoryRepositoryRow) => {
+      void jobs.enqueue([{ kind: 'addRepository', url: row.fetchUrl, name: row.name }]);
+    },
+    [jobs]
+  );
+
+  const uninstallInventoryExtension = useCallback((internalName: string) => {
+    setNamedUninstall([internalName]);
+  }, []);
+
+  const installMissingFromRow = useCallback(
+    (row: InventoryRepositoryRow) => {
+      void jobs.enqueue([
+        { kind: 'installRepository', url: row.fetchUrl || row.url, name: row.name },
+      ]);
+    },
+    [jobs]
+  );
+
+  const removeInventoryRepository = useCallback(
+    (row: InventoryRepositoryRow) => {
+      const id = row.installedRepository?.id ?? row.installedRepository?.url ?? row.fetchUrl;
+      if (id) void actions.removeRepository(id);
+    },
+    [actions]
+  );
+
+  /** Reveal without silently changing the user's filters while they stay set. */
+  const showInInventory = useCallback(
+    (target: InspectorTarget) => {
+      setRevealOutsideFilters(!targetInInventory(inventoryVisible, target));
+      setReveal({ target, token: ++revealToken.current });
+    },
+    [inventoryVisible]
+  );
+
+  const displayedRepositories = revealOutsideFilters
+    ? inventoryAll.repositories
+    : inventoryVisible.repositories;
+
+  const matchingInstalledExtensions = useMemo(() => {
+    const names: string[] = [];
+    for (const row of displayedRepositories) {
+      for (const entry of row.extensions) {
+        names.push(entry.extension.internalName);
+      }
+    }
+    return names;
+  }, [displayedRepositories]);
+
+  const turnOffMatchingExtensions = useCallback(async () => {
+    const api = window.cloudstream;
+    if (!api || matchingInstalledExtensions.length === 0) return;
+    await api.setExtensionsEnabled(matchingInstalledExtensions, false);
+    await refresh();
+  }, [matchingInstalledExtensions, refresh]);
+
+  const allInstallPlan = useMemo(() => {
+    const query = filters.state.query;
+    const repositories = displayedRepositories
+      .filter((row) => !(row.installed && row.installedRepository?.enabled === false))
+      .map((row) => {
+        let plugins: SitePlugin[] | null = null;
+        for (const address of [row.fetchUrl, ...row.aliases]) {
+          if (address && catalogListings.has(address)) {
+            plugins = catalogListings.get(address) ?? null;
+            break;
+          }
+        }
+        if (invertMatch && hasSearchCriteria && Array.isArray(plugins)) {
+          plugins = plugins.filter((plugin) => {
+            if (query !== '' && pluginMatches(plugin, query)) return false;
+            if (filters.state.tags.size > 0 && matchesTags(plugin.tvTypes, filters.state.tags)) {
+              return false;
+            }
+            if (
+              filters.state.languages.size > 0 &&
+              matchesLanguages(plugin.language, filters.state.languages)
+            ) {
+              return false;
+            }
+            return true;
+          });
+        }
+        return {
+          url: row.fetchUrl || row.url,
+          name: row.name,
+          matchedItself: invertMatch ? true : query === '' || row.matchedItself,
+          plugins,
+        };
+      });
+    return planCatalogInstall({
+      repositories,
+      query: invertMatch ? '' : query,
+      installed: installedNames,
+      active: activeTargets,
+      adultAllowed: adult.allowed,
+    });
+  }, [
+    displayedRepositories,
+    catalogListings,
+    filters.state.query,
+    filters.state.tags,
+    filters.state.languages,
+    invertMatch,
+    hasSearchCriteria,
+    installedNames,
+    activeTargets,
+    adult.allowed,
+  ]);
 
   const installFrom = useCallback(
     (chosen: SitePlugin[], repositoryUrl: string) => {
@@ -432,6 +655,17 @@ export const ExtensionsScreen: React.FC<{
    * a filter.
    */
   const [namedUninstall, setNamedUninstall] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    if (!inspectedTarget || addingRepository || adultOpen || confirming || namedUninstall) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        closeInspector();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inspectedTarget, addingRepository, adultOpen, confirming, namedUninstall, closeInspector]);
   const namedPlan = useMemo(
     () =>
       namedUninstall
@@ -615,22 +849,136 @@ export const ExtensionsScreen: React.FC<{
       )}
 
       {tab === 'all' ? (
-        <div className={`ext-workspace${inspectedRow ? ' ext-workspace--inspecting' : ''}`}>
+        <div className={`ext-workspace${resolution ? ' ext-workspace--inspecting' : ''}`}>
           <div className="ext-workspace__main">
-            {!state.loading && inventoryVisible.repositories.length > 0 ? (
+            {!state.loading && displayedRepositories.length > 0 ? (
               <div className="ext-inventory-summary">
                 <span>
-                  <strong>{inventoryVisible.repositories.length}</strong>{' '}
-                  {inventoryVisible.repositories.length === 1 ? 'repository' : 'repositories'} shown
+                  <strong>{displayedRepositories.length}</strong>{' '}
+                  {displayedRepositories.length === 1 ? 'repository' : 'repositories'}{' '}
+                  {revealOutsideFilters ? 'in all repositories' : 'shown'}
                 </span>
-                {inventoryVisible.uncheckedCount > 0 ? (
+                {revealOutsideFilters ? (
+                  <span className="ext-inventory-reveal">
+                    Showing all repositories to reveal the inspected item.
+                    <button
+                      type="button"
+                      className="ext-link"
+                      onClick={() => setRevealOutsideFilters(false)}
+                    >
+                      Return to your filters
+                    </button>
+                  </span>
+                ) : null}
+                {inventoryVisible.uncheckedCount > 0 && !revealOutsideFilters ? (
                   <span>{inventoryVisible.uncheckedCount} installed listings not checked</span>
                 ) : null}
+                {(inventoryVisible.hiddenUnavailableCount > 0 || showUnavailable) &&
+                filters.state.status !== 'problems' ? (
+                  <button
+                    type="button"
+                    className="ext-link"
+                    onClick={() => setShowUnavailable((current) => !current)}
+                    title="Non-working extensions (e.g. duplicate provider name conflicts) are hidden by default"
+                  >
+                    {showUnavailable
+                      ? 'Hide unavailable'
+                      : `${inventoryVisible.hiddenUnavailableCount} unavailable hidden · Show`}
+                  </button>
+                ) : null}
                 {filters.activeCount > 0 ? (
-                  <button type="button" className="ext-link" onClick={filters.reset}>
+                  <button
+                    type="button"
+                    className="ext-link"
+                    onClick={() => {
+                      setInvertMatch(false);
+                      filters.reset();
+                    }}
+                  >
                     Reset filters
                   </button>
                 ) : null}
+                <div className="ext-inventory-summary__controls">
+                  {hasSearchCriteria ? (
+                    <Button
+                      size="compact"
+                      variant={invertMatch ? 'prominent' : 'ambient'}
+                      icon={ArrowLeftRight}
+                      aria-pressed={invertMatch}
+                      onClick={() => setInvertMatch((current) => !current)}
+                      title={
+                        invertMatch
+                          ? 'Excluding everything matching your search/filters — click to include matches instead'
+                          : 'Invert search/filters to exclude matching repositories, extensions and providers'
+                      }
+                    >
+                      {invertMatch ? 'Excluding matches' : 'Exclude matches'}
+                    </Button>
+                  ) : null}
+                  {hasSearchCriteria && !invertMatch && matchingInstalledExtensions.length > 0 ? (
+                    <>
+                      <Button
+                        size="compact"
+                        variant="ambient"
+                        icon={PowerOff}
+                        onClick={() => void turnOffMatchingExtensions()}
+                        title={`Turn off ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
+                      >
+                        Turn off ({matchingInstalledExtensions.length})
+                      </Button>
+                      <Button
+                        size="compact"
+                        variant="destructive"
+                        icon={Trash2}
+                        onClick={() => setNamedUninstall(matchingInstalledExtensions)}
+                        title={`Uninstall ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
+                      >
+                        Uninstall ({matchingInstalledExtensions.length})
+                      </Button>
+                    </>
+                  ) : null}
+                  <Button
+                    size="compact"
+                    variant="ambient"
+                    icon={allExpanded ? ChevronsDownUp : ChevronsUpDown}
+                    iconOnly
+                    aria-label={allExpanded ? 'Collapse all repositories' : 'Expand all repositories'}
+                    title={allExpanded ? 'Collapse all' : 'Expand all'}
+                    onClick={toggleExpandAll}
+                  />
+                  {allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0 ? (
+                    <Button
+                      size="compact"
+                      variant="prominent"
+                      icon={Download}
+                      onClick={() => installMatching(allInstallPlan)}
+                      title={[
+                        allInstallPlan.items.length > 0
+                          ? `Install ${allInstallPlan.items.length} extension${allInstallPlan.items.length === 1 ? '' : 's'}`
+                          : null,
+                        allInstallPlan.unread.length > 0
+                          ? `read & install ${allInstallPlan.unread.length} unchecked ${allInstallPlan.unread.length === 1 ? 'repository' : 'repositories'}`
+                          : null,
+                        describeExclusions(allInstallPlan.excluded)
+                          ? `Skipped: ${describeExclusions(allInstallPlan.excluded)}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    >
+                      {invertMatch
+                        ? 'Install non-excluded'
+                        : filters.activeCount > 0
+                          ? 'Install matching'
+                          : 'Install all'}
+                      {allInstallPlan.items.length > 0
+                        ? ` (${allInstallPlan.items.length}${allInstallPlan.unread.length > 0 ? '+' : ''})`
+                        : allInstallPlan.unread.length > 0
+                          ? ` (${allInstallPlan.unread.length} repos)`
+                          : ''}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             ) : null}
             {state.loading && inventoryAll.repositoryCount === 0 ? (
@@ -639,24 +987,29 @@ export const ExtensionsScreen: React.FC<{
               </p>
             ) : (
               <InventoryList
-                rows={inventoryVisible.repositories}
+                rows={displayedRepositories}
+                expandCommand={expandCommand}
                 emptyMessage={
                   inventoryAll.repositoryCount === 0
                     ? 'No repositories yet. Add one, or open Available to choose from the catalogue.'
                     : undefined
                 }
-                selectedKey={inspectedKey}
-                onOpen={(row) => void openInspector(row)}
-                onToggleRepository={(row, enabled) =>
-                  void actions.setRepositoryEnabled(row.installedRepository?.id ?? row.installedRepository?.url ?? row.key, enabled)
-                }
+                selectedTarget={inspectedTarget}
+                reveal={reveal}
+                onInspect={openInspector}
+                onToggleRepository={toggleInventoryRepository}
+                onToggleExtension={toggleInventoryExtension}
+                onAddRepository={addInventoryRepository}
+                onInstallMissing={installMissingFromRow}
+                onRemoveRepository={removeInventoryRepository}
+                onUninstallExtension={uninstallInventoryExtension}
                 busy={busy}
               />
             )}
           </div>
-          {inspectedRow ? (
-            <RepositoryInspector
-              row={inspectedRow}
+          {resolution && inspectedTarget ? (
+            <EntityInspector
+              resolution={resolution}
               plugins={inspectPlugins}
               loading={inspectLoading}
               error={inspectError}
@@ -664,20 +1017,32 @@ export const ExtensionsScreen: React.FC<{
               installedNames={installedNames}
               busy={busy}
               jobFor={jobs.jobFor}
+              canBack={historyHasPrevious(history)}
+              canForward={historyHasNext(history)}
+              onBack={() => stepInspector(-1)}
+              onForward={() => stepInspector(1)}
+              onNavigate={openInspector}
+              onShowInInventory={showInInventory}
               onClose={closeInspector}
-              onAdd={() =>
-                void jobs.enqueue([
-                  { kind: 'addRepository', url: inspectedRow.fetchUrl, name: inspectedRow.name },
-                ])
+              onAdd={(row) =>
+                void jobs.enqueue([{ kind: 'addRepository', url: row.fetchUrl, name: row.name }])
               }
               onInstall={installFrom}
               onUninstall={(names) => setNamedUninstall(names)}
               onCancelJob={(id) => void jobs.cancel(id)}
               onRetryJob={(id) => void jobs.retry(id)}
-              onRemoveRepository={() => {
+              onRemoveRepository={(row) => {
                 closeInspector();
-                void actions.removeRepository(inspectedRow.installedRepository?.url ?? inspectedRow.fetchUrl);
+                void actions.removeRepository(row.installedRepository?.url ?? row.fetchUrl);
               }}
+              onToggleRepository={(row, enabled) =>
+                void actions.setRepositoryEnabled(
+                  row.installedRepository?.id ?? row.installedRepository?.url ?? row.key,
+                  enabled
+                )
+              }
+              onToggleExtension={(name, enabled) => void actions.setExtensionEnabled(name, enabled)}
+              onToggleProvider={(name, enabled) => void actions.setProviderEnabled(name, enabled)}
             />
           ) : null}
         </div>

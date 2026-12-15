@@ -56,6 +56,8 @@ interface ExtensionCatalogProps {
    * read as a second screen crammed into the first.
    */
   embedded?: boolean;
+  /** Open this extension in the relationship inspector. */
+  onInspectPlugin?(plugin: SitePlugin): void;
   onInstall(plugins: SitePlugin[]): void;
   /** Opens the uninstall confirmation for these; the screen runs it through the queue. */
   onUninstall(internalNames: string[]): void;
@@ -152,6 +154,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   busy,
   jobFor,
   embedded,
+  onInspectPlugin,
   onInstall,
   onUninstall,
   onCancelJob,
@@ -345,7 +348,18 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
 
                 <div className="ext-item__body">
                   <div className="ext-item__title">
-                    <span className="ext-item__name">{plugin.name}</span>
+                    {onInspectPlugin ? (
+                      <button
+                        type="button"
+                        className="ext-item__name ext-item__name--link"
+                        title={`Inspect ${plugin.name}`}
+                        onClick={() => onInspectPlugin(plugin)}
+                      >
+                        {plugin.name}
+                      </button>
+                    ) : (
+                      <span className="ext-item__name">{plugin.name}</span>
+                    )}
                     {status && plugin.status !== 1 ? (
                       <Badge tone={status.tone} title={status.hint}>
                         {status.label}

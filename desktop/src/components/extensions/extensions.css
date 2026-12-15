@@ -958,7 +958,7 @@
 }
 
 .ext-workspace--inspecting {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 390px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 .ext-workspace__main { min-width: 0; display: flex; flex-direction: column; gap: 0.55rem; }
@@ -1016,6 +1016,9 @@
 
 .ext-inventory-children { margin-top: 0.3rem; }
 
+.ext-inventory-ext__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.12rem; }
+.ext-inventory-ext__body .ext-inventory-ext__name { flex: none; }
+
 .ext-inventory-provider {
   display: inline-flex;
   align-items: center;
@@ -1045,7 +1048,7 @@
 .ext-inspector__title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .ext-inspector__title strong { font-size: 0.98rem; color: var(--text-main); overflow-wrap: anywhere; }
 .ext-inspector__origin { margin: 0; font-size: 0.73rem; color: var(--text-subtle); }
-.ext-inspector__status { font-size: 0.8rem; color: var(--text-muted); }
+.ext-inspector__status { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-muted); }
 .ext-inspector__actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .ext-inspector__description { margin: 0; font-size: 0.77rem; line-height: 1.45; color: var(--text-muted); }
 .ext-inspector__search { width: 100%; }
@@ -1058,11 +1061,98 @@
 .ext-inspector__about { border-top: 1px solid var(--border-color); padding-top: 0.3rem; }
 .ext-inspector .ext-panel--embedded { max-height: none; overflow: visible; padding: 0.35rem 0 0; }
 .ext-inspector .ext-list__toolbar { flex-wrap: wrap; }
-.ext-inspector .ext-item { grid-template-columns: 1.4rem minmax(0, 1fr) auto; }
+.ext-inspector .ext-item {
+  grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
 .ext-inspector .ext-item__avatar { display: none; }
 .ext-inspector .ext-item__action { min-width: 0; }
 
+.ext-inspector__nav { display: flex; align-items: center; gap: 0.25rem; }
+.ext-inspector__spacer { flex: 1; }
+.ext-inspector__trail {
+  display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap;
+  font-size: 0.72rem; color: var(--text-subtle);
+}
+.ext-inspector__trail button {
+  padding: 0; border: none; background: none; font: inherit;
+  color: var(--text-muted); cursor: pointer;
+}
+.ext-inspector__trail button:hover:not(:disabled) { color: var(--accent-light); text-decoration: underline; }
+.ext-inspector__trail button[aria-current="page"] { color: var(--text-main); font-weight: 600; cursor: default; }
+.ext-inspector__trail button:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; border-radius: var(--radius-sm); }
+.ext-inspector__sep { color: var(--text-subtle); }
+.ext-inspector__origin-row { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap; font-size: 0.76rem; color: var(--text-subtle); }
+.ext-inspector__meta { margin: 0; font-size: 0.75rem; color: var(--text-subtle); line-height: 1.45; }
+.ext-inspector__section { display: flex; flex-direction: column; gap: 0.3rem; }
+.ext-inspector__section-title { margin: 0; font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
+.ext-inspector__providers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.ext-inspector__providers li { display: flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.4rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.ext-inspector__entity-link {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem;
+  padding: 0; border: none; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer;
+}
+.ext-inspector__entity-link:hover strong { color: var(--accent-light); }
+.ext-inspector__entity-link:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; border-radius: var(--radius-sm); }
+.ext-inspector__entity-link strong { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; color: var(--text-main); }
+.ext-inspector__entity-link span { font-size: 0.7rem; color: var(--text-subtle); }
+.ext-inspector__blocked { margin: 0; font-size: 0.76rem; color: var(--status-warning, #f59e0b); line-height: 1.45; }
+.ext-inspector__warn { margin: 0; font-size: 0.78rem; color: var(--status-warning, #f59e0b); line-height: 1.45; }
+.ext-inventory-provider {
+  display: inline-flex; align-items: center; gap: 0.2rem;
+  padding: 0; border: none; background: none; font: inherit; color: inherit; cursor: pointer;
+}
+.ext-inventory-provider:hover { color: var(--accent-light); text-decoration: underline; }
+.ext-inventory-provider:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 1px; border-radius: var(--radius-sm); }
+.ext-inventory-provider--active { color: var(--accent-light); font-weight: 600; }
+.ext-inventory-ext--active .ext-row__title { color: var(--accent-light); }
+.ext-inventory-reveal { display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.ext-inventory-summary__controls { margin-left: auto; display: inline-flex; align-items: center; gap: 0.4rem; }
+.ext-inventory-repo__actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-shrink: 0; }
+.ext-inventory-viewport {
+  position: relative;
+  max-height: calc(100vh - 15.5rem);
+  min-height: 280px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+  contain: layout style;
+}
+.ext-inventory-canvas { position: relative; width: 100%; }
+.ext-inventory-vrow {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.ext-inventory-vrow--child {
+  left: 1.4rem !important;
+  padding: 0.3rem 0.6rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-left: 2px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+.ext-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ext-inventory-viewport [data-inv-nav="true"]:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+.ext-item__name--link {
+  padding: 0; border: none; background: none; font: inherit; font-weight: 600;
+  color: var(--text-main); cursor: pointer; text-align: left;
+}
+.ext-item__name--link:hover { color: var(--accent-light); text-decoration: underline; }
+.ext-item__name--link:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 1px; border-radius: var(--radius-sm); }
+
 @media (max-width: 1080px) {
   .ext-workspace--inspecting { grid-template-columns: minmax(0, 1fr); }
+  .ext-workspace--inspecting .ext-workspace__main { display: none; }
   .ext-inspector { position: static; max-height: none; }
 }

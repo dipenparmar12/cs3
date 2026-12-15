@@ -30,6 +30,10 @@ export interface InventoryFilters {
   languages: ReadonlySet<string>;
   categories: ReadonlySet<string>;
   status: string;
+  /** When false/omitted, extensions with `unavailableReason` are hidden unless status === 'problems'. */
+  includeUnavailable?: boolean;
+  /** Invert query/category/tag/language matching to exclude matching repos, extensions and providers. */
+  invertMatch?: boolean;
 }
 
 export interface InventoryExtensionRow {
@@ -62,6 +66,8 @@ export interface InventoryRepositoryRow {
   /** `null` means no stored listing has been read for this repository. */
   listedCount: number | null;
   matchingListingCount: number;
+  /** Installed extensions hidden because they have an `unavailableReason` (e.g. duplicate provider conflict). */
+  hiddenUnavailableCount: number;
   extensions: InventoryExtensionRow[];
   /** The row's own name, URL, description or facets matched. */
   matchedItself: boolean;
@@ -78,6 +84,7 @@ export interface InventorySnapshot {
   providerCount: number;
   enabledProviderCount: number;
   uncheckedCount: number;
+  hiddenUnavailableCount: number;
 }
 
 const EMPTY_PLUGINS = new Map<string, SitePlugin[] | null>();
@@ -253,40 +260,129 @@ export function buildInventory(input: {
         )
       : [];
 
+    const hasCriteria =
+      query !== '' ||
+      filters.tags.size > 0 ||
+      filters.languages.size > 0 ||
+      filters.categories.size > 0;
+    const invert = Boolean(filters.invertMatch) && hasCriteria;
+
+    const showUnavailable = Boolean(filters.includeUnavailable) || filters.status === 'problems';
+    let hiddenUnavailableCount = 0;
     const extensionRows: InventoryExtensionRow[] = [];
-    for (const ext of extensions) {
-      const extQueryMatch =
-        query === '' || matchesQuery(query, ext.name, ext.internalName);
-      const providers = ext.providers.filter((provider) => {
-        if (!matchesTags(provider.supportedTypes, filters.tags)) return false;
-        if (!matchesLanguages(provider.lang, filters.languages)) return false;
-        if (!query || repoOwnQueryMatch || extQueryMatch) return true;
-        return matchesQuery(query, provider.name, provider.extensionName, provider.lang);
-      });
-      const include =
-        providers.length > 0 ||
-        (query !== '' && extQueryMatch) ||
-        repoOwnQueryMatch ||
-        (query === '' && filters.tags.size === 0 && filters.languages.size === 0);
-      if (include) extensionRows.push({ extension: ext, providers });
+
+    if (invert) {
+      // In Exclude/Invert mode, drop repositories whose own metadata matches the excluded criteria.
+      const repoExcludedByQuery = query !== '' && repoOwnQueryMatch;
+      const repoExcludedByCategory =
+        filters.categories.size > 0 && Boolean(category && filters.categories.has(category));
+      const repoExcludedByLanguage =
+        filters.languages.size > 0 && Boolean(language && filters.languages.has(language.toLowerCase()));
+      if (repoExcludedByQuery || repoExcludedByCategory || repoExcludedByLanguage) {
+        continue;
+      }
+
+      for (const ext of extensions) {
+        const isUnavailable = Boolean(ext.unavailableReason);
+        if (isUnavailable && !showUnavailable) {
+          hiddenUnavailableCount++;
+          continue;
+        }
+        if (
+          filters.status === 'problems' &&
+          !isUnavailable &&
+          !ext.providers.some(
+            (provider) => provider.enabled !== false && provider.effectivelyEnabled === false
+          )
+        ) {
+          continue;
+        }
+        const extExcludedByQuery =
+          query !== '' && matchesQuery(query, ext.name, ext.internalName);
+        const extExcludedByLang =
+          filters.languages.size > 0 && matchesLanguages(ext.language, filters.languages);
+        if (extExcludedByQuery || extExcludedByLang) continue;
+
+        const keptProviders = ext.providers.filter((provider) => {
+          if (
+            query !== '' &&
+            matchesQuery(query, provider.name, provider.extensionName, provider.lang)
+          ) {
+            return false;
+          }
+          if (filters.tags.size > 0 && matchesTags(provider.supportedTypes, filters.tags)) {
+            return false;
+          }
+          if (filters.languages.size > 0 && matchesLanguages(provider.lang, filters.languages)) {
+            return false;
+          }
+          return true;
+        });
+
+        // If the extension had providers and every single one matched the excluded filter, exclude the extension.
+        if (ext.providers.length > 0 && keptProviders.length === 0) continue;
+        extensionRows.push({ extension: ext, providers: keptProviders });
+      }
+
+      // If an installed repo had extensions and all of them were excluded, hide the repo too.
+      if (installed && extensions.length > 0 && extensionRows.length === 0 && hiddenUnavailableCount === 0) {
+        continue;
+      }
+    } else {
+      for (const ext of extensions) {
+        const isUnavailable = Boolean(ext.unavailableReason);
+        if (isUnavailable && !showUnavailable) {
+          hiddenUnavailableCount++;
+          continue;
+        }
+        if (
+          filters.status === 'problems' &&
+          !isUnavailable &&
+          !ext.providers.some(
+            (provider) => provider.enabled !== false && provider.effectivelyEnabled === false
+          )
+        ) {
+          continue;
+        }
+        const extQueryMatch =
+          query === '' || matchesQuery(query, ext.name, ext.internalName);
+        const providers = ext.providers.filter((provider) => {
+          if (!matchesTags(provider.supportedTypes, filters.tags)) return false;
+          if (!matchesLanguages(provider.lang, filters.languages)) return false;
+          if (!query || repoOwnQueryMatch || extQueryMatch) return true;
+          return matchesQuery(query, provider.name, provider.extensionName, provider.lang);
+        });
+        const include =
+          providers.length > 0 ||
+          (query !== '' && extQueryMatch) ||
+          repoOwnQueryMatch ||
+          (query === '' && filters.tags.size === 0 && filters.languages.size === 0);
+        if (include) extensionRows.push({ extension: ext, providers });
+      }
     }
 
     const matchedBelow =
+      !invert &&
       query !== '' &&
       !repoOwnQueryMatch &&
       (extensionRows.length > 0 || listingMatches.length > 0);
-    const matchedItself =
-      query === ''
+    const matchedItself = invert
+      ? true
+      : query === ''
         ? repoCategoryMatches && repoLanguageMatches && repoTagMatches
         : repoOwnQueryMatch && repoCategoryMatches && repoLanguageMatches && repoTagMatches;
 
     const queryMatches =
+      invert ||
       query === '' ||
       repoOwnQueryMatch ||
       extensionRows.length > 0 ||
       listingMatches.length > 0;
 
-    if (!(matchedItself || queryMatches) || !repoCategoryMatches || !repoLanguageMatches || !repoTagMatches) {
+    if (
+      !invert &&
+      (!(matchedItself || queryMatches) || !repoCategoryMatches || !repoLanguageMatches || !repoTagMatches)
+    ) {
       continue;
     }
 
@@ -323,6 +419,7 @@ export function buildInventory(input: {
       enabledProviderCount,
       listedCount,
       matchingListingCount: listingMatches.length,
+      hiddenUnavailableCount,
       extensions: extensionRows,
       matchedItself,
       matchedBelow,
@@ -342,6 +439,7 @@ export function buildInventory(input: {
     providerCount: built.reduce((sum, row) => sum + row.providerCount, 0),
     enabledProviderCount: built.reduce((sum, row) => sum + row.enabledProviderCount, 0),
     uncheckedCount: built.filter((row) => row.installed && row.listedCount === null).length,
+    hiddenUnavailableCount: built.reduce((sum, row) => sum + row.hiddenUnavailableCount, 0),
   };
 }
 
