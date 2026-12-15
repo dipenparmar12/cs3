@@ -119,7 +119,7 @@ const RowAction: React.FC<{
       </button>
     );
   }
-  if (installed || job?.state === 'done') {
+  if (installed || (job?.state === 'done' && (job.kind === 'install' || job.kind === 'update'))) {
     return (
       <span className="ext-item__installed">
         <Check size={13} /> Installed

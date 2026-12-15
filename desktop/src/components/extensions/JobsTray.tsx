@@ -129,34 +129,11 @@ export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) =
   });
 
   return (
-    <section className={`ext-jobs${busy ? ' ext-jobs--busy' : ''}`} aria-live="polite">
-      <div className="ext-jobs__head">
-        {busy ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-        <span className="ext-jobs__summary">
-          {summary(queued.length, running, failed, done)}
-        </span>
-        <span className="ext-jobs__hint">Keeps going if you leave this screen</span>
-        <span className="ext-bulk__spacer" />
-        {queued.length > 0 ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancelQueued(hideUpdates ? 'other' : undefined)}>
-            Cancel waiting
-          </button>
-        ) : null}
-        {finished > 0 ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void clearFinished(hideUpdates ? 'other' : undefined)}>
-            Clear finished
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm btn-icon"
-          aria-expanded={open}
-          aria-label={open ? 'Hide activity' : 'Show activity'}
-          onClick={() => setOpen((value) => !value)}
-        >
-          {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-        </button>
-      </div>
+    <aside
+      className={`ext-jobs ext-jobs--floating${busy ? ' ext-jobs--busy' : ''}${open ? ' ext-jobs--open' : ''}`}
+      aria-live="polite"
+      aria-label="Background activity"
+    >
       {open ? (
         <ul className="ext-jobs__list">
           {ordered.map((job) => (
@@ -169,6 +146,44 @@ export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) =
           ))}
         </ul>
       ) : null}
-    </section>
+      <div className="ext-jobs__head">
+        <button
+          type="button"
+          className="ext-jobs__toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          title="Keeps going if you leave this screen"
+        >
+          {busy ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
+          <span className="ext-jobs__summary">
+            {summary(queued.length, running, failed, done)}
+          </span>
+          {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+        </button>
+        {queued.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void cancelQueued(hideUpdates ? 'other' : undefined)}
+          >
+            Cancel
+          </button>
+        ) : null}
+        {finished > 0 ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm btn-icon"
+            aria-label="Clear finished"
+            title="Clear finished"
+            onClick={() => {
+              setOpen(false);
+              void clearFinished(hideUpdates ? 'other' : undefined);
+            }}
+          >
+            <X size={13} />
+          </button>
+        ) : null}
+      </div>
+    </aside>
   );
 };

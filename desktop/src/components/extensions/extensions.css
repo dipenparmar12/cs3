@@ -20,6 +20,22 @@
   margin: 0 auto;
 }
 
+.ext-screen--all {
+  height: calc(100vh - 4rem);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ext-notice {
+  margin: 0;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.78rem;
+  color: var(--text-main);
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: var(--radius-sm);
+}
+
 /* --- header --- */
 
 .ext-header { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
@@ -962,15 +978,23 @@
 .ext-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  align-items: start;
+  gap: 0.85rem;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
 }
 
 .ext-workspace--inspecting {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
-.ext-workspace__main { min-width: 0; display: flex; flex-direction: column; gap: 0.55rem; }
+.ext-workspace__main {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
 
 .ext-inventory-summary {
   display: flex;
@@ -1046,9 +1070,9 @@
 .ext-inventory-more { padding: 0.15rem 0.3rem; }
 
 .ext-inspector {
-  position: sticky;
-  top: 0.5rem;
-  max-height: calc(100vh - 10.5rem);
+  height: 100%;
+  max-height: 100%;
+  box-sizing: border-box;
   overflow-y: auto;
   min-width: 0;
   display: flex;
@@ -1071,7 +1095,37 @@
 .ext-inspector__status { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; font-size: 0.78rem; color: var(--text-muted); }
 .ext-inspector__actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .ext-inspector__description { margin: 0; font-size: 0.77rem; line-height: 1.45; color: var(--text-muted); }
-.ext-inspector__search { width: 100%; }
+.ext-inspector__filter-bar { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.ext-inspector__tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.15rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+.ext-inspector__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.5rem;
+  border: none;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ext-inspector__tab:hover { color: var(--text-main); }
+.ext-inspector__tab--on {
+  background: var(--bg-card);
+  color: var(--text-main);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.ext-inspector__tab-count { font-size: 0.68rem; color: var(--text-subtle); }
+.ext-inspector__search { flex: 1; min-width: 120px; }
 .ext-inspector__body { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .ext-inspector__installed h4 { margin: 0.25rem 0; font-size: 0.78rem; color: var(--text-muted); }
 .ext-inspector__installed ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
@@ -1132,12 +1186,49 @@
 .ext-inventory-repo__actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-shrink: 0; }
 .ext-inventory-viewport {
   position: relative;
-  max-height: calc(100vh - 10.5rem);
-  min-height: 280px;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 0.25rem;
   contain: layout style;
 }
+
+.ext-jobs--floating {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1rem;
+  z-index: 50;
+  width: auto;
+  max-width: min(440px, calc(100vw - 2.5rem));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+}
+
+.ext-jobs--floating.ext-jobs--open {
+  width: min(440px, calc(100vw - 2.5rem));
+}
+
+.ext-jobs--floating .ext-jobs__list {
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+  border-top: none;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ext-jobs__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ext-jobs__toggle:hover { color: var(--accent-light); }
 .ext-inventory-canvas { position: relative; width: 100%; }
 .ext-inventory-vrow {
   box-sizing: border-box;

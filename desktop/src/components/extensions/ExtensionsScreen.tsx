@@ -32,6 +32,8 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileDown,
+  Globe,
   Library,
   Loader2,
   Plus,
@@ -72,6 +74,7 @@ import type { SitePlugin } from '../../types/plugin';
 import './extensions.css';
 import { describeError } from '../../utils/errors';
 import { AdultContentSetting } from '../AdultContentSetting';
+import { RegionSettings } from '../regions/RegionSettings';
 import { useAdultState } from '../../utils/useAdultMode';
 import { useCatalogListings } from './useCatalogListings';
 import {
@@ -141,6 +144,8 @@ export const ExtensionsScreen: React.FC<{
   const browseToken = useRef(0);
   const adult = useAdultState();
   const [adultOpen, setAdultOpen] = useState(false);
+  const [regionsOpen, setRegionsOpen] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [addingRepository, setAddingRepository] = useState(false);
   const jobs = useExtensionJobs();
   // The tree is re-read, never predicted, once background work lands.
@@ -434,9 +439,27 @@ export const ExtensionsScreen: React.FC<{
     [jobs]
   );
 
-  const uninstallInventoryExtension = useCallback((internalName: string) => {
-    setNamedUninstall([internalName]);
-  }, []);
+  const requestUninstall = useCallback(
+    (names: string[]) => {
+      if (names.length === 0) return;
+      if (names.length === 1) {
+        const internalName = names[0];
+        const displayName =
+          state.installedPlugins.find((p) => p.internalName === internalName)?.name ?? internalName;
+        void jobs.enqueue([{ kind: 'uninstall', internalName, name: displayName }]);
+        return;
+      }
+      setNamedUninstall(names);
+    },
+    [jobs, state.installedPlugins]
+  );
+
+  const uninstallInventoryExtension = useCallback(
+    (internalName: string) => {
+      requestUninstall([internalName]);
+    },
+    [requestUninstall]
+  );
 
   const installMissingFromRow = useCallback(
     (row: InventoryRepositoryRow) => {
@@ -657,7 +680,7 @@ export const ExtensionsScreen: React.FC<{
   const [namedUninstall, setNamedUninstall] = useState<string[] | null>(null);
 
   useEffect(() => {
-    if (!inspectedTarget || addingRepository || adultOpen || confirming || namedUninstall) return;
+    if (!inspectedTarget || addingRepository || adultOpen || regionsOpen || confirming || namedUninstall) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         closeInspector();
@@ -665,7 +688,7 @@ export const ExtensionsScreen: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedTarget, addingRepository, adultOpen, confirming, namedUninstall, closeInspector]);
+  }, [inspectedTarget, addingRepository, adultOpen, regionsOpen, confirming, namedUninstall, closeInspector]);
   const namedPlan = useMemo(
     () =>
       namedUninstall
@@ -732,8 +755,32 @@ export const ExtensionsScreen: React.FC<{
     [jobs, browsing]
   );
 
+  const exportExtensionsConfig = useCallback(async () => {
+    const api = window.cloudstream;
+    if (!api?.exportUserData) return;
+    setExportNotice(null);
+    try {
+      const result = await api.exportUserData([
+        'repositories',
+        'extensions',
+        'extensionSwitches',
+        'providerPreferences',
+      ]);
+      if (result.cancelled) return;
+      if (!result.ok) {
+        setExportNotice(result.error ?? 'Could not export extensions config.');
+        return;
+      }
+      const name = result.path?.split(/[\\/]/).pop() ?? 'extensions-config.json';
+      setExportNotice(`Exported extensions state to ${name}`);
+      setTimeout(() => setExportNotice(null), 5000);
+    } catch (error) {
+      setExportNotice(describeError(error));
+    }
+  }, []);
+
   return (
-    <div className="ext-screen">
+    <div className={`ext-screen${tab === 'all' ? ' ext-screen--all' : ''}`}>
       <header className="ext-header">
         <div className="ext-header__title">
           <Boxes size={18} />
@@ -751,6 +798,24 @@ export const ExtensionsScreen: React.FC<{
             </>
           )}
         </p>
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={Globe}
+          onClick={() => setRegionsOpen(true)}
+          title="Choose regions and reset enabled repositories to region defaults"
+        >
+          Regions
+        </Button>
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={FileDown}
+          onClick={() => void exportExtensionsConfig()}
+          title="Export repositories, installed extensions, and all enable/disable states"
+        >
+          Export
+        </Button>
         <Button
           size="compact"
           variant="ambient"
@@ -791,6 +856,7 @@ export const ExtensionsScreen: React.FC<{
       </header>
 
       {state.error ? <p className="ext-error">{state.error}</p> : null}
+      {exportNotice ? <p className="ext-notice">{exportNotice}</p> : null}
 
       <JobsTray hideUpdates={tab === 'updates'} />
 
@@ -849,165 +915,166 @@ export const ExtensionsScreen: React.FC<{
       )}
 
       {tab === 'all' ? (
-        <div className={`ext-workspace${resolution ? ' ext-workspace--inspecting' : ''}`}>
-          <div className="ext-workspace__main">
-            {!state.loading && displayedRepositories.length > 0 ? (
-              <div className="ext-inventory-summary">
-                <div className="ext-inventory-summary__meta">
-                  <span>
-                    <strong>{displayedRepositories.length}</strong>{' '}
-                    {displayedRepositories.length === 1 ? 'repo' : 'repos'}
+        <>
+          {!state.loading && displayedRepositories.length > 0 ? (
+            <div className="ext-inventory-summary">
+              <div className="ext-inventory-summary__meta">
+                <span>
+                  <strong>{displayedRepositories.length}</strong>{' '}
+                  {displayedRepositories.length === 1 ? 'repo' : 'repos'}
+                </span>
+                {revealOutsideFilters ? (
+                  <span className="ext-inventory-reveal">
+                    · all shown
+                    <button
+                      type="button"
+                      className="ext-link"
+                      onClick={() => setRevealOutsideFilters(false)}
+                    >
+                      Return to filters
+                    </button>
                   </span>
-                  {revealOutsideFilters ? (
-                    <span className="ext-inventory-reveal">
-                      · all shown
-                      <button
-                        type="button"
-                        className="ext-link"
-                        onClick={() => setRevealOutsideFilters(false)}
-                      >
-                        Return to filters
-                      </button>
-                    </span>
-                  ) : null}
-                  {inventoryVisible.uncheckedCount > 0 && !revealOutsideFilters ? (
-                    <span>· {inventoryVisible.uncheckedCount} unchecked</span>
-                  ) : null}
-                  {(inventoryVisible.hiddenUnavailableCount > 0 || showUnavailable) &&
-                  filters.state.status !== 'problems' ? (
-                    <button
-                      type="button"
-                      className="ext-link"
-                      onClick={() => setShowUnavailable((current) => !current)}
-                      title="Non-working extensions (e.g. duplicate provider name conflicts) are hidden by default"
-                    >
-                      {showUnavailable
-                        ? '· Hide unavailable'
-                        : `· ${inventoryVisible.hiddenUnavailableCount} unavailable (Show)`}
-                    </button>
-                  ) : null}
-                  {filters.activeCount > 0 ? (
-                    <button
-                      type="button"
-                      className="ext-link"
-                      onClick={() => {
-                        setInvertMatch(false);
-                        filters.reset();
-                      }}
-                    >
-                      · Reset
-                    </button>
-                  ) : null}
-                </div>
-                <div className="ext-inventory-summary__controls">
-                  {hasSearchCriteria ? (
-                    <Button
-                      size="compact"
-                      variant={invertMatch ? 'prominent' : 'ambient'}
-                      icon={ArrowLeftRight}
-                      aria-pressed={invertMatch}
-                      onClick={() => setInvertMatch((current) => !current)}
-                      title={
-                        invertMatch
-                          ? 'Excluding everything matching your search/filters — click to include matches instead'
-                          : 'Invert search/filters to exclude matching repositories, extensions and providers'
-                      }
-                    >
-                      {invertMatch ? 'Excluding matches' : 'Exclude matches'}
-                    </Button>
-                  ) : null}
-                  {hasSearchCriteria && !invertMatch && matchingInstalledExtensions.length > 0 ? (
-                    <>
-                      <Button
-                        size="compact"
-                        variant="ambient"
-                        icon={PowerOff}
-                        onClick={() => void turnOffMatchingExtensions()}
-                        title={`Turn off ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
-                      >
-                        Turn off ({matchingInstalledExtensions.length})
-                      </Button>
-                      <Button
-                        size="compact"
-                        variant="destructive"
-                        icon={Trash2}
-                        onClick={() => setNamedUninstall(matchingInstalledExtensions)}
-                        title={`Uninstall ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
-                      >
-                        Uninstall ({matchingInstalledExtensions.length})
-                      </Button>
-                    </>
-                  ) : null}
+                ) : null}
+                {inventoryVisible.uncheckedCount > 0 && !revealOutsideFilters ? (
+                  <span>· {inventoryVisible.uncheckedCount} unchecked</span>
+                ) : null}
+                {(inventoryVisible.hiddenUnavailableCount > 0 || showUnavailable) &&
+                filters.state.status !== 'problems' ? (
+                  <button
+                    type="button"
+                    className="ext-link"
+                    onClick={() => setShowUnavailable((current) => !current)}
+                    title="Non-working extensions (e.g. duplicate provider name conflicts) are hidden by default"
+                  >
+                    {showUnavailable
+                      ? '· Hide unavailable'
+                      : `· ${inventoryVisible.hiddenUnavailableCount} unavailable (Show)`}
+                  </button>
+                ) : null}
+                {filters.activeCount > 0 ? (
+                  <button
+                    type="button"
+                    className="ext-link"
+                    onClick={() => {
+                      setInvertMatch(false);
+                      filters.reset();
+                    }}
+                  >
+                    · Reset
+                  </button>
+                ) : null}
+              </div>
+              <div className="ext-inventory-summary__controls">
+                {hasSearchCriteria ? (
                   <Button
                     size="compact"
-                    variant="ambient"
-                    icon={allExpanded ? ChevronsDownUp : ChevronsUpDown}
-                    iconOnly
-                    aria-label={allExpanded ? 'Collapse all repositories' : 'Expand all repositories'}
-                    title={allExpanded ? 'Collapse all' : 'Expand all'}
-                    onClick={toggleExpandAll}
-                  />
-                  {allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0 ? (
+                    variant={invertMatch ? 'prominent' : 'ambient'}
+                    icon={ArrowLeftRight}
+                    aria-pressed={invertMatch}
+                    onClick={() => setInvertMatch((current) => !current)}
+                    title={
+                      invertMatch
+                        ? 'Excluding everything matching your search/filters — click to include matches instead'
+                        : 'Invert search/filters to exclude matching repositories, extensions and providers'
+                    }
+                  >
+                    {invertMatch ? 'Excluding matches' : 'Exclude matches'}
+                  </Button>
+                ) : null}
+                {hasSearchCriteria && !invertMatch && matchingInstalledExtensions.length > 0 ? (
+                  <>
                     <Button
                       size="compact"
-                      variant="prominent"
-                      icon={Download}
-                      onClick={() => installMatching(allInstallPlan)}
-                      title={[
-                        allInstallPlan.items.length > 0
-                          ? `Install ${allInstallPlan.items.length} extension${allInstallPlan.items.length === 1 ? '' : 's'}`
-                          : null,
-                        allInstallPlan.unread.length > 0
-                          ? `read & install ${allInstallPlan.unread.length} unchecked ${allInstallPlan.unread.length === 1 ? 'repository' : 'repositories'}`
-                          : null,
-                        describeExclusions(allInstallPlan.excluded)
-                          ? `Skipped: ${describeExclusions(allInstallPlan.excluded)}`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                      variant="ambient"
+                      icon={PowerOff}
+                      onClick={() => void turnOffMatchingExtensions()}
+                      title={`Turn off ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
                     >
-                      {invertMatch
-                        ? 'Install non-excluded'
-                        : filters.activeCount > 0
-                          ? 'Install matching'
-                          : 'Install all'}
-                      {allInstallPlan.items.length > 0
-                        ? ` (${allInstallPlan.items.length}${allInstallPlan.unread.length > 0 ? '+' : ''})`
-                        : allInstallPlan.unread.length > 0
-                          ? ` (${allInstallPlan.unread.length} repos)`
-                          : ''}
+                      Turn off ({matchingInstalledExtensions.length})
                     </Button>
-                  ) : null}
-                </div>
+                    <Button
+                      size="compact"
+                      variant="destructive"
+                      icon={Trash2}
+                      onClick={() => requestUninstall(matchingInstalledExtensions)}
+                      title={`Uninstall ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
+                    >
+                      Uninstall ({matchingInstalledExtensions.length})
+                    </Button>
+                  </>
+                ) : null}
+                <Button
+                  size="compact"
+                  variant="ambient"
+                  icon={allExpanded ? ChevronsDownUp : ChevronsUpDown}
+                  iconOnly
+                  aria-label={allExpanded ? 'Collapse all repositories' : 'Expand all repositories'}
+                  title={allExpanded ? 'Collapse all' : 'Expand all'}
+                  onClick={toggleExpandAll}
+                />
+                {allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0 ? (
+                  <Button
+                    size="compact"
+                    variant="prominent"
+                    icon={Download}
+                    onClick={() => installMatching(allInstallPlan)}
+                    title={[
+                      allInstallPlan.items.length > 0
+                        ? `Install ${allInstallPlan.items.length} extension${allInstallPlan.items.length === 1 ? '' : 's'}`
+                        : null,
+                      allInstallPlan.unread.length > 0
+                        ? `read & install ${allInstallPlan.unread.length} unchecked ${allInstallPlan.unread.length === 1 ? 'repository' : 'repositories'}`
+                        : null,
+                      describeExclusions(allInstallPlan.excluded)
+                        ? `Skipped: ${describeExclusions(allInstallPlan.excluded)}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  >
+                    {invertMatch
+                      ? 'Install non-excluded'
+                      : filters.activeCount > 0
+                        ? 'Install matching'
+                        : 'Install all'}
+                    {allInstallPlan.items.length > 0
+                      ? ` (${allInstallPlan.items.length}${allInstallPlan.unread.length > 0 ? '+' : ''})`
+                      : allInstallPlan.unread.length > 0
+                        ? ` (${allInstallPlan.unread.length} repos)`
+                        : ''}
+                  </Button>
+                ) : null}
               </div>
-            ) : null}
-            {state.loading && inventoryAll.repositoryCount === 0 ? (
-              <p className="ext-empty">
-                <Loader2 size={14} className="spin" /> Reading what is installed…
-              </p>
-            ) : (
-              <InventoryList
-                rows={displayedRepositories}
-                expandCommand={expandCommand}
-                emptyMessage={
-                  inventoryAll.repositoryCount === 0
-                    ? 'No repositories yet. Add one, or open Available to choose from the catalogue.'
-                    : undefined
-                }
-                selectedTarget={inspectedTarget}
-                reveal={reveal}
-                onInspect={openInspector}
-                onToggleRepository={toggleInventoryRepository}
-                onToggleExtension={toggleInventoryExtension}
-                onAddRepository={addInventoryRepository}
-                onInstallMissing={installMissingFromRow}
-                onRemoveRepository={removeInventoryRepository}
-                onUninstallExtension={uninstallInventoryExtension}
-                busy={busy}
-              />
-            )}
-          </div>
+            </div>
+          ) : null}
+          <div className={`ext-workspace${resolution ? ' ext-workspace--inspecting' : ''}`}>
+            <div className="ext-workspace__main">
+              {state.loading && inventoryAll.repositoryCount === 0 ? (
+                <p className="ext-empty">
+                  <Loader2 size={14} className="spin" /> Reading what is installed…
+                </p>
+              ) : (
+                <InventoryList
+                  rows={displayedRepositories}
+                  expandCommand={expandCommand}
+                  emptyMessage={
+                    inventoryAll.repositoryCount === 0
+                      ? 'No repositories yet. Add one, or open Available to choose from the catalogue.'
+                      : undefined
+                  }
+                  selectedTarget={inspectedTarget}
+                  reveal={reveal}
+                  onInspect={openInspector}
+                  onToggleRepository={toggleInventoryRepository}
+                  onToggleExtension={toggleInventoryExtension}
+                  onAddRepository={addInventoryRepository}
+                  onInstallMissing={installMissingFromRow}
+                  onRemoveRepository={removeInventoryRepository}
+                  onUninstallExtension={uninstallInventoryExtension}
+                  busy={busy}
+                />
+              )}
+            </div>
           {resolution && inspectedTarget ? (
             <EntityInspector
               resolution={resolution}
@@ -1029,7 +1096,7 @@ export const ExtensionsScreen: React.FC<{
                 void jobs.enqueue([{ kind: 'addRepository', url: row.fetchUrl, name: row.name }])
               }
               onInstall={installFrom}
-              onUninstall={(names) => setNamedUninstall(names)}
+              onUninstall={requestUninstall}
               onCancelJob={(id) => void jobs.cancel(id)}
               onRetryJob={(id) => void jobs.retry(id)}
               onRemoveRepository={(row) => {
@@ -1046,7 +1113,8 @@ export const ExtensionsScreen: React.FC<{
               onToggleProvider={(name, enabled) => void actions.setProviderEnabled(name, enabled)}
             />
           ) : null}
-        </div>
+          </div>
+        </>
       ) : null}
 
       {tab === 'sources' ? (
@@ -1105,7 +1173,7 @@ export const ExtensionsScreen: React.FC<{
             onRepositoryToggle={(id, enabled) => void actions.setRepositoryEnabled(id, enabled)}
             onExtensionToggle={(name, enabled) => void actions.setExtensionEnabled(name, enabled)}
             onProviderToggle={(name, enabled) => void actions.setProviderEnabled(name, enabled)}
-            onUninstall={(name) => setNamedUninstall([name])}
+            onUninstall={(name) => requestUninstall([name])}
             onRemoveRepository={(url) => void actions.removeRepository(url)}
           />
 
@@ -1215,6 +1283,17 @@ export const ExtensionsScreen: React.FC<{
         /* The same control as Settings → Adult content, bound to the same state. */
         <Dialog size="md" icon={<EyeOff size={18} />} title="Adult content" onClose={() => setAdultOpen(false)}>
           <AdultContentSetting />
+        </Dialog>
+      )}
+
+      {regionsOpen && (
+        <Dialog
+          size="md"
+          icon={<Globe size={18} />}
+          title="Regions & language presets"
+          onClose={() => setRegionsOpen(false)}
+        >
+          <RegionSettings onChanged={() => void refresh()} />
         </Dialog>
       )}
     </div>

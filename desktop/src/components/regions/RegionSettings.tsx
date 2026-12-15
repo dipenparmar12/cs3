@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { RegionAffectedRepository, RegionState } from '../../../electron/cs3/bootstrap';
-import type { RegionId } from '../../../electron/cs3/regions';
+import { matchRepository, type RegionId } from '../../../electron/cs3/regions';
 import { describeError } from '../../utils/errors';
 import { useFlash } from '../../utils/useFlash';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
@@ -14,7 +14,7 @@ import { Button } from '../ui';
  * and turning those repositories off is the viewer's press — reversible, with
  * no archive deleted.
  */
-export const RegionSettings: React.FC = () => {
+export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged }) => {
   const [state, setState] = useState<RegionState | null>(null);
   const [selected, setSelected] = useState<RegionId[]>([]);
   const [affected, setAffected] = useState<RegionAffectedRepository[]>([]);
@@ -46,6 +46,50 @@ export const RegionSettings: React.FC = () => {
       setCrossRegion(result.state.crossRegion);
       setAffected(result.affected);
       flash('Saved. Anything new is being set up in the background.', 4000);
+      onChanged?.();
+    } catch (cause) {
+      flash(describeError(cause), 5000);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetToRegionDefaults = async () => {
+    const api = window.cloudstream;
+    if (!api || selected.length === 0) return;
+    setBusy(true);
+    try {
+      const result = await api.setRegions(selected, { crossRegion });
+      if (!result.ok) throw new Error(result.error);
+      setState(result.state);
+      setSelected(result.state.selected);
+      setCrossRegion(result.state.crossRegion);
+      setAffected([]);
+
+      const effectiveSelection: RegionId[] =
+        crossRegion && !selected.includes('ALL') && !selected.includes('GLOBAL')
+          ? [...selected, 'GLOBAL']
+          : selected;
+
+      const treeResult = await api.getProviderTree();
+      const tree = Array.isArray(treeResult?.tree) ? treeResult.tree : [];
+      const enableUrls: string[] = [];
+      const disableUrls: string[] = [];
+      for (const repo of tree) {
+        const key = repo.id || repo.url;
+        if (!key) continue;
+        const matched = matchRepository({ language: repo.language ?? '' }, effectiveSelection) !== null;
+        if (matched) enableUrls.push(key);
+        else disableUrls.push(key);
+      }
+      if (enableUrls.length > 0) await api.setRepositoriesEnabled(enableUrls, true);
+      if (disableUrls.length > 0) await api.setRepositoriesEnabled(disableUrls, false);
+
+      flash(
+        `Applied region defaults: ${enableUrls.length} enabled, ${disableUrls.length} turned off.`,
+        4500
+      );
+      onChanged?.();
     } catch (cause) {
       flash(describeError(cause), 5000);
     } finally {
@@ -64,6 +108,7 @@ export const RegionSettings: React.FC = () => {
       );
       flash(`Turned off ${affected.length} repositor${affected.length === 1 ? 'y' : 'ies'}.`, 4000);
       setAffected([]);
+      onChanged?.();
     } catch (cause) {
       flash(describeError(cause), 5000);
     } finally {
@@ -92,6 +137,16 @@ export const RegionSettings: React.FC = () => {
           onClick={save}
         >
           Save regions
+        </Button>
+        <Button
+          size="compact"
+          variant="default"
+          loading={busy}
+          disabled={busy || selected.length === 0}
+          onClick={resetToRegionDefaults}
+          title="Enable repositories matching the selected regions and turn off all others (no archives deleted)"
+        >
+          Apply &amp; reset to region defaults
         </Button>
         {message && <span className="region-settings__note">{message}</span>}
       </div>

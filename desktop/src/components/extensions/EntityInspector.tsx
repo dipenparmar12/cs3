@@ -134,12 +134,14 @@ export const EntityInspector: React.FC<{
 }) => {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [repoTab, setRepoTab] = useState<'all' | 'installed' | 'available'>('all');
   const { repository: row, extension, provider } = resolution;
   const target = resolution.target;
 
   useEffect(() => {
     setAboutOpen(false);
     setSearch('');
+    setRepoTab('all');
   }, [targetKey(target)]);
 
   useEffect(() => {
@@ -258,32 +260,57 @@ export const EntityInspector: React.FC<{
 
       {row.description ? <p className="ext-inspector__description">{row.description}</p> : null}
 
-      {plugins.length > 6 ? (
-        <input
-          className="ui-input ui-input--compact ext-inspector__search"
-          type="search"
-          aria-label="Search this repository"
-          placeholder="Search this repository…"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+      {plugins.length > 0 ? (
+        <div className="ext-inspector__filter-bar">
+          <div className="ext-inspector__tabs" role="tablist" aria-label="Filter repository extensions">
+            {(
+              [
+                { id: 'all', label: 'All', count: plugins.length },
+                { id: 'installed', label: 'Installed', count: plugins.length - missing },
+                { id: 'available', label: 'Available', count: missing },
+              ] as const
+            ).map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                aria-selected={repoTab === entry.id}
+                className={`ext-inspector__tab${repoTab === entry.id ? ' ext-inspector__tab--on' : ''}`}
+                onClick={() => setRepoTab(entry.id)}
+              >
+                {entry.label}
+                <span className="ext-inspector__tab-count">{entry.count}</span>
+              </button>
+            ))}
+          </div>
+          {plugins.length > 6 ? (
+            <input
+              className="ui-input ui-input--compact ext-inspector__search"
+              type="search"
+              aria-label="Search this repository"
+              placeholder="Search…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          ) : null}
+        </div>
       ) : null}
 
       <div className="ext-inspector__body">
         {row.installed || plugins.length > 0 ? (
           <ExtensionCatalog
             repository={catalogRepository}
-            plugins={
-              search.trim()
-                ? plugins.filter((plugin) =>
-                    [plugin.name, plugin.internalName, plugin.description]
-                      .filter(Boolean)
-                      .some((text) =>
-                        String(text).toLowerCase().includes(search.trim().toLowerCase())
-                      )
-                  )
-                : plugins
-            }
+            plugins={plugins.filter((plugin) => {
+              const isInstalled = installedNames.has(plugin.internalName);
+              if (repoTab === 'installed' && !isInstalled) return false;
+              if (repoTab === 'available' && isInstalled) return false;
+              if (!search.trim()) return true;
+              return [plugin.name, plugin.internalName, plugin.description]
+                .filter(Boolean)
+                .some((text) =>
+                  String(text).toLowerCase().includes(search.trim().toLowerCase())
+                );
+            })}
             warnings={warnings}
             installedNames={new Set(installedNames)}
             filters={CATALOG_FILTERS}
