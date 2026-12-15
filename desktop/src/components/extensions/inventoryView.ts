@@ -1,0 +1,382 @@
+import type { OfficialRepository } from '../../../electron/officialRepositories.ts';
+import {
+  canonicalRepoAddress,
+  repositoryIdentity,
+} from '../../../electron/cs3/newRepositories.ts';
+import type {
+  ProviderTreeExtension,
+  ProviderTreeProvider,
+  ProviderTreeRepository,
+  SitePlugin,
+} from '../../types/plugin.ts';
+import {
+  matchesLanguages,
+  matchesQuery,
+  matchesTags,
+} from './bulkSelection.ts';
+import { pluginMatches } from './catalogInstall.ts';
+
+/**
+ * The one inventory All and the other task views read.
+ *
+ * Installed rows come from the provider tree; catalogue and directory rows from
+ * `official`; available extension counts come only from a stored listing. A
+ * repository that has never been read keeps `listedCount: null` ("Not checked")
+ * instead of pretending to be empty.
+ */
+export interface InventoryFilters {
+  query: string;
+  tags: ReadonlySet<string>;
+  languages: ReadonlySet<string>;
+  categories: ReadonlySet<string>;
+  status: string;
+}
+
+export interface InventoryExtensionRow {
+  extension: ProviderTreeExtension;
+  providers: ProviderTreeProvider[];
+}
+
+export interface InventoryRepositoryRow {
+  key: string;
+  name: string;
+  /** The address details are fetched from. */
+  fetchUrl: string;
+  /** Human-facing address: project page when known. */
+  url: string;
+  aliases: string[];
+  official?: OfficialRepository;
+  installedRepository?: ProviderTreeRepository;
+  installed: boolean;
+  officialEntry: boolean;
+  description?: string;
+  category?: string;
+  language?: string;
+  verified?: boolean;
+  bundled?: boolean;
+  userAdded?: boolean;
+  adult: boolean;
+  installedCount: number;
+  providerCount: number;
+  enabledProviderCount: number;
+  /** `null` means no stored listing has been read for this repository. */
+  listedCount: number | null;
+  matchingListingCount: number;
+  extensions: InventoryExtensionRow[];
+  /** The row's own name, URL, description or facets matched. */
+  matchedItself: boolean;
+  /** A query matched an installed provider or a listed extension beneath it. */
+  matchedBelow: boolean;
+  /** Open the row because the query points at a child, not the repository itself. */
+  autoExpand: boolean;
+}
+
+export interface InventorySnapshot {
+  repositories: InventoryRepositoryRow[];
+  repositoryCount: number;
+  installedCount: number;
+  providerCount: number;
+  enabledProviderCount: number;
+  uncheckedCount: number;
+}
+
+const EMPTY_PLUGINS = new Map<string, SitePlugin[] | null>();
+
+function identityOf(url: string | undefined): string {
+  if (!url) return '';
+  return repositoryIdentity(url) || canonicalRepoAddress(url);
+}
+
+function listingFor(
+  listings: ReadonlyMap<string, SitePlugin[] | null>,
+  aliases: string[]
+): SitePlugin[] | null | undefined {
+  for (const address of aliases) {
+    if (listings.has(address)) return listings.get(address);
+  }
+  return undefined;
+}
+
+function repoStateHasProblems(repository: ProviderTreeRepository): boolean {
+  return repository.extensions.some(
+    (extension) =>
+      Boolean(extension.unavailableReason) ||
+      extension.providers.some(
+        (provider) => provider.enabled !== false && provider.effectivelyEnabled === false
+      )
+  );
+}
+
+function pluginPassesFacets(plugin: SitePlugin, filters: InventoryFilters): boolean {
+  if (!matchesTags(plugin.tvTypes, filters.tags)) return false;
+  if (
+    filters.languages.size > 0 &&
+    !(plugin.language && filters.languages.has(plugin.language.toLowerCase()))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function buildInventory(input: {
+  tree: readonly ProviderTreeRepository[];
+  official: readonly OfficialRepository[];
+  listings?: ReadonlyMap<string, SitePlugin[] | null>;
+  adultAllowed: boolean;
+  filters: InventoryFilters;
+}): InventorySnapshot {
+  const { tree, official, adultAllowed, filters } = input;
+  const listings = input.listings ?? EMPTY_PLUGINS;
+  const query = filters.query;
+
+  const rows = new Map<
+    string,
+    {
+      key: string;
+      official?: OfficialRepository;
+      installedRepository?: ProviderTreeRepository;
+      aliases: Set<string>;
+    }
+  >();
+
+  const slotFor = (key: string) => {
+    let slot = rows.get(key);
+    if (!slot) {
+      slot = { key, aliases: new Set<string>() };
+      rows.set(key, slot);
+    }
+    return slot;
+  };
+
+  for (const repository of official) {
+    if (repository.adult && !adultAllowed) continue;
+    const key =
+      identityOf(repository.rawRepoUrl) ||
+      identityOf(repository.url) ||
+      repository.id ||
+      repository.name;
+    const slot = slotFor(key);
+    slot.official = repository;
+    for (const alias of [repository.url, repository.rawRepoUrl, repository.id]) {
+      if (alias) slot.aliases.add(alias);
+    }
+  }
+
+  for (const repository of tree) {
+    const key =
+      identityOf(repository.url) ||
+      repository.id ||
+      repository.url ||
+      repository.name;
+    const slot = slotFor(key);
+    slot.installedRepository = repository;
+    for (const alias of [repository.url, repository.id]) {
+      if (alias) slot.aliases.add(alias);
+    }
+    if (slot.official) {
+      if (slot.official.url) slot.aliases.add(slot.official.url);
+      if (slot.official.rawRepoUrl) slot.aliases.add(slot.official.rawRepoUrl);
+    }
+  }
+
+  const built: InventoryRepositoryRow[] = [];
+
+  for (const slot of rows.values()) {
+    const { official: repoOfficial, installedRepository: repoInstalled } = slot;
+    const aliases = [...slot.aliases];
+    const name = repoOfficial?.name ?? repoInstalled?.name ?? aliases[0] ?? 'Repository';
+    const fetchUrl =
+      repoOfficial?.rawRepoUrl ?? repoInstalled?.url ?? repoOfficial?.url ?? '';
+    const url = repoOfficial?.url ?? repoInstalled?.url ?? fetchUrl;
+    const description = repoOfficial?.description ?? repoInstalled?.description;
+    const category = repoOfficial?.category ?? repoInstalled?.category;
+    const language = repoOfficial?.language ?? repoInstalled?.language;
+    const verified = repoOfficial?.verified ?? repoInstalled?.verified;
+    const adult = Boolean(repoOfficial?.adult);
+    const installed = Boolean(repoInstalled);
+    const extensions = repoInstalled?.extensions ?? [];
+
+    const installedCount = extensions.length;
+    const providerCount = extensions.reduce((sum, ext) => sum + ext.providers.length, 0);
+    const enabledProviderCount = extensions.reduce(
+      (sum, ext) => sum + ext.providers.filter((provider) => provider.effectivelyEnabled !== false).length,
+      0
+    );
+
+    const plugins = listingFor(listings, [fetchUrl, ...aliases]);
+    const listedCount = Array.isArray(plugins) ? plugins.length : null;
+
+    const repoOwnQueryMatch =
+      query !== '' &&
+      matchesQuery(
+        query,
+        name,
+        url,
+        fetchUrl,
+        description,
+        repoOfficial?.shortcode,
+        repoOfficial?.id,
+        repoInstalled?.name,
+        repoInstalled?.url
+      );
+
+    const repoLanguageMatches =
+      filters.languages.size === 0 ||
+      (!!language && filters.languages.has(language.toLowerCase())) ||
+      extensions.some(
+        (ext) =>
+          matchesLanguages(ext.language, filters.languages) ||
+          ext.providers.some((provider) => matchesLanguages(provider.lang, filters.languages))
+      ) ||
+      (Array.isArray(plugins) &&
+        plugins.some((plugin) =>
+          matchesLanguages(plugin.language, filters.languages)
+        ));
+
+    const repoTagMatches =
+      filters.tags.size === 0 ||
+      extensions.some((ext) =>
+        ext.providers.some((provider) => matchesTags(provider.supportedTypes, filters.tags))
+      ) ||
+      (Array.isArray(plugins) &&
+        plugins.some((plugin) => matchesTags(plugin.tvTypes, filters.tags)));
+
+    const repoCategoryMatches =
+      filters.categories.size === 0 ||
+      (!!category && filters.categories.has(category));
+
+    const listingMatches = Array.isArray(plugins)
+      ? plugins.filter(
+          (plugin) =>
+            pluginPassesFacets(plugin, filters) &&
+            (query === '' || repoOwnQueryMatch || pluginMatches(plugin, query))
+        )
+      : [];
+
+    const extensionRows: InventoryExtensionRow[] = [];
+    for (const ext of extensions) {
+      const extQueryMatch =
+        query === '' || matchesQuery(query, ext.name, ext.internalName);
+      const providers = ext.providers.filter((provider) => {
+        if (!matchesTags(provider.supportedTypes, filters.tags)) return false;
+        if (!matchesLanguages(provider.lang, filters.languages)) return false;
+        if (!query || repoOwnQueryMatch || extQueryMatch) return true;
+        return matchesQuery(query, provider.name, provider.extensionName, provider.lang);
+      });
+      const include =
+        providers.length > 0 ||
+        (query !== '' && extQueryMatch) ||
+        repoOwnQueryMatch ||
+        (query === '' && filters.tags.size === 0 && filters.languages.size === 0);
+      if (include) extensionRows.push({ extension: ext, providers });
+    }
+
+    const matchedBelow =
+      query !== '' &&
+      !repoOwnQueryMatch &&
+      (extensionRows.length > 0 || listingMatches.length > 0);
+    const matchedItself =
+      query === ''
+        ? repoCategoryMatches && repoLanguageMatches && repoTagMatches
+        : repoOwnQueryMatch && repoCategoryMatches && repoLanguageMatches && repoTagMatches;
+
+    const queryMatches =
+      query === '' ||
+      repoOwnQueryMatch ||
+      extensionRows.length > 0 ||
+      listingMatches.length > 0;
+
+    if (!(matchedItself || queryMatches) || !repoCategoryMatches || !repoLanguageMatches || !repoTagMatches) {
+      continue;
+    }
+
+    if (filters.status === 'installed' && !installed) continue;
+    if (filters.status === 'available' && installed) continue;
+    if (
+      filters.status === 'problems' &&
+      !(repoInstalled && repoStateHasProblems(repoInstalled))
+    ) {
+      continue;
+    }
+
+    const autoExpand = matchedBelow;
+
+    built.push({
+      key: slot.key,
+      name,
+      fetchUrl,
+      url,
+      aliases,
+      official: repoOfficial,
+      installedRepository: repoInstalled,
+      installed,
+      officialEntry: Boolean(repoOfficial),
+      description,
+      category,
+      language,
+      verified,
+      bundled: repoOfficial?.bundled ?? repoInstalled?.bundled,
+      userAdded: repoInstalled?.userAdded,
+      adult,
+      installedCount,
+      providerCount,
+      enabledProviderCount,
+      listedCount,
+      matchingListingCount: listingMatches.length,
+      extensions: extensionRows,
+      matchedItself,
+      matchedBelow,
+      autoExpand,
+    });
+  }
+
+  built.sort((a, b) => {
+    if (a.installed !== b.installed) return a.installed ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  return {
+    repositories: built,
+    repositoryCount: built.length,
+    installedCount: built.reduce((sum, row) => sum + row.installedCount, 0),
+    providerCount: built.reduce((sum, row) => sum + row.providerCount, 0),
+    enabledProviderCount: built.reduce((sum, row) => sum + row.enabledProviderCount, 0),
+    uncheckedCount: built.filter((row) => row.installed && row.listedCount === null).length,
+  };
+}
+
+/** The view names whose state is remembered between visits. */
+export const EXTENSION_VIEW_STORAGE_KEY = 'cs3_extensions_view';
+
+export const STORED_EXTENSION_VIEWS = [
+  'all',
+  'sources',
+  'repositories',
+  'updates',
+  'builtin',
+] as const;
+
+export type StoredExtensionView = (typeof STORED_EXTENSION_VIEWS)[number];
+
+export function readStoredExtensionView(storage: Pick<Storage, 'getItem'> | null | undefined): StoredExtensionView | null {
+  try {
+    const value = storage?.getItem(EXTENSION_VIEW_STORAGE_KEY);
+    if (value && (STORED_EXTENSION_VIEWS as readonly string[]).includes(value)) {
+      return value as StoredExtensionView;
+    }
+  } catch {
+    // Private mode or a blocked storage must not stop the screen.
+  }
+  return null;
+}
+
+export function storeExtensionView(
+  storage: Pick<Storage, 'setItem'> | null | undefined,
+  view: StoredExtensionView
+): void {
+  try {
+    storage?.setItem(EXTENSION_VIEW_STORAGE_KEY, view);
+  } catch {
+    // A view preference is not worth an error banner.
+  }
+}

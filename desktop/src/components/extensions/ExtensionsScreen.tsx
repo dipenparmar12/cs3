@@ -24,7 +24,7 @@
  * reconstruction's plain switch could not.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Boxes, Eye, EyeOff, Library, Loader2, RefreshCw } from 'lucide-react';
+import { Boxes, Eye, EyeOff, Library, Loader2, Plus, RefreshCw } from 'lucide-react';
 import { useExtensionCatalog } from './useExtensionCatalog';
 import { useExtensionFilters } from './useExtensionFilters';
 import { FilterBar } from './FilterBar';
@@ -59,22 +59,44 @@ import { AdultContentSetting } from '../AdultContentSetting';
 import { useAdultState } from '../../utils/useAdultMode';
 import { useCatalogListings } from './useCatalogListings';
 import type { CatalogInstallPlan } from './catalogInstall';
+import {
+  buildInventory,
+  readStoredExtensionView,
+  storeExtensionView,
+} from './inventoryView';
+import { InventoryList } from './InventoryList';
+import { RepositoryInspector } from './RepositoryInspector';
 
 /**
- * Three tabs:
- * - **Installed** — community extensions & providers tree
- * - **Browse** — official & community repository catalog
- * - **Built-in Sources** — native scrapers, Stremio addons, & self-hosted media servers
+ * Task views of one inventory:
+ * - **All** — installed and available repositories, with their relationships
+ * - **Installed** — the repository → extension → provider tree and its bulk actions
+ * - **Available** — the repository catalogue and custom addresses
+ * - **Updates** — maintenance for installed extensions
+ * - **Built-in Sources** — native scrapers, Stremio addons, and media servers
  */
-export type ExtensionsTab = 'sources' | 'repositories' | 'builtin' | 'updates';
+export type ExtensionsTab = 'all' | 'sources' | 'repositories' | 'builtin' | 'updates';
 type Tab = ExtensionsTab;
 
 const TABS: Array<{ id: Tab; label: string; hint: string }> = [
+  { id: 'all', label: 'All', hint: 'Installed and available repositories in one inventory' },
   { id: 'sources', label: 'Installed', hint: 'What you have, and what will be searched' },
-  { id: 'repositories', label: 'Browse', hint: 'Collections of add-ons you can install' },
-  { id: 'builtin', label: 'Built-in Sources', hint: 'Ship with the app — native scrapers & servers' },
+  { id: 'repositories', label: 'Available', hint: 'Collections of add-ons you can add or install' },
   { id: 'updates', label: 'Updates', hint: 'Available updates, changelogs & maintenance' },
+  { id: 'builtin', label: 'Built-in Sources', hint: 'Ship with the app — native scrapers & servers' },
 ];
+
+const ALL_INVENTORY_FILTERS = {
+  query: '',
+  tags: new Set<string>(),
+  languages: new Set<string>(),
+  categories: new Set<string>(),
+  status: 'all',
+};
+
+function storedView(): Tab {
+  return readStoredExtensionView(typeof window !== 'undefined' ? window.localStorage : null) ?? 'all';
+}
 
 export const ExtensionsScreen: React.FC<{
   /** The tab to open on — the update notice opens Updates. */
@@ -88,7 +110,11 @@ export const ExtensionsScreen: React.FC<{
   const jobs = useExtensionJobs();
   // The tree is re-read, never predicted, once background work lands.
   useOnJobsSettled(jobs.snapshot, () => void refresh());
-  const [tab, setTab] = useState<Tab>(initialTab ?? 'sources');
+  const [tab, setTabState] = useState<Tab>(() => initialTab ?? storedView());
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    storeExtensionView(typeof window !== 'undefined' ? window.localStorage : null, next);
+  }, []);
   /**
    * Extensions (`ext:`) and providers (`prov:`), kept across filter changes;
    * an action only ever reaches the part on screen (see `bulkSelection.ts`).
@@ -162,7 +188,10 @@ export const ExtensionsScreen: React.FC<{
    */
   const browseNarrowed =
     filters.state.query !== '' || filters.state.categories.size > 0 || filters.state.languages.size > 0;
-  const catalogListings = useCatalogListings(state.official, tab === 'repositories' && browseNarrowed);
+  const catalogListings = useCatalogListings(
+    state.official,
+    tab === 'all' || (tab === 'repositories' && browseNarrowed)
+  );
   const activeTargets = useMemo(
     () =>
       new Set(
@@ -204,6 +233,97 @@ export const ExtensionsScreen: React.FC<{
     }
     return { repositories: state.tree.length, extensions, providers, answering };
   }, [state.tree]);
+
+  const inventoryFilters = useMemo(
+    () => ({
+      query: filters.state.query,
+      tags: filters.state.tags,
+      languages: filters.state.languages,
+      categories: filters.state.categories,
+      status: filters.state.status,
+    }),
+    [filters.state]
+  );
+  const inventoryAll = useMemo(
+    () =>
+      buildInventory({
+        tree: state.tree,
+        official: state.official,
+        listings: catalogListings,
+        adultAllowed: adult.allowed,
+        filters: ALL_INVENTORY_FILTERS,
+      }),
+    [state.tree, state.official, catalogListings, adult.allowed]
+  );
+  const inventoryVisible = useMemo(
+    () =>
+      buildInventory({
+        tree: state.tree,
+        official: state.official,
+        listings: catalogListings,
+        adultAllowed: adult.allowed,
+        filters: inventoryFilters,
+      }),
+    [state.tree, state.official, catalogListings, adult.allowed, inventoryFilters]
+  );
+
+  const [inspectedKey, setInspectedKey] = useState<string | null>(null);
+  const inspectedRow = useMemo(
+    () => inventoryAll.repositories.find((row) => row.key === inspectedKey) ?? null,
+    [inventoryAll, inspectedKey]
+  );
+  const inspectToken = useRef(0);
+  const [inspectPlugins, setInspectPlugins] = useState<SitePlugin[]>([]);
+  const [inspectWarnings, setInspectWarnings] = useState<string[]>([]);
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+
+  const openInspector = useCallback(
+    async (row: (typeof inventoryAll.repositories)[number]) => {
+      const token = ++inspectToken.current;
+      const current = () => token === inspectToken.current;
+      setInspectedKey(row.key);
+      setInspectError(null);
+      setInspectPlugins([]);
+      setInspectWarnings([]);
+      setInspectLoading(true);
+      const address = row.fetchUrl || row.url;
+
+      const cached = await peekRepository(address).catch(() => null);
+      if (!current()) return;
+      if (cached) {
+        setInspectPlugins(cached.plugins ?? []);
+        setInspectWarnings(cached.warnings ?? []);
+        setInspectLoading(false);
+      }
+
+      try {
+        const result = await browseRepository(address);
+        if (!current()) return;
+        setInspectPlugins(result.plugins ?? []);
+        setInspectWarnings(result.warnings ?? []);
+      } catch (error) {
+        if (current() && !cached) setInspectError(describeError(error));
+      } finally {
+        if (current()) setInspectLoading(false);
+      }
+    },
+    [browseRepository, peekRepository, inventoryAll.repositories]
+  );
+
+  const closeInspector = useCallback(() => {
+    inspectToken.current += 1;
+    setInspectedKey(null);
+  }, []);
+
+  const installFrom = useCallback(
+    (chosen: SitePlugin[], repositoryUrl: string) => {
+      void jobs.enqueue(
+        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl }))
+      );
+    },
+    [jobs]
+  );
 
   const visibleTree = useMemo(() => filterTree(state.tree, filters.state), [state.tree, filters.state]);
 
@@ -392,11 +512,20 @@ export const ExtensionsScreen: React.FC<{
             </>
           ) : (
             <>
-              {counts.repositories} repositories · {counts.extensions} extensions ·{' '}
-              <strong>{counts.answering}</strong> of {counts.providers} providers will be asked
+              {inventoryAll.repositoryCount} repositories · {inventoryAll.installedCount} installed ·{' '}
+              <strong>{inventoryAll.enabledProviderCount}</strong> of {inventoryAll.providerCount} providers enabled
             </>
           )}
         </p>
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={Plus}
+          onClick={() => setAddingRepository(true)}
+          title="Add a repository by its address"
+        >
+          Add repository
+        </Button>
         {/*
           The adult gate was a full-width panel under every tab — the largest
           control on the screen for a setting most people touch once. Its state
@@ -465,7 +594,7 @@ export const ExtensionsScreen: React.FC<{
         })}
       </nav>
 
-      {(tab === 'sources' || tab === 'repositories') && (
+      {(tab === 'all' || tab === 'sources' || tab === 'repositories') && (
         <FilterBar
           query={filters.query}
           onQuery={filters.setQuery}
@@ -481,9 +610,78 @@ export const ExtensionsScreen: React.FC<{
           activeCount={filters.activeCount}
           onReset={filters.reset}
           showCategories={true}
-          scope={tab === 'repositories' ? 'repositories' : 'sources'}
+          scope={tab === 'repositories' ? 'repositories' : tab === 'all' ? 'all' : 'sources'}
         />
       )}
+
+      {tab === 'all' ? (
+        <div className={`ext-workspace${inspectedRow ? ' ext-workspace--inspecting' : ''}`}>
+          <div className="ext-workspace__main">
+            {!state.loading && inventoryVisible.repositories.length > 0 ? (
+              <div className="ext-inventory-summary">
+                <span>
+                  <strong>{inventoryVisible.repositories.length}</strong>{' '}
+                  {inventoryVisible.repositories.length === 1 ? 'repository' : 'repositories'} shown
+                </span>
+                {inventoryVisible.uncheckedCount > 0 ? (
+                  <span>{inventoryVisible.uncheckedCount} installed listings not checked</span>
+                ) : null}
+                {filters.activeCount > 0 ? (
+                  <button type="button" className="ext-link" onClick={filters.reset}>
+                    Reset filters
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {state.loading && inventoryAll.repositoryCount === 0 ? (
+              <p className="ext-empty">
+                <Loader2 size={14} className="spin" /> Reading what is installed…
+              </p>
+            ) : (
+              <InventoryList
+                rows={inventoryVisible.repositories}
+                emptyMessage={
+                  inventoryAll.repositoryCount === 0
+                    ? 'No repositories yet. Add one, or open Available to choose from the catalogue.'
+                    : undefined
+                }
+                selectedKey={inspectedKey}
+                onOpen={(row) => void openInspector(row)}
+                onToggleRepository={(row, enabled) =>
+                  void actions.setRepositoryEnabled(row.installedRepository?.id ?? row.installedRepository?.url ?? row.key, enabled)
+                }
+                busy={busy}
+              />
+            )}
+          </div>
+          {inspectedRow ? (
+            <RepositoryInspector
+              row={inspectedRow}
+              plugins={inspectPlugins}
+              loading={inspectLoading}
+              error={inspectError}
+              warnings={inspectWarnings}
+              installedNames={installedNames}
+              busy={busy}
+              jobFor={jobs.jobFor}
+              onClose={closeInspector}
+              onAdd={() =>
+                void jobs.enqueue([
+                  { kind: 'addRepository', url: inspectedRow.fetchUrl, name: inspectedRow.name },
+                ])
+              }
+              onInstall={installFrom}
+              onUninstall={(names) => setNamedUninstall(names)}
+              onCancelJob={(id) => void jobs.cancel(id)}
+              onRetryJob={(id) => void jobs.retry(id)}
+              onRemoveRepository={() => {
+                closeInspector();
+                void actions.removeRepository(inspectedRow.installedRepository?.url ?? inspectedRow.fetchUrl);
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === 'sources' ? (
         <>
@@ -493,7 +691,7 @@ export const ExtensionsScreen: React.FC<{
               <Library size={18} className="ext-builtin-banner__icon" />
               <div className="ext-builtin-banner__text">
                 <strong>Built-in sources</strong>
-                <span>Ship with the app — nothing to install, and they cannot break on an update.</span>
+                <span>Ship with the app — nothing to install. Network sources can still be offline or need a sign-in.</span>
               </div>
             </div>
             <Button size="compact" onClick={() => setTab('builtin')}>
@@ -520,7 +718,7 @@ export const ExtensionsScreen: React.FC<{
             onInvert={() => setSelected((current) => invertSelection(current, visibleTree))}
             onClear={() => setSelected(new Set())}
             onClearHidden={() => setSelected((current) => splitSelection(current, visibleTree).shown)}
-            onAction={(verb) => setConfirming(verb)}
+            onAction={(verb) => (verb === 'uninstall' ? setConfirming(verb) : void runBulk(verb))}
           />
           )}
           {bulkNotice ? (
@@ -545,12 +743,12 @@ export const ExtensionsScreen: React.FC<{
             onRemoveRepository={(url) => void actions.removeRepository(url)}
           />
 
-          {confirming ? (
+          {confirming === 'uninstall' ? (
             <BulkConfirmDialog
-              verb={confirming}
+              verb="uninstall"
               plan={plan}
               onCancel={() => setConfirming(null)}
-              onConfirm={() => void runBulk(confirming)}
+              onConfirm={() => void runBulk('uninstall')}
             />
           ) : null}
         </>

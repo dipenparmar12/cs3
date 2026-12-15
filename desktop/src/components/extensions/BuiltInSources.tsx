@@ -158,7 +158,7 @@ export const BuiltInSources: React.FC = () => {
         <Library size={15} />
         <h3>Built-in sources</h3>
         <span className="ext-builtin__note">
-          Ship with the app — nothing to install, and they cannot break on an update.
+          Ship with the app — nothing to install. A network source can still be offline or need a sign-in.
         </span>
       </header>
 

@@ -30,7 +30,7 @@ interface Props {
   /** Category only means something in the catalogue view. */
   showCategories?: boolean;
   /** Which tab is asking, so the status list offers only what it can apply. */
-  scope: 'sources' | 'repositories' | 'extensions';
+  scope: 'all' | 'sources' | 'repositories' | 'extensions';
 }
 
 /**
@@ -42,6 +42,12 @@ interface Props {
  * that appears to apply and does not is worse than one that is absent.
  */
 const STATUS_OPTIONS: Record<Props['scope'], Array<{ value: StatusFilter; label: string }>> = {
+  all: [
+    { value: 'all', label: 'Everything' },
+    { value: 'installed', label: 'Installed' },
+    { value: 'available', label: 'Not installed' },
+    { value: 'problems', label: 'Needs attention' },
+  ],
   sources: [
     { value: 'all', label: 'Everything' },
     { value: 'enabled', label: 'Answering searches' },

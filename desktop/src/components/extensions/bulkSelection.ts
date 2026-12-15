@@ -62,13 +62,13 @@ export const NO_FILTER: TreeFilter = {
  * the same level. Selecting Anime *and* German means "both", because they are
  * different questions.
  */
-export function matchesTags(itemTags: string[] | undefined, selected: Set<string>): boolean {
+export function matchesTags(itemTags: string[] | undefined, selected: ReadonlySet<string>): boolean {
   if (selected.size === 0) return true;
   if (!itemTags || itemTags.length === 0) return false;
   return itemTags.some((tag) => selected.has(String(tag).toUpperCase()));
 }
 
-export function matchesLanguages(language: string | undefined, selected: Set<string>): boolean {
+export function matchesLanguages(language: string | undefined, selected: ReadonlySet<string>): boolean {
   if (selected.size === 0) return true;
   return !!language && selected.has(language.toLowerCase());
 }
@@ -118,18 +118,28 @@ export function filterTree(tree: ProviderTreeRepository[], filters: TreeFilter):
       }
       return true;
     })
-    .map((repository) => ({
-      repository,
-      extensions: repository.extensions
-        .map((extension) => ({
-          extension,
-          providers: extension.providers.filter((provider) => providerMatches(provider, filters)),
-        }))
-        .filter(
-          ({ extension, providers }) =>
-            providers.length > 0 || matchesQuery(filters.query, extension.name, extension.internalName)
-        ),
-    }))
+    .map((repository) => {
+      // Naming the repository itself brings its installed children with it.
+      // Facets still apply to providers; only the text query stops filtering
+      // the children, so a name hit is never an empty parent.
+      const repoQueryMatch =
+        filters.query !== '' && matchesQuery(filters.query, repository.name, repository.url);
+      const providerFilters = repoQueryMatch ? { ...filters, query: '' } : filters;
+      return {
+        repository,
+        extensions: repository.extensions
+          .map((extension) => ({
+            extension,
+            providers: extension.providers.filter((provider) => providerMatches(provider, providerFilters)),
+          }))
+          .filter(
+            ({ extension, providers }) =>
+              repoQueryMatch ||
+              providers.length > 0 ||
+              matchesQuery(filters.query, extension.name, extension.internalName)
+          ),
+      };
+    })
     .filter(
       ({ repository, extensions }) =>
         extensions.length > 0 || matchesQuery(filters.query, repository.name, repository.url)
