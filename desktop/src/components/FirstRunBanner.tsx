@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, PackagePlus } from 'lucide-react';
 import type { BootstrapProgress } from '../../electron/cs3/bootstrap';
 
@@ -19,6 +19,7 @@ import type { BootstrapProgress } from '../../electron/cs3/bootstrap';
 export const FirstRunBanner: React.FC = () => {
   const [progress, setProgress] = useState<BootstrapProgress | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const prevPhaseRef = useRef<BootstrapProgress['phase'] | null>(null);
 
   useEffect(() => {
     let dispose: (() => void) | undefined;
@@ -26,6 +27,16 @@ export const FirstRunBanner: React.FC = () => {
     dispose = window.cloudstream?.onBootstrapProgress?.(setProgress);
     return () => dispose?.();
   }, []);
+
+  // A new bootstrap run (e.g. adding a region later in the same session)
+  // should surface again even if an earlier run already auto-dismissed.
+  useEffect(() => {
+    const phase = progress?.phase ?? null;
+    if (phase === 'running' && prevPhaseRef.current !== 'running') {
+      setDismissed(false);
+    }
+    prevPhaseRef.current = phase;
+  }, [progress?.phase]);
 
   // The "done" state is worth showing briefly — it is the moment search becomes
   // materially better — but it is not worth keeping.

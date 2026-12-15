@@ -435,9 +435,13 @@ export class BootstrapService {
    * `locale` is the system's (`app.getLocale()`, which only answers once the
    * app is ready), and decides which languages the starting extensions are in.
    */
+  public setLocale(locale: string): void {
+    this.locale = locale;
+  }
+
   public start(locale?: string): void {
     if (this.running) return;
-    this.locale = locale;
+    if (locale) this.locale = locale;
 
     // Nothing is installed before the viewer has said where their content is
     // from — existing installs included, for whom the answer is purely

@@ -1288,6 +1288,7 @@ const dependencyManager = new DependencyManager({
     if (id === 'aria2c') {
       await aria2.start().catch(() => {});
     } else if (id === 'ffmpeg') {
+      mediaTranscoder.invalidateEncoderCache();
       await refreshFfmpegOptionSupport().catch(() => {});
       playbackEngine.invalidateCapabilityCache();
     } else if (id === 'mpv') {
@@ -2282,6 +2283,9 @@ app.whenReady().then(async () => {
     appMayUse(permission, requestingOrigin || contents?.getURL() || '', devServerUrl)
   );
 
+  // Make the system locale available before the window opens so first-run
+  // region onboarding never sees an uninitialised fallback on its first IPC.
+  bootstrap.setLocale(app.getLocale());
   startup.stage('createWindow', () => createWindow());
 
   if (smokeTestRequested) {
@@ -4019,6 +4023,9 @@ ipcMain.handle('runtime:setPreference', async (_, preferBundled: boolean) => {
     const next = Boolean(preferBundled);
     datastore.setBool(PREFER_BUNDLED_RUNTIMES_KEY, next, true);
     pluginManager.getSidecar().getProvisioner().invalidateCache();
+    mediaTranscoder.invalidateEncoderCache();
+    playbackEngine.invalidateCapabilityCache();
+    dependencyManager.refresh();
     void refreshFfmpegOptionSupport();
     return {
       ok: true,
@@ -5430,7 +5437,10 @@ ipcMain.handle('binary:setupMpv', async () => {
      * The engine that was absent a moment ago now exists, and every capability
      * record in the cache was decided on the assumption that it did not.
      */
-    if (ok) playbackEngine.invalidateCapabilityCache();
+    if (ok) {
+      playbackEngine.invalidateCapabilityCache();
+      dependencyManager.refresh();
+    }
     return {
       ok,
       ...(ok ? {} : { error: lastStatus || 'mpv could not be installed.' }),
@@ -6392,7 +6402,10 @@ ipcMain.handle('binary:setupAria2', async () => {
       lastStatus = status;
       mainWindow?.webContents.send('binary:setupProgress', { component: 'aria2c', status, percent });
     });
-    if (ok) await aria2.start().catch(() => {});
+    if (ok) {
+      await aria2.start().catch(() => {});
+      dependencyManager.refresh();
+    }
     return { ok, message: ok ? 'aria2c ready' : (lastStatus || 'aria2c installation failed') };
   } catch (error) {
     return { ...fail(error), ok: false, message: 'aria2c installation failed' };
@@ -6406,6 +6419,7 @@ ipcMain.handle('binary:setupYtDlp', async () => {
       lastStatus = status;
       mainWindow?.webContents.send('binary:setupProgress', { component: 'yt-dlp', status, percent });
     });
+    if (ok) dependencyManager.refresh();
     return { ok, message: ok ? 'yt-dlp ready' : (lastStatus || 'yt-dlp installation failed') };
   } catch (error) {
     return { ...fail(error), ok: false, message: 'yt-dlp installation failed' };
@@ -6426,7 +6440,12 @@ ipcMain.handle('binary:setupFfmpeg', async () => {
       }
     });
     // A different binary may have arrived with a different option set.
-    if (ok) void refreshFfmpegOptionSupport();
+    if (ok) {
+      mediaTranscoder.invalidateEncoderCache();
+      playbackEngine.invalidateCapabilityCache();
+      dependencyManager.refresh();
+      void refreshFfmpegOptionSupport();
+    }
     return {
       ok,
       message: ok

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Globe2 } from 'lucide-react';
 import type { RegionState } from '../../../electron/cs3/bootstrap';
 import type { RegionId } from '../../../electron/cs3/regions';
@@ -30,6 +30,7 @@ export const RegionOnboarding: React.FC = () => {
   const { items: depItems, install: installDeps } = useDependencies();
   const [selectedDeps, setSelectedDeps] = useState<Set<OptionalDependencyId>>(new Set());
   const [depsInitialized, setDepsInitialized] = useState(false);
+  const touchedRef = useRef(false);
 
   const optionalMissing = useMemo(
     () =>
@@ -37,6 +38,11 @@ export const RegionOnboarding: React.FC = () => {
         (item) => item.canInstallInApp && item.state !== 'ready' && !isDependencyBusy(item.state)
       ),
     [depItems]
+  );
+
+  const effectiveSelectedDeps = useMemo(
+    () => optionalMissing.filter((item) => selectedDeps.has(item.id)).map((item) => item.id),
+    [optionalMissing, selectedDeps]
   );
 
   // Pre-select recommended download tools once on first load; user can uncheck any or click Not now.
@@ -69,8 +75,10 @@ export const RegionOnboarding: React.FC = () => {
     const load = () =>
       api?.getRegions?.().then((next) => {
         setState(next);
-        setSelected(next.selected);
-        setCrossRegion(next.crossRegion);
+        if (!touchedRef.current) {
+          setSelected(next.selected);
+          setCrossRegion(next.crossRegion);
+        }
       });
     load();
     return api?.onBootstrapProgress?.((progress) => {
@@ -124,13 +132,24 @@ export const RegionOnboarding: React.FC = () => {
           can change this any time in Settings.
         </p>
 
-        <RegionPicker regions={state.regions} selected={selected} onChange={setSelected} disabled={busy} />
+        <RegionPicker
+          regions={state.regions}
+          selected={selected}
+          onChange={(next) => {
+            touchedRef.current = true;
+            setSelected(next);
+          }}
+          disabled={busy}
+        />
 
         <CrossRegionOption
           regions={state.regions}
           selected={selected}
           checked={crossRegion}
-          onChange={setCrossRegion}
+          onChange={(next) => {
+            touchedRef.current = true;
+            setCrossRegion(next);
+          }}
           disabled={busy}
         />
 
@@ -188,11 +207,11 @@ export const RegionOnboarding: React.FC = () => {
           <button
             className="btn btn-primary"
             disabled={busy || selected.length === 0}
-            onClick={() => void save(selected, Array.from(selectedDeps))}
+            onClick={() => void save(selected, effectiveSelectedDeps)}
           >
             {busy
               ? 'Saving…'
-              : selectedDeps.size > 0
+              : effectiveSelectedDeps.length > 0
                 ? 'Download in background & continue'
                 : 'Continue'}
           </button>

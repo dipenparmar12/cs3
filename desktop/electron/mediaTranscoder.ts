@@ -200,6 +200,11 @@ export class MediaTranscoder {
     return this.binaries.resolveBinary('ffmpeg');
   }
 
+  /** Drops the cached hardware-encoder probe after ffmpeg is installed or switched. */
+  public invalidateEncoderCache(): void {
+    this.videoEncoder = null;
+  }
+
   // --- host capability -----------------------------------------------------
 
   /**

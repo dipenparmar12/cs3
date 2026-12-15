@@ -101,6 +101,36 @@ export function useExtensionCatalog() {
     void refresh();
   }, [refresh, adultAllowed]);
 
+  // First-run bootstrap and background provider loads add repositories and
+  // extensions outside the manual job queue; refresh live so the Extensions
+  // screen populates immediately without leaving the tab or restarting.
+  useEffect(() => {
+    const api = window.cloudstream;
+    if (!api) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastInstalled = -1;
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void refresh();
+      }, 300);
+    };
+    const disposeBootstrap = api.onBootstrapProgress?.((progress) => {
+      if (progress.phase === 'done' || (progress.phase === 'running' && progress.installed !== lastInstalled)) {
+        lastInstalled = progress.installed;
+        schedule();
+      }
+    });
+    const disposeProviderLoad = api.onProviderLoadProgress?.((progress) => {
+      if (!progress.running) schedule();
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      disposeBootstrap?.();
+      disposeProviderLoad?.();
+    };
+  }, [refresh]);
+
   /**
    * Runs one quick mutation, then re-reads. See the note at the top of this file.
    *
