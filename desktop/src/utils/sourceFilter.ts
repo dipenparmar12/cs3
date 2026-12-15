@@ -303,6 +303,37 @@ export function groupSourcesByOrigin(
   return [...groups.entries()].map(([origin, list]) => ({ origin, sources: list }));
 }
 
+/**
+ * Flattens `sources` into the exact top-to-bottom order shown in `SourcePanel`
+ * and `SourcePicker` (score-sorted, then grouped by origin).
+ */
+export function orderedSourcesForWalk(sources: TorrentResult[]): TorrentResult[] {
+  return groupSourcesByOrigin(sortSources(sources, 'score')).flatMap((group) => group.sources);
+}
+
+/**
+ * Untried sources in visual order, starting immediately after `afterInfoHash`
+ * and wrapping around to earlier untried rows once the bottom is reached.
+ */
+export function nextCandidateSources(
+  sources: TorrentResult[],
+  excluded: ReadonlySet<string>,
+  afterInfoHash?: string,
+  options: { requireInfoHash?: boolean } = {}
+): TorrentResult[] {
+  const ordered = orderedSourcesForWalk(sources);
+  const afterIndex = afterInfoHash
+    ? ordered.findIndex((source) => source.infoHash === afterInfoHash)
+    : -1;
+  const rotated =
+    afterIndex >= 0
+      ? [...ordered.slice(afterIndex + 1), ...ordered.slice(0, afterIndex)]
+      : ordered;
+  return rotated.filter((source) =>
+    source.infoHash ? !excluded.has(source.infoHash) : !options.requireInfoHash
+  );
+}
+
 export interface FacetCount {
   value: string;
   label: string;
