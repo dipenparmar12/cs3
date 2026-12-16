@@ -34,34 +34,60 @@ export function providerAdultKind(types: readonly string[] | undefined): AdultKi
 }
 
 /**
- * Strong signals, safe to test against any text including a film's title:
- * an explicit 18+ mark, explicit words, and platforms that publish only adult
- * web series. `＋` is the full-width plus some sites use (`(18＋) Sabado`).
+ * Quantity/time units that turn `18+` into an ordinary count ("18+ years",
+ * "18+ million", "18+ episodes") rather than an age rating.
+ */
+const QUANTITY_UNIT =
+  /\s*(?:years?|yrs?|months?|weeks?|days?|hours?|hrs?|mins?|minutes?|seconds?|million|billion|thousand|episodes?|seasons?|people|players|teams|members|tracks|songs|chapters|levels|miles|km|kg|lbs|%|percent)\b/i;
+
+const EXPLICIT_18_PLUS = new RegExp(`(^|[^0-9])18\\s*[+＋](?!${QUANTITY_UNIT.source})`, 'i');
+const PAREN_18_PLUS = /\(\s*18\s*[+＋]\s*\)/;
+
+/**
+ * Ordinary uses of `xxx` that are never adult content: the Vin Diesel action
+ * franchise (`xXx`, `xXx: Return of Xander Cage`, `xXx: State of the Union`)
+ * and Roman numeral 30 (`Super Bowl XXX`, `WrestleMania XXX`, `Part XXX`).
+ */
+const NON_ADULT_XXX =
+  /^\s*xXx(?:\s*\(\d{4}\)|\s+\d{4})?\s*$|\b(?:xander\s+cage|state\s+of\s+the\s+union|the\s+next\s+level)\b|\b(?:super\s+bowl|wrestlemania|olympiad|part|vol\.?|volume|chapter|episode|act|section|book|issue|no\.?)\s+xxx\b/i;
+
+/**
+ * Strong signals, safe to test against a film's title: an explicit 18+ mark
+ * (not a count like "18+ years" or bare "(18)"), explicit adult words, and
+ * platforms that publish only adult web series. `＋` is the full-width plus
+ * some sites use (`(18＋) Sabado`).
  */
 const STRONG = [
-  /(^|[^0-9])18\s*[+＋]/,
-  /\(\s*18\s*[+＋]?\s*\)/,
-  /\b(xxx|porn\w*|nsfw|hentai|erotic\w*|onlyfans|brazzers)\b/i,
+  EXPLICIT_18_PLUS,
+  PAREN_18_PLUS,
+  /\b(porn\w*|nsfw|hentai|onlyfans|brazzers)\b/i,
   /\b(ullu|kooku|vivamax|primeshots|hotx|moodx|neonx|besharams|nuefliks|hunters\s*app)\b/i,
 ];
 
 /**
  * Weaker words that only mean adult in a *row name* — "Hot Web Series",
- * "Tagalog Hot Movies". As a title they are ordinary ("Hot Fuzz", "Adult
- * Swim"), so they are never applied to titles. `\bhot\b` cannot match Hotstar.
+ * "Tagalog Hot Movies", "Erotic Movies". As a title they are ordinary ("Hot
+ * Fuzz", "Adult Swim"), so they are never applied to titles. `\bhot\b` cannot
+ * match Hotstar.
  */
-const ROW_ONLY = [/\bhot\b/i, /\b(adult|sexy|sensual)\b/i, /\b18[-_ ]?(plus|movies?|adult)\b/i];
+const ROW_ONLY = [/\bhot\b/i, /\b(adult|sexy|sensual|erotic\w*)\b/i, /\b18[-_ ]?(plus|movies?|adult)\b/i];
 
 /**
- * A page address names adult content only with an explicit marker as a whole
- * path segment. The row-label words (`hot`, `sexy`…) are not used here: they
- * match ordinary addresses (`/hot-wheels/`).
+ * A page address names adult content only when an explicit adult marker is its
+ * own path segment (`/hentai/video`, `/adult/clip`, `/xxx/123`), never when
+ * hyphenated inside an ordinary movie slug (`/movie/young-adult/`,
+ * `/movie/adult-world/`, `/movie/xxx-return-of-xander-cage/`).
  */
-const ADULT_ADDRESS = /(^|[/_.-])(hentai|porn\w*|xxx|nsfw|adult|onlyfans|brazzers|18[-_]?(plus|movies?|adult))([/_.-]|$)/i;
+const ADULT_ADDRESS =
+  /(^|\/)(hentai|porn\w*|xxx|nsfw|adult|onlyfans|brazzers|18[-_]?(plus|movies?|adult))(\/|$)/i;
+
+function hasExplicitXxx(text: string): boolean {
+  return /\bxxx\b/i.test(text) && !NON_ADULT_XXX.test(text);
+}
 
 export function isSensitiveTitle(text: string | undefined): boolean {
   if (!text) return false;
-  return STRONG.some((pattern) => pattern.test(text));
+  return STRONG.some((pattern) => pattern.test(text)) || hasExplicitXxx(text);
 }
 
 /** A row's name, or its handle (often a category path like `/category/18-movie-hd/`). */
@@ -129,7 +155,7 @@ export function isSensitiveRow(row: {
 }
 
 const ADULT_TAG_PATTERNS = [
-  /^(?:18\s*[+＋]|nsfw|xxx|adult|erotica|erotic|hentai|porn|pornography|uncensored|jav|r18|r-18)$/i,
+  /^(?:18\s*[+＋]|nsfw|xxx|adult|erotica|erotic|hentai|porn|pornography|jav|r18|r-18)$/i,
 ];
 
 /** True when a genre or tag string explicitly classifies a title as 18+/NSFW. */
@@ -141,16 +167,20 @@ export function isAdultGenreOrTag(tag: string | undefined): boolean {
 }
 
 /**
- * A synopsis is trusted only for an explicit mark. Ordinary films name their
- * subject ("the pornography industry", "an erotic thriller" — Boogie Nights,
+ * A synopsis is trusted only for an explicit content-warning mark. Ordinary
+ * films name their subject ("the pornography industry", "an erotic thriller",
+ * "after 18+ years in prison", "Alex (18)", "an NSFW meme" — Boogie Nights,
  * Basic Instinct), and with adult content off those must stay visible.
  */
-const EXPLICIT_MARKS = [/(^|[^0-9])18\s*[+＋]/, /\(\s*18\s*[+＋]?\s*\)/, /\b(xxx|nsfw)\b/i];
+const CASUAL_NSFW_IN_PROSE = /\b(?:a|an|the|his|her|their|my|our)\s+nsfw\b/i;
 
 /** True when a plot/synopsis string contains an explicit NSFW mark. */
 export function isSensitiveDescription(text: string | undefined): boolean {
   if (!text) return false;
-  return EXPLICIT_MARKS.some((pattern) => pattern.test(text));
+  if (EXPLICIT_18_PLUS.test(text) || PAREN_18_PLUS.test(text)) return true;
+  if (hasExplicitXxx(text)) return true;
+  if (/\bnsfw\b/i.test(text) && !CASUAL_NSFW_IN_PROSE.test(text)) return true;
+  return false;
 }
 
 export interface AdultCheckable {
@@ -203,16 +233,26 @@ export function isAdultMedia(
     return true;
   }
 
+  if (item.tags?.some((tag) => isAdultGenreOrTag(tag))) return true;
+  if (item.genres?.some((genre) => isAdultGenreOrTag(genre))) return true;
+
   const urls = [item.url, item.mediaUrl, item.parentMediaUrl];
   for (const u of urls) {
+    if (!u || !adultProviders || !u.startsWith('cs3ext://')) continue;
+    const rest = u.slice('cs3ext://'.length);
+    const slash = rest.indexOf('/');
+    const extProvider = decodeURIComponent(slash >= 0 ? rest.slice(0, slash) : rest);
+    if (adultProviders.has(extProvider) || isSensitiveTitle(extProvider)) return true;
+  }
+
+  // Authoritative non-adult metadata (e.g. TMDB `adult: false`) prevents
+  // heuristic text/URL false positives on mainstream titles.
+  if (item.adult === false) return false;
+
+  for (const u of urls) {
     if (!u) continue;
-    if (adultProviders && u.startsWith('cs3ext://')) {
-      const rest = u.slice('cs3ext://'.length);
-      const slash = rest.indexOf('/');
-      const extProvider = decodeURIComponent(slash >= 0 ? rest.slice(0, slash) : rest);
-      if (adultProviders.has(extProvider) || isSensitiveTitle(extProvider)) return true;
-    }
-    if (ADULT_ADDRESS.test(u)) return true;
+    const pathOnly = u.split(/[?#]/, 1)[0];
+    if (ADULT_ADDRESS.test(pathOnly)) return true;
   }
 
   if (
@@ -225,8 +265,6 @@ export function isAdultMedia(
     return true;
   }
 
-  if (item.tags?.some((tag) => isAdultGenreOrTag(tag))) return true;
-  if (item.genres?.some((genre) => isAdultGenreOrTag(genre))) return true;
   if (isSensitiveDescription(item.plot) || isSensitiveDescription(item.description)) return true;
 
   return false;

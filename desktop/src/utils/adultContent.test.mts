@@ -74,9 +74,79 @@ test('explicit titles are recognised; ordinary titles with loaded words are not'
   assert.equal(isSensitiveTitle('18+ Isla 2026 Tagalog VMAX WEB-DL'), true);
   assert.equal(isSensitiveTitle('(18＋) Sabado (2019) UNRATED Filipino Movie'), true);
   assert.equal(isSensitiveTitle('Graduate (2026) Season 1 Part 3 Hindi ULLU Web Series'), true);
-  for (const title of ['Hot Fuzz', 'Adult Swim', 'Sardar 2 2026 Hindi', 'Hotstar Specials', 'Top 18 Picks', 'Ocean 18']) {
+  assert.equal(isSensitiveTitle('Explicit XXX Compilation'), true);
+  for (const title of [
+    'Hot Fuzz',
+    'Adult Swim',
+    'Sardar 2 2026 Hindi',
+    'Hotstar Specials',
+    'Top 18 Picks',
+    'Ocean 18',
+    'Episode (18)',
+    'Naruto (18)',
+    '18+ Years Later',
+    '18+ Hours of Adventure',
+    'xXx',
+    'xXx (2002)',
+    'xXx: State of the Union',
+    'xXx: Return of Xander Cage',
+    'Super Bowl XXX',
+    'WrestleMania XXX',
+  ]) {
     assert.equal(isSensitiveTitle(title), false, title);
   }
+});
+
+test('mainstream movies with 18, xxx, adult slugs, or casual NSFW quotes are not filtered out', () => {
+  assert.equal(isAdultGenreOrTag('Uncensored'), false);
+  assert.equal(
+    isAdultMedia({ name: 'Young Adult', url: 'https://site.example/movie/young-adult/' }),
+    false
+  );
+  assert.equal(
+    isAdultMedia({ name: 'Adult World', url: 'https://site.example/movie/adult-world/' }),
+    false
+  );
+  assert.equal(
+    isAdultMedia({
+      name: 'xXx: Return of Xander Cage',
+      url: 'https://site.example/movie/xxx-return-of-xander-cage/',
+      plot: 'Xander Cage returns in xXx: Return of Xander Cage to recover a weapon.',
+    }),
+    false
+  );
+  assert.equal(
+    isAdultMedia({
+      name: 'The Long Wait',
+      plot: 'After 18+ years in prison, Alex (18) and his family reunite.',
+    }),
+    false
+  );
+  assert.equal(
+    isAdultMedia({
+      name: 'Office Chaos',
+      description: 'A workplace comedy about an NSFW meme going viral.',
+    }),
+    false
+  );
+  // Authoritative `adult: false` protects mainstream titles with edgy names.
+  assert.equal(
+    isAdultMedia({ name: 'Zack and Miri Make a Porno', adult: false }),
+    false
+  );
+  assert.equal(
+    isAdultMedia({ name: '18+ Journey of Love', adult: false }),
+    false
+  );
+  // Explicit adult URLs and adult-only providers still get caught.
+  assert.equal(
+    isAdultMedia({ name: 'Sample Clip', url: 'https://site.example/adult/clip-1' }),
+    true
+  );
+  assert.equal(
+    isAdultMedia({ name: 'Sample Clip', adult: false, apiName: 'KanAV' }, new Set(['KanAV'])),
+    true
+  );
 });
 
 test('a row of mostly explicit titles is adult; one stray title is not', () => {
