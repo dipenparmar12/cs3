@@ -1,4 +1,8 @@
 import type { TorrentResult } from '../types/torrent';
+import type { PlaybackSnapshot } from '../../electron/playbackSession.ts';
+import { redact, redactHeaders } from '../../electron/logging/redact.ts';
+import { formatMediaSize, resolveSourceSize } from './format.ts';
+import { verdictLabel } from './sourceVerdict.ts';
 
 /**
  * Turning a source list into something a person can read, paste, or feed to
@@ -30,7 +34,7 @@ export interface SourceProvenance {
 }
 
 /** Column order is the export contract — appending is safe, reordering is not. */
-export const SOURCE_EXPORT_COLUMNS = [
+const SOURCE_METADATA = [
   '#',
   'Title',
   'Resolution',
@@ -46,15 +50,18 @@ export const SOURCE_EXPORT_COLUMNS = [
   'Repository',
   'Host/extractor',
   'Seeders',
+] as const;
+
+export const SOURCE_EXPORT_COLUMNS = [
+  ...SOURCE_METADATA,
   'Identity',
   'URL',
   'Headers',
 ] as const;
 
-function sizeLabel(bytes: number): string {
-  if (!bytes) return '';
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(0)} MB`;
-}
+const REPORT_COLUMNS = [
+  ...SOURCE_METADATA, 'Link state', 'Year', 'Season', 'Episode', 'Release group', 'Size (bytes)', 'Score',
+] as const;
 
 /**
  * The address that actually identifies the source — never the loopback one.
@@ -68,18 +75,12 @@ export function sourceAddress(source: TorrentResult): string {
   return source.directUrl || source.magnet || source.torrentUrl || '';
 }
 
-/** What the row would say if it had unlimited width. */
-export function sourceExportRow(
+function sourceMetadata(
   source: TorrentResult,
   index: number,
   provenance?: SourceProvenance
 ): string[] {
   const parsed = source.parsed;
-  const headers = source.directHeaders
-    ? Object.entries(source.directHeaders)
-        .map(([key, value]) => `${key}: ${value}`)
-        .join('; ')
-    : '';
 
   return [
     String(index + 1),
@@ -90,9 +91,9 @@ export function sourceExportRow(
     parsed?.audioCodecs?.join('/') ?? '',
     parsed?.languages?.join('/') ?? '',
     parsed?.hdr?.join('/') ?? '',
-    sizeLabel(source.sizeBytes),
-    source.directUrl ? (source.isM3u8 ? 'hls' : 'direct') : 'torrent',
-    provenance?.provider ?? source.providerName ?? '',
+    formatMediaSize(resolveSourceSize(source), { base: 1000, mbDigits: 0, empty: '' }),
+    source.directUrl ? (source.isDash ? 'dash' : source.isM3u8 ? 'hls' : 'direct') : 'torrent',
+    providerLabel(source, provenance),
     provenance?.extensionName ?? '',
     provenance?.repositoryName ?? '',
     /**
@@ -102,16 +103,79 @@ export function sourceExportRow(
      * unlucky instead of to the extension that chose it.
      */
     source.indexerName ?? '',
-    source.seeders ? String(source.seeders) : '',
+    !source.directUrl && !source.seedersUnknown ? String(source.seeders ?? '') : '',
+  ];
+}
+
+/** Clipboard rows retain addresses for local handoff. Files use metadata only. */
+export function sourceExportRow(
+  source: TorrentResult,
+  index: number,
+  provenance?: SourceProvenance
+): string[] {
+  const headers = Object.entries(redactHeaders(source.directHeaders) ?? {})
+    .map(([key, value]) => `${key}: ${value}`)
+    .join('; ');
+  return [
+    ...sourceMetadata(source, index, provenance),
     source.infoHash ?? '',
-    sourceAddress(source),
+    redact(sourceAddress(source)),
     headers,
   ];
 }
 
 /** RFC 4180: quote anything containing a comma, a quote or a newline. */
 function csvCell(value: string): string {
+  // Quoting alone still lets a spreadsheet evaluate an untrusted release name.
+  if (/^\s*[=+@-]/.test(value)) value = `'${value}`;
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+export interface SourceReportOptions {
+  provenanceFor?: (source: TorrentResult) => SourceProvenance | undefined;
+  sourceStates?: PlaybackSnapshot['sourceStates'];
+  heading?: string;
+}
+
+// Some providers put an entire link in the release or extractor name. Even a
+// path or a magnet's tracker parameters can carry private access tokens.
+function reportText(value: string): string {
+  const text = value.replace(/\s+/gu, ' ').trim();
+  if (/\b(?:cookie|authorization|token|api[-_]?key|signature)\s*[:=]/i.test(text)) return '[removed]';
+  return redact(text.replace(/(?:\w+:\/\/|magnet:\?)\S+/gi, '[link removed]'));
+}
+
+function markdownCell(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/[\\|`*_[\]~!]/g, '\\$&');
+}
+
+/** One table per search. Never include transport credentials, addresses or private failure text. */
+export function sourceReportFile(
+  sources: TorrentResult[],
+  format: 'csv' | 'md',
+  { provenanceFor, sourceStates, heading }: SourceReportOptions = {},
+) {
+  const rows = sources.map((source, index) => {
+    const state = sourceStates?.[source.infoHash];
+    const status = state?.state === 'played' ? 'Played'
+      : state?.state === 'failed' ? verdictLabel(state.verdict) : 'Unverified';
+    const { year, season, episode, releaseGroup } = source.parsed ?? {};
+    return [
+      ...sourceMetadata(source, index, provenanceFor?.(source)), status,
+      year, season, episode, releaseGroup, resolveSourceSize(source) || '', source.score,
+    ].map((value) => reportText(String(value ?? '')));
+  });
+  const filename = `cloudstream-sources-${new Date().toISOString().slice(0, 10)}.${format}`;
+  if (format === 'csv') {
+    const csv = [REPORT_COLUMNS, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    // A BOM lets Excel recognise UTF-8 when a viewer double-clicks the file.
+    return { filename, mime: 'text/csv;charset=utf-8', text: '\ufeff' + csv };
+  }
+  const title = markdownCell(reportText(heading || 'Sources'));
+  const table = [REPORT_COLUMNS, REPORT_COLUMNS.map(() => '---'), ...rows]
+    .map((row) => `| ${row.map(markdownCell).join(' | ')} |`).join('\n');
+  return { filename, mime: 'text/markdown;charset=utf-8', text: `# ${title}\n\n${table}\n` };
 }
 
 export function toSourceCsv(

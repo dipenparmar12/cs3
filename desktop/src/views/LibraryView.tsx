@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSessionState } from '../utils/useSessionState';
 import type { ResumeTarget } from '../types/player';
+import { savedPlaybackTarget, savedSourceName } from '../utils/savedPlayback';
 import { providerFromAddress } from '../utils/originName';
 import { useTitleInteractions } from '../components/useTitleInteractions';
 import { badgeLabel, badgeTooltip, cardStateFor, primaryBadge } from '../utils/cardState';
@@ -529,26 +530,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onRemovePlayback={removeBookmarkPlayback}
           onResumePlayback={
             onResume
-              ? (bookmark, chosen) => {
-                  const playback = chosen ?? bookmark.playback!;
-                  onResume({
-                    title: bookmark.title,
-                    year: bookmark.year,
-                    mediaUrl: bookmark.mediaUrl,
-                    posterUrl: bookmark.posterUrl,
-                    season: playback.season,
-                    episode: playback.episode,
-                    episodeTitle: playback.episodeTitle,
-                    resumeAt: playback.positionSeconds ?? 0,
-                    preferSource: playback.source,
-                    preferences: playback.preferences,
-                    provenance: {
-                      provider: bookmark.origin.provider,
-                      extensionName: bookmark.origin.extensionName,
-                      repositoryName: bookmark.origin.repositoryName,
-                    },
-                  });
-                }
+              ? (bookmark, chosen) => onResume(savedPlaybackTarget(bookmark, chosen ?? bookmark.playback!))
               : undefined
           }
           onSearch={onSearch}
@@ -895,17 +877,6 @@ function savedPlaybackLabel(bookmark: Bookmark): string {
   const m = Math.floor((at % 3600) / 60);
   const s = at % 60;
   return `Resume ${h > 0 ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s).padStart(2, '0')}`;
-}
-
-/** A kept source's button: provider, resolution, and language/audio hint when present. */
-function savedSourceName(playback: SavedPlayback): string {
-  const source = playback.source;
-  const episode = playback.episode !== undefined ? `S${playback.season ?? 1}·E${playback.episode} ` : '';
-  const name = source?.providerName ?? source?.indexerName ?? source?.title ?? 'Saved source';
-  const lang = playback.preferences?.audioLabel ?? playback.preferences?.audioLanguage;
-  const res = source?.resolution ? `${source.resolution}p` : '';
-  const extra = [res, lang].filter(Boolean).join(' · ');
-  return `${episode}${name}${extra ? ` · ${extra}` : ''}`;
 }
 
 function formatSavedTime(timestamp: number): string {

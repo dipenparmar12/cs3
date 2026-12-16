@@ -3,6 +3,8 @@ import { Loader2, Play, AlertTriangle, RefreshCw, ListVideo, Globe } from 'lucid
 import type { TorrentResult } from '../../types/torrent';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { plainMessage } from '../../utils/experienceMode';
+import { Button } from '../ui';
+import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 
 /**
  * What the viewer sees between pressing play and the picture appearing.
@@ -15,7 +17,9 @@ import { plainMessage } from '../../utils/experienceMode';
  * feels immediate while waiting on a spinner does not.
  */
 
-interface SourceResolveOverlayProps {
+interface SourceResolveOverlayProps extends SourceExpansionProps {
+  onCancelSearch?: () => void;
+  searchCancelled?: boolean;
   phase: 'searching' | 'starting' | 'error';
   sources: TorrentResult[];
   searched: number;
@@ -30,16 +34,6 @@ interface SourceResolveOverlayProps {
   onPlayNow: () => void;
   onOpenSources: () => void;
   onRetry: () => void;
-  /**
-   * Ask every other provider and the torrent indexers.
-   *
-   * This is the most valuable place to offer it: the scoped search has just
-   * come up short, and the sentence above says the providers this title came
-   * from had nothing. Making the reader go and find a menu item at that moment
-   * is what turns a one-click recovery into a dead end.
-   */
-  onWiden?: () => void;
-  canWiden?: boolean;
   /**
    * The scoped search came up empty and the app widened by itself.
    *
@@ -112,6 +106,9 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
   onRetry,
   onWiden,
   canWiden,
+  walk,
+  onCancelSearch,
+  searchCancelled,
   widened,
   retryingElsewhere,
   tried = 0,
@@ -119,27 +116,28 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
   onBack,
 }) => {
   const isDeveloper = useIsDeveloper();
-
-  /*
-   * Standard mode: what a streaming service shows. The title, how many links
-   * there are and which one is being tried, a way to skip the rest of the
-   * search, and — only when everything has been tried, here and everywhere
-   * else — one plain sentence and what to do next. Everything else on this
-   * overlay is a developer's.
-   */
+  const coverage = searchDone && providerCoverage(walk);
+  const expansion = searchDone && (
+    <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
+  );
+  const stop = !searchDone && onCancelSearch && (
+    <Button onClick={onCancelSearch}>Stop search</Button>
+  );
   if (!isDeveloper) {
     const heading = episodeTitle ? `${title} — ${episodeTitle}` : title;
     if (phase === 'error') {
       return (
         <div className="player__overlay player__overlay--simple">
           <AlertTriangle size={32} />
-          <p>This title would not play right now.</p>
+          <p>{searchCancelled ? 'Search stopped' : canWiden ? 'No working link yet' : 'This title would not play right now.'}</p>
           <span className="muted">
-            {sources.length > 0
-              ? `None of the ${sources.length} link${sources.length === 1 ? '' : 's'} found would start. They often come back — try again in a little while, or pick one yourself.`
-              : 'No links were found for it. Try again in a little while.'}
+            {coverage || (canWiden
+              ? 'More providers are available for this title.'
+              : sources.length ? 'Try another link or search again.' : 'No links were found. Try again later.')}
           </span>
           <div className="player__overlay-actions">
+            {expansion}
+            {stop}
             <button className="btn btn-primary" onClick={onRestart ?? onRetry}>
               <RefreshCw size={16} /> Try again
             </button>
@@ -156,7 +154,7 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
 
     return (
       <div className="player__overlay player__overlay--simple">
-        <Loader2 className="spin" size={36} />
+        {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
         <p>{stageLabel(phase, sources.length, false, tried)}</p>
         <span className="muted">{heading}</span>
         {retryingElsewhere ? (
@@ -168,22 +166,28 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
             <Globe size={13} />{' '}
             {searchDone && sources.length > 0
               ? 'Found elsewhere by title — check it is the right one before playing.'
-              : 'Nothing where this title was found — looking everywhere else.'}
+              : 'Looking for alternative sources…'}
           </span>
         ) : null}
         {phase === 'searching' && totalIndexers > 0 && !searchDone && (
           // The climbing count is what says the app is working rather than stuck.
           <span className="muted">Checked {searched} of {totalIndexers} places</span>
         )}
+        {coverage && <span className="muted">{coverage}</span>}
         <div className="player__overlay-actions">
           {phase === 'searching' && sources.length > 0 && (
             // Android's "skip loading": stop waiting for the slowest sites and
             // start with the best of what has arrived.
             <button className="btn btn-primary" onClick={onPlayNow}>
-              <Play size={16} /> Skip and play
+              <Play size={16} /> {searchDone ? 'Play now' : 'Skip and play'}
             </button>
           )}
-          <button className="btn" onClick={onBack}>Cancel</button>
+          {phase === 'searching' && sources.length > 0 && (
+            <Button icon={ListVideo} onClick={onOpenSources}>Choose a link</Button>
+          )}
+          {phase === 'searching' && expansion}
+          {stop}
+          <button className="btn" onClick={onBack}>Back</button>
         </div>
       </div>
     );
@@ -213,17 +217,15 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
           </ul>
         )}
 
+        {coverage && <span className="muted">{coverage}</span>}
         <div className="player__overlay-actions">
           {sources.length > 0 && (
             <button className="btn btn-primary" onClick={onOpenSources}>
               <ListVideo size={16} /> Choose a source ({sources.length})
             </button>
           )}
-          {onWiden && canWiden ? (
-            <button className="btn btn-primary" onClick={onWiden}>
-              <Globe size={16} /> Search all sources
-            </button>
-          ) : null}
+          {expansion}
+          {stop}
           <button className="btn" onClick={onRetry}>
             <RefreshCw size={16} /> Search again
           </button>
@@ -237,7 +239,7 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
 
   return (
     <div className="player__overlay">
-      <Loader2 className="spin" size={36} />
+      {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
 
       <p>{stageLabel(phase, sources.length, true)}</p>
 
@@ -253,14 +255,15 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
         <span className="muted">
           <Globe size={13} />{' '}
           {searchDone && sources.length > 0
-            ? 'No sources from where this title was found. These were found elsewhere by title and may be a different release or work — choose one to play.'
-            : 'No sources from where this title was found — asking every provider and indexer.'}
+            ? 'These sources were found by title. Check the release before playing.'
+            : 'Checking additional providers…'}
         </span>
       )}
 
-      {phase === 'searching' && totalIndexers > 0 && (
+      {coverage && <span className="muted">{coverage}</span>}
+      {phase === 'searching' && totalIndexers > 0 && !searchDone && (
         <span className="muted">
-          Searched {searched} of {totalIndexers} indexers
+          Checked {searched} of {totalIndexers} places
           {lastIndexerName && !searchDone ? ` · last: ${lastIndexerName}` : ''}
         </span>
       )}
@@ -284,7 +287,9 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
             </button>
           </>
         )}
-        <button className="btn" onClick={onBack}>Cancel</button>
+        {phase === 'searching' && expansion}
+        {stop}
+        <button className="btn" onClick={onBack}>Back</button>
       </div>
     </div>
   );

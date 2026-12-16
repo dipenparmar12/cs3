@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import { CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   X, Play, RefreshCw, Loader2, Users, HardDrive, Check, AlertTriangle, Download, Filter,
-  Square, Globe, Link2,
+  Square, Link2,
 } from 'lucide-react';
 import type { TorrentResult } from '../../types/torrent';
 import { SourceFilterBar } from '../SourceFilterBar';
+import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 import { SourceExportButton } from '../SourceExportButton';
 import { useSourceProvenance } from '../useSourceProvenance';
 import { providerLabel, provenanceChain, sourceAddress, sourceHost } from '../../utils/sourceExport';
@@ -49,7 +50,7 @@ import { verdictLabel, type SourceVerdict } from '../../utils/sourceVerdict';
  * is still stale.
  */
 
-interface SourcePanelProps {
+interface SourcePanelProps extends SourceExpansionProps {
   open: boolean;
   sources: TorrentResult[];
   activeInfoHash?: string;
@@ -65,22 +66,6 @@ interface SourcePanelProps {
   onClose: () => void;
   onSelect: (source: TorrentResult) => void;
   onRefresh: () => void;
-  /**
-   * Look beyond the providers this title was found on.
-   *
-   * Absent, or present with `canWiden` false, when there is nothing wider to
-   * ask — a title opened from the home screen was never bound to a provider, so
-   * its first search already looked everywhere.
-   */
-  onWiden?: () => void;
-  /** True when widening would reach providers and indexers not yet asked. */
-  canWiden?: boolean;
-  /**
-   * The app widened on its own, because the providers this title came from had
-   * nothing. Stated on the list too, not only while searching: it is why these
-   * rows are from extensions the viewer never saw in the search result.
-   */
-  widened?: boolean;
   /** Stops waiting for the rest; the sources already found stay on the list. */
   onCancelSearch?: () => void;
   /** Offered per source, so a viewer can grab the release they are watching. */
@@ -135,7 +120,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   onRefresh,
   onWiden,
   canWiden,
-  widened,
+  walk,
   onCancelSearch,
   onDownload,
   onRefreshOrigin,
@@ -469,8 +454,9 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
         <div className="player-panel__head-actions">
           <SourceExportButton
             sources={displayedSources}
+            allSources={sources}
+            sourceStates={sourceStates}
             provenanceFor={provenanceFor}
-            heading={`Sources (${displayedSources.length})`}
             compact
           />
           <button
@@ -589,25 +575,8 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
               >
                 <RefreshCw size={12} /> Refresh
               </button>
-              {onWiden && canWiden && (
-                <button
-                  type="button"
-                  className="player-panel__search-pill"
-                  onClick={onWiden}
-                  title={
-                    isDeveloper
-                      ? 'Search every installed provider and torrent indexer (keeps existing sources)'
-                      : 'Look across all sources (keeps existing sources)'
-                  }
-                >
-                  <Globe size={12} /> All sources
-                </button>
-              )}
-              {widened && (
-                <span className="player-panel__search-badge" title="Searched across all providers">
-                  <Globe size={11} /> Widened
-                </span>
-              )}
+              <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
+              {walk && <span className="player-panel__search-badge">{providerCoverage(walk)}</span>}
             </div>
           )}
         </div>

@@ -32,16 +32,15 @@ import { ExtensionUpdateNotice } from './components/extensions/ExtensionUpdateNo
 import { AppUpdateNotice } from './components/AppUpdateNotice';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
-import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type SearchOptions, type SearchResponse } from './types/api';
+import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
 import type { DownloadRequestResult, DownloadTask } from './types/download';
 import { buildDownloadTask } from './utils/downloadIdentity';
-import { originOf } from './utils/sourceFilter';
 import type { TorrentResult } from './types/torrent';
 import type { ResumeTarget } from './types/player';
 import type { TitleVideo } from './types/metadata';
-import type { PlaybackSnapshot } from '../electron/playbackSession';
+import type { PlaybackSnapshot, SourceExpansion } from '../electron/playbackSession';
 import type { SearchSnapshot } from '../electron/searchSession';
 import { describeError } from './utils/errors';
 import { pickResumePoint, resumeSeconds } from './utils/resumePoint';
@@ -439,8 +438,7 @@ export const App: React.FC = () => {
 
   // `session`, or it would go stale between episode switches.
   const sessionRef = useRef<ActiveSession | null>(null);
-  /** Mirrors `playback` so the refresh handler below is stable across renders. */
-  const playbackRef = useRef<PlaybackRequest | null>(null);
+  const startingSession = useRef<Map<string, PlaybackSnapshot> | null>(null);
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
@@ -681,6 +679,8 @@ export const App: React.FC = () => {
     // Subscribed once, filtered by session id: the player is driven entirely by
     // these snapshots from the moment it opens until the session ends.
     const disposePlayback = window.cloudstream?.onPlaybackUpdate((snapshot) => {
+      // A cache hit or a pinned source may answer before startPlayback returns.
+      startingSession.current?.set(snapshot.sessionId, snapshot);
       setSession((current) =>
         current && current.id === snapshot.sessionId ? { ...current, snapshot } : current
       );
@@ -1156,8 +1156,32 @@ export const App: React.FC = () => {
     const id = search?.id;
     if (!id) return;
     const response = await window.cloudstream?.cancelSearch(id);
-    if (response?.snapshot) setSearch(response.snapshot);
+    if (response?.snapshot) setSearch((current) => current?.id === id ? response.snapshot : current);
   }, [search?.id]);
+
+  const extending = useRef<string | null>(null);
+  const handleExtendSearch = useCallback(async (count: TitleSearchExpansion) => {
+    if (!search?.done || !window.cloudstream || extending.current === search.id) return;
+    extending.current = search.id;
+    setSearchError(null);
+    try {
+      const { snapshot, error } = await window.cloudstream.startSearch(search.query, {
+        extend: { id: search.id, count },
+      });
+      if (snapshot) {
+        // Keep filters, scroll and cards in place while the next group starts.
+        setSearch((current) => current?.id === search.id
+          ? { ...current, id: snapshot.id, done: false, cancelled: false, emptyReason: undefined }
+          : current);
+      } else {
+        extending.current = null;
+        if (error) setSearchError(error);
+      }
+    } catch (error) {
+      extending.current = null;
+      setSearchError(describeError(error));
+    }
+  }, [search]);
 
   /**
    * Resets active search results, query, and UI filters to empty state without
@@ -1304,9 +1328,8 @@ export const App: React.FC = () => {
   const handleRetrySearch = useCallback(() => {
     const previous = lastQuery.current;
     if (!previous?.query) return;
-    void handleSearch(previous.query, previous.options);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void handleSearch(previous.query, { ...previous.options, refresh: true });
+  }, [handleSearch]);
 
   const handleSearchAllSources = useCallback(() => {
     const previous = lastQuery.current;
@@ -1319,7 +1342,7 @@ export const App: React.FC = () => {
       // and silently restoring it afterwards would make the next search narrow
       // again for reasons nothing on screen explains.
       await window.cloudstream?.setSearchScope?.({ providers: [], indexers: [] });
-      void handleSearch(previous.query, previous.options);
+      void handleSearch(previous.query, { exact: previous.options?.exact });
     })();
   }, [handleSearch]);
 
@@ -1448,7 +1471,7 @@ export const App: React.FC = () => {
    * discovery happen rather than a detail page that appears to have ignored the
    * click. Any previous session is ended first so two never hold streams at once.
    */
-  const startSession = useCallback(async (context: PlaybackSessionRequest) => {
+  const startSession = useCallback(async (context: PlaybackSessionRequest, existing?: PlaybackSnapshot) => {
     if (!window.cloudstream) return;
     setTrailer(null);
 
@@ -1457,15 +1480,25 @@ export const App: React.FC = () => {
     setPlayerHidden(false);
 
     const previous = sessionRef.current;
+    if (existing) {
+      startingSession.current = null;
+      // The detail picker has already started this source. Adopt its partial
+      // results and future updates before releasing any previous session.
+      setPlayerMini(false);
+      setSession({ id: existing.sessionId, context, snapshot: existing });
+      if (previous && previous.id !== existing.sessionId) void window.cloudstream.stopPlayback(previous.id, true);
+      return;
+    }
+    const pending = new Map<string, PlaybackSnapshot>();
+    startingSession.current = pending;
     if (previous) await window.cloudstream.stopPlayback(previous.id, true);
+    if (startingSession.current !== pending) return;
 
     const response = await window.cloudstream.startPlayback(
       context.request,
       context.title,
       context.episodeTitle,
-      // Standard mode keeps trying on its own, as the Android player does —
-      // every source, then everywhere. Developer mode stops to show what
-      // failed. See `persistent` in `playbackSession.ts`.
+      // Standard mode can resume bounded discovery after playback failures.
       {
         persistent: !isDeveloper,
         // Every Play asks for the source that played last time, not only a
@@ -1477,11 +1510,17 @@ export const App: React.FC = () => {
         preferSource: context.preferSource,
       }
     );
+    if (startingSession.current !== pending) {
+      if (response.snapshot) void window.cloudstream.stopPlayback(response.snapshot.sessionId, true);
+      return;
+    }
+    startingSession.current = null;
     if (!response.ok || !response.snapshot) {
       setSwitchError(response.error ?? 'Could not start playback.');
       return;
     }
-    setSession({ id: response.snapshot.sessionId, context, snapshot: response.snapshot });
+    const id = response.snapshot.sessionId;
+    setSession({ id, context, snapshot: pending.get(id) ?? response.snapshot });
   }, [isDeveloper]);
 
   /**
@@ -1507,6 +1546,7 @@ export const App: React.FC = () => {
   };
 
   const handleClosePlayer = () => {
+    startingSession.current = null;
     // The teardown effect above stops the stream once `playback` clears; a
     // session owns its own stream, so it is ended explicitly instead.
     if (session) window.cloudstream?.stopPlayback(session.id, true);
@@ -1600,7 +1640,7 @@ export const App: React.FC = () => {
       setPreparing({ title: target.title });
 
       try {
-        const knowsEpisode = target.season !== undefined || target.episode !== undefined;
+        const knowsEpisode = target.season !== undefined || target.episode !== undefined || !!target.preferSource;
 
         // The detail is needed only to choose an episode, and costs a provider
         // round trip — a row that already names its episode skips it.
@@ -1650,7 +1690,7 @@ export const App: React.FC = () => {
          * source was found on, so the same provider is asked again; a search
          * card keeps the provider the viewer just clicked.
          */
-        const played = (
+        const played = target.preferSource ? undefined : (
           await window.cloudstream?.getPlayedSource?.(key, episode?.season, episode?.episode)
         )?.record;
         const pageUrl =
@@ -1797,7 +1837,7 @@ export const App: React.FC = () => {
   const reportedSource = useRef<string | undefined>(undefined);
   useEffect(() => {
     const active = session?.snapshot.activeInfoHash;
-    if (!session || session.snapshot.phase !== 'playing' || !active) return;
+    if (!session || !active || session.snapshot.sourceStates?.[active]?.state !== 'played') return;
 
     // Keyed by session as well as hash: consecutive episodes are often served
     // by the same season pack, and each still needs its own remembered choice.
@@ -1817,30 +1857,18 @@ export const App: React.FC = () => {
     []
   );
 
-  /**
-   * A source started and then would not play; move to the next.
-   *
-   * The distinction the main process cannot make on its own — it saw the stream
-   * start successfully. Without this the viewer sat on a dead frame with a list
-   * of other sources one click away and no reason to believe any of them would
-   * behave differently.
-   */
+  // Bind the failure to the stream that produced it. A late callback from
+  // an old decoder must not skip another episode or a replacement source.
+  const activeSessionId = session?.id;
+  const activeHash = session?.snapshot.activeInfoHash;
   const handleSourceUnplayable = useCallback(
-    async (reason: string, verdict?: SourceVerdict) => {
-      const id = sessionRef.current?.id;
-      if (!id) return;
-      const response = await window.cloudstream?.skipPlaybackSource?.(id, reason, verdict);
-      if (response?.snapshot) {
-        setSession((current) =>
-          current && current.id === response.snapshot!.sessionId
-            ? { ...current, snapshot: response.snapshot! }
-            : current
-        );
+    (reason: string, verdict?: SourceVerdict) => {
+      if (activeSessionId && activeHash) {
+        void window.cloudstream?.skipPlaybackSource(activeSessionId, reason, verdict, activeHash);
       }
     },
-    []
+    [activeSessionId, activeHash]
   );
-
   const handleRefreshSources = useCallback(() => {
     if (!sessionRef.current) return;
     window.cloudstream?.playbackRefreshSources(sessionRef.current.id);
@@ -1856,174 +1884,14 @@ export const App: React.FC = () => {
     window.cloudstream?.playbackRefreshSources(sessionRef.current.id, false, origin, true);
   }, []);
 
-  /**
-   * Ask beyond the providers this title was found on.
-   *
-   * A separate action from refresh, because it is a different question. The
-   * default search asks the providers whose results produced this row — what
-   * the Android app does — and this reaches every other installed provider plus
-   * the torrent indexers. Once asked, the session keeps the wider scope, so a
-   * later refresh does not quietly narrow back.
-   */
-  const handleWidenSources = useCallback(() => {
+  const handleWidenSources = useCallback((count?: SourceExpansion) => {
     if (!sessionRef.current) return;
-    window.cloudstream?.playbackRefreshSources(sessionRef.current.id, true);
+    void window.cloudstream?.playbackRefreshSources(sessionRef.current.id, count ?? true);
   }, []);
-
   const handleCancelSourceSearch = useCallback(() => {
     if (!sessionRef.current) return;
     window.cloudstream?.playbackCancelSourceSearch(sessionRef.current.id);
   }, []);
-
-  useEffect(() => {
-    playbackRef.current = playback;
-  }, [playback]);
-
-  /**
-   * "Search again" on a player that was opened from the detail page's source list.
-   *
-   * This path had `onRefresh: () => {}` — a button rendered, styled and wired to
-   * nothing, which is the worst of the three possible states because it looks
-   * like the search simply found nothing new. There are three ways into the
-   * player and only one of them (a live `PlaybackSession`) had a working
-   * refresh; the other two are reached by picking a source yourself, which is
-   * exactly when you are most likely to want a different one.
-   *
-   * It runs a real discovery rather than re-reading the cache — a refresh is the
-   * viewer saying the cached answer is wrong, and serving it back is what made
-   * the equivalent button on the detail screen look broken. Results stream in,
-   * so the list grows while the search runs instead of appearing all at once.
-   */
-  const [playbackRefresh, setPlaybackRefresh] = useState<{
-    sessionId: string;
-    searched: number;
-    total: number;
-    done: boolean;
-    error?: string;
-    origin?: string;
-  } | null>(null);
-  const playbackRefreshRef = useRef<{ id: string; origin?: string } | null>(null);
-
-  const handleRemovePlaybackOrigin = useCallback((origin: string) => {
-    const norm = origin.trim().toLowerCase();
-    if (!norm) return;
-    setPlayback((request) =>
-      request?.sources
-        ? {
-            ...request,
-            sources: {
-              ...request.sources,
-              list: request.sources.list.filter((s) => originOf(s).toLowerCase() !== norm),
-            },
-          }
-        : request
-    );
-  }, []);
-
-  const handleRefreshPlaybackSources = useCallback(async (origin?: string) => {
-    const current = playbackRef.current;
-    if (!current || !window.cloudstream) return;
-
-    const targetOrigin = origin?.trim() || undefined;
-    if (targetOrigin) {
-      const norm = targetOrigin.toLowerCase();
-      setPlayback((request) =>
-        request?.sources
-          ? {
-              ...request,
-              sources: {
-                ...request.sources,
-                list: request.sources.list.filter((s) => originOf(s).toLowerCase() !== norm),
-              },
-            }
-          : request
-      );
-    }
-
-    setPlaybackRefresh({ sessionId: '', searched: 0, total: 0, done: false, origin: targetOrigin });
-
-    const response = await window.cloudstream.startSourceDiscovery(
-      {
-        mediaUrl: current.progress?.mediaUrl ?? current.streamUrl,
-        season: current.progress?.season,
-        episode: current.progress?.episode,
-        ...(targetOrigin ? { onlyOrigin: targetOrigin } : {}),
-      },
-      current.title,
-      current.episodeTitle,
-      { bypassCache: true }
-    );
-
-    /**
-     * A refresh that cannot start says so. The requirement this satisfies is
-     * "the action must never silently fail" — and the previous no-op failed
-     * that twice over, by neither acting nor reporting.
-     */
-    if (!response?.ok || !response.snapshot) {
-      setPlaybackRefresh({
-        sessionId: '',
-        searched: 0,
-        total: 0,
-        done: true,
-        error: response?.error ?? 'A new source search could not be started.',
-      });
-      return;
-    }
-
-    playbackRefreshRef.current = { id: response.snapshot.sessionId, origin: targetOrigin };
-    setPlaybackRefresh({
-      sessionId: response.snapshot.sessionId,
-      searched: 0,
-      total: response.snapshot.totalIndexers ?? 0,
-      done: false,
-      origin: targetOrigin,
-    });
-  }, []);
-
-  /**
-   * Streams the refreshed list into the open player.
-   *
-   * Filtered by session id: a discovery that has just been superseded can still
-   * emit once more, and those results answer a different question — the previous
-   * episode, or the search the viewer just replaced.
-   */
-  const refreshSessionId = playbackRefresh?.sessionId;
-  useEffect(() => {
-    if (!refreshSessionId) return;
-
-    const dispose = window.cloudstream?.onPlaybackUpdate((snapshot) => {
-      const activeRefresh = playbackRefreshRef.current;
-      if (!activeRefresh || snapshot.sessionId !== activeRefresh.id) return;
-
-      setPlaybackRefresh((state) =>
-        state && state.sessionId === snapshot.sessionId
-          ? {
-              ...state,
-              searched: snapshot.searched,
-              total: snapshot.totalIndexers,
-              done: snapshot.searchDone,
-            }
-          : state
-      );
-
-      // The active source is preserved across a refresh: the viewer asked for
-      // more choices, not for their film to be restarted from a new link.
-      setPlayback((request) => {
-        if (!request?.sources) return request;
-        if (activeRefresh.origin) {
-          const norm = activeRefresh.origin.toLowerCase();
-          const kept = request.sources.list.filter((s) => originOf(s).toLowerCase() !== norm);
-          return {
-            ...request,
-            sources: { ...request.sources, list: [...snapshot.sources, ...kept] },
-          };
-        }
-        return { ...request, sources: { ...request.sources, list: snapshot.sources } };
-      });
-    });
-
-    return dispose;
-  }, [refreshSessionId]);
 
   /**
    * Whether pressing Download asks first, and the pending question if it does.
@@ -2389,6 +2257,7 @@ export const App: React.FC = () => {
               click, before a stream exists, and fills it in as one resolves. */}
           {session ? (
             <VideoPlayer
+              onPlaySaved={handleResume}
               streamUrl={session.snapshot.handle?.streamUrl ?? ''}
               mimeType={session.snapshot.handle?.mimeType ?? ''}
               title={session.context.title}
@@ -2440,6 +2309,7 @@ export const App: React.FC = () => {
                   : undefined
               }
               sourceSession={{
+                id: session.id,
                 phase: session.snapshot.phase,
                 sources: session.snapshot.sources,
                 activeInfoHash: session.snapshot.activeInfoHash,
@@ -2458,6 +2328,7 @@ export const App: React.FC = () => {
                 refreshingOrigin: session.snapshot.refreshingOrigin,
                 onWiden: handleWidenSources,
                 canWiden: session.snapshot.canWiden,
+                walk: session.snapshot.walk,
                 widened: session.snapshot.widened,
                 retryingElsewhere: session.snapshot.retryingElsewhere,
                 tried: session.snapshot.tried,
@@ -2500,6 +2371,7 @@ export const App: React.FC = () => {
             />
           ) : playback ? (
             <VideoPlayer
+              onPlaySaved={handleResume}
               streamUrl={playback.streamUrl}
               mimeType={playback.mimeType}
               title={playback.title}
@@ -2524,24 +2396,7 @@ export const App: React.FC = () => {
                   ? (episode) => handleSwitchEpisode(episode)
                   : undefined
               }
-              /*
-                A manually chosen source gets the same player as a quick-played
-                one. It did not: this path passed a bare stream URL, so choosing
-                a source deliberately produced a player with no source list, no
-                download button and no way past a source that would not play —
-                the more considered action giving the less capable result.
-              */
               onDownloadCurrent={() => {
-                if (playback.sources) {
-                  const current =
-                    playback.sources.list.find(
-                      (source) => source.infoHash === playback.sources!.activeInfoHash
-                    ) ?? playback.sources.list[0];
-                  if (current) {
-                    playback.sources.onDownload(current);
-                    return;
-                  }
-                }
                 const task = buildDownloadTask(null, {
                   title: playback.title,
                   episodeTitle: playback.episodeTitle,
@@ -2553,35 +2408,6 @@ export const App: React.FC = () => {
                 });
                 if (task) void handleEnqueueDownload(task);
               }}
-              sourceSession={
-                playback.sources
-                  ? {
-                      // Discovery is already finished on this path — the viewer
-                      // picked from its results — so the panel opens straight
-                      // onto the list rather than a progress bar.
-                      // A refresh in flight is shown as one: the panel's own
-                      // progress row is what tells the viewer the button did
-                      // something, which is the whole complaint it fixes.
-                      phase: playbackRefresh && !playbackRefresh.done ? 'searching' : 'playing',
-                      sources: playback.sources.list,
-                      activeInfoHash: playback.sources.activeInfoHash,
-                      searched: playbackRefresh?.searched ?? 0,
-                      totalIndexers: playbackRefresh?.total ?? 0,
-                      searchDone: playbackRefresh ? playbackRefresh.done : true,
-                      error: playbackRefresh?.error,
-                      attempts: [],
-                      onPlayNow: () => {},
-                      onSelectSource: playback.sources.onSelect,
-                      onRefresh: () => void handleRefreshPlaybackSources(),
-                      onRefreshOrigin: (origin) => void handleRefreshPlaybackSources(origin),
-                      onRemoveOrigin: handleRemovePlaybackOrigin,
-                      refreshingOrigin:
-                        playbackRefresh && !playbackRefresh.done ? playbackRefresh.origin : undefined,
-                      onSourceUnplayable: playback.sources.onUnplayable,
-                      onDownloadSource: playback.sources.onDownload,
-                    }
-                  : undefined
-              }
             />
           ) : null}
 
@@ -2613,10 +2439,6 @@ export const App: React.FC = () => {
               key={`${activeTab}:${depthOf(navigation, activeTab)}:${selectedMedia.url}`}
               mediaItem={selectedMedia}
               onBack={handleBackToResults}
-              onPlay={(request) => {
-                setPlayerHidden(false);
-                setPlayback(request);
-              }}
               onStartSession={startSession}
               onEnqueueDownload={handleEnqueueDownload}
               onSearch={handleSearchFromDetail}
@@ -2731,6 +2553,7 @@ export const App: React.FC = () => {
                     onSelectMedia={handleSelectMedia}
                     onPlayDirectly={handleQuickPlay}
                     onCancel={handleCancelSearch}
+                    onExtend={handleExtendSearch}
                     error={searchError}
                     ui={searchUi}
                     onUiChange={setSearchUi}

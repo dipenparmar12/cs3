@@ -155,6 +155,8 @@ export interface TorrentResult {
    * nothing about which of their sources to keep.
    */
   providerName?: string;
+  /** Invalidates cached extension links after an update or repository/domain change. */
+  providerRevision?: string;
   publishedAt?: number;
   category?: string;
   /**

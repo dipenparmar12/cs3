@@ -1,5 +1,5 @@
 import type { TorrentResult } from '../src/types/torrent';
-import type { DatastoreManager } from './datastore';
+import type { Datastore } from './datastore';
 
 /**
  * Remembers which sources a title resolved to, so opening it again is instant.
@@ -173,7 +173,7 @@ export function deadlineFromUrl(url: string): number | null {
 }
 
 export class SourceCache {
-  private datastore: DatastoreManager;
+  private datastore: Datastore;
   /**
    * The cache as parsed from one particular stored string.
    *
@@ -190,7 +190,7 @@ export class SourceCache {
    */
   private parsed: { raw: string; byKey: Map<string, CacheEntry> } | null = null;
 
-  constructor(datastore: DatastoreManager) {
+  constructor(datastore: Datastore) {
     this.datastore = datastore;
   }
 
@@ -204,6 +204,7 @@ export class SourceCache {
   private volatile: CacheEntry[] | null = null;
 
   public setVolatileMode(active: boolean): void {
+    if (active === Boolean(this.volatile)) return;
     this.volatile = active ? this.persisted() : null;
   }
 
@@ -277,31 +278,16 @@ export class SourceCache {
    * when it is most valuable.
    */
   public read(mediaUrl: string, season?: number, episode?: number): CacheReadResult {
-    const key = SourceCache.keyFor(mediaUrl, season, episode);
-    const entries = this.load();
-    const entry = entries.find((e) => e.key === key);
-    if (!entry) return { fresh: [], expired: [], hit: false };
-
-    const now = Date.now();
-    const fresh: TorrentResult[] = [];
-    const expired: TorrentResult[] = [];
-
-    for (const source of entry.sources) {
-      if (isPermanent(source)) {
-        fresh.push(source);
-        continue;
-      }
-      const deadline = entry.expiresAt[source.infoHash];
-      if (deadline && deadline > now) fresh.push(source);
-      else expired.push(source);
+    const result = this.peek(mediaUrl, season, episode);
+    if (result.hit) {
+      const key = SourceCache.keyFor(mediaUrl, season, episode);
+      const entries = this.load();
+      const entry = entries.find((item) => item.key === key);
+      if (entry) entry.lastUsedAt = Date.now();
+      this.save(entries);
     }
-
-    entry.lastUsedAt = now;
-    this.save(entries);
-
-    return { fresh, expired, hit: true };
+    return result;
   }
-
   /**
    * The same split as {@link read}, without recording a use.
    *
@@ -314,7 +300,9 @@ export class SourceCache {
    */
   public peek(mediaUrl: string, season?: number, episode?: number): CacheReadResult {
     const entry = this.snapshot().get(SourceCache.keyFor(mediaUrl, season, episode));
-    if (!entry) return { fresh: [], expired: [], hit: false };
+    if (!entry || !Array.isArray(entry.sources) || !entry.expiresAt || Date.now() - entry.createdAt >= ENTRY_TTL_MS) {
+      return { fresh: [], expired: [], hit: false };
+    }
 
     const now = Date.now();
     const fresh: TorrentResult[] = [];
@@ -336,9 +324,10 @@ export class SourceCache {
     mediaUrl: string,
     sources: TorrentResult[],
     season?: number,
-    episode?: number
+    episode?: number,
+    replace?: (source: TorrentResult) => boolean
   ): void {
-    if (sources.length === 0) return;
+    if (sources.length === 0 && !replace) return;
 
     const key = SourceCache.keyFor(mediaUrl, season, episode);
     const now = Date.now();
@@ -362,6 +351,7 @@ export class SourceCache {
     // so a narrower or partial re-discovery never wipes earlier findings.
     if (previous) {
       for (const prev of previous.sources) {
+        if (replace?.(prev)) continue;
         if (prev.infoHash && seen.has(prev.infoHash)) continue;
         if (isPermanent(prev)) {
           if (prev.infoHash) seen.add(prev.infoHash);
@@ -378,18 +368,20 @@ export class SourceCache {
     }
 
     const entries = allEntries.filter((e) => e.key !== key);
-    entries.push({
+    if (merged.length) entries.push({
       key,
       query: { mediaUrl, season, episode },
       sources: merged,
       expiresAt,
+      failures: previous?.failures,
+      validatedAt: previous?.validatedAt,
       createdAt: previous?.createdAt ?? now,
       lastUsedAt: now,
     });
     this.save(entries);
 
     try {
-      if (!this.volatile) this.writeListener?.(mediaUrl, merged, season, episode);
+      if (!this.volatile && merged.length) this.writeListener?.(mediaUrl, merged, season, episode);
     } catch {
       // A listener is a convenience; the cache write above is what matters.
     }
@@ -408,20 +400,21 @@ export class SourceCache {
     season?: number,
     episode?: number
   ): void {
-    const key = SourceCache.keyFor(mediaUrl, season, episode);
     const entries = this.load();
-    const entry = entries.find((e) => e.key === key);
-    if (!entry) return;
-
-    entry.validatedAt = { ...(entry.validatedAt ?? {}), [infoHash]: Date.now() };
-    if (entry.failures?.[infoHash]) {
-      const failures = { ...entry.failures };
-      delete failures[infoHash];
-      entry.failures = failures;
+    const matches = this.containing(entries, mediaUrl, infoHash, season, episode);
+    if (!matches.length) return;
+    for (const entry of matches) {
+      (entry.validatedAt ??= {})[infoHash] = Date.now();
+      if (entry.failures) delete entry.failures[infoHash];
     }
     this.save(entries);
   }
 
+  /** Playback knows the title, not which of the two buckets supplied this hash. */
+  private containing(entries: CacheEntry[], mediaUrl: string, hash: string, season?: number, episode?: number) {
+    const keys = new Set([mediaUrl, mediaUrl + '#all'].map((url) => SourceCache.keyFor(url, season, episode)));
+    return entries.filter((e) => keys.has(e.key) && e.sources.some((s) => s.infoHash === hash));
+  }
   /**
    * Records that a source failed, and drops it when that verdict is final.
    *
@@ -441,39 +434,24 @@ export class SourceCache {
     season?: number,
     episode?: number
   ): boolean {
-    const key = SourceCache.keyFor(mediaUrl, season, episode);
     const entries = this.load();
-    const entry = entries.find((e) => e.key === key);
-    if (!entry) return false;
-
-    const definitive = isDefinitiveFailure(failure.status, failure.reason);
-    const failures = { ...(entry.failures ?? {}) };
-    failures[infoHash] = (failures[infoHash] ?? 0) + 1;
-
-    if (definitive || failures[infoHash] >= MAX_VALIDATION_FAILURES) {
-      entry.sources = entry.sources.filter((source) => source.infoHash !== infoHash);
-      delete failures[infoHash];
-      const expiresAt = { ...entry.expiresAt };
-      delete expiresAt[infoHash];
-      entry.expiresAt = expiresAt;
-      entry.failures = failures;
-
-      /**
-       * An entry with nothing left in it is removed rather than kept as an
-       * empty shell — otherwise `hit: true` reports a cache hit that can never
-       * answer anything, and the caller skips the discovery it needs.
-       */
-      this.save(
-        entry.sources.length === 0 ? entries.filter((e) => e.key !== key) : entries
-      );
-      return true;
+    const matches = this.containing(entries, mediaUrl, infoHash, season, episode);
+    if (!matches.length) return false;
+    const failures = Math.max(...matches.map((entry) => entry.failures?.[infoHash] ?? 0)) + 1;
+    const remove = isDefinitiveFailure(failure.status, failure.reason) || failures >= MAX_VALIDATION_FAILURES;
+    for (const entry of matches) {
+      if (entry.validatedAt) delete entry.validatedAt[infoHash];
+      if (remove) {
+        entry.sources = entry.sources.filter((source) => source.infoHash !== infoHash);
+        if (entry.failures) delete entry.failures[infoHash];
+        delete entry.expiresAt[infoHash];
+      } else {
+        (entry.failures ??= {})[infoHash] = failures;
+      }
     }
-
-    entry.failures = failures;
-    this.save(entries);
-    return false;
+    this.save(entries.filter((entry) => entry.sources.length > 0));
+    return remove;
   }
-
   /** Drops one entry, for when its sources turn out to be permanently dead. */
   public invalidate(mediaUrl: string, season?: number, episode?: number): void {
     const key = SourceCache.keyFor(mediaUrl, season, episode);

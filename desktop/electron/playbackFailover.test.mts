@@ -25,7 +25,7 @@
  */
 import assert from 'node:assert/strict';
 import { PlaybackSessionManager } from './playbackSession.ts';
-import type { ContentService } from './contentService.ts';
+import type { ContentService, SourceQuery } from './contentService.ts';
 import type { TorrentResult } from '../src/types/torrent';
 
 const tests: Array<[string, () => Promise<void> | void]> = [];
@@ -51,6 +51,7 @@ function stubContent(playable: Set<string>) {
   const offered: string[][] = [];
 
   const content = {
+    peekCachedSources: () => [],
     startBestStream: async (
       candidates: TorrentResult[],
       _season?: number,
@@ -319,26 +320,199 @@ test('a source the viewer picked stays the only one tried, even in standard mode
 
 // --- runner ----------------------------------------------------------------
 
-/**
- * Phase 2: a widened search is a ranked walk that may stop early, so pressing
- * "Find more sources" again must ask what the walk left out, not repeat it.
- */
-test('a second Find more sources asks every provider, without the walk limits', async () => {
+test('only an explicit all requests the remaining catalogue, and continuation is not sticky', async () => {
   const { content } = stubContent(new Set());
-  const asked: Array<{ scope?: string; exhaustive?: boolean }> = [];
+  const asked: SourceQuery[] = [];
   Object.assign(content, {
-    getSources: (request: { scope?: string; exhaustive?: boolean }) => {
-      asked.push({ scope: request.scope, exhaustive: request.exhaustive });
-      return Promise.resolve({ sources: [], canWiden: true });
+    getSources: (request: SourceQuery) => {
+      asked.push(request);
+      return Promise.resolve({
+        sources: [source(asked.length)],
+        canWiden: true,
+        walk: { checked: 20, total: 1000, remaining: 980, asked: 10, stoppedBy: 'budget' },
+      });
     },
   });
   const manager = new PlaybackSessionManager(content);
-  const { sessionId } = manager.start({ mediaUrl: 'cs3ext://HDO/abc' } as never, 'Dune');
-  await manager.refresh(sessionId, { widen: true });
-  await manager.refresh(sessionId, { widen: true });
-  const widenings = asked.slice(-2);
-  assert.deepEqual(widenings[0], { scope: 'all', exhaustive: undefined }, 'first: the ranked walk');
-  assert.deepEqual(widenings[1], { scope: 'all', exhaustive: true }, 'second: everyone');
+  const { sessionId } = manager.startDiscovery({ mediaUrl: 'cs3ext://HDO/abc' }, 'Dune');
+  await Promise.resolve();
+  for (const widen of [true, true, 10, 20, 50, 'retry', 'all'] as const) {
+    const snapshot = await manager.refresh(sessionId, { widen });
+    assert.equal(snapshot?.walk?.remaining, 980);
+    assert.equal(snapshot?.sources.length, asked.length, 'all earlier rows are retained');
+    assert.equal(asked.at(-1)?.scope, 'all');
+    assert.equal(asked.at(-1)?.continuation, widen === true ? 'auto' : widen);
+    assert.ok(!asked.at(-1)?.exhaustive);
+  }
+  await manager.refresh(sessionId);
+  assert.equal(asked.at(-1)?.continuation, undefined);
+  assert.equal(asked.at(-1)?.scope, 'all');
+  await assert.rejects(manager.refresh(sessionId, { widen: 10000 as never }), /invalid/i);
+});
+
+test('a handle is not playback evidence; only the current source can be confirmed and only once', async () => {
+  const { content } = stubContent(new Set(['hash1', 'hash2']));
+  const successes: string[] = [];
+  const confirmed: string[] = [];
+  Object.assign(content, {
+    getCache: () => ({
+      recordSuccess: (_: string, hash: string) => successes.push(hash),
+      recordFailure: () => {},
+    }),
+    confirmPlayback: (row: TorrentResult) => confirmed.push(row.infoHash),
+  });
+  const manager = new PlaybackSessionManager(content);
+  const id = sessionWith(manager, [source(0), source(1), source(2)]);
+  const started = await manager.skipCurrentSource(id, 'decode failed');
+  assert.equal(started?.sourceStates?.hash1, undefined);
+  assert.deepEqual(successes, []);
+  await manager.skipCurrentSource(id, 'not playable');
+  manager.recordPlayed(id, 'hash1');
+  manager.recordPlayed(id, 'hash2');
+  manager.recordPlayed(id, 'hash2');
+  assert.deepEqual(successes, ['hash2']);
+  assert.deepEqual(confirmed, ['hash2']);
+  assert.equal(manager.get(id)?.sourceStates?.hash2.state, 'played');
+});
+
+test('failed widened offers resume from checked providers, excluding dead sources and pausing at a cap', async () => {
+  const { content } = stubContent(new Set(['hash0', 'hash1', 'hash2', 'hash3']));
+  const calls: SourceQuery[] = [];
+  Object.assign(content, {
+    getSources: async (query: SourceQuery) => {
+      calls.push(query);
+      return { sources: [source(calls.length - 1)], canWiden: true, widenedAutomatically: true };
+    },
+  });
+  const manager = new PlaybackSessionManager(content);
+  const { sessionId } = manager.start({ mediaUrl: 'cs3ext://A/work', scope: 'all' }, 'Work', undefined, { persistent: true });
+  await Promise.resolve();
+  for (let n = 0; n <= 2; n++) {
+    const playing = await manager.playNow(sessionId);
+    assert.equal(playing?.activeInfoHash, 'hash' + n);
+    const next = await manager.skipCurrentSource(sessionId, 'HTTP 410');
+    assert.equal(next?.phase, n < 2 ? 'searching' : 'error');
+    assert.equal(next?.canWiden, true, 'manual discovery stays available');
+  }
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].continuation, 'auto');
+  assert.deepEqual(calls[2].excludeHashes, ['hash0', 'hash1']);
+  const more = await manager.refresh(sessionId, { widen: 10 });
+  assert.equal(more?.phase, 'searching', 'new results replace the error');
+  assert.equal((await manager.playNow(sessionId))?.activeInfoHash, 'hash3');
+});
+
+test('a picked direct stream never falls back to a different release, even on a late decoder failure', async () => {
+  const { content, offered } = stubContent(new Set(['hash1']));
+  let searches = 0;
+  Object.assign(content, {
+    getSources: async () => {
+      searches++;
+      return { sources: [{ ...source(0), directUrl: 'https://test.invalid' }, source(1)], canWiden: true };
+    },
+  });
+  const manager = new PlaybackSessionManager(content);
+  const { sessionId } = manager.startDiscovery({ mediaUrl: 'cs3ext://A/work' }, 'Work');
+  await Promise.resolve();
+  assert.equal((await manager.selectSource(sessionId, 'hash0'))?.phase, 'error');
+  await manager.selectSource(sessionId, 'hash1');
+  const late = await manager.skipCurrentSource(sessionId, 'expired', undefined, 'hash0');
+  assert.equal(late?.phase, 'playing');
+  const after = await manager.skipCurrentSource(sessionId, 'decode failed', undefined, 'hash1');
+  assert.equal(after?.phase, 'error');
+  assert.deepEqual(offered, [['hash0'], ['hash1']]);
+  assert.equal(searches, 1);
+});
+
+test('stopping a continuation keeps early answers and blocks late ones', async () => {
+  const { content } = stubContent(new Set());
+  let resolve: () => void = () => {};
+  let signal: AbortSignal | undefined;
+  Object.assign(content, {
+    getSources: (query: SourceQuery, progress: (p: unknown) => void, options: { signal: AbortSignal }) => {
+      if (!query.continuation) return Promise.resolve({ sources: [], canWiden: true });
+      signal = options.signal;
+      progress({ results: [source(1)], settled: 1, totalRelevant: 10 });
+      return new Promise((done) => {
+        resolve = () => done({ sources: [source(2)], canWiden: false });
+      });
+    },
+  });
+  const manager = new PlaybackSessionManager(content);
+  const { sessionId } = manager.startDiscovery({ mediaUrl: 'cs3ext://A/work' }, 'Work');
+  await Promise.resolve();
+  const searching = manager.refresh(sessionId, { widen: 10 });
+  manager.cancelDiscovery(sessionId);
+  assert.equal(signal?.aborted, true);
+  resolve();
+  const after = await searching;
+  assert.equal(after?.searchCancelled, true);
+  assert.equal(after?.canWiden, true);
+  assert.deepEqual(after?.sources.map((row) => row.infoHash), ['hash1']);
+});
+
+test('settling on a stream pauses automatic work, preserves early rows and leaves explicit more running', async () => {
+  const { content } = stubContent(new Set(['hash1', 'hash2']));
+  const signals: AbortSignal[] = [];
+  let finish: () => void = () => {};
+  Object.assign(content, {
+    confirmPlayback: () => {},
+    getSources: (_query: SourceQuery, progress: (p: unknown) => void, options: { signal: AbortSignal }) => {
+      signals.push(options.signal);
+      progress({ results: [source(1), source(2)], settled: 2, totalRelevant: 50 });
+      return new Promise((done) => {
+        const settle = () => done({ sources: [source(3)], canWiden: true });
+        options.signal.addEventListener('abort', settle);
+        finish = settle;
+      });
+    },
+  });
+  const manager = new PlaybackSessionManager(content);
+  const { sessionId } = manager.start({ mediaUrl: 'cs3ext://A/work' }, 'Work', undefined, { persistent: true });
+  await manager.playNow(sessionId);
+  assert.equal(signals[0].aborted, false, 'stream setup alone is not proof of playback');
+  manager.recordPlayed(sessionId, 'hash1');
+  await Promise.resolve();
+  assert.equal(signals[0].aborted, true);
+  const paused = manager.get(sessionId);
+  assert.equal(paused?.searchDone, true);
+  assert.equal(paused?.searchCancelled, false, 'the user did not cancel');
+  assert.equal(paused?.canWiden, true);
+  assert.deepEqual(paused?.sources.map((row) => row.infoHash), ['hash1', 'hash2']);
+  const more = manager.refresh(sessionId, { widen: 50 });
+  await manager.selectSource(sessionId, 'hash2');
+  manager.recordPlayed(sessionId, 'hash2');
+  assert.equal(signals[1].aborted, false);
+  finish();
+  assert.equal((await more)?.sources.length, 3);
+});
+
+test('a saved playback reuses the chosen release, and an expired release only retries its own origin', async () => {
+  const { content, offered } = stubContent(new Set(['hash0', 'hash1']));
+  const requests: SourceQuery[] = [];
+  Object.assign(content, {
+    getSources: async (request: SourceQuery) => {
+      requests.push(request);
+      return { sources: [source(0)], canWiden: true };
+    },
+  });
+  const manager = new PlaybackSessionManager(content);
+  const request = { mediaUrl: 'cs3ext://A/work' };
+  const resume = {
+    explicit: true, sameRelease: true, origin: 'Studio',
+    match: (sources: TorrentResult[]) => sources.find((row) => row.infoHash === 'hash1') ?? null,
+  };
+  const first = manager.start(request, 'Work', undefined, { resume: { ...resume, start: source(1) } });
+  await Promise.resolve();
+  assert.equal(manager.get(first.sessionId)?.activeInfoHash, 'hash1');
+  assert.equal(requests.length, 0);
+  const expired = manager.start(request, 'Work', undefined, { resume });
+  await Promise.resolve();
+  assert.equal(requests[0].onlyOrigin, 'Studio');
+  assert.deepEqual(offered, [['hash1']], 'no silent substitution if this saved release is unavailable');
+  assert.equal(manager.get(expired.sessionId)?.phase, 'error');
+  await manager.refresh(expired.sessionId, { widen: 10 });
+  assert.equal(requests[1].onlyOrigin, undefined, 'the targeted refresh does not narrow a later explicit request');
 });
 
 test('skipping a direct source does not re-try the skipped source during recovery and walks to the next playable one', async () => {

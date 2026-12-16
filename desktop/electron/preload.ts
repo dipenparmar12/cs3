@@ -151,7 +151,7 @@ import type {
   WatchStatus,
 } from './cs3/libraryStore';
 import type { StreamHandle } from './torrent/torrentEngine';
-import type { PlaybackSnapshot } from './playbackSession';
+import type { PlaybackSnapshot, SourceExpansion } from './playbackSession';
 import type { SubtitleFindResult, SubtitleQuery, SubtitleSearchResult } from './subtitleService';
 import type { SavedSubtitle, SaveRequest as SubtitleSaveRequest } from './subtitles/subtitleLibrary';
 export type { SavedSubtitle };
@@ -509,7 +509,8 @@ export interface CloudStreamElectronAPI {
   skipPlaybackSource: (
     sessionId: string,
     reason: string,
-    verdict?: SourceVerdict
+    verdict?: SourceVerdict,
+    failedHash?: string
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
   playbackPlayNow: (
     sessionId: string
@@ -518,17 +519,10 @@ export interface CloudStreamElectronAPI {
     sessionId: string,
     infoHash: string
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
-  /**
-   * Re-runs discovery for a live session.
-   *
-   * `widen` is the difference between "ask again" and "ask everyone". The
-   * default re-asks the providers this title was found on — the Android
-   * behaviour — and widening reaches every enabled provider and every torrent
-   * indexer, which is a deliberate choice rather than the default.
-   */
+  /** Refresh, continue within the selected scope, or retry unsuccessful providers. */
   playbackRefreshSources: (
     sessionId: string,
-    widen?: boolean,
+    widen?: boolean | SourceExpansion,
     origin?: string,
     removeOnly?: boolean
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
@@ -1959,6 +1953,7 @@ export interface CloudStreamElectronAPI {
    * saving it as one sends them straight back to a stream that already failed.
    */
   recordPlayedSource: (input: {
+    sessionId?: string;
     title: string;
     year?: number;
     mediaUrl: string;
@@ -2331,8 +2326,8 @@ const api: CloudStreamElectronAPI = {
   resetTelemetryIdentity: () => ipcRenderer.invoke('telemetry:resetIdentity'),
   recordTelemetryScreen: (screen) => ipcRenderer.invoke('telemetry:screen', screen),
   reportRendererError: (failure, stack) => ipcRenderer.invoke('telemetry:rendererError', failure, stack),
-  skipPlaybackSource: (sessionId, reason, verdict) =>
-    ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict),
+  skipPlaybackSource: (sessionId, reason, verdict, failedHash) =>
+    ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict, failedHash),
   playbackSelectSource: (sessionId, infoHash) =>
     ipcRenderer.invoke('playback:selectSource', sessionId, infoHash),
   playbackRefreshSources: (sessionId, widen, origin, removeOnly) =>

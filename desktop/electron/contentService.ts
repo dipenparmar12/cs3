@@ -1,4 +1,4 @@
-import { TvType, type ExactMedia, type ExtractorLink, type SearchOptions, type SearchResponse } from '../src/types/api';
+import { INITIAL_PROVIDER_LIMIT, initialProviderLimit, TvType, type ExactMedia, type ExtractorLink, type SearchExpansion, type SearchOptions, type SearchResponse } from '../src/types/api';
 import type {
   IndexerQuery,
   ParsedRelease,
@@ -31,10 +31,9 @@ import {
   looksLikeLinksHandle,
   looksLikePageAddress,
   parseExtensionUrl,
-  type AnalyticsSink,
-  type PluginManager,
-} from './pluginManager';
-import { SourceCache } from './sourceCache';
+} from './cs3/extensionAddress.ts';
+import type { AnalyticsSink, PluginManager } from './pluginManager';
+import { SourceCache, deadlineFromUrl } from './sourceCache';
 import { MediaProxy } from './mediaProxy';
 import type { MediaTranscoder } from './mediaTranscoder';
 import { DetailCache } from './detailCache';
@@ -55,9 +54,15 @@ import { NativeProviderRegistry } from './cs3/nativeProviderRegistry.ts';
 import { parseNativeAddress } from './cs3/nativeProviders/types.ts';
 import { classifyFailure } from './cs3/failureTaxonomy.ts';
 import { planSourceScope, shouldEscalateScope } from './cs3/sourceScope';
-import { judgeProviderHit, type HitVerdict } from './cs3/providerHitMatch.ts';
-import { planDiscoveryWalk, planExhaustiveWalk, walkDiscovery, type WalkOutcome, type WalkStop } from './cs3/discoveryWalk.ts';
-import { ProviderAttemptStore, type ProviderAttempt } from './cs3/providerAttempts.ts';
+import { judgeProviderHit } from './cs3/providerHitMatch.ts';
+import { planSourceDiscovery, providerCoverage, walkDiscovery, type WalkStop } from './cs3/discoveryWalk.ts';
+import { ProviderAttemptStore, reusablePage, type ProviderAttempt } from './cs3/providerAttempts.ts';
+import { currentProfileId } from './profiles/profileContext.ts';
+import { isPrivateSession } from './cs3/privacyMode.ts';
+import { ProviderSlots } from './cs3/providerSlots.ts';
+import { localOutage } from './cs3/localOutage.ts';
+import { hardRejectReason } from './torrent/ranker.ts';
+import { createHash } from 'node:crypto';
 import { classifyTorrentFailure } from './torrent/torrentFailure.ts';
 
 /** The stored search mode: `ranked` (default) or `all`. In the backup's source preferences. */
@@ -71,7 +76,6 @@ import { pickEpisodeHandle } from './cs3/episodeMatch.ts';
  * else competes with them; 45 s is where the player shows what it has and
  * offers "Keep looking" (PRD Part C, about five search-stage p50s).
  */
-const WALK_FIRST_BATCH = 4;
 const WALK_BUDGET_MS = 45_000;
 import { describeError } from '../src/utils/errors.ts';
 import type { PageSnapshotStore } from './cs3/pageSnapshot.ts';
@@ -179,6 +183,9 @@ export interface SourceQuery {
    * looking" after a ranked walk stopped early.
    */
   exhaustive?: boolean;
+  /** Continue from current evidence, without re-running earlier providers. */
+  continuation?: 'auto' | SearchExpansion;
+  excludeHashes?: string[];
   /**
    * Restricts discovery to one provider or indexer (case-insensitive origin
    * name) and replaces only that origin's cached rows, for per-source refresh.
@@ -187,6 +194,7 @@ export interface SourceQuery {
 }
 
 export interface SourceResponse {
+  fromCache?: boolean;
   sources: TorrentResult[];
   filtered: Array<{ title: string; reason: string; seeders: number }>;
   indexerOutcomes: AggregateSearchResult['indexerOutcomes'];
@@ -217,7 +225,7 @@ export interface SourceResponse {
    * How the widened provider search walked the providers, when it ran:
    * why it stopped and how many were never asked (`cs3/discoveryWalk.ts`).
    */
-  walk?: { stoppedBy: WalkStop; asked: number; remaining: number };
+  walk?: { stoppedBy: WalkStop; asked: number; remaining: number; checked?: number; total?: number; retryable?: number };
   /**
    * True when this answer came from an automatic escalation: the providers this
    * row came from had nothing, so everything else was asked without the viewer
@@ -391,6 +399,13 @@ export class ContentService {
     this.analytics = sink;
   }
 
+  /** Creating a handle can succeed even for HTML or an expired URL. Wait for the player's progress report. */
+  public confirmPlayback(source: TorrentResult, latencyMs: number): void {
+    if (source.providerName) this.analytics?.observe({
+      provider: source.providerName, stage: 'playback', outcome: 'success', produced: 1, latencyMs,
+    });
+  }
+
   /**
    * Turns a provider's name for a title into the catalogue's, with its IMDb id.
    *
@@ -450,7 +465,13 @@ export class ContentService {
     this.registry = new IndexerRegistry(datastore);
     this.plugins = plugins;
     this.engine = engine;
-    this.cache = new SourceCache(datastore);
+    this.cache = perProfile((id) => {
+      const cache = new SourceCache(datastore.forProfile(id));
+      cache.onWrite((key, sources, season, episode) =>
+        this.sourcesFound?.(key.endsWith('#all') ? key.slice(0, -4) : key, sources, season, episode)
+      );
+      return cache;
+    }).current;
     this.scope = new SearchScopeStore(datastore);
     /**
      * Profiles sit *above* the scope store, not beside it.
@@ -468,7 +489,7 @@ export class ContentService {
       return new SourceProfileStore(view, new SearchScopeStore(view));
     }).current;
     this.natives = new NativeProviderRegistry(datastore);
-    this.attempts = new ProviderAttemptStore(datastore);
+    this.attempts = perProfile((id) => new ProviderAttemptStore(datastore.forProfile(id))).current;
     // One switch per service, whichever side it was flipped on.
     this.natives.setServiceGate(() => this.plugins.switchedOffServices());
     this.plugins.setServiceGate(() => this.natives.switchedOffServices());
@@ -480,6 +501,7 @@ export class ContentService {
       scope: this.scope,
       natives: this.natives,
       onResults: (results) => this.rememberRoutes(results),
+      initialLimit: () => initialProviderLimit(datastore.getString(INITIAL_PROVIDER_LIMIT, '', true)),
     });
   }
 
@@ -501,6 +523,17 @@ export class ContentService {
 
   public getCache(): SourceCache {
     return this.cache;
+  }
+
+  private discoveryLifetime = new AbortController();
+
+  public setPrivateDiscovery(active: boolean): void {
+    this.discoveryLifetime.abort();
+    this.discoveryLifetime = new AbortController();
+    this.cache.setVolatileMode(active);
+    this.attempts.resetPrivate();
+    this.alternateRoutes.clear();
+    this.expiredRefreshAt.clear();
   }
 
   public getRegistry(): IndexerRegistry {
@@ -996,30 +1029,7 @@ export class ContentService {
   // --- sources -------------------------------------------------------------
 
   /**
-   * Whether this query could be answered from cache right now.
-   *
-   * Asked speculatively — by the prefetcher, before deciding whether a scrape is
-   * warranted at all — so it uses `peek` rather than `read` and never writes.
-   */
-  public hasFreshSources(request: SourceQuery): boolean {
-    const fromUrl = parseEpisodeParams(request.mediaUrl);
-    const base = stripQuery(request.mediaUrl);
-    // A magnet is its own source; there is nothing to discover or cache.
-    if (base.startsWith('magnet:')) return true;
-    return (
-      this.cache.peek(
-        base,
-        request.season ?? fromUrl.season,
-        request.episode ?? fromUrl.episode
-      ).fresh.length > 0
-    );
-  }
-
-  /**
-   * What the cache holds for this address, for a card that wants to say so.
-   *
-   * Distinct from {@link hasFreshSources}, which answers a yes/no for the
-   * prefetcher. A card has to tell two situations apart that both look like
+   * A card has to distinguish two situations that both look like
    * "there is an entry": links that still work, and an entry whose links have
    * all expired. The second is a title that will play after a pause, and
    * badging it "ready" is how a viewer learns the app's readiness claim means
@@ -1130,10 +1140,7 @@ export class ContentService {
     for (const key of [this.cacheUrlFor(base, 'origin'), this.cacheUrlFor(base, 'all')]) {
       const existing = this.cache.peek(key, season, episode);
       if (!existing.hit) continue;
-      const kept = existing.fresh.filter((s) => originOf(s).toLowerCase() !== target);
-      const next = [...fresh, ...kept];
-      if (next.length > 0) this.cache.write(key, next, season, episode);
-      else this.cache.forget([key], season, episode);
+      this.cache.write(key, fresh, season, episode, (s) => originOf(s).toLowerCase() === target);
     }
   }
 
@@ -1143,18 +1150,20 @@ export class ContentService {
    * The cache key carries the scope as a `#all` suffix; that is an implementation
    * detail of the cache, so it is removed before anyone outside sees it.
    */
+  private sourcesFound?: (pageUrl: string, sources: TorrentResult[], season?: number, episode?: number) => void;
+
   public onSourcesFound(
     listener: (pageUrl: string, sources: TorrentResult[], season?: number, episode?: number) => void
   ): void {
-    this.cache.onWrite((key, sources, season, episode) =>
-      listener(key.endsWith('#all') ? key.slice(0, -'#all'.length) : key, sources, season, episode)
-    );
+    this.sourcesFound = listener;
   }
 
   /** Identity of a discovery run, so two callers asking the same thing share one. */
   private sourceKey(request: SourceQuery, autoWiden: boolean): string {
     const fromUrl = parseEpisodeParams(request.mediaUrl);
-    return [
+    return JSON.stringify([
+      currentProfileId(), isPrivateSession(), this.scope.get(), request.titleOverride,
+      request.continuation, request.excludeHashes,
       stripQuery(request.mediaUrl),
       request.season ?? fromUrl.season ?? '',
       request.episode ?? fromUrl.episode ?? '',
@@ -1171,7 +1180,7 @@ export class ContentService {
       autoWiden ? 'widen' : 'narrow',
       // A ranked walk and an exhaustive one answer differently.
       request.exhaustive ? 'exhaustive' : 'ranked',
-    ].join('|');
+    ]);
   }
 
   /**
@@ -1195,21 +1204,15 @@ export class ContentService {
    * reopening the page) gets the refreshed links; `SourceCache.write` keeps
    * the still-valid sources a refresh does not return.
    */
-  private refreshExpired(
-    request: SourceQuery,
-    scope: SourceScope,
-    base: string,
-    season: number | undefined,
-    episode: number | undefined
-  ): void {
-    const key = `${this.cacheUrlFor(base, scope)}|${season ?? ''}|${episode ?? ''}`;
+  private refreshExpired(request: SourceQuery, provider: string, base: string, season?: number, episode?: number): void {
+    const refresh = { ...request, onlyOrigin: provider, season, episode };
+    const key = this.sourceKey(refresh, false);
     const last = this.expiredRefreshAt.get(key) ?? 0;
     if (Date.now() - last < 10 * 60_000) return;
     this.expiredRefreshAt.set(key, Date.now());
-    void this.getSources({ ...request, scope }, undefined, { bypassCache: true, autoWiden: false })
+    void this.getSources(refresh, undefined, { bypassCache: true, autoWiden: false })
       .catch((error) => log.warn('expired_refresh_failed', { mediaId: base, error: describeError(error) }));
   }
-
   /**
    * Discovery runs currently in flight, so a second caller joins rather than
    * starting an identical scrape.
@@ -1218,6 +1221,8 @@ export class ContentService {
    * see {@link SharedDiscovery}, which owns the refcounted cancellation.
    */
   private inFlightSources = new SharedDiscovery<SourceResponse, SearchProgress>();
+  private readonly extractionSlots = new ProviderSlots(4);
+  private readonly extracting = new SharedDiscovery<{ sources: TorrentResult[]; diagnosis?: SourceDiagnosis }, never>();
 
   public async getSources(
     request: SourceQuery,
@@ -1242,9 +1247,10 @@ export class ContentService {
     } = {}
   ): Promise<SourceResponse> {
     // Search all providers is the exhaustive walk, chosen once in Settings.
-    if (!request.exhaustive && this.discoveryMode() === 'all') request = { ...request, exhaustive: true };
-    const bypass = Boolean(options.bypassCache);
+    if (!request.continuation && !request.exhaustive && this.discoveryMode() === 'all') request = { ...request, exhaustive: true };
+    const bypass = Boolean(options.bypassCache || request.continuation || request.onlyOrigin);
     const autoWiden = options.autoWiden ?? true;
+    options.signal?.throwIfAborted();
     return this.inFlightSources.run(
       this.sourceKey(request, autoWiden),
       bypass ? 'bypass' : 'cached',
@@ -1255,7 +1261,7 @@ export class ContentService {
       (emit, signal) =>
         this.runDiscovery(request, emit, {
           bypassCache: bypass,
-          signal,
+          signal: AbortSignal.any([signal, this.discoveryLifetime.signal]),
           autoWiden,
           escalated: options.escalated,
         }),
@@ -1332,67 +1338,74 @@ export class ContentService {
     const episode = request.episode ?? fromUrl.episode;
     const base = stripQuery(request.mediaUrl);
     const requestedScope: SourceScope = request.scope ?? 'origin';
+    const lifetime = this.discoveryLifetime;
 
-    /**
-     * A cache hit answers instantly, which is the whole difference between
-     * re-opening something you watched yesterday and waiting through discovery
-     * again. Only the still-valid half is served: magnets never expire, so they
-     * survive indefinitely, while provider links past their deadline are
-     * dropped here and re-resolved behind the answer (`refreshExpired`).
-     */
-    if (!options.bypassCache) {
-      // Merge still-fresh sources across both `origin` and `#all` caches so
-      // previously widened findings (e.g. torrents) never disappear when reopening
-      // a title whose origin provider also has a cached link.
-      const originCached = this.cache.read(this.cacheUrlFor(base, 'origin'), season, episode);
-      const allCached = this.cache.read(this.cacheUrlFor(base, 'all'), season, episode);
-      const mergedFresh: TorrentResult[] = [];
-      const seenHashes = new Set<string>();
-      const primary = requestedScope === 'all' ? [allCached, originCached] : [originCached, allCached];
-      for (const bucket of primary) {
-        for (const source of bucket.fresh) {
-          const id = source.infoHash || source.directUrl || source.title;
-          if (seenHashes.has(id)) continue;
-          seenHashes.add(id);
-          mergedFresh.push(source);
-        }
+    // Hash opaque provider handles. They can contain credentials and must never
+    // appear in attempt history or diagnostics.
+    const identity = createHash('sha256').update(JSON.stringify([base, season, episode])).digest('hex');
+    const revision = (name: string) => this.plugins.providerRevision(name);
+    const { answers, pages } = this.attempts.forDiscovery(identity, revision);
+    const preferences = this.getPreferences();
+    const rejected = new Set(request.excludeHashes);
+    const permitted = (source: TorrentResult) => !rejected.has(source.infoHash)
+      && (!source.directUrl || (deadlineFromUrl(source.directUrl) ?? Infinity) > Date.now())
+      && !hardRejectReason(source, { preferences });
+    let scopeProviders: string[] | undefined;
+    const providers = async () => {
+      if (!scopeProviders) {
+        const enabled = await this.plugins.listEnabledProviders();
+        options.signal?.throwIfAborted();
+        scopeProviders = this.scope.resolveProviders(enabled).allowed;
       }
-      const hasAllFresh = allCached.hit && allCached.fresh.length > 0;
-      const scopeUsedForCache: SourceScope = hasAllFresh ? 'all' : requestedScope;
-      if (mergedFresh.length > 0) {
-        let usable = mergedFresh;
-        if (this.scope.isActive()) {
-          const sc = this.scope.get();
-          if (sc.indexers.length === 0) {
-            usable = usable.filter((s) => Boolean(s.directUrl));
+      return scopeProviders;
+    };
+    const indexers = this.registry.getConfigs().filter((c) => c.enabled);
+    const indexerScope = this.scope.resolveIndexers(indexers.map((c) => c.id));
+    const eligibleIndexers = new Set(indexerScope.allowed);
+    const origin = parseExtensionUrl(base)?.provider;
+    if (!options.bypassCache) {
+      const narrow = this.cache.peek(base, season, episode);
+      const broad = this.cache.peek(this.cacheUrlFor(base, 'all'), season, episode);
+      const buckets = requestedScope === 'all' ? [broad, narrow] : [narrow, broad];
+      const cached = buckets.flatMap((bucket) => bucket.fresh);
+      if (cached.length) {
+        const standalone = this.natives.handles(base) || looksLikeWebPage(base);
+        const eligible = standalone && !cached.some((s) => s.indexerId === 'extension') ? [] : await providers();
+        const names = new Set(eligible);
+        const usable = (source: TorrentResult) => {
+          if (source.indexerId === 'extension') {
+            const name = source.providerName;
+            return name && names.has(name) && source.providerRevision === revision(name);
           }
-          if (sc.providers.length === 0) {
-            usable = usable.filter((s) => !s.directUrl);
+          if (source.indexerId.startsWith('native:')) {
+            return this.natives.handles(base) && (!this.scope.isActive() || this.scope.get().providers.includes(source.providerName ?? ''));
           }
-        }
-        if (usable.length > 0) {
-          // Each cache that holds expired links is refreshed on its own scope.
-          if (originCached.expired.length > 0) this.refreshExpired(request, 'origin', base, season, episode);
-          if (allCached.expired.length > 0) this.refreshExpired(request, 'all', base, season, episode);
-          onProgress?.({
-            results: usable,
-            settled: 1,
-            totalRelevant: 1,
-            lastIndexerName: 'Cached sources',
-            done: true,
-          });
+          return (standalone && looksLikeWebPage(base)) || eligibleIndexers.has(source.indexerId);
+        };
+        const seen = new Set<string>();
+        const sources = cached.filter((s) => usable(s) && permitted(s) && !seen.has(s.infoHash) && seen.add(s.infoHash));
+        if (sources.length) {
+          const hasBroad = broad.fresh.some((s) => seen.has(s.infoHash));
+          const coverage = providerCoverage(eligible, answers);
+          const stale = new Set(buckets.flatMap((b) => b.expired).filter(usable).map((s) => s.providerName));
+          // Revalidate expired providers only. A partial cache hit must never
+          // trigger an unrelated provider or indexer sweep.
+          for (const name of [...stale].slice(0, 2)) {
+            if (name && names.has(name)) this.refreshExpired(request, name, base, season, episode);
+          }
+          onProgress?.({ results: sources, settled: 1, totalRelevant: 1, lastIndexerName: 'Cached sources', done: true });
           return {
-            sources: usable,
-            filtered: [],
-            indexerOutcomes: [],
+            sources, filtered: [], indexerOutcomes: [],
             query: { title: request.titleOverride ?? '', season, episode },
-            scopeUsed: scopeUsedForCache,
-            canWiden: !hasAllFresh,
+            scopeUsed: hasBroad ? 'all' : requestedScope,
+            fromCache: true,
+            widenedAutomatically: hasBroad && requestedScope === 'origin' && !narrow.fresh.some((s) => seen.has(s.infoHash)),
+            canWiden: !standalone && (coverage.remaining > 0 || (!hasBroad && eligibleIndexers.size > 0)),
+            walk: { ...coverage, asked: 0, stoppedBy: coverage.remaining ? 'verified' : 'finished' },
           };
         }
       }
     }
-
     // A magnet needs no search at all — it *is* the source.
     if (base.startsWith('magnet:')) {
       const infoHash = infoHashFromMagnet(base) ?? '';
@@ -1448,8 +1461,17 @@ export class ContentService {
      * two hundred third-party sites cannot fix, and would misreport as the
      * title being unavailable rather than that item being unplayable.
      */
-    if (this.natives.handles(base)) {
+    const nativeAddress = parseNativeAddress(base);
+    if (nativeAddress && (!this.natives.handles(base) || (this.scope.isActive() &&
+      !this.scope.get().providers.includes(this.natives.byId(nativeAddress.providerId)?.name ?? '')))) {
+      return {
+        sources: [], filtered: [], indexerOutcomes: [], query: { title: request.titleOverride ?? '', season, episode },
+        scopeUsed: 'origin', canWiden: false, emptyReason: 'This provider is disabled or outside the selected scope.',
+      };
+    }
+    if (nativeAddress) {
       const { sources, diagnosis } = await this.nativeSources(base);
+      options.signal?.throwIfAborted();
       onProgress?.({
         results: sources,
         settled: 1,
@@ -1477,15 +1499,28 @@ export class ContentService {
     // search for. Asking indexers for a title the provider serves directly
     // would be slower and worse than what the provider just handed us.
     if (
-      base.startsWith('cs3ext://') &&
+      origin && (await providers()).includes(origin) &&
       (onlyOrigin
-        ? parseExtensionUrl(base)?.provider.toLowerCase() === originNorm
+        ? origin.toLowerCase() === originNorm
         : requestedScope === 'origin')
     ) {
       // Season and episode are forwarded because the URL may address the show
       // rather than the episode — the detail view hands over an episode handle,
       // but a quick-play straight from a search row does not.
-      const { sources, diagnosis } = await this.extensionSources(base, season, episode);
+      const prior = answers.get(origin);
+      const skip = !options.bypassCache && prior && prior.outcome !== 'sources';
+      const { sources: raw, diagnosis } = skip
+        ? { sources: [], diagnosis: undefined }
+        : await this.extensionSources(base, season, episode, options.signal);
+      options.signal?.throwIfAborted();
+      const sources = raw.filter(permitted);
+      if (!skip && !['runtime-down', 'runtime-unavailable', 'cancelled'].includes(diagnosis?.kind ?? '')) {
+        this.attempts.record([{
+          work: canonicalKey(request.titleOverride ?? '', undefined), identity, provider: origin,
+          revision: revision(origin), page: reusablePage(origin, base), matched: true,
+          outcome: raw.length ? 'sources' : diagnosis && diagnosis.kind !== 'no-links' ? 'error' : 'no-sources',
+        }]);
+      }
 
       if (onlyOrigin) {
         this.replaceOriginInCache(base, onlyOrigin, sources, season, episode);
@@ -1591,6 +1626,7 @@ export class ContentService {
      */
     if (looksLikeWebPage(base) && requestedScope === 'origin') {
       const resolution = await this.ytdlp.resolve(base, { signal: options.signal });
+      options.signal?.throwIfAborted();
       const sources = resolution.ok ? mapYtDlpInfo(resolution.info, base) : [];
 
       /**
@@ -1652,10 +1688,11 @@ export class ContentService {
      */
     let detail: MetadataDetail | null = null;
     try {
-      detail = await this.load(base);
+      if (!origin || (await providers()).includes(origin)) detail = await this.load(base);
     } catch (error) {
       if (!request.titleOverride) throw error;
     }
+    options.signal?.throwIfAborted();
     const title = request.titleOverride ?? detail?.name;
 
     if (!title) {
@@ -1709,277 +1746,187 @@ export class ContentService {
      * find peers first — so they are streamed into progress as they land rather
      * than appended once the indexers finish.
      */
-    const enabledIndexerConfigs = this.registry.getConfigs().filter((c) => c.enabled);
-    const enabledProviders = await this.plugins.listEnabledProviders();
-
-    const indexerScope = this.scope.resolveIndexers(enabledIndexerConfigs.map((c) => c.id));
-    const allowedIndexers = new Set(
-      originNorm
-        ? enabledIndexerConfigs
-            .filter(
-              (c) =>
-                c.name.toLowerCase() === originNorm ||
-                c.id.toLowerCase() === originNorm
-            )
-            .map((c) => c.id)
-        : indexerScope.allowed
-    );
-
-    const providerScope = this.scope.resolveProviders(enabledProviders);
-    const allowedProviders = new Set(
-      originNorm
-        ? enabledProviders.filter((p) => p.toLowerCase() === originNorm)
-        : providerScope.allowed
-    );
-
-    /**
-     * The providers this row came from.
-     *
-     * A `cs3ext://` base is itself one of them — widening from a provider row
-     * must still include that provider, or "search everywhere" would return
-     * everywhere *except* the one place already known to have it.
-     */
-    const routes = [
-      ...(base.startsWith('cs3ext://') ? [base] : []),
-      ...(this.alternateRoutes.get(base) ?? []),
-    ].filter((route) => {
-      if (!originNorm && !providerScope.narrowed) return true;
-      const ref = parseExtensionUrl(route);
-      if (!ref) return false;
-      return originNorm
-        ? ref.provider.toLowerCase() === originNorm
-        : allowedProviders.has(ref.provider);
-    });
-
-    // The decision itself is pure and lives in `cs3/sourceScope.ts`, where it
-    // can be tested — every wrong answer here still plays something, so a
-    // regression shows up months later as "the app got slower again".
+    const eligible = (await providers()).filter((name) => !originNorm || name.toLowerCase() === originNorm);
+    const allowed = new Set(eligible);
+    const routes = new Map<string, string>();
+    for (const url of [base, ...(this.alternateRoutes.get(base) ?? [])]) {
+      const name = parseExtensionUrl(url)?.provider;
+      if (name && allowed.has(name) && !routes.has(name)) routes.set(name, url);
+    }
     const plan = planSourceScope({
       requested: onlyOrigin ? 'all' : requestedScope,
-      routes,
-      hasTitle: Boolean(title),
-      providersNarrowedToNothing: providerScope.narrowed && allowedProviders.size === 0,
-      indexersExcluded: indexerScope.narrowed && allowedIndexers.size === 0,
+      routes: [...routes.values()],
+      hasTitle: true,
+      providersNarrowedToNothing: !eligible.length,
+      indexersExcluded: !eligibleIndexers.size,
     });
     const scopeUsed = onlyOrigin ? requestedScope : plan.scopeUsed;
-    const askIndexers = onlyOrigin ? allowedIndexers.size > 0 : plan.askIndexers;
-    const needProviderSearch = onlyOrigin
-      ? routes.length === 0 && allowedProviders.size > 0
-      : plan.searchAllProviders;
-    const targetProviders = originNorm
-      ? [...allowedProviders]
-      : providerScope.narrowed
-        ? providerScope.allowed
-        : undefined;
-    const providerList = needProviderSearch
-      ? this.plugins.narrowToEnabled(targetProviders)
-      : [];
-    /** Providers already reachable through a route, so the search can skip them. */
-    const routeProviders = new Set(
-      routes.map((route) => parseExtensionUrl(route)?.provider).filter(Boolean) as string[]
-    );
+    const prefetch = !options.autoWiden && !options.bypassCache && requestedScope === 'origin';
+    const broad = plan.scopeUsed === 'all' && !prefetch;
+    // A continuation is for unasked providers. Repeat indexers only on a
+    // refresh or the first step out of an origin-only answer.
+    const askIndexers = broad && plan.askIndexers && (!request.continuation ||
+      (request.continuation !== 'retry' && [...answers.keys()].every((name) => routes.has(name))));
+    const allowedIndexers = new Set(indexers.filter((c) => eligibleIndexers.has(c.id) &&
+      (!originNorm || c.name.toLowerCase() === originNorm || c.id.toLowerCase() === originNorm)
+    ).map((c) => c.id));
+    if (broad) {
+      for (const [name, page] of pages) {
+        if (allowed.has(name) && !routes.has(name)) routes.set(name, page);
+      }
+    }
 
-    const totalExtensionsToAsk = routes.length + (needProviderSearch ? providerList.length : 0);
-
-    const fromExtensions: TorrentResult[] = [];
-    /** Provider hits the widened search refused as another work, with why. */
-    const refusedHits: SourceResponse['filtered'] = [];
-    // Who the widened search is looking for. Anime years are left out for the
-    // reason the indexer query leaves them out.
     const work = {
-      title: wanted.title,
-      year: isAnime ? undefined : wanted.year,
-      type: detail?.type,
-      imdbId: wanted.imdbId,
-      season,
+      title: wanted.title, year: isAnime ? undefined : wanted.year,
+      type: detail?.type, imdbId: wanted.imdbId, season,
     };
-    let extensionsSettled = 0;
-    let latestIndexerProgress: SearchProgress | null = null;
-    /** A widened-search hit judged the same work produced sources: the walk may stop. */
-    let verifiedFound = false;
-    let walk: WalkOutcome | null = null;
-    /** Every provider's answer, written once when the search settles. */
     const workKey = canonicalKey(wanted.title, wanted.year);
+    const played = this.playedProviders?.(wanted.title, wanted.year) ?? [];
+    const ranked = this.plugins.rankForSearch(broad ? eligible : [...routes.keys()]);
+    // Break close ranking ties in favour of providers declaring the requested
+    // category. Unsupported or absent declarations are common, never a veto.
+    if (work.type) {
+      const typed = new Set(this.plugins.getProviders().filter((p) => p.supportedTypes.includes(work.type!)).map((p) => p.name));
+      for (let i = 0; i < ranked.length; i += 5) {
+        const group = ranked.slice(i, i + 5).sort((a, b) => Number(typed.has(b)) - Number(typed.has(a)));
+        ranked.splice(i, group.length, ...group);
+      }
+    }
+    const selection = planSourceDiscovery({
+      ranked, played, routes, answers,
+      continuation: options.escalated ? (request.exhaustive ? 'all' : 'auto') : request.continuation,
+      exhaustive: request.exhaustive, refresh: options.bypassCache && !options.escalated,
+      concurrency: this.plugins.searchConcurrency(),
+    });
+    const fromExtensions: TorrentResult[] = [];
+    const refusedHits: SourceResponse['filtered'] = [];
     const answered: Array<Omit<ProviderAttempt, 'at'>> = [];
-    const playedFrom = needProviderSearch ? (this.playedProviders?.(wanted.title, wanted.year) ?? []) : [];
-    const walkBatches = needProviderSearch
-      ? request.exhaustive
-        ? planExhaustiveWalk(this.plugins.rankForSearch(targetProviders), playedFrom)
-        : planDiscoveryWalk({
-            ranked: this.plugins.rankForSearch(targetProviders),
-            preferred: playedFrom,
-            firstBatch: WALK_FIRST_BATCH,
-            batchSize: this.plugins.searchConcurrency(),
-          })
-      : [];
-
-    const report = (progress: SearchProgress | null) => {
-      if (!onProgress) return;
-      if (options.signal?.aborted) return;
-      const indexerResults = progress?.results ?? [];
-      const indexerSettled = progress?.settled ?? 0;
-      const indexerTotal = progress?.totalRelevant ?? (askIndexers ? allowedIndexers.size : 0);
-      const done =
-        (progress?.done ?? false) && extensionsSettled >= totalExtensionsToAsk;
-
+    const hashes = new Set<string>();
+    let satisfactory = false;
+    let extensionsSettled = 0;
+    let latestIndexerProgress: SearchProgress | undefined;
+    let lastPush = -Infinity;
+    const planned = Math.min(selection.limit, selection.batches.reduce((sum, batch) => sum + batch.length, 0));
+    const report = (changed = false) => {
+      if (!onProgress || options.signal?.aborted) return;
+      const now = Date.now();
+      if (!changed && now - lastPush < 100) return;
+      lastPush = now;
+      const progress = latestIndexerProgress;
       onProgress({
-        results: [...fromExtensions, ...indexerResults],
-        settled: indexerSettled + extensionsSettled,
-        totalRelevant: indexerTotal + totalExtensionsToAsk,
+        results: [...fromExtensions, ...(progress?.results ?? [])],
+        settled: (progress?.settled ?? 0) + extensionsSettled,
+        totalRelevant: (progress?.totalRelevant ?? (askIndexers ? allowedIndexers.size : 0)) + planned,
         lastIndexerName: progress?.lastIndexerName ?? 'Extension provider',
-        done,
+        done: false,
       });
     };
 
-    const [outcome] = await Promise.all([
-      this.registry.search(
-        indexerQuery,
-        {
-          expectedTitle: wanted.title,
-          // Anime releases rarely carry a year; enforcing one loses good sources.
-          expectedYear: isAnime ? undefined : wanted.year,
-          season,
-          episode,
-          runtimeMinutes: detail?.runtimeMinutes,
-        },
-        onProgress &&
-          ((progress) => {
-            latestIndexerProgress = progress;
-            report(progress);
-          }),
-        // Source discovery honours the same scope the search did, so narrowing
-        // to one site does not quietly widen again the moment you press play.
-        // At `origin` scope no indexer is asked at all: the question is "what
-        // does this provider have", and an indexer cannot answer it.
-        (id) => askIndexers && allowedIndexers.has(id)
-      ),
-      ...routes.map(async (route) => {
+    // Known pages and search hits share extraction, filtering and accounting.
+    // A link is only a candidate. Only actual media progress earns playback credit.
+    const collect = async (name: string, hits: SearchResponse[], error?: string) => {
+      if (options.signal?.aborted) return;
+      const route = routes.get(name);
+      const candidates: Array<{ url: string; matched: boolean }> = [];
+      let wrong: string | undefined;
+      if (route) candidates.push({ url: route, matched: true });
+      for (const hit of hits) {
+        if (!hit.url || parseExtensionUrl(hit.url)?.provider !== name) continue;
+        const verdict = judgeProviderHit(work, hit);
+        if (verdict.kind === 'mismatch') {
+          wrong ??= hit.name;
+          if (refusedHits.length < 50) refusedHits.push({ title: hit.name, reason: name + ': ' + verdict.reason, seeders: 0 });
+        } else {
+          candidates.push({ url: hit.url, matched: verdict.kind === 'match' });
+          if (candidates.length === 2) break;
+        }
+      }
+      let page: string | undefined;
+      let produced = false;
+      let failure = error ? classifyFailure(error) : undefined;
+      for (const candidate of candidates) {
         if (options.signal?.aborted) return;
         try {
-          const res = await this.extensionSources(route, season, episode);
-          if (res.sources.length > 0) {
-            fromExtensions.push(...res.sources);
+          const res = await this.extensionSources(candidate.url, season, episode, options.signal);
+          if (options.signal?.aborted) return;
+          if (candidate.matched && (res.sources.length || !page)) page = reusablePage(name, candidate.url);
+          const kind = res.diagnosis?.kind;
+          if (kind && kind !== 'no-links' && kind !== 'links-unusable' && kind !== 'filtered-out') failure = kind;
+          const before = hashes.size;
+          for (const source of res.sources) {
+            if (!permitted(source) || hashes.has(source.infoHash)) continue;
+            hashes.add(source.infoHash);
+            fromExtensions.push(source);
+            const languages = source.parsed.languages;
+            const languageFits = !preferences.preferredLanguages.length || !languages.length || source.parsed.isMultiAudio ||
+              languages.some((lang) => preferences.preferredLanguages.includes(lang));
+            if (candidate.matched && languageFits) satisfactory = true;
           }
-          const provider = parseExtensionUrl(route)?.provider;
-          if (provider) {
-            answered.push({
-              work: workKey,
-              provider,
-              outcome: res.sources.length > 0 ? 'sources' : 'no-sources',
-              detail: res.sources.length > 0 ? undefined : res.diagnosis?.summary,
-            });
-          }
-        } catch (error) {
-          // One provider failing is not a search failure; the rest still answer.
-          const provider = parseExtensionUrl(route)?.provider;
-          if (provider) answered.push({ work: workKey, provider, outcome: 'error', detail: describeError(error) });
-        } finally {
-          extensionsSettled += 1;
-          report(latestIndexerProgress);
+          produced ||= res.sources.length > 0;
+          if (before !== hashes.size) report(true);
+        } catch (cause) {
+          if (options.signal?.aborted) return;
+          failure = classifyFailure(describeError(cause));
         }
-      }),
-      ...(needProviderSearch && providerList.length > 0
-        ? [
-            walkDiscovery({
-              batches: walkBatches,
-              // An exhaustive search asks everyone, whatever turns up first.
-              verifiedFound: () => !request.exhaustive && verifiedFound,
-              budgetMs: request.exhaustive ? Number.POSITIVE_INFINITY : WALK_BUDGET_MS,
-              now: () => Date.now(),
-              signal: options.signal,
-              runBatch: (batch) =>
-                this.plugins.searchEach(
-                  wanted.title,
-                  batch,
-                  async (providerOutcome) => {
-                    if (options.signal?.aborted) return;
-                    try {
-                      const verdicts = new Map<string, HitVerdict['kind']>();
-                      const extMatches = (providerOutcome.results ?? []).filter((m) => {
-                        if (!m.url || !m.url.startsWith('cs3ext://')) return false;
-                        // Already asked through a route; asking again would double
-                        // the work and the results.
-                        const ref = parseExtensionUrl(m.url);
-                        if (ref && routeProviders.has(ref.provider)) return false;
-                        // A provider without the title answers anyway, with a
-                        // sequel, another season or its home page. Judged before
-                        // the first two are taken, so a wrong first hit does not
-                        // push the right second one out (PRD Phase 1).
-                        const verdict = judgeProviderHit(work, m);
-                        verdicts.set(m.url, verdict.kind);
-                        if (verdict.kind !== 'mismatch') return true;
-                        refusedHits.push({
-                          title: m.name,
-                          reason: `${providerOutcome.provider}: ${verdict.reason}`,
-                          seeders: 0,
-                        });
-                        return false;
-                      });
-                      let produced = 0;
-                      if (extMatches.length > 0) {
-                        for (const match of extMatches.slice(0, 2)) {
-                          if (options.signal?.aborted) break;
-                          try {
-                            const res = await this.extensionSources(match.url, season, episode);
-                            if (res.sources.length > 0) {
-                              produced += res.sources.length;
-                              fromExtensions.push(...res.sources);
-                              // Only a hit judged the same work ends the walk; an
-                              // unreadable title (`unknown`) is kept but proves nothing.
-                              if (verdicts.get(match.url) === 'match') verifiedFound = true;
-                              report(latestIndexerProgress);
-                            }
-                          } catch {}
-                        }
-                      }
-                      const refused = (providerOutcome.results ?? []).filter(
-                        (m) => verdicts.get(m.url) === 'mismatch'
-                      );
-                      // A paused provider was not asked: it answered nothing.
-                      if (!providerOutcome.cooling) answered.push({
-                        work: workKey,
-                        provider: providerOutcome.provider,
-                        outcome: providerOutcome.error
-                          ? 'error'
-                          : produced > 0
-                            ? 'sources'
-                            : extMatches.length === 0 && refused.length > 0
-                              ? 'wrong-match'
-                              : 'no-sources',
-                        detail: providerOutcome.error
-                          ? providerOutcome.error
-                          : produced === 0 && extMatches.length === 0 && refused.length > 0
-                            ? `Answered with “${refused[0].name}”`
-                            : undefined,
-                      });
-                    } finally {
-                      extensionsSettled += 1;
-                      report(latestIndexerProgress);
-                    }
-                  },
-                  options.signal,
-                  { ignoreCooldown: Boolean(request.exhaustive || onlyOrigin) }
-                ),
-            }).then((outcome) => {
-              walk = outcome;
-              // Providers the walk never asked still count as settled, or the
-              // progress bar would wait for them forever.
-              extensionsSettled += outcome.remaining.length;
-              report(latestIndexerProgress);
-              log.info('discovery_walk', {
-                title: wanted.title,
-                stoppedBy: outcome.stoppedBy,
-                asked: outcome.asked.length,
-                remaining: outcome.remaining.length,
-                exhaustive: Boolean(request.exhaustive),
-              });
-            }),
-          ]
-        : []),
-    ]);
-    const walked = walk as WalkOutcome | null;
-    if (!options.signal?.aborted) this.attempts.record(answered);
+      }
+      ++extensionsSettled;
+      report();
+      if (!produced && failure && (failure === 'runtime-down' || failure === 'runtime-unavailable' ||
+        failure === 'provider-missing' || failure === 'cancelled' || localOutage.excuses(name, failure))) return;
+      const mismatch = !candidates.length && wrong;
+      const answer: Omit<ProviderAttempt, 'at'> = {
+        provider: name, work: workKey, identity, revision: revision(name), page,
+        matched: candidates.some((c) => c.matched),
+        outcome: produced ? 'sources' : failure ? 'error' : mismatch ? 'wrong-match' : 'no-sources',
+        detail: mismatch ? 'Answered with “' + wrong + '”' : failure,
+      };
+      answered.push(answer);
+      answers.set(name, { ...answer, at: Date.now() });
+    };
 
+    const [outcome, walked] = await Promise.all([
+      this.registry.search(
+        indexerQuery,
+        { expectedTitle: wanted.title, expectedYear: work.year, season, episode, runtimeMinutes: detail?.runtimeMinutes },
+        (progress) => {
+          const changed = progress.results.length !== (latestIndexerProgress?.results.length ?? 0);
+          latestIndexerProgress = progress;
+          report(changed);
+        },
+        (id) => askIndexers && allowedIndexers.has(id)
+      ),
+      walkDiscovery({
+        batches: selection.batches,
+        maximum: selection.limit,
+        verifiedFound: () => selection.automatic && satisfactory,
+        budgetMs: selection.automatic ? WALK_BUDGET_MS : Infinity,
+        now: Date.now,
+        signal: options.signal,
+        runBatch: async (batch) => {
+          const direct: Promise<void>[] = [];
+          const search: string[] = [];
+          const refresh = onlyOrigin || request.continuation === 'retry' || (options.bypassCache && !request.continuation);
+          for (const name of batch) {
+            const hits = routes.has(name) ? [] : refresh ? undefined : this.searches.cachedProviderResult(wanted.title, name);
+            if (hits) direct.push(collect(name, hits));
+            else search.push(name);
+          }
+          await Promise.all([
+            ...direct,
+            search.length && this.plugins.searchEach(wanted.title, search, async (result) => {
+              if (!result.cooling) await collect(result.provider, result.results, result.error);
+            }, options.signal, { ranked: true, ignoreCooldown: Boolean(onlyOrigin || request.continuation === 'retry') }),
+          ]);
+        },
+      }),
+    ]);
+    // Keep completed answers on cancellation. An interrupted provider has no
+    // entry and is still eligible next time. Never write across privacy changes.
+    lifetime.signal.throwIfAborted();
+    this.attempts.record(answered);
+    const coverage = providerCoverage(eligible, answers);
+    const walk = { stoppedBy: walked.stoppedBy, asked: extensionsSettled, ...coverage };
+    log.info('discovery_walk', walk);
     /**
      * One row per source, even when two paths found the same one.
      *
@@ -1990,7 +1937,7 @@ export class ContentService {
      */
     const seen = new Set<string>();
     const deduped = [...fromExtensions, ...outcome.results].filter((source) => {
-      if (seen.has(source.infoHash)) return false;
+      if (seen.has(source.infoHash) || rejected.has(source.infoHash)) return false;
       seen.add(source.infoHash);
       return true;
     });
@@ -2008,17 +1955,8 @@ export class ContentService {
       indexerOutcomes: outcome.indexerOutcomes,
       query: { title: wanted.title, season, episode, imdbId: wanted.imdbId },
       scopeUsed,
-      // A walk that stopped early left providers to ask: "Keep looking" asks them.
-      canWiden: plan.canWiden || (walked?.remaining.length ?? 0) > 0,
-      ...(walked
-        ? {
-            walk: {
-              stoppedBy: walked.stoppedBy,
-              asked: walked.asked.length,
-              remaining: walked.remaining.length,
-            },
-          }
-        : {}),
+      canWiden: coverage.remaining > 0 || (!broad && eligibleIndexers.size > 0),
+      walk,
     };
 
     if (onlyOrigin) {
@@ -2038,18 +1976,26 @@ export class ContentService {
       ) {
         return this.escalateToAllSources(request, onProgress, options, () => ({
           ...response,
-          emptyReason: this.explainEmptyResult(outcome, routes.length, scopeUsed),
+          emptyReason: this.explainEmptyResult(outcome, routes.size, scopeUsed),
         }));
       }
-      response.emptyReason = this.explainEmptyResult(
-        outcome,
-        routes.length,
-        scopeUsed,
-        Boolean(options.escalated)
-      );
+      response.emptyReason = coverage.remaining
+        ? `No usable sources found so far. ${coverage.remaining} more providers available.`
+        : coverage.total
+          ? [...answers.values()].some((a) => a.matched)
+            ? 'Matching titles found, but no usable sources from the providers checked.'
+            : 'No usable sources found across the selected providers.'
+          : this.explainEmptyResult(outcome, routes.size, scopeUsed, Boolean(options.escalated));
     } else {
       this.cache.write(this.cacheUrlFor(base, scopeUsed), response.sources, season, episode);
     }
+    if (!options.signal?.aborted) onProgress?.({
+      results: deduped,
+      settled: extensionsSettled + (latestIndexerProgress?.settled ?? 0),
+      totalRelevant: extensionsSettled + (latestIndexerProgress?.totalRelevant ?? 0),
+      lastIndexerName: latestIndexerProgress?.lastIndexerName ?? 'Extension provider',
+      done: true,
+    });
     return response;
   }
 
@@ -2212,30 +2158,21 @@ export class ContentService {
     }
 
     if (widened.sources.length > 0) {
-      return { ...widened, scopeUsed: 'all', canWiden: false, widenedAutomatically: true };
+      return { ...widened, scopeUsed: 'all', widenedAutomatically: true };
     }
 
-    /**
-     * Nothing anywhere. Both halves are said, because they are different facts
-     * and the reader needs both: the provider they came from had nothing, and
-     * so did everything else — which is what makes it final rather than a
-     * reason to try the button again.
-     */
-    const everywhere =
-      widened.emptyReason ??
-      'Every enabled provider and torrent indexer was asked, and none had a playable source.';
+    const reason = widened.emptyReason ?? 'No usable sources found so far.';
     return {
       ...widened,
       scopeUsed: 'all',
-      canWiden: false,
       widenedAutomatically: true,
-      emptyReason: origin ? `${origin.summary} ${everywhere}` : everywhere,
+      emptyReason: origin ? `${origin.summary} ${reason}` : reason,
       diagnosis:
         widened.diagnosis ??
         (origin
           ? {
               ...origin,
-              hint: 'Every enabled provider and indexer was asked. The title may not be available right now, or its providers may be blocked from this network.',
+              hint: widened.canWiden ? 'Find more sources to check additional providers.' : reason,
             }
           : undefined),
     };
@@ -2248,12 +2185,28 @@ export class ContentService {
    * signal available — there is no swarm health to weigh and no release name to
    * parse, so the ranker's usual inputs do not exist here.
    */
-  private async extensionSources(
+  private extensionSources(url: string, season?: number, episode?: number, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const provider = parseExtensionUrl(url)?.provider;
+    const revision = provider && this.plugins.providerRevision(provider);
+    const key = JSON.stringify([currentProfileId(), isPrivateSession(), url, revision, season, episode]);
+    return this.extracting.run(key, '', () => true, (_, sharedSignal) =>
+      this.extractionSlots.run('links', async () => {
+        sharedSignal.throwIfAborted();
+        const result = await this.extractLinks(url, season, episode, sharedSignal);
+        sharedSignal.throwIfAborted();
+        return result;
+      }), { signal });
+  }
+
+  private async extractLinks(
     url: string,
-    season?: number,
-    episode?: number
+    season: number | undefined,
+    episode: number | undefined,
+    signal: AbortSignal
   ): Promise<{ sources: TorrentResult[]; diagnosis?: SourceDiagnosis }> {
     const resolved = await this.resolveExtensionTarget(url, season, episode);
+    signal.throwIfAborted();
     if (resolved === null) {
       const provider = parseExtensionUrl(url)?.provider;
       const which = `${season !== undefined ? `season ${season} ` : ''}episode ${episode}`;
@@ -2291,6 +2244,7 @@ export class ContentService {
       target.startsWith('cs3ext://') ? parseExtensionUrl(target)?.target ?? '' : target
     );
     let attempt = await this.plugins.loadLinksDetailed(target, { speculative });
+    signal.throwIfAborted();
     // The handle that produced `links`, kept so an expired link can be asked for again.
     let linksHandle = target;
     let links = attempt.links;
@@ -2323,6 +2277,7 @@ export class ContentService {
         if (detail?.dataUrl && detail.dataUrl !== target) {
           // The retry's verdict replaces the first one: the first address was
           // never the playable handle, so its failure describes the wrong thing.
+          signal.throwIfAborted();
           attempt = await this.plugins.loadLinksDetailed(detail.dataUrl);
           linksHandle = detail.dataUrl;
           links = attempt.links;
@@ -2437,6 +2392,7 @@ export class ContentService {
           indexerId: 'extension',
           indexerName: link.source || 'Extension provider',
           providerName,
+          providerRevision: providerName ? this.plugins.providerRevision(providerName) : undefined,
           parsed: {
             ...parsed,
             resolution: (link.quality || parsed.resolution) as ParsedRelease['resolution'],
@@ -2676,7 +2632,7 @@ export class ContentService {
    * A fallback strategy, separate from "Providers searched at once".
    */
   private discoveryMode(): 'ranked' | 'all' {
-    return this.settings.getString(DISCOVERY_MODE_KEY, 'all', true) === 'ranked' ? 'ranked' : 'all';
+    return this.settings.getString(DISCOVERY_MODE_KEY, 'ranked', true) === 'all' ? 'all' : 'ranked';
   }
 
   public getProviderAttempts(): ProviderAttemptStore {
@@ -2871,30 +2827,10 @@ export class ContentService {
       name: 'AbortError',
     });
 
-    /**
-     * Records the outcome and hands back the result.
-     *
-     * Wrapped because there are four ways out of the loop below that all count
-     * as "this source started" — a direct URL, an explicit choice, a torrent
-     * that reached playability, and one that is merely slow but making
-     * progress. Recording at each `return` by hand is how one of them ends up
-     * uncounted and a provider looks worse than it is.
-     */
     const succeed = (
       handle: StreamHandle,
       source: TorrentResult
-    ): AutoStreamResult => {
-      if (source.providerName) {
-        this.analytics?.observe({
-          provider: source.providerName,
-          stage: 'playback',
-          outcome: 'success',
-          produced: 1,
-          latencyMs: Date.now() - startedAt,
-        });
-      }
-      return { handle, source, attempts };
-    };
+    ): AutoStreamResult => ({ handle, source, attempts });
 
     const failed = (source: TorrentResult, error: string): void => {
       attempts.push({

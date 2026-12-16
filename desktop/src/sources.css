@@ -7711,6 +7711,11 @@
   opacity: .55;
   transition: opacity .15s ease, background .15s ease;
 }
+.player__saved-sources .ui-menu__list {
+  max-height: min(60vh, 28rem);
+  overflow-y: auto;
+}
+
 .player__title-save-btn {
   width: auto;
   padding: 0 0.5rem;

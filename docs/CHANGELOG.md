@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-16
 
+- `17:52` **fix(search)**: Matched trailing release years (e.g. `Reva 2018`), compound/hyphenated spellings (`Spiderman` vs `Spider-Man`), `originalTitle`, and Latin diacritics in `resultGroups.isRelevant` so real matches stay in Matching results instead of collapsing under "Also returned by these sources".
 - `17:12` **feat(media)** Added opt-in recovery for mislabeled clear playlists and isolated inspection records by viewer. Fixed native DASH, protected retries and concurrent proxy startup.
 
 - `12:33` **fix(release)**: Replaced `electron-builder`'s `dmgbuild` step with mount-free `hdiutil create -srcfolder` (plus `ditto` + `/Applications` symlink) in `tools/package/build-installer.mjs`, eliminating macOS 15 `hdiutil: couldn't eject "diskN" - Resource busy` failures.

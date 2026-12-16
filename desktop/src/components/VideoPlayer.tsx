@@ -23,6 +23,7 @@ import {
   Search, Info, PictureInPicture2, BookmarkCheck, BookmarkPlus, RefreshCw, Trash2,
 } from 'lucide-react';
 import { Menu, type MenuItem } from './ui/Menu';
+import type { SourceExpansionProps } from './SourceExpansionMenu';
 import type { Bookmark } from '../../electron/cs3/bookmarkStore';
 import { playbackSourceKey } from '../../electron/cs3/bookmarkStore';
 import type { SwarmReport, TorrentStreamStats } from '../types/torrent';
@@ -67,7 +68,9 @@ import { attachClearKey, type ClearKeyAttachment } from '../utils/clearKeySessio
 import { attachShaka, type ShakaAttachment } from '../utils/shakaSession';
 import type { SeriesContext } from './player/seriesContext';
 import type { PlaybackPreferences, StoredSource } from '../types/library';
-import { matchesRelease } from '../../electron/cs3/playedSource';
+import { isWorthTryingFirst, matchesRelease } from '../../electron/cs3/playedSource';
+import type { ResumeTarget } from '../types/player';
+import { savedPlaybackTarget, savedSourceName } from '../utils/savedPlayback';
 import { judgeableDuration, looksLikeWrongMedia, wrongMediaBeforePlay, wrongMediaReason } from '../utils/mediaSanity';
 import { verdictForProbeFailure, type SourceVerdict } from '../utils/sourceVerdict';
 import { validateContent } from '../utils/contentValidation';
@@ -118,6 +121,7 @@ import { isWindowFullScreen, setWindowFullScreen, toggleWindowFullScreen, useWin
 import { recordedAudioChoice, wantedAudioLanguage as pickAudioLanguage } from '../utils/audioPreference';
 
 interface VideoPlayerProps {
+  onPlaySaved?: (target: ResumeTarget) => void;
   streamUrl: string;
   mimeType: string;
   title: string;
@@ -211,7 +215,8 @@ interface VideoPlayerProps {
   onExpand?: () => void;
   /** Hides the in-app overlay while a Windows-level floating player owns playback. */
   onHideForFloating?: () => void;
-  sourceSession?: {
+  sourceSession?: SourceExpansionProps & {
+    id?: string;
     phase: PlaybackPhase;
     sources: TorrentResult[];
     activeInfoHash?: string;
@@ -242,13 +247,6 @@ interface VideoPlayerProps {
     onRemoveOrigin?: (origin: string) => void;
     /** The provider/indexer currently being refreshed, if any. */
     refreshingOrigin?: string;
-    /**
-     * Look beyond the providers this title was found on — every other
-     * installed provider, plus the torrent indexers.
-     */
-    onWiden?: () => void;
-    /** True while that would ask something the scoped search did not. */
-    canWiden?: boolean;
     /**
      * True when the app widened by itself, because the providers this title
      * came from had nothing. Shown, not hidden: it is the reason the search is
@@ -414,7 +412,7 @@ export interface AudioTrackInfo {
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   streamUrl, mimeType, title, originalTitle, episodeTitle, providerProvenance,
   infoHash, subtitles, onBack, series, onSelectEpisode, switchingTo, switchError,
-  progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences,
+  progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences, onPlaySaved,
   hidden = false, mini = false, onMinimize, onExpand, onHideForFloating, showAspectRatioControl,
   showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail,
 }) => {
@@ -1049,6 +1047,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     recordedSourceFor.current = streamUrl;
     void window.cloudstream?.recordPlayedSource({
+      sessionId: sourceSession?.id,
       title,
       year: progress.year,
       mediaUrl: progress.mediaUrl,
@@ -1074,6 +1073,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     });
   }, [
     streamUrl,
+    sourceSession?.id,
     hasStartedPlayback,
     currentTime,
     activeSource,
@@ -5633,7 +5633,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {isResolving && sourceSession && !switchingTo && (
         <SourceResolveOverlay
           phase={sourceSession.phase === 'playing' ? 'starting' : sourceSession.phase}
-          sources={sourceSession.sources}
+          sources={sourceSession.phase === 'searching'
+            ? sourceSession.sources.filter((row) => !failedSourceHashes.has(row.infoHash))
+            : sourceSession.sources}
           searched={sourceSession.searched}
           totalIndexers={sourceSession.totalIndexers}
           lastIndexerName={sourceSession.lastIndexerName}
@@ -5647,6 +5649,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onRetry={sourceSession.onRefresh}
           onWiden={sourceSession.onWiden}
           canWiden={sourceSession.canWiden}
+          walk={sourceSession.walk}
+          onCancelSearch={sourceSession.onCancelSearch}
+          searchCancelled={sourceSession.searchCancelled}
           widened={sourceSession.widened}
           retryingElsewhere={sourceSession.retryingElsewhere}
           tried={sourceSession.tried}
@@ -5957,7 +5962,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             )}
             {progress?.mediaUrl && (() => {
               const savedCount = savedPlaybacks.length;
-              if (!savedBookmark) {
+              if (savedBookmark?.mediaUrl !== progress.mediaUrl) {
                 return (
                   <button
                     type="button"
@@ -6025,6 +6030,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       onSelect: () => void removeAllSavedSources(),
                     },
                   ];
+              if (onPlaySaved) {
+                const entries: MenuItem[] = [];
+                for (const saved of savedPlaybacks) {
+                  if (!saved.source) continue;
+                  const action = isWorthTryingFirst(saved.source) ? 'Play' : 'Find again';
+                  entries.push({
+                    label: `${action} · ${savedSourceName(saved)}`,
+                    description: saved.source.title,
+                    icon: Play,
+                    onSelect: () => onPlaySaved(savedPlaybackTarget(savedBookmark, saved)),
+                  });
+                }
+                if (entries.length) {
+                  items[0].separatorBefore = true;
+                  items.unshift(...entries);
+                }
+              }
               const buttonLabel = isCurrentSourceSaved
                 ? savedCount > 1
                   ? `Saved (${savedCount})`
@@ -6034,6 +6056,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   : 'Save';
               return (
                 <Menu
+                  className="player__saved-sources"
                   align="start"
                   label="Saved source options"
                   header={
@@ -6049,8 +6072,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       className={`player__title-search player__title-save-btn${isCurrentSourceSaved ? ' player__title-search--on' : ''}`}
                       title={
                         isCurrentSourceSaved
-                          ? 'Saved — update position or manage saved sources'
-                          : 'Another source is saved — save this source too or replace it'
+                          ? 'Play or manage saved sources'
+                          : 'Play a saved source or save this one'
                       }
                       aria-label={buttonLabel}
                     >
@@ -6213,7 +6236,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           refreshingOrigin={sourceSession.refreshingOrigin}
           onWiden={sourceSession.onWiden}
           canWiden={sourceSession.canWiden}
-          widened={sourceSession.widened}
+          walk={sourceSession.walk}
           onCancelSearch={sourceSession.onCancelSearch}
           onDownload={sourceSession.onDownloadSource}
           sourceStates={sourceSession.sourceStates}

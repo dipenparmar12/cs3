@@ -7,9 +7,11 @@ import {
   FileDown,
 } from 'lucide-react';
 import type { TorrentResult } from '../types/torrent';
+import type { PlaybackSnapshot } from '../../electron/playbackSession';
 import type { SourceDiagnosis } from '../types/diagnostics';
 import { Resolution } from '../types/torrent';
 import { SourceFilterBar } from './SourceFilterBar';
+import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from './SourceExpansionMenu';
 import { CopyErrorButton } from './CopyErrorButton';
 import { SourceExportButton } from './SourceExportButton';
 import { useSourceProvenance } from './useSourceProvenance';
@@ -46,6 +48,7 @@ import {
 
 export interface SourcePickerData {
   sources: TorrentResult[];
+  sourceStates?: PlaybackSnapshot['sourceStates'];
   filtered: Array<{ title: string; reason: string; seeders: number }>;
   indexerOutcomes: Array<{
     id: string;
@@ -62,7 +65,7 @@ export interface SourcePickerData {
   query: { title: string; season?: number; episode?: number; imdbId?: string };
 }
 
-interface SourcePickerProps {
+interface SourcePickerProps extends SourceExpansionProps {
   isOpen: boolean;
   /** A chosen source is being started — a genuinely blocking wait. */
   isLoading: boolean;
@@ -98,24 +101,6 @@ interface SourcePickerProps {
   onClearCache?: () => void;
   /** A one-line status under the heading, e.g. what clearing the cache did. */
   notice?: string;
-  /**
-   * Look beyond the providers this title was found on.
-   *
-   * Absent, or present with `canWiden` false, when there is nothing wider to
-   * ask — a title opened from the home screen was never bound to a provider, so
-   * its first search already looked everywhere.
-   */
-  onWiden?: () => void;
-  /** True when widening would reach providers and indexers not yet asked. */
-  canWiden?: boolean;
-  /**
-   * The app widened by itself, because the providers this title came from had
-   * no links for it.
-   *
-   * Worth a line on screen in both states. While searching it explains a wait
-   * that has just tripled; once the list is up it explains why these rows come
-   * from extensions the viewer never chose.
-   */
   widened?: boolean;
   /** Invalidates and re-fetches sources for a single provider/indexer. */
   onRefreshOrigin?: (origin: string) => void;
@@ -157,7 +142,7 @@ function resolutionLabel(resolution: number): string {
 export const SourcePicker: React.FC<SourcePickerProps> = ({
   isOpen, isLoading, data, error, contextLabel, onClose, onPlay, onDownload, onRetry,
   searching = false, searched = 0, totalSources = 0, cancelled = false, onCancelSearch,
-  onWiden, canWiden = false, widened = false, onClearCache, notice,
+  onWiden, canWiden = false, walk, widened = false, onClearCache, notice,
   onRefreshOrigin, onRemoveOrigin, refreshingOrigin,
 }) => {
   const [showFiltered, setShowFiltered] = useState(false);
@@ -590,6 +575,10 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
   const failedIndexers = data?.indexerOutcomes.filter((o) => !o.ok && !o.skipped) ?? [];
   const hasSources = !isLoading && !error && Boolean(data && data.sources.length > 0);
+  const coverage = !searching && providerCoverage(walk);
+  const expansion = !searching && (
+    <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
+  );
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
@@ -614,14 +603,17 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                 </span>
               )}
             </p>
+            {coverage && <p className="source-picker__context" role="status">{coverage}</p>}
           </div>
           <div className="source-picker__header-actions">
             {hasSources && data && (
               <>
                 <SourceExportButton
                   sources={displayedSources}
+                  allSources={data.sources}
+                  sourceStates={data.sourceStates}
                   provenanceFor={provenanceFor}
-                  heading={`${data.query?.title ?? 'Sources'} (${displayedSources.length})`}
+                  heading={data.query?.title}
                   compact
                 />
                 <button
@@ -644,17 +636,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                     <Eraser size={13} /> Clear cache
                   </button>
                 )}
-                {onWiden && canWiden && (
-                  <button
-                    type="button"
-                    className="source-picker__quiet-btn"
-                    onClick={onWiden}
-                    disabled={searching}
-                    title="Every enabled provider and torrent indexer, not just this title's own"
-                  >
-                    <Globe size={13} /> All sources
-                  </button>
-                )}
+                {expansion}
                 {best && (
                   <button
                     type="button"
@@ -711,8 +693,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             {widened && (
               <div className="source-picker__progress-note">
                 <Globe size={12} />
-                No sources where this title was found — asking every provider and
-                indexer.
+                Checking additional providers for this title…
               </div>
             )}
             {totalSources > 0 && (
@@ -743,7 +724,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
         {searching && !isLoading && (data?.sources.length ?? 0) === 0 && (
           <div className="source-picker__state">
             <Loader2 className="spin" size={28} />
-            <p>{isDeveloper ? 'Searching every enabled provider…' : 'Finding sources…'}</p>
+            <p>{isDeveloper ? 'Searching eligible providers…' : 'Finding sources…'}</p>
             <span className="muted">Results appear here as each one answers.</span>
           </div>
         )}
@@ -762,7 +743,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
         {!isLoading && !searching && !error && data && data.sources.length === 0 && (
           <div className="source-picker__state">
             <AlertTriangle size={28} />
-            <p>{cancelled ? 'Search stopped' : 'No playable sources found'}</p>
+            <p>{cancelled ? 'Search stopped' : canWiden ? 'No sources found so far' : 'No playable sources found'}</p>
             <span className="muted">
               {cancelled
                 ? 'No source had answered yet when the search was stopped.'
@@ -804,14 +785,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
             <div className="source-picker__state-actions">
               <button className="btn" onClick={onRetry}>Search again</button>
-              {/* No "Search all sources" is offered beside this, and must not
-                  be: `canWiden` is false after an automatic widen, because it
-                  already happened. */}
-              {onWiden && canWiden && (
-                <button className="btn" onClick={onWiden}>
-                  <Globe size={15} /> Search all sources
-                </button>
-              )}
+              {expansion}
               {data.filtered.length > 0 && (
                 <button className="btn" onClick={() => setShowFiltered(true)}>
                   Show {data.filtered.length} filtered

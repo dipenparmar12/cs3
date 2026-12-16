@@ -99,7 +99,7 @@ import { attachMpvOverlay, mpvOverlayOptions } from './media/mpvOverlayWindow';
 import { MpvEngine } from './media/mpvEngine';
 import { TorrentEngine } from './torrent/torrentEngine';
 import { ContentService, type SourceQuery } from './contentService';
-import { PlaybackSessionManager, type ResumePreference } from './playbackSession';
+import { PlaybackSessionManager, type ResumePreference, type SourceExpansion } from './playbackSession';
 import { SearchSuggestionService } from './searchSuggestions';
 import { categoryScope } from '../src/utils/searchCategories';
 import { SearchHistoryStore } from './searchHistory';
@@ -182,6 +182,7 @@ import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
 import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
+import { exploreProviders } from './cs3/searchOrder.ts';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
 import {
@@ -962,7 +963,16 @@ contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap
  * refuses any answer that is not the same set of providers, so a scoring bug
  * can cost a little latency and can never quietly shrink a search.
  */
-pluginManager.setSearchOrder((names) => providerRanking.rank(names));
+pluginManager.setSearchOrder((names) => {
+  const ranked = providerRanking.rank(names);
+  const settings = providerAnalytics.getSettings();
+  if (!settings.enabled || !settings.applyToRanking) return ranked;
+  return exploreProviders(ranked, (name) => {
+    if (providerAnalytics.getPreference(name)) return 'fixed';
+    const record = providerAnalytics.get(name);
+    return record && providerAnalytics.totalSamples(record) > 0 ? 'known' : 'new';
+  });
+});
 const providerRecommender = new ProviderRecommender(
   providerAnalytics,
   providerRanking,
@@ -985,7 +995,8 @@ try {
 } catch {}
 // A private session discovers into memory only; leaving it drops what was found.
 contentService.getCache().setVolatileMode(privacyMode.isActive());
-privacyMode.onChange((state) => contentService.getCache().setVolatileMode(state.active));
+privacyMode.onChange((state) => contentService.setPrivateDiscovery(state.active));
+privacyMode.onClearSession(() => contentService.getSearches().clearSession());
 privacyMode.onClearSession(() => pageSnapshots.discardPrivate());
 /*
  * Chromium's HTTP cache keeps the posters and pages a private session fetched
@@ -4420,7 +4431,7 @@ ipcMain.handle(
  * over. This is the opposite: the viewer chose nothing and the app owes them
  * the next candidate.
  */
-ipcMain.handle('playback:skipSource', async (_, sessionId: string, reason: string, verdict?: unknown) => {
+ipcMain.handle('playback:skipSource', async (_, sessionId: string, reason: string, verdict?: unknown, failedHash?: string) => {
   try {
     diagnostics.record({
       level: 'warn',
@@ -4428,7 +4439,7 @@ ipcMain.handle('playback:skipSource', async (_, sessionId: string, reason: strin
       message: reason,
       detail: 'Source could not be played; advancing to the next.',
     });
-    return { ok: true, snapshot: await playbackSessions.skipCurrentSource(sessionId, reason, asSourceVerdict(verdict)) };
+    return { ok: true, snapshot: await playbackSessions.skipCurrentSource(sessionId, reason, asSourceVerdict(verdict), failedHash) };
   } catch (error) {
     return { ...fail(error), snapshot: null };
   }
@@ -4479,15 +4490,7 @@ ipcMain.handle('playback:selectSource', async (_, sessionId: string, infoHash: s
 
 ipcMain.handle(
   'playback:refreshSources',
-  /**
-   * `widen` is what turns a refresh into "look everywhere".
-   *
-   * Without it a refresh re-asks the providers this title was found on, which
-   * is the right default and the Android behaviour. With it the search reaches
-   * every enabled provider and every torrent indexer — the superset, entered
-   * deliberately rather than by accident.
-   */
-  async (_, sessionId: string, widen = false, origin?: string, removeOnly = false) => {
+  async (_, sessionId: string, widen: boolean | SourceExpansion = false, origin?: string, removeOnly = false) => {
     try {
       return {
         ok: true,
@@ -6574,6 +6577,7 @@ bootstrap.onAdultChange(() => {
  */
 onActiveProfileChange((next) =>
   runAsProfile(next, () => {
+    contentService.getSearches().clearSession();
     bootstrap.notifyAdultChange();
     privacyMode.announce();
   })
@@ -7637,6 +7641,7 @@ ipcMain.handle(
   async (
     _,
     input: {
+      sessionId?: string;
       title: string;
       year?: number;
       mediaUrl: string;
@@ -7656,6 +7661,7 @@ ipcMain.handle(
     try {
       const key = canonicalKey(input.title, input.year);
       const stored = torrentResultToStoredSource(input.source);
+      if (input.sessionId) playbackSessions.recordPlayed(input.sessionId, input.source.infoHash);
 
       /**
        * The deadline is read from the URL now, while we have it.

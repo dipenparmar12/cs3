@@ -1,92 +1,112 @@
-import React, { useCallback } from 'react';
+import React from 'react';
 import { useFlash } from '../utils/useFlash';
-import { Check, ChevronDown, ClipboardCopy } from 'lucide-react';
+import { Check, ClipboardCopy, Download, FileSpreadsheet, FileText } from 'lucide-react';
 import type { TorrentResult } from '../types/torrent';
 import {
   sourceAddress,
+  sourceReportFile,
   toSourceCsv,
   toSourceText,
-  type SourceProvenance,
+  type SourceReportOptions,
 } from '../utils/sourceExport';
-import { Menu } from './ui/Menu';
+import { Button, Menu } from './ui';
 
 /**
- * "Copy these sources", wherever a source list is shown.
- *
- * CSV is the default and the primary click, because the useful operation on
- * thirty rows is sorting and filtering them and every machine already has
- * something that does that. The alternatives exist for two different
- * destinations that a spreadsheet serves badly: a chat window (prose) and a
- * downloader (links, one per line, nothing else to strip out).
- *
- * The links are the *provider's* addresses, never the loopback ones the player
- * is using — see `sourceAddress`. A `127.0.0.1` URL pasted into a download
- * manager looks like it should work and cannot.
+ * Reports cover every result, including folded torrent groups. Keep clipboard
+ * actions scoped to the rows the viewer chose to display.
  */
-export const SourceExportButton: React.FC<{
+export const SourceExportButton: React.FC<SourceReportOptions & {
   sources: TorrentResult[];
-  provenanceFor?: (source: TorrentResult) => SourceProvenance | undefined;
-  /** Names the export, so a pasted list says what it is a list of. */
-  heading?: string;
+  allSources: TorrentResult[];
   compact?: boolean;
-}> = ({ sources, provenanceFor, heading, compact }) => {
-  const { message: copied, flash: setCopied } = useFlash<string>(2000);
+}> = ({ sources, allSources, provenanceFor, sourceStates, heading = 'Sources', compact }) => {
+  const { message, flash } = useFlash(2000);
 
-  const write = useCallback(async (label: string, text: string) => {
-    if (!text.trim()) return;
+  async function write(text: string) {
+    if (!text.trim()) return flash('No links');
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(label);
+      flash('Copied');
     } catch {
-      // Clipboard access can be refused by the embedder; failing quietly is
-      // acceptable here because nothing was lost — the list is still on screen.
+      flash('Copy failed');
     }
-  }, [setCopied]);
+  }
 
-  if (sources.length === 0) return null;
+  function save(format: 'csv' | 'md') {
+    try {
+      const file = sourceReportFile(allSources, format, {
+        heading: `${heading} (${allSources.length})`, provenanceFor, sourceStates,
+      });
+      const link = document.createElement('a');
+      link.download = file.filename;
+      link.href = URL.createObjectURL(new Blob([file.text], { type: file.mime }));
+      try {
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        URL.revokeObjectURL(link.href);
+      }
+    } catch {
+      flash('Export failed');
+    }
+  }
 
-  const label = heading ?? `Sources (${sources.length})`;
+  if (allSources.length === 0) return null;
+  const copyCsv = () => void write(toSourceCsv(sources, provenanceFor));
 
   return (
     <div className="source-export">
-      <button
-        type="button"
+      <Button
+        size="compact"
+        variant="ambient"
+        icon={message === 'Copied' ? Check : ClipboardCopy}
+        disabled={!sources.length}
         className={`source-export__main${compact ? ' source-export__main--compact' : ''}`}
-        onClick={() => void write('csv', toSourceCsv(sources, provenanceFor))}
-        title="Copy every source as CSV — release, quality, provider, extension, repository and link"
+        onClick={copyCsv}
+        title="Copy visible sources as CSV with provider links"
       >
-        {copied ? <Check size={13} /> : <ClipboardCopy size={13} />}
-        <span>{copied ? 'Copied' : `Copy ${sources.length}`}</span>
-      </button>
+        <span role="status">{message ?? `Copy ${sources.length}`}</span>
+      </Button>
       <Menu
-        label="Other copy formats"
+        label="Export sources"
         trigger={(props) => (
-          <button
+          <Button
             {...props}
-            type="button"
+            size="compact"
+            variant="ambient"
+            iconOnly
+            icon={Download}
             className="source-export__more"
-            aria-label="Other copy formats"
-            title="Other formats"
-          >
-            <ChevronDown size={13} />
-          </button>
+            aria-label="Export sources"
+            title="Download all sources as CSV or Markdown, or copy visible sources"
+          />
         )}
         items={[
           {
-            label: 'Copy as CSV',
-            description: 'Spreadsheet columns, one row per source',
-            onSelect: () => void write('csv', toSourceCsv(sources, provenanceFor)),
+            label: 'Download CSV',
+            icon: FileSpreadsheet,
+            description: `All ${allSources.length} sources, metadata only`,
+            onSelect: () => save('csv'),
           },
           {
+            label: 'Download Markdown',
+            icon: FileText,
+            description: 'Same columns in a single table',
+            onSelect: () => save('md'),
+          },
+          {
+            separatorBefore: true,
+            disabled: !sources.length,
             label: 'Copy as text',
-            description: 'Readable in a chat window or an issue',
-            onSelect: () => void write('text', toSourceText(sources, provenanceFor, label)),
+            description: 'Visible sources with link details',
+            onSelect: () => void write(toSourceText(sources, provenanceFor, `${heading} (${sources.length})`)),
           },
           {
+            disabled: !sources.length,
             label: 'Copy links only',
-            description: 'One per line, for a downloader or a browser',
-            onSelect: () =>
-              void write('links', sources.map(sourceAddress).filter(Boolean).join('\n')),
+            description: 'Original links may include private tokens',
+            onSelect: () => void write(sources.map(sourceAddress).filter(Boolean).join('\n')),
           },
         ]}
       />
