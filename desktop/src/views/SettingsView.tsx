@@ -42,7 +42,8 @@ import { StoragePanel } from '../components/settings/StoragePanel';
 import { BackupPanel } from '../components/settings/BackupPanel';
 import { DeveloperPanel, SupportCard, SupportSettings } from '../components/settings/SupportPanels';
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
-import { Button, SearchInput, Select, Switch } from '../components/ui';
+import { Button, Input, SearchInput, Select, Switch } from '../components/ui';
+import { DEFAULT_PROVIDER_LIMIT, INITIAL_PROVIDER_LIMIT, initialProviderLimit } from '../types/api';
 
 /**
  * The settings pages, in the order a viewer reaches for them.
@@ -141,11 +142,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     def: number;
   } | null>(null);
   const [prefetchSources, setPrefetchSources] = useState(true);
-  const [discoveryMode, setDiscoveryMode] = useState<'ranked' | 'all'>('all');
+  const [discoveryMode, setDiscoveryMode] = useState<'ranked' | 'all'>('ranked');
+  const [providerLimit, setProviderLimit] = useState(String(DEFAULT_PROVIDER_LIMIT));
+
+  const saveProviderLimit = (value: string) => {
+    const next = String(initialProviderLimit(value));
+    setProviderLimit(next);
+    void window.cloudstream?.setSetting(INITIAL_PROVIDER_LIMIT, next);
+  };
 
   useEffect(() => {
-    void window.cloudstream?.getSetting?.('cs3_discovery_mode', 'all').then((value) => {
-      setDiscoveryMode(value === 'ranked' ? 'ranked' : 'all');
+    void window.cloudstream?.getSetting(INITIAL_PROVIDER_LIMIT, '').then((value) => {
+      setProviderLimit(String(initialProviderLimit(value)));
+    });
+    void window.cloudstream?.getSetting?.('cs3_discovery_mode', 'ranked').then((value) => {
+      setDiscoveryMode(value === 'all' ? 'all' : 'ranked');
     });
   }, []);
 
@@ -676,14 +687,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
             </SettingRow>
 
             <SettingRow
+              label="Initial provider limit"
+              description="Maximum providers to check for a title before you scroll for more. Search can stop sooner when it finds a match."
+              keywords="search providers limit infinite scrolling first batch"
+            >
+              <div className="settings__slider">
+                <Select
+                  size="compact"
+                  aria-label="Initial provider limit"
+                  value={providerLimit === 'all' ? 'all' : 'limited'}
+                  options={[
+                    { value: 'limited', label: 'Up to' },
+                    { value: 'all', label: 'All enabled providers' },
+                  ]}
+                  onChange={(event) => saveProviderLimit(event.target.value === 'all' ? 'all' : String(DEFAULT_PROVIDER_LIMIT))}
+                />
+                {providerLimit !== 'all' && (
+                  <Input
+                    type="number" size="compact" min={1} step={1}
+                    aria-label="Maximum providers per initial search"
+                    value={providerLimit}
+                    onChange={(event) => setProviderLimit(event.target.value)}
+                    onBlur={(event) => saveProviderLimit(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                  />
+                )}
+              </div>
+            </SettingRow>
+
+            <SettingRow
               label="Find other copies"
-              description="When something will not play, CloudStream looks for the same title on other sources."
+              description="Choose how CloudStream looks for alternative playback sources."
               keywords="search mode discovery find more sources fallback sequential all providers"
               hint={
                 <>
-                  Best sources first asks them in ranked batches and stops once a verified copy is
-                  found, which is usually much faster. Every source asks all of them, every time.
-                  Nothing found this way starts playing by itself either way.
+                  Best sources first searches in small groups. You can keep looking when more
+                  providers are available. Every source searches all eligible providers.
                 </>
               }
             >
@@ -706,7 +745,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
             <SettingRow
               label="Sources searched at once"
               level="advanced"
-              description="How many sources one search asks at the same time."
+              description="How many provider searches can run at the same time across the app."
               keywords="providers concurrency parallel"
               hint={
                 <>

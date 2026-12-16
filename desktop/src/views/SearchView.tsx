@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTitleInteractions } from '../components/useTitleInteractions';
 import { EmptyState } from '../components/EmptyState';
-import type { EntitySuggestion, SearchHistoryEntry, SearchResponse } from '../types/api';
+import { PROVIDER_BATCH_OPTIONS, type EntitySuggestion, type TitleSearchExpansion, type SearchHistoryEntry, type SearchResponse } from '../types/api';
 import { TYPE_TABS, allCount, ownTabRowsBelongInAll, matchesTab, tabsFor } from '../utils/contentTypes';
 import {
   ResultContextMenuProvider,
@@ -49,6 +49,7 @@ interface SearchViewProps {
   onPlayDirectly?: (item: SearchResponse) => void;
   /** Abandons the running search, keeping what it has already found. */
   onCancel?: () => void;
+  onExtend?: (count: TitleSearchExpansion) => void;
   /** Surfaced when the search itself failed, so the user sees a cause not an empty grid. */
   error?: string | null;
   /**
@@ -233,9 +234,13 @@ function describeScope(snapshot: SearchSnapshot | null): string {
   return `${names.slice(0, 3).join(' · ')} +${names.length - 3} more`;
 }
 
-const SourceProgress: React.FC<{ snapshot: SearchSnapshot; onCancel?: () => void }> = ({
+const SourceProgress: React.FC<Pick<SearchViewProps, 'onCancel' | 'onExtend' | 'onRetry'> & {
+  snapshot: SearchSnapshot;
+}> = ({
   snapshot,
   onCancel,
+  onExtend,
+  onRetry,
 }) => {
   /**
    * The bar, the count and the failure tally are for everyone — they are what
@@ -250,17 +255,34 @@ const SourceProgress: React.FC<{ snapshot: SearchSnapshot; onCancel?: () => void
   const technical = useReveal('technical');
   const percent = snapshot.total === 0 ? 0 : Math.round((snapshot.settled / snapshot.total) * 100);
   const failed = snapshot.outcomes.filter((outcome) => outcome.state === 'failed');
+  const remaining = snapshot.remainingProviders ?? 0;
+  const reused = snapshot.outcomes.filter((outcome) => outcome.cached).length;
+  const actions = [];
+  if (onExtend && remaining > 0) {
+    for (const count of PROVIDER_BATCH_OPTIONS) {
+      if (count < remaining) actions.push({ label: `Next ${count} providers`, onSelect: () => onExtend(count) });
+    }
+    actions.push({
+      label: remaining === 1 ? 'Last provider' : `All ${remaining} remaining providers`,
+      onSelect: () => onExtend('all'),
+    });
+  }
+  if (onExtend && failed.length) actions.push({ label: 'Retry failed sources', onSelect: () => onExtend('retry') });
+  if (onRetry) actions.push({ label: 'Refresh results', onSelect: onRetry });
 
   return (
     <div className="search-progress">
-      <div className="search-progress__bar" role="progressbar" aria-valuenow={percent}>
-        <div className="search-progress__fill" style={{ width: `${percent}%` }} />
-      </div>
+      {!snapshot.done && (
+        <div className="search-progress__bar" role="progressbar" aria-label="Sources checked" aria-valuenow={percent}>
+          <div className="search-progress__fill" style={{ width: `${percent}%` }} />
+        </div>
+      )}
 
       <div className="search-progress__line">
         {!snapshot.done && <Loader2 size={12} className="spin" />}
         <span>
-          {snapshot.settled} of {snapshot.total} source{snapshot.total === 1 ? '' : 's'}
+          {snapshot.settled} of {snapshot.total} source{snapshot.total === 1 ? '' : 's'} checked
+          {reused > 0 && ` · ${reused} reused`}
         </span>
         {technical && snapshot.lastSource && !snapshot.done && (
           <span className="search-progress__last">· {snapshot.lastSource} answered</span>
@@ -277,12 +299,27 @@ const SourceProgress: React.FC<{ snapshot: SearchSnapshot; onCancel?: () => void
             <AlertTriangle size={11} /> {failed.length} failed
           </span>
         )}
-        {snapshot.cancelled && <span className="search-progress__last">· cancelled</span>}
+        {snapshot.cancelled && <span className="search-progress__last">· stopped</span>}
+        {snapshot.cancelled && onExtend && (remaining > 0 || !snapshot.total) && (
+          <Button size="compact" variant="ambient" icon={RotateCw} onClick={() => onExtend('resume')}>
+            Resume
+          </Button>
+        )}
 
+        {snapshot.done && actions.length > 0 && (
+          <Menu
+            label="Search options"
+            align="start"
+            trigger={(props) => (
+              <Button {...props} size="compact" variant="ambient" icon={ChevronDown}>
+                {remaining ? 'Search more providers' : 'Search options'}
+              </Button>
+            )}
+            items={actions}
+          />
+        )}
         {!snapshot.done && onCancel && (
-          <button className="search-progress__cancel" onClick={onCancel}>
-            <X size={11} /> Stop
-          </button>
+          <Button size="compact" variant="ambient" icon={X} onClick={onCancel}>Stop</Button>
         )}
       </div>
     </div>
@@ -396,6 +433,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   ui,
   onUiChange,
   onSearchAllSources,
+  onExtend,
   onRetry,
   savedView,
   onSaveResults,
@@ -611,14 +649,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
         <h3>{query ? `Searching for "${query}"…` : 'Searching…'}</h3>
         <p>
-          {search
-            ? <>Asking {search.total} source{search.total === 1 ? '' : 's'} · results appear as each one answers</>
+          {search?.total
+            ? <>Checking {search.outcomes.length} of {search.total} sources · results appear as each one answers</>
             : 'Starting the search…'}
         </p>
         {onCancel && (
-          <button className="btn btn-secondary" onClick={onCancel}>
-            <X size={14} /> Stop
-          </button>
+          <Button size="compact" variant="ambient" icon={X} onClick={onCancel}>Stop</Button>
         )}
       </div>
     );
@@ -745,8 +781,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
       ) : null}
 
-      {search && search.total > 0 && (search.settled < search.total || search.cancelled) && (
-        <SourceProgress snapshot={search} onCancel={onCancel} />
+      {search && (search.settled < search.total || search.cancelled ||
+        search.outcomes.some((outcome) => outcome.cached || outcome.state === 'failed')) && (
+        <SourceProgress snapshot={search} onCancel={onCancel} onExtend={onExtend} onRetry={onRetry} />
       )}
 
       {error && <SearchFailure message={error} />}
@@ -846,16 +883,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
             */
             <EmptyState
               icon={SearchX}
-              title={running ? 'Still looking…' : 'Nothing found'}
+              title={running ? 'Still looking…' : search?.remainingProviders ? 'No matches yet' : 'Nothing found'}
               description={
                 search?.emptyReason ??
                 (running
                   ? 'The first sources are still answering. Results appear as each one replies.'
-                  : 'No provider had this title. Try a shorter query, or search every source.')
+                  : search?.cancelled ? 'Search stopped before all sources answered.' : 'Try a shorter query.')
               }
               action={
-                !running && onSearchAllSources
-                  ? { label: 'Search all sources', onClick: onSearchAllSources }
+                !running && scoped && !search?.remainingProviders && onSearchAllSources
+                  ? { label: 'Clear selection and search globally', onClick: onSearchAllSources }
                   : undefined
               }
             />
@@ -873,6 +910,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
         />
       )}
 
+      {search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) && (
+        <SearchTail key={search.id} loading={running} onExtend={onExtend} />
+      )}
+
       {search && showSourceSummary && (
         <SourceSummary
           snapshot={search}
@@ -886,6 +927,50 @@ export const SearchView: React.FC<SearchViewProps> = ({
     </CreditsContext.Provider>
   );
 };
+
+/** Listen to the shared viewport once, outside all virtualised card groups.
+ * An initially short list or a filter change alone must never spend a batch. */
+function SearchTail({ loading, onExtend }: { loading: boolean; onExtend: NonNullable<SearchViewProps['onExtend']> }) {
+  const tail = useRef<HTMLDivElement>(null);
+  const pending = useRef(false);
+  const requested = useRef(false);
+  useLayoutEffect(() => {
+    const anchor = tail.current;
+    const viewport = anchor?.closest<HTMLElement>('.view-viewport');
+    if (!anchor || !viewport) return;
+    let previous = viewport.scrollTop;
+    const check = () => {
+      if (!pending.current || requested.current || loading || !viewport.clientHeight) return;
+      const distance = anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().bottom;
+      if (distance > viewport.clientHeight * 0.75) return;
+      requested.current = true;
+      onExtend('scroll');
+    };
+    const scroll = () => {
+      pending.current = viewport.scrollTop > previous;
+      previous = viewport.scrollTop;
+      check();
+    };
+    // A wheel gesture at the end of an underfilled page emits no scroll event.
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY) return;
+      pending.current = event.deltaY > 0;
+      check();
+    };
+    viewport.addEventListener('scroll', scroll, { passive: true });
+    viewport.addEventListener('wheel', wheel, { passive: true });
+    check();
+    return () => {
+      viewport.removeEventListener('scroll', scroll);
+      viewport.removeEventListener('wheel', wheel);
+    };
+  }, [loading, onExtend]);
+  return (
+    <div ref={tail} className="search-progress__line" role="status">
+      {loading && <><Loader2 size={12} className="spin" /> Checking more providers…</>}
+    </div>
+  );
+}
 
 /**
  * The three groups, each with its own disclosure.
@@ -1338,7 +1423,7 @@ const SourceSummary: React.FC<{
         <Server size={13} className="search-sources__icon" aria-hidden />
         <span className="search-sources__label">Sources</span>
         <span className="search-sources__stat">
-          {snapshot.outcomes.length} asked
+          {snapshot.settled} checked
         </span>
         <span className="search-sources__stat search-sources__stat--ok">
           {answered} with results
@@ -1393,7 +1478,7 @@ const SourceRow: React.FC<{ outcome: SearchSourceOutcome }> = ({ outcome }) => (
             ? 'not asked'
             : `${outcome.count} result${outcome.count === 1 ? '' : 's'}`}
     </span>
-    {outcome.latencyMs !== undefined && (
+    {outcome.cached ? 'Reused' : outcome.latencyMs !== undefined && (
       <span className="search-sources__latency">{Math.round(outcome.latencyMs / 100) / 10}s</span>
     )}
   </li>

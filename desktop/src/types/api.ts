@@ -206,8 +206,24 @@ export interface ExactMedia {
   posterUrl?: string;
 }
 
+export const PROVIDER_BATCH_OPTIONS = [10, 20, 50] as const;
+export type SearchExpansion = (typeof PROVIDER_BATCH_OPTIONS)[number] | 'all' | 'retry';
+export type TitleSearchExpansion = SearchExpansion | 'scroll' | 'resume';
+export const INITIAL_PROVIDER_LIMIT = 'cs3_initial_provider_limit';
+export const DEFAULT_PROVIDER_LIMIT = 90;
+
+export function initialProviderLimit(value: string): number | 'all' {
+  if (value === 'all') return value;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_PROVIDER_LIMIT;
+}
+
 export interface SearchOptions {
   exact?: ExactMedia;
+  /** Only the main process knows which providers the previous search reached. */
+  extend?: { id: string; count: TitleSearchExpansion };
+  /** Discard recently answered searches and ask again within the current scope. */
+  refresh?: boolean;
   /**
    * Ask exactly these providers, for this search only.
    *

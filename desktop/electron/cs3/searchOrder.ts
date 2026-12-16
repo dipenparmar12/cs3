@@ -67,6 +67,29 @@ export interface ProviderOrderInput {
   confidence: number;
 }
 
+/** Give providers with no observations one in ten neutral slots. Never move a
+ * viewer's pins or blocks. Once a provider answers, the next one gets a turn. */
+export function exploreProviders(ranked: string[], state: (name: string) => 'fixed' | 'new' | 'known'): string[] {
+  if (ranked.length <= 10) return ranked;
+  const result = [...ranked];
+  const neutral: number[] = [];
+  const fresh: string[] = [];
+  const known: string[] = [];
+  ranked.forEach((name, i) => {
+    const kind = state(name);
+    if (kind === 'fixed') return;
+    neutral.push(i);
+    (kind === 'new' ? fresh : known).push(name);
+  });
+  let nextNew = 0;
+  let nextKnown = 0;
+  for (const [i, index] of neutral.entries()) {
+    result[index] = nextKnown === known.length || (i % 10 === 9 && nextNew < fresh.length)
+      ? fresh[nextNew++] : known[nextKnown++];
+  }
+  return result;
+}
+
 /**
  * Pure ordering decision for provider lists.
  *

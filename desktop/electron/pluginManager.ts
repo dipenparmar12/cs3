@@ -1,6 +1,7 @@
 import { ProviderCooldown } from './cs3/providerCooldown.ts';
 import { localOutage } from './cs3/localOutage.ts';
 import { ProviderSlots } from './cs3/providerSlots.ts';
+import { ProviderSearchQueue } from './cs3/providerSearchQueue.ts';
 import { serviceOf, servicesOff } from './cs3/sharedServices.ts';
 import fs from 'fs';
 // Address helpers live in a pure module so they can be tested; this file
@@ -955,6 +956,7 @@ export class PluginManager {
    * should not be the reason one is slow.
    */
   private liveSearches = 0;
+  readonly searchQueue = new ProviderSearchQueue(() => this.searchConcurrency());
 
   /** In-flight activations, so two concurrent searches load a plugin once. */
   private readonly activating = new Map<string, Promise<boolean>>();
@@ -2356,6 +2358,23 @@ export class PluginManager {
     return [...this.providers.keys()];
   }
 
+  private readonly revisions = new WeakMap<ExtensionProvider, { record: PluginData | undefined; id: string }>();
+
+  /** Stable across launches. Installation and hydration replace the record or provider. */
+  public providerRevision(name: string): string {
+    const provider = this.providers.get(name);
+    if (!provider) return '';
+    const record = this.installedPlugins.get(provider.pluginInternalName);
+    const known = this.revisions.get(provider);
+    if (known && known.record === record) return known.id;
+    const id = crypto.createHash('sha256').update(JSON.stringify([
+      this.sidecar.getProvisioner().generation, name, provider.pluginInternalName, provider.mainUrl,
+      record?.meta?.repositoryUrl, record?.version, record?.meta?.fileHash, record?.meta?.jarHash,
+    ])).digest('hex');
+    this.revisions.set(provider, { record, id });
+    return id;
+  }
+
   /** Everything known about the providers installed extensions registered. */
   public getProviders(): ExtensionProvider[] {
     return [...this.providers.values()];
@@ -3586,25 +3605,9 @@ export class PluginManager {
    * a single decision covers all of them; enforcing the cascade at each call
    * site would be five places to forget it.
    */
-  private enabledProviderNames(): string[] {
-    const disabled = new Set(this.getDisabledProviders());
-    const disabledExtensions = new Set(this.getDisabledExtensions());
-    const disabledRepositories = new Set(this.getDisabledRepositories());
-    const allowAdult = this.adultAllowed();
-    // Off anywhere is off everywhere: the built-in Internet Archive switched
-    // off also withdraws an extension's provider of the same service.
-    const offServices = new Set([...servicesOff(disabled), ...(this.serviceGate?.() ?? [])]);
-
-    return [...this.providers.values()]
-      .filter((provider) => !disabled.has(provider.name))
-      .filter((provider) => {
-        const service = serviceOf(provider.name);
-        return !service || !offServices.has(service);
-      })
-      .filter((provider) => !disabledExtensions.has(provider.pluginInternalName))
-      .filter((provider) => !disabledRepositories.has(this.repositoryIdOf(provider.pluginInternalName)))
-      .filter((provider) => allowAdult || !isAdultOnlyProvider(provider))
-      .map((provider) => provider.name);
+  private enabledProviderNames(only?: string[]): string[] {
+    const names = only ? [...new Set(only)] : [...this.providers.keys()];
+    return names.filter((name) => this.isProviderEnabled(name));
   }
 
   /**
@@ -3657,14 +3660,13 @@ export class PluginManager {
 
   public isProviderEnabled(name: string): boolean {
     const provider = this.providers.get(name);
-    if (!provider) return false;
-    const disabled = new Set(this.getDisabledProviders());
-    const disabledExtensions = new Set(this.getDisabledExtensions());
-    const disabledRepositories = new Set(this.getDisabledRepositories());
-    if (disabled.has(provider.name)) return false;
-    if (disabledExtensions.has(provider.pluginInternalName)) return false;
-    if (disabledRepositories.has(this.repositoryIdOf(provider.pluginInternalName))) return false;
-    if (!this.adultAllowed() && isAdultOnlyProvider(provider)) return false;
+    if (!provider || this.disabledProviders.has(name)) return false;
+    if (this.disabledExtensions.has(provider.pluginInternalName)) return false;
+    if (this.disabledRepositories.has(this.repositoryIdOf(provider.pluginInternalName))) return false;
+    if (isAdultOnlyProvider(provider) && !this.adultAllowed()) return false;
+    // Off anywhere is off everywhere, including a shared built-in service.
+    const service = serviceOf(name);
+    if (service && (this.switchedOffServices().has(service) || this.serviceGate?.().has(service))) return false;
     return true;
   }
 
@@ -3722,14 +3724,7 @@ export class PluginManager {
    */
   /** The enabled providers (narrowed to `only`), best first: the order a search asks them in. */
   public rankForSearch(only?: string[]): string[] {
-    return applySearchOrder(this.narrowToEnabled(only), this.searchOrder);
-  }
-
-  public narrowToEnabled(only?: string[]): string[] {
-    const enabled = this.enabledProviderNames();
-    if (!only) return enabled;
-    const wanted = new Set(only);
-    return enabled.filter((name) => wanted.has(name));
+    return applySearchOrder(this.enabledProviderNames(only), this.searchOrder);
   }
 
   /**
@@ -3751,9 +3746,9 @@ export class PluginManager {
   public async searchEach(
     query: string,
     only: string[] | undefined,
-    onProvider: (outcome: ProviderSearchOutcome) => void,
+    onProvider: (outcome: ProviderSearchOutcome) => void | Promise<void>,
     signal?: AbortSignal,
-    options: { ignoreCooldown?: boolean } = {}
+    options: { ignoreCooldown?: boolean; ranked?: boolean } = {}
   ): Promise<void> {
     await this.ensureProvidersLoaded();
     if (signal?.aborted) return;
@@ -3767,14 +3762,15 @@ export class PluginManager {
      * not spent on one that answers in three hundred milliseconds, and the app
      * has been measuring which is which all along without using it here.
      */
-    const ordered = applySearchOrder(this.narrowToEnabled(only), this.searchOrder);
+    const ordered = options.ranked ? this.enabledProviderNames(only) : this.rankForSearch(only);
     // A provider paused after repeated rate limits or timeouts is reported, not
     // asked; an exhaustive search (the viewer's "ask everyone") still asks it.
     const { ask: targets, cooling } = options.ignoreCooldown
       ? { ask: ordered, cooling: [] }
       : this.cooldown.partition(ordered);
     for (const entry of cooling) {
-      onProvider({
+      if (signal?.aborted) return;
+      await onProvider({
         provider: entry.provider,
         results: [],
         latencyMs: 0,
@@ -3785,25 +3781,23 @@ export class PluginManager {
     if (targets.length === 0) return;
 
     this.liveSearches += 1;
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < targets.length) {
-        if (signal?.aborted) return;
-        const name = targets[next++];
-        const outcome = await this.searchOne(query, name);
-        this.cooldown.record(name, outcome.error);
-        // A cancelled search must not keep mutating the caller's snapshot;
-        // the reply that was already in flight is simply dropped.
-        if (signal?.aborted) return;
-        onProvider(outcome);
-      }
-    };
-
-    // Read per search, not cached: changing it in settings takes effect on the
-    // next search rather than the next launch.
-    const lanes = Math.min(this.searchConcurrency(), targets.length);
     try {
-      await Promise.all(Array.from({ length: lanes }, worker));
+      await this.searchQueue.each(
+        query,
+        targets,
+        {
+          adult: this.adultAllowed(),
+          revision: (name) => this.providerRevision(name),
+          enabled: (name) => this.isProviderEnabled(name),
+        },
+        async (name, sharedSignal) => {
+          const outcome = await this.searchOne(query, name);
+          if (outcome && !sharedSignal.aborted) this.cooldown.record(name, outcome.error);
+          return outcome;
+        },
+        onProvider,
+        signal,
+      );
     } finally {
       // In a `finally`, because a cancelled search still has to release the
       // warm-up — otherwise the first abandoned search stops it for the session.
@@ -3842,7 +3836,7 @@ export class PluginManager {
   }
 
   /** One provider's answer, as an outcome rather than a throw. */
-  private async searchOne(query: string, name: string): Promise<ProviderSearchOutcome> {
+  private async searchOne(query: string, name: string): Promise<ProviderSearchOutcome | null> {
     const started = Date.now();
     /**
      * Loaded now, if it is not already — this is where the cost is paid.
@@ -3858,6 +3852,7 @@ export class PluginManager {
      * `false` here would replace that explanation with silence.
      */
     await this.ensureProviderActive(name);
+    if (!this.isProviderEnabled(name)) return null;
     const response = await this.providerCall(name, 'providerSearch', { query, providers: [name] });
     const latencyMs = providerLatencyMs(started, response);
 
@@ -4134,7 +4129,7 @@ export class PluginManager {
 
   public async searchAll(query: string, only?: string[]): Promise<SearchResponse[]> {
     const out: SearchResponse[] = [];
-    await this.searchEach(query, only, (outcome) => out.push(...outcome.results));
+    await this.searchEach(query, only, (outcome) => { out.push(...outcome.results); });
     return out;
   }
 
