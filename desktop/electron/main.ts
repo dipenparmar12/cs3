@@ -43,6 +43,7 @@ import { appMayUse } from './security/permissions.ts';
 import { BackupService } from './cs3/backupService.ts';
 import { runReset, summarise, type ResetAreaDefinition } from './cs3/userDataReset.ts';
 import type { UserDataResetRequest } from '../src/types/userData';
+import { providerAdultKind } from '../src/utils/adultContent.ts';
 import type {
   FloatingPlayerAction,
   FloatingPlayerPayload,
@@ -6694,17 +6695,32 @@ ipcMain.handle(
   }
 );
 
+function visibleRepositoryListing<T extends { plugins: SitePlugin[] } | null>(
+  repository: T,
+  adultAllowed: boolean
+): T {
+  if (!repository || adultAllowed) return repository;
+  return {
+    ...repository,
+    plugins: repository.plugins.filter((plugin) => providerAdultKind(plugin.tvTypes) !== 'adult'),
+  };
+}
+
 /** What a repository offered last time, instantly. Fetches nothing. */
 ipcMain.handle('extension:peekRepository', async (_, repoUrl: string) => {
   const entry = repositoryListings.peek(repoUrl);
-  return { ok: true, repository: entry?.value ?? null, fetchedAt: entry?.fetchedAt ?? null };
+  return {
+    ok: true,
+    repository: visibleRepositoryListing(entry?.value ?? null, bootstrap.isAdultAllowed()),
+    fetchedAt: entry?.fetchedAt ?? null,
+  };
 });
 
 ipcMain.handle('extension:fetchRepository', async (_, repoUrl: string) => {
   try {
     const repository = await pluginManager.fetchRepository(repoUrl);
     repositoryListings.put(repoUrl, repository);
-    return { ok: true, repository };
+    return { ok: true, repository: visibleRepositoryListing(repository, bootstrap.isAdultAllowed()) };
   } catch (error) {
     return { ...fail(error), repository: null };
   }
@@ -7091,7 +7107,11 @@ ipcMain.handle(
     pluginManager.setExtensionsEnabled(internalNames, enabled)
 );
 
-ipcMain.handle('extension:getInstalledPlugins', async () => pluginManager.getInstalledPlugins());
+ipcMain.handle('extension:getInstalledPlugins', async () => {
+  const plugins = pluginManager.getInstalledPlugins();
+  if (bootstrap.isAdultAllowed()) return plugins;
+  return plugins.filter((plugin) => !pluginManager.isAdultOnlyExtension(plugin.internalName));
+});
 
 // --- provider selection ---------------------------------------------------
 
@@ -7105,9 +7125,14 @@ ipcMain.handle('extension:getInstalledPlugins', async () => pluginManager.getIns
 ipcMain.handle('extension:getProviders', async () => {
   try {
     await pluginManager.loadProviders();
+    const providers = bootstrap.isAdultAllowed()
+      ? pluginManager.getProviders()
+      : pluginManager
+          .getProviders()
+          .filter((provider) => providerAdultKind(provider.supportedTypes) !== 'adult');
     return {
       ok: true,
-      providers: pluginManager.getProviders(),
+      providers,
       disabled: pluginManager.getDisabledProviders(),
     };
   } catch (error) {
@@ -7417,13 +7442,27 @@ ipcMain.handle('network:test', async () => {
 
 ipcMain.handle('extension:checkUpdates', async () => {
   try {
-    return { ok: true, result: await extensionUpdater.checkForUpdates() };
+    const result = await extensionUpdater.checkForUpdates();
+    if (!bootstrap.isAdultAllowed() && result) {
+      return {
+        ok: true,
+        result: {
+          ...result,
+          updates: result.updates.filter((u) => !pluginManager.isAdultOnlyExtension(u.internalName)),
+        },
+      };
+    }
+    return { ok: true, result };
   } catch (error) {
     return { ...fail(error), result: null };
   }
 });
 
-ipcMain.handle('extension:getCachedUpdates', async () => extensionUpdater.getCachedUpdates());
+ipcMain.handle('extension:getCachedUpdates', async () => {
+  const updates = extensionUpdater.getCachedUpdates();
+  if (bootstrap.isAdultAllowed()) return updates;
+  return updates.filter((u) => !pluginManager.isAdultOnlyExtension(u.internalName));
+});
 
 ipcMain.handle('extension:update', async (_, internalName: string) =>
   extensionUpdater.updatePlugin(internalName)

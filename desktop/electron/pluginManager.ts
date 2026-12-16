@@ -1481,8 +1481,7 @@ export class PluginManager {
 
     const adultAllowed = options.adultAllowed ?? false;
     const wanted = result.plugins.filter(
-      (plugin) =>
-        adultAllowed || !(plugin.tvTypes ?? []).some((t) => String(t).toUpperCase() === 'NSFW')
+      (plugin) => adultAllowed || providerAdultKind(plugin.tvTypes) !== 'adult'
     );
     const skipped = result.plugins.length - wanted.length;
     const targets = options.limit ? wanted.slice(0, options.limit) : wanted;
@@ -2488,22 +2487,29 @@ export class PluginManager {
 
     // With 18+ off, adult-only content is hidden rather than greyed out: an
     // adult-only provider, an extension made only of them, and a repository
-    // left with nothing else (or catalogued as adult). Mixed extensions stay,
-    // their 18+ rows screened downstream. An extension with no providers yet
-    // is kept — absence of evidence is not an adult verdict.
+    // left with nothing else. Mixed repositories and mixed extensions stay,
+    // with their adult-only extensions/providers hidden and 18+ rows screened
+    // downstream. An extension with no providers yet falls back to its declared
+    // tvTypes — absence of evidence is not an adult verdict.
     if (!allowAdult) {
       for (const [repoId, repo] of byRepo) {
         const had = repo.extensions.length;
         repo.extensions = repo.extensions.flatMap((ext) => {
-          if (ext.providers.length === 0) return [ext];
+          if (ext.providers.length === 0) {
+            const meta = this.installedPlugins.get(ext.internalName)?.meta;
+            return providerAdultKind(meta?.tvTypes) === 'adult' ? [] : [ext];
+          }
           const shown = ext.providers.filter((p) => providerAdultKind(p.supportedTypes) !== 'adult');
           if (shown.length === 0) return [];
           if (shown.length === ext.providers.length) return [ext];
           const tvTypes = [...new Set(shown.flatMap((p) => p.supportedTypes))].sort();
-          return [{ ...ext, providers: shown, tvTypes }];
+          const enabledProviderCount = shown.filter((provider) => provider.effectivelyEnabled).length;
+          return [{ ...ext, providers: shown, tvTypes, enabledProviderCount }];
         });
         const catalogued = findOfficialRepository(repo.url);
-        if ((had > 0 && repo.extensions.length === 0) || catalogued?.adult === true) byRepo.delete(repoId);
+        if ((had > 0 && repo.extensions.length === 0) || (had === 0 && catalogued?.adult === true)) {
+          byRepo.delete(repoId);
+        }
       }
     }
 
@@ -3528,6 +3534,19 @@ export class PluginManager {
   public providerAdultKind(name: string): AdultKind {
     const provider = this.providers.get(name);
     return provider ? providerAdultKind(provider.supportedTypes) : 'none';
+  }
+
+  /** Whether an installed extension provides only 18+ adult content. */
+  public isAdultOnlyExtension(internalName: string): boolean {
+    let hasProviders = false;
+    for (const provider of this.providers.values()) {
+      if (provider.pluginInternalName !== internalName) continue;
+      hasProviders = true;
+      if (!isAdultOnlyProvider(provider)) return false;
+    }
+    if (hasProviders) return true;
+    const record = this.installedPlugins.get(internalName);
+    return providerAdultKind(record?.meta?.tvTypes) === 'adult';
   }
 
   /**
