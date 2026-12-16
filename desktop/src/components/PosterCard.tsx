@@ -20,7 +20,7 @@ import { LibraryBucketSelector } from './LibraryBucketSelector';
 import { resultSources } from '../utils/resultSources';
 import type { VariantInfo } from '../utils/variantGroups';
 import { VariantChip } from './search/VariantChip';
-import { isAdultMedia } from '../utils/adultContent';
+import { classifyAdultMedia } from '../utils/adultContent';
 import { isAdultItemBlurred, useAdultState } from '../utils/useAdultMode';
 
 /** When this window loaded: a "sources found" mark is only for answers since. */
@@ -102,7 +102,9 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
   const [alignRight, setAlignRight] = useState(false);
   const hoverTimer = useRef<number | null>(null);
   const adult = useAdultState();
-  const isAdult = isAdultMedia(item, adult.adultProviders);
+  const adultVerdict = classifyAdultMedia(item, adult.adultProviders);
+  const isAdult = adultVerdict === 'adult';
+  const isUncertainAdult = adultVerdict === 'uncertain';
   const isRedacted = isAdult && !adult.allowed;
 
   const handleMouseEnter = () => {
@@ -213,8 +215,9 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
           src={item?.posterUrl}
           title={titleText}
           sensitive={isAdult}
+          uncertainSensitive={isUncertainAdult}
           itemKey={item?.url || item?.name}
-          showRevealControl={isAdult}
+          showRevealControl={isAdult || isUncertainAdult}
         />
         {matchReason && (
           <span className="poster-reason" title={`${matchReason.label} (${matchReason.detail})`}>

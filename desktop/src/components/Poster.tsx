@@ -30,8 +30,13 @@ interface PosterProps {
    * tidier one. Omitted, it falls back to the title's initial.
    */
   fallback?: React.ReactNode;
-  /** True when the item is classified as adult/NSFW. */
+  /** True when the item is classified as confirmed adult/NSFW. */
   sensitive?: boolean;
+  /**
+   * True when the item only matched heuristic text signals (not confirmed adult).
+   * Starts blurred and can be clicked to reveal even while 18+ mode is off.
+   */
+  uncertainSensitive?: boolean;
   /** Stable identifier for individual-result unblurring during the session. */
   itemKey?: string;
   /** Whether to render the unobtrusive 18+ protection indicator and per-item reveal button. */
@@ -47,6 +52,7 @@ export const Poster: React.FC<PosterProps> = ({
   loading = 'lazy',
   fallback,
   sensitive = false,
+  uncertainSensitive = false,
   itemKey,
   showRevealControl = false,
   allowIndividualReveal,
@@ -54,15 +60,19 @@ export const Poster: React.FC<PosterProps> = ({
   const [failed, setFailed] = useState(false);
   const adult = useAdultState();
 
-  const isAdult = Boolean(sensitive) || isSensitiveTitle(title);
-  useRegisterAdultPresence(isAdult);
+  const isConfirmedAdult = Boolean(sensitive);
+  const isUncertain = !isConfirmedAdult && (Boolean(uncertainSensitive) || isSensitiveTitle(title));
+  const isProtected = isConfirmedAdult || isUncertain;
+  useRegisterAdultPresence(isConfirmedAdult);
 
   const resolvedKey = itemKey || src || title;
-  const isBlurred = isAdult && isAdultItemBlurred(adult, resolvedKey);
+  const isBlurred =
+    isProtected && isAdultItemBlurred(adult, resolvedKey, undefined, { allowWhenOff: isUncertain });
+  const canReveal = isUncertain || adult.allowed;
   const isIndividuallyRevealed =
-    isAdult &&
-    adult.allowed &&
-    adult.blurred &&
+    isProtected &&
+    canReveal &&
+    (isUncertain || adult.blurred) &&
     Boolean(resolvedKey && adult.revealedKeys.has(resolvedKey));
 
   // A recycled card — a grid re-rendering with new data — must not inherit the
@@ -72,24 +82,31 @@ export const Poster: React.FC<PosterProps> = ({
 
   const showControls = allowIndividualReveal !== undefined ? allowIndividualReveal : showRevealControl;
   const badge =
-    isAdult && showControls ? (
+    isProtected && showControls ? (
       <div
         className={`cs-poster-privacy${isBlurred ? ' cs-poster-privacy--blurred' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         {isBlurred && (
-          <span className="adult-badge" title="Adult / NSFW content (18+)">
+          <span
+            className="adult-badge"
+            title={
+              isUncertain
+                ? 'May contain mature themes — click Unblur to view artwork'
+                : 'Adult / NSFW content (18+)'
+            }
+          >
             18+
           </span>
         )}
-        {adult.allowed && (isBlurred || isIndividuallyRevealed) && (
+        {canReveal && (isBlurred || isIndividuallyRevealed) && (
           <button
             type="button"
             className="cs-poster-privacy__btn"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (isBlurred) revealAdultItem(resolvedKey);
+              if (isBlurred) revealAdultItem(resolvedKey, { allowWhenOff: isUncertain });
               else hideAdultItem(resolvedKey);
             }}
             title={

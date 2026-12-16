@@ -155,16 +155,24 @@ export const useAdultMode = useAdultState;
 export const isAdultItemBlurred = (
   adult: Pick<AdultState, 'allowed' | 'blurred' | 'revealedKeys'>,
   itemKeyOrIsAdult?: string | boolean | null,
-  maybeItemKey?: string | null
+  maybeItemKey?: string | null,
+  options?: { allowWhenOff?: boolean }
 ): boolean => {
+  const allowWhenOff = Boolean(options?.allowWhenOff);
   if (typeof itemKeyOrIsAdult === 'boolean') {
     if (!itemKeyOrIsAdult) return false;
-    if (!adult.allowed) return true;
+    if (!adult.allowed) {
+      if (allowWhenOff && maybeItemKey && adult.revealedKeys.has(maybeItemKey)) return false;
+      return true;
+    }
     if (!adult.blurred) return false;
     if (maybeItemKey && adult.revealedKeys.has(maybeItemKey)) return false;
     return true;
   }
-  if (!adult.allowed) return true;
+  if (!adult.allowed) {
+    if (allowWhenOff && itemKeyOrIsAdult && adult.revealedKeys.has(itemKeyOrIsAdult)) return false;
+    return true;
+  }
   if (!adult.blurred) return false;
   if (itemKeyOrIsAdult && adult.revealedKeys.has(itemKeyOrIsAdult)) return false;
   return true;
@@ -172,10 +180,15 @@ export const isAdultItemBlurred = (
 
 /**
  * Reveals an individual adult item's visual assets for the current session.
- * Refused when adult content is not permitted for the session (§129.4).
+ * Confirmed adult items are refused when adult content is off (§129.4);
+ * uncertain heuristic matches (`allowWhenOff: true`) can still be revealed by click.
  */
-export const revealAdultItem = (itemKey: string): void => {
-  if (!itemKey || !state.allowed) return;
+export const revealAdultItem = (
+  itemKey: string,
+  options?: { allowWhenOff?: boolean }
+): void => {
+  if (!itemKey) return;
+  if (!state.allowed && !options?.allowWhenOff) return;
   if (state.revealedKeys.has(itemKey)) return;
   const next = new Set(state.revealedKeys);
   next.add(itemKey);

@@ -10,10 +10,12 @@
  */
 import assert from 'node:assert/strict';
 import {
+  classifyAdultMedia,
   evaluateAdultSessionState,
   filterAdultItems,
   isAdultGenreOrTag,
   isAdultMedia,
+  isUncertainAdultMedia,
   isSensitiveDescription,
   isSensitiveRow,
   isSensitiveRowLabel,
@@ -86,66 +88,67 @@ test('explicit titles are recognised; ordinary titles with loaded words are not'
     'Naruto (18)',
     '18+ Years Later',
     '18+ Hours of Adventure',
-    'xXx',
-    'xXx (2002)',
-    'xXx: State of the Union',
-    'xXx: Return of Xander Cage',
-    'Super Bowl XXX',
-    'WrestleMania XXX',
   ]) {
     assert.equal(isSensitiveTitle(title), false, title);
   }
 });
 
-test('mainstream movies with 18, xxx, adult slugs, or casual NSFW quotes are not filtered out', () => {
+test('uncertain text-only matches are kept visible (blurred) rather than omitted, with no hardcoded titles', () => {
   assert.equal(isAdultGenreOrTag('Uncensored'), false);
   assert.equal(
-    isAdultMedia({ name: 'Young Adult', url: 'https://site.example/movie/young-adult/' }),
-    false
+    classifyAdultMedia({ name: 'Young Adult', url: 'https://site.example/movie/young-adult/' }),
+    'none'
   );
   assert.equal(
-    isAdultMedia({ name: 'Adult World', url: 'https://site.example/movie/adult-world/' }),
-    false
+    classifyAdultMedia({ name: 'Adult World', url: 'https://site.example/movie/adult-world/' }),
+    'none'
   );
   assert.equal(
-    isAdultMedia({
-      name: 'xXx: Return of Xander Cage',
-      url: 'https://site.example/movie/xxx-return-of-xander-cage/',
-      plot: 'Xander Cage returns in xXx: Return of Xander Cage to recover a weapon.',
-    }),
-    false
-  );
-  assert.equal(
-    isAdultMedia({
+    classifyAdultMedia({
       name: 'The Long Wait',
       plot: 'After 18+ years in prison, Alex (18) and his family reunite.',
     }),
-    false
+    'none'
   );
   assert.equal(
-    isAdultMedia({
+    classifyAdultMedia({
       name: 'Office Chaos',
       description: 'A workplace comedy about an NSFW meme going viral.',
     }),
-    false
+    'none'
   );
-  // Authoritative `adult: false` protects mainstream titles with edgy names.
+
+  // Any current or future title merely containing words like 18+/xxx/nsfw/porn
+  // without authoritative adult signals is classified 'uncertain' — NOT omitted
+  // by filterAdultItems, so users can still view/stream it with click-to-unblur.
+  const ambiguous = [
+    { name: 'xXx: Return of Xander Cage', url: 'https://site.example/movie/xxx-return-of-xander-cage/' },
+    { name: '18+ Future Drama (2028)', apiName: 'Cinemeta' },
+    { name: 'Future Comedy About Porno (2029)', apiName: 'Cinemeta' },
+  ];
+  for (const item of ambiguous) {
+    assert.equal(classifyAdultMedia(item), 'uncertain', item.name);
+    assert.equal(isUncertainAdultMedia(item), true, item.name);
+    assert.equal(isAdultMedia(item), false, item.name);
+  }
+  assert.equal(filterAdultItems(ambiguous, false).length, ambiguous.length);
+
+  // Authoritative `adult: false` clears even uncertain text heuristics.
+  assert.equal(classifyAdultMedia({ name: '18+ Future Drama', adult: false }), 'none');
+
+  // Definitive adult items (adult: true, adult-only provider, adult platform,
+  // explicit adult URL segment, explicit adult tag) are still omitted when off.
   assert.equal(
-    isAdultMedia({ name: 'Zack and Miri Make a Porno', adult: false }),
-    false
+    classifyAdultMedia({ name: 'Graduate (2026) Hindi ULLU Web Series' }),
+    'adult'
   );
   assert.equal(
-    isAdultMedia({ name: '18+ Journey of Love', adult: false }),
-    false
-  );
-  // Explicit adult URLs and adult-only providers still get caught.
-  assert.equal(
-    isAdultMedia({ name: 'Sample Clip', url: 'https://site.example/adult/clip-1' }),
-    true
+    classifyAdultMedia({ name: 'Sample Clip', url: 'https://site.example/adult/clip-1' }),
+    'adult'
   );
   assert.equal(
-    isAdultMedia({ name: 'Sample Clip', adult: false, apiName: 'KanAV' }, new Set(['KanAV'])),
-    true
+    classifyAdultMedia({ name: 'Sample Clip', adult: false, apiName: 'KanAV' }, new Set(['KanAV'])),
+    'adult'
   );
 });
 
@@ -232,14 +235,15 @@ assert.equal(isAdultMedia({ name: 'Hot 100', url: 'https://example.com/hot-100-s
 
   const sample = [
     { name: 'Dune: Part Two', apiName: 'Cinemeta' },
-    { name: '18+ Isla 2026', apiName: '9kMovies' },
+    { name: 'Graduate (2026) Hindi ULLU Web Series', apiName: '9kMovies' },
     { name: 'Sample Clip', apiName: 'KanAV' },
+    { name: '18+ Future Drama', apiName: 'Cinemeta' },
   ];
   assert.deepEqual(
     filterAdultItems(sample, false, adultProviders).map((i) => i.name),
-    ['Dune: Part Two']
+    ['Dune: Part Two', '18+ Future Drama']
   );
-  assert.equal(filterAdultItems(sample, true, adultProviders).length, 3);
+  assert.equal(filterAdultItems(sample, true, adultProviders).length, 4);
 });
 
 test('PRD Update: saved preference enabled, startup prompt not suppressed asks Blur vs Unblur', () => {

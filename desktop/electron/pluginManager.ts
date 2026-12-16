@@ -99,6 +99,7 @@ import {
 } from './cs3/providerRecovery.js';
 import { describeError } from '../src/utils/errors.ts';
 import {
+  isAdultMedia,
   isSensitiveRow,
   isSensitiveRowLabel,
   isSensitiveTitle,
@@ -3551,19 +3552,28 @@ export class PluginManager {
 
   /**
    * Explicit 18+ titles, removed while adult content is off.
+   *
+   * - Adult-only provider: returns nothing.
+   * - Mixed provider (e.g. 9kMovies): strips explicit 18+ titles mixed into general rows.
+   * - General provider: drops only definitively adult items (`adult: true`, `NSFW` type,
+   *   adult-only platforms); ambiguous title words are kept visible and blurred in the UI.
    */
   private withoutAdultTitles<T extends { name: string; type?: string; adult?: boolean }>(
     provider: string,
     items: T[]
   ): T[] {
     if (this.adultAllowed()) return items;
-    if (this.providerAdultKind(provider) === 'adult') return [];
-    return items.filter(
-      (item) =>
-        !item.adult &&
-        String(item.type ?? '').toUpperCase() !== 'NSFW' &&
-        !isSensitiveTitle(item.name)
-    );
+    const kind = this.providerAdultKind(provider);
+    if (kind === 'adult') return [];
+    if (kind === 'mixed') {
+      return items.filter(
+        (item) =>
+          !item.adult &&
+          String(item.type ?? '').toUpperCase() !== 'NSFW' &&
+          !isSensitiveTitle(item.name)
+      );
+    }
+    return items.filter((item) => !isAdultMedia(item));
   }
 
   /**
