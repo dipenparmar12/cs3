@@ -84,8 +84,11 @@ interface RepositoryCatalogProps {
   listings?: ReadonlyMap<string, SitePlugin[] | null>;
   /** `ext:<name>` targets with a queued or running job. */
   activeTargets?: ReadonlySet<string>;
+  /** Extensions explicitly uninstalled or excluded from bulk install. */
+  uninstalledExtensions?: ReadonlySet<string>;
+  bulkExcludedExtensions?: ReadonlySet<string>;
   /** Installs everything a search matched (`catalogInstall.ts`). */
-  onInstallMatching?(plan: CatalogInstallPlan): void;
+  onInstallMatching?(plan: CatalogInstallPlan, excludedExtensionNames?: string[]): void;
   onRetryJobs?(ids: string[]): void;
 }
 
@@ -189,6 +192,8 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
   onInstallAll,
   listings,
   activeTargets,
+  uninstalledExtensions,
+  bulkExcludedExtensions,
   onInstallMatching,
   onRetryJobs,
 }) => {
@@ -312,6 +317,25 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
     () => new Set(tree.flatMap((repository) => repository.extensions.map((extension) => extension.internalName))),
     [tree]
   );
+  const disabledRepoUrls = useMemo(
+    () =>
+      new Set(
+        tree
+          .filter((repository) => repository.enabled === false)
+          .flatMap((repository) => [repository.url, repository.id].filter((v): v is string => Boolean(v)))
+          .map(normalizeRepoUrl)
+      ),
+    [tree]
+  );
+  const disabledExtensions = useMemo(
+    () =>
+      new Set(
+        tree.flatMap((repository) =>
+          repository.extensions.filter((ext) => ext.enabled === false).map((ext) => ext.internalName)
+        )
+      ),
+    [tree]
+  );
   const plan = useMemo(
     () =>
       narrowed && onInstallMatching
@@ -321,15 +345,34 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
               name: repository.name,
               matchedItself: namesRepository(repository),
               plugins: listings?.get(repository.rawRepoUrl) ?? null,
+              disabled:
+                disabledRepoUrls.has(normalizeRepoUrl(repository.rawRepoUrl)) ||
+                disabledRepoUrls.has(normalizeRepoUrl(repository.url)),
             })),
             query: filters.query,
             installed: installedNames,
             active: activeTargets ?? new Set(),
             adultAllowed,
+            disabledExtensions,
+            uninstalledExtensions,
+            bulkExcludedExtensions,
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [narrowed, visible, listings, filters.query, installedNames, activeTargets, adultAllowed, onInstallMatching]
+    [
+      narrowed,
+      visible,
+      listings,
+      filters.query,
+      installedNames,
+      activeTargets,
+      adultAllowed,
+      disabledRepoUrls,
+      disabledExtensions,
+      uninstalledExtensions,
+      bulkExcludedExtensions,
+      onInstallMatching,
+    ]
   );
 
   /** The repository whose details are open, catalogued or added by the viewer. */

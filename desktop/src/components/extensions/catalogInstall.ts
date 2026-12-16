@@ -31,6 +31,8 @@ export interface CatalogRepository {
   matchedItself: boolean;
   /** Its stored plugin list, or null when it has never been read. */
   plugins: SitePlugin[] | null;
+  /** True when the user explicitly disabled this repository. */
+  disabled?: boolean;
 }
 
 export interface CatalogInstallItem {
@@ -43,7 +45,14 @@ export interface CatalogInstallPlan {
   items: CatalogInstallItem[];
   /** Repositories queued whole because their extensions are not known yet. */
   unread: Array<{ url: string; name: string }>;
-  excluded: { installed: number; queued: number; down: number; adult: number; duplicate: number };
+  excluded: {
+    installed: number;
+    queued: number;
+    down: number;
+    adult: number;
+    duplicate: number;
+    userExcluded: number;
+  };
   /** How many repositories contribute something. */
   repositories: number;
 }
@@ -68,20 +77,34 @@ export function planCatalogInstall(input: {
   /** `ext:<internalName>` targets with a queued or running job. */
   active: ReadonlySet<string>;
   adultAllowed: boolean;
+  /** Repository URLs the user explicitly turned off. */
+  disabledRepositories?: ReadonlySet<string>;
+  /** Extensions the user explicitly turned off, uninstalled, or excluded from bulk install. */
+  disabledExtensions?: ReadonlySet<string>;
+  uninstalledExtensions?: ReadonlySet<string>;
+  bulkExcludedExtensions?: ReadonlySet<string>;
 }): CatalogInstallPlan {
   const plan: CatalogInstallPlan = {
     items: [],
     unread: [],
-    excluded: { installed: 0, queued: 0, down: 0, adult: 0, duplicate: 0 },
+    excluded: { installed: 0, queued: 0, down: 0, adult: 0, duplicate: 0, userExcluded: 0 },
     repositories: 0,
   };
   const seen = new Set<string>();
 
   for (const repository of input.repositories) {
+    if (repository.disabled || input.disabledRepositories?.has(repository.url)) {
+      plan.excluded.userExcluded += repository.plugins ? repository.plugins.length : 1;
+      continue;
+    }
     if (repository.plugins === null) {
       if (repository.matchedItself) {
-        plan.unread.push({ url: repository.url, name: repository.name });
-        plan.repositories++;
+        if (input.active.has(`repo:${repository.url}`)) {
+          plan.excluded.queued++;
+        } else {
+          plan.unread.push({ url: repository.url, name: repository.name });
+          plan.repositories++;
+        }
       }
       continue;
     }
@@ -98,7 +121,13 @@ export function planCatalogInstall(input: {
       seen.add(name);
       if (input.installed.has(name)) plan.excluded.installed++;
       else if (input.active.has(`ext:${name}`)) plan.excluded.queued++;
-      else if (plugin.status === 0) plan.excluded.down++;
+      else if (
+        input.disabledExtensions?.has(name) ||
+        input.uninstalledExtensions?.has(name) ||
+        input.bulkExcludedExtensions?.has(name)
+      ) {
+        plan.excluded.userExcluded++;
+      } else if (plugin.status === 0) plan.excluded.down++;
       else if (!input.adultAllowed && isAdultOnlyPlugin(plugin)) plan.excluded.adult++;
       else {
         plan.items.push({ plugin, repositoryUrl: repository.url, repositoryName: repository.name });
@@ -115,6 +144,7 @@ export function describeExclusions(excluded: CatalogInstallPlan['excluded']): st
   const parts: string[] = [];
   if (excluded.installed) parts.push(`${excluded.installed} installed`);
   if (excluded.queued) parts.push(`${excluded.queued} already queued`);
+  if (excluded.userExcluded) parts.push(`${excluded.userExcluded} excluded by you`);
   if (excluded.down) parts.push(`${excluded.down} marked down`);
   if (excluded.adult) parts.push(`${excluded.adult} adult`);
   if (excluded.duplicate) parts.push(`${excluded.duplicate} listed twice`);

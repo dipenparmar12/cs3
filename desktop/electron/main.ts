@@ -885,6 +885,7 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
             : 'Nothing new to install',
         ];
         if (plan.alreadyInstalled > 0) parts.push(`${plan.alreadyInstalled} already installed`);
+        if (plan.userExcluded > 0) parts.push(`${plan.userExcluded} excluded by your preferences`);
         if (plan.skipped > 0) parts.push(`${plan.skipped} adult skipped`);
         return { ok: true, message: `${plan.name}: ${parts.join(', ')}` };
       }

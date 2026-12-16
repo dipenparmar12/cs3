@@ -397,6 +397,8 @@ const SETTINGS_KEY_DISABLED_PROVIDERS = 'cs3_disabled_providers';
  */
 const SETTINGS_KEY_DISABLED_REPOSITORIES = 'cs3_disabled_repositories';
 const SETTINGS_KEY_DISABLED_EXTENSIONS = 'cs3_disabled_extensions';
+const SETTINGS_KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
+const SETTINGS_KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
 /** Shared with `BootstrapService`; both read the one user decision. */
 const SETTINGS_KEY_ADULT_ENABLED = 'cs3_adult_content_enabled';
 
@@ -902,6 +904,8 @@ export class PluginManager {
   private readonly disabledProviders: DisabledSet;
   private readonly disabledRepositories: DisabledSet;
   private readonly disabledExtensions: DisabledSet;
+  private readonly uninstalledExtensions: DisabledSet;
+  private readonly bulkExcludedExtensions: DisabledSet;
 
   private providers = new Map<string, ExtensionProvider>();
   /** Names an extension tried to register that another extension already held. */
@@ -989,6 +993,8 @@ export class PluginManager {
     this.disabledProviders = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_PROVIDERS);
     this.disabledRepositories = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_REPOSITORIES);
     this.disabledExtensions = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_EXTENSIONS);
+    this.uninstalledExtensions = new DisabledSet(datastore, SETTINGS_KEY_UNINSTALLED_EXTENSIONS);
+    this.bulkExcludedExtensions = new DisabledSet(datastore, SETTINGS_KEY_BULK_EXCLUDED_EXTENSIONS);
     this.sidecar = sidecar ?? new SidecarSupervisor();
     this.pluginsDir = app
       ? path.join(app.getPath('userData'), 'extensions')
@@ -1466,6 +1472,7 @@ export class PluginManager {
     plugins: SitePlugin[];
     skipped: number;
     alreadyInstalled: number;
+    userExcluded: number;
   }> {
     let result: RepositoryFetchResult;
     try {
@@ -1479,6 +1486,20 @@ export class PluginManager {
         plugins: [],
         skipped: 0,
         alreadyInstalled: 0,
+        userExcluded: 0,
+      };
+    }
+
+    if (this.disabledRepositories.has(repoUrl) || this.disabledRepositories.has(result.repositoryUrl)) {
+      return {
+        ok: true,
+        message: `${result.name}: skipped because this repository is turned off`,
+        name: result.name,
+        repositoryUrl: result.repositoryUrl,
+        plugins: [],
+        skipped: 0,
+        alreadyInstalled: 0,
+        userExcluded: result.plugins.length,
       };
     }
 
@@ -1491,7 +1512,17 @@ export class PluginManager {
     // Already installed is not a failure and not work: re-downloading an
     // archive the user already has would make "install the rest of this
     // repository" cost as much as installing all of it.
-    const plugins = targets.filter((plugin) => !this.installedPlugins.has(plugin.internalName));
+    const notInstalled = targets.filter((plugin) => !this.installedPlugins.has(plugin.internalName));
+    const alreadyInstalled = targets.length - notInstalled.length;
+    // Respect explicit user decisions: never reinstall or re-enable extensions
+    // the user disabled, uninstalled, or excluded from bulk install.
+    const plugins = notInstalled.filter(
+      (plugin) =>
+        !this.disabledExtensions.has(plugin.internalName) &&
+        !this.uninstalledExtensions.has(plugin.internalName) &&
+        !this.bulkExcludedExtensions.has(plugin.internalName)
+    );
+    const userExcluded = notInstalled.length - plugins.length;
 
     this.installedRepoUrls.add(result.repositoryUrl);
     clearRemovedRepository(this.datastore, result.repositoryUrl);
@@ -1504,7 +1535,8 @@ export class PluginManager {
       repositoryUrl: result.repositoryUrl,
       plugins,
       skipped,
-      alreadyInstalled: targets.length - plugins.length,
+      alreadyInstalled,
+      userExcluded,
     };
   }
 
@@ -1845,6 +1877,8 @@ export class PluginManager {
           // plugin later; a repository's plugin list does not always carry it.
           meta: { ...plugin, repositoryUrl: repoUrl },
         });
+        this.uninstalledExtensions.set([plugin.internalName], true);
+        this.bulkExcludedExtensions.set([plugin.internalName], true);
         this.persist();
         // Only now that the record names the new archive can the old one go.
         this.sweepDisplacedArchives();
@@ -1933,6 +1967,7 @@ export class PluginManager {
       if (record.filePath) this.rememberDisplaced(record.filePath);
     }
     this.installedPlugins.delete(internalName);
+    this.uninstalledExtensions.set([internalName], false);
     this.persist();
 
     // An uninstalled extension must not keep a stored "disabled" decision.
