@@ -106,7 +106,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
@@ -195,7 +195,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
@@ -208,7 +208,7 @@ jobs:
           xvfb xauth libgtk-3-0 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libnotify4
           libgbm1 libasound2 libdrm2 libxkbcommon0 xdg-utils
       - name: Cache media archives
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .cache/media-runtime
           key: media-${{ matrix.label }}-${{ hashFiles('tools/package/build-media-runtime.mjs') }}
