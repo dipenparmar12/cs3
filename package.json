@@ -1,0 +1,31 @@
+{
+  "name": "cs3-root",
+  "private": true,
+  "description": "Root entry point: forwards scripts to desktop/ so you do not need to cd into it. All dependencies live in desktop/package.json.",
+  "scripts": {
+    "setup": "cd desktop && bun run setup",
+    "doctor": "cd desktop && bun run doctor",
+    "dev": "cd desktop && bun run dev",
+    "build": "cd desktop && bun run build",
+    "typecheck": "cd desktop && bun run typecheck",
+    "preview": "cd desktop && bun run preview",
+    "test": "cd desktop && bun run test",
+    "test:electron": "cd desktop && bun run test:electron",
+    "lint": "cd desktop && bunx oxlint",
+    "icons": "cd desktop && bun run icons",
+    "build:runtime": "cd desktop && bun run build:runtime",
+    "build:media": "cd desktop && bun run build:media",
+    "electron:build": "cd desktop && bun run electron:build",
+    "dist": "cd desktop && bun run dist",
+    "dist:win": "cd desktop && bun run dist:win",
+    "dist:win:fast": "cd desktop && bun run dist:win:fast",
+    "dist:installer": "cd desktop && bun run dist:installer",
+    "dist:portable": "cd desktop && bun run dist:portable",
+    "dist:zip": "cd desktop && bun run dist:zip",
+    "dist:mac": "cd desktop && bun run dist:mac",
+    "dist:linux": "cd desktop && bun run dist:linux",
+    "audit:providers": "cd desktop && bun run audit:providers",
+    "e2e:providers": "cd desktop && bun run e2e:providers",
+    "e2e:search": "cd desktop && bun run e2e:search"
+  }
+}
