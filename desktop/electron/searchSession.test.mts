@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setImmediate as tick } from 'node:timers/promises';
+import { SearchSessionManager, type SearchSnapshot } from './searchSession.ts';
+import { SearchScopeStore } from './searchScope.ts';
+import { DEFAULT_PROVIDER_LIMIT, initialProviderLimit } from '../src/types/api.ts';
+import { PrivacyMode } from './cs3/privacyMode.ts';
+import { ProviderSearchQueue } from './cs3/providerSearchQueue.ts';
+import { runAsProfile } from './profiles/profileContext.ts';
+import type { ProviderSearchOutcome } from './pluginManager.ts';
+import type { SearchOptions } from '../src/types/api.ts';
+
+function fixture(size: number) {
+  const providers = Array.from({ length: size }, (_, i) => `P${i + 1}`);
+  const state = {
+    providers, natives: [] as string[], limit: '' as string, adult: false, scoped: [] as string[],
+    indexers: [] as string[], calls: [] as string[], catalogueCalls: 0, peak: 0,
+    revisions: new Map<string, string>(),
+    matches: new Map<string, string>(),
+    failures: new Map<string, string>(),
+    snapshots: [] as SearchSnapshot[],
+    onUpdate: (_snapshot: SearchSnapshot) => {},
+  };
+  let active = 0;
+  const search = async (provider: string) => {
+    state.calls.push(provider);
+    state.peak = Math.max(++active, state.peak);
+    await tick();
+    active--;
+    const name = state.matches.get(provider);
+    return {
+      provider, latencyMs: 1, error: state.failures.get(provider),
+      results: name ? [{ name, apiName: provider, url: `cs3ext://${provider}/work` }] : [],
+    };
+  };
+  const catalogue = async () => { state.catalogueCalls++; return []; };
+  const concurrency = () => 8;
+  const queue = new ProviderSearchQueue(concurrency);
+  const revision = (name: string) => state.revisions.get(name) ?? '1';
+  const manager = new SearchSessionManager({
+    plugins: {
+      listEnabledProviders: async () => state.providers,
+      adultContentAllowed: () => state.adult,
+      searchConcurrency: concurrency,
+      providerRevision: revision,
+      rankForSearch: (names: string[]) => names.reverse(),
+      searchQueue: queue,
+      searchEach: (q: string, names: string[], record: (o: ProviderSearchOutcome) => void, signal: AbortSignal) =>
+        queue.each(q, names, { adult: state.adult, revision }, search, record, signal),
+    },
+    registry: {
+      getConfigs: () => state.indexers.map((id) => ({ id, enabled: true })),
+      search: async () => assert.fail('An override must exclude indexers'),
+    },
+    cinemeta: { search: catalogue }, metadata: { search: catalogue },
+    scope: new SearchScopeStore({
+      getObject: () => ({ providers: state.scoped, indexers: state.indexers }),
+    } as unknown as ConstructorParameters<typeof SearchScopeStore>[0]),
+    natives: {
+      enabledProviderNames: () => state.natives,
+      byName: (name: string) => ({
+        capabilities: () => ({ search: true }),
+        search: async () => (await search(name)).results,
+      }),
+      searchRevision: 'native:1',
+    },
+    initialLimit: () => initialProviderLimit(state.limit),
+    onResults: () => {},
+  } as unknown as ConstructorParameters<typeof SearchSessionManager>[0]);
+  const start = (options?: SearchOptions) => new Promise<SearchSnapshot>((resolve) => {
+    manager.setNotifier((snapshot) => {
+      state.snapshots.push(snapshot);
+      state.onUpdate(snapshot);
+      if (snapshot.done) resolve(snapshot);
+    });
+    manager.start('ABC', options);
+  });
+  return { state, start, manager };
+}
+
+test('empty, missing and per-search scopes do not leak catalogues or stored indexers', async () => {
+  const { state, start } = fixture(100);
+  state.indexers = ['I'];
+  const empty = await start({ providers: [], exact: { title: 'ABC', url: 'catalogue' } });
+  assert.deepEqual(empty.results, []);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.remainingProviders, 0);
+  const scoped = await start({ providers: ['P1', 'P1', 'missing'] });
+  assert.deepEqual(scoped.scope.missingProviders, ['missing']);
+  assert.deepEqual(state.calls, ['P1']);
+  assert.equal(state.catalogueCalls, 0);
+});
+
+test('a picked suggestion and unrelated rows cannot stop the walk, a matching provider can', async () => {
+  const { state, start } = fixture(1000);
+  state.matches.set('P1000', 'ABC 2');
+  state.matches.set('P999', 'Front page');
+  state.matches.set('P970', 'ABC');
+  const result = await start({ exact: { title: 'ABC', url: 'catalogue' } });
+  assert.equal(state.calls[0], 'P1000');
+  assert.equal(state.calls.length, 40);
+  assert.equal(result.remainingProviders, 960);
+  assert.equal(result.results[0].apiName, 'P970');
+  assert.ok(state.snapshots.some((s) => !s.done && s.results.some((r) => r.apiName === 'P1000')));
+  assert.equal(state.peak, 8);
+});
+
+test('a repeat reuses completed results, but a changed revision, scope or adult gate invalidates them', async () => {
+  const { state, start } = fixture(20);
+  state.scoped = ['P1', 'P2'];
+  state.matches.set('P2', 'ABC');
+  await start();
+  state.calls.length = 0;
+  const cached = await start();
+  assert.equal(cached.results[0].apiName, 'P2');
+  assert.ok(cached.outcomes.every((o) => o.cached));
+  assert.deepEqual(state.calls, []);
+  state.revisions.set('P2', '2');
+  await start();
+  assert.deepEqual(state.calls, ['P2']);
+  state.scoped = ['P1'];
+  const narrower = await start();
+  assert.equal(narrower.results.length, 0);
+  state.adult = true;
+  await start();
+  await start({ refresh: true });
+  assert.deepEqual(state.calls, ['P2', 'P1', 'P1']);
+});
+
+test('manual expansion preserves cards, advances, retries only failures and respects current scope', async () => {
+  const { state, start } = fixture(1000);
+  state.matches.set('P1000', 'ABC');
+  state.failures.set('P999', 'Timed out');
+  const first = await start();
+  assert.equal(first.remainingProviders, 990);
+  const second = await start({ extend: { id: first.id, count: 20 } });
+  assert.equal(second.remainingProviders, 970);
+  assert.equal(second.results[0].apiName, 'P1000');
+  assert.equal(state.catalogueCalls, 2);
+  assert.equal(new Set(state.calls).size, 30);
+  state.failures.clear();
+  const retry = await start({ extend: { id: second.id, count: 'retry' } });
+  assert.equal(retry.remainingProviders, 970);
+  assert.equal(state.calls.length, 31);
+  assert.equal(state.calls.at(-1), 'P999');
+  state.scoped = ['P1', 'P2', 'P999'];
+  state.providers = state.providers.filter((name) => name !== 'P1');
+  const all = await start({ extend: { id: retry.id, count: 'all' } });
+  assert.equal(all.remainingProviders, 0);
+  assert.equal(all.results.length, 0);
+  assert.equal(state.calls.length, 32);
+  assert.equal(state.calls.at(-1), 'P2');
+});
+
+test('replaying does not renew the timeout, no-match or positive cache', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const { state, start } = fixture(3);
+  state.matches.set('P1', 'Front page');
+  state.failures.set('P2', 'Timeout');
+  await start();
+  state.calls.length = 0;
+  await start();
+  assert.deepEqual(state.calls, []);
+  now += 60_000;
+  await start();
+  assert.deepEqual(state.calls, ['P2']);
+  now += 9 * 60_000;
+  await start();
+  assert.deepEqual(state.calls, ['P2', 'P3', 'P2']);
+  now += 20 * 60_000;
+  await start();
+  assert.deepEqual(state.calls.slice(-3), ['P3', 'P2', 'P1']);
+});
+
+test('an in-flight cancellation stops the queue, drops late answers and a continuation reuses settled results', async () => {
+  const { state, start, manager } = fixture(1000);
+  state.matches.set('P1000', 'ABC');
+  state.onUpdate = (s) => { if (!s.done && s.results.length) manager.cancel(s.id); };
+  const first = await start();
+  assert.ok(first.cancelled);
+  await tick();
+  assert.equal(state.calls.length, 8);
+  assert.equal(first.remainingProviders, 999);
+  assert.equal(state.snapshots.at(-1)?.cancelled, true);
+  state.onUpdate = () => {};
+  const next = await start({ extend: { id: first.id, count: 10 } });
+  assert.equal(next.remainingProviders, 989);
+  assert.equal(state.calls.filter((name) => name === 'P1000').length, 1);
+});
+
+test('private searches and viewer changes never reuse another session', async () => {
+  const { state, start, manager } = fixture(1);
+  const privacy = new PrivacyMode({ getBool: () => false, setBool: () => {} });
+  privacy.onClearSession(() => manager.clearSession());
+  const first = await start();
+  await runAsProfile('second', async () => {
+    await assert.rejects(start({ extend: { id: first.id, count: 'all' } }));
+    await start();
+  });
+  privacy.setActive(true);
+  await start();
+  await start();
+  privacy.setActive(false);
+  await start();
+  assert.equal(state.calls.length, 5);
+});
+
+test('native and extension searches share the configured lanes, and exhaustive mode finishes', async () => {
+  const { state, start } = fixture(200);
+  state.natives = Array.from({ length: 60 }, (_, i) => `N${i}`);
+  state.matches.set('N0', 'ABC');
+  state.limit = 'all';
+  const result = await start();
+  assert.equal(result.remainingProviders, 0);
+  assert.equal(state.peak, 8);
+  assert.equal(new Set(state.calls).size, 260);
+  assert.equal(result.results[0].apiName, 'N0');
+});
+
+test('empty automatic searches stay bounded at scale and the user can reach every remaining provider once', async () => {
+  for (const size of [100, 500, 1000, 2000]) {
+    const { state, start } = fixture(size);
+    const begin = performance.now();
+    const first = await start();
+    const maximum = DEFAULT_PROVIDER_LIMIT;
+    assert.equal(state.calls.length, maximum);
+    assert.match(first.emptyReason!, /so far/);
+    assert.equal(first.remainingProviders, size - maximum);
+    const repeated = await start();
+    assert.equal(state.calls.length, maximum);
+    assert.equal(state.catalogueCalls, 2);
+    const last = await start({ extend: { id: repeated.id, count: 'all' } });
+    assert.equal(last.remainingProviders, 0);
+    assert.equal(last.settled, size + 2);
+    assert.doesNotMatch(last.emptyReason!, /so far/);
+    assert.equal(new Set(state.calls).size, size);
+    assert.equal(state.calls.length, size);
+    assert.equal(state.peak, 8);
+    console.log(`${size} providers: ${maximum} automatic, 0 repeat, ${size - maximum} additional, peak ${state.peak}, ${Math.round(performance.now() - begin)} ms (local stubs)`);
+  }
+});
