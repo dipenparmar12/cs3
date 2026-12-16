@@ -846,58 +846,63 @@ export const SearchView: React.FC<SearchViewProps> = ({
       )}
 
       {filtered.length === 0 ? (
-        <div className="search-empty">
-          {sourceFilter !== 'all' || activeTab !== 'all' || hiddenProviders.length > 0 ? (
-            <>
-              <p>
-                Nothing matched
-                {activeTab !== 'all'
-                  ? ` in ${TYPE_TABS.find((t) => t.id === activeTab)?.label ?? activeTab}`
-                  : ''}
-                {sourceFilter !== 'all' ? ` from ${sourceFilter}` : ''}
-                {hiddenProviders.length > 0 && sourceFilter === 'all' && activeTab === 'all'
-                  ? ' after hiding providers'
-                  : ''}.
-              </p>
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  onUiChange((current) => ({
-                    ...current,
-                    sourceFilter: 'all',
-                    typeTab: 'all',
-                    hiddenProviders: [],
-                  }));
-                }}
-              >
-                Clear filters
-              </button>
-            </>
-          ) : (
-            /*
-              The reason, plus the one action that can change it.
-              `canWiden` means this title came from a scoped set of providers —
-              the sentence above has just said those had nothing, so offering to
-              ask the rest is the only useful next move, and it existed already
-              with no way to reach it from here.
-            */
-            <EmptyState
-              icon={SearchX}
-              title={running ? 'Still looking…' : search?.remainingProviders ? 'No matches yet' : 'Nothing found'}
-              description={
-                search?.emptyReason ??
-                (running
-                  ? 'The first sources are still answering. Results appear as each one replies.'
-                  : search?.cancelled ? 'Search stopped before all sources answered.' : 'Try a shorter query.')
-              }
-              action={
-                !running && scoped && !search?.remainingProviders && onSearchAllSources
-                  ? { label: 'Clear selection and search globally', onClick: onSearchAllSources }
-                  : undefined
-              }
-            />
+        <>
+          <div className="search-empty">
+            {sourceFilter !== 'all' || activeTab !== 'all' || hiddenProviders.length > 0 ? (
+              <>
+                <p>
+                  Nothing matched
+                  {activeTab !== 'all'
+                    ? ` in ${TYPE_TABS.find((t) => t.id === activeTab)?.label ?? activeTab}`
+                    : ''}
+                  {sourceFilter !== 'all' ? ` from ${sourceFilter}` : ''}
+                  {hiddenProviders.length > 0 && sourceFilter === 'all' && activeTab === 'all'
+                    ? ' after hiding providers'
+                    : ''}.
+                </p>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    onUiChange((current) => ({
+                      ...current,
+                      sourceFilter: 'all',
+                      typeTab: 'all',
+                      hiddenProviders: [],
+                    }));
+                  }}
+                >
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              /*
+                The reason, plus the one action that can change it.
+                `canWiden` means this title came from a scoped set of providers —
+                the sentence above has just said those had nothing, so offering to
+                ask the rest is the only useful next move, and it existed already
+                with no way to reach it from here.
+              */
+              <EmptyState
+                icon={SearchX}
+                title={running ? 'Still looking…' : search?.remainingProviders ? 'No matches yet' : 'Nothing found'}
+                description={
+                  search?.emptyReason ??
+                  (running
+                    ? 'The first sources are still answering. Results appear as each one replies.'
+                    : search?.cancelled ? 'Search stopped before all sources answered.' : 'Try a shorter query.')
+                }
+                action={
+                  !running && scoped && !search?.remainingProviders && onSearchAllSources
+                    ? { label: 'Clear selection and search globally', onClick: onSearchAllSources }
+                    : undefined
+                }
+              />
+            )}
+          </div>
+          {search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) && (
+            <SearchTail key={search.id} loading={running} onExtend={onExtend} />
           )}
-        </div>
+        </>
       ) : (
         <ResultGrid
           groups={groups}
@@ -907,11 +912,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
           onShowDead={() => setShowDead(true)}
           onSelectMedia={onSelectMedia}
           onPlayDirectly={onPlayDirectly}
+          tail={
+            search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) ? (
+              <SearchTail key={search.id} loading={running} onExtend={onExtend} />
+            ) : null
+          }
         />
-      )}
-
-      {search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) && (
-        <SearchTail key={search.id} loading={running} onExtend={onExtend} />
       )}
 
       {search && showSourceSummary && (
@@ -965,9 +971,25 @@ function SearchTail({ loading, onExtend }: { loading: boolean; onExtend: NonNull
       viewport.removeEventListener('wheel', wheel);
     };
   }, [loading, onExtend]);
+  const loadMore = () => {
+    if (requested.current || loading) return;
+    requested.current = true;
+    onExtend('scroll');
+  };
   return (
-    <div ref={tail} className="search-progress__line" role="status">
-      {loading && <><Loader2 size={12} className="spin" /> Checking more providers…</>}
+    <div
+      ref={tail}
+      className="search-progress__line"
+      role="status"
+      style={{ justifyContent: 'center' }}
+    >
+      {loading ? (
+        <><Loader2 size={12} className="spin" /> Checking more providers…</>
+      ) : (
+        <Button size="compact" variant="ambient" icon={ChevronDown} onClick={loadMore}>
+          Load more results
+        </Button>
+      )}
     </div>
   );
 }
@@ -986,33 +1008,41 @@ const ResultGrid: React.FC<{
   onShowDead: () => void;
   onSelectMedia: (item: SearchResponse) => void;
   onPlayDirectly?: (item: SearchResponse) => void;
-}> = ({ groups, openGroups, onToggleGroup, showDead, onShowDead, onSelectMedia, onPlayDirectly }) => {
+  /** Infinite-scroll sentinel rendered at the end of matching results, before `other`. */
+  tail?: React.ReactNode;
+}> = ({ groups, openGroups, onToggleGroup, showDead, onShowDead, onSelectMedia, onPlayDirectly, tail }) => {
   // One matching group and nothing to separate it from: a heading over the only
   // thing on screen is a label for the obvious. Non-matching (`other`) results
   // never take this shortcut, so filtering to a noise-only source still keeps
   // unrelated items collapsed instead of dumping them into the grid.
   if (isBareGroup(groups)) {
     return (
-      <Grid
-        items={groups[0].items}
-        showDead={showDead}
-        onShowDead={onShowDead}
-        onSelectMedia={onSelectMedia}
-        onPlayDirectly={onPlayDirectly}
-      />
+      <>
+        <Grid
+          items={groups[0].items}
+          showDead={showDead}
+          onShowDead={onShowDead}
+          onSelectMedia={onSelectMedia}
+          onPlayDirectly={onPlayDirectly}
+        />
+        {tail}
+      </>
     );
   }
+
+  const hasOther = groups.some((group) => group.id === 'other');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
       {groups.map((group) => {
         const open = openGroups[group.id] ?? group.defaultOpen;
         return (
-          <section
-            key={group.id}
-            className={group.id === 'other' && !open ? 'search-other' : undefined}
-            style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
-          >
+          <React.Fragment key={group.id}>
+            {group.id === 'other' && tail}
+            <section
+              className={group.id === 'other' && !open ? 'search-other' : undefined}
+              style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+            >
             <div className="search-section">
               <button
                 className="search-group__toggle"
@@ -1087,8 +1117,10 @@ const ResultGrid: React.FC<{
               </div>
             )}
           </section>
+          </React.Fragment>
         );
       })}
+      {!hasOther && tail}
     </div>
   );
 };
