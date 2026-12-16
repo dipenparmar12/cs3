@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-16
 
+- `11:36` **feat(release)**: Hardened `tools/package/release.mjs` with change detection since the latest `vX.Y.Z` tag, clean-tree/upstream-sync/merge-state guards, surgical `desktop/package.json` version edits, `--only` commit + atomic push, and unit/git tests (`release.test.mjs`).
 - `11:25` **docs**: Established `docs/CHANGELOG.md` and added project-level rule in `AGENTS.md` requiring compact daily session entries for all changes.
 - `11:21` **feat(sources)** (`6dcaae0`): Extracted missing stream file sizes from titles and URLs (`extractSizeBytes` / `resolveSourceSize`) in `contentService`, `SourcePanel`, and `SourcePicker`.
 - `11:20` **feat(ui) / fix(extensions)** (`99d32a8`, `d154739`): Synced extensions, updates, and search scope with the 18+ adult toggle; hid only adult-only extensions when off.
