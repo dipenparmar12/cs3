@@ -22,8 +22,20 @@ function fixture() {
     respond(code: number) { status = code; } };
 }
 
+test('consent is on by default and an unavailable service stays off', () => {
+  const defaults = fixture();
+  assert.deepEqual(defaults.service.settings().consent, { errors: true, usage: true, performance: true });
+  const unconfigured = new Telemetry({
+    version: '1.0.0', channel: 'stable', platform: 'win32', diagnosticsConfigured: false,
+    isPrivate: () => false,
+    store: { getString: () => '', setString: () => undefined },
+  });
+  assert.deepEqual(unconfigured.settings().consent, { errors: false, usage: false, performance: false });
+});
+
 test('consent is independent and private transitions discard unsent activity', async () => {
   const { service, bodies, hide } = fixture();
+  for (const key of ['errors', 'usage', 'performance'] as const) service.updateConsent(key, false);
   service.updateConsent('errors', true);
   assert.equal(service.permits('performance'), false);
   service.screenViewed('settings', true);
@@ -110,6 +122,8 @@ test('stacks drop messages, URLs and local roots while preserving spaced install
 
 test('diagnostics reports sanitized metadata, logs dependency failures, sends transactions, and flushes cleanly', async () => {
   const { service, hide } = fixture();
+  service.updateConsent('errors', false);
+  service.updateConsent('performance', false);
   const captured: Record<string, unknown>[] = [];
   let flushedWith: number | undefined;
   let loadCalls = 0;

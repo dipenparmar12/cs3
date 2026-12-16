@@ -97,7 +97,7 @@ To fill in source maps for a version whose upload failed: fix the token, then re
 
 ### Google Analytics (usage analytics)
 
-Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers still choose it themselves: Settings → Privacy, off by default (`PRIVACY.md`).
+Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers can turn it off: Settings → Privacy, on by default when the build includes the relay (`PRIVACY.md`).
 
 1. Google Analytics → Admin → Data streams → the stream (`G-DKBYRHZX4E` is the default the relay uses) → **Measurement Protocol API secrets** → Create. Copy the secret.
 2. Generate the relay and paste it into a new Apps Script project (script.google.com) as `Code.gs`:

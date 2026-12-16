@@ -457,7 +457,7 @@ Windows releases are being prepared for free code signing provided by [SignPath.
 
 Signed files are built by this repository's [release workflow](.github/workflows/release.yml) from the tagged source, and every signing request is approved by hand.
 
-**Privacy.** Optional error reports, performance diagnostics and usage analytics start off. Choose each separately in Settings → Privacy. Sharing pauses during Incognito and while adult content is enabled. Read the [privacy notice](PRIVACY.md) for data categories, recipients and controls.
+**Privacy.** Error reports, performance diagnostics and usage analytics start on when the service is configured in the build. Choose each separately in Settings → Privacy. Sharing pauses during Incognito and while adult content is enabled. Read the [privacy notice](PRIVACY.md) for data categories, recipients and controls.
 
 **Updates.** CloudStream checks GitHub after launch and daily while running. It downloads available updates in the background and verifies their SHA-256 checksums. On an installed Windows copy, choose **Restart to update** to run the installer silently. Other package types open the downloaded update for you to finish. Settings → About → Updates lets you disable downloads or automatic checks and choose a release channel.
 
