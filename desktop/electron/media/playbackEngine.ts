@@ -21,11 +21,16 @@ import {
   isTextSubtitle,
   planForAudioTrack,
 } from './decisionEngine.ts';
-import { MediaInspector, drmRequiresEme, transportFromUrl } from './mediaInspector.ts';
+import {
+  MediaInspector, drmRequiresEme, transportFromUrl, parseDashManifest, parseHlsManifest,
+  detectDrm, type InspectionResult,
+} from './mediaInspector.ts';
 import { SourceLease, type ResolvedSource } from './sourceLease.ts';
 import { drmFromProvider } from '../cs3/providerLinks.ts';
 import { describeError } from '../../src/utils/errors.ts';
-import type { InspectionStore } from './inspectionStore.ts';
+import { inspectionKey, type InspectionStore } from './inspectionStore.ts';
+import { isPrivateSession } from '../cs3/privacyMode.ts';
+import { currentProfileId } from '../profiles/profileContext.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import {
   PlaybackTelemetryStore,
@@ -95,6 +100,8 @@ export interface PlaybackEngineDeps {
    * bare, and a missing store costs a probe rather than correctness.
    */
   inspections?: InspectionStore;
+  /** Developer opt-in until the compatibility fixtures and rollout gates pass. */
+  compatibility?: boolean;
   fetchText: (url: string, bytes: number) => Promise<string | null>;
   /**
    * The first bytes of a URL as bytes, for reading an HLS segment's program
@@ -127,6 +134,8 @@ export interface PlaybackEngineDeps {
 export class PlaybackEngine {
   private capabilities: RendererCapabilities | null = null;
   private cache = new Map<string, CachedCapability>();
+  private pending = new Map<string, Promise<SourceCapabilityModel>>();
+  private compatibility: boolean;
   private inspector: MediaInspector;
   private host: HostEncodeCapability | null = null;
   /** Ring buffer of playback telemetry; see `PlaybackDiagnosticEvent`. */
@@ -157,6 +166,7 @@ export class PlaybackEngine {
 
   constructor(deps: PlaybackEngineDeps) {
     this.deps = deps;
+    this.compatibility = deps.compatibility ?? process.env.CS3_MEDIA_COMPATIBILITY === '1';
     this.inspector = new MediaInspector(
       () => deps.transcoder.resolveFfprobe(),
       (url) => deps.fetchText(url, MANIFEST_SNIFF_BYTES),
@@ -285,19 +295,6 @@ export class PlaybackEngine {
       ...(targetRoute?.headers ?? {}),
       ...(request.headers ?? {}),
     };
-    const isYt = /googlevideo\.com|youtube\.com|youtu\.be/i.test(originUrl);
-    const lease = new SourceLease({
-      initialSource: {
-        url: originUrl,
-        headers: effectiveHeaders,
-        provider: request.provider,
-      },
-      resolve: this.deps.refreshResolver?.(originUrl),
-    });
-    const resolvedUrl = await this.deps.proxy.wrapLease(lease, {
-      boundedRanges: request.isDash || isYt,
-    });
-
     /*
      * The model holds a *verdict*, and the verdict depends on what was asked as
      * well as on the file. Keyed on the URL alone, the Hindi request for an HLS
@@ -305,27 +302,51 @@ export class PlaybackEngine {
      * with the English verdict — `HLS_NATIVE`, which plays only the first —
      * so picking Hindi reattached the same English stream (measured, 2 ms).
      */
-    const cacheKey = [
-      originUrl,
-      JSON.stringify(effectiveHeaders),
+    const privateSession = isPrivateSession();
+    const measurementKey = inspectionKey(originUrl, effectiveHeaders, !!request.isM3u8, !!request.isDash, this.compatibility);
+    const cacheKey = JSON.stringify([
+      measurementKey ?? [currentProfileId(), originUrl, effectiveHeaders, request.isM3u8, request.isDash],
       request.preferredAudioLanguage ?? '',
       request.preferredAudioIndex ?? '',
       request.avoidNativeEngine ? 'in-app' : '',
-    ].join(' ');
+    ]);
 
-    if (!request.refresh) {
+    const measure = async () => {
+      const lease = new SourceLease({
+        initialSource: { url: originUrl, headers: effectiveHeaders, provider: request.provider },
+        resolve: this.deps.refreshResolver?.(originUrl),
+      });
+      const resolvedUrl = await this.deps.proxy.wrapLease(lease, {
+        boundedRanges: request.isDash || /googlevideo\.com|youtube\.com|youtu\.be/i.test(originUrl),
+      });
+      return this.measure(resolvedUrl, originUrl, request, privateSession === isPrivateSession() ? measurementKey : null);
+    };
+
+    // DRM declarations and keys belong to the current interaction alone.
+    // Private measurements use the store's volatile cache, cleared on exit.
+    if (request.drm || privateSession) return measure();
+
+    const pending = this.pending.get(cacheKey);
+    if (pending) return pending;
+    if (request.refresh) {
+      this.cache.delete(cacheKey);
+    } else {
       const hit = this.cache.get(cacheKey);
       if (hit && Date.now() - hit.at < CAPABILITY_TTL_MS) return hit.model;
     }
 
-    const model = await this.measure(resolvedUrl, originUrl, {
-      ...request,
-      headers: effectiveHeaders,
-    });
+    const measurement = measure();
+    this.pending.set(cacheKey, measurement);
+    let model: SourceCapabilityModel;
+    try {
+      model = await measurement;
+    } finally {
+      this.pending.delete(cacheKey);
+    }
 
     // Not remembered when the languages could not be read: asking again, a
     // moment later, is how a slow first answer gets corrected.
-    if (model.languagesUnverified) return model;
+    if (model.languagesUnverified || model.failure || model.requiresEmeDecryption || isPrivateSession()) return model;
 
     if (this.cache.size >= MAX_CACHED_CAPABILITIES) {
       const oldest = this.cache.keys().next().value;
@@ -368,34 +389,49 @@ export class PlaybackEngine {
     return results;
   }
 
-  /**
-   * Inspects a stream with exponential backoff retry for transient network/probe hiccups.
-   */
-  private async inspectWithRetry(resolvedUrl: string, isM3u8?: boolean, isDash?: boolean): Promise<any> {
-    const MAX_RETRIES = 2;
-    let lastResult = await this.inspector.inspect(resolvedUrl, isM3u8, isDash);
-    if (lastResult.metadata) return lastResult;
-
-    // Retry only on timeouts or transient network glitches
-    const isRetryable =
-      lastResult.timedOut ||
-      Boolean(lastResult.error && /timeout|ECONNRESET|ETIMEDOUT|socket hang up/i.test(lastResult.error));
-    if (!isRetryable) return lastResult;
-
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
-      const retryResult = await this.inspector.inspect(resolvedUrl, isM3u8, isDash);
-      if (retryResult.metadata) return retryResult;
-      lastResult = retryResult;
+  private async inspectWithRetry(url: string, isM3u8: boolean, isDash: boolean): Promise<InspectionResult> {
+    for (let attempt = 0; ; attempt++) {
+      const inspect = (target: string) => this.inspector.inspect(target, isM3u8, isDash);
+      const result = this.compatibility && !isM3u8 && !isDash
+        ? await this.inspectOpaque(url, inspect)
+        : await inspect(url);
+      const transient = result.timedOut || /timeout|ECONNRESET|ETIMEDOUT|socket hang up/i.test(result.error ?? '');
+      if (result.metadata || result.failure || !transient || attempt === 2) return result;
+      await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
     }
-    return lastResult;
+  }
+
+  /** Reuse ffprobe's response. A recovered playlist rejoins the ordinary decision engine. */
+  private async inspectOpaque(url: string, inspect: (target: string) => Promise<InspectionResult>): Promise<InspectionResult> {
+    const { result, evidence } = await this.deps.proxy.observeProbe(url, inspect);
+    if (evidence) {
+      if ('failure' in evidence) return { ...result, metadata: null, failure: evidence.failure, error: undefined };
+      const { transport, manifest } = evidence;
+      const metadata = transport === 'hls' ? parseHlsManifest(manifest) : parseDashManifest(manifest);
+      return {
+        ...result, transport, metadata, drm: detectDrm(manifest, transport),
+        inspectionStrategy: transport === 'hls' ? 'manifest-hls' : 'manifest-dash',
+        recovered: true, probeIncomplete: !metadata, probeBytesTransferred: Buffer.byteLength(manifest),
+        error: undefined, timedOut: false,
+      };
+    }
+    const meta = result.metadata;
+    if (meta && !meta.video && !meta.audio.length && /^(?:image2|jpeg_pipe|png_pipe|mjpeg)/.test(meta.formatName)) {
+      return {
+        ...result, metadata: null,
+        failure: { kind: 'image', dead: true, reason: 'This source returned a still image. Try another source.' },
+      };
+    }
+    return result;
   }
 
   private async measure(
     resolvedUrl: string,
     originUrl: string,
-    request: Pick<PlaybackStreamRequest, 'isM3u8' | 'isDash' | 'drm' | 'headers' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'>
+    request: Pick<PlaybackStreamRequest, 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'>,
+    measurementKey: string | null,
   ): Promise<SourceCapabilityModel> {
+    const privateSession = isPrivateSession();
     const host = await this.hostCapability();
     const { isM3u8 } = request;
 
@@ -467,17 +503,20 @@ export class PlaybackEngine {
     const originTransport = transportFromUrl(originUrl, isM3u8, request.isDash);
     const hintM3u8 = Boolean(isM3u8 || originTransport === 'hls');
     const hintDash = Boolean(request.isDash || originTransport === 'dash');
-    const remembered = this.deps.inspections?.read(originUrl);
+    const store = measurementKey && privateSession === isPrivateSession() ? this.deps.inspections : undefined;
+    if (request.refresh && measurementKey) store?.invalidate(measurementKey);
+    const remembered = measurementKey ? store?.read(measurementKey) : null;
     const inspection = remembered
-      ? { ...remembered, error: undefined, timedOut: false, latencyMs: 0 }
+      ? { ...remembered, error: undefined, latencyMs: 0, segmentsUnread: false, failure: undefined, recovered: false }
       : await this.inspectWithRetry(resolvedUrl, hintM3u8, hintDash);
 
     // A playlist whose segments could not be read is a guess, not a measurement
     // (see `InspectionResult.segmentsUnread`); keeping it would answer "one
     // language" for this source on every later prepare.
-    if (!remembered && inspection.metadata && !inspection.segmentsUnread) {
-      this.deps.inspections?.write(
-        originUrl,
+    if (!remembered && !inspection.recovered && measurementKey && inspection.metadata &&
+        !inspection.segmentsUnread && privateSession === isPrivateSession()) {
+      store?.write(
+        measurementKey,
         inspection.metadata,
         inspection.transport,
         inspection.drm
@@ -521,7 +560,7 @@ export class PlaybackEngine {
        * HTTP request answers it: a reported failure turned out to be a plain 404
        * while the message on screen was still speculating about codecs.
        */
-      const failure = await this.deps.describeUnreadable(resolvedUrl);
+      const failure = inspection.failure ?? await this.deps.describeUnreadable(resolvedUrl);
       this.deps.diagnostics.record({
         level: 'error',
         stage: 'playback',
@@ -576,7 +615,7 @@ export class PlaybackEngine {
     return {
       resolvedUrl,
       transport: inspection.transport,
-      supportsRangeRequests: inspection.transport === 'progressive',
+      supportsRangeRequests: inspection.transport === 'progressive' && this.deps.proxy.rangeSupportFor(resolvedUrl) !== 'no',
       inspectionStatus: 'inspected',
       metadata: inspection.metadata,
       failure: null,
@@ -654,6 +693,12 @@ export class PlaybackEngine {
   public async prepare(request: PlaybackStreamRequest): Promise<PlaybackStreamResponse> {
     const startedAt = Date.now();
     let capability = await this.inspect(request);
+
+    if (request.force && capability.requiresEmeDecryption) {
+      const error = 'The protected stream could not be played. ' + capability.explanation;
+      this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: error });
+      return { ok: false, error, playbackUrl: '', sessionId: '', capability, subtitles: [] };
+    }
 
     /**
      * The forced pass, and the reason it does not consult the capability model.
@@ -766,6 +811,7 @@ export class PlaybackEngine {
     if (
       strategy === 'DIRECT' ||
       strategy === 'HLS_NATIVE' ||
+      strategy === 'DASH_NATIVE' ||
       strategy === 'EME_NATIVE' ||
       strategy === 'NATIVE_MPV'
     ) {

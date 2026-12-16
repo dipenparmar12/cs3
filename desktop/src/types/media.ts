@@ -317,7 +317,7 @@ export interface ProbeFailure {
    * (`electron/media/nonMediaResponse.ts`): a sign-in page, an "update the
    * app" notice, another web page, or a rate limit.
    */
-  kind?: 'login' | 'update-required' | 'html' | 'rate-limited';
+  kind?: 'login' | 'update-required' | 'html' | 'rate-limited' | 'image' | 'invalid-manifest' | 'unsupported-manifest';
 }
 
 /** What the renderer measured about its own decoders. Believed over any table. */

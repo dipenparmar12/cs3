@@ -278,7 +278,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 | `torrent/indexerRegistry.ts`, `indexers/*` | 19 built-in adapters (4 Stremio stream addons, 12 JSON/RSS APIs, 3 HTML scrapers) plus Torznab (Jackett/Prowlarr). Registry switch: 20 `case` labels for 19 adapters (`1337x` and `x1337` are one; recounted 2026-10-23). |
 | `torrent/ranker.ts`, `releaseParser.ts` | Release-name parsing (quality, codec, group, season, episode) and result ranking. |
 | `externalPlayerControl.ts` | Two-way control of VLC over its HTTP interface. Capability is declared per player, never assumed (`fn:media`, "External players are driven"). |
-| `media/inspectionStore.ts` | Persists what a probe found, keyed on origin URL. Measurements only; the verdict is recomputed. |
+| `media/inspectionStore.ts` | Persists measurements under a SHA-256 digest of viewer, origin URL, headers, manifest hints and compatibility setting. The verdict is recomputed. |
 | `downloadService.ts`, `aria2Engine.ts`, `ytdlpEngine.ts`, `binaryDownloader.ts`, `httpDownloader.ts`, `fastDownloader.ts` | aria2c RPC with HTTP fallback; yt-dlp; portable binaries fetched on first use. |
 | `src/utils/deadRows.ts` | Which search results are worth showing. `no-sources` hides; `app-error` never does (`fn:search`, "Results that resolve to nothing are held back"). |
 | `src/components/player/useFloatingPlayer.ts` | Picture-in-Picture, the window pin, the background policy, the Media Session record. |

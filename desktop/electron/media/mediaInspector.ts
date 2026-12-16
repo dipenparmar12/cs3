@@ -3,6 +3,7 @@ import type {
   DrmConfiguration,
   MediaMetadata,
   MediaTransport,
+  ProbeFailure,
   SubtitleStreamMetadata,
   VideoStreamMetadata,
 } from '../../src/types/media.ts';
@@ -978,6 +979,10 @@ export interface InspectionResult {
    * measurement: it made every later prepare answer "one language".
    */
   segmentsUnread?: boolean;
+  /** A definite response error needs neither another request nor a decoder. */
+  failure?: ProbeFailure;
+  /** The proxy must rediscover this playlist on each new route. */
+  recovered?: boolean;
 }
 
 export class MediaInspector {
@@ -1084,7 +1089,7 @@ export class MediaInspector {
            * those itself.
            */
           let segmentsUnread = false;
-          if (meta && !/#EXT-X-MEDIA:[^\n]*TYPE=AUDIO/i.test(head)) {
+          if (meta && !drmRequiresEme(drm) && !/#EXT-X-MEDIA:[^\n]*TYPE=AUDIO/i.test(head)) {
             // One more try before giving up: this request shares the proxy with
             // a player that is already loading segments, and a single slow
             // answer used to decide "one language" for the stream.

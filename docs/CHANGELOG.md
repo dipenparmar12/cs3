@@ -7,6 +7,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-16
 
+- `17:12` **feat(media)** Added opt-in recovery for mislabeled clear playlists and isolated inspection records by viewer. Fixed native DASH, protected retries and concurrent proxy startup.
+
 - `12:33` **fix(release)**: Replaced `electron-builder`'s `dmgbuild` step with mount-free `hdiutil create -srcfolder` (plus `ditto` + `/Applications` symlink) in `tools/package/build-installer.mjs`, eliminating macOS 15 `hdiutil: couldn't eject "diskN" - Resource busy` failures.
 - `12:13` **fix(release)**: Disabled Spotlight indexing on macOS CI runners (`release.yml`) and added macOS DMG detach-and-retry recovery in `tools/package/build-installer.mjs` to fix `hdiutil: couldn't eject "diskN" - Resource busy` on `macos-15-intel`.
 - `11:56` **ci(release)**: Upgraded `actions/setup-java` (`v4` → `v5`) and `actions/cache` (`v4` → `v5`) in `.github/workflows/release.yml` for native Node 24 support; logged deferred CI/runtime and major dependency upgrades in `docs/roadmap/ROADMAP.md`.

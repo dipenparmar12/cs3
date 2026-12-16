@@ -387,8 +387,38 @@ test('a playlist served as octet-stream is still rewritten — its body says so'
   // recognising a playlist whose origin will not name it.
   const wrapped = await proxy.wrap('https://cdn.origin.test/octet.m3u8', {})
   const text = await (await fetch(wrapped)).text()
+  assert.equal(text.match(/#EXTM3U/g)?.length, 1, 'a peeked prefix must be replayed only once')
   assert.match(text, /URI="http:\/\/127\.0\.0\.1:\d+\/stream\/[0-9a-f]{32}"/)
   assert.match(text, /^http:\/\/127\.0\.0\.1:\d+\/stream\/[0-9a-f]{32}$/m)
+})
+
+test('an opaque DASH response is validated once per load and its segment stays on the original host', async () => {
+  const calls: string[] = []
+  const url = 'https://origin.test/film/cover.jpg'
+  let body = MPD_RELATIVE
+  const player = new MediaProxy(async (target, options) => {
+    calls.push(target)
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'session')
+    if (target === url) return new Response(body, { headers: { 'Content-Type': 'image/jpeg' } })
+    assert.equal(options?.redirect, 'error')
+    return new Response('segment')
+  })
+  try {
+    const wrapped = await player.wrap(url, { Authorization: 'session' })
+    const { evidence } = await player.observeProbe(wrapped, target => fetch(target, { headers: { Range: 'bytes=0-' } }))
+    assert.ok(evidence && 'transport' in evidence && evidence.transport === 'dash')
+    assert.deepEqual(calls, [url])
+    const mpd = await (await fetch(wrapped)).text()
+    const base = /<BaseURL>([^<]+)<\/BaseURL>/.exec(mpd)?.[1]
+    assert.ok(base)
+    assert.equal(await (await fetch(base + 'init-0.m4s')).text(), 'segment')
+    assert.equal(calls.at(-1), 'https://origin.test/film/init-0.m4s')
+    body = MPD_ABSOLUTE
+    assert.equal((await fetch(wrapped)).status, 415, 'a changed manifest cannot introduce an untrusted origin')
+    assert.equal(calls.length, 4)
+  } finally {
+    player.shutdown()
+  }
 })
 
 test('binary that merely lives at an hls-patterned address is not a playlist either', async () => {

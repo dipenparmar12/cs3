@@ -30,10 +30,13 @@ import {
   MediaInspector,
   detectExtensionPicky,
   detectToneMapSupport,
+  hlsDemuxerOptions,
   toneMapFilters,
 } from './mediaInspector.ts';
 import { runTool } from './runTool.ts';
 import { MediaTranscoder } from '../mediaTranscoder.ts';
+import { MediaProxy } from '../mediaProxy.ts';
+import { PlaybackEngine } from './playbackEngine.ts';
 import type { BinaryDownloader } from '../binaryDownloader.ts';
 import { decideStrategy, planForAudioTrack } from './decisionEngine.ts';
 import type { HostEncodeCapability, RendererCapabilities } from '../../src/types/media.ts';
@@ -486,8 +489,7 @@ test('a separate audio input is seeked with the video, so a restart stays in syn
  * `Hdmovie2` is the provider that does this in the wild; the fixture reproduces
  * it locally so the assertion does not depend on a third-party CDN.
  */
-test('HLS segments served as .png are probed, not refused', async () => {
-  const dir = path.join(WORK, 'hls-png');
+function generateHls(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
   const playlist = path.join(dir, 'index.m3u8');
 
@@ -505,6 +507,11 @@ test('HLS segments served as .png are probed, not refused', async () => {
     ],
     { stdio: 'ignore' }
   );
+}
+
+test('HLS segments served as .png are probed, not refused', async () => {
+  const dir = path.join(WORK, 'hls-png');
+  generateHls(dir);
 
   /**
    * Served over HTTP rather than probed from disk. The refusal lives in the HLS
@@ -537,6 +544,82 @@ test('HLS segments served as .png are probed, not refused', async () => {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+function fixturePlayer(proxy: MediaProxy, compatibility: boolean) {
+  const playback = new PlaybackEngine({
+    proxy, transcoder, compatibility,
+    nativeEngine: () => ({ available: false, policy: 'off' }),
+    fetchText: async () => null,
+    describeUnreadable: async () => ({ reason: 'Unreadable', dead: false }),
+    diagnostics: { record() {} },
+  });
+  playback.setCapabilities(PLAIN);
+  return playback;
+}
+
+test('a media playlist served as JPEG is recovered from the existing request and decodes through the proxy', async () => {
+  const dir = path.join(WORK, 'mislabelled');
+  generateHls(dir);
+  const url = 'https://cdn.example/media/cover.jpg';
+  const requests: string[] = [];
+  const proxy = new MediaProxy(async (source, options) => {
+    requests.push(source);
+    assert.equal(new Headers(options?.headers).get('Referer'), 'https://player.example/');
+    const file = source === url ? 'index.m3u8' : path.basename(source);
+    return new Response(fs.readFileSync(path.join(dir, file)), { headers: { 'Content-Type': 'image/jpeg' } });
+  });
+  try {
+    const response = await fixturePlayer(proxy, true).prepare({ url, headers: { Referer: 'https://player.example/' } });
+    assert.equal(response.capability.requiredStrategy, 'HLS_NATIVE');
+    assert.deepEqual(requests, [url]);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', ...hlsDemuxerOptions(), '-i', response.playbackUrl, '-frames:v', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    assert.ok(requests.includes('https://cdn.example/media/seg0.png'));
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a real JPEG and a mislabeled login page are never sent to the transcoder', async () => {
+  const jpeg = execFileSync(FFMPEG!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=32x32', '-frames:v', '1', '-f', 'mjpeg', '-']);
+  for (const [kind, data] of [['image', jpeg], ['login', '<html>Sign in to watch</html>']] as const) {
+    const proxy = new MediaProxy(async () => new Response(data, { headers: { 'Content-Type': 'video/mp4' } }));
+    try {
+      const response = await fixturePlayer(proxy, true).prepare({ url: 'https://cdn.example/stream' });
+      assert.equal(response.ok, false);
+      assert.equal(response.capability.failure?.kind, kind);
+      assert.equal(response.playbackUrl, '');
+    } finally {
+      proxy.shutdown();
+    }
+  }
+});
+
+test('a normal progressive source takes the same route and request count with recovery on or off', async () => {
+  const media = fs.readFileSync(synthesise('parity.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',
+  ]));
+  const measurements = [];
+  for (const compatibility of [false, true]) {
+    let requests = 0;
+    const proxy = new MediaProxy(async () => {
+      requests++;
+      return new Response(media, { headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(media.length) } });
+    });
+    try {
+      const response = await fixturePlayer(proxy, compatibility).prepare({ url: 'https://cdn.example/stream' });
+      assert.equal(response.capability.requiredStrategy, 'DIRECT');
+      assert.equal(response.capability.supportsRangeRequests, false);
+      measurements.push(requests);
+    } finally {
+      proxy.shutdown();
+    }
+  }
+  assert.ok(measurements[0] > 0);
+  assert.equal(measurements[1], measurements[0]);
 });
 
 // --- encryption ------------------------------------------------------------

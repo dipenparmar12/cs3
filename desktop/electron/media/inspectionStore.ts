@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import type { DatastoreManager } from '../datastore.ts';
 import type { DrmConfiguration, MediaMetadata, MediaTransport } from '../../src/types/media.ts';
 import { isPrivateSession } from '../cs3/privacyMode.ts';
+import { currentProfileId } from '../profiles/profileContext.ts';
 
 /**
  * Remembers what is *inside* a stream, so opening it again does not re-measure it.
@@ -46,9 +48,10 @@ const TTL_MS = 30 * 24 * 60 * 60 * 1000;
  * had no length at all; before 4 a segment read that failed (4 s deadline, slow
  * origin) was stored as a measurement of one audio track and no video, which
  * hid Castle TV's four languages on every later play. Entries from an older
- * measurement are misses, and re-probed.
+ * measurement are misses, and re-probed. Version 5 binds measurements to the
+ * viewer, request context and manifest hints without storing credentials.
  */
-const MEASUREMENT = 4;
+const MEASUREMENT = 5;
 
 /** Bounded like every other cache here; this one holds a few KB per entry. */
 const MAX_ENTRIES = 400;
@@ -62,8 +65,21 @@ function isLoopback(url: string): boolean {
   }
 }
 
+/** Keep the entire signed query in the identity, never in the persisted key. */
+export function inspectionKey(
+  originUrl: string,
+  headers: Record<string, string>,
+  isM3u8: boolean,
+  isDash: boolean,
+  compatibility: boolean,
+): string | null {
+  if (!originUrl || isLoopback(originUrl)) return null;
+  return createHash('sha256').update(JSON.stringify([
+    currentProfileId(), originUrl, Object.entries(headers).sort(), isM3u8, isDash, compatibility,
+  ])).digest('hex');
+}
+
 interface StoredInspection {
-  /** The provider's URL, before proxying. See {@link InspectionStore.keyFor}. */
   key: string;
   metadata: MediaMetadata;
   transport: MediaTransport;
@@ -86,34 +102,15 @@ export class InspectionStore {
     this.volatile.clear();
   }
 
-  /**
-   * The origin URL, in full.
-   *
-   * Deliberately **not** normalised by stripping the query. Signed links carry
-   * their credentials there, so dropping it would make every expiring URL from
-   * one host collapse onto one key — and two different films behind the same
-   * path template would then be served each other's codec list, which surfaces
-   * as a stream that plays with the wrong audio or refuses to decode at all.
-   * A signed URL simply misses and is re-probed; that is the correct trade.
-   *
-   * The proxied loopback address is never a key: its port and token are
-   * assigned per session, so it would miss on every restart while looking like
-   * it should hit.
-   */
-  private static keyFor(originUrl: string): string {
-    return originUrl;
-  }
-
   private load(): StoredInspection[] {
     const stored = this.datastore.getObject<StoredInspection[]>(KEY, []);
     if (!Array.isArray(stored)) return [];
-    // Reject loopback entries so old corrupted tokens cannot pollute real media
-    return stored.filter((entry) => entry && entry.key && !isLoopback(entry.key));
+    return stored.filter((entry) => entry?.v === MEASUREMENT);
   }
 
   private save(entries: StoredInspection[]): void {
     const now = Date.now();
-    const live = entries.filter((entry) => now - entry.at < TTL_MS && !isLoopback(entry.key));
+    const live = entries.filter((entry) => now - entry.at < TTL_MS);
     const pruned =
       live.length > MAX_ENTRIES
         ? [...live].sort((a, b) => b.lastUsedAt - a.lastUsedAt).slice(0, MAX_ENTRIES)
@@ -122,30 +119,27 @@ export class InspectionStore {
   }
 
   public read(
-    originUrl: string
+    key: string
   ): { metadata: MediaMetadata; transport: MediaTransport; drm: DrmConfiguration } | null {
-    if (!originUrl || isLoopback(originUrl)) return null;
-    const key = InspectionStore.keyFor(originUrl);
     if (isPrivateSession()) {
       const v = this.volatile.get(key);
       if (v && v.v === MEASUREMENT && Date.now() - v.at < TTL_MS) {
         return { metadata: v.metadata, transport: v.transport, drm: v.drm };
       }
+      return null;
     }
     const entries = this.load();
     const entry = entries.find((candidate) => candidate.key === key);
-    if (!entry || entry.v !== MEASUREMENT) return null;
+    if (!entry) return null;
     if (Date.now() - entry.at >= TTL_MS) return null;
 
-    if (!isPrivateSession()) {
-      entry.lastUsedAt = Date.now();
-      this.save(entries);
-    }
+    entry.lastUsedAt = Date.now();
+    this.save(entries);
     return { metadata: entry.metadata, transport: entry.transport, drm: entry.drm };
   }
 
   public write(
-    originUrl: string,
+    key: string,
     metadata: MediaMetadata,
     transport: MediaTransport,
     drm: DrmConfiguration
@@ -156,11 +150,10 @@ export class InspectionStore {
      * and remembering that for a month would keep a working source unplayable
      * long after the host recovered. Loopback URLs are never stored.
      */
-    if (!metadata || !originUrl || isLoopback(originUrl)) return;
-
-    const key = InspectionStore.keyFor(originUrl);
+    if (!metadata || !/^[a-f0-9]{64}$/.test(key) || drm.type !== 'none') return;
     const now = Date.now();
     if (isPrivateSession()) {
+      if (this.volatile.size >= MAX_ENTRIES) this.volatile.delete(this.volatile.keys().next().value!);
       this.volatile.set(key, { key, metadata, transport, drm, at: now, lastUsedAt: now, v: MEASUREMENT });
       return;
     }
@@ -170,9 +163,11 @@ export class InspectionStore {
   }
 
   /** Drops one entry, for a link that turned out not to be what it claimed. */
-  public invalidate(originUrl: string): void {
-    if (!originUrl || isLoopback(originUrl)) return;
-    const key = InspectionStore.keyFor(originUrl);
+  public invalidate(key: string): void {
+    if (isPrivateSession()) {
+      this.volatile.delete(key);
+      return;
+    }
     this.save(this.load().filter((entry) => entry.key !== key));
   }
 

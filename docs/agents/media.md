@@ -18,6 +18,10 @@ Measured with `canPlayType`. Audio: AAC/MP3/FLAC/Opus fine; **AC-3, E-AC-3, DTS 
 
 ### 6.2 Inspect, decide, execute — in that order
 
+The developer opt-in `CS3_MEDIA_COMPATIBILITY=1` checks opaque responses using bytes from the existing proxy request. `media/responseEvidence.ts` bounds inspection to 64 KiB and accepts same-origin clear HLS media playlists and a restricted DASH SegmentTemplate subset. The proxy rechecks recovered playlists on playback. Unsupported structures, genuine images and HTML yield a failure. Unset the variable and restart for the normal route. Declared DRM stays on the licensed path even on a forced retry. `DASH_NATIVE` goes directly to Shaka.
+
+Measurement version 5 uses a digest over viewer, full origin URL, request headers, manifest hints and the feature switch. Compatible concurrent inspections share work. Private measurements stay in memory. Recovered playlists must be examined again and do not enter the persistent store.
+
 | File | Role |
 |---|---|
 | `media/mediaInspector.ts` | ffprobe → `MediaMetadata`; transport from the manifest **body**; reads DRM |

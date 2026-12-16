@@ -9,6 +9,7 @@ import type { AddressInfo } from 'net'
 import { classifyNetworkError } from './networkResilience.ts'
 import type { DiagnosticsSink } from './pluginManager.ts'
 import type { SourceLease } from './media/sourceLease.ts'
+import { unexpectedResponse, type ResponseEvidence } from './media/responseEvidence.ts'
 
 /**
  * Serves a provider's stream with the headers that provider requires.
@@ -121,6 +122,10 @@ interface Route {
    * image header glued on the front — see {@link unwrapDisguisedSegment}.
    */
   fromPlaylist?: boolean
+  /** A formerly opaque response recovered by an opt-in media probe. */
+  recovered?: 'hls' | 'dash'
+  /** Keep resources referenced by a recovered playlist on the checked origin. */
+  sameOrigin?: boolean
   /**
    * Whether this origin honoured a `Range`, once it has been asked one.
    *
@@ -403,16 +408,17 @@ async function bufferHead(
     buffered += next.value.byteLength
   }
 
-  const head = new Uint8Array(buffered)
+  const head = new Uint8Array(Math.min(buffered, maxBytes))
   let at = 0
   for (const chunk of chunks) {
-    head.set(chunk, at)
-    at += chunk.byteLength
+    const part = chunk.subarray(0, head.length - at)
+    head.set(part, at)
+    at += part.byteLength
   }
 
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      if (head.byteLength > 0) controller.enqueue(head)
+      for (const chunk of chunks) controller.enqueue(chunk)
       if (done) controller.close()
     },
     async pull(controller) {
@@ -476,8 +482,10 @@ const DASH_URL_ATTRIBUTE = /\b(media|initialization|sourceURL|initializationSegm
 
 export class MediaProxy {
   private server: http.Server | null = null
+  private listening: Promise<void> | null = null
   private port = 0
   private routes = new Map<string, Route>()
+  private probes = new Map<string, { evidence?: ResponseEvidence }>()
   /** Directory routes, for DASH — see {@link prefixRouteFor}. */
   private prefixes = new Map<string, Route>()
   /** Leases held by token, for signed URL re-resolution per PRD-40.1 §4.1. */
@@ -635,6 +643,24 @@ export class MediaProxy {
     if (!isLoopback(loopbackUrl)) return undefined
     const token = loopbackUrl.match(/\/stream\/([0-9a-f]{32})/)?.[1]
     return token ? this.routes.get(token)?.rangeSupport : undefined
+  }
+
+  /**
+   * Observe the first response ffprobe already requested. The temporary query
+   * is local to this proxy, never sent upstream or reused for playback.
+   */
+  public async observeProbe<T>(url: string, run: (url: string) => Promise<T>): Promise<{ result: T; evidence?: ResponseEvidence }> {
+    if (!this.getTargetRoute(url)) return { result: await run(url) }
+    const probe = new URL(url)
+    probe.searchParams.set('inspect', this.mintToken())
+    const key = probe.pathname + probe.search
+    const captured: { evidence?: ResponseEvidence } = {}
+    this.probes.set(key, captured)
+    try {
+      return { result: await run(probe.href), evidence: captured.evidence }
+    } finally {
+      this.probes.delete(key)
+    }
   }
 
   /**
@@ -815,6 +841,7 @@ export class MediaProxy {
       if (now - idleSince(route) > ROUTE_TTL_MS) {
         if (route.key) this.tokensByKey.delete(route.key)
         this.routes.delete(token)
+        this.leases.delete(token)
       }
     }
 
@@ -873,6 +900,7 @@ export class MediaProxy {
       for (const [token, route] of toRemove) {
         if (route.key) this.tokensByKey.delete(route.key)
         this.routes.delete(token)
+        this.leases.delete(token)
       }
     }
   }
@@ -882,9 +910,10 @@ export class MediaProxy {
     headers: Record<string, string>,
     fromPlaylist = false,
     boundedRanges = false,
+    sameOrigin = false,
   ): string {
     this.evictExpiredRoutes()
-    const key = `${url} ${JSON.stringify(headers)}`
+    const key = `${sameOrigin ? 'same-origin ' : ''}${url} ${JSON.stringify(headers)}`
     let token = this.tokensByKey.get(key)
     if (!token) {
       token = this.mintToken()
@@ -896,6 +925,7 @@ export class MediaProxy {
         createdAt: Date.now(),
         fromPlaylist,
         boundedRanges,
+        sameOrigin,
       })
     } else {
       // Re-minting is a playlist saying it still points here, which is a reason
@@ -919,15 +949,15 @@ export class MediaProxy {
    * The base always ends in `/` so `new URL(rest, base)` appends rather than
    * replacing the last path element.
    */
-  private prefixRouteFor(baseUrl: string, headers: Record<string, string>): string {
+  private prefixRouteFor(baseUrl: string, headers: Record<string, string>, sameOrigin = false): string {
     this.evictExpiredRoutes()
     const normalised = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
-    const key = `base ${normalised} ${JSON.stringify(headers)}`
+    const key = `base ${sameOrigin ? 'same-origin ' : ''}${normalised} ${JSON.stringify(headers)}`
     let token = this.tokensByKey.get(key)
     if (!token) {
       token = this.mintToken()
       this.tokensByKey.set(key, token)
-      this.prefixes.set(token, { url: normalised, headers, key, createdAt: Date.now() })
+      this.prefixes.set(token, { url: normalised, headers, key, createdAt: Date.now(), sameOrigin })
     } else {
       const existing = this.prefixes.get(token)
       if (existing) existing.createdAt = Date.now()
@@ -955,7 +985,7 @@ export class MediaProxy {
       const base = new URL(prefix.url)
       if (target.origin !== base.origin) return null
       if (!target.pathname.startsWith(base.pathname)) return null
-      return { url: target.toString(), headers: prefix.headers }
+      return { url: target.toString(), headers: prefix.headers, sameOrigin: prefix.sameOrigin }
     } catch {
       return null
     }
@@ -972,18 +1002,25 @@ export class MediaProxy {
     return tracker.count > RATE_LIMIT_MAX_REQUESTS
   }
 
-  private async ensureServer(): Promise<void> {
-    if (this.server) return
-    this.server = http.createServer((req, res) => {
+  private ensureServer(): Promise<void> {
+    // Concurrent first probes must all wait for the actual ephemeral port.
+    if (this.listening) return this.listening
+    const server = http.createServer((req, res) => {
       void this.handle(req, res)
     })
-    await new Promise<void>((resolve) => {
+    this.server = server
+    this.listening = new Promise<void>((resolve, reject) => {
+      server.once('error', (error) => {
+        this.listening = null
+        reject(error)
+      })
       // Loopback only: see the class comment.
-      this.server!.listen(0, '127.0.0.1', () => {
-        this.port = (this.server!.address() as AddressInfo).port
+      server.listen(0, '127.0.0.1', () => {
+        this.port = (server.address() as AddressInfo).port
         resolve()
       })
     })
+    return this.listening
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -1096,7 +1133,7 @@ export class MediaProxy {
       let upstream = await this.fetchImpl(route.url, {
         method: req.method === 'HEAD' ? 'HEAD' : 'GET',
         headers: requestHeaders,
-        redirect: 'follow',
+        redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
         signal: abort.signal,
       })
 
@@ -1127,7 +1164,7 @@ export class MediaProxy {
           upstream = await this.fetchImpl(route.url, {
             method: req.method === 'HEAD' ? 'HEAD' : 'GET',
             headers: refreshedHeaders,
-            redirect: 'follow',
+            redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
             signal: abort.signal,
           })
         } catch (refreshErr) {
@@ -1167,7 +1204,46 @@ export class MediaProxy {
       /** Playlist bytes, when the peek already buffered them. */
       let peekedPlaylist: Buffer | null = null
 
-      if (!servesPlaylist && looksLikeHls(route.url, contentType)) {
+      const probe = this.probes.get(req.url ?? '')
+      if ((route.recovered || (probe && !playlistByType && !looksLikeDash(route.url, contentType))) &&
+          upstream.ok && upstream.body &&
+          (!req.headers.range || offsetFromRange(req.headers.range) === 0)) {
+        const peeked = await bufferHead(upstream.body, PLAYLIST_PROBE_BYTES)
+        const base = new URL(upstream.url || route.url)
+        const evidence = await unexpectedResponse(peeked.head, peeked.body, base)
+        if (probe && evidence) {
+          probe.evidence = evidence
+          route.recovered = 'transport' in evidence ? evidence.transport : undefined
+          // The manifest parser owns the response. Never let ffprobe open
+          // unrewritten child URLs, or mistake an HTML page for a movie.
+          res.writeHead(415).end()
+          return
+        }
+        if (probe) route.recovered = undefined
+        if (route.recovered && !probe) {
+          if (!evidence || !('transport' in evidence) || route.recovered !== evidence.transport) {
+            if (!evidence) void peeked.body.cancel().catch(() => undefined)
+            res.writeHead(415).end()
+            return
+          }
+          const isHls = evidence.transport === 'hls'
+          const rewritten = isHls
+            ? this.rewritePlaylist(evidence.manifest, base.href, route.headers, true)
+            : this.rewriteDashManifest(evidence.manifest, base.href, route.headers, true)
+          res.writeHead(200, {
+            'Content-Type': isHls ? 'application/vnd.apple.mpegurl' : 'application/dash+xml',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+          })
+          res.end(rewritten)
+          return
+        }
+        peekedBody = peeked.body
+        servesPlaylist = false
+      }
+
+      if (route.sameOrigin) servesPlaylist = false
+      if (!route.sameOrigin && !peekedBody && !servesPlaylist && looksLikeHls(route.url, contentType)) {
         if (req.method === 'HEAD' || !upstream.body) {
           // Nothing to peek at; keep the old HEAD behaviour of answering
           // from the headers alone.
@@ -1176,10 +1252,7 @@ export class MediaProxy {
           const peeked = await bufferHead(upstream.body, PLAYLIST_PROBE_BYTES)
           if (startsWithHlsMagic(peeked.head)) {
             servesPlaylist = true
-            const rest = peeked.body
-              ? Buffer.from(await new Response(peeked.body).arrayBuffer())
-              : Buffer.alloc(0)
-            peekedPlaylist = Buffer.concat([Buffer.from(peeked.head), rest])
+            peekedPlaylist = Buffer.from(await new Response(peeked.body).arrayBuffer())
           } else {
             peekedBody = peeked.body
           }
@@ -1218,7 +1291,7 @@ export class MediaProxy {
        * already consumed the body and found it was not a playlist — a body is
        * read once.
        */
-      if (!peekedBody && looksLikeDash(route.url, contentType)) {
+      if (!route.sameOrigin && !peekedBody && looksLikeDash(route.url, contentType)) {
         const body = await upstream.text()
         const rewritten = this.rewriteDashManifest(body, upstream.url || route.url, route.headers)
         res.writeHead(upstream.status, {
@@ -1251,7 +1324,7 @@ export class MediaProxy {
           declaredLength <= MAX_SNIFF_BYTES) ||
         /application\/xml|text\/xml/i.test(contentType ?? '')
 
-      if (sniffable && !req.headers.range) {
+      if (!route.sameOrigin && sniffable && !req.headers.range) {
         /**
          * Read as bytes, and decoded only to look at.
          *
@@ -1554,7 +1627,7 @@ export class MediaProxy {
         response = await this.fetchImpl(route.url, {
           method: 'GET',
           headers: { ...requestHeaders, Range: `bytes=${startedAt + sent}-` },
-          redirect: 'follow',
+          redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
           signal,
         })
 
@@ -1676,7 +1749,7 @@ export class MediaProxy {
           const attempt = await this.fetchImpl(route.url, {
             method: 'GET',
             headers: { ...baseHeaders, Range: `bytes=${offset}-${last}` },
-            redirect: 'follow',
+            redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
             signal: abort.signal,
           })
           if (attempt.status === 206 || attempt.status === 200) {
@@ -1829,10 +1902,10 @@ export class MediaProxy {
    * requested one, so a playlist reached through a redirect still resolves its
    * segments against where it actually came from.
    */
-  private rewritePlaylist(body: string, baseUrl: string, headers: Record<string, string>): string {
+  private rewritePlaylist(body: string, baseUrl: string, headers: Record<string, string>, sameOrigin = false): string {
     const absolute = (uri: string): string => {
       try {
-        return this.routeFor(new URL(uri, baseUrl).toString(), headers, true)
+        return this.routeFor(new URL(uri, baseUrl).toString(), headers, true, false, sameOrigin)
       } catch {
         return uri
       }
@@ -1883,6 +1956,7 @@ export class MediaProxy {
     body: string,
     manifestUrl: string,
     headers: Record<string, string>,
+    sameOrigin = false,
   ): string {
     const directoryOf = (url: string): string => url.slice(0, url.lastIndexOf('/') + 1)
     const manifestBase = directoryOf(manifestUrl)
@@ -1944,7 +2018,7 @@ export class MediaProxy {
     })
 
     if (!sawDirectoryBaseUrl) {
-      const base = this.prefixRouteFor(manifestBase, headers)
+      const base = this.prefixRouteFor(manifestBase, headers, sameOrigin)
       rewritten = rewritten.replace(
         /(<MPD[^>]*>)/i,
         (match) => `${match}\n  <BaseURL>${base}</BaseURL>`,
@@ -1957,6 +2031,8 @@ export class MediaProxy {
   /** Wired into app shutdown, like every other socket owner. */
   public shutdown(): void {
     this.routes.clear()
+    this.probes.clear()
+    this.leases.clear()
     this.prefixes.clear()
     this.tokensByKey.clear()
     this.localRoutes.clear()
@@ -1964,5 +2040,6 @@ export class MediaProxy {
     this.rateLimits.clear()
     this.server?.close()
     this.server = null
+    this.listening = null
   }
 }

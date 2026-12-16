@@ -16,6 +16,10 @@ import fs from 'node:fs';
 import { PlaybackEngine } from './playbackEngine.ts';
 import { MediaProxy } from '../mediaProxy.ts';
 import { MediaTranscoder } from '../mediaTranscoder.ts';
+import { runAsProfile } from '../profiles/profileContext.ts';
+import { PrivacyMode, resetPrivacyModeForTests } from '../cs3/privacyMode.ts';
+import { InspectionStore } from './inspectionStore.ts';
+import type { DatastoreManager } from '../datastore.ts';
 import type { BinaryDownloader } from '../binaryDownloader.ts';
 import type { HostEncodeCapability } from '../../src/types/media.ts';
 
@@ -41,7 +45,7 @@ after(() => opened.forEach((server) => server.shutdown()));
 
 type FetchBytes = (url: string, bytes: number) => Promise<Uint8Array | null>;
 
-function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown } = {}) {
+function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; fetchText?: () => Promise<string> } = {}) {
   const proxy = new MediaProxy(async () =>
     new Response(PLAYLIST, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } })
   );
@@ -52,7 +56,7 @@ function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown } = {}
     proxy,
     transcoder,
     nativeEngine: () => ({ available: false, policy: 'off' }),
-    fetchText: async () => PLAYLIST,
+    fetchText: options.fetchText ?? (async () => PLAYLIST),
     fetchBytes: options.fetchBytes ?? (async () => SEGMENT),
     describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
     diagnostics: { record() {} },
@@ -63,6 +67,87 @@ function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown } = {}
 }
 
 const URL_ = 'https://cdn.example/castle/index_366.m3u8';
+
+test('Shaka receives the manifest route, never the output of a conversion session', async () => {
+  const playback = engine({ fetchText: async () =>
+    '<MPD><Period><AdaptationSet mimeType="video/mp4"><Representation codecs="avc1.4d401e"/></AdaptationSet></Period></MPD>' });
+  const result = await playback.prepare({ url: 'https://cdn.example/item', isDash: true });
+  assert.equal(result.capability.requiredStrategy, 'DASH_NATIVE');
+  assert.equal(result.playbackUrl, result.capability.resolvedUrl);
+  assert.equal(result.sessionId, '');
+});
+
+test('a protected declaration supersedes a cached clear verdict and forbids blind retries', async () => {
+  const playback = engine();
+  const clear = await playback.prepare({ url: URL_, isM3u8: true });
+  assert.equal(clear.capability.requiredStrategy, 'HLS_NATIVE');
+  const protectedSource = { url: URL_, isDash: true, drm: { scheme: 'widevine' as const } };
+  const drm = await playback.prepare(protectedSource);
+  assert.equal(drm.capability.requiresEmeDecryption, true);
+  assert.equal(drm.capability.requiredStrategy, 'DASH_NATIVE');
+  assert.equal(drm.playbackUrl, drm.capability.resolvedUrl);
+  const retry = await playback.prepare({ ...protectedSource, force: true });
+  assert.equal(retry.ok, false);
+  assert.equal(retry.playbackUrl, '');
+  assert.match(retry.error ?? '', /Widevine/);
+  assert.equal(retry.capability.requiredStrategy, 'DASH_NATIVE');
+});
+
+test('simultaneous consumers share inspection, while profile, headers and refresh isolate results', async () => {
+  let reads = 0;
+  const playback = engine({
+    fetchText: async () => { reads++; return PLAYLIST; },
+    inspections: memoryInspections(),
+  });
+  const request = { url: URL_, isM3u8: true };
+  await Promise.all([playback.inspect(request), playback.inspect(request)]);
+  assert.equal(reads, 1);
+  await playback.inspect({ ...request, headers: { Authorization: 'different' } });
+  await runAsProfile('second', () => playback.inspect(request));
+  await playback.inspect({ ...request, refresh: true });
+  assert.equal(reads, 4);
+});
+
+test('parallel inspections on first use all receive listening proxy routes', async () => {
+  const playback = engine();
+  const results = await playback.inspectMultiple([URL_, URL_ + '?other'].map(url => ({ url, isM3u8: true })));
+  for (const result of results) assert.notEqual(new URL(result.resolvedUrl).port, '0');
+});
+
+test('inspection records omit signed URLs and header values, even when private mode ends during preparation', async () => {
+  const privacy = new PrivacyMode({ getBool: () => false, setBool() {} });
+  let disk: unknown = [];
+  const inspections = new InspectionStore({
+    getObject: () => disk,
+    setObject: (_key: string, value: unknown) => { disk = value; },
+  } as unknown as DatastoreManager);
+  privacy.onClearSession(() => inspections.clearVolatile());
+  const playback = engine({ inspections });
+  const request = { url: URL_ + '?secret=token', headers: { Authorization: 'sensitive' }, isM3u8: true };
+  try {
+    await playback.inspect(request);
+    assert.equal(inspections.stats().entries, 1);
+    assert.doesNotMatch(JSON.stringify(disk), /secret|token|sensitive|cdn\.example/);
+    privacy.setActive(true);
+    const inFlight = playback.inspect({ ...request, url: URL_ + '?private' });
+    privacy.setActive(false);
+    await inFlight;
+    assert.equal(inspections.stats().entries, 1);
+  } finally {
+    resetPrivacyModeForTests();
+  }
+});
+
+test('detected protected HLS never inspects a child segment', async () => {
+  let segments = 0;
+  const playback = engine({
+    fetchText: async () => PLAYLIST.replace('#EXTM3U', '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI="key"'),
+    fetchBytes: async () => { segments++; return SEGMENT; },
+  });
+  const result = await playback.prepare({ url: URL_, isM3u8: true });
+  assert.equal(result.capability.requiresEmeDecryption, true);
+  assert.equal(segments, 0);
+});
 
 test('the same stream asked for in another language is not answered from the cache', async () => {
   const playback = engine();
@@ -120,6 +205,7 @@ function memoryInspections() {
   return {
     stored,
     read: (key: string) => (stored.get(key) as never) ?? null,
+    invalidate: (key: string) => stored.delete(key),
     write: (key: string, metadata: unknown, transport: unknown, drm: unknown) => {
       stored.set(key, { metadata, transport, drm });
     },
