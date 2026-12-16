@@ -14,7 +14,7 @@ import {
   matchesQuery,
   matchesTags,
 } from './bulkSelection.ts';
-import { pluginMatches } from './catalogInstall.ts';
+import { isAdultOnlyPlugin, pluginMatches } from './catalogInstall.ts';
 
 /**
  * The one inventory All and the other task views read.
@@ -209,7 +209,12 @@ export function buildInventory(input: {
     const adult = Boolean(repoOfficial?.adult);
     const extensions = repoInstalled?.extensions ?? [];
 
-    const plugins = listingFor(listings, [fetchUrl, ...aliases]);
+    const rawPlugins = listingFor(listings, [fetchUrl, ...aliases]);
+    const plugins = Array.isArray(rawPlugins)
+      ? adultAllowed
+        ? rawPlugins
+        : rawPlugins.filter((plugin) => !isAdultOnlyPlugin(plugin))
+      : rawPlugins;
     const listedCount = Array.isArray(plugins) ? plugins.length : null;
     const listedInstalledCount =
       Array.isArray(plugins) && installedNames

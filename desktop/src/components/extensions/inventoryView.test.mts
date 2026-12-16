@@ -481,3 +481,57 @@ test('repositories present in installedRepositories or with installed extensions
     ['Unadded Repo']
   );
 });
+
+test('mixed repositories stay visible when adult is off, hiding only adult-only listed extensions', () => {
+  const mixedRepo: OfficialRepository = {
+    id: 'mixed_repo',
+    name: 'Mixed Repo',
+    internalName: 'MixedRepo',
+    description: 'Movies and some adult extensions',
+    url: 'https://github.com/owner/mixed',
+    rawRepoUrl: 'https://raw.githubusercontent.com/owner/mixed/builds/repo.json',
+    category: 'Community',
+    language: 'Multilingual',
+    verified: true,
+    documentKind: 'repository',
+  };
+  const listings = new Map<string, SitePlugin[] | null>([
+    [
+      mixedRepo.rawRepoUrl,
+      [
+        { internalName: 'GeneralMovies', name: 'GeneralMovies', url: 'https://example.com/a.cs3', status: 1, version: 1, tvTypes: ['Movie'] },
+        { internalName: 'MixedMovies', name: 'MixedMovies', url: 'https://example.com/b.cs3', status: 1, version: 1, tvTypes: ['Movie', 'NSFW'] },
+        { internalName: 'AdultOnly', name: 'AdultOnly', url: 'https://example.com/c.cs3', status: 1, version: 1, tvTypes: ['NSFW'] },
+      ],
+    ],
+  ]);
+
+  const hidden = buildInventory({
+    tree: [],
+    official: [mixedRepo],
+    listings,
+    adultAllowed: false,
+    filters: NONE,
+  });
+  assert.equal(hidden.repositories.length, 1);
+  assert.equal(hidden.repositories[0].listedCount, 2);
+
+  const searchAdultOff = buildInventory({
+    tree: [],
+    official: [mixedRepo],
+    listings,
+    adultAllowed: false,
+    filters: { ...NONE, query: 'adultonly' },
+  });
+  assert.equal(searchAdultOff.repositories.length, 0);
+
+  const revealed = buildInventory({
+    tree: [],
+    official: [mixedRepo],
+    listings,
+    adultAllowed: true,
+    filters: NONE,
+  });
+  assert.equal(revealed.repositories.length, 1);
+  assert.equal(revealed.repositories[0].listedCount, 3);
+});

@@ -191,17 +191,14 @@ export const ExtensionsScreen: React.FC<{
 
     void loadCounts();
 
-    return api.onExtensionUpdateEvent?.((event, payload) => {
+    return api.onExtensionUpdateEvent?.((event) => {
       if (event === 'extension:updateCheckFinished') {
-        const result = payload as { updates?: Array<{ internalName: string; ignored?: boolean }> };
-        const safe = Array.isArray(result?.updates) ? result.updates : [];
-        const pending = safe.filter((u) => !u.ignored).length;
-        setUpdateCounts((prev) => ({ ...prev, pending }));
+        void loadCounts();
       } else if (event === 'extension:repositoriesSynced') {
         void refresh();
       }
     });
-  }, [refresh]);
+  }, [refresh, adult.allowed]);
 
   const [browsing, setBrowsing] = useState<{ name: string; url: string } | null>(null);
   const [plugins, setPlugins] = useState<SitePlugin[]>([]);
@@ -218,7 +215,8 @@ export const ExtensionsScreen: React.FC<{
     state.tree,
     plugins,
     state.official,
-    installedNames
+    installedNames,
+    adult.allowed
   );
 
   /**
@@ -230,7 +228,8 @@ export const ExtensionsScreen: React.FC<{
     filters.state.query !== '' || filters.state.categories.size > 0 || filters.state.languages.size > 0;
   const catalogListings = useCatalogListings(
     state.official,
-    tab === 'all' || (tab === 'repositories' && browseNarrowed)
+    tab === 'all' || (tab === 'repositories' && browseNarrowed),
+    adult.allowed
   );
   const activeTargets = useMemo(
     () =>
@@ -386,7 +385,7 @@ export const ExtensionsScreen: React.FC<{
         if (current()) setInspectLoading(false);
       }
     })();
-  }, [inspectedRepoKey, browseRepository, peekRepository]);
+  }, [inspectedRepoKey, browseRepository, peekRepository, adult.allowed]);
 
   const resolution = useMemo(
     () =>
@@ -756,6 +755,24 @@ export const ExtensionsScreen: React.FC<{
     },
     [browseRepository, peekRepository]
   );
+
+  // Re-peek an open repository drawer when adult content toggles so hidden
+  // 18+-only extensions disappear or reappear immediately.
+  useEffect(() => {
+    if (!browsing?.url) return;
+    let live = true;
+    void peekRepository(browsing.url)
+      .then((cached) => {
+        if (live && cached) {
+          setPlugins(cached.plugins ?? []);
+          setWarnings(cached.warnings ?? []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [adult.allowed, browsing?.url, peekRepository]);
 
   const install = useCallback(
     (chosen: SitePlugin[]) => {

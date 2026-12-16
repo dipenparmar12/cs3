@@ -35,6 +35,8 @@ import { matchesQuery, matchesTags, tagLabel, type FilterState } from './useExte
 import type { PluginCompatibilityReport, SitePlugin } from '../../types/plugin';
 import type { ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
+import { useAdultState } from '../../utils/useAdultMode';
+import { isAdultOnlyPlugin } from './catalogInstall';
 
 interface ExtensionCatalogProps {
   repository: { name: string; url: string } | null;
@@ -161,6 +163,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   onRetryJob,
 }) => {
   const technical = useReveal('technical');
+  const adultAllowed = useAdultState().allowed;
   const [reports, setReports] = useState<Record<string, PluginCompatibilityReport | 'loading'>>({});
   const [picked, setPicked] = useState<Set<string>>(new Set());
 
@@ -181,6 +184,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   const visible = useMemo(
     () =>
       plugins.filter((plugin) => {
+        if (!adultAllowed && isAdultOnlyPlugin(plugin)) return false;
         if (!matchesTags(plugin.tvTypes, filters.tags)) return false;
         if (
           filters.languages.size > 0 &&
@@ -194,7 +198,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
         if (filters.status === 'problems' && plugin.status !== 0) return false;
         return matchesQuery(filters.query, plugin.name, plugin.description);
       }),
-    [plugins, filters, installedNames]
+    [plugins, filters, installedNames, adultAllowed]
   );
 
   /**

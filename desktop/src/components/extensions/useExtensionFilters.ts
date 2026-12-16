@@ -147,7 +147,8 @@ export function useExtensionFilters(
   tree: ProviderTreeRepository[],
   plugins: SitePlugin[],
   officialRepos: OfficialRepository[],
-  installedPluginNames: Set<string>
+  installedPluginNames: Set<string>,
+  adultAllowed = true
 ) {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -155,6 +156,19 @@ export function useExtensionFilters(
   const [languages, setLanguages] = useState<Set<string>>(new Set());
   const [categories, setCategories] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<StatusFilter>('all');
+
+  // Drop the 18+ tag chip if adult content is turned off while it is selected.
+  useEffect(() => {
+    if (adultAllowed) return;
+    setTags((current) => {
+      if (![...current].some(isAdultTag)) return current;
+      const next = new Set(current);
+      for (const value of current) {
+        if (isAdultTag(value)) next.delete(value);
+      }
+      return next;
+    });
+  }, [adultAllowed]);
 
   // Typing must not re-filter hundreds of rows on every keystroke.
   useEffect(() => {
@@ -176,13 +190,21 @@ export function useExtensionFilters(
       if (repo.category) bump(categoryCounts, repo.category);
       for (const code of extractLanguageCodes(repo.language)) bump(languageCounts, code);
       for (const extension of repo.extensions) {
-        for (const tag of extension.tvTypes ?? []) bump(tagCounts, tag.toUpperCase());
+        for (const tag of extension.tvTypes ?? []) {
+          const upper = tag.toUpperCase();
+          if (!adultAllowed && isAdultTag(upper)) continue;
+          bump(tagCounts, upper);
+        }
         for (const code of extractLanguageCodes(extension.language)) bump(languageCounts, code);
       }
     }
     for (const plugin of plugins) {
       if (installedPluginNames.has(plugin.internalName)) continue;
-      for (const tag of plugin.tvTypes ?? []) bump(tagCounts, String(tag).toUpperCase());
+      for (const tag of plugin.tvTypes ?? []) {
+        const upper = String(tag).toUpperCase();
+        if (!adultAllowed && isAdultTag(upper)) continue;
+        bump(tagCounts, upper);
+      }
       for (const code of extractLanguageCodes(plugin.language)) bump(languageCounts, code);
     }
     for (const repo of officialRepos) {
@@ -195,7 +217,7 @@ export function useExtensionFilters(
       languages: toOptions(languageCounts, languageLabel),
       categories: toOptions(categoryCounts, (value) => value),
     };
-  }, [tree, plugins, officialRepos, installedPluginNames]);
+  }, [tree, plugins, officialRepos, installedPluginNames, adultAllowed]);
 
   const activeCount =
     tags.size +

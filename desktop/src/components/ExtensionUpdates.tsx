@@ -19,6 +19,7 @@ import type {
   UpdateSettings,
 } from '../../electron/cs3/extensionUpdater';
 import { describeError } from '../utils/errors';
+import { useAdultState } from '../utils/useAdultMode';
 import { JobRow } from './extensions/JobsTray';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { ProgressBar } from './extensions/primitives';
@@ -108,6 +109,8 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       .catch(() => {});
   }, [api]);
 
+  const adultAllowed = useAdultState().allowed;
+
   useEffect(() => {
     if (!api) return;
     api
@@ -116,7 +119,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       .catch(() => setUpdates([]));
     fetchSettings();
     fetchIgnored();
-  }, [api, fetchIgnored, fetchSettings]);
+  }, [api, fetchIgnored, fetchSettings, adultAllowed]);
 
   // Separate active (pending) updates from ignored updates
   const activeUpdates = useMemo(() => {
@@ -141,8 +144,13 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             ignoredUpdates?: IgnoredExtensionUpdate[];
             warnings?: string[];
           };
-          const safeUpdates = Array.isArray(result?.updates) ? result.updates : [];
-          setUpdates(safeUpdates);
+          void api
+            .getCachedExtensionUpdates()
+            .then((res) => setUpdates(Array.isArray(res) ? res : []))
+            .catch(() => {
+              const safeUpdates = Array.isArray(result?.updates) ? result.updates : [];
+              setUpdates(safeUpdates);
+            });
           if (Array.isArray(result?.ignoredUpdates)) {
             const map: Record<string, IgnoredExtensionUpdate> = {};
             for (const item of result.ignoredUpdates) {
