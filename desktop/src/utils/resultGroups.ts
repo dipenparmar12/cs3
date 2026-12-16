@@ -32,12 +32,15 @@ export interface ResultGroup {
   defaultOpen: boolean;
 }
 
-/** Lowercase, unpunctuated, single-spaced — the form both sides are compared in. */
+/** Lowercase, accent-folded, unpunctuated, single-spaced — the form both sides are compared in. */
 function normalise(value: string): string {
   return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/[‘’“”]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -49,10 +52,31 @@ function normalise(value: string): string {
  * words including them would reject "Rick and Morty" for a row called
  * "Rick & Morty".
  */
-function significantWords(query: string): string[] {
-  return normalise(query)
+function significantWords(normalised: string): string[] {
+  return normalised
     .split(' ')
     .filter((word) => word.length > 2);
+}
+
+const TRAILING_YEAR = /^(.*\S)\s+((?:19|20)\d{2})$/;
+
+function textMatches(haystack: string, needle: string): boolean {
+  if (haystack.includes(needle)) return true;
+
+  const compactHaystack = haystack.replace(/ /g, '');
+  const compactNeedle = needle.replace(/ /g, '');
+  if (compactNeedle.length >= 4 && compactHaystack.includes(compactNeedle)) return true;
+
+  const words = significantWords(needle);
+  if (words.length === 0) return false;
+
+  const hits = words.filter(
+    (word) => haystack.includes(word) || (word.length >= 4 && compactHaystack.includes(word))
+  ).length;
+  if (hits === words.length) return true;
+  // "Rick and Morty: The Anime" against "rick and morty" is 3/3; a two-word
+  // query needs both, and only longer queries get to lose one word.
+  return words.length >= 3 && hits >= words.length - 1;
 }
 
 /**
@@ -61,29 +85,40 @@ function significantWords(query: string): string[] {
  * Deliberately generous. The cost of a near-miss landing in "also returned" is
  * that someone has to open one collapsed group; the cost of a real match landing
  * there is that they conclude the app cannot find their film. So a row qualifies
- * on any of: the whole query appearing in the title, every significant word
- * appearing somewhere in it, or — for a multi-word query — most of them.
+ * on any of: the whole query appearing in the title (with or without its release
+ * year), every significant word appearing somewhere in it, or — for a multi-word
+ * query — most of them.
  */
 export function isRelevant(item: SearchResponse, query: string): boolean {
-  const haystack = normalise(item.name ?? '');
-  if (!haystack) return false;
+  const candidates = [item.name, item.originalTitle]
+    .filter((value): value is string => Boolean(value))
+    .map(normalise)
+    .filter(Boolean);
+  if (candidates.length === 0) return false;
 
   const needle = normalise(query);
-  if (!needle) return true;
-  if (haystack.includes(needle)) return true;
+  if (!needle) return !query.trim();
 
-  const words = significantWords(query);
-  if (words.length === 0) {
-    // Nothing substantial to match on — a query of only short words. Fall back
-    // to the raw form rather than declaring everything irrelevant.
-    return haystack.includes(needle);
+  for (const haystack of candidates) {
+    const withYear = item.year !== undefined ? `${haystack} ${item.year}` : haystack;
+    if (textMatches(withYear, needle)) return true;
   }
 
-  const hits = words.filter((word) => haystack.includes(word)).length;
-  if (hits === words.length) return true;
-  // "Rick and Morty: The Anime" against "rick and morty" is 3/3; a two-word
-  // query needs both, and only longer queries get to lose one word.
-  return words.length >= 3 && hits >= words.length - 1;
+  // Queries like "Reva 2018" or "The Matrix (1999)" carry a release year that
+  // providers rarely include in `item.name` (and often omit from `item.year`
+  // too). When the trailing year does not contradict `item.year`, match on the
+  // title portion alone.
+  const yearMatch = needle.match(TRAILING_YEAR);
+  if (yearMatch) {
+    const [, titlePart, yearText] = yearMatch;
+    const queryYear = Number(yearText);
+    const yearCompatible = item.year === undefined || Math.abs(item.year - queryYear) <= 1;
+    if (yearCompatible && candidates.some((haystack) => textMatches(haystack, titlePart))) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export function groupResults(items: SearchResponse[], query: string): ResultGroup[] {

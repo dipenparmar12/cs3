@@ -47,6 +47,65 @@ test('empty groups are not bare', () => {
   assert.equal(isBareGroup([]), false);
 });
 
+test('non-Latin queries cannot be satisfied by unrelated English results', () => {
+  const groups = groupResults([item('Sports'), item('अवतार')], 'अवतार');
+  assert.equal(groups[0].id, 'matches');
+  assert.deepEqual(groups[0].items.map((row) => row.name), ['अवतार']);
+  assert.equal(groups[1].id, 'other');
+});
+
+test('queries with a trailing year match items with that year or without a year', () => {
+  const groups = groupResults(
+    [
+      item('Reva', 'Cinemeta', { year: 2018 }),
+      item('Reva', 'ProviderB'),
+      item('Population 436', 'ProviderC', { year: 2006 }),
+      item('Morbid', 'ProviderD'),
+    ],
+    'Reva 2018'
+  );
+  assert.deepEqual(groups.map((g) => g.id), ['matches', 'other']);
+  assert.deepEqual(groups[0].items.map((row) => `${row.name}:${row.apiName}`), ['Reva:Cinemeta', 'Reva:ProviderB']);
+  assert.deepEqual(groups[1].items.map((row) => row.name), ['Population 436', 'Morbid']);
+});
+
+test('queries with a trailing year still reject items from a different year', () => {
+  const groups = groupResults(
+    [
+      item('Dune', 'Cinemeta', { year: 2021 }),
+      item('Dune', 'Cinemeta', { year: 1984 }),
+    ],
+    'Dune 2021'
+  );
+  assert.deepEqual(groups.map((g) => g.id), ['matches', 'other']);
+  assert.deepEqual(groups[0].items.map((row) => row.year), [2021]);
+  assert.deepEqual(groups[1].items.map((row) => row.year), [1984]);
+});
+
+test('compound and accented spellings match their spaced or diacritic titles', () => {
+  const spider = groupResults(
+    [
+      item('Spider-Man: No Way Home', 'Cinemeta', { year: 2021 }),
+      item('Spider-Man', 'ProviderA', { year: 2002 }),
+      item('Unrelated Film', 'ProviderB'),
+    ],
+    'Spiderman'
+  );
+  assert.deepEqual(spider[0].id, 'matches');
+  assert.deepEqual(spider[0].items.map((row) => row.name), ['Spider-Man: No Way Home', 'Spider-Man']);
+
+  const spiderYear = groupResults(
+    [item('Spider-Man', 'ProviderA', { year: 2002 }), item('Spider-Man', 'ProviderB')],
+    'Spiderman 2002'
+  );
+  assert.equal(spiderYear.length, 1);
+  assert.equal(spiderYear[0].id, 'matches');
+
+  const pokemon = groupResults([item('Pokémon: The First Movie')], 'Pokemon');
+  assert.equal(pokemon.length, 1);
+  assert.equal(pokemon[0].id, 'matches');
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try {
