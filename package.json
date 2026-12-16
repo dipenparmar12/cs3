@@ -26,6 +26,7 @@
     "dist:linux": "bun run --cwd=desktop dist:linux",
     "audit:providers": "bun run --cwd=desktop audit:providers",
     "e2e:providers": "bun run --cwd=desktop e2e:providers",
-    "e2e:search": "bun run --cwd=desktop e2e:search"
+    "e2e:search": "bun run --cwd=desktop e2e:search",
+    "release": "node tools/package/release.mjs"
   }
 }
