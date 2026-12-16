@@ -1,0 +1,31 @@
+{
+  "name": "cs3-root",
+  "private": true,
+  "description": "Root entry point: forwards scripts to desktop/ so you do not need to cd into it. All dependencies live in desktop/package.json.",
+  "scripts": {
+    "setup": "bun run --cwd=desktop setup",
+    "doctor": "bun run --cwd=desktop doctor",
+    "dev": "bun run --cwd=desktop dev",
+    "build": "bun run --cwd=desktop build",
+    "typecheck": "bun run --cwd=desktop typecheck",
+    "preview": "bun run --cwd=desktop preview",
+    "test": "bun run --cwd=desktop test",
+    "test:electron": "bun run --cwd=desktop test:electron",
+    "lint": "bunx --cwd=desktop oxlint",
+    "icons": "bun run --cwd=desktop icons",
+    "build:runtime": "bun run --cwd=desktop build:runtime",
+    "build:media": "bun run --cwd=desktop build:media",
+    "electron:build": "bun run --cwd=desktop electron:build",
+    "dist": "bun run --cwd=desktop dist",
+    "dist:win": "bun run --cwd=desktop dist:win",
+    "dist:win:fast": "bun run --cwd=desktop dist:win:fast",
+    "dist:installer": "bun run --cwd=desktop dist:installer",
+    "dist:portable": "bun run --cwd=desktop dist:portable",
+    "dist:zip": "bun run --cwd=desktop dist:zip",
+    "dist:mac": "bun run --cwd=desktop dist:mac",
+    "dist:linux": "bun run --cwd=desktop dist:linux",
+    "audit:providers": "bun run --cwd=desktop audit:providers",
+    "e2e:providers": "bun run --cwd=desktop e2e:providers",
+    "e2e:search": "bun run --cwd=desktop e2e:search"
+  }
+}
