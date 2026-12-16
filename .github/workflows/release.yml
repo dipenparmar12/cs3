@@ -215,6 +215,12 @@ jobs:
       - name: Install dependencies
         working-directory: desktop
         run: bun install --frozen-lockfile
+      - name: Disable Spotlight indexing on macOS runner
+        # Spotlight (mds/mds_stores) indexes newly mounted temporary DMGs on
+        # macOS 15 runners, holding the volume open so dmgbuild's `hdiutil detach`
+        # fails with "Resource busy".
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
       - name: Build packages
         env:
           CS3_SENTRY_SOURCEMAPS: ${{ vars.CS3_SENTRY_DSN != '' && secrets.SENTRY_AUTH_TOKEN != '' && '1' || '' }}

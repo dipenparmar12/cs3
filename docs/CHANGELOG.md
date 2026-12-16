@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-16
 
+- `12:13` **fix(release)**: Disabled Spotlight indexing on macOS CI runners (`release.yml`) and added macOS DMG detach-and-retry recovery in `tools/package/build-installer.mjs` to fix `hdiutil: couldn't eject "diskN" - Resource busy` on `macos-15-intel`.
 - `11:56` **ci(release)**: Upgraded `actions/setup-java` (`v4` → `v5`) and `actions/cache` (`v4` → `v5`) in `.github/workflows/release.yml` for native Node 24 support; logged deferred CI/runtime and major dependency upgrades in `docs/roadmap/ROADMAP.md`.
 - `11:49` **ci(beta)**: Removed the `master`-only branch restriction in `.github/workflows/beta.yml` so beta prereleases can be dispatched from feature branches as well as `master`.
 - `11:36` **feat(release)**: Hardened `tools/package/release.mjs` with change detection since the latest `vX.Y.Z` tag, clean-tree/upstream-sync/merge-state guards, surgical `desktop/package.json` version edits, `--only` commit + atomic push, and unit/git tests (`release.test.mjs`).

@@ -634,23 +634,48 @@ info(
       ? `signing: certificate${notarising ? ' + notarisation' : ''}`
       : 'signing: none — an unsigned build (released with first-launch steps unless REQUIRE_SIGNING is set)'
 );
-run(
-  requireBin('electron-builder'),
-  [
-    `--${OS}`,
-    ...targets,
-    `--${ARCH}`,
-    '--publish',
-    'never',
-    ...(QUICK ? ['-c.compression=store'] : []),
-    ...signingArgs,
-    ...linuxNameArgs,
-    // The release names every artifact after the tag, not after whatever
-    // package.json says on the commit it was cut from.
-    ...(VERSION ? [`-c.extraMetadata.version=${VERSION}`] : []),
-  ],
-  { cwd: app },
-);
+const builderBin = requireBin('electron-builder');
+const builderArgs = [
+  `--${OS}`,
+  ...targets,
+  `--${ARCH}`,
+  '--publish',
+  'never',
+  ...(QUICK ? ['-c.compression=store'] : []),
+  ...signingArgs,
+  ...linuxNameArgs,
+  // The release names every artifact after the tag, not after whatever
+  // package.json says on the commit it was cut from.
+  ...(VERSION ? [`-c.extraMetadata.version=${VERSION}`] : []),
+];
+
+if (OS === 'mac') {
+  // macOS 15 runners occasionally hold a freshly mounted DMG busy (Spotlight /
+  // fseventsd / XProtect), causing dmgbuild's `hdiutil detach` to exit 1 with
+  // "Resource busy". Force-detach any dangling CloudStream volume and retry.
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const shown = `${path.basename(builderBin)} ${builderArgs.join(' ')}`;
+    info(`$ ${shown}${attempt > 1 ? ` (retry ${attempt}/${maxAttempts})` : ''}`);
+    const result = exec(builderBin, builderArgs, { cwd: app });
+    if (!result.error && result.status === 0) break;
+    if (attempt === maxAttempts) {
+      if (result.error) die(`could not run ${shown}: ${result.error.message}`);
+      die(`${shown} exited with ${result.status}`);
+    }
+    info('electron-builder failed on macOS; detaching any stuck CloudStream DMG volumes before retrying');
+    if (fs.existsSync('/Volumes')) {
+      for (const vol of fs.readdirSync('/Volumes')) {
+        if (/^CloudStream/i.test(vol)) {
+          exec('hdiutil', ['detach', '-force', path.join('/Volumes', vol)]);
+        }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+} else {
+  run(builderBin, builderArgs, { cwd: app });
+}
 
 // ── Report ───────────────────────────────────────────────────────────────────
 closeStep();
