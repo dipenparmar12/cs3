@@ -35,6 +35,7 @@ import {
   FileDown,
   Globe,
   Loader2,
+  MoreHorizontal,
   Plus,
   PowerOff,
   RefreshCw,
@@ -44,7 +45,7 @@ import { useExtensionCatalog } from './useExtensionCatalog';
 import { useExtensionFilters } from './useExtensionFilters';
 import { FilterBar } from './FilterBar';
 import { ExtensionUpdates } from '../ExtensionUpdates';
-import { Button, Dialog } from '../ui';
+import { Button, Dialog, Menu } from '../ui';
 import { AddRepositoryDialog } from './AddRepositoryDialog';
 import { BulkConfirmDialog } from './BulkConfirmDialog';
 import { BulkInstallDialog } from './BulkInstallDialog';
@@ -797,58 +798,60 @@ export const ExtensionsScreen: React.FC<{
         <Button
           size="compact"
           variant="ambient"
-          icon={Globe}
-          onClick={() => setRegionsOpen(true)}
-          title="Choose regions and reset enabled repositories to region defaults"
-        >
-          Regions
-        </Button>
-        <Button
-          size="compact"
-          variant="ambient"
-          icon={FileDown}
-          onClick={() => void exportExtensionsConfig()}
-          title="Export repositories, installed extensions, and all enable/disable states"
-        >
-          Export
-        </Button>
-        <Button
-          size="compact"
-          variant="ambient"
           icon={Plus}
           onClick={() => setAddingRepository(true)}
           title="Add a repository by its address"
         >
           Add repository
         </Button>
-        {/*
-          The adult gate was a full-width panel under every tab — the largest
-          control on the screen for a setting most people touch once. Its state
-          stays visible here; changing it opens the same control.
-        */}
-        <Button
-          size="compact"
-          variant="ambient"
-          icon={!adult.allowed ? EyeOff : Eye}
-          onClick={() => setAdultOpen(true)}
-          title="Adult content availability, visual privacy, and startup prompt settings"
-        >
-          Adult:{' '}
-          {adult.allowed
-            ? adult.blurred
-              ? 'Enabled · Blurred'
-              : 'Enabled · Unblurred'
-            : 'Disabled'}
-        </Button>
         <Button
           size="compact"
           variant="ambient"
           icon={RefreshCw}
+          iconOnly
+          aria-label="Refresh extensions"
+          title="Refresh extensions"
           onClick={() => void refresh()}
           disabled={state.loading || busy !== null}
-        >
-          Refresh
-        </Button>
+        />
+        <Menu
+          label="Extension options"
+          trigger={(props) => (
+            <Button
+              {...props}
+              size="compact"
+              variant="ambient"
+              iconOnly
+              icon={MoreHorizontal}
+              aria-label="More extension options"
+              title="Regions, adult content, and export"
+            />
+          )}
+          items={[
+            {
+              label: 'Regions',
+              icon: Globe,
+              onSelect: () => setRegionsOpen(true),
+            },
+            {
+              label: `Adult content: ${
+                adult.allowed
+                  ? adult.blurred
+                    ? 'Enabled (Blurred)'
+                    : 'Enabled'
+                  : 'Disabled'
+              }`,
+              icon: adult.allowed ? Eye : EyeOff,
+              onSelect: () => setAdultOpen(true),
+            },
+            {
+              label: 'Export configuration',
+              icon: FileDown,
+              separatorBefore: true,
+              onSelect: () => void exportExtensionsConfig(),
+            },
+          ]}
+        />
       </header>
 
       {state.error ? <p className="ext-error">{state.error}</p> : null}
@@ -878,16 +881,8 @@ export const ExtensionsScreen: React.FC<{
                     {updateCounts.pending}
                   </span>
                 )}
-                {isUpdatesTab && updateCounts.pending === 0 && updateCounts.ignored > 0 && (
-                  <span
-                    className="ext-tab__badge ext-tab__badge--muted"
-                    title={`${updateCounts.ignored} ignored update(s)`}
-                  >
-                    {updateCounts.ignored} ignored
-                  </span>
-                )}
                 {isExcludedTab && excludedEntries.length > 0 && (
-                  <span className="ext-tab__badge ext-tab__badge--muted">
+                  <span className="ext-tab__count">
                     {excludedEntries.length}
                   </span>
                 )}
@@ -1022,7 +1017,7 @@ export const ExtensionsScreen: React.FC<{
                 {allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0 ? (
                   <Button
                     size="compact"
-                    variant="prominent"
+                    variant="ambient"
                     icon={Download}
                     onClick={() => setReviewingBulkInstall(true)}
                     title={[

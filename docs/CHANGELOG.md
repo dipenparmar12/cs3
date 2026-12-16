@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-16
 
+- `18:27` **refactor(extensions)**: Applied ambient data-first UI polish across Extensions — grouped header options into one menu, removed noisy tab badges, demoted `Install all` to ambient, redesigned `ExcludedTab` with hairline rows/contextual actions/pagination, folded Updates automation toggles into `Update settings`, and replaced `BuiltInSources` category pills with quiet inline metadata.
 - `18:16` **feat(extensions)**: Respected disabled repositories/extensions, user-uninstalled extensions, and bulk-install exclusions across `planRepositoryInstall` and `planCatalogInstall`; added bulk install review dialog (`BulkInstallDialog`), consolidated Installed into All, and added the Excluded tab (`ExcludedTab`) (#56).
 - `18:08` **feat(search)**: Anchored infinite-scroll provider loading (`SearchTail`) with a centered "Load more results" button directly above "Also returned by these sources" in `SearchView.tsx` so scrolling or clicking fetches more providers without scrolling past unrelated rows.
 - `17:52` **fix(search)**: Matched trailing release years (e.g. `Reva 2018`), compound/hyphenated spellings (`Spiderman` vs `Spider-Man`), `originalTitle`, and Latin diacritics in `resultGroups.isRelevant` so real matches stay in Matching results instead of collapsing under "Also returned by these sources".

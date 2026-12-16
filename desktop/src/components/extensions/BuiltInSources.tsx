@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { InfoHint } from '../settings/InfoHint';
-import { Library, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { Badge, Toggle } from './primitives';
 import type { NativeProviderSummary } from '../../types/plugin';
 import { describeError } from '../../utils/errors';
@@ -154,13 +154,9 @@ export const BuiltInSources: React.FC = () => {
 
   return (
     <section className="ext-builtin">
-      <header className="ext-builtin__head">
-        <Library size={15} />
-        <h3>Built-in sources</h3>
-        <span className="ext-builtin__note">
-          Ship with the app — nothing to install. A network source can still be offline or need a sign-in.
-        </span>
-      </header>
+      <p className="ext-builtin__note" style={{ margin: '0 0 0.5rem' }}>
+        Ship with the app — nothing to install. A network source can still be offline or need a sign-in.
+      </p>
 
       {error ? <p className="ext-builtin__error">{error}</p> : null}
 
@@ -170,11 +166,11 @@ export const BuiltInSources: React.FC = () => {
             <div className="ext-builtin__main">
               <div className="ext-builtin__title">
                 <strong>{provider.name}</strong>
-                {provider.types.slice(0, 3).map((type) => (
-                  <Badge key={type} tone="neutral">
-                    {type}
-                  </Badge>
-                ))}
+                {provider.types.length > 0 ? (
+                  <span className="ext-builtin__types">
+                    {provider.types.slice(0, 3).join(' · ')}
+                  </span>
+                ) : null}
                 {provider.adult ? <Badge tone="warning">Adult</Badge> : null}
               </div>
               <p className="ext-builtin__desc">{provider.description}</p>

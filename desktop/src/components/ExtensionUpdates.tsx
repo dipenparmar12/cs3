@@ -442,7 +442,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               <Menu
                 label="Update settings"
                 trigger={(props) => (
-                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" />
+                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" title="Update mode, concurrency, and automation" />
                 )}
                 items={[
                   ...(['automatic', 'notify', 'manual'] as const).map((choice) => ({
@@ -450,6 +450,33 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                     icon: mode === choice ? Check : undefined,
                     onSelect: () => void changeSettings(MODE_SETTINGS[choice]),
                   })),
+                  {
+                    label: 'Auto-install new extensions',
+                    icon: settings.autoInstallNewExtensions !== false ? Check : undefined,
+                    disabled: mode !== 'automatic',
+                    separatorBefore: true,
+                    onSelect: () =>
+                      void changeSettings({
+                        autoInstallNewExtensions: settings.autoInstallNewExtensions === false,
+                      }),
+                  },
+                  {
+                    label: 'Sync community directory',
+                    icon: settings.syncCommunityDirectory !== false ? Check : undefined,
+                    onSelect: () =>
+                      void changeSettings({
+                        syncCommunityDirectory: settings.syncCommunityDirectory === false,
+                      }),
+                  },
+                  {
+                    label: 'Auto-add new repositories',
+                    icon: settings.autoAddRepositories !== false ? Check : undefined,
+                    disabled: settings.syncCommunityDirectory === false,
+                    onSelect: () =>
+                      void changeSettings({
+                        autoAddRepositories: settings.autoAddRepositories === false,
+                      }),
+                  },
                   ...CONCURRENCY_OPTIONS.map((option, idx) => ({
                     label: option.label,
                     icon: (settings.concurrency ?? 5) === option.value ? Check : undefined,
@@ -479,46 +506,6 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           )}
         </div>
       </div>
-
-      {settings && (
-        <div className="ext-updates__prefs" aria-label="Automatic repository and extension settings">
-          <span
-            className="ext-updates__pref"
-            title="Automatically install newly published providers from repositories you already use"
-          >
-            <Switch
-              checked={settings.autoInstallNewExtensions !== false}
-              disabled={mode !== 'automatic'}
-              onChange={(on) => void changeSettings({ autoInstallNewExtensions: on })}
-              label="Auto-install new extensions"
-              stateLabel="Auto-install new extensions"
-            />
-          </span>
-          <span
-            className="ext-updates__pref"
-            title="Dynamically show newly published Android CloudStream repositories in Browse"
-          >
-            <Switch
-              checked={settings.syncCommunityDirectory !== false}
-              onChange={(on) => void changeSettings({ syncCommunityDirectory: on })}
-              label="Sync community directory"
-              stateLabel="Sync community directory"
-            />
-          </span>
-          <span
-            className="ext-updates__pref"
-            title="Automatically add newly discovered community repositories to your list (never re-adds removed repositories)"
-          >
-            <Switch
-              checked={settings.autoAddRepositories !== false}
-              disabled={settings.syncCommunityDirectory === false}
-              onChange={(on) => void changeSettings({ autoAddRepositories: on })}
-              label="Auto-add new repositories"
-              stateLabel="Auto-add repositories"
-            />
-          </span>
-        </div>
-      )}
 
       {progress && progress.total > 0 && (
         <ProgressBar
