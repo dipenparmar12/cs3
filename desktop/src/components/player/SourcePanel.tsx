@@ -20,7 +20,7 @@ import {
   originSlug,
   type SourceFilterState,
 } from '../../utils/sourceFilter';
-import { formatReleaseSize } from '../../utils/format';
+import { formatReleaseSize, resolveSourceSize } from '../../utils/format';
 import {
   collapseAllOrigins,
   expandAllOrigins,
@@ -331,7 +331,8 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     const isTorrent = !source.directUrl && Boolean(source.magnet);
     const resolutionText = source.parsed.resolution ? `${source.parsed.resolution}p` : '';
     const metaDesc = describe(source, isDeveloper);
-    const sizeText = source.sizeBytes > 0 ? formatReleaseSize(source.sizeBytes) : '';
+    const effectiveSize = resolveSourceSize(source);
+    const sizeText = effectiveSize > 0 ? formatReleaseSize(effectiveSize) : '';
     const hostLabel = host ?? source.indexerName;
     const showOrigin = Boolean(chain && chain !== hostLabel);
 

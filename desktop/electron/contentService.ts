@@ -77,6 +77,7 @@ import { describeError } from '../src/utils/errors.ts';
 import type { PageSnapshotStore } from './cs3/pageSnapshot.ts';
 import { tidyReleaseName } from '../src/utils/releaseName.ts';
 import { originOf } from '../src/utils/sourceFilter.ts';
+import { extractSizeBytes } from '../src/utils/format.ts';
 
 /** The catalogue's answer to "what is this title", as `TitleEnricher` gives it. */
 export interface CanonicalTitle {
@@ -2428,7 +2429,7 @@ export class ContentService {
             parts > 1
               ? `${link.name || link.source || 'Provider stream'} — part ${part} of ${parts}`
               : link.name || link.source || 'Provider stream',
-          sizeBytes: 0,
+          sizeBytes: extractSizeBytes(link.name || link.source, link.url),
           // Seeders are meaningless for a direct stream. One keeps it above the
           // `minSeeders` floor that would otherwise filter every provider link.
           seeders: 1,
@@ -2546,7 +2547,7 @@ export class ContentService {
           drm: link.drm,
           audioTracks: link.audioTracks,
           title: link.name || link.source || provider.name,
-          sizeBytes: 0,
+          sizeBytes: extractSizeBytes(link.name || link.source, link.url),
           // Meaningless for a direct stream, and 1 keeps it above the
           // `minSeeders` floor that would otherwise drop every one of these.
           seeders: 1,

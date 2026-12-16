@@ -32,7 +32,7 @@ import {
   originSlug,
   type SourceFilterState,
 } from '../utils/sourceFilter';
-import { formatBytes } from '../utils/format';
+import { formatBytes, resolveSourceSize } from '../utils/format';
 import {
   collapseAllOrigins,
   expandAllOrigins,
@@ -279,7 +279,8 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
       const isExpanded = expandedHash === source.infoHash;
       const isTorrent = !source.directUrl && Boolean(source.magnet);
       const resText = source.parsed.resolution ? resolutionLabel(source.parsed.resolution) : '';
-      const sizeText = source.sizeBytes > 0 ? formatBytes(source.sizeBytes) : '';
+      const effectiveSize = resolveSourceSize(source);
+      const sizeText = effectiveSize > 0 ? formatBytes(effectiveSize) : '';
       const tags: string[] = [];
       if (source.parsed.source !== 'Unknown') tags.push(source.parsed.source);
       if (isDeveloper && source.parsed.videoCodec !== 'Unknown') tags.push(source.parsed.videoCodec);
@@ -483,10 +484,10 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                     </>
                   )}
 
-                  {source.sizeBytes > 0 && (
+                  {effectiveSize > 0 && (
                     <>
                       <dt>Size</dt>
-                      <dd>{formatBytes(source.sizeBytes)} ({source.sizeBytes.toLocaleString()} bytes)</dd>
+                      <dd>{formatBytes(effectiveSize)} ({effectiveSize.toLocaleString()} bytes)</dd>
                     </>
                   )}
 
