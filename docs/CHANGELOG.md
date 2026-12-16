@@ -1,0 +1,21 @@
+# Project Change Log
+
+Chronological day-by-day record of changes, features, and bug fixes across the project.
+**Format:** newest date first, `HH:MM` local time + short 1–2 line summary (max 3 lines) + commit hash/area. Keep entries compact—no essays.
+
+---
+
+## 2026-12-16
+
+- `11:25` **docs**: Established `docs/CHANGELOG.md` and added project-level rule in `AGENTS.md` requiring compact daily session entries for all changes.
+- `11:21` **feat(sources)** (`6dcaae0`): Extracted missing stream file sizes from titles and URLs (`extractSizeBytes` / `resolveSourceSize`) in `contentService`, `SourcePanel`, and `SourcePicker`.
+- `11:20` **feat(ui) / fix(extensions)** (`99d32a8`, `d154739`): Synced extensions, updates, and search scope with the 18+ adult toggle; hid only adult-only extensions when off.
+- `10:57` **feat(privacy)** (`952a724`): Updated default consent settings and clarified the privacy notice.
+- `10:53` **feat(release)** (`c416a8e`): Added version check and release script for `package.json` updates.
+- `10:40` **feat(package)** (`ab282bc`, `08b6120`): Added root `package.json` with project setup and management scripts.
+- `03:53` **feat(source-picker)** (`dc1cbdb`): Redesigned `SourcePicker` modal (1-row header, single-line provider strip, compact 2-line clickable rows) and expanded full selectable source metadata on the `Info` icon.
+- `03:44` **feat(source-picker, source-panel)** (`ca5dc7c`): Moved torrent folding per provider group so `Show N more torrents` renders only inside its expanded group instead of floating below collapsed groups.
+- `03:40` **fix(player)** (`13bd7ab`): Auto-closed and hid all player side panels (`Episode`, `Source`, `Subtitle`, `Download`) when entering mini player mode.
+- `03:38` **feat(sources)** (`6e009e1`): Persisted source group collapse state and filter-bar toggle in `localStorage`; added per-provider Refresh (cache invalidation + re-fetch) and Remove actions in `SourcePanel` and `SourcePicker`.
+- `03:28` **fix(media)** (`77064f8`): Fixed proxied DASH `.mpd` inspection (`hintDash` from `originUrl`), routed HEVC DASH to native `mpv` under `auto`, fixed file `<BaseURL>` & XML `&amp;` rewriting in `mediaProxy`, and aligned `DetailView` failover order.
+- `03:24` **feat(source-filter, playback)** (`a641641`, `b6488c2`): Highlighted quality and file size in accent blue in `SourcePanel`; switched source failover to walk sequentially one by one in `SourcePanel` grouped order.

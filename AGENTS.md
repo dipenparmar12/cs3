@@ -2,7 +2,7 @@
 
 Context for AI coding agents. `CLAUDE.md` symlinks here. Read this before searching the codebase. **If this file contradicts the code, the code wins — fix this file in the same commit.** Measured numbers are in parentheses; keep them when editing.
 
-Per-area depth lives in `docs/agents/` (§5–§11). Dated post-mortems live in `docs/agents/field-notes/` (`fn:<area>`). Open work lives in `docs/roadmap/ROADMAP.md`.
+Per-area depth lives in `docs/agents/` (§5–§11). Dated post-mortems live in `docs/agents/field-notes/` (`fn:<area>`). Open work lives in `docs/roadmap/ROADMAP.md`. **Daily change log:** `docs/CHANGELOG.md` — every session that changes code must add a compact 1–2 line (max 3 lines) dated/timestamped entry there.
 
 **Doc shorthand:** `fn:<area>` = `docs/agents/field-notes/<area>.md` (area ∈ extensions · media · search · ui · metadata). Domain files: `extensions.md` §5 · `media.md` §6 · `torrents-and-search.md` §7–8 · `library-and-ui.md` §9–11. `design-system.md` = controls audit and catalogue.
 
@@ -30,6 +30,7 @@ cs3/
 │   ├── docs_cs3/       Android app documentation (behaviour reference; upstream, not this repo).
 │   ├── audits/         Security and reliability audits (IDs SEC-/REL-/DEP-).
 │   ├── release/        distribution.md — signing, notarisation, release gating.
+│   ├── CHANGELOG.md    Chronological day-by-day project change log (1–2 lines per change; update every session).
 │   └── troubleshooting/
 ├── repositories/       26 git submodules: vendored community extension corpus (not checked out by default).
 │   └── _cloudstream_ref_android/   Upstream Android source, pinned at eb962b4f (tag `pre-release`; descends from a72f9e6c, the v4.8.0 commit the PRDs cite; checked 2026-10-23).
@@ -631,6 +632,7 @@ Moved verbatim out of this file, each with a contents list: `extensions.md`, `me
 - **TypeScript `strict`.** Avoid `any`. The existing ones are IPC plumbing, not precedent.
 - **Report honestly.** "Typechecks with `tsc -b`" is true. "Tested" is not, unless you ran `mvn test` or exercised the path. GPL-3.0, third-party indexers and community plugins make overclaiming expensive.
 - **Keep these files current.** Changing the IPC surface, adding a service, moving the sidecar contract, or finding a stale section: update it in the same commit. A new dated post-mortem goes in `fn:<area>`, never here. **Keep it dense**: facts, rules and measurements, not narrative. A post-mortem is worth one rule plus its number.
+- **Project change log (`docs/CHANGELOG.md`):** Whenever you make code changes, updates, or bug fixes, add a chronological entry under today's date (`## YYYY-MM-DD`) with local time (`HH:MM`), scope/commit, and a **very compact 1–2 line summary (max 3 lines if required)**. Keep it scannable like a day-by-day project change history—never verbose.
 - **Do not vendor or commit:** `.cs3` archives, `library-jvm.jar`, `node_modules/`, `target/`, `dist/`, `dist-electron/`, downloaded `aria2c` or `yt-dlp` binaries. A `jar xf`'d sidecar jar is build output too. One branch merge carried 28 stray `.class` files beside their `.java` sources, and a stale compiled copy in the tree reads as a second, authoritative build.
 - **Anchor every ignore rule that names a runtime directory.** A bare `extensions/` in `desktop/.gitignore` matched any depth, silently swallowing `src/components/extensions/`: the whole extensions screen vanished from every fresh clone and broke `tsc -b` unconditionally. Rules are anchored now (`/extensions/`, `/data/`, `/bin/`).
 - **Scratch work** (benchmarks, one-off scripts) goes in the session scratchpad, not the repo.
