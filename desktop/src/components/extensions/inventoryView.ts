@@ -469,9 +469,9 @@ export const EXTENSION_VIEW_STORAGE_KEY = 'cs3_extensions_view';
 
 export const STORED_EXTENSION_VIEWS = [
   'all',
-  'sources',
   'repositories',
   'updates',
+  'excluded',
   'builtin',
 ] as const;
 
@@ -480,6 +480,8 @@ export type StoredExtensionView = (typeof STORED_EXTENSION_VIEWS)[number];
 export function readStoredExtensionView(storage: Pick<Storage, 'getItem'> | null | undefined): StoredExtensionView | null {
   try {
     const value = storage?.getItem(EXTENSION_VIEW_STORAGE_KEY);
+    // Installed (`sources`) was merged into All; map legacy stored values cleanly.
+    if (value === 'sources') return 'all';
     if (value && (STORED_EXTENSION_VIEWS as readonly string[]).includes(value)) {
       return value as StoredExtensionView;
     }

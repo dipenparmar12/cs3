@@ -34,7 +34,6 @@ import {
   EyeOff,
   FileDown,
   Globe,
-  Library,
   Loader2,
   Plus,
   PowerOff,
@@ -47,24 +46,18 @@ import { FilterBar } from './FilterBar';
 import { ExtensionUpdates } from '../ExtensionUpdates';
 import { Button, Dialog } from '../ui';
 import { AddRepositoryDialog } from './AddRepositoryDialog';
-import { BulkActionBar } from './BulkActionBar';
-import { BulkConfirmDialog, type BulkVerb } from './BulkConfirmDialog';
+import { BulkConfirmDialog } from './BulkConfirmDialog';
+import { BulkInstallDialog } from './BulkInstallDialog';
+import { ExcludedTab } from './ExcludedTab';
+import { buildExcludedEntries, type ExcludedEntry } from './excludedModel';
 import {
-  extKey,
   filterTree,
-  invertSelection,
   matchesLanguages,
   matchesTags,
   planBulk,
-  provKey,
-  selectEverything,
-  selectMatching,
-  splitSelection,
+  extKey,
   NO_FILTER,
-  type SelectionKey,
 } from './bulkSelection';
-import type { ProviderTreeExtension, ProviderTreeProvider } from '../../types/plugin';
-import { SourceTree } from './SourceTree';
 import { BuiltInSources } from './BuiltInSources';
 import { RepositoryCatalog } from './RepositoryCatalog';
 import { ExtensionCatalog } from './ExtensionCatalog';
@@ -106,20 +99,20 @@ import {
 
 /**
  * Task views of one inventory:
- * - **All** — installed and available repositories, with their relationships
- * - **Installed** — the repository → extension → provider tree and its bulk actions
+ * - **All** — installed and available repositories, with install/enabled filters and bulk actions
  * - **Available** — the repository catalogue and custom addresses
  * - **Updates** — maintenance for installed extensions
+ * - **Excluded** — repositories, extensions and providers disabled, uninstalled or excluded by the user
  * - **Built-in Sources** — native scrapers, Stremio addons, and media servers
  */
-export type ExtensionsTab = 'all' | 'sources' | 'repositories' | 'builtin' | 'updates';
+export type ExtensionsTab = 'all' | 'repositories' | 'updates' | 'excluded' | 'builtin';
 type Tab = ExtensionsTab;
 
 const TABS: Array<{ id: Tab; label: string; hint: string }> = [
   { id: 'all', label: 'All', hint: 'Installed and available repositories in one inventory' },
-  { id: 'sources', label: 'Installed', hint: 'What you have, and what will be searched' },
   { id: 'repositories', label: 'Available', hint: 'Collections of add-ons you can add or install' },
   { id: 'updates', label: 'Updates', hint: 'Available updates, changelogs & maintenance' },
+  { id: 'excluded', label: 'Excluded', hint: 'Disabled, uninstalled, and bulk-excluded items' },
   { id: 'builtin', label: 'Built-in Sources', hint: 'Ship with the app — native scrapers & servers' },
 ];
 
@@ -155,12 +148,6 @@ export const ExtensionsScreen: React.FC<{
     setTabState(next);
     storeExtensionView(typeof window !== 'undefined' ? window.localStorage : null, next);
   }, []);
-  /**
-   * Extensions (`ext:`) and providers (`prov:`), kept across filter changes;
-   * an action only ever reaches the part on screen (see `bulkSelection.ts`).
-   */
-  const [selected, setSelected] = useState<Set<SelectionKey>>(new Set());
-  const [confirming, setConfirming] = useState<BulkVerb | null>(null);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
   const [updateCounts, setUpdateCounts] = useState<{ pending: number; ignored: number; failed: number }>({
@@ -226,9 +213,10 @@ export const ExtensionsScreen: React.FC<{
    */
   const browseNarrowed =
     filters.state.query !== '' || filters.state.categories.size > 0 || filters.state.languages.size > 0;
+  const [reviewingBulkInstall, setReviewingBulkInstall] = useState(false);
   const catalogListings = useCatalogListings(
     state.official,
-    tab === 'all' || (tab === 'repositories' && browseNarrowed),
+    tab === 'all' || tab === 'excluded' || (tab === 'repositories' && browseNarrowed),
     adult.allowed
   );
   const activeTargets = useMemo(
@@ -240,9 +228,52 @@ export const ExtensionsScreen: React.FC<{
       ),
     [jobs.snapshot]
   );
+  const uninstalledSet = useMemo(
+    () => new Set(state.uninstalledExtensions),
+    [state.uninstalledExtensions]
+  );
+  const bulkExcludedSet = useMemo(
+    () => new Set(state.bulkExcludedExtensions),
+    [state.bulkExcludedExtensions]
+  );
+  const disabledExtensionsSet = useMemo(
+    () =>
+      new Set(
+        state.tree.flatMap((repo) =>
+          repo.extensions.filter((ext) => ext.enabled === false).map((ext) => ext.internalName)
+        )
+      ),
+    [state.tree]
+  );
+  const repositoryNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const repo of state.official) {
+      if (repo.rawRepoUrl) map.set(repo.rawRepoUrl, repo.name);
+      if (repo.url) map.set(repo.url, repo.name);
+    }
+    for (const repo of state.tree) {
+      if (repo.url) map.set(repo.url, repo.name);
+      if (repo.id) map.set(repo.id, repo.name);
+    }
+    return map;
+  }, [state.official, state.tree]);
+  const excludedEntries = useMemo(
+    () =>
+      buildExcludedEntries({
+        tree: state.tree,
+        uninstalledExtensions: state.uninstalledExtensions,
+        bulkExcludedExtensions: state.bulkExcludedExtensions,
+        catalogListings,
+        repositoryNames,
+      }),
+    [state.tree, state.uninstalledExtensions, state.bulkExcludedExtensions, catalogListings, repositoryNames]
+  );
   const installMatching = useCallback(
-    (plan: CatalogInstallPlan) =>
-      void jobs.enqueue([
+    (plan: CatalogInstallPlan, excludedExtensionNames?: string[]) => {
+      if (excludedExtensionNames && excludedExtensionNames.length > 0) {
+        void actions.addBulkExcluded(excludedExtensionNames);
+      }
+      const requests = [
         ...plan.items.map((item) => ({
           kind: 'install' as const,
           plugin: item.plugin,
@@ -253,25 +284,40 @@ export const ExtensionsScreen: React.FC<{
           url: repository.url,
           name: repository.name,
         })),
-      ]),
-    [jobs]
+      ];
+      if (requests.length > 0) void jobs.enqueue(requests);
+    },
+    [actions, jobs]
   );
-
-  const counts = useMemo(() => {
-    let extensions = 0;
-    let providers = 0;
-    let answering = 0;
-    for (const repository of state.tree) {
-      extensions += repository.extensions.length;
-      for (const extension of repository.extensions) {
-        providers += extension.providers.length;
-        answering += extension.providers.filter(
-          (provider) => provider.effectivelyEnabled !== false && provider.enabled !== false
-        ).length;
+  const restoreExcluded = useCallback(
+    async (entries: ExcludedEntry[]) => {
+      const api = window.cloudstream;
+      if (!api || entries.length === 0) return;
+      const repoIds: string[] = [];
+      const extIds: string[] = [];
+      const provIds: string[] = [];
+      const uninstalledIds: string[] = [];
+      const bulkIds: string[] = [];
+      for (const entry of entries) {
+        if (entry.reason === 'disabled') {
+          if (entry.entityKind === 'repository') repoIds.push(entry.id);
+          else if (entry.entityKind === 'extension') extIds.push(entry.id);
+          else provIds.push(entry.id);
+        } else if (entry.reason === 'uninstalled') {
+          uninstalledIds.push(entry.id);
+        } else if (entry.reason === 'bulk-excluded') {
+          bulkIds.push(entry.id);
+        }
       }
-    }
-    return { repositories: state.tree.length, extensions, providers, answering };
-  }, [state.tree]);
+      if (repoIds.length > 0) await api.setRepositoriesEnabled(repoIds, true);
+      if (extIds.length > 0) await api.setExtensionsEnabled(extIds, true);
+      if (provIds.length > 0) await api.setProvidersEnabled(provIds, true);
+      if (uninstalledIds.length > 0) await actions.removeUninstalledExclusion(uninstalledIds);
+      if (bulkIds.length > 0) await actions.removeBulkExcluded(bulkIds);
+      if (repoIds.length > 0 || extIds.length > 0 || provIds.length > 0) await refresh();
+    },
+    [actions, refresh]
+  );
 
   const [showUnavailable, setShowUnavailable] = useState(false);
   const [invertMatch, setInvertMatch] = useState(false);
@@ -521,44 +567,46 @@ export const ExtensionsScreen: React.FC<{
 
   const allInstallPlan = useMemo(() => {
     const query = filters.state.query;
-    const repositories = displayedRepositories
-      .filter((row) => !(row.installed && row.installedRepository?.enabled === false))
-      .map((row) => {
-        let plugins: SitePlugin[] | null = null;
-        for (const address of [row.fetchUrl, ...row.aliases]) {
-          if (address && catalogListings.has(address)) {
-            plugins = catalogListings.get(address) ?? null;
-            break;
+    const repositories = displayedRepositories.map((row) => {
+      let plugins: SitePlugin[] | null = null;
+      for (const address of [row.fetchUrl, ...row.aliases]) {
+        if (address && catalogListings.has(address)) {
+          plugins = catalogListings.get(address) ?? null;
+          break;
+        }
+      }
+      if (invertMatch && hasSearchCriteria && Array.isArray(plugins)) {
+        plugins = plugins.filter((plugin) => {
+          if (query !== '' && pluginMatches(plugin, query)) return false;
+          if (filters.state.tags.size > 0 && matchesTags(plugin.tvTypes, filters.state.tags)) {
+            return false;
           }
-        }
-        if (invertMatch && hasSearchCriteria && Array.isArray(plugins)) {
-          plugins = plugins.filter((plugin) => {
-            if (query !== '' && pluginMatches(plugin, query)) return false;
-            if (filters.state.tags.size > 0 && matchesTags(plugin.tvTypes, filters.state.tags)) {
-              return false;
-            }
-            if (
-              filters.state.languages.size > 0 &&
-              matchesLanguages(plugin.language, filters.state.languages)
-            ) {
-              return false;
-            }
-            return true;
-          });
-        }
-        return {
-          url: row.fetchUrl || row.url,
-          name: row.name,
-          matchedItself: invertMatch ? true : query === '' || row.matchedItself,
-          plugins,
-        };
-      });
+          if (
+            filters.state.languages.size > 0 &&
+            matchesLanguages(plugin.language, filters.state.languages)
+          ) {
+            return false;
+          }
+          return true;
+        });
+      }
+      return {
+        url: row.fetchUrl || row.url,
+        name: row.name,
+        matchedItself: invertMatch ? true : query === '' || row.matchedItself,
+        plugins,
+        disabled: Boolean(row.installed && row.installedRepository?.enabled === false),
+      };
+    });
     return planCatalogInstall({
       repositories,
       query: invertMatch ? '' : query,
       installed: installedNames,
       active: activeTargets,
       adultAllowed: adult.allowed,
+      disabledExtensions: disabledExtensionsSet,
+      uninstalledExtensions: uninstalledSet,
+      bulkExcludedExtensions: bulkExcludedSet,
     });
   }, [
     displayedRepositories,
@@ -571,6 +619,9 @@ export const ExtensionsScreen: React.FC<{
     installedNames,
     activeTargets,
     adult.allowed,
+    disabledExtensionsSet,
+    uninstalledSet,
+    bulkExcludedSet,
   ]);
 
   const installFrom = useCallback(
@@ -581,8 +632,6 @@ export const ExtensionsScreen: React.FC<{
     },
     [jobs]
   );
-
-  const visibleTree = useMemo(() => filterTree(state.tree, filters.state), [state.tree, filters.state]);
 
   /** Extensions a queued or running job is holding, with what the job is doing. */
   const busyExtensions = useMemo(() => {
@@ -600,88 +649,6 @@ export const ExtensionsScreen: React.FC<{
     return map;
   }, [jobs.snapshot]);
 
-  const plan = useMemo(
-    () => planBulk(selected, visibleTree, busyExtensions),
-    [selected, visibleTree, busyExtensions]
-  );
-  const matching = useMemo(() => selectMatching(visibleTree), [visibleTree]);
-
-  const toggleExtension = useCallback((extension: ProviderTreeExtension) => {
-    setSelected((current) => {
-      const next = new Set(current);
-      const key = extKey(extension.internalName);
-      const wasOn = next.has(key);
-      // The extension stands for its providers; individual picks are folded in.
-      for (const provider of extension.providers) next.delete(provKey(provider.name));
-      if (wasOn) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
-
-  const toggleProvider = useCallback(
-    (provider: ProviderTreeProvider, extension: ProviderTreeExtension, shown: ProviderTreeProvider[]) => {
-      setSelected((current) => {
-        const next = new Set(current);
-        const ext = extKey(extension.internalName);
-        if (next.has(ext)) {
-          // Narrowing from "the whole extension" to "these providers but this one".
-          next.delete(ext);
-          for (const other of shown) if (other.name !== provider.name) next.add(provKey(other.name));
-          return next;
-        }
-        const key = provKey(provider.name);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      });
-    },
-    []
-  );
-
-  /** Runs the confirmed action: enable/disable at once, uninstall through the queue. */
-  const runBulk = useCallback(
-    async (verb: BulkVerb) => {
-      setConfirming(null);
-      setBulkNotice(null);
-      const api = window.cloudstream;
-      if (!api) return;
-      try {
-        if (verb === 'uninstall') {
-          const refused = await jobs.enqueue(
-            plan.uninstall.map((extension) => ({
-              kind: 'uninstall' as const,
-              internalName: extension.internalName,
-              name: extension.name,
-            }))
-          );
-          if (refused.length > 0) {
-            setBulkNotice(refused.map((entry) => `${entry.label}: ${entry.reason}`).join(' '));
-          }
-        } else {
-          const enabled = verb === 'enable';
-          const part = plan[verb];
-          if (part.extensions.length > 0) {
-            await api.setExtensionsEnabled(part.extensions.map((extension) => extension.internalName), enabled);
-          }
-          if (part.providers.length > 0) {
-            await api.setProvidersEnabled(part.providers.map((provider) => provider.name), enabled);
-          }
-          await refresh();
-        }
-        // What was acted on leaves the selection; hidden and busy items stay.
-        setSelected((current) => {
-          const { hidden } = splitSelection(current, visibleTree);
-          const busyKeys = [...current].filter((key) => key.startsWith('ext:') && busyExtensions.has(key.slice(4)));
-          return new Set([...hidden, ...busyKeys]);
-        });
-      } catch (error) {
-        setBulkNotice(describeError(error));
-      }
-    },
-    [jobs, plan, refresh, visibleTree, busyExtensions]
-  );
-
   /**
    * Uninstalls asked for by name — a row's own button, or Browse's selection —
    * through the same confirmation and the same queue as the bulk one. Planned
@@ -691,7 +658,7 @@ export const ExtensionsScreen: React.FC<{
   const [namedUninstall, setNamedUninstall] = useState<string[] | null>(null);
 
   useEffect(() => {
-    if (!inspectedTarget || addingRepository || adultOpen || regionsOpen || confirming || namedUninstall) return;
+    if (!inspectedTarget || addingRepository || adultOpen || regionsOpen || reviewingBulkInstall || namedUninstall) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         closeInspector();
@@ -699,7 +666,7 @@ export const ExtensionsScreen: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedTarget, addingRepository, adultOpen, regionsOpen, confirming, namedUninstall, closeInspector]);
+  }, [inspectedTarget, addingRepository, adultOpen, regionsOpen, reviewingBulkInstall, namedUninstall, closeInspector]);
   const namedPlan = useMemo(
     () =>
       namedUninstall
@@ -885,6 +852,7 @@ export const ExtensionsScreen: React.FC<{
       </header>
 
       {state.error ? <p className="ext-error">{state.error}</p> : null}
+      {bulkNotice ? <p className="ext-error" role="status">{bulkNotice}</p> : null}
       {exportNotice ? <p className="ext-notice">{exportNotice}</p> : null}
 
       <JobsTray hideUpdates={tab === 'updates'} />
@@ -892,6 +860,7 @@ export const ExtensionsScreen: React.FC<{
       <nav className="ext-tabs" role="tablist">
         {TABS.map((entry) => {
           const isUpdatesTab = entry.id === 'updates';
+          const isExcludedTab = entry.id === 'excluded';
           return (
             <button
               key={entry.id}
@@ -917,13 +886,18 @@ export const ExtensionsScreen: React.FC<{
                     {updateCounts.ignored} ignored
                   </span>
                 )}
+                {isExcludedTab && excludedEntries.length > 0 && (
+                  <span className="ext-tab__badge ext-tab__badge--muted">
+                    {excludedEntries.length}
+                  </span>
+                )}
               </div>
             </button>
           );
         })}
       </nav>
 
-      {(tab === 'all' || tab === 'sources' || tab === 'repositories') && (
+      {(tab === 'all' || tab === 'repositories') && (
         <FilterBar
           query={filters.query}
           onQuery={filters.setQuery}
@@ -943,7 +917,7 @@ export const ExtensionsScreen: React.FC<{
             filters.reset();
           }}
           showCategories={true}
-          scope={tab === 'repositories' ? 'repositories' : tab === 'all' ? 'all' : 'sources'}
+          scope={tab === 'repositories' ? 'repositories' : 'all'}
         />
       )}
 
@@ -1050,7 +1024,7 @@ export const ExtensionsScreen: React.FC<{
                     size="compact"
                     variant="prominent"
                     icon={Download}
-                    onClick={() => installMatching(allInstallPlan)}
+                    onClick={() => setReviewingBulkInstall(true)}
                     title={[
                       allInstallPlan.items.length > 0
                         ? `Install ${allInstallPlan.items.length} extension${allInstallPlan.items.length === 1 ? '' : 's'}`
@@ -1150,75 +1124,26 @@ export const ExtensionsScreen: React.FC<{
         </>
       ) : null}
 
-      {tab === 'sources' ? (
-        <>
-          {counts.extensions === 0 && (
-          <div className="ext-builtin-banner">
-            <div className="ext-builtin-banner__content">
-              <Library size={18} className="ext-builtin-banner__icon" />
-              <div className="ext-builtin-banner__text">
-                <strong>Built-in sources</strong>
-                <span>Ship with the app — nothing to install. Network sources can still be offline or need a sign-in.</span>
-              </div>
-            </div>
-            <Button size="compact" onClick={() => setTab('builtin')}>
-              View built-in sources
-            </Button>
-          </div>
-          )}
+      {tab === 'excluded' ? (
+        <ExcludedTab
+          entries={excludedEntries}
+          busy={busy}
+          onRestore={restoreExcluded}
+          onReinstall={(plugin, repositoryUrl) =>
+            void jobs.enqueue([{ kind: 'install', plugin, repositoryUrl }])
+          }
+        />
+      ) : null}
 
-          {/*
-            One selection model over both levels the actions work at: an
-            extension (enable, disable, uninstall) or a provider (enable,
-            disable). The tree, the bar and the confirmation all read the same
-            plan from `bulkSelection.ts`, so they cannot disagree about what an
-            action will reach.
-          */}
-          {counts.extensions > 0 && (
-          <BulkActionBar
-            plan={plan}
-            matchingCount={matching.size}
-            everythingCount={selectEverything(state.tree).size}
-            filtersActive={filters.activeCount > 0 || filters.query.trim() !== ''}
-            onSelectMatching={() => setSelected(new Set([...splitSelection(selected, visibleTree).hidden, ...matching]))}
-            onSelectEverything={() => setSelected(selectEverything(state.tree))}
-            onInvert={() => setSelected((current) => invertSelection(current, visibleTree))}
-            onClear={() => setSelected(new Set())}
-            onClearHidden={() => setSelected((current) => splitSelection(current, visibleTree).shown)}
-            onAction={(verb) => (verb === 'uninstall' ? setConfirming(verb) : void runBulk(verb))}
-          />
-          )}
-          {bulkNotice ? (
-            <p className="ext-error" role="status">
-              {bulkNotice}
-            </p>
-          ) : null}
-
-          <SourceTree
-            onAddRepository={() => setAddingRepository(true)}
-            tree={state.tree}
-            visible={visibleTree}
-            busy={busy}
-            selected={selected}
-            onToggleExtension={toggleExtension}
-            onToggleProvider={toggleProvider}
-            jobFor={(internalName) => jobs.jobFor(`ext:${internalName}`)}
-            onRepositoryToggle={(id, enabled) => void actions.setRepositoryEnabled(id, enabled)}
-            onExtensionToggle={(name, enabled) => void actions.setExtensionEnabled(name, enabled)}
-            onProviderToggle={(name, enabled) => void actions.setProviderEnabled(name, enabled)}
-            onUninstall={(name) => requestUninstall([name])}
-            onRemoveRepository={(url) => void actions.removeRepository(url)}
-          />
-
-          {confirming === 'uninstall' ? (
-            <BulkConfirmDialog
-              verb="uninstall"
-              plan={plan}
-              onCancel={() => setConfirming(null)}
-              onConfirm={() => void runBulk('uninstall')}
-            />
-          ) : null}
-        </>
+      {reviewingBulkInstall && (allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0) ? (
+        <BulkInstallDialog
+          plan={allInstallPlan}
+          onCancel={() => setReviewingBulkInstall(false)}
+          onConfirm={(chosen, excludedNames) => {
+            setReviewingBulkInstall(false);
+            installMatching(chosen, excludedNames);
+          }}
+        />
       ) : null}
 
       {namedPlan && (namedPlan.uninstall.length > 0 || namedPlan.busy.length > 0) ? (
@@ -1242,6 +1167,8 @@ export const ExtensionsScreen: React.FC<{
         <RepositoryCatalog
           listings={catalogListings}
           activeTargets={activeTargets}
+          uninstalledExtensions={uninstalledSet}
+          bulkExcludedExtensions={bulkExcludedSet}
           onInstallMatching={installMatching}
           onRetryJobs={(ids) => ids.forEach((id) => void jobs.retry(id))}
           official={state.official}

@@ -234,6 +234,10 @@ test('the remembered view rejects unknown values and survives unavailable storag
   storeExtensionView(storage, 'repositories');
   assert.equal(memory.get(EXTENSION_VIEW_STORAGE_KEY), 'repositories');
   assert.equal(readStoredExtensionView(storage), 'repositories');
+  storeExtensionView(storage, 'excluded');
+  assert.equal(readStoredExtensionView(storage), 'excluded');
+  memory.set(EXTENSION_VIEW_STORAGE_KEY, 'sources');
+  assert.equal(readStoredExtensionView(storage), 'all');
   memory.set(EXTENSION_VIEW_STORAGE_KEY, 'bogus');
   assert.equal(readStoredExtensionView(storage), null);
   assert.equal(
