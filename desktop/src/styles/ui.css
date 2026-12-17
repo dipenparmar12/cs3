@@ -879,7 +879,18 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 
 /* Guided chips: one tick, one name, one quiet count. No decorative icon. */
 .scope-guided__chips-grid .ui-chip { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.scope-guided__chips-grid .ui-chip { padding: 0.3rem 0.8rem; }
+/* Chip wraps its children in one span; without this the tick, name and count
+   sat in a line of text, glued together and off the baseline. */
+.scope-guided__chips-grid .ui-chip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.scope-guided__chips-grid .scope__box { flex: 0 0 auto; }
 .scope-guided__chip-label { line-height: 1.2; }
+.scope-guided__chip-count { color: var(--text-subtle); font-variant-numeric: tabular-nums; font-weight: 500; }
+.scope-guided__chips-grid .flag-icon, .scope-guided__chips-grid svg { flex: 0 0 auto; }
 
 /* Built-in sources: one line per source; details behind the eye. */
 .ext-builtin__info { width: 1.5rem; height: 1.5rem; min-height: 0; margin-left: 0.25rem; vertical-align: middle; }
