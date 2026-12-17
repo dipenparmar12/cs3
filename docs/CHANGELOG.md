@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-17
 
+- `18:55` **fix(extensions)** — Removed dead orphan components (`BulkActionBar.tsx`, `SourceTree.tsx`, `ProvenancePanel.tsx`) left unreferenced after the Extensions tab consolidation, fixing `componentReachability.test.mts` across CI checks.
 - `18:40` **fix(library)** — Fixed `Menu` prop (`label`) and `MenuItem` fields (`trailing`, `separatorBefore`) in `LibraryView.tsx` so `tsc -b` and `bun run dist:installer` succeed cleanly.
 - `18:04` **feat(player)** — Added a quiet bottom-right floating startup notification (`ResumeLastMediaToast`) offering one-click Continue for the last in-progress media from the previous session, respecting adult mode and auto-dismissing when ignored or when playback starts.
 - `17:58` **feat(player)** — Auto-start playback as soon as first discovered/widened sources arrive with a live background search pill, added muted buffering bytes-received/speed readout across torrent/mpv/HLS, added an ambient opt-out bottom-right prev/next source switcher above the timeline, rebound `C` to mini-player toggle (keeping `V` for subtitles), and expanded Source Panel Markdown export with full current media, playback, provider and retrievable stream metadata.
