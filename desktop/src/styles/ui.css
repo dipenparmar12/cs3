@@ -435,12 +435,37 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 
 .library-card .poster-info {
   height: auto;
-  min-height: 76px;
+  min-height: 0;
   overflow: visible;
   flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  padding: 0.55rem 0.65rem 0.65rem;
+}
+.library-card__meta-row {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3);
+  gap: 0.35rem;
+}
+.library-card__meta-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.library-card__inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.library-card__icon-btn {
+  min-height: 24px !important;
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
 }
 .library-card__identity {
   display: flex;

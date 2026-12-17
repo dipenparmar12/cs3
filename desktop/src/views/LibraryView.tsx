@@ -11,7 +11,7 @@ import { SavedSourcesList } from '../components/library/SavedSourcesList';
 import { SavedSearchesList } from '../components/library/SavedSearchesList';
 import { ScreenSearch, ScreenSearchNoMatches } from '../components/ScreenSearch';
 import { useScreenSearch } from '../utils/useScreenSearch';
-import { Button, Dialog, DialogActions, Select, SelectionToolbar, SelectMark } from '../components/ui';
+import { Button, Dialog, DialogActions, Menu, Select, SelectionToolbar, SelectMark } from '../components/ui';
 import { useListSelection } from '../utils/listSelection';
 import { useFlash } from '../utils/useFlash';
 import { matchesScreenQuery } from '../utils/screenSearch';
@@ -740,41 +740,58 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     <h4 className="poster-title" title={entry.title} onClick={(e) => openEntry(entry, e)}>
                       {entry.title}
                     </h4>
-                    <div className="poster-meta">
-                      {entry.year && <span>{entry.year}</span>}
-                      {entry.userRating != null && (
-                        <span>
-                          <Star size={11} /> {entry.userRating}
-                        </span>
-                      )}
+                    <div className="poster-meta library-card__meta-row">
+                      <span className="library-card__meta-info">
+                        {entry.year && <span>{entry.year}</span>}
+                        {entry.userRating != null && (
+                          <span>
+                            <Star size={11} /> {entry.userRating}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className="library-card__inline-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Menu
+                          align="end"
+                          trigger={(props) => (
+                            <Button
+                              {...props}
+                              variant="ambient"
+                              size="compact"
+                              icon={BookmarkCheck}
+                              iconOnly
+                              className="library-card__icon-btn"
+                              aria-label={`List status for ${entry.title}: ${BUCKET_LABELS[entry.status]}`}
+                              title={`Status: ${BUCKET_LABELS[entry.status]} — click to move`}
+                            />
+                          )}
+                          items={BUCKETS.map(({ status, label }) => ({
+                            id: status,
+                            label,
+                            active: entry.status === status,
+                            onSelect: () => changeStatus(entry, status),
+                          }))}
+                        />
+                        <Button
+                          variant="ambient"
+                          size="compact"
+                          icon={RotateCw}
+                          iconOnly
+                          className="library-card__icon-btn"
+                          loading={refreshingKey === entry.key}
+                          onClick={(e) => handleRefreshSources(entry, e)}
+                          aria-label={`Refresh sources for ${entry.title}`}
+                          title="Refresh sources from enabled providers"
+                        />
+                      </span>
                     </div>
                     {watched && (
                       <div className="poster-resume">
                         <Clock size={11} /> {watched}
                       </div>
                     )}
-                  </div>
-
-                  <div className="library-card__actions">
-                    <Select
-                      size="compact"
-                      className="library-card__status"
-                      value={entry.status}
-                      onChange={(e) => changeStatus(entry, e.target.value as WatchStatus)}
-                      aria-label={`Status for ${entry.title}`}
-                      options={BUCKETS.map(({ status, label }) => ({ value: status, label }))}
-                    />
-
-                    <Button
-                      variant="ambient"
-                      size="compact"
-                      icon={RotateCw}
-                      iconOnly
-                      loading={refreshingKey === entry.key}
-                      onClick={(e) => handleRefreshSources(entry, e)}
-                      aria-label={`Refresh sources for ${entry.title}`}
-                      title="Refresh sources from enabled providers"
-                    />
                   </div>
                 </div>
               </div>
