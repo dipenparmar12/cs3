@@ -728,6 +728,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       <Database size={11} aria-hidden /> {entry.sources.length}
                     </button>
                   )}
+                  {!selection.active && (
+                    <button
+                      type="button"
+                      className="library-card__refresh"
+                      aria-label={`Refresh sources for ${entry.title}`}
+                      title="Refresh sources from enabled providers"
+                      disabled={refreshingKey === entry.key}
+                      onClick={(e) => handleRefreshSources(entry, e)}
+                    >
+                      <RotateCw size={12} className={refreshingKey === entry.key ? 'spin' : undefined} aria-hidden />
+                    </button>
+                  )}
                   {percent > 0 && (
                     <div className="poster-progress">
                       <div style={{ width: `${Math.min(100, percent)}%` }} />
@@ -773,17 +785,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                             active: entry.status === status,
                             onSelect: () => changeStatus(entry, status),
                           }))}
-                        />
-                        <Button
-                          variant="ambient"
-                          size="compact"
-                          icon={RotateCw}
-                          iconOnly
-                          className="library-card__icon-btn"
-                          loading={refreshingKey === entry.key}
-                          onClick={(e) => handleRefreshSources(entry, e)}
-                          aria-label={`Refresh sources for ${entry.title}`}
-                          title="Refresh sources from enabled providers"
                         />
                       </span>
                     </div>
