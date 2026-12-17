@@ -639,63 +639,87 @@
 }
 
 /* ===========================================================================
-   6. Shared Horizontal Rail — Vertically-centered floating edge buttons
+   6. Shared Horizontal Rail — Full-height clickable edge zones (44px wide)
+   with vertically-centered circular chevron pills
    =========================================================================== */
 .h-rail {
   position: relative;
 }
 
-.h-rail__edge-btn {
+.h-rail__edge-zone {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
+  width: 44px;
   z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.92;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.h-rail__edge-zone--prev {
+  left: -6px;
+  background: linear-gradient(to right, var(--bg-dark) 0%, transparent 100%);
+}
+
+.h-rail__edge-zone--next {
+  right: -6px;
+  background: linear-gradient(to left, var(--bg-dark) 0%, transparent 100%);
+}
+
+.h-rail__edge-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
   border: 1px solid var(--border-default);
   background: var(--overlay-solid);
   color: var(--text-main);
   box-shadow: var(--shadow-md);
-  cursor: pointer;
-  opacity: 0.92;
-  transition: opacity var(--duration-fast) var(--ease-standard),
-              transform var(--duration-fast) var(--ease-standard),
+  transition: transform var(--duration-fast) var(--ease-standard),
               background-color var(--duration-fast) var(--ease-standard),
               box-shadow var(--duration-fast) var(--ease-standard);
 }
 
-.h-rail__edge-btn--prev {
-  left: -14px;
-}
-
-.h-rail__edge-btn--next {
-  right: -14px;
-}
-
-.h-rail__edge-btn:hover:not(:disabled) {
+.h-rail__edge-zone:hover:not(:disabled) {
   opacity: 1;
+}
+
+.h-rail__edge-zone:hover:not(:disabled) .h-rail__edge-pill {
   background: var(--surface-hover);
   box-shadow: var(--shadow-lg);
-  transform: translateY(-50%) scale(1.06);
+  transform: scale(1.06);
 }
 
-.h-rail__edge-btn:active:not(:disabled) {
-  transform: translateY(-50%) scale(0.96);
+.h-rail__edge-zone:active:not(:disabled) .h-rail__edge-pill {
+  transform: scale(0.95);
 }
 
-.h-rail__edge-btn--hidden {
+.h-rail__edge-zone:focus-visible {
+  outline: none;
+}
+
+.h-rail__edge-zone:focus-visible .h-rail__edge-pill {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
+}
+
+.h-rail__edge-zone--hidden {
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-50%) scale(0.9);
 }
 
 @supports (backdrop-filter: blur(1px)) {
-  :root[data-style="glass"][data-material="full"] .h-rail__edge-btn,
-  :root[data-style="glass"][data-material="reduced"] .h-rail__edge-btn {
+  :root[data-style="glass"][data-material="full"] .h-rail__edge-pill,
+  :root[data-style="glass"][data-material="reduced"] .h-rail__edge-pill {
     background: var(--popover-tint);
     backdrop-filter: blur(12px) saturate(1.08);
   }

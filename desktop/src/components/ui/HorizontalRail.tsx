@@ -112,8 +112,8 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
         type="button"
         className={
           overflow.canScrollPrev
-            ? 'h-rail__edge-btn h-rail__edge-btn--prev'
-            : 'h-rail__edge-btn h-rail__edge-btn--prev h-rail__edge-btn--hidden'
+            ? 'h-rail__edge-zone h-rail__edge-zone--prev'
+            : 'h-rail__edge-zone h-rail__edge-zone--prev h-rail__edge-zone--hidden'
         }
         onClick={scrollPrev}
         disabled={!overflow.canScrollPrev}
@@ -122,7 +122,9 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
         aria-label={`Previous in ${label}`}
         title={`Previous in ${label}`}
       >
-        <ChevronLeft size={20} strokeWidth={2.2} aria-hidden />
+        <span className="h-rail__edge-pill" aria-hidden>
+          <ChevronLeft size={20} strokeWidth={2.2} />
+        </span>
       </button>
 
       <div className={`${trackClassName} h-rail__track`} ref={trackRef}>
@@ -133,8 +135,8 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
         type="button"
         className={
           overflow.canScrollNext
-            ? 'h-rail__edge-btn h-rail__edge-btn--next'
-            : 'h-rail__edge-btn h-rail__edge-btn--next h-rail__edge-btn--hidden'
+            ? 'h-rail__edge-zone h-rail__edge-zone--next'
+            : 'h-rail__edge-zone h-rail__edge-zone--next h-rail__edge-zone--hidden'
         }
         onClick={scrollNext}
         disabled={!overflow.canScrollNext}
@@ -143,7 +145,9 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
         aria-label={`Next in ${label}`}
         title={`Next in ${label}`}
       >
-        <ChevronRight size={20} strokeWidth={2.2} aria-hidden />
+        <span className="h-rail__edge-pill" aria-hidden>
+          <ChevronRight size={20} strokeWidth={2.2} />
+        </span>
       </button>
     </div>
   );
