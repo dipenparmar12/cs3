@@ -2,6 +2,8 @@
 
 # PRD-45 — The sources worth adding next: measured today, and why the obvious answer is wrong
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `channels.json`, `api.strem.io/addonscollection.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status:** research + proposal. **Nothing in §6–§7 is built.** §3–§5 are counts taken on the
 date below, reproducible by the commands beside them.
 **Answers:** "which new providers can we integrate today — movies, TV series, documentaries."

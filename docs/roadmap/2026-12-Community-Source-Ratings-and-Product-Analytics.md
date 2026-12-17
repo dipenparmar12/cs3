@@ -1,5 +1,7 @@
 # PRD: Community Source Ratings and Product Analytics, Without a Server
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `provider-ratings.json`, `.github/workflows/ratings.yml`, `data/provider-ratings.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 Filed 2026-12-12. Status: **Proposed**; nothing in §5–§8 is built. Owner decisions open: §10.
 
 Extends [Playback Source Resolution v2](./2026-10-Playback-Source-Resolution-Priority-Match-Verification-and-Viewer-Feedback-2.md) Part E (§9), which designs the local thumbs control and ranking rows and defers community-wide aggregation "without a separate privacy and abuse review" (§9.6). This document is that review and that design.

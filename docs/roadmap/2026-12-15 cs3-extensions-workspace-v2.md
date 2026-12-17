@@ -1,5 +1,7 @@
 # CS3 Desktop | Extensions Workspace 2.0
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `SourceTree.tsx`, `ProvenancePanel.tsx`, `BulkActionBar.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Implementation-ready UX and functional specification**  
 Revision: 2.0 | 2026-12-15 | Status: proposed, not implemented
 

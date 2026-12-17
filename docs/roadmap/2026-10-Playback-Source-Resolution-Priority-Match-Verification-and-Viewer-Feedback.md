@@ -4,6 +4,8 @@
 
 # PRD: Playback Source Resolution — Foreground Priority, Content-Match Verification and Viewer Feedback Ranking
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `provider-scores.json`, `electron/cs3/workMatch.ts`, `electron/cs3/requestScheduler.ts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 ## 1. Summary
 
 When a viewer presses Play, three things decide whether they get the film they chose, and how fast:
