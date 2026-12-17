@@ -17,6 +17,9 @@ Scope of this audit: identifiers, file paths, numeric constants, and key binding
 | 9 | `README.md` (earlier draft): setup via `tools/fetch_toolchain.mjs` | Setup is `bun run setup` (`tools/package/doctor.mjs --fix`) | `desktop/package.json` `scripts.setup` | Fixed in `README.md` |
 | 10 | `docs/agents/media.md` and `AGENTS.md`: segment-read deadline 8 s "in `fetchBytes`" | The 8 s value is correct; the probe deadline lives in the media path around `main.ts` | `electron/main.ts` (probe `8_000`) | Value confirmed; location left as written |
 | 12 | `AGENTS.md` §4.3 table row for `src/components/ui/` lists `FacetMenu` among the ui components | `FacetMenu` is in `src/components/FacetMenu.tsx`, not in `ui/`. `design-system.md` gives the correct path | `src/components/FacetMenu.tsx` | Doc kept: `design-system.md` is correct. `AGENTS.md` row left as a grouping; flagged here |
+| 13 | `field-notes/extensions.md` (2026): `pluginManager` ignores `jarUrl`, `jarHash`, `jarFileSize` | Current code reads them: `pluginManager.ts` ≈148–153, 1707, 1753; `extensionUpdater.ts` ≈45–47, 240 | `electron/pluginManager.ts`, `electron/cs3/extensionUpdater.ts` | Superseded. Annotated in place; the dated note is kept |
+| 14 | `field-notes/media.md` (2026): transport via `onPausedChange` | The name is not in the code; the stage takes a `paused` prop | `src/components/player/NativeEngineStage.tsx` | Superseded. Annotated in place |
+| 15 | `field-notes/extensions.md`: `ensureJarCompatibility`, `writeCacheEntry` | Upstream Gradle-plugin functions (recloudstream/gradle), not in this repository | n/a | Correct as cited; no change |
 | 11 | `AGENTS.md`: "ipcMain.handle calls: 404" | 404 exact `ipcMain.handle(` calls; 406 lines mention the string (includes comments) | `electron/main.ts` | Confirmed 404 |
 
 ## Confirmed as matching the code (no change needed)

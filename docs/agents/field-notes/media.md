@@ -615,8 +615,9 @@ does not shrink below its content unless you say so.**
 
 What is left in the stage is what the player's bar genuinely cannot do — mpv
 track selection and fullscreening mpv's own window — sitting in the surface where
-nothing covers it. Transport state now flows the other way: `onPausedChange`
-reports the engine's own `paused` up, because the play button reads the
+nothing covers it. Transport state now flows the other way: the engine's own `paused` reaches the stage as a prop
+(_status 2026-12-17: the name `onPausedChange` in the original text is not in the code;
+`NativeEngineStage.tsx` takes a `paused` prop_), because the play button reads the
 `<video>` element's events and those never fire here. It showed "Play" over a
 film that was playing, and the first press paused it. Buffering is deliberately
 *not* forwarded into `isBuffering` — that flag drives an overlay reading
