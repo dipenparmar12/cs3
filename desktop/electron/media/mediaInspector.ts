@@ -991,14 +991,14 @@ export interface InspectionResult {
 
 export class MediaInspector {
   private resolveFfprobe: () => string | null;
-  private fetchHead: (url: string) => Promise<string | null>;
+  private fetchHead: (url: string, signal?: AbortSignal) => Promise<string | null>;
   /** The first bytes of a segment, as bytes — text decoding would mangle TS. */
-  private fetchBytes: ((url: string, bytes: number) => Promise<Uint8Array | null>) | null;
+  private fetchBytes: ((url: string, bytes: number, signal?: AbortSignal) => Promise<Uint8Array | null>) | null;
 
   constructor(
     resolveFfprobe: () => string | null,
-    fetchHead: (url: string) => Promise<string | null>,
-    fetchBytes: ((url: string, bytes: number) => Promise<Uint8Array | null>) | null = null
+    fetchHead: MediaInspector['fetchHead'],
+    fetchBytes: MediaInspector['fetchBytes'] = null
   ) {
     this.resolveFfprobe = resolveFfprobe;
     this.fetchHead = fetchHead;
@@ -1016,14 +1016,16 @@ export class MediaInspector {
    */
   private async segmentStreams(
     url: string,
-    manifest: string
+    manifest: string,
+    signal?: AbortSignal,
   ): Promise<{ streams: TsElementaryStream[] | null; mediaPlaylist: string | null; unread: boolean }> {
     const none = { streams: null, mediaPlaylist: null, unread: false };
     if (!this.fetchBytes) return none;
     let entry = firstPlaylistEntry(manifest, url);
     let playlist = manifest;
     if (entry?.kind === 'variant') {
-      const variant = await this.fetchHead(entry.url);
+      const variant = await this.fetchHead(entry.url, signal);
+      signal?.throwIfAborted();
       if (!variant) return { ...none, unread: true };
       playlist = variant;
       entry = firstPlaylistEntry(variant, entry.url);
@@ -1032,7 +1034,7 @@ export class MediaInspector {
     if (!entry || entry.kind !== 'segment' || /#EXT-X-MAP/i.test(playlist)) {
       return { streams: null, mediaPlaylist: playlist, unread: false };
     }
-    const bytes = await this.fetchBytes(entry.url, 64 * 1024);
+    const bytes = await this.fetchBytes(entry.url, 64 * 1024, signal);
     return {
       streams: bytes ? readTsStreams(bytes) : null,
       mediaPlaylist: playlist,
@@ -1040,10 +1042,12 @@ export class MediaInspector {
     };
   }
 
-  public async inspect(url: string, hintM3u8?: boolean, hintDash?: boolean): Promise<InspectionResult> {
+  public async inspect(url: string, hintM3u8?: boolean, hintDash?: boolean, signal?: AbortSignal): Promise<InspectionResult> {
+    signal?.throwIfAborted();
     const finish = log.begin('inspect', { url });
     try {
-      const result = await this.probe(url, hintM3u8, hintDash);
+      const result = await this.probe(url, hintM3u8, hintDash, signal);
+      signal?.throwIfAborted();
       finish({
         status: result.metadata ? 'ok' : result.timedOut ? 'timeout' : 'failed',
         strategy: result.inspectionStrategy,
@@ -1066,7 +1070,7 @@ export class MediaInspector {
     }
   }
 
-  private async probe(url: string, hintM3u8?: boolean, hintDash?: boolean): Promise<InspectionResult> {
+  private async probe(url: string, hintM3u8?: boolean, hintDash?: boolean, signal?: AbortSignal): Promise<InspectionResult> {
     const startedAt = Date.now();
     const category = detectUrlType(url, hintM3u8, hintDash);
     let transport: MediaTransport = category === 'manifest-hls' ? 'hls' : category === 'manifest-dash' ? 'dash' : 'progressive';
@@ -1076,7 +1080,8 @@ export class MediaInspector {
     // 1. Manifest path (HLS / DASH)
     if (transport !== 'progressive' || /manifest|playlist|\.mpd|\.m3u8/i.test(url)) {
       const headFetchStart = Date.now();
-      const head = await this.fetchHead(url);
+      const head = await this.fetchHead(url, signal);
+      signal?.throwIfAborted();
       const headFetchMs = Date.now() - headFetchStart;
 
       if (head) {
@@ -1097,8 +1102,10 @@ export class MediaInspector {
             // One more try before giving up: this request shares the proxy with
             // a player that is already loading segments, and a single slow
             // answer used to decide "one language" for the stream.
-            let found = await this.segmentStreams(url, head).catch(() => null);
-            if (!found || found.unread) found = await this.segmentStreams(url, head).catch(() => null);
+            let found = await this.segmentStreams(url, head, signal).catch(() => null);
+            signal?.throwIfAborted();
+            if (!found || found.unread) found = await this.segmentStreams(url, head, signal).catch(() => null);
+            signal?.throwIfAborted();
             segmentsUnread = !found || found.unread;
             if (segmentsUnread) log.warn('segment_streams_unread', { host: hostOf(url) });
             if (found?.streams) meta = withSegmentStreams(meta, found.streams, head);
@@ -1182,7 +1189,7 @@ export class MediaInspector {
       currentProbeSize = PROBE_SIZE_PROGRESSIVE;
     }
 
-    let probeRun = await this.executeFfprobe(ffprobe, url, transport, currentProbeSize);
+    let probeRun = await this.executeFfprobe(ffprobe, url, transport, currentProbeSize, { signal });
     let meta = probeRun.rawOutput ? parseProbeOutput(probeRun.rawOutput) : null;
     let incomplete = isMetadataIncomplete(meta);
 
@@ -1192,7 +1199,7 @@ export class MediaInspector {
         // Non-faststart MP4/MOV with moov at end -> Tail probe
         inspectionStrategy = 'head+tail';
         log.info('probe_tail_retry_non_faststart_mp4', { url });
-        const tailRun = await this.executeFfprobe(ffprobe, url, transport, PROBE_SIZE_PROGRESSIVE, ['-seek_to_start', '0']);
+        const tailRun = await this.executeFfprobe(ffprobe, url, transport, PROBE_SIZE_PROGRESSIVE, { signal, extraArgs: ['-seek_to_start', '0'] });
         if (tailRun.rawOutput) {
           const tailMeta = parseProbeOutput(tailRun.rawOutput);
           if (tailMeta && !isMetadataIncomplete(tailMeta)) {
@@ -1205,7 +1212,7 @@ export class MediaInspector {
         // MPEG-TS with multiple secondary tracks -> Raised probesize/analyzeduration
         inspectionStrategy = 'head+probesize';
         log.info('probe_ts_raised_probesize_retry', { url });
-        const raisedRun = await this.executeFfprobe(ffprobe, url, transport, PROBE_SIZE_RAISED);
+        const raisedRun = await this.executeFfprobe(ffprobe, url, transport, PROBE_SIZE_RAISED, { signal });
         if (raisedRun.rawOutput) {
           const raisedMeta = parseProbeOutput(raisedRun.rawOutput);
           if (raisedMeta && !isMetadataIncomplete(raisedMeta)) {
@@ -1218,7 +1225,7 @@ export class MediaInspector {
         // Progressive widen for MKV / Unknown
         inspectionStrategy = 'progressive';
         log.info('probe_progressive_retry', { url, category });
-        const progRun = await this.executeFfprobe(ffprobe, url, transport, PROBE_SIZE_PROGRESSIVE);
+        const progRun = await this.executeFfprobe(ffprobe, url, transport, PROBE_SIZE_PROGRESSIVE, { signal });
         if (progRun.rawOutput) {
           const progMeta = parseProbeOutput(progRun.rawOutput);
           if (progMeta && !isMetadataIncomplete(progMeta)) {
@@ -1250,11 +1257,11 @@ export class MediaInspector {
 
   /** One bounded probe of the checked loopback file. Never autodetect a playlist,
    * follow external data references or retry this as a network source. */
-  public async inspectCompleted(url: string, demuxer: CompletedFormat['demuxer'], timeoutMs: number): Promise<MediaMetadata | null> {
+  public async inspectCompleted(url: string, demuxer: CompletedFormat['demuxer'], timeoutMs: number, signal?: AbortSignal): Promise<MediaMetadata | null> {
     const ffprobe = this.resolveFfprobe();
     if (!ffprobe || timeoutMs <= 0) return null;
     const result = await this.executeFfprobe(ffprobe, url, 'progressive', PROBE_SIZE_DEFAULT,
-      ['-f', demuxer, ...(demuxer === 'mov' ? ['-enable_drefs', '0'] : [])], timeoutMs);
+      { signal, extraArgs: ['-f', demuxer, ...(demuxer === 'mov' ? ['-enable_drefs', '0'] : [])], singleAttemptMs: timeoutMs });
     const meta = result.rawOutput && parseProbeOutput(result.rawOutput);
     if (!meta || isMetadataIncomplete(meta) || (!meta.video && !meta.audio.some(track => track.codec))) return null;
     return meta;
@@ -1265,8 +1272,7 @@ export class MediaInspector {
     url: string,
     transport: MediaTransport,
     probeSize: number,
-    extraArgs: string[] = [],
-    singleAttemptMs?: number,
+    { signal, extraArgs = [], singleAttemptMs }: { signal?: AbortSignal; extraArgs?: string[]; singleAttemptMs?: number },
   ): Promise<{ ok: boolean; rawOutput: string | null; error?: string; timedOut: boolean; parseMs: number }> {
     const parseStart = Date.now();
     const argsFor = (sequential: boolean) => [
@@ -1282,7 +1288,8 @@ export class MediaInspector {
       url,
     ];
     const timeoutMs = singleAttemptMs ?? currentProbeConfig.probeTimeoutMs;
-    let result = await runTool(ffprobe, argsFor(false), timeoutMs);
+    let result = await runTool(ffprobe, argsFor(false), timeoutMs, signal);
+    signal?.throwIfAborted();
 
     /**
      * An origin that ignores Range, read front to back instead.
@@ -1296,7 +1303,8 @@ export class MediaInspector {
      * "Range", which also appears in unrelated "out of range" errors.
      */
     if (singleAttemptMs === undefined && !result.ok && !result.timedOut && /\b416\b/.test(result.stderr ?? '')) {
-      const retry = await runTool(ffprobe, argsFor(true), currentProbeConfig.probeTimeoutMs);
+      const retry = await runTool(ffprobe, argsFor(true), currentProbeConfig.probeTimeoutMs, signal);
+      signal?.throwIfAborted();
       if (retry.ok) result = retry;
     }
     const parseMs = Date.now() - parseStart;

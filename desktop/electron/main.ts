@@ -115,6 +115,7 @@ import { SubtitleLibrary, type SaveRequest as SubtitleSaveRequest } from './subt
 import { MediaTranscoder, VIDEO_CODEC_PROBES } from './mediaTranscoder';
 import { PlaybackEngine } from './media/playbackEngine';
 import { InspectionStore } from './media/inspectionStore';
+import { probeDeadline, readPrefix } from './media/probeInput.ts';
 import {
   answered,
   fingerprintOf,
@@ -1256,16 +1257,15 @@ const playbackEngine = new PlaybackEngine({
   transcoder: mediaTranscoder,
   nativeEngine: () => ({ available: mpvEngine.isAvailable(), policy: nativeEnginePolicy() }),
   inspections: inspectionStore,
-  fetchText: async (url, bytes) => {
+  fetchText: async (url, bytes, signal) => {
     try {
       const response = await resilientFetch.fetch(
         url,
-        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: AbortSignal.timeout(12_000) },
+        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: probeDeadline(12_000, signal) },
         { operation: 'manifest-sniff' }
       );
-      if (!response.ok && response.status !== 206) return null;
-      const text = await response.text();
-      return text.slice(0, bytes);
+      if (!response.ok) { await response.body?.cancel(); return null; }
+      return (await readPrefix(response, bytes)).toString('utf8');
     } catch {
       // A manifest that cannot be read is classified by its URL instead, which
       // is what happened before this existed and is still a usable answer.
@@ -1277,20 +1277,20 @@ const playbackEngine = new PlaybackEngine({
   // and a failed read is retried once by the inspector. Castle TV's whole
   // inspection measured 11–14 s through the loopback proxy while hls.js was
   // already loading segments, so 4 s dropped reads that a curl finishes in <1 s.
-  fetchBytes: async (url, bytes) => {
+  fetchBytes: async (url, bytes, signal) => {
     try {
       const response = await resilientFetch.fetch(
         url,
-        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: AbortSignal.timeout(8_000) },
+        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: probeDeadline(8_000, signal) },
         { operation: 'segment-sniff' }
       );
-      if (!response.ok && response.status !== 206) return null;
-      return new Uint8Array(await response.arrayBuffer()).subarray(0, bytes);
+      if (!response.ok) { await response.body?.cancel(); return null; }
+      return await readPrefix(response, bytes);
     } catch {
       return null;
     }
   },
-  describeUnreadable: (url) => describeUnreadableSource(url),
+  describeUnreadable: describeUnreadableSource,
   diagnostics,
 });
 
@@ -4838,27 +4838,6 @@ ipcMain.handle('player:openExternal', async (_, playerId: string, url: string) =
   return result;
 });
 
-/** Up to `limit` bytes of a body as text, then the transfer is cancelled. */
-async function readHead(response: Response, limit: number): Promise<string> {
-  const reader = response.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (size < limit) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
-      chunks.push(value);
-      size += value.length;
-    }
-  } catch {
-    // What arrived is enough to classify.
-  } finally {
-    reader.cancel().catch(() => undefined);
-  }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).subarray(0, limit).toString('utf8');
-}
-
 /**
  * Asks the source itself why it could not be read.
  *
@@ -4866,7 +4845,7 @@ async function readHead(response: Response, limit: number): Promise<string> {
  * link is gone or refused and no decoder would have helped, while a source that
  * answers 200 and still cannot be probed is a real format problem.
  */
-async function describeUnreadableSource(url: string): Promise<ProbeFailure> {
+async function describeUnreadableSource(url: string, signal?: AbortSignal): Promise<ProbeFailure> {
   if (!/^https?:\/\//i.test(url)) {
     return { reason: 'This source could not be read.', dead: false };
   }
@@ -4882,7 +4861,7 @@ async function describeUnreadableSource(url: string): Promise<ProbeFailure> {
       {
         method: 'GET',
         headers: { Range: 'bytes=0-0' },
-        signal: AbortSignal.timeout(12_000),
+        signal: probeDeadline(12_000, signal),
       },
       { operation: 'source-probe' }
     );
@@ -4895,14 +4874,14 @@ async function describeUnreadableSource(url: string): Promise<ProbeFailure> {
      */
     let proxyReason = '';
     if (response.status === 502 && /^https?:\/\/127\.0\.0\.1[:/]/i.test(url)) {
-      proxyReason = (await response.text().catch(() => '')).slice(0, 500);
+      proxyReason = (await readPrefix(response, 500)).toString('utf8');
     } else if (response.status < 400 && looksLikeHtml(response.headers.get('content-type'), '')) {
       /*
        * A page where media was expected: a sign-in page, an "update the app"
        * notice, a landing page (Content Validation PRD Phase 2). Its first
        * 16 KB say which; no decoder would help, so the source is moved past.
        */
-      const head = await readHead(response, 16_384);
+      const head = (await readPrefix(response, 16_384)).toString('utf8');
       const kind = classifyNonMedia(response.headers.get('content-type'), head) ?? 'html';
       return { status: response.status, dead: true, kind, reason: nonMediaReason(kind) };
     } else {
@@ -4990,11 +4969,31 @@ ipcMain.handle(
  * MP4 and failing identically a second time. There is no longer a code path that
  * attaches an unclassified URL.
  */
-ipcMain.handle('media:prepare', async (_, request: PlaybackStreamRequest) => {
+const preparations = new Map<string, AbortController>();
+ipcMain.handle('media:cancelPreparation', (event, id: string) => {
+  preparations.get(`${event.sender.id}:${id}`)?.abort();
+  return { ok: true };
+});
+
+ipcMain.handle('media:prepare', async (event, request: PlaybackStreamRequest, id?: string) => {
+  const sender = event.sender;
+  const key = id && `${sender.id}:${id}`;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
   try {
-    return await playbackEngine.prepare(request);
+    if (key) {
+      if (!/^[\w-]{1,80}$/.test(id!) || preparations.has(key)) throw Error('Invalid preparation ID');
+      preparations.set(key, controller);
+      sender.once('destroyed', cancel);
+    }
+    return await playbackEngine.prepare(request, controller.signal);
   } catch (error) {
-    return { ...fail(error), playbackUrl: request?.url ?? '', sessionId: '', subtitles: [] };
+    return { ...fail(error), playbackUrl: '', sessionId: '', subtitles: [] };
+  } finally {
+    if (key && preparations.get(key) === controller) {
+      preparations.delete(key);
+      sender.removeListener('destroyed', cancel);
+    }
   }
 });
 

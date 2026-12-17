@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-17
 
+- `16:43` **feat(media)** — Cancel superseded player and trailer preparations, share probes until their last viewer leaves, and bound manifest and segment reads even if the origin ignores Range. Refreshes supersede stale cache writes.
 - `12:48` **fix(ui)** — Completed appearance visual craft remediation (F1–F10): purged hardcoded white text and dark surfaces across views/CSS, replaced dark missing-poster holes with shadowless `ImageOff` placeholders and theme-aware skeletons, unified hover/selected states, upgraded Glass materials (luminance elevation, edge-light, subtle noise, optical typography, motion curves, WCAG AA accents), fixed RTL/gap-aware stable rails, contrast-safe compact sidebar marks, and cross-window theme sync.
 - `13:00` **docs(roadmap)** — Reviewed the five-module "Apex Predator" PRD against the code: adopted, reframed or declined per module (Module 1 evasion declined); added `docs/roadmap/2026-12-17-apex-predator-master-prd-review.md` and its ROADMAP row. Docs only; nothing run.
 - `14:00` **docs(roadmap)** — Expanded the Apex Predator review into a full per-module document (goal, current state, design, IPC impact, acceptance, decisions D-1…D-8); Module 1 is recorded as proposed, not declined. Docs only.

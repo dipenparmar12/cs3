@@ -34,6 +34,8 @@ import { describeError } from '../../src/utils/errors.ts';
 import { inspectionKey, type InspectionStore } from './inspectionStore.ts';
 import { recoveryKey } from './recoveryHistory.ts';
 import { statSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { SharedDiscovery } from '../sharedDiscovery.ts';
 import { isPrivateSession } from '../cs3/privacyMode.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
 import { scopedLogger } from '../logging/logger.ts';
@@ -110,15 +112,15 @@ export interface PlaybackEngineDeps {
   /** Developer opt-in until the compatibility fixtures and rollout gates pass. */
   compatibility?: boolean;
   completedDownload?: (source: DownloadSource) => Receipt | undefined;
-  fetchText: (url: string, bytes: number) => Promise<string | null>;
+  fetchText: (url: string, bytes: number, signal?: AbortSignal) => Promise<string | null>;
   /**
    * The first bytes of a URL as bytes, for reading an HLS segment's program
    * table (`media/tsProgram.ts`). Optional: without it a playlist's audio is
    * what its manifest declares.
    */
-  fetchBytes?: (url: string, bytes: number) => Promise<Uint8Array | null>;
+  fetchBytes?: (url: string, bytes: number, signal?: AbortSignal) => Promise<Uint8Array | null>;
   /** Asks the source itself why it could not be read. See `main.ts`. */
-  describeUnreadable: (url: string) => Promise<ProbeFailure>;
+  describeUnreadable: (url: string, signal?: AbortSignal) => Promise<ProbeFailure>;
   /** Stamped on every telemetry record; `app.getVersion()` in `main.ts`. */
   appVersion?: string;
   /**
@@ -139,14 +141,27 @@ export interface PlaybackEngineDeps {
   };
 }
 
+/** SharedDiscovery owns the physical work. A withdrawn subscriber can stop
+ * waiting immediately even when a second subscriber still needs the result. */
+function waitForProbe<T>(result: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return result;
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    if (signal.aborted) cancel();
+    void result.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
+  });
+}
+
 export class PlaybackEngine {
   private capabilities: RendererCapabilities | null = null;
   private cache = new Map<string, CachedCapability>();
-  private pending = new Map<string, Promise<SourceCapabilityModel>>();
-  private localProbes = new Map<string, {
-    receipt: Receipt;
-    result: Promise<{ url: string; metadata: MediaMetadata } | null>;
-  }>();
+  private pending = new SharedDiscovery<SourceCapabilityModel, never>();
+  /** An explicit refresh may supersede an in-flight cached read. Only the
+   * latest owner may publish to the measurement and decision caches. */
+  private measurementOwners = new Map<string, AbortSignal>();
+  private localProbes = new SharedDiscovery<{ url: string; metadata: MediaMetadata } | null, never>();
+  private localSlots = new Map<string, Receipt>();
   private compatibility: boolean;
   private inspector: MediaInspector;
   private host: HostEncodeCapability | null = null;
@@ -181,7 +196,7 @@ export class PlaybackEngine {
     this.compatibility = deps.compatibility ?? process.env.CS3_MEDIA_COMPATIBILITY === '1';
     this.inspector = new MediaInspector(
       () => deps.transcoder.resolveFfprobe(),
-      (url) => deps.fetchText(url, MANIFEST_SNIFF_BYTES),
+      (url, signal) => deps.fetchText(url, MANIFEST_SNIFF_BYTES, signal),
       deps.fetchBytes ?? null
     );
   }
@@ -276,8 +291,10 @@ export class PlaybackEngine {
     request: Pick<
       PlaybackStreamRequest,
       'url' | 'headers' | 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'provider' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'
-    >
+    >,
+    signal?: AbortSignal,
   ): Promise<SourceCapabilityModel> {
+    signal?.throwIfAborted();
     /**
      * A stream this process is already producing is not measured again.
      *
@@ -324,7 +341,7 @@ export class PlaybackEngine {
       request.avoidNativeEngine ? 'in-app' : '',
     ]);
 
-    const measure = async () => {
+    const measure = async (owner?: AbortSignal, current = () => true) => {
       const lease = new SourceLease({
         initialSource: { url: originUrl, headers: effectiveHeaders, provider: request.provider },
         resolve: this.deps.refreshResolver?.(originUrl),
@@ -332,15 +349,14 @@ export class PlaybackEngine {
       const resolvedUrl = await this.deps.proxy.wrapLease(lease, {
         boundedRanges: request.isDash || /googlevideo\.com|youtube\.com|youtu\.be/i.test(originUrl),
       });
-      return this.measure(resolvedUrl, originUrl, request, privateSession === isPrivateSession() ? measurementKey : null);
+      owner?.throwIfAborted();
+      return this.measure(resolvedUrl, originUrl, request, privateSession === isPrivateSession() ? measurementKey : null, owner, current);
     };
 
     // DRM declarations and keys belong to the current interaction alone.
     // Private measurements use the store's volatile cache, cleared on exit.
-    if (request.drm || privateSession) return measure();
+    if (request.drm || privateSession) return waitForProbe(measure(signal), signal);
 
-    const pending = this.pending.get(cacheKey);
-    if (pending) return pending;
     if (request.refresh) {
       this.cache.delete(cacheKey);
     } else {
@@ -348,25 +364,25 @@ export class PlaybackEngine {
       if (hit && Date.now() - hit.at < CAPABILITY_TTL_MS) return hit.model;
     }
 
-    const measurement = measure();
-    this.pending.set(cacheKey, measurement);
-    let model: SourceCapabilityModel;
-    try {
-      model = await measurement;
-    } finally {
-      this.pending.delete(cacheKey);
-    }
-
-    // Not remembered when the languages could not be read: asking again, a
-    // moment later, is how a slow first answer gets corrected.
-    if (model.languagesUnverified || model.failure || model.requiresEmeDecryption || isPrivateSession()) return model;
-
-    if (this.cache.size >= MAX_CACHED_CAPABILITIES) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest !== undefined) this.cache.delete(oldest);
-    }
-    this.cache.set(cacheKey, { model, at: Date.now() });
-    return model;
+    const result = this.pending.run(cacheKey, request.refresh ? 'fresh' : 'normal',
+      tag => !request.refresh || tag === 'fresh', async (_, owner) => {
+        this.measurementOwners.set(cacheKey, owner);
+        const current = () => this.measurementOwners.get(cacheKey) === owner;
+        try {
+          const model = await measure(owner, current);
+          owner.throwIfAborted();
+          if (!current() || model.languagesUnverified || model.failure || model.requiresEmeDecryption || isPrivateSession()) return model;
+          if (this.cache.size >= MAX_CACHED_CAPABILITIES) {
+            const oldest = this.cache.keys().next().value;
+            if (oldest !== undefined) this.cache.delete(oldest);
+          }
+          this.cache.set(cacheKey, { model, at: Date.now() });
+          return model;
+        } finally {
+          if (current()) this.measurementOwners.delete(cacheKey);
+        }
+      }, { signal });
+    return waitForProbe(result, signal);
   }
 
   /**
@@ -374,7 +390,8 @@ export class PlaybackEngine {
    */
   public async inspectMultiple(
     requests: Array<Pick<PlaybackStreamRequest, 'url' | 'headers' | 'isM3u8' | 'isDash' | 'drm' | 'refresh'>>,
-    concurrency = 4
+    concurrency = 4,
+    signal?: AbortSignal,
   ): Promise<SourceCapabilityModel[]> {
     if (requests.length === 0) return [];
     const results: SourceCapabilityModel[] = new Array(requests.length);
@@ -382,10 +399,12 @@ export class PlaybackEngine {
 
     const worker = async () => {
       while (cursor < requests.length) {
+        signal?.throwIfAborted();
         const i = cursor++;
         try {
-          results[i] = await this.inspect(requests[i]);
+          results[i] = await this.inspect(requests[i], signal);
         } catch (error) {
+          signal?.throwIfAborted();
           // Fallback model on unexpected inspection throw
           results[i] = this.unmeasured(
             requests[i].url,
@@ -396,21 +415,21 @@ export class PlaybackEngine {
       }
     };
 
-    const workerCount = Math.min(Math.max(1, concurrency), requests.length);
+    const workerCount = Math.min(Math.max(1, Math.floor(concurrency) || 1), requests.length, 8);
     const workers = Array.from({ length: workerCount }, () => worker());
     await Promise.all(workers);
     return results;
   }
 
-  private async inspectWithRetry(url: string, isM3u8: boolean, isDash: boolean): Promise<InspectionResult> {
+  private async inspectWithRetry(url: string, isM3u8: boolean, isDash: boolean, signal?: AbortSignal): Promise<InspectionResult> {
     for (let attempt = 0; ; attempt++) {
-      const inspect = (target: string) => this.inspector.inspect(target, isM3u8, isDash);
+      const inspect = (target: string) => this.inspector.inspect(target, isM3u8, isDash, signal);
       const result = this.compatibility && !isM3u8 && !isDash
         ? await this.inspectOpaque(url, inspect)
         : await inspect(url);
       const transient = result.timedOut || /timeout|ECONNRESET|ETIMEDOUT|socket hang up/i.test(result.error ?? '');
       if (result.metadata || result.failure || !transient || attempt === 2) return result;
-      await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+      await delay(300 * (attempt + 1), undefined, { signal });
     }
   }
 
@@ -443,9 +462,12 @@ export class PlaybackEngine {
     originUrl: string,
     request: Pick<PlaybackStreamRequest, 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'>,
     measurementKey: string | null,
+    signal?: AbortSignal,
+    current = () => true,
   ): Promise<SourceCapabilityModel> {
     const privateSession = isPrivateSession();
     const host = await this.hostCapability();
+    signal?.throwIfAborted();
     const { isM3u8 } = request;
 
     /**
@@ -521,12 +543,13 @@ export class PlaybackEngine {
     const remembered = measurementKey ? store?.read(measurementKey) : null;
     const inspection = remembered
       ? { ...remembered, error: undefined, latencyMs: 0, segmentsUnread: false, failure: undefined, recovered: false }
-      : await this.inspectWithRetry(resolvedUrl, hintM3u8, hintDash);
+      : await this.inspectWithRetry(resolvedUrl, hintM3u8, hintDash, signal);
+    signal?.throwIfAborted();
 
     // A playlist whose segments could not be read is a guess, not a measurement
     // (see `InspectionResult.segmentsUnread`); keeping it would answer "one
     // language" for this source on every later prepare.
-    if (!remembered && !inspection.recovered && measurementKey && inspection.metadata &&
+    if (current() && !remembered && !inspection.recovered && measurementKey && inspection.metadata &&
         !inspection.segmentsUnread && privateSession === isPrivateSession()) {
       store?.write(
         measurementKey,
@@ -573,7 +596,8 @@ export class PlaybackEngine {
        * HTTP request answers it: a reported failure turned out to be a plain 404
        * while the message on screen was still speculating about codecs.
        */
-      const failure = inspection.failure ?? await this.deps.describeUnreadable(resolvedUrl);
+      const failure = inspection.failure ?? await this.deps.describeUnreadable(resolvedUrl, signal);
+      signal?.throwIfAborted();
       this.deps.diagnostics.record({
         level: 'error',
         stage: 'playback',
@@ -660,17 +684,23 @@ export class PlaybackEngine {
 
   /** Share the physical probe, never a viewer's audio or playback decision.
    * Busy origins yield to the existing source ladder instead of queuing more work. */
-  private inspectDownload(origin: string, receipt: Receipt) {
-    const flight = this.localProbes.get(origin);
-    if (flight) return flight.receipt === receipt ? flight.result : null;
-    if (this.localProbes.size >= 2) return null;
+  private inspectDownload(origin: string, receipt: Receipt, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const slot = this.localSlots.get(origin);
+    if (slot ? slot !== receipt || !this.localProbes.has(origin) : this.localSlots.size >= 2) return null;
+    return waitForProbe(this.localProbes.run(origin, receipt.key, () => true,
+      (_, owner) => this.probeFile(origin, receipt, owner), { signal }), signal);
+  }
+
+  private probeFile(origin: string, receipt: Receipt, owner: AbortSignal) {
+    this.localSlots.set(origin, receipt);
     const deadline = Date.now() + 5_000;
     const work = (async () => {
       const format = await completedContainer(receipt);
-      if (!format || !receipt.allowed() || Date.now() >= deadline) return null;
+      if (!format || owner.aborted || !receipt.allowed() || Date.now() >= deadline) return null;
       const url = await this.deps.proxy.serveFile(receipt.file,
         stat => receipt.allowed() && fileRevision(stat) === receipt.revision, format.mime);
-      const metadata = await this.inspector.inspectCompleted(url, format.demuxer, deadline - Date.now());
+      const metadata = await this.inspector.inspectCompleted(url, format.demuxer, deadline - Date.now(), owner);
       return metadata && receipt.allowed() ? { url, metadata } : null;
     })().catch(() => null);
     // An unavailable disk can outlive the caller's budget. Keep its slot
@@ -678,15 +708,14 @@ export class PlaybackEngine {
     let timer: NodeJS.Timeout;
     const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 5_000); });
     const result = Promise.race([work, timeout]);
-    this.localProbes.set(origin, { receipt, result });
     void work.then(() => {
       clearTimeout(timer);
-      this.localProbes.delete(origin);
+      this.localSlots.delete(origin);
     });
     return result;
   }
 
-  private async recoverDownload(request: PlaybackStreamRequest, remote: SourceCapabilityModel) {
+  private async recoverDownload(request: PlaybackStreamRequest, remote: SourceCapabilityModel, signal?: AbortSignal) {
     const reason = recoveryReason(request, remote);
     if (!reason || !this.deps.completedDownload || isPrivateSession()) return remote;
     // The lease may have refreshed the signed URL or headers during inspection.
@@ -696,7 +725,7 @@ export class PlaybackEngine {
     const receipt = this.deps.completedDownload(source);
     if (!receipt || !receipt.allowed()) return remote;
     const started = Date.now();
-    const local = await this.inspectDownload(new URL(source.url).origin, receipt);
+    const local = await this.inspectDownload(new URL(source.url).origin, receipt, signal);
     if (!local || !receipt.allowed()) return remote;
     const capability = this.measuredCapability(local.url, {
       metadata: local.metadata, transport: 'progressive', drm: { type: 'none' },
@@ -791,12 +820,14 @@ export class PlaybackEngine {
    * because there is no longer a moment where the element is playing something
    * the main process has not yet classified.
    */
-  public async prepare(request: PlaybackStreamRequest): Promise<PlaybackStreamResponse> {
+  public async prepare(request: PlaybackStreamRequest, signal?: AbortSignal): Promise<PlaybackStreamResponse> {
     const startedAt = Date.now();
     const allowRecovery = this.compatibility && !isPrivateSession();
-    let capability = await this.inspect(request);
+    let capability = await this.inspect(request, signal);
+    signal?.throwIfAborted();
     const rendererLostRange = !capability.failure && !capability.supportsRangeRequests;
-    if (allowRecovery) capability = await this.recoverDownload(request, capability);
+    if (allowRecovery) capability = await this.recoverDownload(request, capability, signal);
+    signal?.throwIfAborted();
     // A direct renderer retry that gained seeking can use the measured file.
     // When the first preparation already used the file, preserve the ordinary
     // forced engine change so a failing local decoder does not loop.
@@ -959,6 +990,7 @@ export class PlaybackEngine {
       };
     }
 
+    signal?.throwIfAborted();
     const streamUrl = await this.deps.transcoder.createSession(
       capability.resolvedUrl,
       plan,
@@ -966,6 +998,10 @@ export class PlaybackEngine {
       // Learned by the probe, which went through the same route.
       { sequentialInput: this.deps.proxy.rangeSupportFor(capability.resolvedUrl) === 'no' }
     );
+    if (signal?.aborted) {
+      if (streamUrl) this.deps.transcoder.closeSession(streamUrl.split('/').pop()!);
+      signal.throwIfAborted();
+    }
     if (!streamUrl) {
       if (preferConversion) {
         // A hint may reorder existing choices but cannot consume the fallback.

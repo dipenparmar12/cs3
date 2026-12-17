@@ -757,7 +757,8 @@ export interface CloudStreamElectronAPI {
    * created the race PRD-37 §4.1 describes, where the element failed on an
    * unsupported bitstream before the probe it was racing had returned.
    */
-  preparePlaybackStream: (request: PlaybackStreamRequest) => Promise<PlaybackStreamResponse>;
+  preparePlaybackStream: (request: PlaybackStreamRequest, id?: string) => Promise<PlaybackStreamResponse>;
+  cancelMediaPreparation: (id: string) => Promise<Envelope>;
   /**
    * Maps a different audio track and resumes at the current position.
    *
@@ -2383,7 +2384,8 @@ const api: CloudStreamElectronAPI = {
   onProviderLoadProgress: (callback) => subscribe('extension:providerLoadProgress', callback),
 
   inspectMediaSource: (request) => ipcRenderer.invoke('media:inspect', request),
-  preparePlaybackStream: (request) => ipcRenderer.invoke('media:prepare', request),
+  preparePlaybackStream: (request, id) => ipcRenderer.invoke('media:prepare', request, id),
+  cancelMediaPreparation: (id) => ipcRenderer.invoke('media:cancelPreparation', id),
   switchAudioTrack: (sessionId, audioIndex, positionSeconds) =>
     ipcRenderer.invoke('media:switchAudio', sessionId, audioIndex, positionSeconds),
   closePlaybackStream: (sessionId) => ipcRenderer.invoke('media:closeStream', sessionId),

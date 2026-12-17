@@ -36,7 +36,9 @@ flowchart TD
 
 Phase 4 now remembers verified in-app conversions on eligible progressive renderer retries. A match includes the signed request digest, profile, installed provider revision, stream characteristics and runtime signature. It can reorder automatic retry choices only. `verifiedRetry` in playback diagnostics identifies this choice. The seven-day, 128-record cache contains no source URLs, headers or executable instructions.
 
-The current rollout excludes partial transfers, fragmented MP4, unverified protection, old queue rows after restart and cross-URL matching. The next gates include more container fixtures, cancellation across playback subscribers, optional spooling, broader verified plans and release performance measurements. See [recovery checks](../troubleshooting/completed-media-recovery.md).
+Player, track-change and trailer requests now own cancellable subscriptions. Identical probes share work until their final subscriber leaves. AC-12 has deterministic tests for withdrawal, quick reattachment and superseded refreshes. A synthetic 1,000-item inspection batch checks cancellation under an eight-worker limit.
+
+The current rollout excludes partial transfers, fragmented MP4, unverified protection, old queue rows after restart and cross-URL matching. The next gates include more container fixtures, optional spooling, broader verified plans and release performance measurements. See [recovery checks](../troubleshooting/completed-media-recovery.md).
 
 ## 1. Product vision
 

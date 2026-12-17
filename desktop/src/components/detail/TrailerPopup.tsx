@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PlaybackPreparation } from '../player/playbackPreparation';
 import Hls from 'hls.js';
 import {
   AlertTriangle,
@@ -218,6 +219,7 @@ export const TrailerPopup: React.FC<{
   useEffect(() => {
     if (!video) return;
     let cancelled = false;
+    const preparation = new PlaybackPreparation();
     let opened = '';
 
     setStage({ phase: 'resolving' });
@@ -247,7 +249,7 @@ export const TrailerPopup: React.FC<{
           return;
         }
 
-        const prepared = await api?.preparePlaybackStream({
+        const prepared = await preparation.start(api, {
           url: resolved.streamUrl,
           isM3u8: resolved.isM3u8,
           isDash: resolved.isDash,
@@ -295,6 +297,7 @@ export const TrailerPopup: React.FC<{
 
     return () => {
       cancelled = true;
+      preparation.cancel();
       if (opened) {
         void window.cloudstream?.closePlaybackStream(opened);
         if (activeSessionIdRef.current === opened) {

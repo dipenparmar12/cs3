@@ -45,7 +45,7 @@ after(() => opened.forEach((server) => server.shutdown()));
 
 type FetchBytes = (url: string, bytes: number) => Promise<Uint8Array | null>;
 
-function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; fetchText?: () => Promise<string> } = {}) {
+function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; fetchText?: (url: string, bytes: number, signal?: AbortSignal) => Promise<string> } = {}) {
   const proxy = new MediaProxy(async () =>
     new Response(PLAYLIST, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } })
   );
@@ -67,6 +67,97 @@ function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; fetch
 }
 
 const URL_ = 'https://cdn.example/castle/index_366.m3u8';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(send => { resolve = send; });
+  return { promise, resolve };
+}
+
+test('withdrawing one viewer leaves the shared inspection running for another', { timeout: 3000 }, async () => {
+  const ready = deferred<AbortSignal>();
+  const finish = deferred<string>();
+  let count = 0;
+  const playback = engine({ fetchText: async (_, _bytes, signal) => {
+    count++;
+    ready.resolve(signal!);
+    return finish.promise;
+  } });
+  const request = { url: URL_, isM3u8: true };
+  const leaving = new AbortController();
+  const first = playback.prepare(request, leaving.signal);
+  const second = playback.prepare(request);
+  const owner = await ready.promise;
+  leaving.abort();
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.equal(owner.aborted, false);
+  finish.resolve(PLAYLIST);
+  assert.equal((await second).capability.requiredStrategy, 'HLS_NATIVE');
+  assert.equal(count, 1);
+  assert.equal(playback.getDiagnostics().length, 1);
+});
+
+test('the last cancellation stops the transfer and a new consumer never joins a draining probe', { timeout: 3000 }, async () => {
+  const ready = deferred<AbortSignal>();
+  const finish = deferred<string>();
+  let count = 0;
+  const playback = engine({ fetchText: async (_, _bytes, signal) => {
+    if (++count === 1) {
+      ready.resolve(signal!);
+      return finish.promise;
+    }
+    return PLAYLIST;
+  } });
+  const request = { url: URL_, isM3u8: true };
+  await assert.rejects(playback.prepare(request, AbortSignal.abort()), { name: 'AbortError' });
+  assert.equal(count, 0);
+  const a = new AbortController(), b = new AbortController();
+  const one = playback.prepare(request, a.signal);
+  const two = playback.prepare(request, b.signal);
+  const owner = await ready.promise;
+  a.abort();
+  assert.equal(owner.aborted, false);
+  b.abort();
+  assert.equal(owner.aborted, true);
+  const next = playback.prepare(request);
+  finish.resolve('not a playlist');
+  await Promise.all([assert.rejects(one, { name: 'AbortError' }), assert.rejects(two, { name: 'AbortError' })]);
+  assert.ok((await next).ok);
+  assert.equal(count, 2);
+  assert.equal(playback.getDiagnostics().length, 1);
+});
+
+test('a refresh wins the cache race without cancelling a still-subscribed older inspection', async () => {
+  const first = deferred<string>();
+  const ready = deferred<boolean>();
+  let calls = 0;
+  const playback = engine({ fetchText: async () => {
+    if (++calls === 1) { ready.resolve(true); return first.promise; }
+    return PLAYLIST;
+  } });
+  const request = { url: URL_, isM3u8: true };
+  const older = playback.inspect(request);
+  await ready.promise;
+  const fresh = await playback.inspect({ ...request, refresh: true });
+  first.resolve(PLAYLIST);
+  assert.notEqual(await older, fresh);
+  assert.equal(await playback.inspect(request), fresh);
+  assert.equal(calls, 2);
+});
+
+test('cancelling a thousand-item batch stops its queue and active inspections', { timeout: 3000 }, async () => {
+  const controller = new AbortController();
+  let active = 0;
+  let stopped = 0;
+  const playback = engine({ fetchText: (_url, _bytes, signal) => new Promise(resolve => {
+    signal!.addEventListener('abort', () => { stopped++; resolve(PLAYLIST); }, { once: true });
+    if (++active === 8) queueMicrotask(() => controller.abort());
+  }) });
+  const requests = Array.from({ length: 1000 }, (_, i) => ({ url: URL_ + '?' + i, isM3u8: true }));
+  await assert.rejects(playback.inspectMultiple(requests, 1000, controller.signal), { name: 'AbortError' });
+  assert.equal(active, 8);
+  assert.equal(stopped, 8);
+});
 
 test('Shaka receives the manifest route, never the output of a conversion session', async () => {
   const playback = engine({ fetchText: async () =>

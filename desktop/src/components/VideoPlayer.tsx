@@ -12,6 +12,7 @@ import { useMpvOverlay } from './player/useMpvOverlay';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
 import { mediaSessionRecord } from './player/playbackPrivacy';
 import { PlaybackStats } from './player/playbackStats';
+import { PlaybackPreparation } from './player/playbackPreparation';
 import { SeekController, type SeekMode, type SeekRequest } from './player/seekController';
 import { shouldSkipStalledTorrent, startOfFilePercent } from './player/torrentStall';
 import { usePlaybackPrivacy } from './player/usePlaybackPrivacy';
@@ -1506,6 +1507,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * showing a frozen black frame.
    */
   const [prepared, setPrepared] = useState<PlaybackStreamResponse | null>(null);
+  const [preparation] = useState(() => new PlaybackPreparation());
+  const conversionSession = useRef('');
   /**
    * The prepared stream, readable from the `error` listener.
    *
@@ -3501,11 +3504,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (!streamUrl) return;
 
     let cancelled = false;
-    let openedSession: string | null = null;
+    setConverting(false);
     setPrepared(null);
 
     void (async () => {
-      const response = await window.cloudstream?.preparePlaybackStream({
+      const response = await preparation.start(window.cloudstream, {
         url: streamUrl,
         headers: sourceConfig.headers,
         isM3u8: mimeType === 'application/x-mpegURL',
@@ -3522,7 +3525,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (cancelled || !response) return;
 
       setAudioNeedsComponents(Boolean(response.needsComponents));
-      if (response.sessionId) openedSession = response.sessionId;
+      conversionSession.current = response.sessionId;
 
       /**
        * The engine's pick, overridden by the language the viewer keeps choosing.
@@ -3614,9 +3617,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return () => {
       cancelled = true;
       // The ffmpeg process outlives the component otherwise.
-      if (openedSession) void window.cloudstream?.closePlaybackStream(openedSession);
+      preparation.cancel();
+      if (conversionSession.current) void window.cloudstream?.closePlaybackStream(conversionSession.current);
+      conversionSession.current = '';
     };
-  }, [streamUrl, mimeType, providerProvenance?.provider, sourceConfig]);
+  }, [streamUrl, mimeType, providerProvenance?.provider, sourceConfig, preparation]);
 
   useEffect(() => {
     preparedRef.current = prepared;
@@ -3666,7 +3671,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // an error panel for the length of a second attempt.
         setConverting(true);
         try {
-          const response = await window.cloudstream?.preparePlaybackStream({
+          const response = await preparation.start(window.cloudstream, {
             url: streamUrl,
             headers: sourceConfig.headers,
             isM3u8: mimeType === 'application/x-mpegURL',
@@ -3681,6 +3686,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // "Play in this window": convert for the element, never back to mpv.
             avoidNativeEngine: inApp,
           });
+          if (!response) return;
           if (!response?.ok || !response.playbackUrl) {
             // Conversion is unavailable; the source has had its chance.
             skipRef.current?.(
@@ -3689,6 +3695,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             return;
           }
           if (previous) void window.cloudstream?.closePlaybackStream(previous);
+          conversionSession.current = response.sessionId;
           setError(null);
           // mpv used to open at the session's first resume point, not here.
           attachAt(response, at);
@@ -3707,6 +3714,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     sourceConfig,
     isNativeEngine,
     attachAt,
+    preparation,
   ]);
 
   /*
@@ -3885,7 +3893,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         const convert = route === 'convert';
         setConverting(true);
         try {
-          const response = await window.cloudstream.preparePlaybackStream({
+          const response = await preparation.start(window.cloudstream, {
             url: streamUrl,
             headers: activeSource?.directHeaders,
             isM3u8: mimeType === 'application/x-mpegURL',
@@ -3898,6 +3906,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           if (response?.ok && response.playbackUrl) {
             const previous = prepared?.sessionId;
             if (previous) void window.cloudstream?.closePlaybackStream(previous);
+            conversionSession.current = response.sessionId;
             setError(null);
             attachAt(response, at);
           }
@@ -3918,6 +3927,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       activeSource?.directHeaders,
       providerProvenance?.provider,
       attachAt,
+      preparation,
     ]
   );
 
