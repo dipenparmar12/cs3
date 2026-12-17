@@ -6660,17 +6660,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             <span className="icon-button__badge">{SKIP_SECONDS}</span>
           </button>
 
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={isPlaying ? Pause : Play}
             onClick={(e) => {
               e.stopPropagation();
               togglePlay();
               revealControls();
             }}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? <Pause size={20} /> : <Play size={20} />}
-          </button>
+          />
 
           <button
             className="icon-button"
@@ -6706,17 +6706,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </span>
           )}
 
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={isMuted || volume === 0 ? VolumeX : Volume2}
             onClick={(e) => {
               e.stopPropagation();
               setIsMuted((v) => !v);
               revealControls();
             }}
             aria-label="Mute"
-          >
-            {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </button>
+          />
           <input
             className="player__volume"
             type="range"
@@ -6744,8 +6744,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <div className="player__spacer" />
 
           {series && (
-            <button
-              className={`icon-button${panelOpen ? ' active' : ''}`}
+            <Button
+              variant="ambient"
+              iconOnly
+              icon={List}
+              aria-pressed={panelOpen}
               data-panel-toggle
               onClick={(e) => {
                 e.stopPropagation();
@@ -6754,9 +6757,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               }}
               aria-label="Episodes"
               title="Episodes (E)"
-            >
-              <List size={18} />
-            </button>
+            />
           )}
 
           {sourceSession && (
@@ -7167,8 +7168,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }}
           />
 
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={isFullscreen ? Minimize : Maximize}
             onClick={(e) => {
               e.stopPropagation();
               toggleFullscreen();
@@ -7176,9 +7179,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }}
             aria-label="Fullscreen"
             title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
-          >
-            {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-          </button>
+          />
         </div>
       </footer>
 
