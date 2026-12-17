@@ -387,7 +387,8 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                       aria-label="Copy technical details"
                     />
                     <Button
-                      variant="destructive"
+                      variant="ambient"
+                      className="player-dl-card__remove"
                       iconOnly
                       icon={Trash2}
                       onClick={() => onRemove(task.id)}

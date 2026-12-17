@@ -85,6 +85,12 @@
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
   --incognito-text: #e9d5ff;
   --incognito-text-hover: #ffffff;
+  --incognito-bg: rgba(168, 85, 247, 0.16);
+  --incognito-bg-hover: rgba(168, 85, 247, 0.24);
+  --incognito-border: rgba(168, 85, 247, 0.45);
+  --incognito-border-hover: rgba(168, 85, 247, 0.65);
+  --incognito-icon: #d8b4fe;
+  --incognito-dot: #c084fc;
 }
 
 /* ===========================================================================
@@ -161,6 +167,12 @@
   --scrollbar-thumb-hover: rgba(15, 23, 42, 0.32);
   --incognito-text: #6b21a8;
   --incognito-text-hover: #4c1d95;
+  --incognito-bg: rgba(126, 34, 206, 0.13);
+  --incognito-bg-hover: rgba(126, 34, 206, 0.2);
+  --incognito-border: rgba(126, 34, 206, 0.6);
+  --incognito-border-hover: rgba(126, 34, 206, 0.8);
+  --incognito-icon: #7e22ce;
+  --incognito-dot: #9333ea;
 }
 
 :root[data-appearance="light"] .ui-dialog {
@@ -239,10 +251,16 @@
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
 }
 
+/* The back button sits over whatever the hero shows, light or dark: it carries its own solid pill. */
 .detail-hero .detail-view__back {
-  color: #f1f5f9;
-  background: rgba(12, 16, 24, 0.68);
-  border-color: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  background: rgba(12, 16, 24, 0.82);
+  border-color: rgba(255, 255, 255, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.detail-hero .detail-view__back:hover,
+.detail-hero .detail-view__back:focus-visible {
+  background: rgba(12, 16, 24, 0.94);
 }
 
 .detail-hero .detail-nav__link {
