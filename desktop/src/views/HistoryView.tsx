@@ -866,9 +866,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           onClick={(e) => openMetadataPage(item, e)}
                           title="Click to view media metadata & episodes"
                           style={{
-                            fontWeight: 700,
+                            fontWeight: 600,
                             fontSize: '0.94rem',
-                            color: '#fff',
+                            color: 'var(--text-main)',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -876,8 +876,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                             cursor: 'pointer',
                             textDecoration: 'none',
                           }}
-                          onMouseEnter={(e) => (e.currentTarget.style.color = '#60a5fa')}
-                          onMouseLeave={(e) => (e.currentTarget.style.color = '#fff')}
+                          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-light)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-main)')}
                         >
                           {group.title}
                         </span>
@@ -970,10 +970,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                             style={{
                               padding: '0.05rem 0.35rem',
                               borderRadius: '3px',
-                              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                              backgroundColor: 'var(--surface-subtle)',
                               fontSize: '0.68rem',
-                              fontWeight: 700,
-                              color: '#fff',
+                              fontWeight: 600,
+                              color: 'var(--text-main)',
                             }}
                           >
                             {item.source.quality}
@@ -1165,10 +1165,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                                   style={{
                                     padding: '0.02rem 0.3rem',
                                     borderRadius: '3px',
-                                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                                    backgroundColor: 'var(--surface-subtle)',
                                     fontSize: '0.65rem',
-                                    fontWeight: 700,
-                                    color: '#fff',
+                                    fontWeight: 600,
+                                    color: 'var(--text-main)',
                                   }}
                                 >
                                   {subEvent.source.quality}
@@ -1338,9 +1338,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                         onClick={(e) => openMetadataPage(item, e)}
                         title="Click to view media metadata & episodes"
                         style={{
-                          fontWeight: 700,
+                          fontWeight: 600,
                           fontSize: '0.92rem',
-                          color: '#fff',
+                          color: 'var(--text-main)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -1348,8 +1348,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           cursor: 'pointer',
                           textDecoration: 'none',
                         }}
-                        onMouseEnter={(e) => (e.currentTarget.style.color = '#60a5fa')}
-                        onMouseLeave={(e) => (e.currentTarget.style.color = '#fff')}
+                        onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-light)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-main)')}
                       >
                         {item.title}
                       </span>
@@ -1420,10 +1420,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           style={{
                             padding: '0.05rem 0.35rem',
                             borderRadius: '3px',
-                            backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                            backgroundColor: 'var(--surface-subtle)',
                             fontSize: '0.68rem',
-                            fontWeight: 700,
-                            color: '#fff',
+                            fontWeight: 600,
+                            color: 'var(--text-main)',
                           }}
                         >
                           {item.source.quality}
@@ -1648,7 +1648,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                         padding: '0.12rem 0.45rem',
                         borderRadius: '10px',
                         backgroundColor: STATUS_CONFIG[inspectingItem.status]?.bg || 'rgba(255,255,255,0.05)',
-                        color: STATUS_CONFIG[inspectingItem.status]?.text || '#fff',
+                        color: STATUS_CONFIG[inspectingItem.status]?.text || 'var(--text-main)',
                         border: `1px solid ${STATUS_CONFIG[inspectingItem.status]?.border || 'transparent'}`,
                       }}
                     >
