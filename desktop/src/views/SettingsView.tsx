@@ -973,6 +973,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
               <AboutPanel />
             </div>
           </SettingGroup>
+          <SettingGroup
+            title="Disclaimer"
+            description="Use at your own risk. Read this before you use the app."
+            keywords="disclaimer terms liability responsibility risk warranty piracy legal sources content"
+          >
+            <div className="settings-disclaimer">
+              <p>CloudStream 3 Desktop is provided “as is”, without warranty of any kind.</p>
+              <ul>
+                <li>It is a player and an engine. It hosts, stores and distributes no films, series or other content. Sources you add or enable are run by independent third parties, and this project does not vet or endorse them.</li>
+                <li>Do not use it to access, copy or share content you have no legal right to. You are responsible for the sources you add and for the laws where you live.</li>
+                <li>The developers and contributors are not liable for any loss, damage, claim or consequence of using the app or any source it connects to. You use it entirely at your own risk.</li>
+                <li>This is an independent community project, not affiliated with CloudStream, Android, Google, Microsoft or any content provider named in the app.</li>
+              </ul>
+              <p>If you do not accept these terms, do not use, build or distribute this software.</p>
+            </div>
+          </SettingGroup>
         </>
       )}
         </div>

@@ -1067,7 +1067,7 @@ export const ExtensionsScreen: React.FC<{
                   expandCommand={expandCommand}
                   emptyMessage={
                     inventoryAll.repositoryCount === 0
-                      ? 'No repositories yet. Add one, or open Available to choose from the catalogue.'
+                      ? 'No repositories yet. Add one, or open Browse to choose from the catalogue.'
                       : undefined
                   }
                   selectedTarget={inspectedTarget}

@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `18:36` **feat(settings)** : Disclaimer group at the end of Settings → About (adapted from the README; plain prose). Analytics and diagnostics were already on by default when configured; unchanged.
 - `18:34` **fix(ui)** : Light-theme contrast: incognito pill and keycaps use tokens, detail back button is a solid pill, ranking badges use status tokens; download remove is quiet until hover.
 - `18:34` **feat(extensions)** : Tab "Available" renamed "Browse"; "Built-in" shown only to advanced users (falls back to All).
 - `17:40` **docs(roadmap)** : Extensions screen usability analysis and plan (`2026-12-extensions-screen-ux-plan.md`): where users get lost, target model, phases, measures, decisions.
