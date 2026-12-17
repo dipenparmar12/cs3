@@ -24,6 +24,7 @@ import { TitleVideoKind } from '../../types/metadata';
 import { formatVideoDuration } from '../../utils/videoGallery';
 import { describeError } from '../../utils/errors';
 import { DetailSection, SectionAction } from './DetailSection';
+import { Button, Chip } from '../ui';
 
 export interface ReviewsAndExplanationsProps {
   title: string;
@@ -257,14 +258,9 @@ export const ReviewsAndExplanations: React.FC<ReviewsAndExplanationsProps> = ({
                 Discover reviews, ending explanations, story breakdowns, analysis, and recaps
                 publicly available across YouTube, Dailymotion, and the web.
               </p>
-              <button
-                type="button"
-                className="btn btn-primary reviews-section__search-btn"
-                onClick={() => void handleSearch(false)}
-              >
-                <Sparkles size={16} />
-                <span>Search Reviews &amp; Explanations</span>
-              </button>
+              <Button variant="prominent" icon={Sparkles} className="reviews-section__search-btn" onClick={() => void handleSearch(false)}>
+                Search Reviews &amp; Explanations
+              </Button>
             </div>
           )}
 
@@ -274,15 +270,9 @@ export const ReviewsAndExplanations: React.FC<ReviewsAndExplanationsProps> = ({
                 <Loader2 size={16} className="spin" />
                 <span>Searching public platforms for reviews and explanations…</span>
               </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={handleCancel}
-                title="Cancel search"
-              >
-                <X size={14} />
-                <span>Cancel</span>
-              </button>
+              <Button variant="ambient" size="compact" icon={X} onClick={handleCancel} title="Cancel search">
+                Cancel
+              </Button>
             </div>
           )}
 
@@ -290,28 +280,18 @@ export const ReviewsAndExplanations: React.FC<ReviewsAndExplanationsProps> = ({
             <div className="reviews-section__error" role="alert">
               <AlertCircle size={16} />
               <span>{errorMessage || 'Failed to search for reviews.'}</span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => void handleSearch(false)}
-              >
-                <RotateCw size={13} />
-                <span>Try Again</span>
-              </button>
+              <Button variant="ambient" size="compact" icon={RotateCw} onClick={() => void handleSearch(false)}>
+                Try Again
+              </Button>
             </div>
           )}
 
           {status === 'loaded' && results.length === 0 && (
             <div className="reviews-section__empty">
               <p>No related reviews, explanations, or recaps were found on public platforms.</p>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void handleSearch(true)}
-              >
-                <Search size={13} />
-                <span>Search Again</span>
-              </button>
+              <Button size="compact" icon={Search} onClick={() => void handleSearch(true)}>
+                Search Again
+              </Button>
             </div>
           )}
 
@@ -319,38 +299,34 @@ export const ReviewsAndExplanations: React.FC<ReviewsAndExplanationsProps> = ({
             <>
               {/* Category Filter Chips */}
               <div className="reviews-filters" role="tablist" aria-label="Review categories">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeCategory === 'all'}
-                  className={`reviews-filter-btn ${activeCategory === 'all' ? 'reviews-filter-btn--active' : ''}`}
+                <Chip
+                  size="compact"
+                  selected={activeCategory === 'all'}
+                  count={results.length}
                   onClick={() => {
                     setActiveCategory('all');
                     setVisibleCount(INITIAL_VISIBLE_COUNT);
                   }}
                 >
                   All
-                  <span className="reviews-filter-count">{results.length}</span>
-                </button>
+                </Chip>
 
                 {CATEGORY_ORDER.map((cat) => {
                   const count = categoryCounts.get(cat) || 0;
                   if (count === 0) return null;
                   return (
-                    <button
+                    <Chip
                       key={cat}
-                      type="button"
-                      role="tab"
-                      aria-selected={activeCategory === cat}
-                      className={`reviews-filter-btn ${activeCategory === cat ? 'reviews-filter-btn--active' : ''}`}
+                      size="compact"
+                      selected={activeCategory === cat}
+                      count={count}
                       onClick={() => {
                         setActiveCategory(cat);
                         setVisibleCount(INITIAL_VISIBLE_COUNT);
                       }}
                     >
                       {CATEGORY_LABELS[cat]}
-                      <span className="reviews-filter-count">{count}</span>
-                    </button>
+                    </Chip>
                   );
                 })}
               </div>
@@ -419,15 +395,14 @@ export const ReviewsAndExplanations: React.FC<ReviewsAndExplanationsProps> = ({
                           {item.publishedAt && (
                             <span className="reviews-card__date">{item.publishedAt}</span>
                           )}
-                          <button
-                            type="button"
-                            className="reviews-card__ext-btn"
+                          <Button
+                            variant="ambient"
+                            iconOnly
+                            icon={ExternalLink}
                             onClick={(e) => handleOpenLink(item.source.url, e)}
                             title={`Open in browser: ${item.source.url}`}
                             aria-label="Open in external browser"
-                          >
-                            <ExternalLink size={12} />
-                          </button>
+                          />
                         </div>
                       </div>
                     </div>
@@ -438,13 +413,9 @@ export const ReviewsAndExplanations: React.FC<ReviewsAndExplanationsProps> = ({
               {/* Load More Button */}
               {hasMore && (
                 <div className="reviews-section__more-wrap">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT)}
-                  >
+                  <Button size="compact" onClick={() => setVisibleCount((prev) => prev + INITIAL_VISIBLE_COUNT)}>
                     Load more ({filteredResults.length - visibleCount} remaining)
-                  </button>
+                  </Button>
                 </div>
               )}
             </>
