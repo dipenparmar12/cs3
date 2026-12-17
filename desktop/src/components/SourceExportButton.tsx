@@ -19,7 +19,7 @@ export const SourceExportButton: React.FC<SourceReportOptions & {
   sources: TorrentResult[];
   allSources: TorrentResult[];
   compact?: boolean;
-}> = ({ sources, allSources, provenanceFor, sourceStates, heading = 'Sources', compact }) => {
+}> = ({ sources, allSources, provenanceFor, sourceStates, heading = 'Sources', mediaContext, compact }) => {
   const { message, flash } = useFlash(2000);
 
   async function write(text: string) {
@@ -35,7 +35,7 @@ export const SourceExportButton: React.FC<SourceReportOptions & {
   function save(format: 'csv' | 'md') {
     try {
       const file = sourceReportFile(allSources, format, {
-        heading: `${heading} (${allSources.length})`, provenanceFor, sourceStates,
+        heading: `${heading} (${allSources.length})`, provenanceFor, sourceStates, mediaContext,
       });
       const link = document.createElement('a');
       link.download = file.filename;
@@ -92,7 +92,9 @@ export const SourceExportButton: React.FC<SourceReportOptions & {
           {
             label: 'Download Markdown',
             icon: FileText,
-            description: 'Same columns in a single table',
+            description: mediaContext
+              ? 'Full media info, providers & all sources'
+              : 'Same columns in a single table',
             onSelect: () => save('md'),
           },
           {

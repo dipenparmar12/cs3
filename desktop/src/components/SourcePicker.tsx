@@ -614,6 +614,14 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                   sourceStates={data.sourceStates}
                   provenanceFor={provenanceFor}
                   heading={data.query?.title}
+                  mediaContext={{
+                    title: data.query?.title,
+                    mediaType: data.query?.season !== undefined ? 'Series' : 'Movie',
+                    season: data.query?.season,
+                    episode: data.query?.episode,
+                    imdbId: data.query?.imdbId,
+                    searchSummary: coverage || undefined,
+                  }}
                   compact
                 />
                 <button

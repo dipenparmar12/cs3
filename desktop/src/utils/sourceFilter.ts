@@ -338,6 +338,42 @@ export function nextCandidateSources(
   );
 }
 
+/**
+ * Previous and next playable sources in `SourcePanel` visual order (deduped by
+ * `infoHash`), for one-click stepping without opening the source panel.
+ */
+export function adjacentSources(
+  sources: TorrentResult[],
+  activeInfoHash?: string
+): {
+  ordered: TorrentResult[];
+  currentIndex: number;
+  previous: TorrentResult | null;
+  next: TorrentResult | null;
+} {
+  const seen = new Set<string>();
+  const ordered: TorrentResult[] = [];
+  for (const source of orderedSourcesForWalk(sources)) {
+    const key = source.infoHash || source.directUrl || source.title;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(source);
+  }
+  if (ordered.length === 0) {
+    return { ordered, currentIndex: -1, previous: null, next: null };
+  }
+  const foundIndex = activeInfoHash
+    ? ordered.findIndex((source) => source.infoHash === activeInfoHash)
+    : -1;
+  const currentIndex = foundIndex >= 0 ? foundIndex : 0;
+  return {
+    ordered,
+    currentIndex,
+    previous: currentIndex > 0 ? ordered[currentIndex - 1] : null,
+    next: currentIndex + 1 < ordered.length ? ordered[currentIndex + 1] : null,
+  };
+}
+
 export interface FacetCount {
   value: string;
   label: string;

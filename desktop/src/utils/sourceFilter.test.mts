@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import {
   DEFAULT_FILTER_STATE,
+  adjacentSources,
   buildFacet,
   detectResolutionCategory,
   filterAndSortSources,
@@ -234,6 +235,35 @@ test('sources group by origin in order of their best row, ranking kept inside', 
   const groups = groupSourcesByOrigin([a1, b1, a2, p1]);
   assert.deepEqual(groups.map((g) => [g.origin, g.sources.map((s) => s.infoHash)]), [['Torrentio', ['a1', 'a2']], ['YTS', ['b1']], ['HDO', ['p1']]]);
   assert.equal(groupSourcesByOrigin([]).length, 0);
+});
+
+test('adjacentSources walks in SourcePanel grouped order, deduplicates, and bounds first/last', () => {
+  const empty = adjacentSources([], undefined);
+  assert.equal(empty.ordered.length, 0);
+  assert.equal(empty.currentIndex, -1);
+  assert.equal(empty.previous, null);
+  assert.equal(empty.next, null);
+
+  const a1 = createSource({ infoHash: 'a1', providerName: 'ProviderA', score: 100 });
+  const b1 = createSource({ infoHash: 'b1', providerName: 'ProviderB', score: 95 });
+  const a2 = createSource({ infoHash: 'a2', providerName: 'ProviderA', score: 90 });
+  const dupA1 = createSource({ infoHash: 'a1', providerName: 'ProviderA', score: 85 });
+
+  const atFirst = adjacentSources([a1, b1, a2, dupA1], 'a1');
+  assert.deepEqual(atFirst.ordered.map((s) => s.infoHash), ['a1', 'a2', 'b1']);
+  assert.equal(atFirst.currentIndex, 0);
+  assert.equal(atFirst.previous, null);
+  assert.equal(atFirst.next?.infoHash, 'a2');
+
+  const atMiddle = adjacentSources([a1, b1, a2, dupA1], 'a2');
+  assert.equal(atMiddle.currentIndex, 1);
+  assert.equal(atMiddle.previous?.infoHash, 'a1');
+  assert.equal(atMiddle.next?.infoHash, 'b1');
+
+  const atLast = adjacentSources([a1, b1, a2, dupA1], 'b1');
+  assert.equal(atLast.currentIndex, 2);
+  assert.equal(atLast.previous?.infoHash, 'a2');
+  assert.equal(atLast.next, null);
 });
 
 let failed = 0;

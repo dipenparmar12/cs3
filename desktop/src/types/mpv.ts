@@ -55,6 +55,10 @@ export interface MpvSnapshot {
    * how the buffer bar came to show the old span after a seek back.
    */
   bufferedRanges: Array<{ start: number; end: number }>;
+  /** Bytes currently held in mpv's demuxer cache (`fw-bytes` / `total-bytes`). */
+  cachedBytes?: number;
+  /** Current network receive rate reported by mpv (`cache-speed`, bytes/sec). */
+  cacheSpeedBytes?: number;
 
   paused: boolean;
   volume: number;

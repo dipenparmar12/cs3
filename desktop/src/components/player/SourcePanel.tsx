@@ -9,7 +9,13 @@ import { SourceFilterBar } from '../SourceFilterBar';
 import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 import { SourceExportButton } from '../SourceExportButton';
 import { useSourceProvenance } from '../useSourceProvenance';
-import { providerLabel, provenanceChain, sourceAddress, sourceHost } from '../../utils/sourceExport';
+import {
+  providerLabel,
+  provenanceChain,
+  sourceAddress,
+  sourceHost,
+  type SourceReportMediaContext,
+} from '../../utils/sourceExport';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import {
   DEFAULT_FILTER_STATE,
@@ -80,6 +86,8 @@ interface SourcePanelProps extends SourceExpansionProps {
   refreshingOrigin?: string;
   /** The row that is the release that played last time. */
   rememberedHash?: string;
+  /** Full current media & playback metadata included in comprehensive Markdown exports. */
+  mediaContext?: SourceReportMediaContext;
 }
 
 /**
@@ -128,6 +136,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   refreshingOrigin,
   sourceStates,
   rememberedHash,
+  mediaContext,
 }) => {
   const isDeveloper = useIsDeveloper();
   const [filterState, setFilterState] = useState<SourceFilterState>(DEFAULT_FILTER_STATE);
@@ -457,6 +466,8 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             allSources={sources}
             sourceStates={sourceStates}
             provenanceFor={provenanceFor}
+            mediaContext={mediaContext}
+            heading={mediaContext?.title || 'Sources'}
             compact
           />
           <button

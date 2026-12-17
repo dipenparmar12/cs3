@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   Check,
   ClipboardCopy,
@@ -86,6 +87,8 @@ interface PlayerCopyMenuProps {
     onToggleBufferedTime: (next: boolean) => void;
     showDownloadButton: boolean;
     onToggleDownloadButton: (next: boolean) => void;
+    showQuickSourceSwitch: boolean;
+    onToggleQuickSourceSwitch: (next: boolean) => void;
   };
 }
 
@@ -371,6 +374,13 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
           icon: <Download size={14} aria-hidden="true" />,
           checked: controlToggles.showDownloadButton,
           toggle: () => controlToggles.onToggleDownloadButton(!controlToggles.showDownloadButton),
+        },
+        {
+          id: 'quick-source',
+          label: 'Quick source switcher',
+          icon: <ArrowLeftRight size={14} aria-hidden="true" />,
+          checked: controlToggles.showQuickSourceSwitch,
+          toggle: () => controlToggles.onToggleQuickSourceSwitch(!controlToggles.showQuickSourceSwitch),
         },
       ]
     : [];

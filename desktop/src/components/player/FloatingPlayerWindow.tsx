@@ -431,13 +431,13 @@ export const FloatingPlayerWindow: React.FC = () => {
           }
           break;
         }
-        case 'c':
-        case 'C':
         case 'v':
         case 'V':
           e.preventDefault();
           cycleSubtitles();
           break;
+        case 'c':
+        case 'C':
         case 'f':
         case 'F':
         case 'Escape':

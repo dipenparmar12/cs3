@@ -251,7 +251,7 @@ test('standard mode walks the whole list rather than stopping after two passes',
  * sequel or whatever is trending. Started automatically, the wrong film played
  * and was counted a success. What it finds is offered; the viewer starts it.
  */
-test('when every source here fails, standard mode looks everywhere and offers, never starts, what it finds', async () => {
+test('when every source here fails, standard mode looks everywhere and auto-starts the first working source found', async () => {
   const here = Array.from({ length: 5 }, (_, i) => source(i));
   // The wider search repeats the dead ones and finds three more; one plays.
   const wider = [...here, source(20), source(21), source(22)];
@@ -262,20 +262,13 @@ test('when every source here fails, standard mode looks everywhere and offers, n
   const after = await manager.skipCurrentSource(id, 'the swarm looks dead');
 
   assert.deepEqual(scopes, ['all'], 'the wider search is asked for, once');
-  assert.equal(after?.phase, 'searching', 'the overlay offers Play now and Choose source');
+  assert.equal(after?.phase, 'playing', 'wider results start automatically without waiting for a manual click');
   assert.equal(after?.widened, true);
   assert.equal(after?.retryingElsewhere, false);
-  assert.ok(
-    offered.flat().every((hash) => !['hash20', 'hash21', 'hash22'].includes(hash)),
-    'nothing the wider search found was started'
-  );
-
-  const played = await manager.playNow(id);
-  assert.equal(played?.phase, 'playing', 'Play now starts the offer');
-  assert.equal(played?.activeInfoHash, 'hash21');
+  assert.equal(after?.activeInfoHash, 'hash21');
   assert.ok(
     offered.at(-1)!.every((hash) => !here.some((s) => s.infoHash === hash)),
-    'Play now does not retry the sources that already failed here'
+    'wider auto-start does not retry sources that already failed here'
   );
 });
 
@@ -285,10 +278,7 @@ test('looking everywhere happens once, and running out after it is still reporte
   const manager = new PlaybackSessionManager(content);
   const id = persistentSessionWith(manager, here);
 
-  const offer = await manager.skipCurrentSource(id, 'the swarm looks dead');
-  assert.equal(offer?.phase, 'searching');
-
-  const after = await manager.playNow(id);
+  const after = await manager.skipCurrentSource(id, 'the swarm looks dead');
   assert.deepEqual(scopes, ['all']);
   assert.equal(after?.phase, 'error');
 });
@@ -375,7 +365,7 @@ test('a handle is not playback evidence; only the current source can be confirme
   assert.equal(manager.get(id)?.sourceStates?.hash2.state, 'played');
 });
 
-test('failed widened offers resume from checked providers, excluding dead sources and pausing at a cap', async () => {
+test('failed widened searches auto-advance across checked providers, excluding dead sources and stopping at a cap', async () => {
   const { content } = stubContent(new Set(['hash0', 'hash1', 'hash2', 'hash3']));
   const calls: SourceQuery[] = [];
   Object.assign(content, {
@@ -386,12 +376,11 @@ test('failed widened offers resume from checked providers, excluding dead source
   });
   const manager = new PlaybackSessionManager(content);
   const { sessionId } = manager.start({ mediaUrl: 'cs3ext://A/work', scope: 'all' }, 'Work', undefined, { persistent: true });
-  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 10));
   for (let n = 0; n <= 2; n++) {
-    const playing = await manager.playNow(sessionId);
-    assert.equal(playing?.activeInfoHash, 'hash' + n);
+    assert.equal(manager.get(sessionId)?.activeInfoHash, 'hash' + n);
     const next = await manager.skipCurrentSource(sessionId, 'HTTP 410');
-    assert.equal(next?.phase, n < 2 ? 'searching' : 'error');
+    assert.equal(next?.phase, n < 2 ? 'playing' : 'error');
     assert.equal(next?.canWiden, true, 'manual discovery stays available');
   }
   assert.equal(calls.length, 3);

@@ -77,6 +77,8 @@ const COALESCEABLE = new Set<keyof MpvSnapshot>([
   'bufferedSeconds',
   // A fresh array on every snapshot, so `!==` would call each one significant.
   'bufferedRanges',
+  'cachedBytes',
+  'cacheSpeedBytes',
   'frameRate',
   'droppedFrames',
   'startupLatencyMs',

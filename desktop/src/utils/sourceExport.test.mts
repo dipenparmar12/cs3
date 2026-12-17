@@ -326,6 +326,72 @@ test('clipboard CSV masks credentials and neutralises formulas in provider names
   assert.equal(parseRow(rows(data)[1])[SOURCE_EXPORT_COLUMNS.indexOf('Provider')], "'@cmd");
 });
 
+test('comprehensive Markdown report includes current media, playing source, providers and retrievable stream info with secrets redacted', () => {
+  const s1 = source({
+    infoHash: 'hash-playing',
+    title: 'Dune Part Two 2024 1080p WEB-DL',
+    directUrl: 'https://cdn.example/video.m3u8?token=secret-tok',
+    directHeaders: { Referer: 'https://ref.example/', Cookie: 'secret-cookie' },
+    providerName: 'Hindmoviez',
+  });
+  const s2 = source({
+    infoHash: 'hash-alt',
+    title: 'Dune Part Two 2024 2160p Remux',
+    directUrl: undefined,
+    magnet: 'magnet:?xt=urn:btih:0123456789abcdef',
+    providerName: 'Torrentio',
+    indexerName: 'Torrentio',
+    seeders: 120,
+  });
+
+  const md = sourceReportFile([s1, s2], 'md', {
+    provenanceFor: (s) =>
+      s.infoHash === 'hash-playing'
+        ? { provider: 'Hindmoviez', extensionName: 'Phisher', repositoryName: 'phisher98' }
+        : { provider: 'Torrentio' },
+    sourceStates: { 'hash-playing': { state: 'played' } },
+    mediaContext: {
+      title: 'Dune: Part Two',
+      year: 2024,
+      mediaType: 'Movie',
+      imdbId: 'tt15239678',
+      mediaUrl: 'cs3ext://Hindmoviez/dune-part-two',
+      provider: 'Hindmoviez',
+      extensionName: 'Phisher',
+      repositoryName: 'phisher98',
+      activeInfoHash: 'hash-playing',
+      positionSeconds: 185,
+      durationSeconds: 9960,
+      engine: 'native (mpv)',
+      strategy: 'NATIVE_MPV',
+      container: 'hls',
+      videoCodec: 'hevc 10-bit',
+      videoResolution: '1920x1080',
+      videoHdr: true,
+      audioTracks: ['eac3/6ch:en', 'aac/2ch:hi'],
+      subtitleCount: 3,
+      searchSummary: '12 of 40 providers checked',
+    },
+  });
+
+  assert.match(md.filename, /^cloudstream-dune-part-two-\d{4}-\d{2}-\d{2}\.md$/);
+  assert.ok(md.text.includes('## Current Media'));
+  assert.ok(md.text.includes('tt15239678'));
+  assert.ok(md.text.includes('cs3ext://Hindmoviez/dune-part-two'));
+  assert.ok(md.text.includes('native (mpv)'));
+  assert.ok(md.text.includes('NATIVE_MPV'));
+  assert.ok(md.text.includes('3:05 / 2:46:00'));
+  assert.ok(md.text.includes('## Currently Playing Source'));
+  assert.ok(md.text.includes('phisher98 ▸ Phisher ▸ Hindmoviez'));
+  assert.ok(md.text.includes('## Providers (2)'));
+  assert.ok(md.text.includes('## All Available Sources (2)'));
+  assert.ok(md.text.includes('hash-playing'));
+  assert.ok(md.text.includes('magnet:?xt=urn:btih:0123456789abcdef'));
+  assert.ok(md.text.includes('Referer: https://ref.example/'));
+  // Credentials must remain scrubbed even in the comprehensive Markdown report.
+  assert.doesNotMatch(md.text, /secret-tok|secret-cookie/);
+});
+
 // --- runner -----------------------------------------------------------------
 
 let failed = 0;

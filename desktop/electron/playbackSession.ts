@@ -507,11 +507,20 @@ export class PlaybackSessionManager {
           // and the fan-out behind it emits plain progress the moment it starts
           // reporting indexers of its own.
           if (progress.widened) session.widened = true;
-          if (session.retryingElsewhere && this.nextCandidates(session).length > 0) {
+          const untried = this.nextCandidates(session);
+          if (session.retryingElsewhere && untried.length > 0) {
             session.retryingElsewhere = false;
           }
           this.emit(session);
-          if (options.autoStartWhenDone && !session.started) this.startResumedRelease(session);
+          if (options.autoStartWhenDone && !session.started) {
+            if (this.startResumedRelease(session)) return;
+            // Start playback as soon as the first usable candidates arrive
+            // instead of waiting for every slower provider to finish; discovery
+            // continues in the background so more sources appear live.
+            if (!saved && !session.resume?.sameRelease && untried.length > 0) {
+              void this.beginStream(session, this.preferResumed(session, untried));
+            }
+          }
         },
         {
           bypassCache: saved || options.bypassCache,
@@ -560,15 +569,18 @@ export class PlaybackSessionManager {
     }
     if (session.retryingElsewhere) {
       session.retryingElsewhere = false;
-      if (this.nextCandidates(session).length === 0) {
+      const untried = this.nextCandidates(session);
+      if (untried.length === 0) {
         // Only another failed play can extend a run. Never chain two
         // automatic searches merely because the first one returned empty.
         const failedDuringRun = session.unplayable.size > (request.excludeHashes?.length ?? 0);
         if (failedDuringRun && await this.widenAndContinue(session)) return;
         session.phase = 'error';
         session.error = session.emptyReason ?? 'No more sources started.';
+        this.emit(session);
+        return;
       }
-      this.emit(session);
+      await this.beginStream(session, this.preferResumed(session, untried));
       return;
     }
     if (this.nextCandidates(session).length === 0) {
@@ -578,15 +590,7 @@ export class PlaybackSessionManager {
       return;
     }
     if (!options.autoStartWhenDone) return;
-    // A search that widened by itself found these by title, not through the
-    // provider the viewer chose — and a title match can be a different work.
-    // They are offered, never started (errors audit, Part 2 §4): the overlay
-    // already holds "Play now" and "Choose source" for exactly this state.
-    // The one exception is the release a resume played last time.
-    if (session.widened) {
-      this.startResumedRelease(session);
-      return;
-    }
+    if (session.widened && this.startResumedRelease(session)) return;
     await this.beginStream(session, this.preferResumed(session, this.nextCandidates(session)));
   }
 
@@ -957,7 +961,7 @@ export class PlaybackSessionManager {
 
     session.recoveries++;
     session.request = { ...session.request, scope: 'all' };
-    await this.discover(session, { autoStartWhenDone: false, automatic: true, bypassCache: true, continuation: 'auto' });
+    await this.discover(session, { autoStartWhenDone: true, automatic: true, bypassCache: true, continuation: 'auto' });
     return true;
   }
 

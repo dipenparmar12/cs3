@@ -75,6 +75,7 @@ const OBSERVED = [
   'paused-for-cache',
   'demuxer-cache-time',
   'demuxer-cache-state',
+  'cache-speed',
   'track-list',
   'aid',
   'sid',
@@ -1087,6 +1088,16 @@ export class MpvEngine {
       .filter((range) => Number.isFinite(range.start) && Number.isFinite(range.end) && range.end > range.start);
   }
 
+  private cachedByteCount(): number {
+    const state = this.properties.get('demuxer-cache-state') as
+      | { 'total-bytes'?: unknown; 'fw-bytes'?: unknown }
+      | undefined;
+    const total = Number(state?.['total-bytes']);
+    if (Number.isFinite(total) && total > 0) return total;
+    const forward = Number(state?.['fw-bytes']);
+    return Number.isFinite(forward) && forward > 0 ? forward : 0;
+  }
+
   private numberProperty(name: string): number {
     const value = this.properties.get(name);
     return typeof value === 'number' && Number.isFinite(value) ? value : 0;
@@ -1144,6 +1155,8 @@ export class MpvEngine {
       /** Absolute, like `<video>`'s buffered ranges — not a delta from `time-pos`. */
       bufferedSeconds: cacheTime > 0 ? cacheTime : position,
       bufferedRanges: this.cachedRanges(),
+      cachedBytes: this.cachedByteCount(),
+      cacheSpeedBytes: this.numberProperty('cache-speed'),
       paused: this.properties.get('pause') === true,
       volume: this.numberProperty('volume'),
       muted: this.properties.get('mute') === true,
