@@ -371,10 +371,12 @@ export class MediaTranscoder {
     this.sessions.delete(token);
   }
 
-  private kill(token: string): void {
-    const proc = this.active.get(token);
+  private kill(token: string, expected?: ChildProcessWithoutNullStreams): void {
+    const proc = expected ?? this.active.get(token);
     if (!proc) return;
-    this.active.delete(token);
+    if (!expected || this.active.get(token) === expected) {
+      this.active.delete(token);
+    }
     try {
       proc.kill('SIGKILL');
     } catch {
@@ -571,7 +573,14 @@ export class MediaTranscoder {
       // increasing dts" and drops frames.
       '-fflags', '+genpts+discardcorrupt',
       '-avoid_negative_ts', 'make_zero',
-      '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+      // Separate video + audio inputs (YouTube DASH trailers) land on different
+      // start timestamps after a keyframe seek; `delay_moov` delays the moov box
+      // until both tracks emit their first packet so FFmpeg writes proper edit
+      // lists instead of stretching the first AAC sample across the preroll gap.
+      '-movflags',
+      session.audioUrl
+        ? 'frag_keyframe+delay_moov+default_base_moof'
+        : 'frag_keyframe+empty_moov+default_base_moof',
       // No video keyframes will arrive to flush an audio-only stream.
       ...(plan.audioOnly ? ['-frag_duration', '1000000'] : []),
       '-f', 'mp4',
@@ -653,8 +662,8 @@ export class MediaTranscoder {
      * process. Neither is worth reporting — a killed transcode is what seeking
      * *is*, and a closed socket is the viewer leaving.
      */
-    proc.stdout.on('error', () => this.kill(token));
-    res.on('error', () => this.kill(token));
+    proc.stdout.on('error', () => this.kill(token, proc));
+    res.on('error', () => this.kill(token, proc));
 
     const seekStartTime = Date.now();
     let firstChunkMeasured = false;
@@ -683,6 +692,9 @@ export class MediaTranscoder {
     });
 
     proc.on('close', (code) => {
+      if (this.active.get(token) === proc) {
+        this.active.delete(token);
+      }
       // Code 255 is the kill this issues itself on seek or teardown, which is
       // routine and not worth reporting.
       if (code === 0 || code === null || code === 255) return;
@@ -695,7 +707,7 @@ export class MediaTranscoder {
       });
     });
 
-    const cleanup = () => this.kill(token);
+    const cleanup = () => this.kill(token, proc);
     res.on('close', cleanup);
     proc.on('error', (error) => {
       console.warn('[transcode] ffmpeg failed to start:', error.message);

@@ -1088,6 +1088,118 @@ test('HDR re-encoded without tone-mapping comes out washed out, and with it does
   );
 });
 
+test('overlapping seek requests on the same transcode session never kill the newer stream', async () => {
+  const file = synthesise('overlap-seek.mkv', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-ac', '2', '-shortest',
+  ]);
+  const url = await transcoder.createSession(
+    file,
+    {
+      videoAction: 'copy',
+      audioAction: 'copy',
+      selectedAudioIndex: 0,
+      containerAction: 'mp4_fragmented',
+      subtitleAction: 'ignore',
+    },
+    'progressive'
+  );
+  assert.ok(url);
+  const token = url!.split('/').pop()!;
+  try {
+    // Open request 1 and hold its socket open without draining, then immediately
+    // issue request 2 (?t=1) and destroy request 1 once request 2 is in flight.
+    const req1 = http.get(url!);
+    req1.on('error', () => undefined);
+    await new Promise<void>((resolve) => req1.once('response', () => resolve()));
+
+    const req2Promise = fetch(`${url!}?t=1`);
+    // Destroy request 1 after request 2 has been dispatched so res1's close event
+    // races with proc2 — previously res1.on('close') called kill(token) and killed proc2.
+    req1.destroy();
+
+    const res2 = await req2Promise;
+    assert.equal(res2.status, 200);
+    const bytes = Buffer.from(await res2.arrayBuffer());
+    assert.ok(bytes.length > 4096, `seeked stream was truncated (${bytes.length} bytes)`);
+
+    const out = path.join(WORK, 'out-overlap-seek.mp4');
+    fs.writeFileSync(out, bytes);
+    const streams = streamsOf(probeJson(out));
+    assert.ok(streams.some((s) => s.codec_type === 'video'), 'video stream survived overlap seek');
+    assert.ok(streams.some((s) => s.codec_type === 'audio'), 'audio stream survived overlap seek');
+  } finally {
+    transcoder.closeSession(token);
+  }
+});
+
+test('dual-input trailer seek does not stretch the first audio packet across the keyframe preroll', async () => {
+  const vid = path.join(WORK, 'dual-vid.mp4');
+  const aud = path.join(WORK, 'dual-aud.m4a');
+  execFileSync(
+    FFMPEG!,
+    [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=12',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '120', '-keyint_min', '120',
+      '-sc_threshold', '0', '-bf', '2', '-pix_fmt', 'yuv420p',
+      '-movflags', 'frag_keyframe+dash+default_base_moof',
+      vid,
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] }
+  );
+  execFileSync(
+    FFMPEG!,
+    [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12',
+      '-c:a', 'aac', '-b:a', '128k',
+      '-movflags', 'frag_keyframe+dash+default_base_moof', '-frag_duration', '5000000',
+      aud,
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] }
+  );
+
+  const url = await transcoder.createSession(
+    vid,
+    {
+      videoAction: 'copy',
+      audioAction: 'copy',
+      selectedAudioIndex: 0,
+      containerAction: 'mp4_fragmented',
+      subtitleAction: 'ignore',
+    },
+    'progressive',
+    { audioUrl: aud, outputs: { video: 'h264', audio: 'aac' } }
+  );
+  assert.ok(url);
+  const token = url!.split('/').pop()!;
+  try {
+    // Seek to 7s (2s past the 5s keyframe). With empty_moov the first AAC sample
+    // duration was stretched to ~2.08s; delay_moov keeps every AAC frame ~0.023s.
+    const res = await fetch(`${url!}?t=7`);
+    assert.equal(res.status, 200);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const out = path.join(WORK, 'out-dual-seek.mp4');
+    fs.writeFileSync(out, bytes);
+
+    const raw = execFileSync(
+      FFPROBE!,
+      ['-v', 'error', '-select_streams', 'a:0', '-print_format', 'json', '-show_packets', '-read_intervals', '%+#3', out],
+      { encoding: 'utf8' }
+    );
+    const packets = (JSON.parse(raw) as { packets?: Array<{ duration_time?: string }> }).packets ?? [];
+    assert.ok(packets.length >= 2, 'expected audio packets in muxed trailer');
+    const firstDur = Number(packets[0].duration_time);
+    assert.ok(
+      Number.isFinite(firstDur) && firstDur > 0 && firstDur < 0.1,
+      `first audio sample duration must be a normal AAC frame (<0.1s), got ${firstDur}s`
+    );
+  } finally {
+    transcoder.closeSession(token);
+  }
+});
+
 // --- runner ----------------------------------------------------------------
 
 let failed = 0;

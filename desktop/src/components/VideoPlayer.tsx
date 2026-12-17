@@ -37,9 +37,11 @@ import type {
 } from '../types/player';
 import {
   isPointerTap,
+  isTextEntryTarget as isPlayerTextEntryTarget,
   resolveFloatingPresentation,
   shouldFloatWhileAway,
   shouldHandlePlayerKeydown,
+  shouldYieldKeyToControl,
 } from './player/miniPlayerModel';
 import type { MpvSnapshot } from '../types/mpv';
 import type { TorrentResult } from '../types/torrent';
@@ -374,7 +376,8 @@ const AUDIO_ECHO_MS = 700;
  */
 function atTime(url: string, seconds: number): string {
   const [base] = url.split('?');
-  return seconds > 0 ? `${base}?t=${Math.floor(seconds)}` : base;
+  const rounded = Math.max(0, Math.round(seconds * 100) / 100);
+  return rounded > 0 ? `${base}?t=${rounded}` : base;
 }
 
 /**
@@ -541,6 +544,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, []);
 
   const isScrubbingRef = useRef(false);
+  const scrubbingTimeRef = useRef<number | null>(null);
+  const scrubMovedRef = useRef(false);
+  const scrubStartXRef = useRef(0);
   const commitSeekRef = useRef<(req: SeekRequest) => void>(() => {});
   const seekControllerRef = useRef<SeekController | null>(null);
   if (seekControllerRef.current === null) {
@@ -2342,10 +2348,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     const onTime = () => {
       const realPos = offsetRef.current + video.currentTime;
-      currentPositionRef.current = realPos;
       // A remuxed stream always starts at zero regardless of where the viewer
       // seeked to, so the offset is what makes the scrubber tell the truth.
+      // Only update currentPositionRef when accepted so stale pre-seek frames
+      // never poison subsequent relative seeks.
       if (seekControllerRef.current!.acceptEnginePosition(realPos)) {
+        currentPositionRef.current = realPos;
         setCurrentTime(realPos);
       }
       syncBuffered();
@@ -2759,10 +2767,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         const video = videoRef.current;
         if (video) {
           if (isConverted && prepared) {
-            offsetRef.current = target;
-            setPlaybackOffset(target);
+            const seekAt = Math.max(0, Math.round(target * 100) / 100);
+            offsetRef.current = seekAt;
+            setPlaybackOffset(seekAt);
             const wasPlaying = !video.paused;
-            video.src = atTime(prepared.playbackUrl, target);
+            video.src = atTime(prepared.playbackUrl, seekAt);
             video.load();
             if (wasPlaying) void video.play().catch(() => undefined);
           } else {
@@ -3387,9 +3396,30 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const onSeekClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       const time = timeFromPointer(e.clientX);
-      if (time !== null) seekTo(time);
+      if (time !== null) {
+        seekTo(time, { mode: 'exact' });
+        if (isConverted) seekControllerRef.current?.flush();
+      }
     },
-    [timeFromPointer, seekTo]
+    [isConverted, timeFromPointer, seekTo]
+  );
+
+  const finishScrub = useCallback(
+    (clientX?: number) => {
+      if (!isScrubbingRef.current) return;
+      isScrubbingRef.current = false;
+      setIsInteracting(false);
+      const finalTime =
+        (clientX !== undefined ? timeFromPointer(clientX) : null) ?? scrubbingTimeRef.current;
+      scrubbingTimeRef.current = null;
+      setScrubbingTime(null);
+      if (finalTime !== null && (isConverted || scrubMovedRef.current)) {
+        seekTo(finalTime, { mode: 'exact' });
+        seekControllerRef.current?.flush();
+      }
+      playerElement()?.focus({ preventScroll: true });
+    },
+    [isConverted, playerElement, seekTo, timeFromPointer]
   );
 
   /**
@@ -4833,16 +4863,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const onButton = target?.tagName === 'BUTTON';
       const onSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
 
-      const isTextEntryTarget = (() => {
-        if (!target) return false;
-        const tag = target.tagName;
-        if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-        if (tag === 'INPUT') {
-          const type = (target as HTMLInputElement).type;
-          return type !== 'range' && type !== 'checkbox' && type !== 'button';
-        }
-        return target.isContentEditable;
-      })();
+      const isTextEntryTarget = isPlayerTextEntryTarget(
+        target
+          ? {
+              tagName: target.tagName,
+              type: (target as HTMLInputElement).type,
+              isContentEditable: target.isContentEditable,
+            }
+          : null
+      );
 
       const isFocusInsidePlayer = Boolean(
         player && (player.contains(activeEl ?? null) || player.contains(target))
@@ -4870,9 +4899,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       state.revealControls();
-      if (e.key === 'Tab' ||
-          (onButton && (e.key === 'Enter' || e.key === ' ')) ||
-          (onSlider && e.key.startsWith('Arrow'))) return;
+      if (
+        shouldYieldKeyToControl({
+          key: e.key,
+          onButton,
+          onSlider,
+          inSidePanel: Boolean(target?.closest('.player-panel')),
+        })
+      ) {
+        return;
+      }
 
       if (isTextEntryTarget) {
         if (e.key === 'Escape') {
@@ -5340,7 +5376,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               max={Math.max(1, duration)}
               step={1}
               value={Math.min(currentTime, Math.max(1, duration))}
-              onChange={(e) => seekTo(Number(e.target.value))}
+              onChange={(e) => seekTo(Number(e.target.value), { mode: 'exact' })}
+              onPointerUp={() => {
+                seekControllerRef.current?.flush();
+                playerElement()?.focus({ preventScroll: true });
+              }}
               aria-label="Seek"
             />
             <div
@@ -5526,8 +5566,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // Feeds the same state the `<video>` path writes, so the existing
             // save interval, the resume point and the up-next card all work
             // without knowing which engine produced the numbers.
-            currentPositionRef.current = position;
             if (seekControllerRef.current!.acceptEnginePosition(position)) {
+              currentPositionRef.current = position;
               setCurrentTime(position);
             }
             if (total > 0) {
@@ -6386,40 +6426,55 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             value={effectiveTime}
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => {
+              if (e.button !== 0) return;
               e.stopPropagation();
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore synthetic or unsupported pointer captures.
+              }
               isScrubbingRef.current = true;
+              scrubMovedRef.current = false;
+              scrubStartXRef.current = e.clientX;
               setIsInteracting(true);
               const time = timeFromPointer(e.clientX);
               if (time !== null) {
+                scrubbingTimeRef.current = time;
                 setScrubbingTime(time);
-                seekTo(time, { scrubbing: true });
+                if (!isConverted) {
+                  seekTo(time, { mode: 'exact' });
+                }
+              }
+              revealControls();
+            }}
+            onPointerMove={(e) => {
+              if (!isScrubbingRef.current) return;
+              e.stopPropagation();
+              if (Math.abs(e.clientX - scrubStartXRef.current) > 2) {
+                scrubMovedRef.current = true;
+              }
+              const time = timeFromPointer(e.clientX);
+              if (time !== null) {
+                scrubbingTimeRef.current = time;
+                setScrubbingTime(time);
+                if (!isConverted) {
+                  seekTo(time, { scrubbing: true });
+                }
               }
               revealControls();
             }}
             onChange={(e) => {
+              if (isScrubbingRef.current) return;
               const val = Number(e.target.value);
-              if (isScrubbingRef.current) {
-                setScrubbingTime(val);
-                seekTo(val, { scrubbing: true });
-              } else {
-                seekTo(val, { mode: 'exact' });
-              }
+              seekTo(val, { mode: 'exact' });
               revealControls();
             }}
             onPointerUp={(e) => {
               e.stopPropagation();
-              const val = Number((e.target as HTMLInputElement).value);
-              isScrubbingRef.current = false;
-              setIsInteracting(false);
-              setScrubbingTime(null);
-              seekTo(val, { mode: 'exact' });
-              seekControllerRef.current?.flush();
+              finishScrub(e.clientX);
             }}
-            onPointerCancel={() => {
-              isScrubbingRef.current = false;
-              setIsInteracting(false);
-              setScrubbingTime(null);
-            }}
+            onLostPointerCapture={() => finishScrub()}
+            onPointerCancel={() => finishScrub()}
             aria-label="Seek"
           />
         </div>
@@ -6445,8 +6500,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             className="icon-button"
             onClick={(e) => {
               e.stopPropagation();
-              seekBy(-SKIP_SECONDS);
+              const position = seekBy(-SKIP_SECONDS);
+              showOsd({ kind: 'seek', delta: -SKIP_SECONDS, position, duration });
               revealControls();
+              playerElement()?.focus({ preventScroll: true });
             }}
             aria-label={`Back ${SKIP_SECONDS} seconds`}
             title={`Back ${SKIP_SECONDS}s (←)`}
@@ -6471,8 +6528,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             className="icon-button"
             onClick={(e) => {
               e.stopPropagation();
-              seekBy(SKIP_SECONDS);
+              const position = seekBy(SKIP_SECONDS);
+              showOsd({ kind: 'seek', delta: SKIP_SECONDS, position, duration });
               revealControls();
+              playerElement()?.focus({ preventScroll: true });
             }}
             aria-label={`Forward ${SKIP_SECONDS} seconds`}
             title={`Forward ${SKIP_SECONDS}s (→)`}
@@ -6534,7 +6593,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               setIsInteracting(true);
               revealControls();
             }}
-            onPointerUp={() => setIsInteracting(false)}
+            onPointerUp={() => {
+              setIsInteracting(false);
+              playerElement()?.focus({ preventScroll: true });
+            }}
             onChange={(e) => {
               setVolume(Number(e.target.value));
               setIsMuted(false);

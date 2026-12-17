@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-17
 
+- `17:22` **fix(player)** — Fixed player and trailer timeline seeking, arrow-key shortcuts (±10s/±3s), pointer-capture scrubbing, and trailer A/V playback sync: prevented transport/volume range sliders and checkboxes from hijacking keyboard arrows, routed `TrailerPopup` through `SeekController` with `avoidNativeEngine: true`, scoped `MediaTranscoder` process cleanup per spawn so overlapping seeks never kill the new stream, enabled `delay_moov` on dual-input trailer muxes, and filtered `pickPromoStream` to prefer stereo AAC over E-AC-3/5.1.
 - `16:58` **feat(media)** — Recover same-origin HLS masters on demand. Verify each selected rendition at reload, reject nested or protected playlists and decode separate audio and video in the FFmpeg fixture.
 - `16:51` **fix(media)** — Pass an absent trailer group heading as an optional prop so ungrouped trailers typecheck and keep their fallback label.
 - `16:50` **fix(ui)** — Fixed screenshot-audited Light/Glass regressions: removed navbar/sidebar `backdrop-filter` modal clipping, themed `ui-menu__list`, isolated Video Player/source panel/saved-source menu and Detail Hero dark contexts, purged rgba-white/light-hex text across About/Episodes/Behind the Scenes/Ratings/Detail Nav, fixed OTT & Built-in Sources inputs, calmed Cast placeholders, omitted `0 min per episode`, adopted `HorizontalRail` in Cast/Trailers/OTT with hover-only scrollbars, and compacted Library Saved Pages filters.
