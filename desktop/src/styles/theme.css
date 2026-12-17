@@ -37,7 +37,7 @@
   --text-main: #edeff4;
   --text-primary: var(--text-main);
   --text-muted: #a8b0bd;
-  --text-subtle: #8a93a3;
+  --text-subtle: #9aa3b3; /* 4.5:1 or better on every dark surface, incl. selected chips */
   --text-on-accent: #ffffff;
   --text-on-media: #f8fafc;
 
@@ -114,7 +114,7 @@
   --text-main: #1a212b;
   --text-primary: var(--text-main);
   --text-muted: #4a5568;
-  --text-subtle: #5f6b7a;
+  --text-subtle: #505c6c; /* 4.5:1 or better on every light surface, incl. selected chips */
 
   --status-success: #047857;
   --status-success-bg: rgba(4, 120, 87, 0.12);
