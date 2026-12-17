@@ -6026,8 +6026,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           and gets the first has lost their place and their buffer.
         */}
         {onMinimize && (
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={Minimize2}
             onClick={(e) => {
               e.stopPropagation();
               if (floatingMode === 'pip') {
@@ -6044,9 +6046,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   ? 'Keep the sound playing while you browse (C)'
                   : 'Mini player — keep playing while you browse (C)'
             }
-          >
-            <Minimize2 size={19} />
-          </button>
+          />
         )}
         {/*
           Offered only when it can actually work. `requestPictureInPicture`

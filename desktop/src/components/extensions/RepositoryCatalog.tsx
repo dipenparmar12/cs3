@@ -460,31 +460,12 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
                     {currentRunningJob ? `Installing (${activeJobCount})` : `Queued (${activeJobCount})`}
                   </Badge>
                 ) : null}
-                {repository.shortcode ? (
-                  <span className="ext-chip" title="Shortcode">
-                    {repository.shortcode}
-                  </span>
-                ) : null}
-                {repository.category ? (
-                  <Badge tone="neutral">{repository.category}</Badge>
-                ) : null}
-                {repository.language ? (
-                  <span className="ext-chip">{repository.language}</span>
-                ) : null}
-                {repository.verified ? (
-                  <Badge tone="success" title="Confirmed to return a plugin list">
-                    verified
-                  </Badge>
-                ) : (
+                {/* Title row carries state only; what the repository is lives in the line below. */}
+                {repository.verified ? null : (
                   <Badge tone="warning" title="Not confirmed to return a plugin list">
                     unverified
                   </Badge>
                 )}
-                {repository.source === 'directory' ? (
-                  <Badge tone="neutral" title="Synced dynamically from the CloudStream community directory">
-                    directory
-                  </Badge>
-                ) : null}
                 {here ? <Badge tone="accent">installed</Badge> : null}
               </div>
               <p className="ext-card__description">{repository.description}</p>
@@ -534,8 +515,12 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
                 </p>
               ) : null}
               <div className="ext-row__subtitle">
-                <span>{repository.category}</span>
-                <span>{repository.language}</span>
+                {repository.category ? <span>{repository.category}</span> : null}
+                {repository.language ? <span>{repository.language}</span> : null}
+                {repository.shortcode ? <span className="ext-card__shortcode" title="Shortcode">{repository.shortcode}</span> : null}
+                {repository.source === 'directory' ? (
+                  <span title="Synced dynamically from the CloudStream community directory">directory</span>
+                ) : null}
                 {repository.bundled ? <Badge>first run</Badge> : null}
                 <ExternalLink url={repository.url}>project page</ExternalLink>
                 {repository.communityUrl ? (
