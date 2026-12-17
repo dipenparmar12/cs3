@@ -7,6 +7,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-17
 
+- `13:00` **docs(roadmap)** — Reviewed the five-module "Apex Predator" PRD against the code: adopted, reframed or declined per module (Module 1 evasion declined); added `docs/roadmap/2026-12-17-apex-predator-master-prd-review.md` and its ROADMAP row. Docs only; nothing run.
+- `12:08` **feat(ui)** — Added centralized appearance system (`appearanceModel`, `AppearanceContext`, `theme.css`) with System/Light/Dark palettes, Classic/Glass styles, reduced-transparency/motion fallbacks, collapsible adaptive sidebar (`expanded`/`compact`/`auto`), shared `HorizontalRail` controls in `HomeRow`, and Appearance settings panel.
 - `11:58` **feat(media)** — Added structural FLAC, Ogg audio, WAV and MP3 recovery and offline audio-only playback. FFmpeg now emits timed AAC fragments without mapping a missing video track.
 - `11:50` **feat(media)** — Remember verified in-app conversions for matching automatic renderer retries. Scope evidence to the authorized source, profile, provider revision and runtime, with expiry and a 128-entry cap.
 - `11:42` **feat(media)** — Recognize completed Matroska and WebM files by their EBML structure, validate clear track tables and preserve language selection and video-only playback. Finite local inputs stop at EOF.

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import type { SearchResponse } from '../../types/api';
 import { RAIL_LIMIT } from '../../utils/homeRows';
+import { HorizontalRailControls, useHorizontalRail } from '../ui/HorizontalRail';
 
 /**
  * One home row: a heading, a rail of its first few titles, and "Show all".
@@ -32,6 +33,11 @@ export const HomeRow: React.FC<{
 }> = ({ title, subtitle, refreshing, items, hasMore, onShowAll, renderCard }) => {
   const ref = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
+  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
+
+  useEffect(() => {
+    if (near) measure();
+  }, [near, items.length, measure]);
 
   useEffect(() => {
     if (near) return;
@@ -62,6 +68,14 @@ export const HomeRow: React.FC<{
         <h3>{title}</h3>
         {subtitle && <span className="home-row__subtitle">{subtitle}</span>}
         {refreshing && <Loader2 size={12} className="spin" />}
+        {near && (
+          <HorizontalRailControls
+            label={title}
+            overflow={overflow}
+            onPrev={scrollPrev}
+            onNext={scrollNext}
+          />
+        )}
         {more && (
           <button type="button" className="home-row__more" onClick={onShowAll}>
             Show all <ChevronRight size={14} aria-hidden />
@@ -69,7 +83,7 @@ export const HomeRow: React.FC<{
         )}
       </header>
       {near ? (
-        <div className="home-rail">
+        <div className="home-rail h-rail__track" ref={trackRef}>
           {shown.map(renderCard)}
           {more && (
             <button

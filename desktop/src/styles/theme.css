@@ -1,0 +1,466 @@
+/* ===========================================================================
+   Modern Appearance, Light Palette, Glass Material System, Compact Sidebar
+   & Horizontal Rail styles.
+   Loaded after index.css, sources.css, profiles.css and ui.css so semantic
+   overrides and material recipes apply consistently across all surfaces.
+   =========================================================================== */
+
+:root {
+  /* Default semantic tokens (Classic Dark baseline) */
+  --shell-solid: var(--bg-sidebar);
+  --shell-tint: rgba(16, 20, 31, 0.84);
+  --shell-blur: 18px;
+  --overlay-solid: var(--surface-overlay);
+  --overlay-tint: rgba(24, 30, 44, 0.92);
+  --overlay-blur: 20px;
+  --glass-edge-top: rgba(255, 255, 255, 0.08);
+  --glass-edge-bottom: rgba(0, 0, 0, 0.22);
+  --smoke-backdrop: rgba(0, 0, 0, 0.55);
+  --sidebar-width-expanded: 240px;
+  --sidebar-width-compact: 64px;
+  --text-on-accent: #ffffff;
+  --text-on-media: #f8fafc;
+  --media-scrim: linear-gradient(180deg, rgba(10, 14, 22, 0.25) 0%, rgba(10, 14, 22, 0.82) 100%);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+}
+
+/* ===========================================================================
+   1. Light Palette (Classic Light & Glass Light base)
+   =========================================================================== */
+:root[data-appearance="light"] {
+  color-scheme: light;
+
+  --bg-dark: #f4f5f7;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f0f3f8;
+  --bg-sidebar: #eceff4;
+  --bg-input: #ffffff;
+
+  --surface-base: var(--bg-dark);
+  --surface-sunken: var(--bg-sidebar);
+  --surface-raised: var(--bg-card);
+  --surface-hover: var(--bg-card-hover);
+  --surface-overlay: #ffffff;
+  --surface-subtle: rgba(15, 23, 42, 0.035);
+
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-light: #1e40af;
+  --text-main: #18202c;
+  --text-muted: #475569;
+  --text-subtle: #64748b;
+
+  --status-success: #059669;
+  --status-warning: #d97706;
+  --status-error: #dc2626;
+  --border-color: #d8dee9;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-default: var(--border-color);
+  --border-strong: rgba(15, 23, 42, 0.16);
+
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.07);
+  --shadow-md: 0 10px 24px -6px rgba(15, 23, 42, 0.12);
+  --shadow-lg: 0 20px 44px -12px rgba(15, 23, 42, 0.18);
+
+  --control-bg: #ffffff;
+  --control-bg-hover: #f1f5f9;
+  --control-bg-active: #e2e8f0;
+  --control-border: #cbd5e1;
+  --control-border-hover: #94a3b8;
+  --control-text: var(--text-main);
+  --control-placeholder: #64748b;
+  --control-focus-ring: 0 0 0 2px rgba(37, 99, 235, 0.45);
+  --control-ambient-hover: rgba(15, 23, 42, 0.06);
+  --control-ambient-active: rgba(15, 23, 42, 0.11);
+  --control-selected-bg: rgba(37, 99, 235, 0.12);
+
+  --shell-solid: #eceff4;
+  --shell-tint: rgba(240, 243, 248, 0.84);
+  --overlay-solid: #ffffff;
+  --overlay-tint: rgba(255, 255, 255, 0.92);
+  --glass-edge-top: rgba(255, 255, 255, 0.72);
+  --glass-edge-bottom: rgba(15, 23, 42, 0.09);
+  --smoke-backdrop: rgba(15, 23, 42, 0.32);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.32);
+}
+
+:root[data-appearance="light"] .ui-dialog {
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-lg);
+}
+
+:root[data-appearance="light"] .ui-dialog__foot {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+:root[data-appearance="light"] .ui-dialog__close:hover {
+  background: var(--control-ambient-hover);
+}
+
+/* ===========================================================================
+   2. Glass Visual Style (Dark & Light)
+   =========================================================================== */
+:root[data-style="glass"][data-appearance="dark"] {
+  --bg-dark: #101319;
+  --bg-sidebar: #141821;
+  --bg-card: #1b202a;
+  --bg-card-hover: #232a37;
+  --bg-input: #1c222e;
+  --surface-overlay: #202634;
+  --border-color: rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --shell-solid: #141821;
+  --shell-tint: rgba(20, 24, 33, 0.84);
+  --overlay-solid: #202634;
+  --overlay-tint: rgba(28, 34, 46, 0.92);
+  --glass-edge-top: rgba(255, 255, 255, 0.09);
+  --glass-edge-bottom: rgba(0, 0, 0, 0.25);
+  --smoke-backdrop: rgba(8, 10, 16, 0.45);
+}
+
+:root[data-style="glass"][data-appearance="light"] {
+  --bg-dark: #f2f4f8;
+  --bg-sidebar: #e9edf4;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f4f6fa;
+  --surface-overlay: #ffffff;
+  --border-color: rgba(15, 23, 42, 0.09);
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --shell-solid: #e9edf4;
+  --shell-tint: rgba(235, 239, 246, 0.84);
+  --overlay-solid: #ffffff;
+  --overlay-tint: rgba(255, 255, 255, 0.93);
+}
+
+/* Reduced transparency material: smaller blur, higher opacity */
+:root[data-style="glass"][data-material="reduced"] {
+  --shell-blur: 8px;
+  --overlay-blur: 10px;
+}
+
+/* Shell & chrome material in Glass */
+:root[data-style="glass"] .sidebar,
+:root[data-style="glass"] .navbar {
+  background: var(--shell-solid);
+  border-color: var(--border-subtle);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  :root[data-style="glass"][data-material="full"] .sidebar,
+  :root[data-style="glass"][data-material="full"] .navbar,
+  :root[data-style="glass"][data-material="reduced"] .sidebar,
+  :root[data-style="glass"][data-material="reduced"] .navbar {
+    background: var(--shell-tint);
+    backdrop-filter: blur(var(--shell-blur)) saturate(1.18);
+  }
+
+  :root[data-style="glass"][data-material="full"] .ui-dialog,
+  :root[data-style="glass"][data-material="reduced"] .ui-dialog {
+    background: var(--overlay-tint);
+    backdrop-filter: blur(var(--overlay-blur)) saturate(1.2);
+    border-top-color: var(--glass-edge-top);
+    border-bottom-color: var(--glass-edge-bottom);
+  }
+
+  :root[data-style="glass"][data-material="full"] .modal-overlay,
+  :root[data-style="glass"][data-material="full"] .ui-modal-backdrop {
+    background: var(--smoke-backdrop);
+    backdrop-filter: blur(4px);
+  }
+}
+
+/* Glass poster-first cards: calmer borderless framing */
+:root[data-style="glass"] .poster-card {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-style="glass"] .poster-card:hover {
+  background: var(--surface-subtle);
+  border-color: var(--border-subtle);
+}
+
+:root[data-style="glass"] .poster-card__media,
+:root[data-style="glass"] .poster-card .poster-wrap {
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Glass tactile press feedback on buttons */
+:root[data-style="glass"] .btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Subtle modern scrollbars */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: content-box;
+}
+
+/* ===========================================================================
+   3. Accessibility: Reduced Motion & Forced Colors
+   =========================================================================== */
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (forced-colors: active) {
+  .sidebar,
+  .navbar,
+  .ui-dialog,
+  .modal-overlay {
+    backdrop-filter: none !important;
+    background: Canvas !important;
+    color: CanvasText !important;
+    border-color: ButtonBorder !important;
+  }
+}
+
+/* ===========================================================================
+   4. Adaptive / Collapsible Sidebar
+   =========================================================================== */
+.sidebar {
+  transition: width 150ms var(--ease-standard), min-width 150ms var(--ease-standard);
+}
+
+.sidebar__header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.sidebar__collapse-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--control-radius-compact);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sidebar__collapse-btn:hover {
+  background: var(--control-ambient-hover);
+  color: var(--text-main);
+}
+
+.sidebar--compact {
+  width: var(--sidebar-width-compact) !important;
+  min-width: var(--sidebar-width-compact) !important;
+  padding-left: 0.45rem !important;
+  padding-right: 0.45rem !important;
+}
+
+.sidebar--compact .sidebar__header-row {
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.sidebar--compact .sidebar-brand-text,
+.sidebar--compact .sidebar-label,
+.sidebar--compact .sidebar-section-label,
+.sidebar--compact .sidebar-sandbox-label {
+  display: none;
+}
+
+.sidebar--compact .nav-item,
+.sidebar--compact .sidebar-ott-item {
+  justify-content: center;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  position: relative;
+}
+
+.sidebar--compact .nav-item .badge,
+.sidebar--compact .nav-item .nav-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 0.65rem;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+}
+
+.sidebar-ott-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  flex: 0 0 auto;
+}
+
+/* ===========================================================================
+   5. Shared Horizontal Rail
+   =========================================================================== */
+.h-rail__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.h-rail__nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--control-radius-compact);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
+
+.h-rail__nav-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.h-rail__nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.h-rail__track {
+  scroll-snap-type: x proximity;
+}
+
+.h-rail__track--dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* ===========================================================================
+   6. Appearance Settings Preview
+   =========================================================================== */
+.appearance-preview {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--surface-base);
+}
+
+.appearance-preview__rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--shell-solid);
+  border: 1px solid var(--border-subtle);
+}
+
+.appearance-preview__pill {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border-strong);
+}
+
+.appearance-preview__pill--active {
+  background: var(--accent-primary);
+  width: 75%;
+}
+
+.appearance-preview__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.appearance-preview__cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+}
+
+.appearance-preview__card {
+  height: 44px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+}
+
+.appearance-preview__row {
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+}
+
+.appearance-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.65rem;
+}
+
+.appearance-style-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+
+.appearance-style-card:hover {
+  background: var(--surface-hover);
+}
+
+.appearance-style-card--selected {
+  border-color: var(--accent-primary);
+  background: var(--control-selected-bg);
+}
+
+.appearance-style-card__title {
+  font-weight: 600;
+  font-size: var(--text-base);
+}
+
+.appearance-style-card__desc {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}

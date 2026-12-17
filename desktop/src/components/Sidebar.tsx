@@ -6,6 +6,8 @@ import {
   History,
   Download,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pin,
   PinOff,
   Plus,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
+import { useAppearance } from '../theme/AppearanceContext';
 import { StreamingServicePicker } from './StreamingServicePicker';
 import appIconUrl from '../assets/app-icon.svg';
 
@@ -297,6 +300,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setServiceQuery('');
   };
   const { snapshot: extensionJobs } = useExtensionJobs();
+  const { sidebarLayout, toggleSidebar } = useAppearance();
+  const isCompact = sidebarLayout === 'compact';
 
   // Opening a service that is not installed should not then hide the row that
   // is currently selected.
@@ -329,39 +334,56 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside style={{
-      width: '240px',
-      backgroundColor: 'var(--bg-sidebar)',
-      borderRight: '1px solid var(--border-color)',
-      display: 'flex',
-      flexDirection: 'column',
-      padding: '1.25rem 1rem',
-      gap: '2rem'
-    }}>
+    <aside
+      className={isCompact ? 'sidebar sidebar--compact' : 'sidebar'}
+      style={{
+        width: isCompact ? 'var(--sidebar-width-compact)' : 'var(--sidebar-width-expanded)',
+        backgroundColor: 'var(--bg-sidebar)',
+        borderRight: '1px solid var(--border-color)',
+        display: 'flex',
+        flexDirection: 'column',
+        padding: isCompact ? '1rem 0.45rem' : '1.25rem 1rem',
+        gap: isCompact ? '1.25rem' : '2rem',
+      }}
+    >
       {/* Brand Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '0.5rem' }}>
-        <img
-          src={appIconUrl}
-          alt="CloudStream"
-          width={38}
-          height={38}
-          draggable={false}
-          style={{
-            width: '38px',
-            height: '38px',
-            borderRadius: '10px',
-            flexShrink: 0,
-            filter: 'drop-shadow(0 4px 10px rgba(59, 130, 246, 0.35))',
-          }}
-        />
-        <div>
-          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em', color: '#fff' }}>
-            CloudStream
-          </h1>
-          <span style={{ fontSize: '0.68rem', color: 'var(--text-subtle)', fontWeight: 600 }}>
-            DESKTOP V1.0
-          </span>
+      <div className="sidebar__header-row" style={{ paddingLeft: isCompact ? 0 : '0.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+          <img
+            src={appIconUrl}
+            alt="CloudStream"
+            width={isCompact ? 32 : 38}
+            height={isCompact ? 32 : 38}
+            draggable={false}
+            style={{
+              width: isCompact ? '32px' : '38px',
+              height: isCompact ? '32px' : '38px',
+              borderRadius: '10px',
+              flexShrink: 0,
+              filter: 'drop-shadow(0 4px 10px rgba(59, 130, 246, 0.35))',
+            }}
+          />
+          {!isCompact && (
+            <div className="sidebar-brand-text">
+              <h1 style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--text-main)' }}>
+                CloudStream
+              </h1>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-subtle)', fontWeight: 600 }}>
+                DESKTOP V1.0
+              </span>
+            </div>
+          )}
         </div>
+        <button
+          type="button"
+          className="sidebar__collapse-btn"
+          onClick={toggleSidebar}
+          title={isCompact ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={isCompact ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!isCompact}
+        >
+          {isCompact ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
+        </button>
       </div>
 
       {/* Nav List */}
@@ -376,12 +398,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           return (
             <button
               key={item.id}
+              className="nav-item"
               onClick={() => setActiveTab(item.id)}
+              title={isCompact ? item.label : undefined}
+              aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '0.62rem 0.9rem',
+                justifyContent: isCompact ? 'center' : 'space-between',
+                padding: isCompact ? '0.62rem 0' : '0.62rem 0.9rem',
                 borderRadius: 'var(--radius-md)',
                 backgroundColor: isActive ? 'var(--control-selected-bg)' : 'transparent',
                 color: isActive ? 'var(--text-main)' : 'var(--text-muted)',
@@ -394,7 +420,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                 <Icon size={18} style={{ color: isActive ? 'var(--accent-light)' : 'inherit', flexShrink: 0 }} />
-                <span>{item.label}</span>
+                <span className="sidebar-label">{item.label}</span>
               </div>
               {item.id === 'search' && hasSearchResults && onClearResults && (
                 <span
@@ -479,7 +505,80 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
 
-        {platformsList.length > 0 && (
+        {platformsList.length > 0 && isCompact && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '0.35rem',
+              marginTop: '0.6rem',
+              paddingTop: '0.6rem',
+              borderTop: '1px solid var(--border-subtle)',
+            }}
+          >
+            {orderedRows.slice(0, 6).map((platform) => {
+              const isActive = activeTab === `ott:${platform.id}`;
+              const mark = platform.name
+                .split(/\s+/)
+                .map((w) => w[0] ?? '')
+                .join('')
+                .slice(0, 2)
+                .toUpperCase();
+              return (
+                <button
+                  key={platform.id}
+                  type="button"
+                  className="sidebar-ott-item"
+                  onClick={() => setActiveTab(`ott:${platform.id}`)}
+                  title={platform.name}
+                  aria-label={platform.name}
+                  aria-current={isActive ? 'page' : undefined}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid transparent',
+                    backgroundColor: isActive ? 'var(--control-selected-bg)' : 'transparent',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span className="sidebar-ott-mark" style={{ background: platform.accent }}>
+                    {mark}
+                  </span>
+                </button>
+              );
+            })}
+            {onOttPlatformsChanged && (
+              <button
+                type="button"
+                className="sidebar-ott-item"
+                onClick={() => setPickerOpen(true)}
+                title="All streaming services"
+                aria-label="All streaming services"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '38px',
+                  height: '34px',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid transparent',
+                  background: 'transparent',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                }}
+              >
+                <SlidersHorizontal size={15} aria-hidden />
+              </button>
+            )}
+          </div>
+        )}
+
+        {platformsList.length > 0 && !isCompact && (
           <>
             <div style={{
               display: 'flex',
@@ -780,7 +879,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {isDeveloper && (
         <div className="sidebar__status" title="The window runs with Chromium's sandbox and context isolation">
           <ShieldCheck size={14} aria-hidden />
-          <span>Sandboxed renderer</span>
+          <span className="sidebar-sandbox-label">Sandboxed renderer</span>
         </div>
       )}
     </aside>

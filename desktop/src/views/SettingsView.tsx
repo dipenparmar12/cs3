@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   List,
   Crosshair,
+  Palette,
   Play,
   SearchX,
   Shield,
@@ -19,6 +20,7 @@ import {
 import { UnifiedComponentManager } from '../components/UnifiedComponentManager';
 import { SourceSettings } from '../components/SourceSettings';
 import { HomeSettings } from '../components/settings/HomeSettings';
+import { AppearanceSettings } from '../components/settings/AppearanceSettings';
 import { SubtitleSettings } from '../components/settings/SubtitleSettings';
 import { PrivacySettings } from '../components/settings/PrivacySettings';
 import { PlayerSettings } from '../components/PlayerSettings';
@@ -61,6 +63,7 @@ import { DEFAULT_PROVIDER_LIMIT, INITIAL_PROVIDER_LIMIT, initialProviderLimit } 
 type TabId =
   | 'all'
   | 'general'
+  | 'appearance'
   | 'player'
   | 'subtitles'
   | 'downloads'
@@ -310,6 +313,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
       icon: <Sliders size={16} />,
     },
     {
+      id: 'appearance',
+      label: 'Appearance',
+      description: 'Light or dark mode, Classic or Glass style, transparency, motion and sidebar layout.',
+      icon: <Palette size={16} />,
+    },
+    {
       id: 'player',
       label: 'Playback',
       description: 'How videos start, which buttons the player shows, and what it does while you do other things.',
@@ -553,6 +562,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           </SettingGroup>
         </>
       )}
+
+      {page('appearance', <AppearanceSettings />)}
 
       {page('player', <PlayerSettings />)}
 

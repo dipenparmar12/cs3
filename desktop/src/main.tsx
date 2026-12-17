@@ -4,10 +4,14 @@ import './index.css'
 import './sources.css'
 import './styles/profiles.css'
 import './styles/ui.css'
+import './styles/theme.css'
 import App from './App.tsx'
 import { ExperienceModeProvider } from './utils/ExperienceModeContext'
+import { AppearanceProvider, initAppearanceBeforePaint } from './theme/AppearanceContext'
 import { ProfileRoot } from './components/profiles/ProfileRoot'
 import { FloatingPlayerWindow } from './components/player/FloatingPlayerWindow'
+
+initAppearanceBeforePaint();
 
 const isFloatingPlayerWindow =
   typeof window !== 'undefined' &&
@@ -38,14 +42,16 @@ window.addEventListener('unhandledrejection', (event) => {
  */
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isFloatingPlayerWindow ? (
-      <FloatingPlayerWindow />
-    ) : (
-      <ExperienceModeProvider>
-        <ProfileRoot>
-          <App />
-        </ProfileRoot>
-      </ExperienceModeProvider>
-    )}
+    <AppearanceProvider>
+      {isFloatingPlayerWindow ? (
+        <FloatingPlayerWindow />
+      ) : (
+        <ExperienceModeProvider>
+          <ProfileRoot>
+            <App />
+          </ProfileRoot>
+        </ExperienceModeProvider>
+      )}
+    </AppearanceProvider>
   </StrictMode>,
 )
