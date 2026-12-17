@@ -3697,22 +3697,6 @@
   border-bottom: 1px solid var(--border-color);
   margin-bottom: 0.2rem;
 }
-.search-suggest__chip {
-  padding: 0.15rem 0.6rem;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-subtle);
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.search-suggest__chip:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.08); }
-.search-suggest__chip--on {
-  border-color: var(--accent-primary);
-  background: rgba(59, 130, 246, 0.16);
-  color: var(--text-main);
-}
 
 /* People arrive a moment after titles; a short fade makes that one change read as arrival, not a jump. */
 .search-suggest__group--entities { animation: search-suggest-in 140ms ease-out; }
@@ -5691,31 +5675,6 @@
   padding: 0;
   list-style: none;
 }
-.search-idle__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  max-width: 28ch;
-  padding: 0.3rem 0.7rem;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-secondary, inherit);
-  font-size: 0.8rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.search-idle__chip:hover,
-.search-idle__chip:focus-visible {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--text-primary, inherit);
-}
-.search-idle__chip--empty {
-  opacity: 0.6;
-}
-
 .search-section {
   display: flex;
   align-items: center;
@@ -10954,31 +10913,8 @@ video::cue {
   gap: 0.45rem;
 }
 
-.scope-guided__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.38rem 0.8rem 0.38rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-main);
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
 
-.scope-guided__chip:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.24);
-}
 
-.scope-guided__chip--active {
-  background: rgba(96, 165, 250, 0.18);
-  border-color: var(--accent-primary, #60a5fa);
-  color: var(--text-main);
-  font-weight: 600;
-}
 
 .scope-guided__chip-label {
   display: inline-block;
@@ -10991,10 +10927,6 @@ video::cue {
   color: var(--text-muted, rgba(255, 255, 255, 0.55));
 }
 
-.scope-guided__chip--active .scope-guided__chip-count {
-  color: inherit;
-  opacity: 0.8;
-}
 
 .scope-guided__section-header {
   display: flex;
@@ -13176,31 +13108,6 @@ video::cue {
   gap: 0.25rem;
   justify-content: flex-start;
   margin-top: 0.2rem;
-}
-.sub-chip {
-  appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-muted, #94a3b8);
-  font-size: 0.68rem;
-  font-weight: 500;
-  padding: 0.18rem 0.45rem;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  line-height: 1.15;
-  user-select: none;
-}
-.sub-chip:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text-main);
-  border-color: rgba(255, 255, 255, 0.22);
-}
-.sub-chip--on {
-  background: rgba(96, 165, 250, 0.18) !important;
-  border-color: var(--accent-light, #60a5fa) !important;
-  color: var(--accent-light, #60a5fa) !important;
-  font-weight: 600;
 }
 .subtitle-panel__config-panel .sub-choice {
   appearance: none;

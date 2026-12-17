@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ProviderLoadProgress } from '../../../electron/pluginManager';
+import { Chip } from '../ui';
 import { FlagIcon } from '../FlagIcon';
 import { InfoHint } from '../settings/InfoHint';
 import { getLanguageFlag, getLanguageName } from '../../utils/languageFlag';
@@ -835,11 +836,10 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                       const active = intent.types.has(type);
                       const count = available.typeCounts?.[type];
                       return (
-                        <button
+                        <Chip
                           key={type}
-                          type="button"
                           aria-pressed={active}
-                          className={`scope-guided__chip${active ? ' scope-guided__chip--active' : ''}`}
+                          selected={active}
                           onClick={() => onToggleIntent('types', type)}
                           title={count !== undefined ? `${prettyType(type)}: ${count} sources` : prettyType(type)}
                         >
@@ -847,7 +847,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                           {getContentTypeIcon(type)}
                           <span className="scope-guided__chip-label">{prettyType(type)}</span>
                           {count !== undefined && <span className="scope-guided__chip-count">{count}</span>}
-                        </button>
+                        </Chip>
                       );
                     })}
                   </div>
@@ -872,11 +872,10 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                     const count = available.languageCounts?.[lang];
                     const name = fullName ? `${fullName} (${code})` : code;
                     return (
-                      <button
+                      <Chip
                         key={lang}
-                        type="button"
                         aria-pressed={active}
-                        className={`scope-guided__chip${active ? ' scope-guided__chip--active' : ''}`}
+                        selected={active}
                         onClick={() => onToggleIntent('languages', lang)}
                         title={count !== undefined ? `${name}: ${count} sources` : name}
                       >
@@ -884,7 +883,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                         <FlagIcon flag={flag} size={14} fallback={code.slice(0, 2)} />
                         <span className="scope-guided__chip-label">{fullName || code}</span>
                         {count !== undefined && <span className="scope-guided__chip-count">{count}</span>}
-                      </button>
+                      </Chip>
                     );
                   })}
                 </div>

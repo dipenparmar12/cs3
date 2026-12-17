@@ -757,3 +757,5 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   font-weight: 500;
 }
 .ui-chip--on .ui-chip__count { color: var(--text-muted); }
+/* A recent search that found nothing last time: still usable, marked quieter. */
+.ui-chip--empty { color: var(--text-subtle); border-style: dashed; }
