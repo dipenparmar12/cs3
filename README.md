@@ -179,6 +179,7 @@ Some end-to-end harnesses need network access and live providers and are not par
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | Start here for development: commands, architecture, rules |
 | [`docs/agents/`](docs/agents/) | Domain guides: extensions, media, torrents and search, library and UI, design system |
+| [`docs/agents/doc-code-conflicts.md`](docs/agents/doc-code-conflicts.md) | Where documents and source code disagree, and what was corrected |
 | [`docs/agents/field-notes/`](docs/agents/field-notes/) | Dated post-mortems with the reasoning behind rules |
 | [`docs/roadmap/ROADMAP.md`](docs/roadmap/ROADMAP.md) | Open work register |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | Day-by-day change log |
