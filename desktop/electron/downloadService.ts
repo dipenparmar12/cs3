@@ -1,5 +1,6 @@
 import { etaSeconds, smoothSpeed } from './download/progressSmoothing.ts';
 import { AttemptTokens } from './download/attemptTokens.ts';
+import { CompletedMedia } from './media/completedMedia.ts';
 import fs from 'fs';
 import path from 'path';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
@@ -87,6 +88,7 @@ export class DownloadService {
   private subtitleFetcher: ((url: string) => Promise<string>) | null = null;
   private fileCheck?: Promise<void>;
   private queue: Map<string, DownloadTask> = new Map();
+  public readonly completedMedia = new CompletedMedia(this.queue);
   private gidToTaskId: Map<string, string> = new Map();
   /** taskId → infoHash, for downloads served by the torrent engine. */
   private torrentTasks: Map<string, string> = new Map();
@@ -751,8 +753,10 @@ export class DownloadService {
 
     const expected = reportedBytes || task.totalBytes || 0;
     let actual = 0;
+    let fileStat: fs.Stats;
     try {
-      actual = fs.statSync(task.targetFilePath).size;
+      fileStat = fs.statSync(task.targetFilePath);
+      actual = fileStat.size;
     } catch {
       /**
        * Torrent downloads are the exception worth naming: the engine owns the
@@ -811,6 +815,9 @@ export class DownloadService {
     }
 
     task.state = DownloadState.Completed;
+    if (process.env.CS3_MEDIA_COMPATIBILITY === '1' && !DownloadService.isSegmented(task)) {
+      this.completedMedia.remember(task, fileStat, reportedBytes);
+    }
     task.totalBytes = actual || expected || task.totalBytes;
     task.bytesDownloaded = task.totalBytes;
     task.downloadSpeed = 0;
@@ -1287,6 +1294,7 @@ export class DownloadService {
 
           // 3. Update task link & headers
           task.link.url = matched.directUrl;
+          if (matched.drm || matched.playlist?.length || matched.isDash || matched.isM3u8) task.skipMediaRecovery = true;
           if (matched.directHeaders) {
             task.headers = { ...task.headers, ...matched.directHeaders };
           }

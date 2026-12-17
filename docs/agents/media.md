@@ -20,6 +20,8 @@ Measured with `canPlayType`. Audio: AAC/MP3/FLAC/Opus fine; **AC-3, E-AC-3, DTS 
 
 The developer opt-in `CS3_MEDIA_COMPATIBILITY=1` checks opaque responses using bytes from the existing proxy request. `media/responseEvidence.ts` bounds inspection to 64 KiB and accepts same-origin clear HLS media playlists and a restricted DASH SegmentTemplate subset. The proxy rechecks recovered playlists on playback. Unsupported structures, genuine images and HTML yield a failure. Unset the variable and restart for the normal route. Declared DRM stays on the licensed path even on a forced retry. `DASH_NATIVE` goes directly to Shaka.
 
+The same flag lets `PlaybackEngine.prepare` consult `media/completedMedia.ts` on eligible range or transport failures. Keep this out of background inspection and the remote measurement cache. The check reads MP4 box headers and at most a 2 MiB index budget, skipping media payloads. At most two local inspections run at once, one per origin. Identical receipts share a probe and each caller chooses tracks independently. The five-second budget includes one ffprobe with the MOV demuxer and external data references disabled. The proxy checks ownership and revision on the open descriptor for each range. See [recovery checks](../troubleshooting/completed-media-recovery.md).
+
 Measurement version 5 uses a digest over viewer, full origin URL, request headers, manifest hints and the feature switch. Compatible concurrent inspections share work. Private measurements stay in memory. Recovered playlists must be examined again and do not enter the persistent store.
 
 | File | Role |

@@ -3,12 +3,38 @@
 
 | Field | Value |
 |---|---|
-| Status | Proposed for implementation |
+| Status | Partial implementation, developer opt-in via `CS3_MEDIA_COMPATIBILITY=1` |
 | Date | 2026-12-16 |
 | Product | CloudStream 3 Desktop (CS3) |
 | Scope | Streaming, downloading, media inspection, transport, recovery and extensibility |
 | Change policy | Additive, backward compatible, feature-gated |
 | Proposed location | `docs/PRD/` (assign the next available number after checking the repository) |
+
+### Implementation checkpoint, 2026-12-17
+
+Phases 2 and 3 have working paths for selected opaque manifests and completed progressive MP4 downloads. The playback engine still owns preparation. The download queue alone can attest that a transfer finished. A successful local probe can change the route, while playback progress remains a separate outcome.
+
+```mermaid
+flowchart TD
+    D[DownloadService finalizes file] --> E{Exact transfer size and eligible source?}
+    E -->|Yes| R[In-memory receipt on live queue entry]
+    P[Player requests preparation] --> I[Inspect source through existing lease and proxy]
+    I -->|Usual playable route| A[Existing playback strategy]
+    I -->|Restriction or unsupported source| F[Existing protected path or source recovery]
+    I -->|Transport failure or renderer retry without ranges| M{Matching live receipt?}
+    R --> M
+    M -->|No| F
+    M -->|Yes| V[Check file revision and bounded MP4 index]
+    V -->|Rejected| F
+    V -->|Eligible| L[Guarded local route and one ffprobe]
+    L -->|Unmeasured| F
+    L -->|Measured tracks| A
+    A --> T[Renderer or native runtime reports actual playback]
+```
+
+**Viewer flow.** A full transfer may succeed even when the origin refuses seeks. If the viewer then plays that same source within 30 minutes, preparation can use the completed file automatically. An ordinary successful stream stays on its original route. If the viewer removes the download, changes profile or enters Incognito, new reads through the recovery route are refused. Clearing the flag and restarting removes automatic reuse without touching downloaded files.
+
+The current rollout excludes partial transfers, fragmented MP4, unverified protection, old queue rows after restart and cross-URL matching. The next gates include more container fixtures, cancellation across playback subscribers, provider revision evidence, optional spooling, verified outcome learning and release performance measurements. See [recovery checks](../troubleshooting/completed-media-recovery.md).
 
 ## 1. Product vision
 

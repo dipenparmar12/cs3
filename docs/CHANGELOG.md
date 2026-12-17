@@ -5,6 +5,10 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-17
+
+- `11:23` **feat(media)** — Added opt-in recovery from matching completed MP4 downloads for range and transport failures. Guarded local reads preserve profile and file identity. Real FFmpeg fixtures cover seeking, denial, playback and audio conversion.
+
 ## 2026-12-16
 
 - `18:27` **refactor(extensions)**: Applied ambient data-first UI polish across Extensions — grouped header options into one menu, removed noisy tab badges, demoted `Install all` to ambient, redesigned `ExcludedTab` with hairline rows/contextual actions/pagination, folded Updates automation toggles into `Update settings`, and replaced `BuiltInSources` category pills with quiet inline metadata.

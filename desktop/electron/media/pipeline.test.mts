@@ -37,6 +37,11 @@ import { runTool } from './runTool.ts';
 import { MediaTranscoder } from '../mediaTranscoder.ts';
 import { MediaProxy } from '../mediaProxy.ts';
 import { PlaybackEngine } from './playbackEngine.ts';
+import { CompletedMedia, checkCompletedMp4 } from './completedMedia.ts';
+import { currentProfileId } from '../profiles/profileContext.ts';
+import { startHttpDownload } from '../httpDownloader.ts';
+import type { DownloadTask } from '../../src/types/download.ts';
+import { buildDownloadTask } from '../../src/utils/downloadIdentity.ts';
 import type { BinaryDownloader } from '../binaryDownloader.ts';
 import { decideStrategy, planForAudioTrack } from './decisionEngine.ts';
 import type { HostEncodeCapability, RendererCapabilities } from '../../src/types/media.ts';
@@ -546,17 +551,152 @@ test('HLS segments served as .png are probed, not refused', async () => {
   }
 });
 
-function fixturePlayer(proxy: MediaProxy, compatibility: boolean) {
+function completedTask(url: string, targetFilePath: string, totalBytes: number): DownloadTask {
+  const task = buildDownloadTask(null, { title: 'Movie', fallbackUrl: url, providerName: 'Fixture' })!;
+  return { ...task, state: 'Completed', targetFilePath, totalBytes, bytesDownloaded: totalBytes, profileId: currentProfileId() };
+}
+
+function fixturePlayer(proxy: MediaProxy, compatibility: boolean, task?: DownloadTask) {
+  const completed = new CompletedMedia(new Map(task ? [[task.id, task]] : []));
+  if (task) completed.remember(task, fs.statSync(task.targetFilePath), task.totalBytes);
   const playback = new PlaybackEngine({
     proxy, transcoder, compatibility,
+    completedDownload: source => completed.find(source),
     nativeEngine: () => ({ available: false, policy: 'off' }),
     fetchText: async () => null,
-    describeUnreadable: async () => ({ reason: 'Unreadable', dead: false }),
+    describeUnreadable: async url => {
+      if (!task) return { reason: 'Unreadable', dead: false };
+      const response = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+      await response.body?.cancel();
+      return { status: response.status, reason: 'Range refused', dead: true };
+    },
     diagnostics: { record() {} },
   });
   playback.setCapabilities(PLAIN);
   return playback;
 }
+
+test('a full HTTP download rescues a range-refusing origin and pins the decoded file revision', async () => {
+  const bytes = fs.readFileSync(synthesise('tail-index.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+  ]));
+  let full = 0, ranged = 0;
+  const server = http.createServer((request, response) => {
+    if (request.headers.range) {
+      ranged++;
+      response.writeHead(416, { 'Content-Range': 'bytes */' + bytes.length }).end();
+    } else {
+      full++;
+      response.writeHead(200, { 'Content-Length': bytes.length }).end(bytes);
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/movie?sig=private';
+  const proxy = new MediaProxy((target, options) => fetch(target, options));
+  const file = path.join(WORK, 'finished.mp4');
+  try {
+    const totalBytes = await new Promise<number>((resolve, reject) => {
+      startHttpDownload({ url, targetPath: file, onProgress() {}, onComplete: resolve, onError: reject });
+    });
+    const task = completedTask(url, file, totalBytes);
+    const request = { url, provider: 'Fixture' };
+    const legacy = await fixturePlayer(proxy, false, task).prepare(request);
+    assert.equal(legacy.ok, false);
+    assert.equal(legacy.capability.failure?.status, 416);
+    const player = fixturePlayer(proxy, true, task);
+    const [recovered, concurrent] = await Promise.all([player.prepare(request), player.prepare(request)]);
+    assert.ok(recovered.ok, recovered.error ?? 'Recovery failed');
+    assert.equal(concurrent.playbackUrl, recovered.playbackUrl, 'concurrent preparations share one local probe');
+    assert.equal(recovered.capability.recovery, 'download-range');
+    assert.equal(recovered.capability.requiredStrategy, 'DIRECT');
+    assert.equal(recovered.capability.supportsRangeRequests, true);
+    assert.match(recovered.playbackUrl, /^http:\/\/127\.0\.0\.1:\d+\/local\/[a-f0-9]+$/);
+    assert.ok(!JSON.stringify(recovered).includes('sig=private'));
+    assert.ok(!JSON.stringify(player.getDiagnostics()).includes('sig=private'));
+    assert.equal(player.getDiagnostics().at(-1)?.recovery, 'download-range');
+    assert.ok(!JSON.stringify(recovered).includes('finished.mp4'));
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-i', recovered.playbackUrl, '-frames:v', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    assert.equal(full, 1);
+    assert.ok(ranged > 0);
+    fs.writeFileSync(file, Buffer.alloc(totalBytes));
+    assert.equal((await fetch(recovered.playbackUrl)).status, 410);
+    assert.equal((await player.prepare(request)).ok, false);
+  } finally {
+    proxy.shutdown();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('a 502 recovers through the audio-only conversion plan while a 403 stops before any second request', async () => {
+  const file = synthesise('recover-ac3.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-ac', '6',
+  ]);
+  const url = 'https://cdn.example/ac3';
+  const task = completedTask(url, file, fs.statSync(file).size);
+  let calls = 0;
+  const proxy = new MediaProxy(async () => new Response(null, { status: ++calls === 1 ? 403 : 502 }));
+  const request = { url, provider: task.providerName };
+  const player = fixturePlayer(proxy, true, task);
+  try {
+    const denied = await player.prepare(request);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.capability.failure?.status, 403);
+    assert.equal(calls, 1);
+    const recovered = await player.prepare({ ...request, refresh: true });
+    assert.equal(recovered.capability.recovery, 'download-transport');
+    assert.equal(recovered.capability.requiredStrategy, 'AUDIO_TRANSCODE');
+    assert.equal(recovered.capability.transformationPlan.videoAction, 'copy');
+    const response = await fetch(recovered.playbackUrl);
+    assert.equal(response.status, 200);
+    const output = path.join(WORK, 'recovered-audio.mp4');
+    fs.writeFileSync(output, Buffer.from(await response.arrayBuffer()));
+    player.close(recovered.sessionId);
+    const tracks = probeJson(output);
+    assert.equal(videoOf(tracks)?.codec_name, 'h264');
+    assert.equal(audioOf(tracks)?.codec_name, 'aac');
+    assert.equal(audioOf(tracks)?.channels, 2);
+    assert.equal(player.getTelemetry().at(-1)?.recovery, 'download-transport');
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a renderer retry gains seeking without a blind transcode and never contaminates the remote measurement', async () => {
+  const file = synthesise('no-range.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',
+  ]);
+  const media = fs.readFileSync(file);
+  const url = 'https://cdn.example/opaque';
+  const proxy = new MediaProxy(async () => new Response(media, {
+    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(media.length) },
+  }));
+  try {
+    const task = completedTask(url, file, media.length);
+    const player = fixturePlayer(proxy, true, task);
+    const request = { url: await proxy.wrap(url), provider: task.providerName };
+    const initial = await player.prepare(request);
+    assert.equal(initial.capability.supportsRangeRequests, false);
+    assert.equal(initial.capability.recovery, undefined);
+    const retry = await player.prepare({ ...request, force: true, refresh: true });
+    assert.equal(retry.capability.recovery, 'download-range');
+    assert.equal(retry.capability.requiredStrategy, 'DIRECT');
+    assert.equal((await player.inspect(request)).supportsRangeRequests, false);
+    const seek = await fetch(retry.playbackUrl, { headers: { Range: 'bytes=100-109' } });
+    assert.equal(seek.status, 206);
+    assert.deepEqual(Buffer.from(await seek.arrayBuffer()), media.subarray(100, 110));
+    const unguarded = await proxy.serveFile(file);
+    assert.notEqual(unguarded, retry.playbackUrl);
+    task.state = 'Failed';
+    assert.equal((await fetch(retry.playbackUrl)).status, 410);
+    assert.equal((await fetch(unguarded, { method: 'HEAD' })).status, 200);
+  } finally {
+    proxy.shutdown();
+  }
+});
 
 test('a media playlist served as JPEG is recovered from the existing request and decodes through the proxy', async () => {
   const dir = path.join(WORK, 'mislabelled');
@@ -653,6 +793,13 @@ test('a CENC file read without the key decodes to garbage rather than failing', 
     '-encryption_kid', CENC_KID,
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
   ]);
+  const task = completedTask('https://cdn.example/movie', encrypted, fs.statSync(encrypted).size);
+  const completed = new CompletedMedia(new Map([[task.id, task]]));
+  const stat = fs.statSync(encrypted);
+  completed.remember(task, stat, stat.size);
+  const receipt = completed.find({ url: task.link.url, provider: task.providerName });
+  assert.ok(receipt);
+  assert.equal(await checkCompletedMp4(receipt), false);
 
   // The probe succeeds and reports the right codecs — this is the lie.
   const inspection = await inspector.inspect(encrypted);

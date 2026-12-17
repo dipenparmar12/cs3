@@ -163,6 +163,7 @@ interface Route {
 interface LocalRoute {
   file: string
   lastAccess: number
+  authorize?: (stat: fs.Stats) => boolean
 }
 
 /** Response headers worth passing through; the rest are the proxy's own business. */
@@ -677,7 +678,7 @@ export class MediaProxy {
    * `contextIsolation` renderer does not. Range support is what makes seeking
    * work, and it is the whole reason this cannot be a plain `readFile`.
    */
-  public async serveFile(filePath: string): Promise<string> {
+  public async serveFile(filePath: string, authorize?: LocalRoute['authorize']): Promise<string> {
     if (!filePath || filePath.includes('\0')) {
       throw new Error(`Invalid file path: ${filePath}`)
     }
@@ -694,14 +695,17 @@ export class MediaProxy {
     // clear failure now instead of an empty player later.
     const stat = await fs.promises.stat(resolved)
     if (!stat.isFile()) throw new Error(`Not a file: ${resolved}`)
+    if (authorize && !authorize(stat)) throw new Error('Download changed before playback')
 
     await this.ensureServer()
     this.evictExpiredRoutes()
 
-    const existing = this.localTokensByPath.get(resolved)
+    // A recovery token carries stricter permissions than an explicit file open.
+    // Never replace or inherit the other route's access check.
+    const existing = authorize ? undefined : this.localTokensByPath.get(resolved)
     const token = existing ?? this.mintToken()
-    this.localTokensByPath.set(resolved, token)
-    this.localRoutes.set(token, { file: resolved, lastAccess: Date.now() })
+    if (!authorize) this.localTokensByPath.set(resolved, token)
+    this.localRoutes.set(token, { file: resolved, lastAccess: Date.now(), authorize })
     return `http://127.0.0.1:${this.port}/local/${token}`
   }
 
@@ -713,11 +717,24 @@ export class MediaProxy {
    * none of that applies to a local disk, where a short read is a real error
    * rather than something to paper over.
    */
-  private serveLocal(req: http.IncomingMessage, res: http.ServerResponse, file: string): void {
+  private serveLocal(req: http.IncomingMessage, res: http.ServerResponse, { file, authorize }: LocalRoute): void {
     let size: number
+    let fd: number | undefined
     try {
-      size = fs.statSync(file).size
+      if (authorize) {
+        // Check the same open file descriptor the range will read, even if a
+        // different download has replaced this path since the previous seek.
+        fd = fs.openSync(file, 'r')
+        const stat = fs.fstatSync(fd)
+        if (!stat.isFile() || !authorize(stat)) {
+          fs.closeSync(fd)
+          res.writeHead(410).end()
+          return
+        }
+        size = stat.size
+      } else size = fs.statSync(file).size
     } catch {
+      if (fd !== undefined) fs.closeSync(fd)
       res.writeHead(404).end('That file is no longer on disk.')
       return
     }
@@ -727,6 +744,7 @@ export class MediaProxy {
     const end = match && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1
 
     if (start >= size || start > end) {
+      if (fd !== undefined) fs.closeSync(fd)
       // The header the spec requires with a 416; without it a player retries
       // the same bad range forever instead of correcting itself.
       res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end()
@@ -742,11 +760,12 @@ export class MediaProxy {
       'Access-Control-Allow-Origin': '*',
     })
     if (req.method === 'HEAD') {
+      if (fd !== undefined) fs.closeSync(fd)
       res.end()
       return
     }
 
-    const stream = fs.createReadStream(file, { start, end })
+    const stream = fs.createReadStream(file, { start, end, fd })
     stream.on('error', () => res.destroy())
     // Seeking abandons the response mid-flight, and an undestroyed read stream
     // holds the file handle open for the life of the process.
@@ -854,7 +873,7 @@ export class MediaProxy {
 
     for (const [token, local] of this.localRoutes.entries()) {
       if (now - local.lastAccess > ROUTE_TTL_MS) {
-        this.localTokensByPath.delete(local.file)
+        if (!local.authorize) this.localTokensByPath.delete(local.file)
         this.localRoutes.delete(token)
       }
     }
@@ -1067,7 +1086,7 @@ export class MediaProxy {
         return
       }
       entry.lastAccess = Date.now()
-      this.serveLocal(req, res, entry.file)
+      this.serveLocal(req, res, entry)
       return
     }
 
@@ -1205,6 +1224,19 @@ export class MediaProxy {
       let peekedPlaylist: Buffer | null = null
 
       const probe = this.probes.get(req.url ?? '')
+      // Preserve an actual refusal after any lease refresh. A second diagnostic
+      // GET may time out or return 502, which must not turn a denial into an
+      // eligible transport failure.
+      if (probe && [401, 403, 429, 451].includes(upstream.status)) {
+        const status = upstream.status
+        probe.evidence = { failure: {
+          status, dead: true,
+          ...(status === 429 ? { kind: 'rate-limited' as const } : {}),
+          reason: status === 429
+            ? 'This source asked to slow down (HTTP 429). Try again later.'
+            : `The source refused access (HTTP ${status}). Try another source.`,
+        } }
+      }
       if ((route.recovered || (probe && !playlistByType && !looksLikeDash(route.url, contentType))) &&
           upstream.ok && upstream.body &&
           (!req.headers.range || offsetFromRange(req.headers.range) === 0)) {

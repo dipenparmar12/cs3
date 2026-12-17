@@ -212,6 +212,14 @@ test('a built task records the provider, not the extractor', () => {
   assert.equal(task.link.source, 'Gdshine');
 });
 
+test('a protected download carries the recovery exclusion without copying key material', () => {
+  const task = buildDownloadTask(source({ drm: { scheme: 'clearkey', key: 'secret-key' } }), {
+    title: 'The Incredible Hulk', ...film,
+  })!;
+  assert.equal(task.skipMediaRecovery, true);
+  assert.ok(!JSON.stringify(task).includes('secret-key'));
+});
+
 test('a source with no address at all produces no task', () => {
   const task = buildDownloadTask(
     source({ directUrl: undefined, magnet: '', torrentUrl: undefined }),

@@ -2,6 +2,7 @@ import type {
   AudioStreamMetadata,
   EmbeddedSubtitleTrack,
   HostEncodeCapability,
+  MediaMetadata,
   MediaTransport,
   NativeEngineCapability,
   PlaybackDiagnosticEvent,
@@ -26,12 +27,14 @@ import {
   detectDrm, type InspectionResult,
 } from './mediaInspector.ts';
 import { SourceLease, type ResolvedSource } from './sourceLease.ts';
+import { checkCompletedMp4, fileRevision, recoveryReason, type DownloadSource, type Receipt } from './completedMedia.ts';
 import { drmFromProvider } from '../cs3/providerLinks.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { inspectionKey, type InspectionStore } from './inspectionStore.ts';
 import { isPrivateSession } from '../cs3/privacyMode.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
 import { scopedLogger } from '../logging/logger.ts';
+import { redactUrl } from '../logging/redact.ts';
 import {
   PlaybackTelemetryStore,
   sessionTelemetry,
@@ -102,6 +105,7 @@ export interface PlaybackEngineDeps {
   inspections?: InspectionStore;
   /** Developer opt-in until the compatibility fixtures and rollout gates pass. */
   compatibility?: boolean;
+  completedDownload?: (source: DownloadSource) => Receipt | undefined;
   fetchText: (url: string, bytes: number) => Promise<string | null>;
   /**
    * The first bytes of a URL as bytes, for reading an HLS segment's program
@@ -135,6 +139,10 @@ export class PlaybackEngine {
   private capabilities: RendererCapabilities | null = null;
   private cache = new Map<string, CachedCapability>();
   private pending = new Map<string, Promise<SourceCapabilityModel>>();
+  private localProbes = new Map<string, {
+    receipt: Receipt;
+    result: Promise<{ url: string; metadata: MediaMetadata } | null>;
+  }>();
   private compatibility: boolean;
   private inspector: MediaInspector;
   private host: HostEncodeCapability | null = null;
@@ -564,7 +572,7 @@ export class PlaybackEngine {
       this.deps.diagnostics.record({
         level: 'error',
         stage: 'playback',
-        url: originUrl,
+        url: redactUrl(originUrl),
         message: failure.reason,
         detail: [inspection.error, failure.status ? `HTTP ${failure.status}` : undefined]
           .filter(Boolean)
@@ -601,6 +609,15 @@ export class PlaybackEngine {
       };
     }
 
+    return this.measuredCapability(resolvedUrl, { ...inspection, metadata: inspection.metadata }, host, request);
+  }
+
+  private measuredCapability(
+    resolvedUrl: string,
+    inspection: Pick<InspectionResult, 'transport' | 'drm' | 'latencyMs' | 'segmentsUnread'> & { metadata: MediaMetadata },
+    host: HostEncodeCapability,
+    request: Pick<PlaybackStreamRequest, 'preferredAudioLanguage' | 'preferredAudioIndex'>,
+  ): SourceCapabilityModel {
     const decision = decideStrategy(
       inspection.metadata,
       inspection.transport,
@@ -623,11 +640,59 @@ export class PlaybackEngine {
       requiredStrategy: decision.strategy,
       transformationPlan: decision.plan,
       drm: inspection.drm,
-      requiresEmeDecryption: requiresEme,
+      requiresEmeDecryption: drmRequiresEme(inspection.drm),
       explanation: decision.explanation,
       probeLatencyMs: inspection.latencyMs,
       ...(inspection.segmentsUnread ? { languagesUnverified: true } : {}),
     };
+  }
+
+  /** Share the physical probe, never a viewer's audio or playback decision.
+   * Busy origins yield to the existing source ladder instead of queuing more work. */
+  private inspectDownload(origin: string, receipt: Receipt) {
+    const flight = this.localProbes.get(origin);
+    if (flight) return flight.receipt === receipt ? flight.result : null;
+    if (this.localProbes.size >= 2) return null;
+    const deadline = Date.now() + 5_000;
+    const work = (async () => {
+      if (!await checkCompletedMp4(receipt) || !receipt.allowed() || Date.now() >= deadline) return null;
+      const url = await this.deps.proxy.serveFile(receipt.file,
+        stat => receipt.allowed() && fileRevision(stat) === receipt.revision);
+      const metadata = await this.inspector.inspectCompletedMp4(url, deadline - Date.now());
+      return metadata && receipt.allowed() ? { url, metadata } : null;
+    })().catch(() => null);
+    // An unavailable disk can outlive the caller's budget. Keep its slot
+    // occupied until it actually drains and never start a late probe.
+    let timer: NodeJS.Timeout;
+    const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 5_000); });
+    const result = Promise.race([work, timeout]);
+    this.localProbes.set(origin, { receipt, result });
+    void work.then(() => {
+      clearTimeout(timer);
+      this.localProbes.delete(origin);
+    });
+    return result;
+  }
+
+  private async recoverDownload(request: PlaybackStreamRequest, remote: SourceCapabilityModel) {
+    const reason = recoveryReason(request, remote);
+    if (!reason || !this.deps.completedDownload || isPrivateSession()) return remote;
+    // The lease may have refreshed the signed URL or headers during inspection.
+    // Only the final request can authorize reuse.
+    const route = this.deps.proxy.getTargetRoute(remote.resolvedUrl);
+    const source = { url: route?.url ?? request.url, headers: route?.headers ?? request.headers, provider: request.provider };
+    const receipt = this.deps.completedDownload(source);
+    if (!receipt || !receipt.allowed()) return remote;
+    const started = Date.now();
+    const local = await this.inspectDownload(new URL(source.url).origin, receipt);
+    if (!local || !receipt.allowed()) return remote;
+    const capability = this.measuredCapability(local.url, {
+      metadata: local.metadata, transport: 'progressive', drm: { type: 'none' },
+      latencyMs: remote.probeLatencyMs + Date.now() - started,
+    }, await this.hostCapability(), request);
+    capability.recovery = reason === 'range' ? 'download-range' : 'download-transport';
+    capability.explanation = 'Using the completed download. ' + capability.explanation;
+    return capability;
   }
 
   /**
@@ -692,9 +757,16 @@ export class PlaybackEngine {
    */
   public async prepare(request: PlaybackStreamRequest): Promise<PlaybackStreamResponse> {
     const startedAt = Date.now();
+    const allowDownload = this.compatibility && !isPrivateSession();
     let capability = await this.inspect(request);
+    const rendererLostRange = !capability.failure && !capability.supportsRangeRequests;
+    if (allowDownload) capability = await this.recoverDownload(request, capability);
+    // A direct renderer retry that gained seeking can use the measured file.
+    // When the first preparation already used the file, preserve the ordinary
+    // forced engine change so a failing local decoder does not loop.
+    const force = request.force && !(rendererLostRange && capability.recovery && !request.avoidNativeEngine);
 
-    if (request.force && capability.requiresEmeDecryption) {
+    if (force && capability.requiresEmeDecryption) {
       const error = 'The protected stream could not be played. ' + capability.explanation;
       this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: error });
       return { ok: false, error, playbackUrl: '', sessionId: '', capability, subtitles: [] };
@@ -731,7 +803,7 @@ export class PlaybackEngine {
      * first; mpv is for what it cannot play, or when Settings make it default.
      */
     const forcedToNative =
-      request.force &&
+      force &&
       // "Play in this window" on the native engine: the one request that must
       // never be answered with mpv again.
       !request.avoidNativeEngine &&
@@ -743,12 +815,12 @@ export class PlaybackEngine {
       })();
 
     const plan =
-      request.force && !forcedToNative
+      force && !forcedToNative
         ? blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
         : capability.transformationPlan;
     const strategy = forcedToNative
       ? 'NATIVE_MPV'
-      : request.force
+      : force
         ? 'FULL_TRANSCODE'
         : capability.requiredStrategy;
 
@@ -763,7 +835,7 @@ export class PlaybackEngine {
      */
     if (forcedToNative) {
       capability = { ...capability, requiredStrategy: 'NATIVE_MPV', directPlayable: false };
-    } else if (request.force) {
+    } else if (force) {
       /*
        * The re-encode was chosen, so the model must say so. Left as the
        * decision's own strategy — `NATIVE_MPV` for a stream it had routed to
@@ -999,9 +1071,10 @@ export class PlaybackEngine {
     });
 
     const event: PlaybackDiagnosticEvent = {
+      ...(capability.recovery ? { recovery: capability.recovery } : {}),
       timestamp: new Date().toISOString(),
       sessionId: String(this.nextSession++),
-      sourceUrl: request.url,
+      sourceUrl: redactUrl(request.url),
       provider: request.provider,
       container: capability.metadata?.formatName ?? capability.transport,
       videoCodec: video?.codec ?? 'unknown',
@@ -1021,6 +1094,7 @@ export class PlaybackEngine {
 
     for (const key of [...this.openTelemetry.keys()]) this.finishTelemetry(key, 'engine-switch');
     const telemetry = sessionTelemetry({
+      recovery: capability.recovery,
       sessionId: sessionId || `prepare-${event.sessionId}`,
       url: request.url,
       strategy,
@@ -1059,11 +1133,11 @@ export class PlaybackEngine {
      * which container, which codecs, which strategy — and it is exactly what a
      * reporter cannot supply afterwards, because by then the stream is gone.
      */
-    if (strategy !== 'DIRECT' || error) {
+    if (strategy !== 'DIRECT' || error || capability.recovery) {
       this.deps.diagnostics.record({
         level: error ? 'error' : 'info',
         stage: 'playback',
-        url: request.url,
+        url: event.sourceUrl,
         source: request.provider,
         message: error
           ? `${error.message} (${strategy})`

@@ -1244,12 +1244,25 @@ export class MediaInspector {
     };
   }
 
+  /** One bounded probe of the checked loopback file. Never autodetect a playlist,
+   * follow external data references or retry this as a network source. */
+  public async inspectCompletedMp4(url: string, timeoutMs: number): Promise<MediaMetadata | null> {
+    const ffprobe = this.resolveFfprobe();
+    if (!ffprobe || timeoutMs <= 0) return null;
+    const result = await this.executeFfprobe(ffprobe, url, 'progressive', PROBE_SIZE_DEFAULT,
+      ['-f', 'mov', '-enable_drefs', '0'], timeoutMs);
+    const meta = result.rawOutput && parseProbeOutput(result.rawOutput);
+    if (!meta || isMetadataIncomplete(meta) || (!meta.video && !meta.audio.some(track => track.codec))) return null;
+    return meta;
+  }
+
   private async executeFfprobe(
     ffprobe: string,
     url: string,
     transport: MediaTransport,
     probeSize: number,
-    extraArgs: string[] = []
+    extraArgs: string[] = [],
+    singleAttemptMs?: number,
   ): Promise<{ ok: boolean; rawOutput: string | null; error?: string; timedOut: boolean; parseMs: number }> {
     const parseStart = Date.now();
     const argsFor = (sequential: boolean) => [
@@ -1261,10 +1274,11 @@ export class MediaInspector {
       '-analyzeduration', String(probeSize || currentProbeConfig.probeSizeBytes),
       ...(sequential ? ['-seekable', '0'] : []),
       ...extraArgs,
-      ...inputOptionsFor(url, transport),
+      ...(singleAttemptMs === undefined ? inputOptionsFor(url, transport) : []),
       url,
     ];
-    let result = await runTool(ffprobe, argsFor(false), currentProbeConfig.probeTimeoutMs);
+    const timeoutMs = singleAttemptMs ?? currentProbeConfig.probeTimeoutMs;
+    let result = await runTool(ffprobe, argsFor(false), timeoutMs);
 
     /**
      * An origin that ignores Range, read front to back instead.
@@ -1277,7 +1291,7 @@ export class MediaInspector {
      * seeks loses nothing. Matched on the status ffmpeg prints, never a bare
      * "Range", which also appears in unrelated "out of range" errors.
      */
-    if (!result.ok && !result.timedOut && /\b416\b/.test(result.stderr ?? '')) {
+    if (singleAttemptMs === undefined && !result.ok && !result.timedOut && /\b416\b/.test(result.stderr ?? '')) {
       const retry = await runTool(ffprobe, argsFor(true), currentProbeConfig.probeTimeoutMs);
       if (retry.ok) result = retry;
     }
@@ -1288,7 +1302,7 @@ export class MediaInspector {
         ok: false,
         rawOutput: null,
         error: result.timedOut
-          ? `ffprobe timed out after ${currentProbeConfig.probeTimeoutMs}ms`
+          ? `ffprobe timed out after ${timeoutMs}ms`
           : result.stderr.trim() || `ffprobe exited ${result.code ?? 'with no code'}`,
         timedOut: result.timedOut,
         parseMs,

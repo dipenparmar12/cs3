@@ -275,6 +275,8 @@ export interface BufferHealthMetrics {
 }
 
 export interface SourceCapabilityModel {
+  /** A transport recovery, independent of the eventual playback verdict. */
+  recovery?: 'download-range' | 'download-transport';
   /** The loopback URL everything downstream was measured against. */
   resolvedUrl: string;
   transport: MediaTransport;
@@ -447,6 +449,7 @@ export interface PlaybackRuntimeReport {
 export type MismatchWarningAnswer = 'kept-watching' | 'chose-another' | 'unanswered';
 
 export interface PlaybackDiagnosticEvent {
+  recovery?: SourceCapabilityModel['recovery'];
   timestamp: string;
   sessionId: string;
   sourceUrl: string;

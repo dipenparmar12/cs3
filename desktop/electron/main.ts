@@ -1246,6 +1246,7 @@ const inspectionStore = new InspectionStore(datastore);
 privacyMode.onClearSession(() => inspectionStore.clearVolatile());
 
 const playbackEngine = new PlaybackEngine({
+  completedDownload: source => downloadService.completedMedia.find(source),
   appVersion: app.getVersion(),
   refreshResolver: (url) => contentService.linkResolver(url),
   proxy: contentService.getProxy(),
@@ -5975,7 +5976,7 @@ ipcMain.handle('sources:savePreferences', async (_, prefs: Partial<SourcePrefere
  * path is always built here from the sanitised title, inside the download folder.
  */
 function fromRenderer(task: DownloadTask): DownloadTask {
-  return { ...task, targetFilePath: '' };
+  return { ...task, targetFilePath: '', profileId: currentProfileId() };
 }
 
 ipcMain.handle('download:enqueue', async (_, task: DownloadTask) => {
