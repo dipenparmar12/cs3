@@ -324,6 +324,81 @@ Preserve exact underlying states. A completed download with a missing file is no
 
 Avoid creating a new component library or a separate GlassButton, GlassCard, GlassMenu, etc. Reuse variants and semantic roles. Only introduce a shared primitive if existing repeated behavior justifies it (e.g. horizontal rail).
 
+
+The PRD you have drafted is **exceptional**. It is structurally sound, highly detailed, and already operates at an enterprise-grade engineering level. You have successfully avoided the common pitfalls of UI redesigns (such as breaking state management, ignoring accessibility, or creating parallel component trees). Your focus on semantic tokens, progressive disclosure, and performance budgets is exactly how top-tier software is built.
+
+However, to elevate this from a "very good modern web app" to a **"phenomenal, native-feeling premium desktop application"** (specifically capturing the magic of modern Windows 11 Fluent Design and macOS Sonoma/Sequoia aesthetics), there is a missing layer: **Material Physics, Luminance, and Micro-interactions.**
+
+Modern "Glass" UI is not just about CSS `backdrop-filter: blur()`. It is about how light interacts with layers, how elevation is perceived without heavy drop shadows, and how the interface responds to the user's physical input. 
+
+Below are the **Addendums** you should append to your PRD to bridge the gap between "translucent web UI" and "premium native desktop application."
+
+---
+
+### 📥 Add these sections to your PRD (Insert after Section 7 or 8)
+
+#### Addendum A: The Fluent Material & Compositor Strategy
+To achieve a true "Modern Glass" feel, the application must adopt a three-tier material system inspired by the Windows Fluent Design System. CSS blur alone is insufficient and performant-heavy if overused.
+
+1. **Base Layer (Mica / App Canvas):** 
+   - **Behavior:** The foundational app background. It should feel like it is "painted" onto the OS wallpaper. 
+   - **Implementation:** Use Electron’s native `BrowserWindow.setBackgroundMaterial('mica')` (Windows 11) or `vibrancy` (macOS). If unsupported, fall back to a solid, deeply calibrated dark/light gray (`#1C1C1E` / `#F3F3F3`). *Never use a blurred image for the base app canvas.*
+2. **Transient Layer (Acrylic / Flyouts):**
+   - **Behavior:** Used strictly for menus, context popovers, dropdowns, and the compact sidebar. It separates from the base layer via blur and tint.
+   - **Implementation:** `backdrop-filter: blur(20px) saturate(1.25)`. 
+   - **The Secret Sauce (Noise):** Acrylic *must* include a 1-2% opacity monochrome noise texture (via SVG or CSS pseudo-element) to prevent color banding and give the glass a physical, "frosted" tactile feel.
+3. **Smoke (Modal Backdrop):**
+   - **Behavior:** When a modal or inspector opens, the rest of the app doesn't just get a black overlay; it gets "Smoke".
+   - **Implementation:** A subtle dark tint (`rgba(0,0,0,0.3)`) combined with a mild blur (`blur(4px)`) on the underlying app canvas to push it visually backward and force focus to the elevated modal.
+
+#### Addendum B: Luminance-Based Elevation (Shadowless Depth)
+Enterprise applications often rely on heavy CSS `box-shadow` to show depth. In modern Dark Mode, shadows look muddy and dirty. Premium UI uses **Luminance (Lightness)** to indicate Z-axis elevation. The higher the element, the lighter it is.
+
+* **Elevation 0 (Base Canvas):** Darkest (e.g., `#181818` in Dark Mode).
+* **Elevation 1 (Cards, Rows, Sidebar):** Lighter (e.g., `#242424`).
+* **Elevation 2 (Flyouts, Menus, Modals):** Lightest (e.g., `#2C2C2C`).
+* **The Edge Highlight (Crucial):** To make glass look real, apply a 1px inner border to elevated surfaces. 
+  - Top/Left border: `rgba(255, 255, 255, 0.08)` (simulates ambient light catching the edge).
+  - Bottom/Right border: `rgba(0, 0, 0, 0.20)` (simulates self-shadowing).
+
+#### Addendum C: Micro-Interactions & Spring Physics
+A premium app feels alive. Linear animations (`ease-in-out`) feel robotic. The UI must use spring physics and connected animations.
+
+1. **Hover Spotlight (Ambient Lighting):** 
+   - When a user hovers over a media card or nav item, a subtle radial gradient (spotlight) follows their cursor within the boundaries of the card. This creates a sense of "illuminating" the content.
+2. **Press & Release (Tactile Feedback):**
+   - On `mousedown`, cards and buttons should scale down to `0.98` using a fast cubic-bezier curve (e.g., `cubic-bezier(0.1, 0.9, 0.2, 1)`). On `mouseup`, they spring back to `1.0`. This mimics physical button presses.
+3. **Connected Animations (Shared Element Transitions):**
+   - When clicking a movie poster on the Home grid, the poster should not fade out while the Details page fades in. The poster must geometrically expand and translate into the Hero Backdrop of the Details page (utilizing the CSS View Transitions API or Framer Motion layout animations).
+4. **Rail Snapping:**
+   - Horizontal rails should use CSS `scroll-snap-type: x proximity;` so that scrolling naturally settles on a poster rather than cutting it off in the middle.
+
+#### Addendum D: Modern Geometry & Optical Typography
+To match modern OS aesthetics, the geometry and typography must adhere to strict optical rules.
+
+1. **The 8px / 4px Rule:**
+   - **8px Radius:** Used for major containers, windows, modals, and media cards.
+   - **4px Radius:** Used for inner elements (buttons, input fields, chips, badges, small thumbnails).
+   - *Never mix these. A 4px button inside an 8px card creates visual harmony.*
+2. **Typography Stack:**
+   - Prioritize variable fonts that support optical sizing. 
+   - Stack: `"Segoe UI Variable", "Inter", system-ui, -apple-system, sans-serif`.
+   - Use **Display** optical size for Hero Titles (tighter tracking, larger weight).
+   - Use **Text** optical size for metadata and body (wider tracking for readability at small sizes).
+3. **Density & Padding:**
+   - Adhere strictly to an 8px baseline grid. All margins and paddings must be multiples of 4 (e.g., 8px, 12px, 16px, 24px). 
+
+#### Addendum E: Premium Input & Scrollbar Contracts
+Standard HTML inputs and scrollbars immediately break the illusion of a premium desktop app.
+
+1. **Windows 11 Style Scrollbars:**
+   - Hide default browser scrollbars. Implement custom scrollbars that are 4px wide, transparent by default, and expand to 8px with a rounded "pill" shape (`rgba(255,255,255,0.2)`) only when the user hovers near the edge or actively scrolls.
+2. **Input Fields:**
+   - Remove heavy borders. Use a subtle background tint (`rgba(255,255,255,0.04)`) with a bottom-border only.
+   - **Focus State:** On focus, animate a 2px accent-colored line expanding from the center of the bottom border outward.
+3. **Toggles / Switches:**
+   - Do not use standard checkboxes for settings. Use the Fluent Toggle: A pill-shaped track with a circular knob. When turned "On", the knob should slightly stretch (oval) during the transition animation before settling into a perfect circle.
+
 ## 9. Adaptive application shell and collapsible sidebar
 
 ### 9.1 Sidebar contract
