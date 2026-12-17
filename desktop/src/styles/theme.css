@@ -169,6 +169,90 @@
 }
 
 /* ===========================================================================
+   1b. Contextual Media Isolation — Video Player & Cinematic Hero (§3.2, §10.2, §11.1)
+   Both surfaces sit on dark media/video backdrops and must stay high-contrast
+   dark even when the main application uses the Light appearance.
+   =========================================================================== */
+.player,
+.player-panel,
+.trailer-popup,
+.detail-hero {
+  color-scheme: dark;
+  --bg-dark: #0a0d14;
+  --bg-sidebar: #0f131c;
+  --bg-card: #151b26;
+  --bg-card-hover: #1d2534;
+  --bg-input: #141a24;
+  --surface-base: #0a0d14;
+  --surface-sunken: #0e121a;
+  --surface-raised: #151b26;
+  --surface-hover: #1d2534;
+  --surface-overlay: #181f2c;
+  --surface-subtle: rgba(255, 255, 255, 0.06);
+  --overlay-solid: #181f2c;
+  --overlay-tint: rgba(24, 31, 44, 0.94);
+  --popover-solid: #1a2230;
+  --popover-tint: rgba(26, 34, 48, 0.95);
+  --text-main: #f1f5f9;
+  --text-primary: #f1f5f9;
+  --text-muted: #c2cbd9;
+  --text-subtle: #96a2b6;
+  --border-color: rgba(255, 255, 255, 0.14);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-default: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --control-bg: rgba(22, 28, 40, 0.86);
+  --control-bg-hover: rgba(34, 43, 60, 0.94);
+  --control-bg-active: rgba(44, 56, 78, 0.98);
+  --control-border: rgba(255, 255, 255, 0.16);
+  --control-border-hover: rgba(255, 255, 255, 0.30);
+  --control-text: #f1f5f9;
+  --control-placeholder: #96a2b6;
+  --control-ambient-hover: rgba(255, 255, 255, 0.10);
+  --control-ambient-active: rgba(255, 255, 255, 0.16);
+  --control-selected-bg: rgba(59, 130, 246, 0.24);
+  --accent-light: #7cb2ff;
+  --accent-subtle: rgba(110, 168, 255, 0.20);
+  --status-error: #f87171;
+  --status-success: #34d399;
+  --status-warning: #fbbf24;
+  --skeleton-base: rgba(255, 255, 255, 0.08);
+  --skeleton-shine: rgba(255, 255, 255, 0.07);
+  color: #f1f5f9;
+}
+
+/* Guarantee crisp dark scrim on Detail Hero across all themes so white hero text always passes WCAG AA */
+.detail-hero {
+  background-color: #101520;
+}
+
+.detail-hero__body h1 {
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+}
+
+.detail-hero .detail-view__back {
+  color: #f1f5f9;
+  background: rgba(12, 16, 24, 0.68);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.detail-hero .detail-nav__link {
+  color: rgba(241, 245, 249, 0.82);
+}
+
+.detail-hero .detail-nav__link:hover,
+.detail-hero .detail-nav__link--active {
+  color: #ffffff;
+}
+
+/* Ensure detail hero missing-poster box is a calm dark slate instead of pitch black */
+.detail-hero .detail-poster,
+.detail-hero .detail-art__frame {
+  background: #1a2130;
+}
+
+/* ===========================================================================
    2. Glass Visual Style — Luminance Elevation (Dark) & Soft Depth (Light)
    =========================================================================== */
 :root[data-style="glass"][data-appearance="dark"] {
