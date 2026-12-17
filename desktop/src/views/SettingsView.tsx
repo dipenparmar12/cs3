@@ -315,7 +315,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     {
       id: 'appearance',
       label: 'Appearance',
-      description: 'Light or dark mode, Classic or Glass style, transparency, motion and sidebar layout.',
+      description: 'Light or dark mode, Classic or Modern style, transparency, motion and sidebar layout.',
       icon: <Palette size={16} />,
     },
     {

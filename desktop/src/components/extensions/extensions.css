@@ -830,7 +830,7 @@
   border: 1px dashed rgba(245, 158, 11, 0.5);
   border-radius: var(--radius-full);
   background: transparent;
-  color: #fbbf24;
+  color: var(--status-warning);
   font: inherit;
   font-size: 0.74rem;
   cursor: pointer;

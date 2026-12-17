@@ -745,7 +745,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     // Dimmed rather than hidden: the row still says the service
                     // exists and is one click from working, which is the whole
                     // reason unavailable platforms are listed at all.
-                    opacity: platform.availability === 'ready' ? 1 : 0.6,
+                    opacity: platform.availability === 'ready' ? 1 : 0.8,
                   }}
                 >
                   <span
