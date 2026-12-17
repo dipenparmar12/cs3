@@ -66,8 +66,8 @@ export const BUILTIN_THEME_STYLES: readonly ThemeStyleDefinition[] = [
   },
   {
     id: 'glass',
-    label: 'Glass',
-    description: 'Layered, immersive surfaces',
+    label: 'Modern',
+    description: 'Soft layered surfaces over calm ambient colour',
     usesTransparency: true,
   },
 ] as const;

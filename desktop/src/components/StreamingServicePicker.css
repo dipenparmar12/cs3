@@ -100,7 +100,7 @@
 .ssp__chip--adult[aria-pressed='true'] {
   background: rgba(239, 68, 68, 0.18);
   border-color: rgba(239, 68, 68, 0.6);
-  color: #fca5a5;
+  color: var(--status-error);
 }
 
 .ssp__chip-count {
@@ -282,7 +282,7 @@
 }
 
 .ssp__error {
-  color: #f87171;
+  color: var(--status-error);
 }
 
 @media (max-width: 520px) {

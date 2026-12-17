@@ -137,8 +137,8 @@
 
 /* A destructive action that is not the main one (a row's trash icon, a toolbar
    "Remove"): the default or ambient button, coloured as what it does. */
-.btn--danger-text { color: #f87171; }
-.btn--danger-text:hover:not(:disabled) { background: var(--control-danger-soft); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+.btn--danger-text { color: var(--status-error); }
+.btn--danger-text:hover:not(:disabled) { background: var(--control-danger-soft); border-color: rgba(239, 68, 68, 0.4); color: var(--status-error); }
 
 /* Legacy: an ambient icon-only button. */
 .icon-button {
@@ -598,7 +598,7 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   padding: 0.05rem 0.45rem;
   border-radius: 999px;
   background: rgba(59, 130, 246, 0.1);
-  color: #93c5fd;
+  color: var(--accent-light);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

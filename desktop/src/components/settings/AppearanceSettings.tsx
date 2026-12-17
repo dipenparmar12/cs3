@@ -18,8 +18,8 @@ export const AppearanceSettings: React.FC = () => {
     <>
       <SettingGroup
         title="Theme & surfaces"
-        description="Choose light or dark appearance and whether surfaces use Classic or Glass styling."
-        keywords="theme appearance light dark system classic glass material"
+        description="Choose light or dark appearance, and whether surfaces use the Classic or Modern style."
+        keywords="theme appearance light dark system classic modern glass material"
       >
         <SettingRow
           label="Color appearance"
@@ -42,8 +42,8 @@ export const AppearanceSettings: React.FC = () => {
 
         <SettingRow
           label="Visual style"
-          description="Classic keeps traditional desktop cards; Glass uses layered translucent chrome and open media sections."
-          keywords="style classic glass theme"
+          description="Classic keeps flat, traditional desktop surfaces. Modern adds calm ambient colour behind layered, translucent chrome."
+          keywords="style classic modern glass theme"
         >
           <div className="appearance-style-grid" role="radiogroup" aria-label="Visual style">
             {BUILTIN_THEME_STYLES.map((style) => {
@@ -89,12 +89,12 @@ export const AppearanceSettings: React.FC = () => {
           label="Transparency"
           description={
             isClassic
-              ? 'Applies only when the Glass visual style is selected.'
+              ? 'Applies only when the Modern visual style is selected.'
               : resolved.materialDegraded
                 ? `Currently rendering as ${resolved.material} due to system accessibility or capability settings.`
                 : 'Control translucency and blur on navigation and elevated overlays.'
           }
-          keywords="transparency blur glass reduced opaque"
+          keywords="transparency blur glass modern reduced opaque"
         >
           <Select
             size="compact"
