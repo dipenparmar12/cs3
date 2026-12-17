@@ -421,6 +421,90 @@ test('an opaque DASH response is validated once per load and its segment stays o
   }
 })
 
+test('a redirected envelope cannot mint routes on the new origin with the old credentials', async () => {
+  const player = new MediaProxy(async () => {
+    const response = Response.json({ manifest: MPD_RELATIVE })
+    Object.defineProperty(response, 'url', { value: 'https://another.test/destination' })
+    return response
+  })
+  try {
+    const wrapped = await player.wrap('https://origin.test/source', { Authorization: 'session' })
+    const { evidence } = await player.observeProbe(wrapped, target => fetch(target))
+    assert.ok(evidence && 'failure' in evidence && evidence.failure.kind === 'unsupported-manifest')
+  } finally { player.shutdown() }
+})
+
+test('a JSON live playlist reloads a moving window and rejects a changed destination', async () => {
+  const url = 'https://live.test/channel/data'
+  const calls: string[] = []
+  let segment = 'first.ts'
+  let sequence = 10
+  const player = new MediaProxy(async (target, options) => {
+    calls.push(target)
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'session')
+    if (target !== url) {
+      assert.equal(options?.redirect, 'error')
+      return new Response('media')
+    }
+    const manifest = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', '#EXT-X-MEDIA-SEQUENCE:' + sequence,
+      '#EXT-X-DISCONTINUITY', '#EXTINF:6,', segment].join('\n')
+    return Response.json({ data: { type: 'hls', manifest } })
+  })
+  try {
+    const wrapped = await player.wrap(url, { Authorization: 'session' })
+    const { evidence } = await player.observeProbe(wrapped, target => fetch(target))
+    assert.ok(evidence && 'transport' in evidence && evidence.transport === 'hls')
+    assert.equal((await fetch(wrapped, { headers: { Range: 'bytes=50-' } })).status, 416)
+    assert.equal(calls.length, 1, 'a subrange of the wrapper cannot represent a rewritten manifest')
+    for (const name of ['first.ts', 'second.ts']) {
+      segment = name
+      sequence++
+      const response = await fetch(wrapped)
+      const manifest = await response.text()
+      assert.equal(response.headers.get('content-type'), 'application/vnd.apple.mpegurl')
+      assert.ok(manifest.includes('#EXT-X-MEDIA-SEQUENCE:' + sequence))
+      assert.ok(manifest.includes('#EXT-X-DISCONTINUITY'))
+      assert.ok(!manifest.includes('live.test'))
+      const child = manifest.trim().split('\n').at(-1)!
+      assert.equal(await (await fetch(child)).text(), 'media')
+      assert.equal(calls.at(-1), 'https://live.test/channel/' + name)
+    }
+    segment = 'https://other.example/segment'
+    assert.equal((await fetch(wrapped)).status, 415)
+    assert.ok(calls.every(target => target.startsWith('https://live.test/')))
+  } finally { player.shutdown() }
+})
+
+test('a dynamic inline MPD refreshes its segment numbers and keeps requests on the original route', async () => {
+  const url = 'https://live.test/window/channel'
+  let start = 20
+  const player = new MediaProxy(async (target, options) => {
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'viewer')
+    if (target !== url) {
+      assert.equal(options?.redirect, 'error')
+      assert.equal(target, 'https://live.test/window/init-0.m4s')
+      return new Response('init')
+    }
+    const manifest = MPD_RELATIVE
+      .replace('type="static"', 'type="dynamic" minimumUpdatePeriod="PT3S" availabilityStartTime="2026-01-01T00:00:00Z"')
+      .replace('startNumber="1"', 'duration="3" startNumber="' + start + '"')
+    return Response.json({ type: 'dash', manifest })
+  })
+  try {
+    const wrapped = await player.wrap(url, { Authorization: 'viewer' })
+    const { evidence } = await player.observeProbe(wrapped, target => fetch(target))
+    assert.ok(evidence && 'transport' in evidence && evidence.transport === 'dash')
+    for (start = 21; start <= 22; start++) {
+      const mpd = await (await fetch(wrapped)).text()
+      assert.match(mpd, /type="dynamic" minimumUpdatePeriod="PT3S"/)
+      assert.ok(mpd.includes('startNumber="' + start + '"'))
+      const base = /<BaseURL>([^<]+)<\/BaseURL>/.exec(mpd)?.[1]
+      assert.ok(base)
+      assert.equal(await (await fetch(base + 'init-0.m4s')).text(), 'init')
+    }
+  } finally { player.shutdown() }
+})
+
 test('binary that merely lives at an hls-patterned address is not a playlist either', async () => {
   // Wrapped directly rather than via a playlist, so this is the un-ranged
   // sniff path rather than a playlist-minted segment route.

@@ -84,6 +84,42 @@ async function checkDash(text: string): Promise<ResponseEvidence> {
   return { transport: 'dash', manifest: text };
 }
 
+/**
+ * A single inline manifest, optionally under data. Only the document supplies
+ * media bytes. No URL indirection, custom headers, protection flags or code.
+ * Count field separators outside strings so duplicate names (including escaped
+ * ones) can't silently overwrite assertions during JSON.parse.
+ */
+async function inlineManifest(text: string, base: URL): Promise<ResponseEvidence> {
+  let depth = 0, fields = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted && ch === '\\') { i++; continue; }
+    if (ch === '"') { quoted = !quoted; continue; }
+    if (quoted) continue;
+    if (ch === '[' || (ch === '{' && ++depth > 2) || (ch === ':' && ++fields > 3)) return unsupported();
+    if (ch === '}' && --depth < 0) return invalid();
+  }
+  let envelope: Record<string, unknown>;
+  try { envelope = JSON.parse(text); } catch { return invalid(); }
+  if (!envelope || typeof envelope !== 'object') return invalid();
+  if (Object.hasOwn(envelope, 'data')) {
+    if (Object.keys(envelope).length !== 1 || !envelope.data || typeof envelope.data !== 'object') return unsupported();
+    envelope = envelope.data as Record<string, unknown>;
+    fields--;
+  }
+  const keys = Object.keys(envelope);
+  const documents = keys.filter(name => name === 'manifest' || name === 'playlist');
+  if (keys.length !== fields || documents.length !== 1 ||
+      keys.some(name => !['type', 'manifest', 'playlist'].includes(name))) return unsupported();
+  const value = envelope[documents[0]];
+  if (typeof value !== 'string' || value.includes('\0') || value.includes('\uFFFD')) return invalid();
+  const manifest = value.replace(/^\uFEFF/, '');
+  const type = manifest.startsWith('#EXTM3U') ? 'hls' : /^\s*<(?:\?xml|MPD[\s>])/.test(manifest) ? 'dash' : null;
+  if (!type || (Object.hasOwn(envelope, 'type') && envelope.type !== type)) return unsupported();
+  return type === 'hls' ? checkHls(manifest, base) : checkDash(manifest);
+}
+
 /** Consumes the replay stream only when the prefix warrants structural checks. */
 export async function unexpectedResponse(
   head: Uint8Array, body: ReadableStream<Uint8Array>, base: URL,
@@ -91,7 +127,8 @@ export async function unexpectedResponse(
   const prefix = new TextDecoder().decode(head);
   const html = classifyNonMedia(null, prefix);
   const hls = prefix.startsWith('#EXTM3U');
-  if (!html && !hls && !/^\s*<(?:\?xml|!DOCTYPE|MPD[\s>])/i.test(prefix)) return null;
+  const json = /^\s*\{\s*"/.test(prefix);
+  if (!html && !hls && !json && !/^\s*<(?:\?xml|!DOCTYPE|MPD[\s>])/i.test(prefix)) return null;
   const reader = body.getReader();
   let timedOut = false;
   const timeout = setTimeout(() => {
@@ -119,5 +156,6 @@ export async function unexpectedResponse(
     return reject(kind, nonMediaReason(kind));
   }
   if (text.includes('\0') || text.includes('\uFFFD')) return invalid();
+  if (json) return inlineManifest(text, base);
   return hls ? checkHls(text, base) : checkDash(text);
 }

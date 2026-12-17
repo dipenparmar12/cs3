@@ -1127,6 +1127,13 @@ export class MediaProxy {
     }
     route.lastAccess = Date.now()
 
+    // Offsets in the upstream envelope do not correspond to offsets in the
+    // rewritten manifest. Never expose a slice that skipped revalidation.
+    if (route.recovered && req.headers.range && offsetFromRange(req.headers.range) !== 0) {
+      res.writeHead(416, { 'Accept-Ranges': 'none' }).end()
+      return
+    }
+
     const CHROME_USER_AGENT =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
 
@@ -1260,7 +1267,13 @@ export class MediaProxy {
           (!req.headers.range || offsetFromRange(req.headers.range) === 0)) {
         const peeked = await bufferHead(upstream.body, PLAYLIST_PROBE_BYTES)
         const base = new URL(upstream.url || route.url)
-        const evidence = await unexpectedResponse(peeked.head, peeked.body, base)
+        let evidence = await unexpectedResponse(peeked.head, peeked.body, base)
+        // A redirect seen by the initial opaque probe cannot grant its final
+        // origin the original route's headers on playlist or child requests.
+        if (evidence && 'transport' in evidence && base.origin !== new URL(route.url).origin) {
+          evidence = { failure: { dead: true, kind: 'unsupported-manifest',
+            reason: 'This playlist moved to another origin. Try another source.' } }
+        }
         if (probe && evidence) {
           probe.evidence = evidence
           route.recovered = 'transport' in evidence ? evidence.transport : undefined

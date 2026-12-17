@@ -44,3 +44,30 @@ test('DASH requires a valid MPD, relative templates and no undeclared authority'
 test('the body distinguishes a sign-in page from a damaged stream', async () => {
   assert.equal(await evidence('<html><body>Sign in to watch</body></html>'), 'login');
 });
+
+test('an inline envelope delegates to the same bounded HLS and DASH validators', async () => {
+  assert.equal(await evidence(JSON.stringify({ manifest: hls })), 'hls');
+  assert.equal(await evidence(JSON.stringify({ data: { type: 'dash', manifest: dash } })), 'dash');
+  assert.equal(await evidence(JSON.stringify({ type: 'hls', playlist: hls })), 'hls');
+  const live = hls.replace('#EXT-X-ENDLIST', '#EXT-X-DISCONTINUITY\n#EXTINF:5,\nnext.ts');
+  assert.equal(await evidence(JSON.stringify({ manifest: live })), 'hls');
+  for (const manifest of [hls.replace('0.ts', 'https://other.example/a'), hls.replace('0.ts', base.href),
+    dash.replace('<Period>', '<Period><ContentProtection/>'), hls.replace('0.ts', 'file:///media')]) {
+    assert.equal(await evidence(JSON.stringify({ manifest })), 'unsupported-manifest');
+  }
+});
+
+test('envelopes cannot supply executable instructions, redirect targets, duplicates or protection overrides', async () => {
+  const quoted = JSON.stringify(hls);
+  for (const raw of [
+    JSON.stringify({ url: 'http://127.0.0.1/' }), JSON.stringify({ manifest: hls, headers: { Cookie: 'private' } }),
+    JSON.stringify({ manifest: hls, drm: true }), JSON.stringify({ manifest: hls, type: 'dash' }),
+    JSON.stringify({ playlist: hls, manifest: hls }), JSON.stringify({ manifest: hls, script: 'code' }),
+    JSON.stringify({ manifest: JSON.stringify({ manifest: hls }) }),
+    '{"manifest":false,"manifest":' + quoted + '}',
+    '{"__proto__":{},"manifest":' + quoted + '}',
+    '{"data":'.repeat(1000) + '{"manifest":' + quoted + '}' + '}'.repeat(1000),
+    '{"data":[' + quoted + ']}', '{"manifest":' + quoted + '} trailing junk',
+    JSON.stringify({ manifest: hls + ' '.repeat(EVIDENCE_LIMIT) }),
+  ]) assert.match(String(await evidence(raw)), /^(unsupported|invalid)-manifest$/);
+});

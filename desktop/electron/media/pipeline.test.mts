@@ -837,6 +837,32 @@ test('a media playlist served as JPEG is recovered from the existing request and
   }
 });
 
+test('a bounded JSON envelope plays the embedded HLS VOD using the original request context', async () => {
+  const dir = path.join(WORK, 'inline-vod');
+  generateHls(dir);
+  const url = 'https://origin.example/film/metadata';
+  const calls: string[] = [];
+  const proxy = new MediaProxy(async (source, options) => {
+    calls.push(source);
+    assert.equal(new Headers(options?.headers).get('Referer'), 'https://origin.example/watch');
+    if (source === url) return Response.json({ type: 'hls', manifest: fs.readFileSync(path.join(dir, 'index.m3u8'), 'utf8') });
+    assert.equal(new URL(source).origin, new URL(url).origin);
+    assert.equal(options?.redirect, 'error');
+    return new Response(fs.readFileSync(path.join(dir, path.basename(source))));
+  });
+  try {
+    const result = await fixturePlayer(proxy, true).prepare({ url, headers: { Referer: 'https://origin.example/watch' } });
+    assert.equal(result.capability.requiredStrategy, 'HLS_NATIVE');
+    assert.ok(result.capability.metadata?.durationSeconds);
+    assert.deepEqual(calls, [url]);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-xerror', ...hlsDemuxerOptions(), '-i', result.playbackUrl, '-frames:v', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    assert.ok(calls.includes('https://origin.example/film/seg0.png'));
+  } finally { proxy.shutdown(); }
+});
+
 test('a real JPEG and a mislabeled login page are never sent to the transcoder', async () => {
   const jpeg = execFileSync(FFMPEG!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=32x32', '-frames:v', '1', '-f', 'mjpeg', '-']);
   for (const [kind, data] of [['image', jpeg], ['login', '<html>Sign in to watch</html>']] as const) {
