@@ -11,7 +11,7 @@ const TTL = 7 * 24 * 60 * 60_000;
 interface Evidence {
   key: string;
   handler: typeof HANDLER;
-  plan: 'FULL_TRANSCODE';
+  plan: 'FULL_TRANSCODE' | 'AUDIO_TRANSCODE';
   failure: 'renderer';
   verified: number;
   seenAt: number;
@@ -60,7 +60,7 @@ export class RecoveryHistory {
     const now = Date.now();
     if (!Array.isArray(entries)) return [];
     return entries.slice(0, 128).filter(row => row?.handler === HANDLER &&
-      row.plan === 'FULL_TRANSCODE' && row.failure === 'renderer' &&
+      (row.plan === 'FULL_TRANSCODE' || row.plan === 'AUDIO_TRANSCODE') && row.failure === 'renderer' &&
       typeof row.key === 'string' && /^[a-f0-9]{64}$/.test(row.key) &&
       Number.isSafeInteger(row.verified) && row.verified > 0 &&
       Number.isSafeInteger(row.seenAt) && row.seenAt <= now && now - row.seenAt < TTL);
@@ -69,7 +69,8 @@ export class RecoveryHistory {
   begin(key: string, video: boolean): Trial | undefined {
     if (!/^[a-f0-9]{64}$/.test(key) || isPrivateSession() || currentProfileId() !== activeProfileId()) return;
     try {
-      const proven = this.read().some(entry => entry.key === key);
+      const proven = this.read().some(entry => entry.key === key &&
+        entry.plan === (video ? 'FULL_TRANSCODE' : 'AUDIO_TRANSCODE'));
       return { key, video, proven, profile: currentProfileId(), epoch: this.epoch };
     } catch { return; }
   }
@@ -98,7 +99,7 @@ export class RecoveryHistory {
       const previous = entries.find(row => row.key === trial.key);
       const rest = entries.filter(row => row.key !== trial.key);
       if (!report.mediaError) rest.unshift({
-        key: trial.key, handler: HANDLER, failure: 'renderer', plan: 'FULL_TRANSCODE',
+        key: trial.key, handler: HANDLER, failure: 'renderer', plan: trial.video ? 'FULL_TRANSCODE' : 'AUDIO_TRANSCODE',
         verified: (previous?.verified ?? 0) + 1, seenAt: Date.now(),
       });
       // A contradictory playback error can remove a preference. It never

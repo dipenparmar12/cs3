@@ -12,6 +12,8 @@ file you are in. **If this contradicts the code, the code wins — fix this file
 
 ## 6. Playback and the media engine
 
+For measured, clear progressive audio under the compatibility flag, `audioOnly` keeps the selected track through initial conversion, renderer retry and track switches. The transcoder uses `-vn`, requires the selected audio stream and flushes one-second fragments without video keyframes. The local proxy uses the measured audio MIME type. `audioContainer.ts` examines at most 64 KiB for FLAC STREAMINFO, Ogg Opus/Vorbis, PCM/float WAV or consecutive MPEG Layer III frames. ffprobe must still find usable tracks. Audio verification uses actual playhead movement without a video frame requirement.
+
 `InspectionStore.recoveries` records one preference under the compatibility flag. On forced progressive renderer retries with automatic engine selection, a previously verified in-app conversion may take priority over mpv. Initial preparation, explicit player choices and protected media bypass this preference. Only opted-in trials sample actual movement and presented frames in `PlaybackStats`. An eligible report needs five seconds each of playing time and forward media progress, video frames when applicable, and no fatal error or unresolved mismatch. The seven-day cache holds at most 128 hashes and counters. Profile and privacy transitions discard outstanding trials. The runtime fingerprint includes the tool revisions and renderer capabilities. Keep this machine-local cache excluded from backups.
 
 ### 6.1 Chromium cannot decode much of what people actually stream

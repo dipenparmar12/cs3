@@ -1,5 +1,7 @@
 # A movie downloads but streaming fails
 
+Audio-only recovery also recognizes FLAC, Ogg Opus or Vorbis, PCM or float WAV, and MP3 with two matching frame headers. A large embedded cover or tag can push the first frame outside the 64 KiB check. Open the file from Downloads to play it directly. For audio that needs conversion, the player uses a timed AAC stream and its regular playback controls.
+
 The developer preview is off by default. Start the desktop app with `CS3_MEDIA_COMPATIBILITY=1` **before** downloading. After a progressive MP4, Matroska or WebM download finishes, try playing the same source in the same profile. A successful normal stream needs no extra inspection. If the stream loses seek support or the host returns HTTP 416, 408, 500, 502, 503 or 504, playback can inspect the completed file and select the usual player or conversion route.
 
 | What you see | What to check |

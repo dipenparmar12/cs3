@@ -27,6 +27,7 @@ test('wall time, a seek, a declined match or missing video frames cannot teach a
   history.watch('audio', history.begin(key, false)!);
   history.report('audio', { ...report, presentedFrames: 0 });
   assert.ok(history.begin(key, false)?.proven);
+  assert.equal(history.begin(key, true)?.proven, false);
 });
 
 test('private and stale sessions cannot contribute, including late reports', () => {

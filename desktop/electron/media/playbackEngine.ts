@@ -17,6 +17,7 @@ import type { MediaProxy } from '../mediaProxy';
 import type { MediaTranscoder } from '../mediaTranscoder';
 import {
   blindFallbackPlan,
+  audioFilePlan,
   decideStrategy,
   requiresEmeDecryption,
   isTextSubtitle,
@@ -622,8 +623,13 @@ export class PlaybackEngine {
     host: HostEncodeCapability,
     request: Pick<PlaybackStreamRequest, 'preferredAudioLanguage' | 'preferredAudioIndex'>,
   ): SourceCapabilityModel {
+    const measured = inspection.metadata;
+    const audioOnly = this.compatibility && inspection.transport === 'progressive' &&
+      inspection.drm.type === 'none' && !measured.video && measured.audio.length > 0 &&
+      /^(mov|mp4|matroska|webm|ogg|flac|mp3|wav|aac|ac3|eac3|aiff|ape|dts)(,|$)/.test(measured.formatName);
+    const metadata = audioOnly ? { ...measured, audioOnly: true } : measured;
     const decision = decideStrategy(
-      inspection.metadata,
+      metadata,
       inspection.transport,
       this.capabilities,
       host,
@@ -632,13 +638,14 @@ export class PlaybackEngine {
       request.preferredAudioLanguage,
       request.preferredAudioIndex
     );
+    if (audioOnly && decision.directPlayable) this.deps.proxy.identifyLocalAudio(resolvedUrl, metadata.formatName);
 
     return {
       resolvedUrl,
       transport: inspection.transport,
       supportsRangeRequests: inspection.transport === 'progressive' && this.deps.proxy.rangeSupportFor(resolvedUrl) !== 'no',
       inspectionStatus: 'inspected',
-      metadata: inspection.metadata,
+      metadata,
       failure: null,
       directPlayable: decision.directPlayable,
       requiredStrategy: decision.strategy,
@@ -718,6 +725,7 @@ export class PlaybackEngine {
       if (binaries.includes(null)) return;
       const runtime = JSON.stringify([this.deps.appVersion, process.versions.electron, process.platform,
         process.arch, binaries, this.capabilities, this.host]);
+      if (!model.metadata.video && !model.metadata.audioOnly) return;
       const key = recoveryKey(source, revision, runtime, model);
       if (key) return history.begin(key, !!model.metadata.video);
     } catch { /* An unavailable runtime or cache leaves the default ladder intact. */ }
@@ -845,12 +853,14 @@ export class PlaybackEngine {
 
     const plan =
       force && !forcedToNative
-        ? blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
+        ? capability.metadata?.audioOnly
+          ? audioFilePlan(capability.transformationPlan.selectedAudioIndex)
+          : blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
         : capability.transformationPlan;
     const strategy = forcedToNative
       ? 'NATIVE_MPV'
       : force
-        ? 'FULL_TRANSCODE'
+        ? plan.audioOnly ? 'AUDIO_TRANSCODE' : 'FULL_TRANSCODE'
         : capability.requiredStrategy;
 
     /**
@@ -872,7 +882,7 @@ export class PlaybackEngine {
        * mpv — the renderer would hand the URL back to mpv while a conversion
        * session sat unused: "Play in this window" did nothing.
        */
-      capability = { ...capability, requiredStrategy: 'FULL_TRANSCODE', directPlayable: false, transformationPlan: plan };
+      capability = { ...capability, requiredStrategy: strategy, directPlayable: false, transformationPlan: plan };
       if (preferConversion) capability.verifiedRetry = true;
     }
 

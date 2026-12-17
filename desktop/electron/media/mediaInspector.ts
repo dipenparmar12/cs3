@@ -312,7 +312,7 @@ interface FfprobeStream {
     bl_present_flag?: number;
     dv_bl_signal_compatibility_id?: number;
   }>;
-  disposition?: { default?: number; forced?: number };
+  disposition?: { default?: number; forced?: number; attached_pic?: number };
   tags?: { language?: string; title?: string };
 }
 
@@ -857,7 +857,7 @@ export function parseProbeOutput(raw: string): MediaMetadata | null {
 
   for (const stream of parsed.streams ?? []) {
     if (stream.codec_type === 'video' && !video) {
-      if (stream.codec_name === 'mjpeg' || stream.codec_name === 'png') continue;
+      if (stream.disposition?.attached_pic || stream.codec_name === 'mjpeg' || stream.codec_name === 'png') continue;
       const pixelFormat = stream.pix_fmt;
       const transfer = stream.color_transfer;
       /**

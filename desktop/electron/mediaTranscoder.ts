@@ -408,7 +408,9 @@ export class MediaTranscoder {
     const encoder = this.videoEncoder ?? SOFTWARE_ENCODER;
 
     const videoArgs: string[] = [];
-    if (plan.videoAction === 'copy') {
+    if (plan.audioOnly) {
+      videoArgs.push('-vn');
+    } else if (plan.videoAction === 'copy') {
       videoArgs.push('-c:v', 'copy');
     } else if (plan.videoAction === 'transcode' || plan.videoAction === 'downscale') {
       /**
@@ -554,13 +556,13 @@ export class MediaTranscoder {
       ...(session.audioUrl
         ? [...inputOptionsFor(session.audioUrl, 'progressive'), ...seek, '-i', session.audioUrl]
         : []),
-      '-map', '0:v:0',
+      ...(plan.audioOnly ? [] : ['-map', '0:v:0']),
       ...(session.audioUrl
         ? // The whole point of the second input: take its audio, not the first
           // input's, which has none.
           ['-map', '1:a:0']
         : plan.selectedAudioIndex >= 0
-          ? ['-map', `0:a:${plan.selectedAudioIndex}?`]
+          ? ['-map', `0:a:${plan.selectedAudioIndex}${plan.audioOnly ? '' : '?'}`]
           : ['-an']),
       ...videoArgs,
       ...audioArgs,
@@ -570,6 +572,8 @@ export class MediaTranscoder {
       '-fflags', '+genpts+discardcorrupt',
       '-avoid_negative_ts', 'make_zero',
       '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+      // No video keyframes will arrive to flush an audio-only stream.
+      ...(plan.audioOnly ? ['-frag_duration', '1000000'] : []),
       '-f', 'mp4',
       'pipe:1',
     ];
@@ -632,7 +636,7 @@ export class MediaTranscoder {
     this.active.set(token, proc);
 
     res.writeHead(200, {
-      'Content-Type': 'video/mp4',
+      'Content-Type': session.plan.audioOnly ? 'audio/mp4' : 'video/mp4',
       // Ranges cannot be honoured on a live pipe; saying so stops the player
       // from issuing range requests it will not get an answer to.
       'Accept-Ranges': 'none',

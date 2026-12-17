@@ -6,6 +6,7 @@ import { isPrivateSession } from '../cs3/privacyMode.ts';
 import { activeProfileId, currentProfileId, runAsProfile } from '../profiles/profileContext.ts';
 import { sniff } from '../cs3/audit/sourceSniff.ts';
 import { matroskaType } from './matroska.ts';
+import { audioContainer } from './audioContainer.ts';
 
 /** Scoped to the live queue. A restored task or renderer-supplied path is never evidence. */
 export interface Receipt {
@@ -95,6 +96,10 @@ const formats = {
   mp4: { demuxer: 'mov', mime: 'video/mp4' },
   matroska: { demuxer: 'matroska', mime: 'video/x-matroska' },
   webm: { demuxer: 'matroska', mime: 'video/webm' },
+  flac: { demuxer: 'flac', mime: 'audio/flac' },
+  ogg: { demuxer: 'ogg', mime: 'audio/ogg' },
+  mp3: { demuxer: 'mp3', mime: 'audio/mpeg' },
+  wav: { demuxer: 'wav', mime: 'audio/wav' },
 } as const;
 export type CompletedFormat = typeof formats[keyof typeof formats];
 
@@ -123,7 +128,13 @@ export async function completedContainer(receipt: Receipt): Promise<CompletedFor
       const type = matroskaType(prefix.subarray(0, head.length + read.bytesRead), stat.size);
       return type ? formats[type] : null;
     }
-    if (kind !== 'mp4') return null;
+    if (kind !== 'mp4') {
+      const prefix = Buffer.alloc(Math.min(stat.size, 64 * 1024));
+      head.copy(prefix);
+      const read = await file.read(prefix, head.length, prefix.length - head.length, head.length);
+      const type = audioContainer(prefix.subarray(0, head.length + read.bytesRead), stat.size);
+      return type ? formats[type] : null;
+    }
     let offset = 0, index = false, payload = false;
     for (let count = 0; offset < stat.size && count < 64; count++) {
       if ((await file.read(head, 0, 8, offset)).bytesRead !== 8) return null;

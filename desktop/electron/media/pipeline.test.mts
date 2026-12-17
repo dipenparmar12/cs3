@@ -719,6 +719,66 @@ test('a WebM video without audio keeps its measured format and plays directly', 
   }
 });
 
+function audioFile(name: string, codec: string, format: string): string {
+  const file = path.join(WORK, name);
+  execFileSync(FFMPEG!, [
+    '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+    '-c:a', codec, '-f', format, file,
+  ]);
+  return file;
+}
+
+test('offline audio-only AC-3 becomes fragmented AAC with no video encoder or network access', async () => {
+  let network = 0;
+  const proxy = new MediaProxy(async () => { network++; throw Error('unexpected upstream'); });
+  try {
+    const url = await proxy.serveFile(audioFile('audio-only.mka', 'ac3', 'matroska'));
+    const player = fixturePlayer(proxy, true);
+    for (const force of [false, true]) {
+      const result = await player.prepare({ url, force });
+      assert.equal(result.capability.requiredStrategy, 'AUDIO_TRANSCODE');
+      assert.equal(result.capability.transformationPlan.videoAction, 'none');
+      const response = await fetch(result.playbackUrl);
+      assert.equal(response.headers.get('content-type'), 'audio/mp4');
+      const data = Buffer.from(await response.arrayBuffer());
+      const output = path.join(WORK, 'audio-only-out.m4a');
+      fs.writeFileSync(output, data);
+      const tracks = probeJson(output);
+      assert.equal(videoOf(tracks), undefined);
+      assert.equal(audioOf(tracks)?.codec_name, 'aac');
+      assert.ok(data.indexOf('moof') !== data.lastIndexOf('moof'), 'audio flushes without waiting for EOF');
+      const decoded = await runTool(FFMPEG!, ['-v', 'error', '-xerror', '-i', output, '-map', '0:a', '-f', 'null', '-'], 10_000);
+      assert.ok(decoded.ok, decoded.stderr);
+      player.close(result.sessionId);
+    }
+    assert.equal(network, 0);
+  } finally { proxy.shutdown(); }
+});
+
+test('structural audio recovery keeps supported tracks direct through the correct loopback MIME', async () => {
+  for (const [codec, format, mime] of [
+    ['flac', 'flac', 'audio/flac'], ['libopus', 'ogg', 'audio/ogg'],
+    ['pcm_s16le', 'wav', 'audio/wav'], ['libmp3lame', 'mp3', 'audio/mpeg'],
+  ]) {
+    const file = audioFile('audio-' + format + '.mp4', codec, format);
+    const url = 'https://cdn.example/' + format + '.png';
+    const task = completedTask(url, file, fs.statSync(file).size);
+    const proxy = new MediaProxy(async () => new Response(null, { status: 502 }));
+    try {
+      const player = fixturePlayer(proxy, true, task);
+      const local = await player.prepare({ url: await proxy.serveFile(file) });
+      assert.equal(local.capability.requiredStrategy, 'DIRECT', format);
+      assert.equal((await fetch(local.playbackUrl, { method: 'HEAD' })).headers.get('content-type'), mime);
+      const result = await player.prepare({ url, provider: task.providerName });
+      assert.equal(result.capability.recovery, 'download-transport', format);
+      assert.equal(result.capability.requiredStrategy, 'DIRECT', format);
+      assert.equal((await fetch(result.playbackUrl, { method: 'HEAD' })).headers.get('content-type'), mime);
+      const decoded = await runTool(FFMPEG!, ['-v', 'error', '-xerror', '-i', result.playbackUrl, '-map', '0:a', '-f', 'null', '-'], 10_000);
+      assert.ok(decoded.ok, decoded.stderr);
+    } finally { proxy.shutdown(); }
+  }
+});
+
 test('a renderer retry gains seeking without a blind transcode and never contaminates the remote measurement', async () => {
   const file = synthesise('no-range.mp4', [
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',

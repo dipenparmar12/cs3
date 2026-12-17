@@ -98,6 +98,8 @@ export interface SubtitleStreamMetadata {
 }
 
 export interface MediaMetadata {
+  /** Measured progressive audio. A manifest with unknown video tracks is excluded. */
+  audioOnly?: boolean;
   /** e.g. `matroska,webm`, `mov,mp4,m4a,3gp,3g2,mj2`, `hls`, `dash`. */
   formatName: string;
   formatLongName?: string;
@@ -169,6 +171,8 @@ export type PlaybackStrategyType =
   | 'EME_NATIVE';
 
 export interface TransformationPlan {
+  /** Generate an audio-only output with time-based fragments. */
+  audioOnly?: boolean;
   videoAction: 'copy' | 'transcode' | 'downscale' | 'none';
   targetVideoCodec?: 'h264';
   targetPixelFormat?: 'yuv420p';

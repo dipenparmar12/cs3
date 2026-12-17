@@ -710,6 +710,23 @@ export class MediaProxy {
     return `http://127.0.0.1:${this.port}/local/${token}`
   }
 
+  /** Correct the initial generic type only on a file served by this proxy. */
+  public identifyLocalAudio(url: string, format: string): void {
+    const prefix = `http://127.0.0.1:${this.port}/local/`
+    if (!url.startsWith(prefix)) return
+    const route = this.localRoutes.get(url.slice(prefix.length))
+    if (!route) return
+    switch (format.split(',')[0]) {
+      case 'matroska': case 'webm': route.contentType = 'audio/webm'; break
+      case 'mov': case 'mp4': route.contentType = 'audio/mp4'; break
+      case 'ogg': route.contentType = 'audio/ogg'; break
+      case 'wav': route.contentType = 'audio/wav'; break
+      case 'mp3': route.contentType = 'audio/mpeg'; break
+      case 'aac': route.contentType = 'audio/aac'; break
+      case 'flac': route.contentType = 'audio/flac'; break
+    }
+  }
+
   /**
    * Answers a range request over a local file.
    *
