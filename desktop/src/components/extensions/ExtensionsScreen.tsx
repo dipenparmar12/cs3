@@ -84,6 +84,7 @@ import {
   type InventoryRepositoryRow,
 } from './inventoryView';
 import { InventoryList } from './InventoryList';
+import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { EntityInspector } from './EntityInspector';
 import {
   currentInspectorTarget,
@@ -109,12 +110,12 @@ import {
 export type ExtensionsTab = 'all' | 'repositories' | 'updates' | 'excluded' | 'builtin';
 type Tab = ExtensionsTab;
 
-const TABS: Array<{ id: Tab; label: string; hint: string }> = [
+const TABS: Array<{ id: Tab; label: string; hint: string; advanced?: boolean }> = [
   { id: 'all', label: 'All', hint: 'Installed and available repositories in one inventory' },
-  { id: 'repositories', label: 'Available', hint: 'Collections of add-ons you can add or install' },
-  { id: 'updates', label: 'Updates', hint: 'Available updates, changelogs & maintenance' },
-  { id: 'excluded', label: 'Excluded', hint: 'Disabled, uninstalled, and bulk-excluded items' },
-  { id: 'builtin', label: 'Built-in Sources', hint: 'Ship with the app — native scrapers & servers' },
+  { id: 'repositories', label: 'Browse', hint: 'Find extensions in repositories and add the ones you want' },
+  { id: 'updates', label: 'Updates', hint: 'Extensions with a newer version' },
+  { id: 'excluded', label: 'Hidden', hint: 'Turned off, removed, or left out of searches' },
+  { id: 'builtin', label: 'Built-in', hint: 'Sources that ship with the app', advanced: true },
 ];
 
 const ALL_INVENTORY_FILTERS = {
@@ -145,6 +146,11 @@ export const ExtensionsScreen: React.FC<{
   // The tree is re-read, never predicted, once background work lands.
   useOnJobsSettled(jobs.snapshot, () => void refresh());
   const [tab, setTabState] = useState<Tab>(() => initialTab ?? storedView());
+  const isAdvanced = useIsDeveloper();
+  // Built-in sources are for advanced users; anyone else who lands there goes to All.
+  useEffect(() => {
+    if (!isAdvanced && tab === 'builtin') setTabState('all');
+  }, [isAdvanced, tab]);
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
     storeExtensionView(typeof window !== 'undefined' ? window.localStorage : null, next);
@@ -861,7 +867,7 @@ export const ExtensionsScreen: React.FC<{
       <JobsTray hideUpdates={tab === 'updates'} />
 
       <nav className="ext-tabs" role="tablist">
-        {TABS.map((entry) => {
+        {TABS.filter((entry) => !entry.advanced || isAdvanced).map((entry) => {
           const isUpdatesTab = entry.id === 'updates';
           const isExcludedTab = entry.id === 'excluded';
           return (

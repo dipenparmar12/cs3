@@ -801,3 +801,8 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* Remove is quiet until someone is about to use it: red shows on hover or focus only. */
+.player-dl-card__remove { color: var(--text-subtle); }
+.player-dl-card__remove:hover,
+.player-dl-card__remove:focus-visible { color: var(--status-error); background: var(--status-error-bg); }

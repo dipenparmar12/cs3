@@ -629,11 +629,12 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
-.ranking__badge--strong { background: rgba(34, 197, 94, 0.28); color: #86efac; }
-.ranking__badge--good { background: rgba(59, 130, 246, 0.26); color: #93c5fd; }
-.ranking__badge--unproven { background: rgba(255, 255, 255, 0.1); color: var(--text-muted); }
-.ranking__badge--weak { background: rgba(245, 158, 11, 0.24); color: #fcd34d; }
-.ranking__badge--failing { background: rgba(239, 68, 68, 0.24); color: #fca5a5; }
+/* Band colours come from the status tokens, so each palette keeps its own contrast. */
+.ranking__badge--strong { background: var(--status-success-bg); color: var(--status-success); }
+.ranking__badge--good { background: var(--accent-subtle); color: var(--accent-primary); }
+.ranking__badge--unproven { background: var(--control-bg); color: var(--text-muted); border: 1px solid var(--control-border); }
+.ranking__badge--weak { background: var(--status-warning-bg); color: var(--status-warning); }
+.ranking__badge--failing { background: var(--status-error-bg); color: var(--status-error); }
 
 .ranking__row {
   border-radius: 0.45rem;
@@ -12804,10 +12805,10 @@ video::cue {
   font-size: 0.72rem;
   font-weight: 600;
   line-height: 1;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-bottom: 2px solid rgba(255, 255, 255, 0.28);
+  color: var(--text-main);
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+  border-bottom: 2px solid var(--control-border-hover);
   border-radius: 4px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   user-select: none;
@@ -13945,9 +13946,11 @@ video::cue {
   padding: 0 0.75rem 0 0.55rem;
   border-radius: 999px;
   border: 1px solid var(--border-default);
-  background: var(--overlay-solid);
+  /* Solid, so it reads over a light or a dark hero, before and after scrolling. */
+  background: var(--popover-solid);
   color: var(--text-main);
   font-size: 0.82rem;
+  font-weight: 500;
   box-shadow: var(--shadow-sm);
   cursor: pointer;
 }
