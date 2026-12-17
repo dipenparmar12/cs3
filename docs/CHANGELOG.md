@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `18:57` **feat(extensions)** : Browse cards: title row shows state only (installed, unverified, installing); category, language, shortcode and source move to the subtitle line; "verified" no longer badged on every card.
+- `18:57` **fix(ui)** : Recommended good-score text uses the accent-light token (~3.4:1 to 6:1+ contrast on dark and light). Settings → Appearance icon cards checked in both themes; minimise button on Button.
 - `18:54` **refactor(player)** : Play/pause, mute, fullscreen and episodes buttons on `Button` (aria-pressed); 33 raw buttons left, 4 with badges. Not checked in a real playback.
 - `18:54` **check(ott)** : Streaming page rendered with stubbed titles (4 theme/navigation combinations): titles keep their colour; the reported white-on-white bug is not reproduced.
 - `18:50` **feat(player)** : Saved-source controls before the saved list ("Save as source"); source panel shows Resume search after a stop; provider chips scroll with the wheel; source titles truncate with full text on hover.

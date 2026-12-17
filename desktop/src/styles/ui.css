@@ -938,3 +938,12 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 /* Source rows: one line of title; the full title and details are on hover. */
 .player-panel__source-head { min-width: 0; }
 .player-panel__source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Browse cards: the subtitle line is the facts (category, language, shortcode,
+   source); the title row is only state. */
+.ext-card__shortcode { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.72rem; color: var(--text-subtle); }
+
+/* Recommended score chips: text must reach 4.5:1 on its tint in both themes.
+   The good band used --accent-primary, about 3.4:1 on the dark surface; the
+   light accent token clears it on both (dark #6ea8ff ~7:1, light #1d4ed8 ~6:1). */
+.ranking__badge--good { color: var(--accent-light); }
