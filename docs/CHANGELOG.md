@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `20:20` **docs(agents)** — Corrected `AGENTS.md` counts to measured values: 61 sidecar `@Test`s, 249 suites (247 fast, 2 slow), 404 `ipcMain.handle` calls; README test counts aligned.
+- `20:08` **docs(readme)** — Rewrote root `README.md`: added the as-is, no-hosting, no-piracy, no-liability disclaimer at the top; corrected setup commands (`bun run setup`), test counts and stale claims (WebView host is built).
 
 - `18:55` **fix(extensions)** — Removed dead orphan components (`BulkActionBar.tsx`, `SourceTree.tsx`, `ProvenancePanel.tsx`) left unreferenced after the Extensions tab consolidation, fixing `componentReachability.test.mts` across CI checks.
 - `18:40` **fix(library)** — Fixed `Menu` prop (`label`) and `MenuItem` fields (`trailing`, `separatorBefore`) in `LibraryView.tsx` so `tsc -b` and `bun run dist:installer` succeed cleanly.

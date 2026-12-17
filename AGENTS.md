@@ -59,15 +59,15 @@ Working directory is `desktop/` unless noted.
 | **Ship (Windows)** | `bun run dist:win` → `release/` | Whole chain incl. Maven. `dist:win:fast` reuses jars |
 | Package, low level | `bun run electron:build` | Assumes Maven was run by hand |
 | Sidecar build | `sidecar/`: `mvn package` → `target/cs3-sidecar.jar`, `target/lib/*`, android shim into `runtime/` | |
-| Sidecar tests | `sidecar/`: `mvn test` | 60 `@Test` methods (counted 2026-12-12) |
+| Sidecar tests | `sidecar/`: `mvn test` | 61 `@Test` methods (counted 2026-12-17) |
 | Provider runtime classpath | repo root: `mvn -f sidecar/runtime-deps/pom.xml package` → `sidecar/runtime/` | 56 jars incl. `library-jvm-4.8.0.jar` |
 | Extension sandbox (Windows) | repo root: `node tools/package/build-sandbox.mjs` → `sidecar/target/cs3-sandbox.exe` | Compiled from `sidecar/sandbox/Cs3Sandbox.cs` with the .NET Framework `csc.exe` that ships with Windows; `bun run setup` builds it. Without it Windows refuses to run extensions (§5) |
 | Provider bridge | repo root: `mvn -f sidecar/bridge/pom.xml package` → `sidecar/runtime/cs3-provider-bridge.jar`; or `node tools/package/build-bridge.mjs` (no JitPack) | |
 
 ### 3.1 Tests
 
-- **All main-process suites:** `bun run test` (~580 cases across 42 suites; Node type-stripping; or `bun run test:electron`).
-- **Fast:** `bun run test --fast` (skips slow; 120 suites, ~66 s, measured 2026-10-08). CI uses this.
+- **All main-process suites:** `bun run test` (249 suites auto-discovered, `--list` 2026-12-17; case count not re-measured; Node type-stripping; or `bun run test:electron`).
+- **Fast:** `bun run test --fast` (skips the 2 slow suites; 247 run; ~66 s, measured 2026-10-08, time not re-measured). CI uses this.
 - **List:** `bun run test --list` for the current set. Suites are auto-discovered (`*.test.mts`); `PRESET_ALIASES` in `scripts/test-runner.mjs` are shortcuts. Do not trust counts written here.
 - **Single file:** `node --experimental-strip-types <path>.test.mts` works for most pure tests in `electron/` and `src/`. Some `src/` files need `bun` (§3.2).
 - Presets (`bun run test <name>`): `issues` (21, pure) · `registry` (9, temp dirs) · `recovery` (12, pure) · `torrent-contents` (24, pure) · `sidecar-log` (20, pure) · `cache` (10, no ffmpeg) · `links` (15, no ffmpeg) · `webview` (21, pure) · `torrent-metadata` (28, temp dirs) · `source-scope` (17) · `ott` (19, pure) · `native-providers` (50, pure; stubs `setHttpFetch`) · `resume` (17, pure) · `resume-window` (10, real sockets) · `reachability` (2, lexical) · `startup-profile` (7, blocks the loop for real) · `startup-queue` (9, real timers) · `settings-level` (8) · `dead-rows` (8, pure) · `proxy` (40 on 2026-12-17, previously 11, stubbed origin) · `subtitles` (16) · `media` (71, no ffmpeg) · `playbackEngine` (21 on 2026-12-17, previously 3, stubbed origin) · `pipeline` (29 on 2026-12-17, previously 28, 24 and 17, real ffmpeg; skips without it) · `export` (13, pure) · `direct-sources` (13, pure) · `ytdlp` (16, pure) · `repositories` (9, pure, fetches nothing) · `jobs` (23, pure, gated runners, no JVM) · `saved-searches` (9, temp dirs) · `settings-search` (13) · `metadata` (92, pure) · `metadata-merge` (34) · `metadata-sources` (39, stubbed transport) · `metadata-display` (19) · `download-identity` (20 on 2026-12-17, previously 18) · `native` (12, spawns real mpv; skips without it) · `ipc` (runs first; pins every channel diff).
@@ -144,7 +144,7 @@ Working directory is `desktop/` unless noted.
 ```
 RENDERER (React 19, src/)   App.tsx · views/{Home,Search,Detail,Library,Settings} · components/VideoPlayer …
         │ contextBridge, allow-listed, typed (electron/preload.ts)
-MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 404 ipcMain.handle calls (384 on 2026-12-09)
+MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 404 ipcMain.handle calls (2026-12-17; 384 on 2026-12-09)
   ├─ Datastore           cs3_datastore.json in app.getPath('userData')
   ├─ ContentService      search → MetadataProvider → getSources → IndexerRegistry → startStream → TorrentEngine
   ├─ PluginManager       Sidecar Supervisor ──► JVM process (JSON-RPC over stdio) · WebView host

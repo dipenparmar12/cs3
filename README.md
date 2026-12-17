@@ -146,12 +146,12 @@ Sidecar build (from `sidecar/`): `mvn package`.
 
 ```powershell
 cd desktop
-bun run test --fast    # main-process suites that CI runs (~66 s)
-bun run test           # all main-process suites (~580 cases across ~42 suites)
+bun run test --fast    # main-process suites that CI runs (247 suites, ~66 s measured 2026-10-08)
+bun run test           # all main-process suites (249 suites)
 bun run test --list    # list the suites and presets
 
 cd ..\sidecar
-mvn test               # JVM sidecar unit tests (60 test methods)
+mvn test               # JVM sidecar unit tests (61 test methods)
 ```
 
 Some end-to-end harnesses need network access and live providers and are not part of CI. They are described in `AGENTS.md` §3.1. Those harnesses fetch from third-party sites; run them only where you are allowed to.
