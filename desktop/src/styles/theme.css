@@ -1,28 +1,84 @@
 /* ===========================================================================
-   Modern Appearance, Light Palette, Glass Material System, Compact Sidebar
-   & Horizontal Rail styles.
-   Loaded after index.css, sources.css, profiles.css and ui.css so semantic
-   overrides and material recipes apply consistently across all surfaces.
+   CS3 Modern Appearance System — Classic & Glass × Dark & Light
+   F4: Material & Luminance Elevation  |  F5: Optical Typography & Geometry
+   F6: Motion & Transitions            |  F7: WCAG AA Accent & Status Tokens
+   Loaded after index.css, sources.css, profiles.css and ui.css.
    =========================================================================== */
 
 :root {
-  /* Default semantic tokens (Classic Dark baseline) */
-  --shell-solid: var(--bg-sidebar);
-  --shell-tint: rgba(16, 20, 31, 0.84);
-  --shell-blur: 18px;
-  --overlay-solid: var(--surface-overlay);
-  --overlay-tint: rgba(24, 30, 44, 0.92);
-  --overlay-blur: 20px;
-  --glass-edge-top: rgba(255, 255, 255, 0.08);
-  --glass-edge-bottom: rgba(0, 0, 0, 0.22);
-  --smoke-backdrop: rgba(0, 0, 0, 0.55);
-  --sidebar-width-expanded: 240px;
-  --sidebar-width-compact: 64px;
+  /* F5: Optical font stack (bundled Inter + Windows Segoe UI Variable, zero network fetch) */
+  --font-family: "Segoe UI Variable Text", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  /* F5: Harmonized radius system (dialog 12, card 8, control 6, inner/chip 4) */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --control-radius: 6px;
+  --control-radius-compact: 6px;
+
+  /* F6: Calibrated motion curves & durations */
+  --duration-fast: 140ms;
+  --duration-normal: 200ms;
+  --duration-slow: 280ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0, 0, 0, 1);
+  --ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --transition: background-color var(--duration-fast) var(--ease-standard),
+                border-color var(--duration-fast) var(--ease-standard),
+                color var(--duration-fast) var(--ease-standard);
+
+  /* F7: WCAG AA calibrated text, accent & semantic status tokens (Dark baseline) */
+  --text-main: #edeff4;
+  --text-primary: var(--text-main);
+  --text-muted: #a8b0bd;
+  --text-subtle: #8a93a3;
   --text-on-accent: #ffffff;
   --text-on-media: #f8fafc;
-  --media-scrim: linear-gradient(180deg, rgba(10, 14, 22, 0.25) 0%, rgba(10, 14, 22, 0.82) 100%);
-  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-light: #6ea8ff;
+  --accent-subtle: rgba(110, 168, 255, 0.13);
+  --control-selected-bg: var(--accent-subtle);
+  --control-focus-ring: 0 0 0 2px #8fb8ff;
+
+  --status-success: #34d399;
+  --status-success-bg: rgba(52, 211, 153, 0.12);
+  --status-warning: #fbbf24;
+  --status-warning-bg: rgba(251, 191, 36, 0.12);
+  --status-error: #f87171;
+  --status-error-bg: rgba(248, 113, 113, 0.12);
+
+  /* F2: Appearance-aware skeleton & empty-poster tokens (Dark) */
+  --skeleton-base: rgba(255, 255, 255, 0.055);
+  --skeleton-shine: rgba(255, 255, 255, 0.055);
+
+  /* F4: Elevation, glass material & noise tokens (Dark baseline) */
+  --shell-solid: var(--bg-sidebar);
+  --shell-tint: rgba(22, 27, 34, 0.78);
+  --shell-blur: 20px;
+  --overlay-solid: #1d242e;
+  --overlay-tint: rgba(29, 36, 46, 0.86);
+  --overlay-blur: 28px;
+  --popover-solid: #242c38;
+  --popover-tint: rgba(36, 44, 56, 0.90);
+  --popover-blur: 24px;
+  --edge-top: rgba(255, 255, 255, 0.07);
+  --edge-bottom: rgba(0, 0, 0, 0.35);
+  --smoke-backdrop: rgba(8, 10, 16, 0.45);
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 22px -6px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 18px 40px -10px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.35);
+
+  --sidebar-width-expanded: 240px;
+  --sidebar-width-compact: 64px;
+  --media-scrim: linear-gradient(180deg, rgba(10, 14, 22, 0.22) 0%, rgba(10, 14, 22, 0.84) 100%);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 }
 
 /* ===========================================================================
@@ -33,54 +89,67 @@
 
   --bg-dark: #f4f5f7;
   --bg-card: #ffffff;
-  --bg-card-hover: #f0f3f8;
-  --bg-sidebar: #eceff4;
+  --bg-card-hover: #f1f4f9;
+  --bg-sidebar: #edf0f5;
   --bg-input: #ffffff;
 
   --surface-base: var(--bg-dark);
-  --surface-sunken: var(--bg-sidebar);
+  --surface-sunken: #eceff4;
   --surface-raised: var(--bg-card);
   --surface-hover: var(--bg-card-hover);
   --surface-overlay: #ffffff;
-  --surface-subtle: rgba(15, 23, 42, 0.035);
+  --surface-subtle: rgba(15, 23, 42, 0.04);
 
   --accent-primary: #2563eb;
   --accent-hover: #1d4ed8;
-  --accent-light: #1e40af;
-  --text-main: #18202c;
-  --text-muted: #475569;
-  --text-subtle: #64748b;
+  --accent-light: #1d4ed8;
+  --accent-subtle: rgba(37, 99, 235, 0.10);
 
-  --status-success: #059669;
-  --status-warning: #d97706;
+  --text-main: #1a212b;
+  --text-primary: var(--text-main);
+  --text-muted: #4a5568;
+  --text-subtle: #5f6b7a;
+
+  --status-success: #047857;
+  --status-success-bg: rgba(4, 120, 87, 0.12);
+  --status-warning: #b45309;
+  --status-warning-bg: rgba(180, 83, 9, 0.12);
   --status-error: #dc2626;
-  --border-color: #d8dee9;
+  --status-error-bg: rgba(220, 38, 38, 0.12);
+
+  --border-color: #d8dee8;
   --border-subtle: rgba(15, 23, 42, 0.08);
   --border-default: var(--border-color);
   --border-strong: rgba(15, 23, 42, 0.16);
 
-  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.07);
-  --shadow-md: 0 10px 24px -6px rgba(15, 23, 42, 0.12);
-  --shadow-lg: 0 20px 44px -12px rgba(15, 23, 42, 0.18);
+  --skeleton-base: rgba(15, 23, 42, 0.065);
+  --skeleton-shine: rgba(15, 23, 42, 0.055);
+
+  /* Light mode uses soft layered shadows, never muddy dark ones */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 1px 3px rgba(15, 23, 42, 0.06), 0 10px 24px -8px rgba(15, 23, 42, 0.14);
+  --shadow-lg: 0 2px 6px rgba(15, 23, 42, 0.06), 0 16px 36px -10px rgba(15, 23, 42, 0.18);
 
   --control-bg: #ffffff;
-  --control-bg-hover: #f1f5f9;
-  --control-bg-active: #e2e8f0;
+  --control-bg-hover: #f3f5f9;
+  --control-bg-active: #e7ecf3;
   --control-border: #cbd5e1;
   --control-border-hover: #94a3b8;
   --control-text: var(--text-main);
-  --control-placeholder: #64748b;
-  --control-focus-ring: 0 0 0 2px rgba(37, 99, 235, 0.45);
-  --control-ambient-hover: rgba(15, 23, 42, 0.06);
-  --control-ambient-active: rgba(15, 23, 42, 0.11);
-  --control-selected-bg: rgba(37, 99, 235, 0.12);
+  --control-placeholder: #5f6b7a;
+  --control-focus-ring: 0 0 0 2px #2563eb;
+  --control-ambient-hover: rgba(15, 23, 42, 0.05);
+  --control-ambient-active: rgba(15, 23, 42, 0.09);
+  --control-selected-bg: var(--accent-subtle);
 
-  --shell-solid: #eceff4;
-  --shell-tint: rgba(240, 243, 248, 0.84);
+  --shell-solid: #edf0f5;
+  --shell-tint: rgba(255, 255, 255, 0.80);
   --overlay-solid: #ffffff;
-  --overlay-tint: rgba(255, 255, 255, 0.92);
-  --glass-edge-top: rgba(255, 255, 255, 0.72);
-  --glass-edge-bottom: rgba(15, 23, 42, 0.09);
+  --overlay-tint: rgba(255, 255, 255, 0.88);
+  --popover-solid: #ffffff;
+  --popover-tint: rgba(255, 255, 255, 0.92);
+  --edge-top: rgba(255, 255, 255, 0.88);
+  --edge-bottom: rgba(15, 23, 42, 0.08);
   --smoke-backdrop: rgba(15, 23, 42, 0.32);
   --scrollbar-thumb: rgba(15, 23, 42, 0.18);
   --scrollbar-thumb-hover: rgba(15, 23, 42, 0.32);
@@ -92,7 +161,7 @@
 }
 
 :root[data-appearance="light"] .ui-dialog__foot {
-  background: rgba(15, 23, 42, 0.03);
+  background: rgba(15, 23, 42, 0.025);
 }
 
 :root[data-appearance="light"] .ui-dialog__close:hover {
@@ -100,53 +169,82 @@
 }
 
 /* ===========================================================================
-   2. Glass Visual Style (Dark & Light)
+   2. Glass Visual Style — Luminance Elevation (Dark) & Soft Depth (Light)
    =========================================================================== */
 :root[data-style="glass"][data-appearance="dark"] {
-  --bg-dark: #101319;
-  --bg-sidebar: #141821;
-  --bg-card: #1b202a;
-  --bg-card-hover: #232a37;
-  --bg-input: #1c222e;
-  --surface-overlay: #202634;
-  --border-color: rgba(255, 255, 255, 0.09);
+  --bg-dark: #0e1116;          /* Layer 0: Canvas */
+  --bg-sidebar: #161b22;       /* Layer 1: Shell / Card / Row */
+  --bg-card: #161b22;
+  --bg-card-hover: #1c222b;
+  --bg-input: #191f28;
+  --surface-overlay: #1d242e;  /* Layer 2: Dialog / Inspector */
+  --surface-sunken: #12161d;
+  --border-color: rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.15);
-  --shell-solid: #141821;
-  --shell-tint: rgba(20, 24, 33, 0.84);
-  --overlay-solid: #202634;
-  --overlay-tint: rgba(28, 34, 46, 0.92);
-  --glass-edge-top: rgba(255, 255, 255, 0.09);
-  --glass-edge-bottom: rgba(0, 0, 0, 0.25);
-  --smoke-backdrop: rgba(8, 10, 16, 0.45);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --shell-solid: #161b22;
+  --shell-tint: rgba(22, 27, 34, 0.78);
+  --overlay-solid: #1d242e;
+  --overlay-tint: rgba(29, 36, 46, 0.86);
+  --popover-solid: #242c38;
+  --popover-tint: rgba(36, 44, 56, 0.90);
 }
 
 :root[data-style="glass"][data-appearance="light"] {
-  --bg-dark: #f2f4f8;
-  --bg-sidebar: #e9edf4;
-  --bg-card: #ffffff;
-  --bg-card-hover: #f4f6fa;
-  --surface-overlay: #ffffff;
-  --border-color: rgba(15, 23, 42, 0.09);
+  --bg-dark: #f5f6f8;          /* Layer 0: Canvas */
+  --bg-sidebar: #fbfbfc;       /* Layer 1: Shell / Card / Row */
+  --bg-card: #fbfbfc;
+  --bg-card-hover: #f3f5f8;
+  --bg-input: #ffffff;
+  --surface-overlay: #ffffff;  /* Layer 2/3: Dialog / Popover */
+  --surface-sunken: #eff1f5;
+  --border-color: rgba(15, 23, 42, 0.08);
   --border-subtle: rgba(15, 23, 42, 0.06);
-  --border-strong: rgba(15, 23, 42, 0.14);
-  --shell-solid: #e9edf4;
-  --shell-tint: rgba(235, 239, 246, 0.84);
+  --border-strong: rgba(15, 23, 42, 0.13);
+
+  --shell-solid: #fbfbfc;
+  --shell-tint: rgba(255, 255, 255, 0.80);
   --overlay-solid: #ffffff;
-  --overlay-tint: rgba(255, 255, 255, 0.93);
+  --overlay-tint: rgba(255, 255, 255, 0.88);
+  --popover-solid: #ffffff;
+  --popover-tint: rgba(255, 255, 255, 0.92);
 }
 
-/* Reduced transparency material: smaller blur, higher opacity */
+/* Reduced transparency lowers blur radius cleanly */
 :root[data-style="glass"][data-material="reduced"] {
   --shell-blur: 8px;
   --overlay-blur: 10px;
+  --popover-blur: 8px;
 }
 
-/* Shell & chrome material in Glass */
+/* Shared material surfaces in Glass (Shell, Dialogs, Popovers — NEVER per-card) */
 :root[data-style="glass"] .sidebar,
 :root[data-style="glass"] .navbar {
   background: var(--shell-solid);
   border-color: var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--edge-top);
+}
+
+:root[data-style="glass"] .ui-dialog,
+:root[data-style="glass"] .ssp {
+  background: var(--overlay-solid);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--edge-top),
+              inset 0 -1px 0 var(--edge-bottom),
+              var(--shadow-lg);
+  position: relative;
+}
+
+:root[data-style="glass"] .hover-menu__list,
+:root[data-style="glass"] .hover-preview-popup,
+:root[data-style="glass"] .source-export__menu,
+:root[data-style="glass"] .ott-side-menu {
+  background: var(--popover-solid);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--edge-top),
+              inset 0 -1px 0 var(--edge-bottom),
+              var(--shadow-md);
 }
 
 @supports (backdrop-filter: blur(1px)) {
@@ -155,45 +253,130 @@
   :root[data-style="glass"][data-material="reduced"] .sidebar,
   :root[data-style="glass"][data-material="reduced"] .navbar {
     background: var(--shell-tint);
-    backdrop-filter: blur(var(--shell-blur)) saturate(1.18);
+    backdrop-filter: blur(var(--shell-blur)) saturate(1.08);
   }
 
   :root[data-style="glass"][data-material="full"] .ui-dialog,
-  :root[data-style="glass"][data-material="reduced"] .ui-dialog {
+  :root[data-style="glass"][data-material="reduced"] .ui-dialog,
+  :root[data-style="glass"][data-material="full"] .ssp,
+  :root[data-style="glass"][data-material="reduced"] .ssp {
     background: var(--overlay-tint);
-    backdrop-filter: blur(var(--overlay-blur)) saturate(1.2);
-    border-top-color: var(--glass-edge-top);
-    border-bottom-color: var(--glass-edge-bottom);
+    backdrop-filter: blur(var(--overlay-blur)) saturate(1.08);
   }
 
+  :root[data-style="glass"][data-material="full"] .hover-menu__list,
+  :root[data-style="glass"][data-material="full"] .hover-preview-popup,
+  :root[data-style="glass"][data-material="full"] .source-export__menu,
+  :root[data-style="glass"][data-material="full"] .ott-side-menu {
+    background: var(--popover-tint);
+    backdrop-filter: blur(var(--popover-blur)) saturate(1.08);
+  }
+
+  /* Subtle frosted monochrome noise on elevated Glass dialogs only */
+  :root[data-style="glass"][data-material="full"] .ui-dialog::after,
+  :root[data-style="glass"][data-material="full"] .ssp::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    mix-blend-mode: overlay;
+    opacity: 0.5;
+    background: var(--noise);
+  }
+
+  /* Smoke modal backdrop */
   :root[data-style="glass"][data-material="full"] .modal-overlay,
-  :root[data-style="glass"][data-material="full"] .ui-modal-backdrop {
+  :root[data-style="glass"][data-material="full"] .ui-modal-backdrop,
+  :root[data-style="glass"][data-material="full"] .ssp-backdrop {
     background: var(--smoke-backdrop);
     backdrop-filter: blur(4px);
   }
 }
 
-/* Glass poster-first cards: calmer borderless framing */
+/* Glass poster-first media cards: borderless, no double hover container */
 :root[data-style="glass"] .poster-card {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 
-:root[data-style="glass"] .poster-card:hover {
-  background: var(--surface-subtle);
-  border-color: var(--border-subtle);
+:root[data-style="glass"] .poster-card:hover,
+:root[data-style="glass"] .poster-card:focus-visible,
+:root[data-style="glass"] .poster-card--active-hover {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: translateY(-2px);
 }
 
-:root[data-style="glass"] .poster-card__media,
-:root[data-style="glass"] .poster-card .poster-wrap {
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+:root[data-style="glass"] .poster-card:hover .poster-container:not(:has(.poster-image--empty)),
+:root[data-style="glass"] .poster-card:focus-visible .poster-container:not(:has(.poster-image--empty)) {
+  box-shadow: var(--shadow-md);
 }
 
-/* Glass tactile press feedback on buttons */
-:root[data-style="glass"] .btn:active:not(:disabled) {
-  transform: scale(0.985);
+/* ===========================================================================
+   3. F6 Motion & Transitions (Root-scoped theme switch + dialog/popover enter)
+   =========================================================================== */
+:root.theme-ready body,
+:root.theme-ready .sidebar,
+:root.theme-ready .navbar,
+:root.theme-ready .main-content {
+  transition: background-color var(--duration-normal) var(--ease-standard),
+              color var(--duration-normal) var(--ease-standard),
+              border-color var(--duration-normal) var(--ease-standard);
+}
+
+@keyframes cs3-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cs3-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ui-dialog,
+.ssp {
+  animation: cs3-dialog-enter var(--duration-normal) var(--ease-decelerate);
+}
+
+.hover-menu__list,
+.source-export__menu,
+.ott-side-menu {
+  animation: cs3-popover-enter var(--duration-fast) var(--ease-decelerate);
+  transform-origin: top;
+}
+
+/* Unified tactile button press */
+.btn {
+  transition: transform 80ms var(--ease-accelerate),
+              background-color var(--duration-fast) var(--ease-standard),
+              border-color var(--duration-fast) var(--ease-standard),
+              color var(--duration-fast) var(--ease-standard),
+              box-shadow var(--duration-fast) var(--ease-standard);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Focus ring with crisp visibility */
+:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
 }
 
 /* Subtle modern scrollbars */
@@ -216,7 +399,7 @@
 }
 
 /* ===========================================================================
-   3. Accessibility: Reduced Motion & Forced Colors
+   4. Accessibility: Reduced Motion, Solid Material & Forced Colors
    =========================================================================== */
 :root[data-motion="reduced"] *,
 :root[data-motion="reduced"] *::before,
@@ -227,10 +410,18 @@
   scroll-behavior: auto !important;
 }
 
+:root[data-motion="reduced"] .ui-dialog::after,
+:root[data-motion="reduced"] .ssp::after,
+:root[data-material="solid"] .ui-dialog::after,
+:root[data-material="solid"] .ssp::after {
+  display: none;
+}
+
 @media (forced-colors: active) {
   .sidebar,
   .navbar,
   .ui-dialog,
+  .ssp,
   .modal-overlay {
     backdrop-filter: none !important;
     background: Canvas !important;
@@ -240,10 +431,10 @@
 }
 
 /* ===========================================================================
-   4. Adaptive / Collapsible Sidebar
+   5. Adaptive / Collapsible Sidebar (F3 + F9)
    =========================================================================== */
 .sidebar {
-  transition: width 150ms var(--ease-standard), min-width 150ms var(--ease-standard);
+  transition: width 180ms var(--ease-standard), min-width 180ms var(--ease-standard);
 }
 
 .sidebar__header-row {
@@ -265,11 +456,39 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .sidebar__collapse-btn:hover {
   background: var(--control-ambient-hover);
   color: var(--text-main);
+}
+
+.nav-item {
+  position: relative;
+  font-weight: 450;
+}
+
+.nav-item:hover {
+  background-color: var(--control-ambient-hover) !important;
+  color: var(--text-main) !important;
+}
+
+.nav-item--active {
+  background-color: var(--accent-subtle) !important;
+  color: var(--text-main) !important;
+  font-weight: 500 !important;
+}
+
+.nav-item--active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--accent-primary);
 }
 
 .sidebar--compact {
@@ -299,7 +518,6 @@
   position: relative;
 }
 
-.sidebar--compact .nav-item .badge,
 .sidebar--compact .nav-item .nav-badge {
   position: absolute;
   top: 2px;
@@ -310,27 +528,38 @@
   padding: 0 4px;
 }
 
+/* F9: Contrast-safe neutral OTT mark with 2px brand indicator */
 .sidebar-ott-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: #fff;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: var(--surface-raised);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+  border-left: 2.5px solid var(--ott-brand-accent, var(--accent-primary));
   flex: 0 0 auto;
 }
 
 /* ===========================================================================
-   5. Shared Horizontal Rail
+   6. Shared Horizontal Rail (F8: Stable reserved slot, no layout shift)
    =========================================================================== */
 .h-rail__controls {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   margin-left: auto;
+  min-width: 60px;
+  justify-content: flex-end;
+}
+
+.h-rail__controls--hidden {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .h-rail__nav-btn {
@@ -353,7 +582,7 @@
 }
 
 .h-rail__nav-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.32;
   cursor: default;
 }
 
@@ -361,13 +590,8 @@
   scroll-snap-type: x proximity;
 }
 
-.h-rail__track--dragging {
-  cursor: grabbing;
-  user-select: none;
-}
-
 /* ===========================================================================
-   6. Appearance Settings Preview
+   7. Appearance Settings Preview
    =========================================================================== */
 .appearance-preview {
   display: grid;
@@ -444,6 +668,7 @@
   color: var(--text-main);
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
 .appearance-style-card:hover {
@@ -452,11 +677,11 @@
 
 .appearance-style-card--selected {
   border-color: var(--accent-primary);
-  background: var(--control-selected-bg);
+  background: var(--accent-subtle);
 }
 
 .appearance-style-card__title {
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--text-base);
 }
 
