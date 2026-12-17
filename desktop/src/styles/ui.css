@@ -786,3 +786,9 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 }
 .ui-menu__switch.is-on { background: var(--accent-primary); }
 .ui-menu__switch.is-on .ui-menu__switch-thumb { transform: translateX(12px); }
+
+/* A toggled icon button (filter bar open, etc.) reads as on, not as a hover. */
+.btn-icon[aria-pressed='true'] {
+  color: var(--accent-light);
+  background: var(--accent-bg);
+}

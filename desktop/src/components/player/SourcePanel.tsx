@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
+import { Button, Chip } from '../ui';
 import { CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   X, Play, RefreshCw, Loader2, Users, HardDrive, Check, AlertTriangle, Download, Filter,
   Square, Link2,
@@ -470,18 +471,17 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             heading={mediaContext?.title || 'Sources'}
             compact
           />
-          <button
-            className={`icon-button${showFilterBar ? ' active' : ''}`}
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={Filter}
+            className={showFilterBar ? 'is-active' : undefined}
             onClick={toggleFilterBar}
             title="Filter and sort sources"
             aria-label="Filter sources"
             aria-pressed={showFilterBar}
-          >
-            <Filter size={16} />
-          </button>
-          <button className="icon-button" onClick={onClose} aria-label="Close source list">
-            <X size={16} />
-          </button>
+          />
+          <Button variant="ambient" iconOnly icon={X} onClick={onClose} aria-label="Close source list" />
         </div>
       </header>
 
@@ -503,10 +503,10 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
               {groups.map((group) => {
                 const isPlayingGroup = group.origin === playingOrigin;
                 return (
-                  <button
+                  <Chip
                     key={group.origin}
-                    type="button"
-                    className={`chip source-picker__group-chip player-panel__group-chip${
+                    size="compact"
+                    className={`source-picker__group-chip player-panel__group-chip${
                       isPlayingGroup ? ' player-panel__group-chip--playing' : ''
                     }`}
                     onClick={() => jumpToGroup(group.origin)}
@@ -514,7 +514,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                   >
                     {isPlayingGroup && <span className="player-panel__group-dot" aria-hidden="true" />}
                     {group.origin} <span>{group.total}</span>
-                  </button>
+                  </Chip>
                 );
               })}
             </div>
@@ -548,14 +548,14 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 </span>
                 <strong>{sources.length} found</strong>
                 {onCancelSearch && (
-                  <button
-                    type="button"
-                    className="player-panel__search-pill"
+                  <Button
+                    size="compact"
+                    icon={Square}
                     onClick={onCancelSearch}
                     title="Stop searching and keep sources already found"
                   >
-                    <Square size={10} fill="currentColor" /> Stop
-                  </button>
+                    Stop
+                  </Button>
                 )}
               </div>
               {totalIndexers > 0 && (
@@ -578,14 +578,14 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             </>
           ) : (
             <div className="player-panel__search-row">
-              <button
-                type="button"
-                className="player-panel__search-pill"
+              <Button
+                size="compact"
+                icon={RefreshCw}
                 onClick={onRefresh}
                 title="Re-check this title's providers (keeps existing sources)"
               >
-                <RefreshCw size={12} /> Refresh
-              </button>
+                Refresh
+              </Button>
               <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
               {walk && <span className="player-panel__search-badge">{providerCoverage(walk)}</span>}
             </div>
@@ -650,28 +650,29 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                       <span className="source-group__count">{group.total}</span>
                     </button>
                     {onRefreshOrigin && (
-                      <button
-                        type="button"
-                        className="source-group__refresh"
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={RefreshCw}
+                        className={isRefreshing ? 'spin' : undefined}
                         onClick={() => onRefreshOrigin(group.origin)}
                         disabled={Boolean(refreshingOrigin)}
                         title={`Refresh ${group.origin} sources (clears cached links)`}
                         aria-label={`Refresh ${group.origin} sources`}
-                      >
-                        <RefreshCw size={12} className={isRefreshing ? 'spin' : undefined} />
-                      </button>
+                      />
                     )}
                     {onRemoveOrigin && (
-                      <button
-                        type="button"
-                        className="source-group__refresh"
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={X}
                         onClick={() => onRemoveOrigin(group.origin)}
                         disabled={Boolean(refreshingOrigin)}
                         title={`Remove ${group.origin} results`}
                         aria-label={`Remove ${group.origin} results`}
-                      >
-                        <X size={12} />
-                      </button>
+                      />
                     )}
                   </div>
                   {!folded && (

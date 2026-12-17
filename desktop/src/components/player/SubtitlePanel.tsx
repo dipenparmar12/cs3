@@ -19,7 +19,7 @@ import {
   Move,
 } from 'lucide-react';
 import type { SavedSubtitle } from '../../../electron/subtitles/subtitleLibrary';
-import { Chip } from '../ui';
+import { Button, Chip } from '../ui';
 import type { SubtitleFindResult, SubtitleSearchResult } from '../../../electron/subtitleService';
 import {
   DEFAULT_SUBTITLE_STYLE,
@@ -615,12 +615,11 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                 { value: 'center', label: 'Center', Icon: AlignCenter },
                 { value: 'right', label: 'Right', Icon: AlignRight },
               ] as const).map(({ value, label, Icon }) => (
-                <button
+                <Chip
                   key={value}
-                  type="button"
+                  size="compact"
                   disabled={isBitmapTrack}
-                  className={`sub-choice${(style.horizontalAlign ?? 'center') === value ? ' sub-choice--on' : ''}`}
-                  aria-pressed={(style.horizontalAlign ?? 'center') === value}
+                  selected={(style.horizontalAlign ?? 'center') === value}
                   onClick={() =>
                     updateStyle({
                       horizontalAlign: value as SubtitleHorizontalAlign,
@@ -629,7 +628,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   }
                 >
                   <Icon size={13} aria-hidden /> {label}
-                </button>
+                </Chip>
               ))}
             </div>
           </div>
@@ -660,14 +659,13 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
           </div>
 
           <div className="subtitle-panel__config-footer">
-            <button
-              type="button"
-              className="sub-choice"
+            <Button
+              size="compact"
               disabled={isBitmapTrack}
               onClick={() => updateStyle({ position: 0, horizontalAlign: 'center', positionX: 0.5 })}
             >
               Reset position
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -699,16 +697,16 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   preset.patch.background === style.background &&
                   (preset.patch.weight ?? style.weight) === style.weight;
                 return (
-                  <button
+                  <Chip
                     key={preset.id}
-                    type="button"
+                    size="compact"
                     disabled={isBitmapTrack}
-                    className={`sub-preset${active ? ' sub-preset--on' : ''}`}
+                    selected={active}
                     title={preset.description}
                     onClick={() => updateStyle(preset.patch)}
                   >
-                    <span className="sub-preset__name">{preset.label}</span>
-                  </button>
+                    {preset.label}
+                  </Chip>
                 );
               })}
             </div>
@@ -884,14 +882,9 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
           {/* Reset */}
           <div className="subtitle-panel__config-footer">
-            <button
-              type="button"
-              className="sub-choice"
-              disabled={isBitmapTrack}
-              onClick={() => updateStyle(DEFAULT_SUBTITLE_STYLE)}
-            >
+            <Button size="compact" disabled={isBitmapTrack} onClick={() => updateStyle(DEFAULT_SUBTITLE_STYLE)}>
               Reset appearance
-            </button>
+            </Button>
           </div>
         </div>
       )}
