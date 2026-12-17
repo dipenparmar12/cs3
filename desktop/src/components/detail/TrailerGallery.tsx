@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Eraser, Film, Loader2, Play, Search } from 'lucide-react';
 import { DetailSection, SectionAction } from './DetailSection';
 import { CollectionDialog } from './CollectionDialog';
-import { HorizontalRailControls, useHorizontalRail } from '../ui/HorizontalRail';
+import { HorizontalRail } from '../ui/HorizontalRail';
 
 import { Poster } from '../Poster';
 import type { TitleVideo } from '../../types/metadata';
@@ -121,30 +121,16 @@ const VideoRailGroup: React.FC<{
   label: string;
   videos: TitleVideo[];
   onPlay: (video: TitleVideo) => void;
-}> = ({ heading, label, videos, onPlay }) => {
-  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
-  useEffect(() => {
-    measure();
-  }, [videos.length, measure]);
-  return (
-    <div className="video-group">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-        {heading ? <h3 className="video-group__heading">{heading}</h3> : <span />}
-        <HorizontalRailControls
-          label={label}
-          overflow={overflow}
-          onPrev={scrollPrev}
-          onNext={scrollNext}
-        />
-      </div>
-      <div className="video-rail h-rail__track" ref={trackRef}>
-        {videos.map((video) => (
-          <VideoCard key={video.id} video={video} onPlay={onPlay} />
-        ))}
-      </div>
-    </div>
-  );
-};
+}> = ({ heading, label, videos, onPlay }) => (
+  <div className="video-group">
+    {heading && <h3 className="video-group__heading">{heading}</h3>}
+    <HorizontalRail label={label} trackClassName="video-rail" itemCount={videos.length}>
+      {videos.map((video) => (
+        <VideoCard key={video.id} video={video} onPlay={onPlay} />
+      ))}
+    </HorizontalRail>
+  </div>
+);
 
 export const TrailerGallery: React.FC<TrailerGalleryProps> = ({
   videos,

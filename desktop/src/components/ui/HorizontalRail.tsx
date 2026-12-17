@@ -2,53 +2,19 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { computeRailOverflow, computeRailStep, type RailOverflowState } from '../../utils/horizontalRail';
 
-export interface HorizontalRailControlsProps {
+export interface HorizontalRailProps {
+  /** Accessible label for the rail (used in "Previous in <label>" / "Next in <label>"). */
   label: string;
-  overflow: RailOverflowState;
-  onPrev: () => void;
-  onNext: () => void;
+  /** Track class name (e.g. "home-rail", "credit-rail", "video-rail"). */
+  trackClassName: string;
+  /** Re-measures overflow whenever item count changes. */
+  itemCount?: number;
+  children: React.ReactNode;
 }
-
-export const HorizontalRailControls: React.FC<HorizontalRailControlsProps> = ({
-  label,
-  overflow,
-  onPrev,
-  onNext,
-}) => {
-  return (
-    <span
-      className={overflow.overflows ? 'h-rail__controls' : 'h-rail__controls h-rail__controls--hidden'}
-      aria-hidden={!overflow.overflows || undefined}
-    >
-      <button
-        type="button"
-        className="h-rail__nav-btn"
-        onClick={onPrev}
-        disabled={!overflow.overflows || !overflow.canScrollPrev}
-        tabIndex={overflow.overflows ? 0 : -1}
-        aria-label={`Previous in ${label}`}
-        title={`Previous in ${label}`}
-      >
-        <ChevronLeft size={16} aria-hidden />
-      </button>
-      <button
-        type="button"
-        className="h-rail__nav-btn"
-        onClick={onNext}
-        disabled={!overflow.overflows || !overflow.canScrollNext}
-        tabIndex={overflow.overflows ? 0 : -1}
-        aria-label={`Next in ${label}`}
-        title={`Next in ${label}`}
-      >
-        <ChevronRight size={16} aria-hidden />
-      </button>
-    </span>
-  );
-};
 
 /**
  * Shared controller hook for horizontal rails: tracks overflow via ResizeObserver
- * and scroll events (coalesced with rAF) and exposes page-step navigation.
+ * and scroll events (coalesced with rAF) and exposes gap-aware, RTL-safe page-step navigation.
  */
 export function useHorizontalRail() {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -122,3 +88,63 @@ export function useHorizontalRail() {
 
   return { trackRef, overflow, scrollPrev, scrollNext, measure };
 }
+
+/**
+ * Modern horizontal rail with vertically-centered floating circular prev/next
+ * buttons on each side of the track. Buttons appear only when scrollable in
+ * that direction and never shift surrounding layout.
+ */
+export const HorizontalRail: React.FC<HorizontalRailProps> = ({
+  label,
+  trackClassName,
+  itemCount,
+  children,
+}) => {
+  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
+
+  useEffect(() => {
+    measure();
+  }, [itemCount, measure]);
+
+  return (
+    <div className="h-rail">
+      <button
+        type="button"
+        className={
+          overflow.canScrollPrev
+            ? 'h-rail__edge-btn h-rail__edge-btn--prev'
+            : 'h-rail__edge-btn h-rail__edge-btn--prev h-rail__edge-btn--hidden'
+        }
+        onClick={scrollPrev}
+        disabled={!overflow.canScrollPrev}
+        tabIndex={overflow.canScrollPrev ? 0 : -1}
+        aria-hidden={!overflow.canScrollPrev || undefined}
+        aria-label={`Previous in ${label}`}
+        title={`Previous in ${label}`}
+      >
+        <ChevronLeft size={20} strokeWidth={2.2} aria-hidden />
+      </button>
+
+      <div className={`${trackClassName} h-rail__track`} ref={trackRef}>
+        {children}
+      </div>
+
+      <button
+        type="button"
+        className={
+          overflow.canScrollNext
+            ? 'h-rail__edge-btn h-rail__edge-btn--next'
+            : 'h-rail__edge-btn h-rail__edge-btn--next h-rail__edge-btn--hidden'
+        }
+        onClick={scrollNext}
+        disabled={!overflow.canScrollNext}
+        tabIndex={overflow.canScrollNext ? 0 : -1}
+        aria-hidden={!overflow.canScrollNext || undefined}
+        aria-label={`Next in ${label}`}
+        title={`Next in ${label}`}
+      >
+        <ChevronRight size={20} strokeWidth={2.2} aria-hidden />
+      </button>
+    </div>
+  );
+};

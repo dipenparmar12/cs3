@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { BookOpen, ExternalLink, Info, Loader2, Users } from 'lucide-react';
 import { DetailSection } from './DetailSection';
 import { CollectionDialog } from './CollectionDialog';
-import { HorizontalRailControls, useHorizontalRail } from '../ui/HorizontalRail';
+import { HorizontalRail } from '../ui/HorizontalRail';
 
 import { Poster } from '../Poster';
 import type { CreditPerson, ExtendedMetadata, ProductionNote } from '../../types/metadata';
@@ -222,10 +222,6 @@ export const TitleCast: React.FC<TitleCastProps> = ({
   const answered = answeringSources(metadata?.outcomes);
 
   const [viewAll, setViewAll] = useState(false);
-  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
-  useEffect(() => {
-    measure();
-  }, [cast.length, section, measure]);
 
   if (section === 'fallback') {
     return (
@@ -264,17 +260,9 @@ export const TitleCast: React.FC<TitleCastProps> = ({
       icon={<Users size={16} />}
       count={cast.length}
       className="detail-facts--cast"
-      actions={
-        <HorizontalRailControls
-          label="Cast"
-          overflow={overflow}
-          onPrev={scrollPrev}
-          onNext={scrollNext}
-        />
-      }
       onViewAll={cast.length > 8 ? () => setViewAll(true) : undefined}
     >
-      <div className="credit-rail h-rail__track" ref={trackRef}>
+      <HorizontalRail label="Cast" trackClassName="credit-rail" itemCount={cast.length}>
         {cast.map((person, index) => (
           <PersonCard
             key={`${person.name}:${person.character ?? ''}:${index}`}
@@ -282,7 +270,7 @@ export const TitleCast: React.FC<TitleCastProps> = ({
             onSelect={onSelectPerson}
           />
         ))}
-      </div>
+      </HorizontalRail>
       {viewAll && (
         <CollectionDialog title="Cast" count={cast.length} icon={<Users size={18} />} layout="people" onClose={() => setViewAll(false)}>
           {cast.map((person, index) => (

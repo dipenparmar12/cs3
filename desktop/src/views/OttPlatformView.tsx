@@ -13,7 +13,7 @@ import { useFlash } from '../utils/useFlash';
 import { acknowledgeAdult, isAdultAcknowledged } from '../utils/adultNotice';
 import { filterAdultItems } from '../utils/adultContent';
 import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
-import { HorizontalRailControls, useHorizontalRail } from '../components/ui/HorizontalRail';
+import { HorizontalRail } from '../components/ui/HorizontalRail';
 
 const OttRailRow: React.FC<{
   title: string;
@@ -22,30 +22,18 @@ const OttRailRow: React.FC<{
   itemCount: number;
   children: React.ReactNode;
   footer?: React.ReactNode;
-}> = ({ title, headerLeft, headerRight, itemCount, children, footer }) => {
-  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
-  useEffect(() => {
-    measure();
-  }, [itemCount, measure]);
-  return (
-    <section className="home-row">
-      <header>
-        {headerLeft}
-        <HorizontalRailControls
-          label={title}
-          overflow={overflow}
-          onPrev={scrollPrev}
-          onNext={scrollNext}
-        />
-        {headerRight}
-      </header>
-      <div className="home-rail h-rail__track" ref={trackRef}>
-        {children}
-      </div>
-      {footer}
-    </section>
-  );
-};
+}> = ({ title, headerLeft, headerRight, itemCount, children, footer }) => (
+  <section className="home-row">
+    <header>
+      {headerLeft}
+      {headerRight}
+    </header>
+    <HorizontalRail label={title} trackClassName="home-rail" itemCount={itemCount}>
+      {children}
+    </HorizontalRail>
+    {footer}
+  </section>
+);
 
 /**
  * One OTT platform, as a destination.
