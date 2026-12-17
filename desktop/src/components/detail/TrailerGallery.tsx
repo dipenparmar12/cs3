@@ -216,7 +216,7 @@ export const TrailerGallery: React.FC<TrailerGalleryProps> = ({
       {grouped.trailerGroups.map((group) => (
         <VideoRailGroup
           key={group.heading ?? 'all'}
-          heading={group.heading}
+          heading={group.heading ?? undefined}
           label={group.heading ?? 'Trailers & videos'}
           videos={group.videos}
           onPlay={onPlay}

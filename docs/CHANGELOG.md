@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-17
 
+- `16:51` **fix(media)** — Pass an absent trailer group heading as an optional prop so ungrouped trailers typecheck and keep their fallback label.
 - `16:50` **fix(ui)** — Fixed screenshot-audited Light/Glass regressions: removed navbar/sidebar `backdrop-filter` modal clipping, themed `ui-menu__list`, isolated Video Player/source panel/saved-source menu and Detail Hero dark contexts, purged rgba-white/light-hex text across About/Episodes/Behind the Scenes/Ratings/Detail Nav, fixed OTT & Built-in Sources inputs, calmed Cast placeholders, omitted `0 min per episode`, adopted `HorizontalRail` in Cast/Trailers/OTT with hover-only scrollbars, and compacted Library Saved Pages filters.
 - `16:49` **feat(media)** — Recover inline JSON HLS and DASH manifests with bounded parsing and same-origin checks on reload. Added moving live windows and a real VOD decode fixture.
 - `16:43` **feat(media)** — Cancel superseded player and trailer preparations, share probes until their last viewer leaves, and bound manifest and segment reads even if the origin ignores Range. Refreshes supersede stale cache writes.
