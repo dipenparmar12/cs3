@@ -29,6 +29,7 @@ import {
   type SourceNodeDetails,
 } from './inspectorModel';
 import './uiInspector.css';
+import { Button } from '../ui';
 
 /**
  * The Developer mode UI inspector: point at anything, learn which component
@@ -161,20 +162,7 @@ const CopyButton: React.FC<{ value: string; label?: string; onCopied: (what: str
   label = 'Copy',
   onCopied,
 }) => (
-  <button
-    type="button"
-    className="ui-inspector__icon"
-    title={label}
-    aria-label={label}
-    onClick={() => {
-      void navigator.clipboard.writeText(value).then(
-        () => onCopied('Copied'),
-        () => onCopied('Copy failed')
-      );
-    }}
-  >
-    <Copy size={12} />
-  </button>
+  <Button variant="ambient" iconOnly icon={Copy} className="ui-inspector__icon" title={label} aria-label={label} onClick={() => { void navigator.clipboard.writeText(value).then( () => onCopied('Copied'), () => onCopied('Copy failed') ); }} />
 );
 
 const Section: React.FC<{
@@ -496,31 +484,8 @@ export const UiInspector: React.FC = () => {
           <header className="ui-inspector__head">
             <span className="ui-inspector__title">UI Inspector</span>
             <div className="ui-inspector__head-actions">
-              <button
-                type="button"
-                className="ui-inspector__icon"
-                onClick={() => {
-                  const parent = selection.element.parentElement;
-                  if (parent && parent !== document.documentElement) select(parent);
-                }}
-                aria-label="Select parent element"
-                title="Parent element (Alt+↑)"
-              >
-                <ArrowUpToLine size={13} />
-              </button>
-              <button
-                type="button"
-                className="ui-inspector__icon"
-                disabled={!selection.element.firstElementChild}
-                onClick={() => {
-                  const child = selection.element.firstElementChild;
-                  if (child) select(child);
-                }}
-                aria-label="Select first child element"
-                title="First child (Alt+↓)"
-              >
-                <ArrowDownToLine size={13} />
-              </button>
+              <Button variant="ambient" iconOnly icon={ArrowUpToLine} className="ui-inspector__icon" onClick={() => { const parent = selection.element.parentElement; if (parent && parent !== document.documentElement) select(parent); }} aria-label="Select parent element" title="Parent element (Alt+↑)" />
+              <Button variant="ambient" iconOnly icon={ArrowDownToLine} className="ui-inspector__icon" disabled={!selection.element.firstElementChild} onClick={() => { const child = selection.element.firstElementChild; if (child) select(child); }} aria-label="Select first child element" title="First child (Alt+↓)" />
               <button
                 type="button"
                 className={`ui-inspector__icon${pinned ? ' ui-inspector__icon--on' : ''}`}
@@ -536,15 +501,7 @@ export const UiInspector: React.FC = () => {
               >
                 {pinned ? <Pin size={14} /> : <PinOff size={14} />}
               </button>
-              <button
-                type="button"
-                className="ui-inspector__icon"
-                onClick={() => setSelection(null)}
-                aria-label="Close the inspector"
-                title="Close (Esc)"
-              >
-                <X size={15} />
-              </button>
+              <Button variant="ambient" iconOnly icon={X} className="ui-inspector__icon" onClick={() => setSelection(null)} aria-label="Close the inspector" title="Close (Esc)" />
             </div>
           </header>
 
@@ -802,9 +759,7 @@ export const UiInspector: React.FC = () => {
               <option value="system">Default app</option>
             </select>
             <span className="ui-inspector__spacer" />
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPicking(true)}>
-              <Crosshair size={13} /> Inspect another
-            </button>
+            <Button size="compact" icon={Crosshair} onClick={() => setPicking(true)}>Inspect another</Button>
             <button
               type="button"
               className="btn btn-primary btn-sm"

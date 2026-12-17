@@ -3,6 +3,7 @@ import { LayoutList, Loader2 } from 'lucide-react';
 import type { DiscoveryRow } from '../../../electron/cs3/discovery';
 import { useDismissable } from '../../utils/useDismissable';
 import { setRowVisible } from '../../utils/homeRows';
+import { Button } from '../ui';
 
 /**
  * Which rows the home screen shows, ticked on the home screen.
@@ -108,9 +109,7 @@ export const RowPicker: React.FC<{
           )}
 
           <div className="row-picker__foot">
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => onChange([])}>
-              Show every row
-            </button>
+            <Button size="compact" onClick={() => onChange([])}>Show every row</Button>
           </div>
         </div>
       )}

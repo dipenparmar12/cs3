@@ -258,7 +258,7 @@ export const ReviewsAndExplanations: React.FC<ReviewsAndExplanationsProps> = ({
                 Discover reviews, ending explanations, story breakdowns, analysis, and recaps
                 publicly available across YouTube, Dailymotion, and the web.
               </p>
-              <Button variant="prominent" icon={Sparkles} className="reviews-section__search-btn" onClick={() => void handleSearch(false)}>
+              <Button variant="prominent" icon={Sparkles}  className="reviews-section__search-btn" onClick={() => void handleSearch(false)}>
                 Search Reviews &amp; Explanations
               </Button>
             </div>

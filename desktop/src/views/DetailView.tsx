@@ -2425,24 +2425,8 @@ const DetailSectionNav: React.FC = () => {
         </button>
       ))}
       <span className="detail-nav__sep" aria-hidden />
-      <button
-        type="button"
-        className="detail-nav__link detail-nav__link--icon"
-        title="Collapse every section"
-        aria-label="Collapse every section"
-        onClick={() => setSectionsCollapsed(present, true)}
-      >
-        <ChevronsDownUp size={14} />
-      </button>
-      <button
-        type="button"
-        className="detail-nav__link detail-nav__link--icon"
-        title="Expand every section"
-        aria-label="Expand every section"
-        onClick={() => setSectionsCollapsed(present, false)}
-      >
-        <ChevronsUpDown size={14} />
-      </button>
+      <Button variant="ambient" iconOnly icon={ChevronsDownUp} className="detail-nav__link detail-nav__link--icon" title="Collapse every section" aria-label="Collapse every section" onClick={() => setSectionsCollapsed(present, true)} />
+      <Button variant="ambient" iconOnly icon={ChevronsUpDown} className="detail-nav__link detail-nav__link--icon" title="Expand every section" aria-label="Expand every section" onClick={() => setSectionsCollapsed(present, false)} />
     </nav>
   );
 };

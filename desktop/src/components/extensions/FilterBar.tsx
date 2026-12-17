@@ -5,6 +5,7 @@ import { isAdultTag, type FacetOption, type StatusFilter } from './useExtensionF
 import { SearchInput, Select } from '../ui';
 import { FlagIcon } from '../FlagIcon';
 import { getLanguageFlag } from '../../utils/languageFlag';
+import { Button } from '../ui';
 
 /**
  * Search, status, and the multi-select tag filter.
@@ -135,10 +136,7 @@ export const FilterBar: React.FC<Props> = ({
         )}
 
         {activeCount > 0 && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onReset}>
-            <X size={12} />
-            Clear {activeCount}
-          </button>
+          <Button size="compact" icon={X} onClick={onReset}>Clear {activeCount}</Button>
         )}
       </div>
 

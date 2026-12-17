@@ -927,14 +927,7 @@ export const TrailerPopup: React.FC<{
 
           {/* Center Play button when paused */}
           {stage.phase === 'ready' && !isPlaying && countdown === null && (
-            <button
-              type="button"
-              className="trailer-popup__center-play"
-              onClick={togglePlay}
-              aria-label="Play"
-            >
-              <Play size={28} fill="currentColor" />
-            </button>
+            <Button variant="ambient" iconOnly icon={Play} className="trailer-popup__center-play" onClick={togglePlay} aria-label="Play" />
           )}
 
           {/* Custom Player Controls - mounted across all phases */}

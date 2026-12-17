@@ -684,15 +684,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   {/* In selection mode a press on the poster selects; Play would start a film. */}
                   {!selection.active && (
                     <div className="poster-overlay">
-                      <button
-                        type="button"
-                        className="play-button-overlay"
-                        aria-label={`Play ${entry.title}`}
-                        title={progressByKey.get(entry.key) ? 'Resume' : 'Play'}
-                        onClick={(e) => playEntry(entry, e)}
-                      >
-                        <Play size={17} fill="#fff" />
-                      </button>
+                      <Button variant="ambient" iconOnly icon={Play} className="play-button-overlay" aria-label={`Play ${entry.title}`} title={progressByKey.get(entry.key) ? 'Resume' : 'Play'} onClick={(e) => playEntry(entry, e)} />
                     </div>
                   )}
                   {/*
@@ -702,18 +694,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     actions row out through the card's border.
                   */}
                   {!selection.active && (
-                    <button
-                      type="button"
-                      className="library-card__remove"
-                      aria-label={`Remove ${entry.title} from library`}
-                      title="Remove from library"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        remove(entry);
-                      }}
-                    >
-                      <X size={14} aria-hidden />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={X} className="library-card__remove" aria-label={`Remove ${entry.title} from library`} title="Remove from library" onClick={(e) => { e.stopPropagation(); remove(entry); }} />
                   )}
                   {!selection.active && entry.sources && entry.sources.length > 0 && (
                     <button
@@ -764,7 +745,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                               size="compact"
                               icon={BookmarkCheck}
                               iconOnly
-                              className="library-card__icon-btn"
+                               className="library-card__icon-btn"
                               aria-label={`List status for ${entry.title}: ${BUCKET_LABELS[entry.status]}`}
                               title={`Status: ${BUCKET_LABELS[entry.status]} — click to move`}
                             />
@@ -1116,15 +1097,7 @@ const SavedPages: React.FC<{
                             <Play size={11} /> {savedSourceName(playback)}
                           </Button>
                           {onRemovePlayback && (
-                            <button
-                              type="button"
-                              className="saved-source-pill__remove"
-                              onClick={() => onRemovePlayback(bookmark, playback)}
-                              title="Remove this saved source"
-                              aria-label={`Remove ${savedSourceName(playback)}`}
-                            >
-                              <X size={11} />
-                            </button>
+                            <Button variant="ambient" iconOnly icon={X} className="saved-source-pill__remove" onClick={() => onRemovePlayback(bookmark, playback)} title="Remove this saved source" aria-label={`Remove ${savedSourceName(playback)}`} />
                           )}
                         </span>
                       ))}
@@ -1142,33 +1115,12 @@ const SavedPages: React.FC<{
                       <Play size={13} fill="currentColor" /> {savedPlaybackLabel(bookmark)}
                     </button>
                   ) : (
-                    <button
-                      className="icon-button"
-                      onClick={() => onOpen(bookmark)}
-                      title="Open this page again"
-                      aria-label={`Open ${bookmark.title}`}
-                    >
-                      <Play size={14} />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={Play} className="icon-button" onClick={() => onOpen(bookmark)} title="Open this page again" aria-label={`Open ${bookmark.title}`} />
                   )}
                   {onSearch && bookmark.origin.searchQuery && (
-                    <button
-                      className="icon-button"
-                      onClick={() => onSearch(bookmark.origin.searchQuery!)}
-                      title={`Search “${bookmark.origin.searchQuery}” again`}
-                      aria-label="Run the original search again"
-                    >
-                      <Search size={14} />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={Search} className="icon-button" onClick={() => onSearch(bookmark.origin.searchQuery!)} title={`Search “${bookmark.origin.searchQuery}” again`} aria-label="Run the original search again" />
                   )}
-                  <button
-                    className="icon-button"
-                    onClick={() => onRemove(bookmark)}
-                    title="Remove from saved pages"
-                    aria-label={`Remove ${bookmark.title}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <Button variant="ambient" iconOnly icon={Trash2} className="icon-button" onClick={() => onRemove(bookmark)} title="Remove from saved pages" aria-label={`Remove ${bookmark.title}`} />
                 </div>
               </li>
             );

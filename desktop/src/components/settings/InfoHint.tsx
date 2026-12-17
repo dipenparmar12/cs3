@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import { useDismissable } from '../../utils/useDismissable';
+import { Button } from '../ui';
 
 /**
  * The explanation for one setting, out of the way until asked for.
@@ -32,17 +33,7 @@ export const InfoHint: React.FC<{ children: React.ReactNode; label?: string }> =
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
-      <button
-        type="button"
-        className="hint__button"
-        aria-label={label}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-      >
-        <Info size={13} />
-      </button>
+      <Button variant="ambient" iconOnly icon={Info} className="hint__button" aria-label={label} aria-expanded={open} onClick={() => setOpen((value) => !value)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} />
       {open && (
         <span className="hint__bubble" role="tooltip">
           {children}

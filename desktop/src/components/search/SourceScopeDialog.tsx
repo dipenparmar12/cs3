@@ -50,6 +50,7 @@ import {
   type ScopeIntent,
   type SelectionImpact,
 } from './sourceScopeModel';
+import { Button } from '../ui';
 
 export type { CheckState, ChosenSource, Facets, FacetSelection, Row };
 
@@ -762,15 +763,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
         <header className="scope-modal__head">
           <div className="scope-modal__head-left">
             {viewMode === 'explorer' && (
-              <button
-                type="button"
-                className="scope-modal__back-btn"
-                onClick={() => setViewMode('guided')}
-                title="Back to source lists and filters"
-                aria-label="Back to source lists"
-              >
-                <ArrowLeft size={16} />
-              </button>
+              <Button variant="ambient" iconOnly icon={ArrowLeft}  className="scope-modal__back-btn" onClick={() => setViewMode('guided')} title="Back to source lists and filters" aria-label="Back to source lists" />
             )}
             <div className="scope-modal__title-row">
               <h2 id="scope-modal-title">
@@ -794,14 +787,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
           </div>
 
           <div className="scope-modal__head-actions">
-            <button
-              className="scope-modal__close"
-              onClick={onClose}
-              aria-label="Close search sources"
-              title="Close (Esc)"
-            >
-              <X size={18} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} className="scope-modal__close" onClick={onClose} aria-label="Close search sources" title="Close (Esc)" />
           </div>
         </header>
 
@@ -1069,9 +1055,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                   type="search"
                 />
                 {inputValue && (
-                  <button onClick={handleInputClear} aria-label="Clear the source filter">
-                    <X size={14} />
-                  </button>
+                  <Button variant="ambient" iconOnly icon={X} onClick={handleInputClear} aria-label="Clear the source filter" />
                 )}
               </div>
 
@@ -1237,9 +1221,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                 Reset
               </button>
             )}
-            <button type="button" className="btn btn-primary" onClick={onClose}>
-              Done
-            </button>
+            <Button variant="prominent" onClick={onClose}>Done</Button>
           </div>
         </footer>
 
@@ -1248,14 +1230,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
             <Check size={14} className="scope-modal__feedback-icon" />
             <span>{feedbackToast}</span>
             {onDismissFeedback && (
-              <button
-                type="button"
-                className="scope-modal__feedback-close"
-                onClick={onDismissFeedback}
-                aria-label="Dismiss notice"
-              >
-                <X size={12} />
-              </button>
+              <Button variant="ambient" iconOnly icon={X} className="scope-modal__feedback-close" onClick={onDismissFeedback} aria-label="Dismiss notice" />
             )}
           </div>
         )}

@@ -13,6 +13,7 @@ import { ProgressBar } from './primitives';
 import { useExtensionJobs, type ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
 import { plainMessage } from '../../utils/experienceMode';
+import { Button } from '../ui';
 
 const KIND_LABEL: Record<ExtensionJob['kind'], string> = {
   install: 'Install',
@@ -83,20 +84,10 @@ export const JobRow: React.FC<{
         ) : null}
       </span>
       {job.state === 'queued' ? (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm btn-icon"
-          aria-label={`Cancel ${job.label}`}
-          title="Cancel"
-          onClick={() => onCancel(job.id)}
-        >
-          <X size={12} />
-        </button>
+        <Button variant="ambient" iconOnly icon={X}  size="compact" aria-label={`Cancel ${job.label}`} title="Cancel" onClick={() => onCancel(job.id)} />
       ) : null}
       {job.state === 'failed' || job.state === 'cancelled' ? (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRetry(job.id)}>
-          <RotateCcw size={12} /> Retry
-        </button>
+        <Button size="compact" icon={RotateCcw} onClick={() => onRetry(job.id)}>Retry</Button>
       ) : null}
     </li>
   );
@@ -170,18 +161,7 @@ export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) =
           </button>
         ) : null}
         {finished > 0 ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm btn-icon"
-            aria-label="Clear finished"
-            title="Clear finished"
-            onClick={() => {
-              setOpen(false);
-              void clearFinished(hideUpdates ? 'other' : undefined);
-            }}
-          >
-            <X size={13} />
-          </button>
+          <Button variant="ambient" iconOnly icon={X}  size="compact" aria-label="Clear finished" title="Clear finished" onClick={() => { setOpen(false); void clearFinished(hideUpdates ? 'other' : undefined); }} />
         ) : null}
       </div>
     </aside>

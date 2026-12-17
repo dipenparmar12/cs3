@@ -4,6 +4,7 @@ import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { Badge, Toggle } from './primitives';
 import type { NativeProviderSummary } from '../../types/plugin';
 import { describeError } from '../../utils/errors';
+import { Button } from '../ui';
 
 /**
  * The providers compiled into the app, and the one control each of them has.
@@ -189,16 +190,7 @@ export const BuiltInSources: React.FC = () => {
               {/* Only an addon can be removed. A built-in has nowhere to go —
                   offering Remove on one would be a button that cannot work. */}
               {provider.id.startsWith('addon:') || provider.id.startsWith('server:') ? (
-                <button
-                  type="button"
-                  className="ext-builtin__remove"
-                  title={`Remove ${provider.name}`}
-                  aria-label={`Remove ${provider.name}`}
-                  disabled={busy === provider.id}
-                  onClick={() => void removeAddon(provider.id)}
-                >
-                  <Trash2 size={15} />
-                </button>
+                <Button variant="ambient" iconOnly icon={Trash2} className="ext-builtin__remove" title={`Remove ${provider.name}`} aria-label={`Remove ${provider.name}`} disabled={busy === provider.id} onClick={() => void removeAddon(provider.id)} />
               ) : null}
             </div>
           </li>

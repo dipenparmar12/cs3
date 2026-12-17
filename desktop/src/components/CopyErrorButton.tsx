@@ -3,6 +3,7 @@ import { useFlash } from '../utils/useFlash';
 import { Check, ChevronDown, ClipboardCopy, FileText } from 'lucide-react';
 import { useDismissable } from '../utils/useDismissable';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
+import { Button } from './ui';
 
 /**
  * Copies a failure in a form someone else can act on — at one of two sizes.
@@ -98,18 +99,7 @@ export const CopyErrorButton: React.FC<{
         <span>{copied === 'current' ? 'Copied' : copied === 'full' ? 'Copied full' : label}</span>
       </button>
 
-      <button
-        type="button"
-        className={`copy-error copy-error--more${compact ? ' copy-error--compact' : ''}`}
-        onClick={() => setMenuOpen((open) => !open)}
-        disabled={busy}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        aria-label="Other report options"
-        title="Other report options"
-      >
-        <ChevronDown size={12} />
-      </button>
+      <Button variant="ambient" iconOnly icon={ChevronDown} className={`copy-error copy-error--more${compact ? ' copy-error--compact' : ''}`} onClick={() => setMenuOpen((open) => !open)} disabled={busy} aria-haspopup="menu" aria-expanded={menuOpen} aria-label="Other report options" title="Other report options" />
 
       {menuOpen && (
         <div className="copy-error__menu" role="menu">

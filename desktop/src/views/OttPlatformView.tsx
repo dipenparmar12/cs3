@@ -14,6 +14,7 @@ import { acknowledgeAdult, isAdultAcknowledged } from '../utils/adultNotice';
 import { filterAdultItems } from '../utils/adultContent';
 import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
 import { HorizontalRail } from '../components/ui/HorizontalRail';
+import { Button } from '../components/ui';
 
 const OttRailRow: React.FC<{
   title: string;
@@ -625,9 +626,7 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
           </header>
           <div className="ott-view__sensitive-cover">
             <p>Adult content. Hidden until you enable adult content for this session.</p>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={revealAdult}>
-              Enable adult content for this session
-            </button>
+            <Button size="compact" onClick={revealAdult}>Enable adult content for this session</Button>
           </div>
         </section>
       );
@@ -783,9 +782,7 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
               aria-label={`Search ${platform.name}`}
             />
             {query && (
-              <button type="button" onClick={() => setQuery('')} aria-label="Clear">
-                <X size={14} />
-              </button>
+              <Button variant="ambient" iconOnly icon={X} onClick={() => setQuery('')} aria-label="Clear" />
             )}
             <button type="submit" className="ott-view__search-go">
               Search

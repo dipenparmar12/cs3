@@ -8,6 +8,7 @@ import { rowPosition, suggestionRows, type SuggestionRowKind } from '../utils/su
 import type { SavedSearchSummary } from '../../electron/savedSearches';
 import { isAdultMedia } from '../utils/adultContent';
 import { useAdultMode } from '../utils/useAdultMode';
+import { Button } from './ui';
 
 /**
  * The panel under the search box: what you searched before, and what you
@@ -190,33 +191,9 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
               </span>
             </button>
             {isSaved && onRunFreshSearch && (
-              <button
-                type="button"
-                className="search-suggest__action-btn"
-                title={`Run live search for "${entry.query}"`}
-                aria-label={`Run live search for ${entry.query}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onRunFreshSearch(entry.query);
-                }}
-              >
-                <Search size={12} />
-              </button>
+              <Button variant="ambient" iconOnly icon={Search}  className="search-suggest__action-btn" title={`Run live search for "${entry.query}"`} aria-label={`Run live search for ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRunFreshSearch(entry.query); }} />
             )}
-            <button
-              type="button"
-              className="search-suggest__remove"
-              aria-label={`Remove ${entry.query} from history`}
-              title={`Remove ${entry.query}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onRemoveHistory(entry);
-              }}
-            >
-              <X size={12} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} className="search-suggest__remove" aria-label={`Remove ${entry.query} from history`} title={`Remove ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRemoveHistory(entry); }} />
           </div>
         );
       })}
