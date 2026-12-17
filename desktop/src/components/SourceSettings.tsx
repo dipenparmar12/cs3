@@ -198,7 +198,9 @@ export const SourceSettings: React.FC = () => {
       }
     };
 
-    const concurrency = Math.min(3, configs.length);
+    // Every site is its own host, so they do not compete: three at a time made a
+    // list with a dozen dead sites cost a dozen 20 s timeouts divided by three.
+    const concurrency = Math.min(12, configs.length);
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
     setTestingAll(false);
