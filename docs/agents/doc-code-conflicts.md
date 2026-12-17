@@ -16,6 +16,7 @@ Scope of this audit: identifiers, file paths, numeric constants, and key binding
 | 8 | `README.md` (earlier draft): Cloudflare WebView bridge "in development" | Built: off-screen `BrowserWindow` solver with cookie harvest | `electron/cs3/webViewHost.ts`, `clearance.ts` | Fixed in `README.md` |
 | 9 | `README.md` (earlier draft): setup via `tools/fetch_toolchain.mjs` | Setup is `bun run setup` (`tools/package/doctor.mjs --fix`) | `desktop/package.json` `scripts.setup` | Fixed in `README.md` |
 | 10 | `docs/agents/media.md` and `AGENTS.md`: segment-read deadline 8 s "in `fetchBytes`" | The 8 s value is correct; the probe deadline lives in the media path around `main.ts` | `electron/main.ts` (probe `8_000`) | Value confirmed; location left as written |
+| 12 | `AGENTS.md` §4.3 table row for `src/components/ui/` lists `FacetMenu` among the ui components | `FacetMenu` is in `src/components/FacetMenu.tsx`, not in `ui/`. `design-system.md` gives the correct path | `src/components/FacetMenu.tsx` | Doc kept: `design-system.md` is correct. `AGENTS.md` row left as a grouping; flagged here |
 | 11 | `AGENTS.md`: "ipcMain.handle calls: 404" | 404 exact `ipcMain.handle(` calls; 406 lines mention the string (includes comments) | `electron/main.ts` | Confirmed 404 |
 
 ## Confirmed as matching the code (no change needed)
@@ -27,6 +28,16 @@ Scope of this audit: identifiers, file paths, numeric constants, and key binding
 - Provider slots per provider: 4 (`electron/cs3/providerSlots.ts:14`).
 - Search session retention: 8 (`electron/searchSession.ts:143`).
 - Preload invoke channels: 404 (`electron/preload.ts`).
+- DHT default port 6882 (`electron/torrent/dhtNodeCache.ts`); aria2 preferred port 6800 (`electron/aria2Engine.ts`).
+- Library cap of 30 stored sources per title: `MAX_STORED_SOURCES` (`electron/cs3/libraryStore.ts:181`).
+- Profile lock: PIN/password length 1–128 (`src/types/profiles.ts:73–74`); 60 free attempts, first backoff 30 s, maximum 5 min (`electron/profiles/userProfiles.ts`).
+- Provider ranking default weight 0.4 for a maintainer `status` (`electron/cs3/providerRanking.ts:295`).
+- Sidecar RPC worker lanes `max(2, cores)` (`sidecar/.../Main.java:37`).
+- Progress push 250 ms (`electron/downloadService.ts:73`); datastore save debounce 250 ms (`electron/datastore.ts:59`).
+- Resume detail wait 4 s (`src/App.tsx:144`).
+- MediaProxy and torrent-server secrets are 16 random bytes (`electron/mediaProxy.ts:525`).
+- Played source recorded after ten seconds of playback: the code comment in `src/components/VideoPlayer.tsx` (~line 1009) says ten seconds. No named constant was found, so this is confirmed by comment only.
+- Button variants `default | prominent | ambient | destructive`, sizes `default | compact` (`src/components/ui/Button.tsx:21–22`). `SecretInput` is in `src/components/ui/` (exported from `index.ts`).
 - Domain files named in the docs exist: `HostBridge.kt`, `WebViewResolver.kt`, `Cs3Sandbox.cs`, `PlayerShortcutsPanel.tsx`, `NativeEngineStage.tsx`.
 
 ## Named in the docs but not in this repository (expected)
