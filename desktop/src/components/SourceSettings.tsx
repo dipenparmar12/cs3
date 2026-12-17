@@ -38,6 +38,17 @@ interface TestState {
   message?: string;
 }
 
+/**
+ * Sites that failed on every test run this was checked against (timeouts, name
+ * not resolved, HTTP 404) and are switched off. They are tucked behind "Show
+ * hidden sites" rather than removed, so they come back with one click once a
+ * site returns or the viewer's network allows it. A site the viewer switched on
+ * is never hidden. EXT Torrents is deliberately not listed: it stays in view.
+ */
+const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set([
+  'nyaa', 'bitsearch', 'therarbg', 'comet', 'knightcrawler', 'yts', 'animetosho',
+]);
+
 export const SourceSettings: React.FC = () => {
   const technical = useReveal('technical');
   const [configs, setConfigs] = useState<IndexerConfig[]>([]);
@@ -129,17 +140,23 @@ export const SourceSettings: React.FC = () => {
   };
 
 
+  const [showHidden, setShowHidden] = useState(false);
+  const isTucked = (c: IndexerConfig) => HIDDEN_BY_DEFAULT.has(c.id) && !c.enabled;
+  const tuckedCount = configs.filter(isTucked).length;
+  const shownConfigs = showHidden ? configs : configs.filter((c) => !isTucked(c));
+
   const [testingAll, setTestingAll] = useState(false);
   const [testingProgress, setTestingProgress] = useState<{ done: number; total: number } | null>(null);
 
   const enabledCount = configs.filter((c) => c.enabled).length;
-  const allEnabled = configs.length > 0 && enabledCount === configs.length;
+  const allEnabled = shownConfigs.length > 0 && shownConfigs.every((c) => c.enabled);
   const noneEnabled = enabledCount === 0;
 
   const toggleAll = async (enabled: boolean) => {
     const api = window.cloudstream;
     if (!api || configs.length === 0) return;
-    const next = configs.map((c) => ({ ...c, enabled }));
+    const shownIds = new Set(shownConfigs.map((c) => c.id));
+    const next = configs.map((c) => (shownIds.has(c.id) ? { ...c, enabled } : c));
     setConfigs(next);
     if (api.saveIndexerConfigs) {
       await api.saveIndexerConfigs(next);
@@ -153,13 +170,13 @@ export const SourceSettings: React.FC = () => {
 
   const testAllIndexers = async () => {
     const api = window.cloudstream;
-    if (!api || configs.length === 0 || testingAll) return;
+    if (!api || shownConfigs.length === 0 || testingAll) return;
     setTestingAll(true);
-    setTestingProgress({ done: 0, total: configs.length });
+    setTestingProgress({ done: 0, total: shownConfigs.length });
 
     setTests((prev) => {
       const next = { ...prev };
-      for (const c of configs) {
+      for (const c of shownConfigs) {
         next[c.id] = { running: true };
       }
       return next;
@@ -169,7 +186,7 @@ export const SourceSettings: React.FC = () => {
     let failCount = 0;
     let completed = 0;
 
-    const queue = [...configs];
+    const queue = [...shownConfigs];
     const worker = async () => {
       while (queue.length > 0) {
         const config = queue.shift();
@@ -194,13 +211,13 @@ export const SourceSettings: React.FC = () => {
           }));
         }
         completed++;
-        setTestingProgress({ done: completed, total: configs.length });
+        setTestingProgress({ done: completed, total: shownConfigs.length });
       }
     };
 
     // Every site is its own host, so they do not compete: three at a time made a
     // list with a dozen dead sites cost a dozen 20 s timeouts divided by three.
-    const concurrency = Math.min(12, configs.length);
+    const concurrency = Math.min(12, shownConfigs.length);
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
     setTestingAll(false);
@@ -422,7 +439,7 @@ export const SourceSettings: React.FC = () => {
               ? 'Reading the list…'
               : noneEnabled
                 ? 'None are switched on, so only your extensions are searched.'
-                : `${enabledCount} of ${configs.length} switched on.`
+                : `${enabledCount} of ${shownConfigs.length} switched on.`
           }
           note={
             testingAll && testingProgress ? (
@@ -476,6 +493,17 @@ export const SourceSettings: React.FC = () => {
                 >
                   Turn all off
                 </Button>
+                {tuckedCount > 0 && (
+                  <Button
+                    size="compact"
+                    variant="ambient"
+                    aria-pressed={showHidden}
+                    onClick={() => setShowHidden((v) => !v)}
+                    title="Sites that did not answer in testing and are switched off"
+                  >
+                    {showHidden ? 'Hide unreachable sites' : `Show ${tuckedCount} hidden sites`}
+                  </Button>
+                )}
                 <Button size="compact" variant="ambient" icon={RefreshCw} onClick={refresh} title="Read the sites’ status again">
                   Refresh
                 </Button>
@@ -483,7 +511,7 @@ export const SourceSettings: React.FC = () => {
             </div>
 
             <ul className="indexer-list">
-              {configs.map((config) => {
+              {shownConfigs.map((config) => {
                 const h = healthFor(config.id);
                 const test = tests[config.id];
                 return (
