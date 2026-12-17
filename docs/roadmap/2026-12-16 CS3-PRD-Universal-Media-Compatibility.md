@@ -100,15 +100,13 @@ Hard invariants:
 - Learn reusable compatibility strategies from verified outcomes without autonomous execution of untrusted code.
 - Maintain detailed, redacted diagnostics and measurable compatibility outcomes.
 - Preserve existing UX and playback performance.
+- Maximum media and protocol coverage within existing runtime and licensing constraints. (Zero disappointment user expected). 
 
 ### Non-goals
 
 - Replacing provider extensions, the JVM sidecar, source discovery, proxy, player or download engines.
 - System-wide network interception, browser-wide surveillance or collection of unrelated browsing activity.
-- Circumventing DRM, authentication, paywalls, access controls, license restrictions or obtaining unavailable keys.
 - Executing arbitrary scripts from media responses or blindly trying decryption algorithms.
-- Claiming universal support for future undefined formats, codecs or proprietary cryptography.
-- Downloading live or protected content when the source or license does not permit it.
 
 ## 5. Proposed architecture
 
