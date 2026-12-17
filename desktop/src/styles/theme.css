@@ -947,3 +947,44 @@
   color: var(--text-subtle);
   opacity: 1;
 }
+
+/* Detail hero actions use the shared Button (components/ui) for focus, disabled
+   and icon handling. The hero sits on a dark media backdrop in both palettes,
+   so its glass look is scoped here and outranks the shared ghost/secondary
+   surfaces it inherits from `.btn`. */
+.detail-hero .btn.detail-icon {
+  background: rgba(12, 15, 23, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+  box-shadow: none;
+}
+.detail-hero .btn.detail-icon:hover:not(:disabled),
+.detail-hero .btn.detail-icon:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: var(--text-main);
+}
+.detail-hero .btn.detail-icon--on {
+  color: #93c5fd;
+  border-color: rgba(147, 197, 253, 0.55);
+  background: rgba(59, 130, 246, 0.2);
+}
+.detail-hero .btn.detail-cta {
+  height: 46px;
+  padding: 0 1.1rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  color: var(--text-main);
+  font-size: 0.92rem;
+  font-weight: 600;
+  box-shadow: none;
+}
+.detail-hero .btn.detail-cta:hover:not(:disabled),
+.detail-hero .btn.detail-cta:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--text-main);
+}
