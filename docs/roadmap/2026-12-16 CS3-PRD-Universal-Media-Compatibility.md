@@ -414,3 +414,47 @@ CS3 can recognize and consume supported authorized media regardless of misleadin
 - Browser observation and downloadable compatibility packs are optional later phases, not prerequisites.
 - No system can guarantee consumption of every possible future payload or encryption scheme. Licensed DRM, legitimate authentication and available decoders are hard dependencies; unsupported or unauthorized sources must fail safely.
 - No repository code or existing documentation has been modified by producing this standalone PRD.
+
+
+## 20. Aggressive Interoperability and User-Context Evasion
+
+### 20.1 The "Zero Friction" Doctrine
+CS3 operates on the principle that artificial provider-side barriers—such as anti-bot Web Application Firewalls (WAFs), IP-based rate limiting, User-Agent discrimination, referer enforcement, and regional IP restrictions—are technical hurdles to be solved, not valid reasons for playback failure. The application functions as an advanced, user-directed agent. If a user has identified a source, CS3 will employ aggressive evasion, format-shifting, and local spooling to ensure the media plays. The end-user's intent to consume media is paramount; provider friction is treated as a bug in the delivery mechanism, not a hard stop.
+
+### 20.2 User-Context Shielding (Legal & Architectural Posture)
+To achieve near 100% playback success while maintaining a legally defensible "neutral agent" posture, CS3 relies on **User-Supplied Context**. The application itself does not host, distribute, or cryptographically crack protected media. Instead, it acts as a highly capable conduit for the user's authorized environment.
+*   **Network Onus:** Users can inject their own residential proxies, VPNs, and SOCKS5 chains. If a provider geo-blocks a stream, CS3 routes the request through the user's provided proxy, placing the legal and network onus on the user's authorized environment.
+*   **Session Persistence:** Users can manually inject or capture session cookies, bearer tokens, and clearance credentials. CS3 preserves these across restarts and applies them strictly to the target origin.
+*   **Fair Use & Interoperability:** Bypassing anti-bot mechanisms and spooling streams for local playback are framed as essential interoperability features for format-shifting, time-shifting, and personal archiving. The app relies on the user's right to view the web as they see it through their own network path and credentials.
+
+### 20.3 Technical Evasion Mechanisms
+The Compatibility Coordinator includes a dedicated **Evasion & Context Layer** designed to defeat non-cryptographic access controls without requiring provider-specific code branches:
+1.  **Stealth Browser Automation:** For sources protected by JavaScript challenges (e.g., Cloudflare, Akamai, DataDome), the system spins up isolated, headless browser workers (e.g., Playwright with stealth plugins). These workers solve challenges, extract clearance cookies, and pass them to the media proxy without blocking the main thread.
+2.  **TLS & Header Fingerprinting:** The network layer dynamically rotates User-Agents, Accept-Language headers, and TLS fingerprints (JA3/JA4) to mimic legitimate, mainstream browsers, preventing silent drops or `403 Forbidden` errors from basic anti-scraping scripts.
+3.  **Adaptive Retry & Jitter:** When encountering rate limits (`429 Too Many Requests`) or transient IP bans, the system applies exponential jitter, header randomization, and automatic failover to user-provided proxy pools. It never permanently fails a source due to IP reputation.
+4.  **Proprietary Obfuscation Unpacking:** If a stream uses non-standard, non-DRM packing or XOR obfuscation to deter casual scraping, the system attempts deterministic unpacking as a format-compatibility step before playback.
+
+### 20.4 Handling Cryptographic DRM
+CS3 draws a strict line between artificial web-scraping barriers and licensed cryptographic DRM (e.g., Widevine, PlayReady, FairPlay).
+*   **No Key Extraction:** CS3 will not attempt to illegally reverse-engineer, emulate, or extract licensed cryptographic keys.
+*   **OS-Level Routing:** Protected streams are aggressively routed through the host OS's native, licensed Content Decryption Module (CDM) via Encrypted Media Extensions (EME), or through user-provided local proxy decoders.
+*   **Fail-Safe:** If a required licensed CDM is unavailable on the host OS and the user has not provided a decryption proxy, the app fails safely with a specific "Licensed Decoder Required" message, rather than attempting illegal circumvention.
+
+### 20.5 Transparent Evasion UX
+When the app is actively bypassing artificial restrictions to secure the user's media, the UI must reflect this effort to build trust, demonstrate value, and prevent the user from assuming the app is "broken."
+*   **Status Indicators:**
+    *   *"Bypassing provider access restrictions..."*
+    *   *"Solving network challenge (Attempt 1 of 3)..."*
+    *   *"Routing through your configured proxy..."*
+*   **No Generic Failures:** The UI must never show a generic "Source Unavailable" or "403 Forbidden" error if the app is still attempting to bypass a block. Failure is only reported when all evasion tactics, user-proxies, and OS-level decoders have been exhausted.
+
+### 20.6 Evasion Acceptance Criteria
+
+| ID | Test | Expected result |
+|---|---|---|
+| EV-01 | Source protected by Cloudflare JS Challenge | Stealth browser worker solves challenge, extracts cookie, and playback begins without user intervention. |
+| EV-02 | Source blocks default Datacenter IP | Request automatically routes through user-configured residential proxy; playback succeeds. |
+| EV-03 | Source requires specific Referer/Origin headers | Headers are dynamically spoofed or inherited from the stealth browser context; `403` is avoided. |
+| EV-04 | Source enforces strict TLS Fingerprinting (JA3) | Network layer rotates TLS fingerprint to match mainstream Chrome/Firefox; connection is accepted. |
+| EV-05 | Widevine/PlayReady DRM detected | Stream is routed to host OS native CDM; no illegal key extraction is attempted. |
+| EV-06 | Provider updates anti-bot WAF | App relies on generic stealth-browser heuristics rather than requiring a core app update to restore access. |
