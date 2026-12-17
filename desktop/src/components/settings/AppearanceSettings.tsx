@@ -42,7 +42,7 @@ export const AppearanceSettings: React.FC = () => {
 
         <SettingRow
           label="Visual style"
-          description="Classic keeps flat, traditional desktop surfaces. Modern adds calm ambient colour behind layered, translucent chrome."
+          description="Classic is flat. Modern adds layered, translucent surfaces."
           keywords="style classic modern glass theme"
         >
           <div className="appearance-style-grid" role="radiogroup" aria-label="Visual style">

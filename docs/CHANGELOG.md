@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `19:01` **feat(settings)** : One navigation: the settings page list is a single horizontal strip with title and search on one line (no second sidebar); page descriptions hidden; the sticky strip stays while scrolling.
+- `19:01` **docs(settings)** : Longest settings descriptions cut to one short line (eight rows, privacy, Regions); support banner copy one line.
 - `18:57` **feat(extensions)** : Browse cards: title row shows state only (installed, unverified, installing); category, language, shortcode and source move to the subtitle line; "verified" no longer badged on every card.
 - `18:57` **fix(ui)** : Recommended good-score text uses the accent-light token (~3.4:1 to 6:1+ contrast on dark and light). Settings → Appearance icon cards checked in both themes; minimise button on Button.
 - `18:54` **refactor(player)** : Play/pause, mute, fullscreen and episodes buttons on `Button` (aria-pressed); 33 raw buttons left, 4 with badges. Not checked in a real playback.
