@@ -863,6 +863,44 @@ test('a bounded JSON envelope plays the embedded HLS VOD using the original requ
   } finally { proxy.shutdown(); }
 });
 
+test('an opaque HLS master decodes separate audio and video through checked rendition routes', async () => {
+  const dir = path.join(WORK, 'renditions');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const track of ['audio', 'video']) {
+    execFileSync(FFMPEG!, [
+      '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+      ...(track === 'audio' ? ['sine=duration=4', '-c:a', 'aac']
+        : ['testsrc2=size=320x180:rate=15:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast']),
+      '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', path.join(dir, track + '.m3u8'),
+    ]);
+  }
+  const url = 'https://origin.example/film/art.jpg';
+  const master = ['#EXTM3U', '#EXT-X-VERSION:3',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180,CODECS="avc1.42E01E,mp4a.40.2",AUDIO="a"', 'video.m3u8',
+  ].join('\n');
+  const calls: string[] = [];
+  const proxy = new MediaProxy(async (source, options) => {
+    calls.push(source);
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'session');
+    if (source === url) return new Response(master, { headers: { 'Content-Type': 'image/jpeg' } });
+    assert.equal(options?.redirect, 'error');
+    return new Response(fs.readFileSync(path.join(dir, path.basename(source))));
+  });
+  try {
+    const result = await fixturePlayer(proxy, true).prepare({ url, headers: { Authorization: 'session' } });
+    assert.equal(result.capability.requiredStrategy, 'HLS_NATIVE');
+    assert.equal(result.capability.metadata?.audio[0].language, 'en');
+    assert.deepEqual(calls, [url]);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-xerror', ...hlsDemuxerOptions(), '-i', result.playbackUrl,
+      '-map', '0:v:0', '-map', '0:a:0', '-t', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    for (const track of ['audio', 'video']) assert.ok(calls.includes('https://origin.example/film/' + track + '0.ts'));
+  } finally { proxy.shutdown(); }
+});
+
 test('a real JPEG and a mislabeled login page are never sent to the transcoder', async () => {
   const jpeg = execFileSync(FFMPEG!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=32x32', '-frames:v', '1', '-f', 'mjpeg', '-']);
   for (const [kind, data] of [['image', jpeg], ['login', '<html>Sign in to watch</html>']] as const) {

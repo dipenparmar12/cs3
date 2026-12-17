@@ -3,7 +3,7 @@ import { classifyNonMedia, nonMediaReason } from './nonMediaResponse.ts';
 
 /** Only the active probe holds the body. Playback rechecks the manifest on every load. */
 export type ResponseEvidence =
-  | { transport: 'hls' | 'dash'; manifest: string }
+  | { transport: 'hls' | 'dash'; manifest: string; master?: true }
   | { failure: ProbeFailure };
 
 export const EVIDENCE_LIMIT = 64 * 1024;
@@ -31,10 +31,68 @@ function sameOriginResource(uri: string, base: URL): boolean {
   }
 }
 
+/** Consume whole attributes so a comma inside CODECS or NAME cannot hide another URI. */
+function attributes(line: string): Map<string, string> | null {
+  const fields = new Map<string, string>();
+  const attribute = /([A-Z0-9-]+)=("[^"\r\n]*"|[A-Za-z0-9.-]+)(?:,(?=.)|$)/y;
+  attribute.lastIndex = line.indexOf(':') + 1;
+  while (attribute.lastIndex < line.length) {
+    const match = attribute.exec(line);
+    if (!match || fields.has(match[1]) || fields.size >= 32 ||
+        (match[1] !== 'URI' && /URI\s*=/i.test(match[0]))) return null;
+    fields.set(match[1], match[2]);
+  }
+  return fields;
+}
+
+/** Only playlist references are legal here. The proxy validates each selected
+ * rendition as a media playlist before releasing it, including live reloads. */
+function checkMaster(text: string, base: URL): ResponseEvidence {
+  const resources = new Set<string>();
+  const groups = new Set<string>();
+  const referenced = new Set<string>();
+  function child(uri: string): boolean {
+    if (!sameOriginResource(uri, base) || resources.size >= 64) return false;
+    const key = new URL(uri, base);
+    key.hash = '';
+    if (resources.has(key.href)) return false;
+    resources.add(key.href);
+    return true;
+  }
+  let variants = 0, awaitingVariant = false;
+  for (const line of text.split(/\r?\n/).slice(1)) {
+    if (line !== line.trim() || /[\x00-\x1f\x7f]|\{\$/.test(line)) return invalid();
+    if (!line) continue;
+    if (awaitingVariant) {
+      if (line.startsWith('#') || !child(line)) return unsupported();
+      variants++;
+      awaitingVariant = false;
+    } else if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const info = attributes(line);
+      if (!info || info.has('URI') || !/^[1-9]\d{0,14}$/.test(info.get('BANDWIDTH') ?? '')) return invalid();
+      for (const type of ['AUDIO', 'VIDEO', 'SUBTITLES']) {
+        if (info.has(type)) referenced.add(type + info.get(type));
+      }
+      awaitingVariant = true;
+    } else if (line.startsWith('#EXT-X-MEDIA:')) {
+      const info = attributes(line);
+      const type = info?.get('TYPE');
+      const group = info?.get('GROUP-ID');
+      if (!info || !type || !['AUDIO', 'VIDEO', 'SUBTITLES'].includes(type) ||
+          !group || !/^".+"$/.test(group) || !/^".+"$/.test(info.get('NAME') ?? '')) return invalid();
+      const uri = info.get('URI');
+      if (uri && (!/^".+"$/.test(uri) || !child(uri.slice(1, -1)))) return unsupported();
+      if (!uri && type === 'SUBTITLES') return invalid();
+      groups.add(type + group);
+    } else if (!/^#EXT-X-(?:VERSION:\d+|INDEPENDENT-SEGMENTS)$/.test(line)) return unsupported();
+  }
+  if (!variants || awaitingVariant || [...referenced].some(key => !groups.has(key))) return invalid();
+  return { transport: 'hls', manifest: text, master: true };
+}
+
 function checkHls(text: string, base: URL): ResponseEvidence {
-  // Recover media playlists only. A master needs separate validation of each
-  // rendition, including the protection declared in its child playlist.
   if (!/^#EXTM3U\s*$/.test(text.split('\n', 1)[0])) return invalid();
+  if (/^#EXT-X-STREAM-INF:/m.test(text)) return checkMaster(text, base);
   if (/^#EXT-X-(?:STREAM-INF|I-FRAME|MEDIA:|SESSION-|DEFINE|PART|PRELOAD|RENDITION|CONTENT-STEERING)/im.test(text)) return unsupported();
   if (!/^#EXT-X-TARGETDURATION:[1-9]\d*\s*$/m.test(text)) return invalid();
   let awaitingSegment = false;

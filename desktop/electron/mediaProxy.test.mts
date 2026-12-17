@@ -434,6 +434,53 @@ test('a redirected envelope cannot mint routes on the new origin with the old cr
   } finally { player.shutdown() }
 })
 
+test('recovered HLS masters load only requested renditions and check each child on every reload', async () => {
+  const url = 'https://live.test/channel/data'
+  const calls: string[] = []
+  const master = ['#EXTM3U', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",URI="audio/list"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,AUDIO="a"', 'video/list',
+    '#EXT-X-STREAM-INF:BANDWIDTH=300000,AUDIO="a"', 'low/list'].join('\n')
+  const leaf = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\npart.ts'
+  let current = leaf
+  let status = 200
+  const player = new MediaProxy(async (target, options) => {
+    calls.push(target)
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'session')
+    if (target === url) return Response.json({ playlist: master })
+    assert.equal(options?.redirect, 'error')
+    if (target.endsWith('.ts')) return new Response('media')
+    return new Response(current, { status, headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } })
+  })
+  try {
+    const wrapped = await player.wrap(url, { Authorization: 'session' })
+    const { evidence } = await player.observeProbe(wrapped, target => fetch(target))
+    assert.ok(evidence && 'transport' in evidence && evidence.transport === 'hls')
+    const body = await (await fetch(wrapped)).text()
+    assert.deepEqual(calls, [url, url])
+    assert.ok(!body.includes('live.test'))
+    const audio = /URI="([^"]+)"/.exec(body)![1]
+    const video = body.split('\n')[3]
+    for (const [name, path] of [['audio', audio], ['video', video]]) {
+      const playlist = await (await fetch(path)).text()
+      assert.equal(calls.at(-1), 'https://live.test/channel/' + name + '/list')
+      const segment = playlist.trim().split('\n').at(-1)!
+      assert.equal(await (await fetch(segment)).text(), 'media')
+      assert.equal(calls.at(-1), 'https://live.test/channel/' + name + '/part.ts')
+    }
+    assert.equal((await fetch(video, { headers: { Range: 'bytes=5-' } })).status, 416)
+    for (current of [master, leaf.replace('part.ts', '//other.test/f'), 'binary',
+      leaf.replace('#EXTINF', '#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF')]) {
+      assert.equal((await fetch(video)).status, 415)
+    }
+    status = 403
+    current = master
+    const denied = await fetch(video)
+    assert.equal(denied.status, 403)
+    assert.equal(await denied.text(), '')
+    assert.ok(calls.every(target => target.startsWith('https://live.test/channel/') && !target.includes('/low/')))
+  } finally { player.shutdown() }
+})
+
 test('a JSON live playlist reloads a moving window and rejects a changed destination', async () => {
   const url = 'https://live.test/channel/data'
   const calls: string[] = []

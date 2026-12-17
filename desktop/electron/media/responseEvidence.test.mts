@@ -32,6 +32,22 @@ test('only structurally plausible, bounded media playlists are promoted', async 
   assert.equal(await evidence(hls.replace('#EXTINF', '#EXT-X-KEY:METHOD=UNKNOWN,URI="key"\n#EXTINF')), 'unsupported-manifest');
 });
 
+test('opaque masters require bounded, same-origin variants and declared rendition groups', async () => {
+  const media = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",URI="audio/list"';
+  const variant = '#EXT-X-STREAM-INF:BANDWIDTH=700000,CODECS="avc1.42E01E,mp4a.40.2",AUDIO="a"\nvideo/list';
+  const master = ['#EXTM3U', media, variant].join('\n');
+  assert.equal(await evidence(master), 'hls');
+  assert.equal(await evidence(JSON.stringify({ playlist: master })), 'hls');
+  for (const bad of [
+    master.replace('audio/list', '//other.test/a'), master.replace('video/list', 'poster.jpg'),
+    master.replace('URI=', 'URI="bad",URI='), master.replace('URI=', 'X-URI='),
+    master.replace('AUDIO="a"', 'AUDIO="missing"'), master.replace('700000', '0'),
+    master.replace('video/list', ''), master + '\n' + variant,
+    master + '\n#EXT-X-SESSION-KEY:METHOD=AES-128,URI="key"', master + '\n#EXTINF:6,\nx.ts',
+    master + Array.from({ length: 65 }, (_, i) => '\n' + variant + i).join(''),
+  ]) assert.match(String(await evidence(bad)), /^(?:unsupported|invalid)-manifest$/);
+});
+
 test('DASH requires a valid MPD, relative templates and no undeclared authority', async () => {
   assert.equal(await evidence(dash), 'dash');
   assert.equal(await evidence('<?xml version="1.0"?><error/>'), 'invalid-manifest');

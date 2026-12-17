@@ -123,7 +123,7 @@ interface Route {
    */
   fromPlaylist?: boolean
   /** A formerly opaque response recovered by an opt-in media probe. */
-  recovered?: 'hls' | 'dash'
+  recovered?: 'hls' | 'dash' | 'hls-rendition'
   /** Keep resources referenced by a recovered playlist on the checked origin. */
   sameOrigin?: boolean
   /**
@@ -947,10 +947,11 @@ export class MediaProxy {
     headers: Record<string, string>,
     fromPlaylist = false,
     boundedRanges = false,
-    sameOrigin = false,
+    checkedChild?: 'segment' | 'rendition',
   ): string {
     this.evictExpiredRoutes()
-    const key = `${sameOrigin ? 'same-origin ' : ''}${url} ${JSON.stringify(headers)}`
+    // Never reuse a binary segment token for a playlist at the same URL.
+    const key = `${checkedChild ? checkedChild + ' ' : ''}${url} ${JSON.stringify(headers)}`
     let token = this.tokensByKey.get(key)
     if (!token) {
       token = this.mintToken()
@@ -962,7 +963,8 @@ export class MediaProxy {
         createdAt: Date.now(),
         fromPlaylist,
         boundedRanges,
-        sameOrigin,
+        sameOrigin: !!checkedChild,
+        recovered: checkedChild === 'rendition' ? 'hls-rendition' : undefined,
       })
     } else {
       // Re-minting is a playlist saying it still points here, which is a reason
@@ -1248,7 +1250,14 @@ export class MediaProxy {
       /** Playlist bytes, when the peek already buffered them. */
       let peekedPlaylist: Buffer | null = null
 
-      const probe = this.probes.get(req.url ?? '')
+      const rendition = route.recovered === 'hls-rendition'
+      const probe = rendition ? undefined : this.probes.get(req.url ?? '')
+      if (!probe && route.recovered && (!upstream.ok || !upstream.body)) {
+        // Never run the permissive MIME-based rewriter on an error body.
+        void upstream.body?.cancel().catch(() => undefined)
+        res.writeHead(upstream.status).end()
+        return
+      }
       // Preserve an actual refusal after any lease refresh. A second diagnostic
       // GET may time out or return 502, which must not turn a denial into an
       // eligible transport failure.
@@ -1284,14 +1293,16 @@ export class MediaProxy {
         }
         if (probe) route.recovered = undefined
         if (route.recovered && !probe) {
-          if (!evidence || !('transport' in evidence) || route.recovered !== evidence.transport) {
+          if (!evidence || !('transport' in evidence) || (rendition
+            ? evidence.transport !== 'hls' || evidence.master
+            : route.recovered !== evidence.transport)) {
             if (!evidence) void peeked.body.cancel().catch(() => undefined)
             res.writeHead(415).end()
             return
           }
           const isHls = evidence.transport === 'hls'
           const rewritten = isHls
-            ? this.rewritePlaylist(evidence.manifest, base.href, route.headers, true)
+            ? this.rewritePlaylist(evidence.manifest, base.href, route.headers, evidence.master ? 'rendition' : 'segment')
             : this.rewriteDashManifest(evidence.manifest, base.href, route.headers, true)
           res.writeHead(200, {
             'Content-Type': isHls ? 'application/vnd.apple.mpegurl' : 'application/dash+xml',
@@ -1965,10 +1976,12 @@ export class MediaProxy {
    * requested one, so a playlist reached through a redirect still resolves its
    * segments against where it actually came from.
    */
-  private rewritePlaylist(body: string, baseUrl: string, headers: Record<string, string>, sameOrigin = false): string {
+  private rewritePlaylist(
+    body: string, baseUrl: string, headers: Record<string, string>, checkedChild?: 'segment' | 'rendition',
+  ): string {
     const absolute = (uri: string): string => {
       try {
-        return this.routeFor(new URL(uri, baseUrl).toString(), headers, true, false, sameOrigin)
+        return this.routeFor(new URL(uri, baseUrl).toString(), headers, true, false, checkedChild)
       } catch {
         return uri
       }
