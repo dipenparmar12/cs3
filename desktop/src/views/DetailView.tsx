@@ -56,7 +56,7 @@ import { detailFromSnapshot, mergeDetail, savedCopyAge } from '../utils/savedPag
 import { FranchiseRail } from '../components/detail/FranchiseRail';
 import { distinctRecommendations } from '../utils/relatedRails';
 import { filterAdultItems, isAdultMedia } from '../utils/adultContent';
-import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
+import { revealAdultForSession, setAdultMode, useAdultMode } from '../utils/useAdultMode';
 import { Button, Chip } from '../components/ui';
 
 /** Cards the rail is sized for before "Show all" is worth offering. */
@@ -1714,17 +1714,22 @@ export const DetailView: React.FC<DetailViewProps> = ({
         <AlertTriangle size={32} />
         <p>Adult content is currently disabled for this session.</p>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', maxWidth: '480px' }}>
-          Sensitive titles, posters, and metadata are hidden while adult content is turned off or awaiting confirmation. You can enable adult content in Settings or Extensions.
+          Sensitive titles, posters, and metadata are hidden while adult content is turned off or awaiting confirmation. Turning it on here is asked about again at each launch.
         </p>
         <div className="detail-view__actions">
           <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
           <Button
             variant="prominent"
             onClick={async () => {
-              await revealAdultForSession(true, { blurred: false });
+              // A session unlock alone changes nothing while the setting is Off
+              // (availability follows the saved setting), so turn it on in "ask"
+              // mode, which confirms again each launch, then reveal.
+              if (await setAdultMode('ask')) {
+                await revealAdultForSession(true, { blurred: false });
+              }
             }}
           >
-            Enable for Session
+            Turn on adult content
           </Button>
         </div>
       </div>
