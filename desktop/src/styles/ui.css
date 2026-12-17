@@ -759,3 +759,30 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ui-chip--on .ui-chip__count { color: var(--text-muted); }
 /* A recent search that found nothing last time: still usable, marked quieter. */
 .ui-chip--empty { color: var(--text-subtle); border-style: dashed; }
+
+/* Menu placement and toggle rows (components/ui/Menu.tsx). */
+.ui-menu__list--above { top: auto; bottom: calc(100% + 4px); }
+.ui-menu__item[role='menuitemcheckbox'] { align-items: center; }
+.ui-menu__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 18px;
+  margin-left: 0.25rem;
+  border-radius: 999px;
+  background: var(--control-border);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.ui-menu__switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+.ui-menu__switch.is-on { background: var(--accent-primary); }
+.ui-menu__switch.is-on .ui-menu__switch-thumb { transform: translateX(12px); }

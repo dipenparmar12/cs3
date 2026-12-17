@@ -8073,48 +8073,7 @@
    information is still one click away, just not in the way of watching. */
 .player-copy { position: relative; display: inline-flex; }
 
-.player-copy__menu {
-  position: absolute;
-  bottom: calc(100% + .5rem);
-  right: 0;
-  min-width: 210px;
-  padding: .3rem;
-  border-radius: 8px;
-  background: var(--popover-solid);
-  border: 1px solid var(--border-default);
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  gap: .1rem;
-  z-index: 30;
-}
 
-.player-copy__heading {
-  display: flex;
-  align-items: center;
-  gap: .35rem;
-  margin: 0;
-  padding: .35rem .55rem .3rem;
-  font-size: .68rem;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-  color: var(--text-subtle);
-}
-
-.player-copy__menu button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: .45rem .55rem;
-  border: none;
-  border-radius: 5px;
-  background: none;
-  color: var(--text-main);
-  font-size: .82rem;
-  cursor: pointer;
-}
-.player-copy__menu button:hover,
-.player-copy__menu button:focus-visible { background: var(--control-ambient-hover); color: var(--text-main); }
 
 .player--mini .player-copy { display: none; }
 
@@ -14219,58 +14178,6 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 
 /* The Options (...) menu: control toggles, styled external player rows,
    copy actions, and a quiet divider before Developer-mode copies. */
-.player-copy__menu { min-width: 245px; max-height: 70vh; overflow-y: auto; }
-.player-copy__menu button { display: flex; flex-direction: column; align-items: flex-start; }
-.player-copy__menu button.player-copy__row {
-  flex-direction: row;
-  align-items: center;
-  gap: .55rem;
-}
-.player-copy__row-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  color: var(--text-muted);
-}
-.player-copy__row-body {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-.player-copy__row-label {
-  font-size: .81rem;
-  line-height: 1.25;
-  color: var(--text-main);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.player-copy__toggle .player-copy__row-label { flex: 1; }
-.player-copy__pill {
-  position: relative;
-  flex: none;
-  width: 28px;
-  height: 16px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .18);
-  transition: background .15s ease;
-}
-.player-copy__pill.is-on { background: var(--accent, #3b82f6); }
-.player-copy__pill-thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform .15s ease;
-}
-.player-copy__pill.is-on .player-copy__pill-thumb { transform: translateX(12px); }
 
 .player-copy__app-icon {
   display: inline-flex;
@@ -14287,17 +14194,6 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .player-copy__app-icon--mpv { background: rgba(168, 85, 247, .2); color: #c084fc; }
 .player-copy__app-icon--media { background: rgba(59, 130, 246, .18); color: #93c5fd; }
 .player-copy__app-icon--default { background: rgba(148, 163, 184, .16); color: #cbd5e1; }
-.player-copy__app-arrow {
-  flex: none;
-  color: var(--text-subtle);
-  transition: color .12s ease, transform .12s ease;
-}
-.player-copy__app:hover .player-copy__app-arrow {
-  color: var(--text-main);
-  transform: translate(1px, -1px);
-}
-.player-copy__hint { display: block; font-style: normal; font-size: .68rem; color: rgba(255, 255, 255, .5); margin-top: .1rem; }
-.player-copy__heading--sub { margin-top: .35rem; border-top: 1px solid rgba(255, 255, 255, .08); padding-top: .5rem; }
 
 .player__title-search--on { opacity: 1; color: #93c5fd; border-color: rgba(147, 197, 253, .5); }
 

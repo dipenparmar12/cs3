@@ -5190,7 +5190,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const target = e.target as HTMLElement | null;
       if (
         target?.closest('.player-panel') ||
-        target?.closest('.player-copy__menu') ||
+        target?.closest('.ui-menu__list') ||
         target?.closest('.hover-menu') ||
         target?.closest('.player__menu')
       ) {
