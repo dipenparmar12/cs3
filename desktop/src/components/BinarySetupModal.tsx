@@ -3,6 +3,7 @@ import { CheckCircle2, CheckSquare, Download, Loader2, Square, X } from 'lucide-
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import type { OptionalDependencyId } from '../types/dependencies';
+import { Button } from './ui';
 
 /**
  * Non-blocking optional tools selector.
@@ -124,9 +125,7 @@ export const BinarySetupModal: React.FC<BinarySetupModalProps> = ({
           <h3 id="binary-setup-title">
             <Download size={17} /> Optional download &amp; playback tools
           </h3>
-          <button className="icon-button" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
+          <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={onClose} aria-label="Close" />
         </header>
 
         <p className="binary-setup__blurb">
@@ -187,9 +186,7 @@ export const BinarySetupModal: React.FC<BinarySetupModalProps> = ({
         </ul>
 
         <footer className="modal__foot">
-          <button className="btn btn-secondary" onClick={onClose}>
-            {allReady ? 'Close' : 'Not now'}
-          </button>
+          <Button onClick={onClose}>{allReady ? 'Close' : 'Not now'}</Button>
           {!allReady && (
             <button
               className="btn btn-primary"

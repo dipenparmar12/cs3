@@ -51,9 +51,7 @@ export const ExtensionUpdateNotice: React.FC<{ onReview: () => void }> = ({ onRe
           Review
         </Button>
       )}
-      <button type="button" className="ext-update-notice__close" aria-label="Dismiss" onClick={() => setNotice(null)}>
-        <X size={13} />
-      </button>
+      <Button variant="ambient" iconOnly icon={X} className="ext-update-notice__close" aria-label="Dismiss" onClick={() => setNotice(null)} />
     </div>
   );
 };

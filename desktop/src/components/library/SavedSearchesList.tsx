@@ -15,6 +15,7 @@ import { ScreenSearchNoMatches } from '../ScreenSearch';
 import { matchesScreenQuery } from '../../utils/screenSearch';
 import { useAdultMode } from '../../utils/useAdultMode';
 import { isSensitiveTitle } from '../../utils/adultContent';
+import { Button } from '../ui';
 
 interface Props {
   onOpen: (id: string) => void;
@@ -123,15 +124,7 @@ export const SavedSearchesList: React.FC<Props> = ({ onOpen, onCount, query = ''
               </span>
             </span>
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Remove saved search ${search.query}`}
-            title="Remove"
-            onClick={() => void remove(search.id)}
-          >
-            <Trash2 size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={Trash2}  size="compact" aria-label={`Remove saved search ${search.query}`} title="Remove" onClick={() => void remove(search.id)} />
         </li>
         );
       })}

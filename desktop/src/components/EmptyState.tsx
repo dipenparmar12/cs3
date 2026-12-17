@@ -1,5 +1,6 @@
 import React from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { Button } from './ui';
 
 /**
  * What a list looks like when there is nothing in it.
@@ -46,14 +47,10 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     {(action || secondary) && (
       <div className="empty-state__actions">
         {action && (
-          <button type="button" className="btn btn-primary" onClick={action.onClick}>
-            {action.label}
-          </button>
+          <Button variant="prominent" onClick={action.onClick}>{action.label}</Button>
         )}
         {secondary && (
-          <button type="button" className="btn btn-secondary" onClick={secondary.onClick}>
-            {secondary.label}
-          </button>
+          <Button onClick={secondary.onClick}>{secondary.label}</Button>
         )}
       </div>
     )}

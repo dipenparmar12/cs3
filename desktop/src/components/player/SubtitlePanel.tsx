@@ -942,10 +942,10 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             aria-label="Custom subtitle search query"
           />
           {searchQuery && (
-            <Button variant="ambient" iconOnly icon={X} className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = true; setSearchQuery(''); searchInputRef.current?.focus(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Clear title query" aria-label="Clear query" />
+            <Button variant="ambient" iconOnly icon={X}  className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = true; setSearchQuery(''); searchInputRef.current?.focus(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Clear title query" aria-label="Clear query" />
           )}
           {title && searchQuery !== title && (
-            <Button variant="ambient" iconOnly icon={RotateCcw} className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = false; setSearchQuery(title); void runSearch(title); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Search with the detected title again" aria-label="Reset to detected title" />
+            <Button variant="ambient" iconOnly icon={RotateCcw}  className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = false; setSearchQuery(title); void runSearch(title); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Search with the detected title again" aria-label="Reset to detected title" />
           )}
           <button
             type="submit"

@@ -316,9 +316,7 @@ const RestoreWizard: React.FC<WizardProps> = (props) => {
 
       <div className="backup-panel__actions">
         {back && (
-          <button type="button" className="btn btn-secondary" onClick={() => setStep(back)} disabled={busy !== null}>
-            Back
-          </button>
+          <Button onClick={() => setStep(back)} disabled={busy !== null}>Back</Button>
         )}
         {next && (
           <button
@@ -341,9 +339,7 @@ const RestoreWizard: React.FC<WizardProps> = (props) => {
             Restore {chosen.length} {chosen.length === 1 ? 'category' : 'categories'}
           </button>
         )}
-        <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy !== null}>
-          Cancel
-        </button>
+        <Button variant="ambient" onClick={onCancel} disabled={busy !== null}>Cancel</Button>
       </div>
     </div>
   );
@@ -436,9 +432,7 @@ const ModeStep: React.FC<WizardProps> = ({ mode, setMode, showModes, setShowMode
         ))}
       </div>
       {!showModes && mode === 'smart' && (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowModes(true)}>
-          Other ways to restore
-        </button>
+        <Button variant="ambient" size="compact" onClick={() => setShowModes(true)}>Other ways to restore</Button>
       )}
     </>
   );
@@ -470,9 +464,7 @@ const SelectStep: React.FC<WizardProps> = ({ analysis, mode, selected, setSelect
         >
           Select all
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set())}>
-          Select none
-        </button>
+        <Button variant="ambient" size="compact" onClick={() => setSelected(new Set())}>Select none</Button>
       </div>
       {GROUP_ORDER.map((group) => {
         const rows = restorable.filter((section) => section.group === group);
@@ -722,9 +714,7 @@ const RestoreResult: React.FC<{
         </p>
       )}
       <div className="backup-panel__actions">
-        <button type="button" className="btn btn-primary" onClick={onDone} disabled={busy !== null}>
-          Done
-        </button>
+        <Button variant="prominent" onClick={onDone} disabled={busy !== null}>Done</Button>
         {summary.restartRecommended && (
           <button
             type="button"

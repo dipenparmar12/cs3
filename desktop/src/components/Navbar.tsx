@@ -551,19 +551,19 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         {query.length > 0 && (
-          <button
-            type="button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={X}
+            className="search-bar__clear"
             onMouseDown={(e) => {
               // Keep focus on the input so typing or clearing feels instant
               e.preventDefault();
             }}
             onClick={handleClear}
-            className="search-bar__clear"
             title="Clear search (Esc)"
             aria-label="Clear search"
-          >
-            <X size={15} />
-          </button>
+          />
         )}
 
         {showTorrentAttachment && !query.trim() && !isSearching && (
@@ -585,7 +585,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             variant="ambient"
             icon={Trash2}
             onClick={onClearResults}
-            className="search-bar__clear-results-btn"
+             className="search-bar__clear-results-btn"
             title="Clear these results"
           >
             Clear
@@ -703,15 +703,15 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Developer UI Inspector trigger (developer mode only) */}
         {isDeveloper && onOpenInspector && (
-          <button
-            type="button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={Code2}
+             className="navbar-control-btn navbar-inspector-btn"
             onClick={onOpenInspector}
-            className="btn btn-secondary navbar-control-btn navbar-inspector-btn"
             title="Open Developer Inspector Drawer"
             aria-label="Open Developer Inspector"
-          >
-            <Code2 size={15} />
-          </button>
+          />
         )}
 
         {/* Viewer Profile switcher & settings */}

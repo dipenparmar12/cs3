@@ -22,6 +22,7 @@ import type { VariantInfo } from '../utils/variantGroups';
 import { VariantChip } from './search/VariantChip';
 import { classifyAdultMedia } from '../utils/adultContent';
 import { isAdultItemBlurred, useAdultState } from '../utils/useAdultMode';
+import { Button } from './ui';
 
 /** When this window loaded: a "sources found" mark is only for answers since. */
 const LAUNCHED_AT = Date.now() - performance.now();
@@ -262,14 +263,7 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
             details and a source list, which is the friction this removes.
             The click must not bubble — the container behind it navigates. */}
         <div className="poster-overlay">
-          <button
-            className="play-button-overlay"
-            aria-label={`Play ${titleText}`}
-            title="Play now"
-            onClick={handlePlayClick}
-          >
-            <Play size={17} fill="#fff" />
-          </button>
+          <Button variant="ambient" iconOnly icon={Play} className="play-button-overlay" aria-label={`Play ${titleText}`} title="Play now" onClick={handlePlayClick} />
         </div>
 
         {bar != null && bar > 0 && (

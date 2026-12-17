@@ -45,6 +45,7 @@ import {
   toggleOriginFold,
   type SourceGroupFoldState,
 } from './player/sourceGroupFold';
+import { Button } from './ui';
 
 export interface SourcePickerData {
   sources: TorrentResult[];
@@ -283,15 +284,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
           key={`${source.infoHash}-${source.indexerId}`}
           className={`source-row${index === 0 ? ' source-row--best' : ''}`}
         >
-          <button
-            type="button"
-            className="source-row__play"
-            onClick={() => onPlay(source)}
-            title={`Play ${source.title}`}
-            aria-label={`Play ${source.title}`}
-          >
-            <Play size={13} fill="currentColor" />
-          </button>
+          <Button variant="ambient" iconOnly icon={Play} className="source-row__play" onClick={() => onPlay(source)} title={`Play ${source.title}`} aria-label={`Play ${source.title}`} />
 
           <button
             type="button"
@@ -338,15 +331,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
           </button>
 
           <div className="source-row__actions">
-            <button
-              type="button"
-              className="icon-button source-row__action"
-              onClick={() => onDownload(source)}
-              aria-label={`Download ${source.title}`}
-              title="Download this source"
-            >
-              <Download size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={Download} className="icon-button source-row__action" onClick={() => onDownload(source)} aria-label={`Download ${source.title}`} title="Download this source" />
             {sourceAddress(source) && (
               <button
                 type="button"
@@ -359,15 +344,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
               </button>
             )}
             {!source.directUrl && /^[a-f0-9]{40}$/i.test(source.infoHash) && (
-              <button
-                type="button"
-                className="icon-button source-row__action"
-                onClick={() => void saveTorrentFile(source)}
-                aria-label={`Save the .torrent file for ${source.title}`}
-                title="Save .torrent file"
-              >
-                <FileDown size={14} />
-              </button>
+              <Button variant="ambient" iconOnly icon={FileDown} className="icon-button source-row__action" onClick={() => void saveTorrentFile(source)} aria-label={`Save the .torrent file for ${source.title}`} title="Save .torrent file" />
             )}
             <button
               type="button"
@@ -380,16 +357,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                 ? <Check size={14} />
                 : <ClipboardCopy size={14} />}
             </button>
-            <button
-              type="button"
-              className={`icon-button source-row__action${isExpanded ? ' active' : ''}`}
-              onClick={() => setExpandedHash(isExpanded ? null : source.infoHash)}
-              aria-label="Source details"
-              aria-expanded={isExpanded}
-              title="Source details"
-            >
-              <Info size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={Info} className={`icon-button source-row__action${isExpanded ? ' active' : ''}`} onClick={() => setExpandedHash(isExpanded ? null : source.infoHash)} aria-label="Source details" aria-expanded={isExpanded} title="Source details" />
           </div>
 
           {isExpanded && (() => {
@@ -656,9 +624,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                 )}
               </>
             )}
-            <button className="icon-button" onClick={onClose} aria-label="Close">
-              <X size={18} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={onClose} aria-label="Close" />
           </div>
         </header>
 
@@ -744,7 +710,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             <span className="muted">
               {isDeveloper ? error : plainMessage(error).summary}
             </span>
-            <button className="btn btn-primary" onClick={onRetry}>Try again</button>
+            <Button variant="prominent" onClick={onRetry}>Try again</Button>
           </div>
         )}
 
@@ -792,12 +758,10 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             ) : null}
 
             <div className="source-picker__state-actions">
-              <button className="btn" onClick={onRetry}>Search again</button>
+              <Button onClick={onRetry}>Search again</Button>
               {expansion}
               {data.filtered.length > 0 && (
-                <button className="btn" onClick={() => setShowFiltered(true)}>
-                  Show {data.filtered.length} filtered
-                </button>
+                <Button onClick={() => setShowFiltered(true)}>Show {data.filtered.length} filtered</Button>
               )}
               {/* The most commonly hit dead end, and the one carrying the least
                   on screen — the provider's own reason is in the log. */}
@@ -920,28 +884,10 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                           </span>
                         </button>
                         {onRefreshOrigin && (
-                          <button
-                            type="button"
-                            className="source-group__refresh"
-                            onClick={() => onRefreshOrigin(group.origin)}
-                            disabled={Boolean(refreshingOrigin)}
-                            title={`Refresh ${group.origin} sources (clears cached links)`}
-                            aria-label={`Refresh ${group.origin} sources`}
-                          >
-                            <RefreshCw size={13} className={isRefreshing ? 'spin' : undefined} />
-                          </button>
+                          <Button variant="ambient" iconOnly icon={RefreshCw} className={isRefreshing ? "source-group__refresh spin" : "source-group__refresh"} onClick={() => onRefreshOrigin(group.origin)} disabled={Boolean(refreshingOrigin)} title={`Refresh ${group.origin} sources (clears cached links)`} aria-label={`Refresh ${group.origin} sources`} />
                         )}
                         {onRemoveOrigin && (
-                          <button
-                            type="button"
-                            className="source-group__refresh"
-                            onClick={() => onRemoveOrigin(group.origin)}
-                            disabled={Boolean(refreshingOrigin)}
-                            title={`Remove ${group.origin} results`}
-                            aria-label={`Remove ${group.origin} results`}
-                          >
-                            <X size={13} />
-                          </button>
+                          <Button variant="ambient" iconOnly icon={X} className="source-group__refresh" onClick={() => onRemoveOrigin(group.origin)} disabled={Boolean(refreshingOrigin)} title={`Remove ${group.origin} results`} aria-label={`Remove ${group.origin} results`} />
                         )}
                       </div>
                       {!folded && (

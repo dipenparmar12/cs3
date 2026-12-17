@@ -400,19 +400,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
 
                 <div className="ext-item__actions">
                   {!installed && !report ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm btn-icon"
-                      title={
-                        technical
-                          ? 'Check what this archive needs before installing it'
-                          : 'Check whether this works on this computer'
-                      }
-                      aria-label={`Check ${plugin.name}`}
-                      onClick={() => void analyse(plugin)}
-                    >
-                      <ShieldQuestion size={13} />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={ShieldQuestion}  size="compact" title={ technical ? 'Check what this archive needs before installing it' : 'Check whether this works on this computer' } aria-label={`Check ${plugin.name}`} onClick={() => void analyse(plugin)} />
                   ) : null}
                   {report === 'loading' ? <Loader2 size={13} className="spin" aria-label="Checking" /> : null}
                   <RowAction

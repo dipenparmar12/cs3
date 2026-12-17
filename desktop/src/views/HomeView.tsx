@@ -26,6 +26,7 @@ import {
 } from '../utils/homeRows';
 import type { HomeCategoryState } from './homeCategoryState';
 import { profileStorage } from '../utils/profileStorage';
+import { Button } from '../components/ui';
 
 /** Anime is a row like any other now; this id is also how the old switch is read. */
 const ANIME_ROW = 'trending-anime';
@@ -477,9 +478,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   Clear
                 </button>
-                <button type="button" className="btn btn-sm btn-secondary" onClick={() => setConfirmClear(false)}>
-                  Keep
-                </button>
+                <Button size="compact" onClick={() => setConfirmClear(false)}>Keep</Button>
               </span>
             ) : (
               <button
@@ -561,19 +560,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                       `stopPropagation` because the whole card is a play target.
                     */}
-                    <button
-                      type="button"
-                      className="poster-dismiss"
-                      title="Remove from Continue watching (your position is kept)"
-                      aria-label={`Remove ${row.title} from Continue watching`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void window.cloudstream?.dismissContinueWatching(row.key);
-                        setContinueWatching((rows) => rows.filter((r) => r.key !== row.key));
-                      }}
-                    >
-                      <X size={13} />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={X} className="poster-dismiss" title="Remove from Continue watching (your position is kept)" aria-label={`Remove ${row.title} from Continue watching`} onClick={(event) => { event.stopPropagation(); void window.cloudstream?.dismissContinueWatching(row.key); setContinueWatching((rows) => rows.filter((r) => r.key !== row.key)); }} />
                     <div className="poster-progress">
                       <div style={{ width: `${Math.min(100, percent)}%` }} />
                     </div>

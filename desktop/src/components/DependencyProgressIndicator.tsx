@@ -155,18 +155,7 @@ export const DependencyProgressIndicator: React.FC<DependencyProgressIndicatorPr
           {expanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
         </button>
 
-        <button
-          type="button"
-          className="dep-progress__close"
-          aria-label="Hide progress indicator (downloads continue in the background)"
-          title="Hide (downloads keep running)"
-          onClick={() => {
-            setDismissed(true);
-            setExpanded(false);
-          }}
-        >
-          <X size={13} />
-        </button>
+        <Button variant="ambient" iconOnly icon={X} className="dep-progress__close" aria-label="Hide progress indicator (downloads continue in the background)" title="Hide (downloads keep running)" onClick={() => { setDismissed(true); setExpanded(false); }} />
       </div>
 
       {activeCount > 0 && !expanded && (
@@ -204,58 +193,18 @@ export const DependencyProgressIndicator: React.FC<DependencyProgressIndicatorPr
                     <div className="dep-progress__item-actions">
                       {busy && (
                         <>
-                          <button
-                            type="button"
-                            className="dep-progress__act"
-                            aria-label={`Pause ${item.title}`}
-                            title="Pause"
-                            onClick={() => void pause(item.id)}
-                          >
-                            <Pause size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="dep-progress__act"
-                            aria-label={`Cancel ${item.title}`}
-                            title="Cancel"
-                            onClick={() => void cancel(item.id)}
-                          >
-                            <X size={12} />
-                          </button>
+                          <Button variant="ambient" iconOnly icon={Pause} className="dep-progress__act" aria-label={`Pause ${item.title}`} title="Pause" onClick={() => void pause(item.id)} />
+                          <Button variant="ambient" iconOnly icon={X} className="dep-progress__act" aria-label={`Cancel ${item.title}`} title="Cancel" onClick={() => void cancel(item.id)} />
                         </>
                       )}
                       {item.state === 'paused' && (
                         <>
-                          <button
-                            type="button"
-                            className="dep-progress__act"
-                            aria-label={`Resume ${item.title}`}
-                            title="Resume"
-                            onClick={() => void resume(item.id)}
-                          >
-                            <Play size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="dep-progress__act"
-                            aria-label={`Cancel ${item.title}`}
-                            title="Cancel"
-                            onClick={() => void cancel(item.id)}
-                          >
-                            <X size={12} />
-                          </button>
+                          <Button variant="ambient" iconOnly icon={Play} className="dep-progress__act" aria-label={`Resume ${item.title}`} title="Resume" onClick={() => void resume(item.id)} />
+                          <Button variant="ambient" iconOnly icon={X} className="dep-progress__act" aria-label={`Cancel ${item.title}`} title="Cancel" onClick={() => void cancel(item.id)} />
                         </>
                       )}
                       {item.state === 'failed' && item.canInstallInApp && (
-                        <button
-                          type="button"
-                          className="dep-progress__act"
-                          aria-label={`Retry ${item.title}`}
-                          title="Retry"
-                          onClick={() => void retry(item.id)}
-                        >
-                          <RotateCcw size={12} />
-                        </button>
+                        <Button variant="ambient" iconOnly icon={RotateCcw} className="dep-progress__act" aria-label={`Retry ${item.title}`} title="Retry" onClick={() => void retry(item.id)} />
                       )}
                     </div>
                   </div>

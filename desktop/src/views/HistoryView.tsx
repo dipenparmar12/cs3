@@ -760,9 +760,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   : 'Your playback and download attempts will appear here as you discover and stream media.'}
             </p>
             {appliedQuery.trim() && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSearchQuery('')}>
-                Clear find
-              </button>
+              <Button size="compact" onClick={() => setSearchQuery('')}>Clear find</Button>
             )}
           </div>
         )}
@@ -1827,7 +1825,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 size="compact"
                 variant="ambient"
                 icon={Trash2}
-                className="btn--danger-text"
+                 className="btn--danger-text"
                 onClick={() => handleDeleteItem(inspectingItem.id)}
               >
                 Delete record

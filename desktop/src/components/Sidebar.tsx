@@ -22,6 +22,7 @@ import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { useAppearance } from '../theme/AppearanceContext';
 import { StreamingServicePicker } from './StreamingServicePicker';
 import appIconUrl from '../assets/app-icon.svg';
+import { Button } from './ui';
 
 /**
  * The `ott:` arm is a template literal rather than a fixed union because the
@@ -562,27 +563,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
-            <button
-              type="button"
-              className="sidebar-ott-item"
-              onClick={() => setPickerOpen(true)}
-              title="All streaming services"
-              aria-label="All streaming services"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '38px',
-                height: '34px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid transparent',
-                background: 'transparent',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              <SlidersHorizontal size={15} aria-hidden />
-            </button>
+            <Button variant="ambient" iconOnly icon={SlidersHorizontal} className="sidebar-ott-item" onClick={() => setPickerOpen(true)} title="All streaming services" aria-label="All streaming services" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '34px', borderRadius: 'var(--radius-md)', border: '1px solid transparent', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', }} />
           </div>
         )}
 
@@ -600,35 +581,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               textTransform: 'uppercase',
               color: 'var(--text-subtle)',
             }}>
-              <button
-                onClick={() => {
-                  setSearchOpen((open) => !open);
-                  setServiceQuery('');
-                }}
-                title="Find a streaming service"
-                aria-label="Find a streaming service"
-                aria-expanded={searchOpen}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: searchOpen ? 'var(--accent-light)' : 'var(--text-subtle)',
-                  cursor: 'pointer',
-                  padding: 0,
-                  display: 'inline-flex',
-                }}
-              >
-                <Search size={13} />
-              </button>
+              <Button variant="ambient" iconOnly icon={Search} onClick={() => { setSearchOpen((open) => !open); setServiceQuery(''); }} title="Find a streaming service" aria-label="Find a streaming service" aria-expanded={searchOpen} style={{ background: 'none', border: 'none', color: searchOpen ? 'var(--accent-light)' : 'var(--text-subtle)', cursor: 'pointer', padding: 0, display: 'inline-flex', }} />
               <span style={{ flex: 1 }}>Streaming services</span>
               {onOttPlatformsChanged && (
-                <button
-                  onClick={() => setPickerOpen(true)}
-                  title="Choose which services appear here"
-                  aria-label="Choose streaming services"
-                  style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem' }}
-                >
-                  <SlidersHorizontal size={13} />
-                </button>
+                <Button variant="ambient" iconOnly icon={SlidersHorizontal} onClick={() => setPickerOpen(true)} title="Choose which services appear here" aria-label="Choose streaming services" style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem' }} />
               )}
             </div>
 
