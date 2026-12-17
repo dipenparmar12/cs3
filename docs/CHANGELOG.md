@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `19:11` **fix(search)** : Search sources chips: tick, flag, name and count laid out in a flex row with gaps (they were glued together in one text span).
 - `19:10` **fix(detail,sources)** : Adult notice button now turns adult content on (ask mode); a session unlock alone did nothing while the setting was Off. Torrent Test all runs 12 sites at once (was 3).
 - `19:05` **fix(settings)** : Page list wraps onto rows instead of scrolling sideways; every label visible, no shift-scroll.
 - `19:01` **feat(settings)** : One navigation: the settings page list is a single horizontal strip with title and search on one line (no second sidebar); page descriptions hidden; the sticky strip stays while scrolling.
