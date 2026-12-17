@@ -709,3 +709,51 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 }
 .ui-secret__toggle:hover { color: inherit; }
 .ui-secret__toggle:focus-visible { outline: 2px solid var(--control-focus, currentColor); outline-offset: 1px; }
+
+/* ---------------------------------------------------------------------------
+   Chip (components/ui/Chip.tsx). One selected look on every surface:
+   the accent tint with an accent border and the main text colour. Surfaces
+   that are dark by design (player, trailer, hero) inherit their own tokens.
+   --------------------------------------------------------------------------- */
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 28px;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+              border-color var(--duration-fast) var(--ease-standard),
+              color var(--duration-fast) var(--ease-standard);
+}
+.ui-chip:hover:not(:disabled) {
+  background: var(--control-bg-hover);
+  border-color: var(--control-border-hover);
+  color: var(--text-main);
+}
+.ui-chip:active:not(:disabled) { background: var(--control-bg-active); }
+.ui-chip:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+.ui-chip:disabled { opacity: var(--control-disabled-opacity); cursor: not-allowed; }
+.ui-chip--compact { min-height: 22px; padding: 0.12rem 0.5rem; font-size: 0.72rem; gap: 0.25rem; }
+.ui-chip--on,
+.ui-chip--on:hover:not(:disabled) {
+  background: var(--control-selected-bg);
+  border-color: var(--accent-primary);
+  color: var(--text-main);
+  font-weight: 600;
+}
+.ui-chip__count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+.ui-chip--on .ui-chip__count { color: var(--text-muted); }

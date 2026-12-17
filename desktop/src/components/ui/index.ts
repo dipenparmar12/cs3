@@ -15,3 +15,4 @@ export { Checkbox, RadioGroup, Switch } from './Choice';
 export { Menu, type MenuItem } from './Menu';
 export { SelectionToolbar } from './SelectionToolbar';
 export { SelectMark } from './SelectMark';
+export { Chip, type ChipProps, type ChipSize } from './Chip';
