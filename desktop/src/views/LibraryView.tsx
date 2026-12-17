@@ -29,6 +29,7 @@ import {
   RotateCw,
   Database,
   ExternalLink,
+  Check,
   CheckSquare,
 } from 'lucide-react';
 import type { SearchResponse } from '../types/api';
@@ -755,6 +756,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       >
                         <Menu
                           align="end"
+                          label={`List status for ${entry.title}`}
                           trigger={(props) => (
                             <Button
                               {...props}
@@ -769,16 +771,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           )}
                           items={[
                             ...BUCKETS.map(({ status, label }) => ({
-                              id: status,
                               label,
-                              active: entry.status === status,
-                              onSelect: () => changeStatus(entry, status),
+                              trailing: entry.status === status ? <Check size={13} aria-hidden="true" /> : undefined,
+                              onSelect: () => void changeStatus(entry, status),
                             })),
                             {
-                              id: '__refresh__',
                               label: refreshingKey === entry.key ? 'Refreshing sources…' : 'Refresh sources',
                               icon: RotateCw,
-                              separator: true,
+                              separatorBefore: true,
                               disabled: refreshingKey === entry.key,
                               onSelect: () => void handleRefreshSources(entry),
                             },
