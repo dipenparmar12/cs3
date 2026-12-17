@@ -20,6 +20,7 @@ Scope of this audit: identifiers, file paths, numeric constants, and key binding
 | 13 | `field-notes/extensions.md` (2026): `pluginManager` ignores `jarUrl`, `jarHash`, `jarFileSize` | Current code reads them: `pluginManager.ts` ≈148–153, 1707, 1753; `extensionUpdater.ts` ≈45–47, 240 | `electron/pluginManager.ts`, `electron/cs3/extensionUpdater.ts` | Superseded. Annotated in place; the dated note is kept |
 | 14 | `field-notes/media.md` (2026): transport via `onPausedChange` | The name is not in the code; the stage takes a `paused` prop | `src/components/player/NativeEngineStage.tsx` | Superseded. Annotated in place |
 | 15 | `field-notes/extensions.md`: `ensureJarCompatibility`, `writeCacheEntry` | Upstream Gradle-plugin functions (recloudstream/gradle), not in this repository | n/a | Correct as cited; no change |
+| 16 | `sidecar/README.md`: "Raw network egress and process creation: Not enforced" | True for the sidecar process alone. On Windows the AppContainer launcher (`sidecar/sandbox/Cs3Sandbox.cs`, `electron/cs3/extensionSandbox.ts`) closes both; `SANDBOX_GAPS` is a fixed list that does not reflect the launcher | `sidecar/src/.../PluginClassLoader.java` | Fixed: the README now states the platform split |
 | 11 | `AGENTS.md`: "ipcMain.handle calls: 404" | 404 exact `ipcMain.handle(` calls; 406 lines mention the string (includes comments) | `electron/main.ts` | Confirmed 404 |
 
 ## Confirmed as matching the code (no change needed)
