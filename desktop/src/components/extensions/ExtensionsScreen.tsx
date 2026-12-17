@@ -84,6 +84,7 @@ import {
   storeExtensionView,
   type InventoryRepositoryRow,
 } from './inventoryView';
+import { ExtensionList } from './ExtensionList';
 import { InventoryList } from './InventoryList';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { EntityInspector } from './EntityInspector';
@@ -464,6 +465,7 @@ export const ExtensionsScreen: React.FC<{
   const [reveal, setReveal] = useState<{ target: InspectorTarget; token: number } | null>(null);
   const revealToken = useRef(0);
   const [revealOutsideFilters, setRevealOutsideFilters] = useState(false);
+  const [listView, setListView] = useState<'extensions' | 'repositories'>('extensions');
   const [allExpanded, setAllExpanded] = useState(false);
   const expandToken = useRef(0);
   const [expandCommand, setExpandCommand] = useState<{ open: boolean; token: number } | null>(null);
@@ -565,6 +567,16 @@ export const ExtensionsScreen: React.FC<{
     }
     return names;
   }, [displayedRepositories]);
+
+  const setExtensionsOnOff = useCallback(
+    async (names: string[], enabled: boolean) => {
+      const api = window.cloudstream;
+      if (!api || names.length === 0) return;
+      await api.setExtensionsEnabled(names, enabled);
+      await refresh();
+    },
+    [refresh]
+  );
 
   const turnOffMatchingExtensions = useCallback(async () => {
     const api = window.cloudstream;
@@ -928,6 +940,24 @@ export const ExtensionsScreen: React.FC<{
           {!state.loading && displayedRepositories.length > 0 ? (
             <div className="ext-inventory-summary">
               <div className="ext-inventory-summary__meta">
+                <span className="ext-view-switch" role="group" aria-label="List view">
+                  <button
+                    type="button"
+                    aria-pressed={listView === 'extensions'}
+                    onClick={() => setListView('extensions')}
+                    title="One list of every extension, with a switch and a tick on each"
+                  >
+                    Extensions
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={listView === 'repositories'}
+                    onClick={() => setListView('repositories')}
+                    title="Grouped by repository, with its extensions and sources underneath"
+                  >
+                    Repositories
+                  </button>
+                </span>
                 <span>
                   <strong>{displayedRepositories.length}</strong>{' '}
                   {displayedRepositories.length === 1 ? 'repo' : 'repos'}
@@ -1033,13 +1063,17 @@ export const ExtensionsScreen: React.FC<{
                       disabled: !hasSearchCriteria || invertMatch || matchingInstalledExtensions.length === 0,
                       onSelect: () => requestUninstall(matchingInstalledExtensions),
                     },
-                    {
-                      heading: 'View',
-                      label: allExpanded ? 'Collapse all repositories' : 'Expand all repositories',
-                      icon: allExpanded ? ChevronsDownUp : ChevronsUpDown,
-                      separatorBefore: true,
-                      onSelect: toggleExpandAll,
-                    },
+                    ...(listView === 'repositories'
+                      ? [
+                          {
+                            heading: 'View',
+                            label: allExpanded ? 'Collapse all repositories' : 'Expand all repositories',
+                            icon: allExpanded ? ChevronsDownUp : ChevronsUpDown,
+                            separatorBefore: true,
+                            onSelect: toggleExpandAll,
+                          },
+                        ]
+                      : []),
                     {
                       label: showUnavailable
                         ? 'Hide unavailable extensions'
@@ -1061,6 +1095,22 @@ export const ExtensionsScreen: React.FC<{
                   <Loader2 size={14} className="spin" /> Reading what is installed…
                 </p>
               ) : (
+                listView === 'extensions' ? (
+                <ExtensionList
+                  rows={displayedRepositories}
+                  emptyMessage={
+                    inventoryAll.repositoryCount === 0
+                      ? 'No repositories yet. Add one, or open Browse to choose from the catalogue.'
+                      : undefined
+                  }
+                  selectedTarget={inspectedTarget}
+                  onInspect={openInspector}
+                  onToggleExtension={toggleInventoryExtension}
+                  onSetEnabled={(names, enabled) => void setExtensionsOnOff(names, enabled)}
+                  onUninstall={requestUninstall}
+                  busy={busy}
+                />
+                ) : (
                 <InventoryList
                   rows={displayedRepositories}
                   expandCommand={expandCommand}
@@ -1080,6 +1130,7 @@ export const ExtensionsScreen: React.FC<{
                   onUninstallExtension={uninstallInventoryExtension}
                   busy={busy}
                 />
+                )
               )}
             </div>
           {resolution && inspectedTarget ? (

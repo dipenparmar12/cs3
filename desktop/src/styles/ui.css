@@ -1016,3 +1016,37 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 
 /* Support strip: one line of copy beside its actions. */
 .support-strip__text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Extensions: the flat Installed list -------------------------------- */
+.ext-flat { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.ext-flat__bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.4rem 0.75rem; min-height: 2.6rem;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px);
+  background: var(--surface-subtle);
+  position: sticky; top: 0; z-index: 2;
+}
+.ext-flat__actions { display: flex; align-items: center; gap: 0.4rem; }
+.ext-flat__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.ext-flat__row {
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px);
+  background: var(--bg-card);
+}
+.ext-flat__row:hover { border-color: var(--control-border-hover); }
+.ext-flat__row--picked { background: var(--accent-bg); border-color: var(--accent-primary); }
+.ext-flat__row--open { border-color: var(--accent-primary); }
+.ext-flat__main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem;
+  text-align: left; background: transparent; border: none; padding: 0; color: inherit; cursor: pointer;
+}
+.ext-flat__name { font-weight: 600; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-flat__version { margin-left: 0.4rem; font-weight: 500; font-size: 0.72rem; color: var(--text-subtle); }
+.ext-flat__meta { display: flex; gap: 0.75rem; font-size: 0.78rem; color: var(--text-muted); overflow: hidden; white-space: nowrap; }
+.ext-flat__meta > span { overflow: hidden; text-overflow: ellipsis; }
+.ext-flat__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ext-flat__more { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; font-size: 0.8rem; color: var(--text-muted); }
+.ext-view-switch { display: inline-flex; border: 1px solid var(--control-border); border-radius: 999px; padding: 2px; gap: 2px; }
+.ext-view-switch button { border: none; background: transparent; color: var(--text-muted); padding: 0.2rem 0.75rem; border-radius: 999px; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.ext-view-switch button[aria-pressed="true"] { background: var(--accent-bg); color: var(--text-main); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-primary); }
