@@ -124,6 +124,7 @@ import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { findResolutionVariants, findLanguageVariants, extractResolution, formatResolutionLabel } from '../utils/resolutionVariants';
 import { isWindowFullScreen, setWindowFullScreen, toggleWindowFullScreen, useWindowFullScreen } from '../utils/useWindowFullScreen';
 import { recordedAudioChoice, wantedAudioLanguage as pickAudioLanguage } from '../utils/audioPreference';
+import { Button } from './ui';
 
 interface VideoPlayerProps {
   onPlaySaved?: (target: ResumeTarget) => void;
@@ -6016,16 +6017,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onMouseEnter={() => setIsHoveringControls(true)}
         onMouseLeave={() => setIsHoveringControls(false)}
       >
-        <button
-          className="icon-button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onBack();
-          }}
-          aria-label="Back"
-        >
-          <ArrowLeft size={22} />
-        </button>
+        <Button variant="ambient" iconOnly icon={ArrowLeft} onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Back" />
         {/*
           Minimise, next to Back and deliberately not folded into it.
 
@@ -6064,21 +6056,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           floating player being broken rather than as unavailable here.
         */}
         {(floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
-          <button
-            className={`icon-button${floatingWindowOpen || floating.isPip ? ' icon-button--on' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              void toggleWindowsFloating();
-            }}
-            aria-label={floatingWindowOpen || floating.isPip ? 'Close the floating window' : 'Open in a floating window'}
-            title={
-              floating.isPip
-                ? 'Bring playback back into the app'
-                : 'Float above other applications, like a browser'
-            }
-          >
-            <PictureInPicture2 size={19} />
-          </button>
+          <Button variant="ambient" iconOnly icon={PictureInPicture2} aria-pressed={floatingWindowOpen || floating.isPip} onClick={(e) => { e.stopPropagation(); void toggleWindowsFloating(); }} aria-label={floatingWindowOpen || floating.isPip ? 'Close the floating window' : 'Open in a floating window'} title={ floating.isPip ? 'Bring playback back into the app' : 'Float above other applications, like a browser' } />
         )}
         {/*
           The window pin is a *setting*, and it lives in Player Settings.
@@ -6662,19 +6640,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         <div className="player__buttons">
           {series && (
-            <button
-              className="icon-button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (previousEpisode && onSelectEpisode) onSelectEpisode(previousEpisode);
-                revealControls();
-              }}
-              disabled={!previousEpisode}
-              aria-label="Previous episode"
-              title="Previous episode (P)"
-            >
-              <SkipBack size={18} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipBack} onClick={(e) => { e.stopPropagation(); if (previousEpisode && onSelectEpisode) onSelectEpisode(previousEpisode); revealControls(); }} disabled={!previousEpisode} aria-label="Previous episode" title="Previous episode (P)" />
           )}
 
           <button
@@ -6722,19 +6688,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           </button>
 
           {series && (
-            <button
-              className="icon-button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (nextEpisode && onSelectEpisode) onSelectEpisode(nextEpisode);
-                revealControls();
-              }}
-              disabled={!nextEpisode}
-              aria-label="Next episode"
-              title="Next episode (N)"
-            >
-              <SkipForward size={18} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipForward} onClick={(e) => { e.stopPropagation(); if (nextEpisode && onSelectEpisode) onSelectEpisode(nextEpisode); revealControls(); }} disabled={!nextEpisode} aria-label="Next episode" title="Next episode (N)" />
           )}
 
           <button
