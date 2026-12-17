@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, ImageOff } from 'lucide-react';
 import { isSensitiveTitle } from '../utils/adultContent';
 import {
   hideAdultItem,
@@ -132,14 +132,14 @@ export const Poster: React.FC<PosterProps> = ({
         </>
       );
     }
-    const initial = title.trim().charAt(0).toUpperCase() || '?';
     return (
       <>
         <div
           className={`poster-image--empty${className ? ` ${className}` : ''}`}
+          data-empty-poster="true"
           aria-hidden="true"
         >
-          {initial}
+          <ImageOff size={28} strokeWidth={1.6} className="poster-image--empty-icon" />
         </div>
         {badge}
       </>
