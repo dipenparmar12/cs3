@@ -6140,7 +6140,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   ]
                 : [
                     {
-                      label: 'Save as another source',
+                      label: 'Save as source',
                       description:
                         savedCount > 0
                           ? `Keep existing ${savedCount} and add this version`
@@ -6175,8 +6175,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   });
                 }
                 if (entries.length) {
-                  items[0].separatorBefore = true;
-                  items.unshift(...entries);
+                  // Controls first (save, update, remove); the list of saved sources to play follows.
+                  entries[0].separatorBefore = true;
+                  items.push(...entries);
                 }
               }
               const buttonLabel = isCurrentSourceSaved

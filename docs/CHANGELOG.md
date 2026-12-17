@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `18:50` **feat(player)** : Saved-source controls before the saved list ("Save as source"); source panel shows Resume search after a stop; provider chips scroll with the wheel; source titles truncate with full text on hover.
+- `18:50` **feat(export)** : Copy as Markdown in the source export menu (same report as the Markdown download).
 - `18:45` **feat(ui)** : Library tabs (Watching / Bookmarks / Saved searches); "Saved pages" renamed "Bookmarks"; poster play buttons solid and always visible; PIN field focused on unlock.
 - `18:45` **feat(ui)** : Icon choice cards (`ChoiceCards`) for Appearance, playback speed, player minimise, background, scrolling and high-performance policy; source explorer checkboxes and All/None links restyled; built-in sources collapsed behind an eye; history and detail-link contrast fixed; Home settings text shortened.
 - `18:36` **feat(settings)** : Disclaimer group at the end of Settings → About (adapted from the README; plain prose). Analytics and diagnostics were already on by default when configured; unchanged.

@@ -3,7 +3,7 @@ import { useFlash } from '../../utils/useFlash';
 import { Button, Chip } from '../ui';
 import { CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   X, Play, RefreshCw, Loader2, Users, HardDrive, Check, AlertTriangle, Download, Filter,
-  Square, Link2,
+  Square, Link2, Search,
 } from 'lucide-react';
 import type { TorrentResult } from '../../types/torrent';
 import { SourceFilterBar } from '../SourceFilterBar';
@@ -361,7 +361,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
           className="player-panel__source-body"
           onClick={() => onSelect(source)}
           disabled={isSwitching}
-          title={showOrigin ? `${source.title}\n${chain}` : source.title}
+          title={[source.title, metaDesc, hostLabel, showOrigin ? chain : null].filter(Boolean).join('\n')}
         >
           <div className="player-panel__source-head">
             {outcome?.state === 'failed' && (
@@ -382,7 +382,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 <title>{playedBefore ? 'Played last time' : 'Played in this session'}</title>
               </CheckCircle2>
             )}
-            <strong>{source.title}</strong>
+            <strong className="player-panel__source-title">{source.title}</strong>
             {isActive && <span className="player-panel__now">Playing</span>}
           </div>
 
@@ -392,7 +392,6 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 {resolutionText}
               </span>
             )}
-            {metaDesc && <span className="player-panel__source-desc">{metaDesc}</span>}
             {sizeText && (
               <span className="player-panel__source-highlight" title="Size">
                 <HardDrive size={10} /> {sizeText}
@@ -403,7 +402,6 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 <Users size={10} /> {source.seeders}
               </span>
             )}
-            {hostLabel && <span title="Host or extractor">{hostLabel}</span>}
             {isDeveloper && showOrigin && (
               <span className="player-panel__source-chain" title={chain}>
                 {chain}
@@ -438,6 +436,17 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   if (!open) return null;
 
   const allCollapsed = groups.length > 0 && collapsedCount >= groups.length;
+
+  // A mouse wheel over the provider chips scrolls them sideways; the strip has no
+  // visible scrollbar on most systems, so the wheel is the only mouse way along it.
+  const scrollChipsWithWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    const strip = event.currentTarget;
+    if (strip.scrollWidth <= strip.clientWidth) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (delta === 0) return;
+    strip.scrollLeft += delta;
+    event.preventDefault();
+  };
 
   return (
     <aside ref={panelRef} className="player-panel player-panel--sources" aria-label="Stream sources">
@@ -492,7 +501,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             </button>
           )}
           {groups.length > 1 && (
-            <div className="player-panel__group-chips">
+            <div className="player-panel__group-chips" onWheel={scrollChipsWithWheel}>
               {groups.map((group) => {
                 const isPlayingGroup = group.origin === playingOrigin;
                 return (
@@ -573,11 +582,15 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             <div className="player-panel__search-row">
               <Button
                 size="compact"
-                icon={RefreshCw}
+                icon={cancelled ? Search : RefreshCw}
                 onClick={onRefresh}
-                title="Re-check this title's providers (keeps existing sources)"
+                title={
+                  cancelled
+                    ? 'Search the providers again from where it stopped (keeps the sources found)'
+                    : "Re-check this title's providers (keeps existing sources)"
+                }
               >
-                Refresh
+                {cancelled ? 'Resume search' : 'Refresh'}
               </Button>
               <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
               {walk && <span className="player-panel__search-badge">{providerCoverage(walk)}</span>}

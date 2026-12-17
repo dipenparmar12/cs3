@@ -928,3 +928,13 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .choice-cards--compact .choice-card:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); margin-left: 0; }
 .choice-cards--compact .choice-card:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
 .choice-cards--compact .choice-card__label { font-size: 0.78rem; }
+
+/* Provider chips in the source panel: a thin scrollbar says they scroll, and the
+   mouse wheel moves them sideways (SourcePanel scrollChipsWithWheel). */
+.player-panel__group-chips { scrollbar-width: thin; overscroll-behavior-x: contain; padding-bottom: 3px; }
+.player-panel__group-chips::-webkit-scrollbar { display: block; height: 4px; }
+.player-panel__group-chips::-webkit-scrollbar-thumb { background: var(--control-border-hover); border-radius: 4px; }
+
+/* Source rows: one line of title; the full title and details are on hover. */
+.player-panel__source-head { min-width: 0; }
+.player-panel__source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
