@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Chip } from '../components/ui';
 import { useSessionState } from '../utils/useSessionState';
 import type { ResumeTarget } from '../types/player';
 import { savedPlaybackTarget, savedSourceName } from '../utils/savedPlayback';
@@ -481,30 +482,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       </div>
 
       <div className="library-modes" role="tablist">
-        <button
-          role="tab"
-          aria-selected={mode === 'watching'}
-          className={`chip ${mode === 'watching' ? 'active' : ''}`}
-          onClick={() => setMode('watching')}
-        >
+        <Chip size="compact" selected={mode === 'watching'} role="tab" aria-selected={mode === 'watching'} onClick={() => setMode('watching')}>
           <LibraryIcon size={13} /> Watching
-        </button>
-        <button
-          role="tab"
-          aria-selected={mode === 'saved'}
-          className={`chip ${mode === 'saved' ? 'active' : ''}`}
-          onClick={() => setMode('saved')}
-        >
+        </Chip>
+        <Chip size="compact" selected={mode === 'saved'} role="tab" aria-selected={mode === 'saved'} onClick={() => setMode('saved')}>
           <BookmarkCheck size={13} /> Saved pages{visibleBookmarks.length ? ` (${visibleBookmarks.length})` : ''}
-        </button>
-        <button
-          role="tab"
-          aria-selected={mode === 'searches'}
-          className={`chip ${mode === 'searches' ? 'active' : ''}`}
-          onClick={() => setMode('searches')}
-        >
+        </Chip>
+        <Chip size="compact" selected={mode === 'searches'} role="tab" aria-selected={mode === 'searches'} onClick={() => setMode('searches')}>
           <Search size={13} /> Saved searches{savedSearchCount ? ` (${savedSearchCount})` : ''}
-        </button>
+        </Chip>
       </div>
 
       {mode === 'searches' ? (
@@ -540,14 +526,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <>
       <div className="library-buckets">
         {BUCKETS.map(({ status, label }) => (
-          <button
-            key={status}
-            onClick={() => setActiveStatus(status)}
-            className={`chip ${activeStatus === status ? 'active' : ''}`}
-          >
+          <Chip size="compact" selected={activeStatus === status} key={status} onClick={() => setActiveStatus(status)} >
             {label}
             {counts[status] ? ` (${counts[status]})` : ''}
-          </button>
+          </Chip>
         ))}
         {!selection.active && entries.length > 0 && (
           <Button
@@ -745,7 +727,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                               size="compact"
                               icon={BookmarkCheck}
                               iconOnly
-                               className="library-card__icon-btn"
+                                className="library-card__icon-btn"
                               aria-label={`List status for ${entry.title}: ${BUCKET_LABELS[entry.status]}`}
                               title={`Status: ${BUCKET_LABELS[entry.status]} — click to move`}
                             />
@@ -963,32 +945,20 @@ const SavedPages: React.FC<{
               ]}
             />
             {providerFilter && (
-              <button
-                type="button"
-                className="chip active"
-                onClick={() => onProviderFilter(null)}
-                title="Clear source filter"
-              >
+              <Chip size="compact" selected={true} onClick={() => onProviderFilter(null)} title="Clear source filter">
                 {providerFilter} ×
-              </button>
+              </Chip>
             )}
           </div>
         ) : providers.length > 1 ? (
           <div className="saved-filters">
-            <button
-              className={`chip ${providerFilter === null ? 'active' : ''}`}
-              onClick={() => onProviderFilter(null)}
-            >
+            <Chip size="compact" selected={providerFilter === null} onClick={() => onProviderFilter(null)}>
               All sources
-            </button>
+            </Chip>
             {providers.map((provider) => (
-              <button
-                key={provider}
-                className={`chip ${providerFilter === provider ? 'active' : ''}`}
-                onClick={() => onProviderFilter(provider === providerFilter ? null : provider)}
-              >
+              <Chip size="compact" selected={providerFilter === provider} key={provider} onClick={() => onProviderFilter(provider === providerFilter ? null : provider)}>
                 {provider}
-              </button>
+              </Chip>
             ))}
           </div>
         ) : (
@@ -1107,13 +1077,7 @@ const SavedPages: React.FC<{
 
                 <div className="saved-row__actions">
                   {bookmark.playback && onResumePlayback ? (
-                    <button
-                      className="btn btn-primary btn-sm saved-row__resume"
-                      onClick={() => onResumePlayback(bookmark)}
-                      title={savedPlaybackHint(bookmark)}
-                    >
-                      <Play size={13} fill="currentColor" /> {savedPlaybackLabel(bookmark)}
-                    </button>
+                    <Button variant="prominent" size="compact" icon={Play} className="saved-row__resume" onClick={() => onResumePlayback(bookmark)} title={savedPlaybackHint(bookmark)}>{savedPlaybackLabel(bookmark)}</Button>
                   ) : (
                     <Button variant="ambient" iconOnly icon={Play} className="icon-button" onClick={() => onOpen(bookmark)} title="Open this page again" aria-label={`Open ${bookmark.title}`} />
                   )}

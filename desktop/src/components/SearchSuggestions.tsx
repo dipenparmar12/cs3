@@ -191,7 +191,7 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
               </span>
             </button>
             {isSaved && onRunFreshSearch && (
-              <Button variant="ambient" iconOnly icon={Search}  className="search-suggest__action-btn" title={`Run live search for "${entry.query}"`} aria-label={`Run live search for ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRunFreshSearch(entry.query); }} />
+              <Button variant="ambient" iconOnly icon={Search}   className="search-suggest__action-btn" title={`Run live search for "${entry.query}"`} aria-label={`Run live search for ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRunFreshSearch(entry.query); }} />
             )}
             <Button variant="ambient" iconOnly icon={X} className="search-suggest__remove" aria-label={`Remove ${entry.query} from history`} title={`Remove ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRemoveHistory(entry); }} />
           </div>

@@ -1831,19 +1831,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
             permanent dead end with a Back button.
           */}
           {onSearch && (
-            <button
-              className="btn btn-primary"
-              onClick={() => onSearch(displayTitle || mediaItem.name)}
-            >
-              <Search size={16} />{' '}
+            <Button variant="prominent" icon={Search} onClick={() => onSearch(displayTitle || mediaItem.name)}>{' '}
               {isPlaybackHandle
                 ? displayTitle
                   ? `Search “${displayTitle}” globally`
                   : 'Search title globally'
                 : displayTitle
                   ? `Find “${displayTitle}” again`
-                  : 'Find title again'}
-            </button>
+                  : 'Find title again'}</Button>
           )}
           <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
           <CopyErrorButton

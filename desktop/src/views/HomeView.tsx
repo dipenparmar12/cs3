@@ -377,10 +377,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </span>
             <h2>{hero.name}</h2>
             {hero.year && <p className="home-hero__meta">{hero.year}</p>}
-            <button className="btn btn-primary" onClick={() => open(hero)}>
-              <Play size={16} fill="#fff" />
-              <span>Watch now</span>
-            </button>
+            <Button variant="prominent" icon={Play} onClick={() => open(hero)}><span>Watch now</span></Button>
           </div>
         </div>
       )}

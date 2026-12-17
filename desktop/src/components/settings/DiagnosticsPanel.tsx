@@ -3,6 +3,7 @@ import { useFlash } from '../../utils/useFlash';
 import { AlertTriangle, ClipboardCopy, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import type { DiagnosticRecord } from '../../../electron/cs3/diagnostics';
 import { FacetMenu, type FacetOption } from '../FacetMenu';
+import { Button } from '../ui';
 
 /**
  * The failure log, readable.
@@ -95,14 +96,8 @@ export const DiagnosticsPanel: React.FC = () => {
       </p>
 
       <div className="diag__actions">
-        <button className="btn btn-secondary" onClick={copyAll} disabled={shown.length === 0}>
-          <ClipboardCopy size={14} />
-          <span>{copied ? 'Copied' : `Copy ${shown.length} record(s)`}</span>
-        </button>
-        <button className="btn btn-secondary" onClick={refresh} disabled={loading}>
-          <RefreshCw size={14} />
-          <span>Refresh</span>
-        </button>
+        <Button icon={ClipboardCopy} onClick={copyAll} disabled={shown.length === 0}><span>{copied ? 'Copied' : `Copy ${shown.length} record(s)`}</span></Button>
+        <Button icon={RefreshCw} onClick={refresh} disabled={loading}><span>Refresh</span></Button>
         {sources.length > 1 && (
           <FacetMenu
             label="Source"
@@ -120,17 +115,7 @@ export const DiagnosticsPanel: React.FC = () => {
           />
           <span>Include what worked ({total} kept)</span>
         </label>
-        <button
-          className="btn btn-secondary"
-          onClick={async () => {
-            await window.cloudstream?.clearDiagnostics?.();
-            void refresh();
-          }}
-          disabled={records.length === 0}
-        >
-          <Trash2 size={14} />
-          <span>Clear</span>
-        </button>
+        <Button icon={Trash2} onClick={async () => { await window.cloudstream?.clearDiagnostics?.(); void refresh(); }} disabled={records.length === 0}><span>Clear</span></Button>
       </div>
 
       {filePath && (

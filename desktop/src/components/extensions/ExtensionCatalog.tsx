@@ -116,9 +116,7 @@ const RowAction: React.FC<{
   }
   if (job?.state === 'failed' && !installed) {
     return (
-      <button type="button" className="btn btn-secondary btn-sm ext-item__action" onClick={() => onRetry(job.id)}>
-        <RotateCcw size={13} /> Retry
-      </button>
+      <Button size="compact" icon={RotateCcw} className="ext-item__action" onClick={() => onRetry(job.id)}>Retry</Button>
     );
   }
   if (installed || (job?.state === 'done' && (job.kind === 'install' || job.kind === 'update'))) {
@@ -139,9 +137,7 @@ const RowAction: React.FC<{
     );
   }
   return (
-    <button type="button" className="btn btn-primary btn-sm ext-item__action" onClick={onInstall}>
-      <Download size={13} /> Install
-    </button>
+    <Button variant="prominent" size="compact" icon={Download} className="ext-item__action" onClick={onInstall}>Install</Button>
   );
 };
 

@@ -106,17 +106,7 @@ export const StartupProfilePanel: React.FC = () => {
         <h3>Startup</h3>
         <div className="settings-group__actions">
           <Button variant="ambient" icon={RefreshCw} loading={loading} onClick={() => void refresh()} disabled={loading}>Refresh</Button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={!report}
-            onClick={() => {
-              void navigator.clipboard.writeText(report);
-              setCopied(true);
-            }}
-          >
-            <ClipboardCopy size={14} aria-hidden /> {copied ? 'Copied' : 'Copy'}
-          </button>
+          <Button variant="ambient" icon={ClipboardCopy} disabled={!report} onClick={() => { void navigator.clipboard.writeText(report); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</Button>
         </div>
       </header>
 

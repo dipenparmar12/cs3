@@ -1193,31 +1193,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                               </span>
 
                               {/* Direct play for this specific sub-event */}
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={(e) => handlePlayMedia(subEvent, e)}
-                                title="Play this stream"
-                                style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}
-                              >
-                                <Play size={11} fill="currentColor" />
-                                <span>Play</span>
-                              </button>
+                              <Button variant="ambient" size="compact" icon={Play} onClick={(e) => handlePlayMedia(subEvent, e)} title="Play this stream" style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}><span>Play</span></Button>
 
                               {/* Inspect this specific sub-event */}
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setInspectingItem(subEvent);
-                                }}
-                                title="Inspect technical details for this visit"
-                                style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}
-                              >
-                                <Code2 size={11} />
-                                <span>Inspect</span>
-                              </button>
+                              <Button variant="ambient" size="compact" icon={Code2} onClick={(e) => { e.stopPropagation(); setInspectingItem(subEvent); }} title="Inspect technical details for this visit" style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}><span>Inspect</span></Button>
 
                               {/* Delete single sub-event */}
                               <button
@@ -1457,42 +1436,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                     ) : null}
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={(e) => handlePlayMedia(item, e)}
-                    title="Play stream directly from history"
-                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', gap: '0.3rem' }}
-                  >
-                    <Play size={13} fill="currentColor" />
-                    <span>Play</span>
-                  </button>
+                  <Button variant="prominent" size="compact" icon={Play} onClick={(e) => handlePlayMedia(item, e)} title="Play stream directly from history" style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', gap: '0.3rem' }}><span>Play</span></Button>
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={(e) => handleRefreshSource(item, e)}
-                    disabled={isRefreshing}
-                    title="Re-check enabled providers and discover fresh sources"
-                    style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}
-                  >
-                    <RotateCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
-                    <span>Refresh</span>
-                  </button>
+                  <Button size="compact" icon={RotateCw} onClick={(e) => handleRefreshSource(item, e)} disabled={isRefreshing} title="Re-check enabled providers and discover fresh sources" style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}><span>Refresh</span></Button>
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setInspectingItem(item);
-                    }}
-                    title="Inspect raw provider metadata, direct links, and diagnostics"
-                    style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}
-                  >
-                    <Code2 size={13} />
-                    <span>Inspect</span>
-                  </button>
+                  <Button size="compact" icon={Code2} onClick={(e) => { e.stopPropagation(); setInspectingItem(item); }} title="Inspect raw provider metadata, direct links, and diagnostics" style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}><span>Inspect</span></Button>
 
                   <button
                     type="button"
@@ -1789,19 +1737,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           </span>
                         </div>
                         {src.directUrl && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => {
-                              navigator.clipboard.writeText(src.directUrl!);
-                              setCopiedText('url');
-                            }}
-                            title="Copy link"
-                            style={{ fontSize: '0.7rem', padding: '0.2rem 0.4rem' }}
-                          >
-                            <Copy size={11} />
-                            <span>{copiedText === 'url' ? 'Copied' : 'Link'}</span>
-                          </button>
+                          <Button variant="ambient" size="compact" icon={Copy} onClick={() => { navigator.clipboard.writeText(src.directUrl!); setCopiedText('url'); }} title="Copy link" style={{ fontSize: '0.7rem', padding: '0.2rem 0.4rem' }}><span>{copiedText === 'url' ? 'Copied' : 'Link'}</span></Button>
                         )}
                       </div>
                     ))}
@@ -1825,46 +1761,18 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 size="compact"
                 variant="ambient"
                 icon={Trash2}
-                 className="btn--danger-text"
+                  className="btn--danger-text"
                 onClick={() => handleDeleteItem(inspectingItem.id)}
               >
                 Delete record
               </Button>
 
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => openMetadataPage(inspectingItem)}
-                  title="Navigate to full media synopsis & seasons page"
-                >
-                  <ExternalLink size={13} />
-                  <span>Metadata Page</span>
-                </button>
+                <Button size="compact" icon={ExternalLink} onClick={() => openMetadataPage(inspectingItem)} title="Navigate to full media synopsis & seasons page"><span>Metadata Page</span></Button>
 
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleRefreshSource(inspectingItem)}
-                  disabled={refreshingSourceId === inspectingItem.id}
-                  title="Re-query enabled providers for fresh links"
-                >
-                  <RotateCw size={13} className={refreshingSourceId === inspectingItem.id ? 'animate-spin' : ''} />
-                  <span>Refresh Sources</span>
-                </button>
+                <Button size="compact" icon={RotateCw} onClick={() => handleRefreshSource(inspectingItem)} disabled={refreshingSourceId === inspectingItem.id} title="Re-query enabled providers for fresh links"><span>Refresh Sources</span></Button>
 
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    handlePlayMedia(inspectingItem);
-                    setInspectingItem(null);
-                  }}
-                  title="Start streaming now"
-                >
-                  <Play size={13} fill="currentColor" />
-                  <span>Play Media Now</span>
-                </button>
+                <Button variant="prominent" size="compact" icon={Play} onClick={() => { handlePlayMedia(inspectingItem); setInspectingItem(null); }} title="Start streaming now"><span>Play Media Now</span></Button>
               </div>
             </div>
           </div>

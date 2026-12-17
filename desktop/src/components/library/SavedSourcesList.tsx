@@ -121,14 +121,7 @@ export const SavedSourcesList: React.FC<Props> = ({ entry, onPlay, onOpenPage })
                   {usable ? (
                     <Button variant="prominent" size="compact" icon={Play} onClick={() => play(source)}>Play</Button>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      title="This link has expired. Open the title to find this release again."
-                      onClick={onOpenPage}
-                    >
-                      <RotateCw size={12} /> Find again
-                    </button>
+                    <Button size="compact" icon={RotateCw} title="This link has expired. Open the title to find this release again." onClick={onOpenPage}>Find again</Button>
                   )}
                 </li>
               );
