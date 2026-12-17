@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `16:17` **refactor(player)** : SourcePanel header, group chips, search pills and source-group refresh/remove on `Button`/`Chip`; SubtitlePanel choice, preset and reset buttons on `Chip`/`Button`; toggled icon buttons get an `aria-pressed` style.
 - `16:00` **refactor(player)** : Copy menu rebuilt on the shared `Menu` (toggles, headings, placement above); `Menu` gains `checked`, `heading`, `keepOpen`, `placement`; 19 dead `player-copy__*` rules removed.
 - `20:20` **docs(agents)** — Corrected `AGENTS.md` counts to measured values: 61 sidecar `@Test`s, 249 suites (247 fast, 2 slow), 404 `ipcMain.handle` calls; README test counts aligned.
 - `20:08` **docs(readme)** — Rewrote root `README.md`: added the as-is, no-hosting, no-piracy, no-liability disclaimer at the top; corrected setup commands (`bun run setup`), test counts and stale claims (WebView host is built).
