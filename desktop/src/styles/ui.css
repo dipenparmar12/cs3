@@ -792,3 +792,12 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   color: var(--accent-light);
   background: var(--accent-bg);
 }
+
+/* A count badge beside a download group title (it was a .chip, which is a control). */
+.download-group__count {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  font-weight: 600;
+  white-space: nowrap;
+}

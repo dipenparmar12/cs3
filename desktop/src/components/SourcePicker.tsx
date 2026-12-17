@@ -46,6 +46,7 @@ import {
   type SourceGroupFoldState,
 } from './player/sourceGroupFold';
 import { Button } from './ui';
+import { Chip } from './ui';
 
 export interface SourcePickerData {
   sources: TorrentResult[];
@@ -799,10 +800,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
               <nav className="source-picker__groups" aria-label="Jump to a source">
                 <div className="source-picker__group-chips">
                   {groups.map((group) => (
-                    <button
-                      key={group.origin}
-                      type="button"
-                      className="chip source-picker__group-chip"
+                    <Chip key={group.origin} size="compact" className="source-picker__group-chip"
                       onClick={() => {
                         updateFoldState((now) => expandOriginFold(now, group.origin));
                         requestAnimationFrame(() =>
@@ -813,7 +811,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                       }}
                     >
                       {group.origin} <span>{group.total}</span>
-                    </button>
+                    </Chip>
                   ))}
                 </div>
                 <button

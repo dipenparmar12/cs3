@@ -1054,7 +1054,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                             )}
                           </h4>
                           <span
-                            className="chip"
+                            className="download-group__count"
                             style={{
                               fontSize: '0.7rem',
                               padding: '0.15rem 0.5rem',
