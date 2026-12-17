@@ -745,15 +745,14 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             />
             <div className="sub-choices--compact" role="group" aria-label="Quick size presets">
               {SUBTITLE_SCALES.map((scale) => (
-                <button
+                <Chip
                   key={scale}
-                  type="button"
                   disabled={isBitmapTrack}
-                  className={`sub-chip${Math.abs(style.scale - scale) < 0.01 ? ' sub-chip--on' : ''}`}
+          selected={Math.abs(style.scale - scale) < 0.01}
                   onClick={() => updateStyle({ scale })}
                 >
                   {Math.round(scale * 100)}%
-                </button>
+                </Chip>
               ))}
             </div>
           </div>

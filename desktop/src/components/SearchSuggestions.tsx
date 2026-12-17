@@ -1,5 +1,6 @@
 import React from 'react';
 import { Poster } from './Poster';
+import { Chip } from './ui';
 import { BookmarkCheck, Building2, Clock, Loader2, Search, Trash2, User, X } from 'lucide-react';
 import type { EntitySuggestion, SearchCategory, SearchHistoryEntry, SearchSuggestion } from '../types/api';
 import { SEARCH_CATEGORIES, toggleCategory, wantsEntities, wantsTitles } from '../utils/searchCategories';
@@ -97,10 +98,9 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
       {[{ id: 'all' as const, label: 'All' }, ...SEARCH_CATEGORIES].map((chip) => {
         const on = chip.id === 'all' ? categories.length === 0 : categories.includes(chip.id);
         return (
-          <button
+          <Chip
             key={chip.id}
-            type="button"
-            className={`search-suggest__chip${on ? ' search-suggest__chip--on' : ''}`}
+            selected={on}
             aria-pressed={on}
             tabIndex={-1}
             onMouseDown={(e) => {
@@ -109,7 +109,7 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
             }}
           >
             {chip.label}
-          </button>
+          </Chip>
         );
       })}
     </div>

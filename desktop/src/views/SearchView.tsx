@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTitleInteractions } from '../components/useTitleInteractions';
+import { Chip } from '../components/ui';
 import { EmptyState } from '../components/EmptyState';
 import { PROVIDER_BATCH_OPTIONS, type EntitySuggestion, type TitleSearchExpansion, type SearchHistoryEntry, type SearchResponse } from '../types/api';
 import { TYPE_TABS, allCount, ownTabRowsBelongInAll, matchesTab, tabsFor } from '../utils/contentTypes';
@@ -405,15 +406,14 @@ const SearchIdle: React.FC<{ onSearch?: (query: string) => void }> = ({ onSearch
           <ul>
             {visibleRecent.map((entry) => (
               <li key={entry.query}>
-                <button
-                  type="button"
-                  className={`search-idle__chip${entry.resultCount === 0 ? ' search-idle__chip--empty' : ''}`}
+                <Chip
+                  className={entry.resultCount === 0 ? 'ui-chip--empty' : undefined}
+                  icon={RotateCw}
                   onClick={() => onSearch(entry.query)}
                   title={entry.resultCount === 0 ? 'Found nothing last time' : `Search for "${entry.query}" again`}
                 >
-                  <RotateCw size={12} aria-hidden="true" />
                   {entry.query}
-                </button>
+                </Chip>
               </li>
             ))}
           </ul>
