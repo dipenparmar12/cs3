@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `18:54` **refactor(player)** : Play/pause, mute, fullscreen and episodes buttons on `Button` (aria-pressed); 33 raw buttons left, 4 with badges. Not checked in a real playback.
+- `18:54` **check(ott)** : Streaming page rendered with stubbed titles (4 theme/navigation combinations): titles keep their colour; the reported white-on-white bug is not reproduced.
 - `18:50` **feat(player)** : Saved-source controls before the saved list ("Save as source"); source panel shows Resume search after a stop; provider chips scroll with the wheel; source titles truncate with full text on hover.
 - `18:50` **feat(export)** : Copy as Markdown in the source export menu (same report as the Markdown download).
 - `18:45` **feat(ui)** : Library tabs (Watching / Bookmarks / Saved searches); "Saved pages" renamed "Bookmarks"; poster play buttons solid and always visible; PIN field focused on unlock.
