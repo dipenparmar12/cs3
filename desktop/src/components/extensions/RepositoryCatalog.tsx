@@ -514,18 +514,9 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
                     .join(' · ')}
                 </p>
               ) : null}
+              {/* One quiet line. Links, shortcodes and provenance live in the drawer. */}
               <div className="ext-row__subtitle">
-                {repository.category ? <span>{repository.category}</span> : null}
-                {repository.language ? <span>{repository.language}</span> : null}
-                {repository.shortcode ? <span className="ext-card__shortcode" title="Shortcode">{repository.shortcode}</span> : null}
-                {repository.source === 'directory' ? (
-                  <span title="Synced dynamically from the CloudStream community directory">directory</span>
-                ) : null}
-                {repository.bundled ? <Badge>first run</Badge> : null}
-                <ExternalLink url={repository.url}>project page</ExternalLink>
-                {repository.communityUrl ? (
-                  <ExternalLink url={repository.communityUrl}>community</ExternalLink>
-                ) : null}
+                {[repository.language, repository.category].filter(Boolean).join(' · ')}
               </div>
               <div className="ext-card__actions">
                 {here ? (
@@ -643,6 +634,10 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             ...(catalogued.shortcode ? [['Shortcode', catalogued.shortcode] as [string, React.ReactNode]] : []),
             ['Checked', catalogued.verified ? 'Returns a plugin list' : 'Not confirmed to return a plugin list'],
             ['Project', <ExternalLink key="p" url={catalogued.url} />],
+            ...(catalogued.communityUrl
+              ? [['Community', <ExternalLink key="c" url={catalogued.communityUrl} />] as [string, React.ReactNode]]
+              : []),
+            ...(catalogued.bundled ? [['Installed at first run', 'Yes'] as [string, React.ReactNode]] : []),
             ['Index', <code key="i">{catalogued.rawRepoUrl}</code>],
           ]
         : [['Index', <code key="i">{expandedUrl}</code>], ['Origin', 'Added by you by its address']];
