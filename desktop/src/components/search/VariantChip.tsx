@@ -3,6 +3,7 @@ import { ChevronDown, Layers, Play } from 'lucide-react';
 import type { SearchResponse } from '../../types/api';
 import { releaseNameOf, type VariantInfo } from '../../utils/variantGroups';
 import { useDismissable } from '../../utils/useDismissable';
+import { Button } from '../ui';
 
 /**
  * "4 variants · 1080p · 720p · Hindi" under a card, and the list behind it.
@@ -28,8 +29,9 @@ export const VariantChip: React.FC<{
 
   return (
     <div className="variant-chip" ref={wrapper}>
-      <button
-        type="button"
+      <Button
+        size="compact"
+        variant="ambient"
         className={`variant-chip__trigger${open ? ' is-open' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -43,7 +45,7 @@ export const VariantChip: React.FC<{
         <span className="variant-chip__count">{label}</span>
         {summary && <span className="variant-chip__summary">{summary}</span>}
         <ChevronDown size={11} aria-hidden />
-      </button>
+      </Button>
 
       {open && (
         <div className="variant-chip__menu" role="menu" onClick={(event) => event.stopPropagation()}>
@@ -63,8 +65,10 @@ export const VariantChip: React.FC<{
                 <span className="variant-chip__name">{releaseNameOf(variant.item)}</span>
               </button>
               {onPlay && (
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={Play}
                   className="variant-chip__play"
                   aria-label={`Play ${variant.label}`}
                   title="Play this one"
@@ -72,9 +76,7 @@ export const VariantChip: React.FC<{
                     setOpen(false);
                     onPlay(variant.item);
                   }}
-                >
-                  <Play size={12} fill="currentColor" />
-                </button>
+                />
               )}
             </div>
           ))}

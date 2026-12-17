@@ -1,4 +1,5 @@
 import React from 'react';
+import { Chip as UiChip } from '../ui';
 import { Switch } from '../ui/Choice';
 import {
   CheckSquare,
@@ -109,6 +110,7 @@ export const Badge: React.FC<{
   </span>
 );
 
+/** A filter chip for the extensions screen: the shared Chip, with the adult tint. */
 export const Chip: React.FC<{
   pressed: boolean;
   onClick: () => void;
@@ -116,15 +118,15 @@ export const Chip: React.FC<{
   adult?: boolean;
   children: React.ReactNode;
 }> = ({ pressed, onClick, count, adult, children }) => (
-  <button
-    type="button"
-    className={`ext-chip${adult ? ' ext-chip--adult' : ''}`}
-    aria-pressed={pressed}
+  <UiChip
+    size="compact"
+    selected={pressed}
     onClick={onClick}
+    count={count}
+    className={adult ? 'ext-chip ext-chip--adult' : 'ext-chip'}
   >
     {children}
-    {count !== undefined && <span className="ext-chip__count">{count}</span>}
-  </button>
+  </UiChip>
 );
 
 export const ProgressBar: React.FC<{ step: string; percent: number; failed?: boolean }> = ({

@@ -57,6 +57,7 @@ import { FranchiseRail } from '../components/detail/FranchiseRail';
 import { distinctRecommendations } from '../utils/relatedRails';
 import { filterAdultItems, isAdultMedia } from '../utils/adultContent';
 import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
+import { Button, Chip } from '../components/ui';
 
 /** Cards the rail is sized for before "Show all" is worth offering. */
 const RAIL_PREVIEW = 8;
@@ -1716,17 +1717,15 @@ export const DetailView: React.FC<DetailViewProps> = ({
           Sensitive titles, posters, and metadata are hidden while adult content is turned off or awaiting confirmation. You can enable adult content in Settings or Extensions.
         </p>
         <div className="detail-view__actions">
-          <button className="btn" onClick={onBack}>
-            <ArrowLeft size={16} /> Back
-          </button>
-          <button
-            className="btn btn-primary"
+          <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
+          <Button
+            variant="prominent"
             onClick={async () => {
               await revealAdultForSession(true, { blurred: false });
             }}
           >
             Enable for Session
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -1738,9 +1737,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     return (
       <div className="detail-view">
         <div className="detail-view__topbar">
-          <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         </div>
         <DetailHeroSkeleton
           title={mediaItem.name}
@@ -1807,9 +1804,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     return (
       <div className="detail-view">
         <div className="detail-view__topbar">
-          <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         </div>
         <DetailHeroSkeleton
           title={displayTitle || mediaItem.name}
@@ -1850,9 +1845,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   : 'Find title again'}
             </button>
           )}
-          <button className="btn" onClick={onBack}>
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
           <CopyErrorButton
             context={{
               title: displayTitle || mediaItem.name,
@@ -1875,9 +1868,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   return (
     <div className="detail-view">
       <div className={`detail-view__topbar${topbarStuck ? ' detail-view__topbar--stuck' : ''}`} ref={topbarRef}>
-        <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-          <ArrowLeft size={16} /> Back
-        </button>
+        <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         <DetailSectionNav />
         {/*
           The page is the saved copy, and that is said out loud.
@@ -2033,22 +2024,19 @@ export const DetailView: React.FC<DetailViewProps> = ({
               {savedCopyAge(snapshot)} · {servedFromSnapshot}
             </span>
           </div>
-          <button
-            className="detail-saved__retry"
+          <Button
+            size="compact"
             onClick={() => {
               setIsLoading(true);
               setReloadToken((token) => token + 1);
             }}
           >
             Try again
-          </button>
+          </Button>
           {onSearch && (
-            <button
-              className="detail-saved__retry"
-              onClick={() => onSearch(mediaItem.originalTitle || mediaItem.name)}
-            >
+            <Button size="compact" onClick={() => onSearch(mediaItem.originalTitle || mediaItem.name)}>
               Find it again
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -2065,18 +2053,18 @@ export const DetailView: React.FC<DetailViewProps> = ({
             {seasonNumbers.length > 1 && (
               <div className="season-tabs" role="tablist">
                 {seasonNumbers.map((season) => (
-                  <button
+                  <Chip
                     key={season}
-                    role="tab"
-                    aria-selected={season === activeSeason}
-                    className={`season-tab${season === activeSeason ? ' season-tab--active' : ''}`}
+                    size="compact"
+                    selected={season === activeSeason}
+                    className="season-tab"
                     onClick={() => {
                       setActiveSeason(season);
                       setChosenSeason(season);
                     }}
                   >
                     Season {season}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             )}
@@ -2147,24 +2135,21 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       )}
                     </div>
                     <div className="episode-row__actions">
-                      <button
-                        className="btn btn-primary btn-sm"
-                        onClick={() => playNow(episode)}
-                      >
-                        <Play size={14} />
+                      <Button variant="prominent" size="compact" icon={Play} onClick={() => playNow(episode)}>
                         {percent > 0 && percent < 100 ? 'Resume' : 'Play'}
-                      </button>
-                      <button
-                        className="btn btn-sm"
+                      </Button>
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={ListVideo}
                         onClick={() => {
                           setSelectedEpisode(episode);
                           openSources(episode);
                         }}
                         title="Pick a source by hand"
                         aria-label={`Choose a source for ${episode.name ?? 'this episode'}`}
-                      >
-                        <ListVideo size={14} />
-                      </button>
+                      />
                     </div>
                   </li>
                 );

@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `17:10` **refactor(ui)** : Streaming picker, variant chips, extension filter chips (`ext` `Chip` now wraps the shared one), trailer results and DetailView back/season/episode controls moved onto `Button`/`Chip`.
 - `17:08` **refactor(player,detail)** : PlayerDownloadPanel, DetailHero plot choices and title search, ReviewsAndExplanations and TrailerPopup buttons moved onto `Button`/`Chip`; trailer surfaces keep their dark palette by design.
 - `16:17` **refactor(player)** : SourcePanel header, group chips, search pills and source-group refresh/remove on `Button`/`Chip`; SubtitlePanel choice, preset and reset buttons on `Chip`/`Button`; toggled icon buttons get an `aria-pressed` style.
 - `16:00` **refactor(player)** : Copy menu rebuilt on the shared `Menu` (toggles, headings, placement above); `Menu` gains `checked`, `heading`, `keepOpen`, `placement`; 19 dead `player-copy__*` rules removed.
