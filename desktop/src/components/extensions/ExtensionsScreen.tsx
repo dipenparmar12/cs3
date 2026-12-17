@@ -29,6 +29,7 @@ import {
   Boxes,
   ChevronsDownUp,
   ChevronsUpDown,
+  ListFilter,
   Download,
   Eye,
   EyeOff,
@@ -111,7 +112,7 @@ export type ExtensionsTab = 'all' | 'repositories' | 'updates' | 'excluded' | 'b
 type Tab = ExtensionsTab;
 
 const TABS: Array<{ id: Tab; label: string; hint: string; advanced?: boolean }> = [
-  { id: 'all', label: 'All', hint: 'Installed and available repositories in one inventory' },
+  { id: 'all', label: 'Installed', hint: 'Your repositories and extensions: turn on, off, update or remove' },
   { id: 'repositories', label: 'Browse', hint: 'Find extensions in repositories and add the ones you want' },
   { id: 'updates', label: 'Updates', hint: 'Extensions with a newer version' },
   { id: 'excluded', label: 'Hidden', hint: 'Turned off, removed, or left out of searches' },
@@ -946,18 +947,10 @@ export const ExtensionsScreen: React.FC<{
                 {inventoryVisible.uncheckedCount > 0 && !revealOutsideFilters ? (
                   <span>· {inventoryVisible.uncheckedCount} unchecked</span>
                 ) : null}
-                {(inventoryVisible.hiddenUnavailableCount > 0 || showUnavailable) &&
-                filters.state.status !== 'problems' ? (
-                  <button
-                    type="button"
-                    className="ext-link"
-                    onClick={() => setShowUnavailable((current) => !current)}
-                    title="Non-working extensions (e.g. duplicate provider name conflicts) are hidden by default"
-                  >
-                    {showUnavailable
-                      ? '· Hide unavailable'
-                      : `· ${inventoryVisible.hiddenUnavailableCount} unavailable (Show)`}
-                  </button>
+                {inventoryVisible.hiddenUnavailableCount > 0 && !showUnavailable ? (
+                  <span title="Name conflicts and other extensions that cannot run. Show them from Bulk actions.">
+                    · {inventoryVisible.hiddenUnavailableCount} unavailable
+                  </span>
                 ) : null}
                 {filters.activeCount > 0 ? (
                   <button
@@ -973,57 +966,10 @@ export const ExtensionsScreen: React.FC<{
                 ) : null}
               </div>
               <div className="ext-inventory-summary__controls">
-                {hasSearchCriteria ? (
-                  <Button
-                    size="compact"
-                    variant={invertMatch ? 'prominent' : 'ambient'}
-                    icon={ArrowLeftRight}
-                    aria-pressed={invertMatch}
-                    onClick={() => setInvertMatch((current) => !current)}
-                    title={
-                      invertMatch
-                        ? 'Excluding everything matching your search/filters — click to include matches instead'
-                        : 'Invert search/filters to exclude matching repositories, extensions and providers'
-                    }
-                  >
-                    {invertMatch ? 'Excluding matches' : 'Exclude matches'}
-                  </Button>
-                ) : null}
-                {hasSearchCriteria && !invertMatch && matchingInstalledExtensions.length > 0 ? (
-                  <>
-                    <Button
-                      size="compact"
-                      variant="ambient"
-                      icon={PowerOff}
-                      onClick={() => void turnOffMatchingExtensions()}
-                      title={`Turn off ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
-                    >
-                      Turn off ({matchingInstalledExtensions.length})
-                    </Button>
-                    <Button
-                      size="compact"
-                      variant="destructive"
-                      icon={Trash2}
-                      onClick={() => requestUninstall(matchingInstalledExtensions)}
-                      title={`Uninstall ${matchingInstalledExtensions.length} matching installed extension${matchingInstalledExtensions.length === 1 ? '' : 's'}`}
-                    >
-                      Uninstall ({matchingInstalledExtensions.length})
-                    </Button>
-                  </>
-                ) : null}
-                <Button
-                  size="compact"
-                  variant="ambient"
-                  icon={allExpanded ? ChevronsDownUp : ChevronsUpDown}
-                  iconOnly
-                  aria-label={allExpanded ? 'Collapse all repositories' : 'Expand all repositories'}
-                  title={allExpanded ? 'Collapse all' : 'Expand all'}
-                  onClick={toggleExpandAll}
-                />
                 {allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0 ? (
                   <Button
                     size="compact"
-                    variant="ambient"
+                    variant="prominent"
                     icon={Download}
                     onClick={() => setReviewingBulkInstall(true)}
                     title={[
@@ -1052,6 +998,59 @@ export const ExtensionsScreen: React.FC<{
                         : ''}
                   </Button>
                 ) : null}
+                {/* Everything else a power user reaches for sits in one menu,
+                    so the bar shows one primary action instead of six. */}
+                <Menu
+                  label="Bulk actions and view"
+                  trigger={(props) => (
+                    <Button {...props} size="compact" variant="ambient" icon={ListFilter}>
+                      Bulk actions
+                    </Button>
+                  )}
+                  items={[
+                    {
+                      heading: hasSearchCriteria
+                        ? `On ${matchingInstalledExtensions.length} matching installed`
+                        : 'Narrow with search or filters to act on matches',
+                      label: invertMatch ? 'Excluding matches' : 'Exclude matches',
+                      description: 'Act on everything that does not match the search or filters',
+                      icon: ArrowLeftRight,
+                      checked: invertMatch,
+                      keepOpen: true,
+                      disabled: !hasSearchCriteria,
+                      onSelect: () => setInvertMatch((current) => !current),
+                    },
+                    {
+                      label: `Turn off (${matchingInstalledExtensions.length})`,
+                      icon: PowerOff,
+                      disabled: !hasSearchCriteria || invertMatch || matchingInstalledExtensions.length === 0,
+                      onSelect: () => void turnOffMatchingExtensions(),
+                    },
+                    {
+                      label: `Uninstall (${matchingInstalledExtensions.length})`,
+                      icon: Trash2,
+                      tone: 'danger',
+                      disabled: !hasSearchCriteria || invertMatch || matchingInstalledExtensions.length === 0,
+                      onSelect: () => requestUninstall(matchingInstalledExtensions),
+                    },
+                    {
+                      heading: 'View',
+                      label: allExpanded ? 'Collapse all repositories' : 'Expand all repositories',
+                      icon: allExpanded ? ChevronsDownUp : ChevronsUpDown,
+                      separatorBefore: true,
+                      onSelect: toggleExpandAll,
+                    },
+                    {
+                      label: showUnavailable
+                        ? 'Hide unavailable extensions'
+                        : `Show unavailable (${inventoryVisible.hiddenUnavailableCount})`,
+                      description: 'Name conflicts and other extensions that cannot run',
+                      icon: showUnavailable ? EyeOff : Eye,
+                      disabled: filters.state.status === 'problems',
+                      onSelect: () => setShowUnavailable((current) => !current),
+                    },
+                  ]}
+                />
               </div>
             </div>
           ) : null}
