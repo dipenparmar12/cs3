@@ -539,7 +539,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
 
           <SettingGroup
             title="Regions"
-            description="Where your films and shows come from. CloudStream sets up matching sources for each region you pick."
+            description="Where your films and shows come from."
             hint="Adding a region sets up its repositories, extensions and providers in the background. Removing one never deletes anything, and anything you switched on or off yourself keeps your choice."
             keywords="region country language india global asia europe repositories extensions providers onboarding"
           >
@@ -699,7 +699,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
 
             <SettingRow
               label="Initial provider limit"
-              description="Maximum providers to check for a title before you scroll for more. Search can stop sooner when it finds a match."
+              description="How many providers to check before you scroll for more."
               keywords="search providers limit infinite scrolling first batch"
             >
               <div className="settings__slider">

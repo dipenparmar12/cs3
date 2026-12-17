@@ -607,7 +607,7 @@ export const SourceSettings: React.FC = () => {
 
         <SettingRow
           label="Open-torrent button in search"
-          description="Adds a paperclip to the empty search bar for opening .torrent files. Dragging a file onto the window always works."
+          description="Adds a button to open .torrent files from the search bar."
           keywords="torrent file attachment button search bar paperclip"
         >
           <Switch

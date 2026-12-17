@@ -469,7 +469,7 @@ export const PlayerSettings: React.FC = () => {
        */}
       <SettingGroup
         title="4K, HDR and surround sound"
-        description="Some videos are too demanding for the built-in player. A free high-performance player shows them at full quality, in its own window."
+        description="Some videos need a faster player. It opens them in its own window."
         keywords="native engine mpv hevc 10-bit hdr dts truehd surround 5.1 4k high performance gpu hardware decoding"
         storageKey="high-performance-engine"
       >

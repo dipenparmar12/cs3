@@ -947,3 +947,66 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
    The good band used --accent-primary, about 3.4:1 on the dark surface; the
    light accent token clears it on both (dark #6ea8ff ~7:1, light #1d4ed8 ~6:1). */
 .ranking__badge--good { color: var(--accent-light); }
+
+/* ---- Settings: one navigation, not two sidebars --------------------------
+   The page list is a single horizontal strip at every width, title and search
+   on one line above it. The window's sidebar is the only column down the side,
+   so the settings page no longer draws a second one. The strip sticks while a
+   long page scrolls, so the next section is always one click away. */
+.settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.settings__nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 260px);
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.75rem 0 0.6rem;
+  background: var(--bg-main, var(--surface-base));
+  border-bottom: 1px solid var(--border-color);
+}
+.settings__head { padding: 0; display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+.settings__head h2 { font-size: 1.25rem; margin: 0; }
+.settings__head p { margin: 0; font-size: 0.78rem; color: var(--text-subtle); white-space: nowrap; }
+.settings__find { width: 100%; justify-self: end; }
+.settings__nav-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.settings__nav-list::-webkit-scrollbar { display: none; }
+.settings__nav-divider { width: 1px; height: 1.2rem; margin: 0 0.25rem; flex: 0 0 auto; background: var(--border-color); }
+.settings__nav-item {
+  width: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  border-radius: var(--radius-full);
+  padding: 0.38rem 0.8rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+.settings__nav-item:hover { color: var(--text-main); background: var(--surface-subtle); }
+.settings__nav-item--on {
+  color: var(--text-main);
+  background: var(--accent-bg);
+  border-color: var(--accent-primary);
+}
+.settings__nav-item--quiet { font-size: 0.78rem; }
+.settings__nav-label { flex: 0 0 auto; min-width: 0; }
+.settings__content { max-width: 960px; }
+.settings__page { gap: 1.5rem; }
+.settings__page-head p { display: none; }
+
+/* Support strip: one line of copy beside its actions. */
+.support-strip__text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
