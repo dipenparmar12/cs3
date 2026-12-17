@@ -507,14 +507,15 @@
 .ext-builtin__addrow { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .ext-builtin__addrow input {
   flex: 1 1 18rem; min-width: 0; padding: 0.45rem 0.6rem; font-size: 0.82rem;
-  border: 1px solid var(--border); border-radius: 6px;
-  background: var(--surface, rgba(0, 0, 0, 0.2)); color: inherit;
+  border: 1px solid var(--control-border); border-radius: var(--control-radius-compact);
+  background: var(--control-bg); color: var(--control-text);
 }
+.ext-builtin__addrow input::placeholder { color: var(--control-placeholder); }
 .ext-builtin__addrow button {
   display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;
   padding: 0.45rem 0.8rem; font-size: 0.82rem;
-  border: 1px solid var(--border); border-radius: 6px;
-  background: var(--accent, #3b82f6); color: #fff;
+  border: 1px solid var(--accent-primary); border-radius: var(--control-radius-compact);
+  background: var(--accent-primary); color: var(--text-on-accent);
 }
 .ext-builtin__addrow button:disabled { opacity: 0.5; cursor: default; }
 .ext-builtin__hint { margin: 0.45rem 0 0; font-size: 0.74rem; opacity: 0.6; }

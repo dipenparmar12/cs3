@@ -1950,8 +1950,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
           when the provider had none. A series' runtime is per episode.
         */
         duration={(() => {
-          const minutes = parseRuntimeMinutes(detail.duration) ?? extended?.runtimeMinutes;
-          const formatted = formatRuntimeMinutes(minutes) ?? detail.duration ?? undefined;
+          const parsed = parseRuntimeMinutes(detail.duration) ?? extended?.runtimeMinutes;
+          const minutes = parsed && parsed > 0 ? parsed : undefined;
+          const raw = detail.duration?.trim();
+          const nonZeroRaw = raw && !/^0+\s*(m|min|mins|minutes?)?$/i.test(raw) ? raw : undefined;
+          const formatted = formatRuntimeMinutes(minutes) ?? nonZeroRaw;
           return formatted && isSeries ? `${formatted} per episode` : formatted;
         })()}
         seriesSummary={
