@@ -18,7 +18,7 @@ import { MediaProxy } from '../mediaProxy.ts';
 import { MediaTranscoder } from '../mediaTranscoder.ts';
 import { runAsProfile } from '../profiles/profileContext.ts';
 import { PrivacyMode, resetPrivacyModeForTests } from '../cs3/privacyMode.ts';
-import { InspectionStore } from './inspectionStore.ts';
+import { InspectionStore, inspectionKey } from './inspectionStore.ts';
 import type { DatastoreManager } from '../datastore.ts';
 import type { BinaryDownloader } from '../binaryDownloader.ts';
 import type { HostEncodeCapability } from '../../src/types/media.ts';
@@ -272,6 +272,69 @@ test('a session is recorded once, when the next one replaces it or it is closed'
 });
 
 const REPORT = { firstFrameMs: 400, playbackSeconds: 90, seekCount: 2, stallCount: 1, stallTotalMs: 1200 };
+
+test('only verified conversions influence matching automatic retries across launches', async () => {
+  const disk = new Map<string, unknown>();
+  const data = {
+    getObject: (key: string, fallback: unknown) => disk.get(key) ?? fallback,
+    setObject: (key: string, value: unknown) => disk.set(key, structuredClone(value)),
+  } as unknown as DatastoreManager;
+  const url = 'https://cdn.example/movie?sig=secret';
+  const headers = { Authorization: 'viewer-token' };
+  const request = { url, headers, provider: 'Fixture', force: true };
+  let policy: 'auto' | 'aggressive' = 'auto';
+  let revision = 'v1', version = 'app1', canConvert = true;
+  let sessions = 0;
+  const create = (auth = headers) => {
+    const inspections = new InspectionStore(data);
+    inspections.write(inspectionKey(url, auth, false, false, true)!, {
+      formatName: 'mov,mp4', video: { index: 0, codec: 'h264', width: 640, height: 360,
+        bitDepth: 8, pixelFormat: 'yuv420p', frameRate: 24, isHdr: false, isInterlaced: false },
+      audio: [], subtitles: [],
+    }, 'progressive', { type: 'none' });
+    const proxy = new MediaProxy(async () => { throw Error('No extra request expected'); });
+    const transcoder = new MediaTranscoder({ resolveBinary: () => process.execPath } as unknown as BinaryDownloader);
+    transcoder.hostCapability = async () => GPU;
+    transcoder.createSession = async () => canConvert ? 'http://127.0.0.1/media/test-' + ++sessions : null;
+    opened.push(proxy, transcoder);
+    const playback = new PlaybackEngine({
+      proxy, transcoder, inspections, compatibility: true, appVersion: version,
+      providerRevision: () => revision, nativeEngine: () => ({ available: true, policy }),
+      diagnostics: { record() {} }, fetchText: async () => null,
+      describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
+    });
+    playback.setCapabilities({ video: { h264: true, vp9: true, av1: true, hevc: false, hevc10: false } });
+    return playback;
+  };
+  const first = create();
+  assert.equal((await first.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  const retry = await first.prepare({ ...request, avoidNativeEngine: true });
+  assert.ok(retry.observeRecovery);
+  assert.equal(disk.has('media_recovery_v1'), false);
+  first.reportPlayback(retry.telemetryId!, { ...REPORT, ended: false, advancedSeconds: 10, presentedFrames: 200 });
+  assert.doesNotMatch(JSON.stringify(disk.get('media_recovery_v1')), /Fixture|secret|viewer-token|cdn\.example/);
+  const again = create();
+  assert.equal((await again.prepare({ ...request, force: false })).capability.requiredStrategy, 'DIRECT');
+  const learned = await again.prepare(request);
+  assert.equal(learned.capability.requiredStrategy, 'FULL_TRANSCODE');
+  assert.equal(learned.capability.verifiedRetry, true);
+  canConvert = false;
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  canConvert = true;
+  policy = 'aggressive';
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  policy = 'auto';
+  revision = 'v2';
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  revision = 'v1';
+  version = 'app2';
+  assert.equal((await create().prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  version = 'app1';
+  const other = { Authorization: 'another' };
+  assert.equal((await create(other).prepare({ ...request, headers: other })).capability.requiredStrategy, 'NATIVE_MPV');
+  again.reportPlayback(learned.telemetryId!, { ...REPORT, ended: false, mediaError: true });
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+});
 
 test('a runtime report ends an open session, and an ended film is completed', async () => {
   const playback = engine();

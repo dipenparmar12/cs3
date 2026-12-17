@@ -34,7 +34,9 @@ flowchart TD
 
 **Viewer flow.** A full transfer may succeed even when the origin refuses seeks. If the viewer then plays that same source within 30 minutes, preparation can use the completed file automatically. An ordinary successful stream stays on its original route. If the viewer removes the download, changes profile or enters Incognito, new reads through the recovery route are refused. Clearing the flag and restarting removes automatic reuse without touching downloaded files.
 
-The current rollout excludes partial transfers, fragmented MP4, unverified protection, old queue rows after restart and cross-URL matching. The next gates include more container fixtures, cancellation across playback subscribers, provider revision evidence, optional spooling, verified outcome learning and release performance measurements. See [recovery checks](../troubleshooting/completed-media-recovery.md).
+Phase 4 now remembers verified in-app conversions on eligible progressive renderer retries. A match includes the signed request digest, profile, installed provider revision, stream characteristics and runtime signature. It can reorder automatic retry choices only. `verifiedRetry` in playback diagnostics identifies this choice. The seven-day, 128-record cache contains no source URLs, headers or executable instructions.
+
+The current rollout excludes partial transfers, fragmented MP4, unverified protection, old queue rows after restart and cross-URL matching. The next gates include more container fixtures, cancellation across playback subscribers, optional spooling, broader verified plans and release performance measurements. See [recovery checks](../troubleshooting/completed-media-recovery.md).
 
 ## 1. Product vision
 

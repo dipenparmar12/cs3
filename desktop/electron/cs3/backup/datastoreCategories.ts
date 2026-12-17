@@ -82,6 +82,7 @@ const OWNED_KEYS = new Set([
 const EXCLUDED_KEYS = new Set([
   'source_cache_v1',
   'media_inspection_v1',
+  'media_recovery_v1',
   'torrent_http_metadata_cache',
   'torrent_cache_path',
   'download_directory',

@@ -12,6 +12,8 @@ file you are in. **If this contradicts the code, the code wins — fix this file
 
 ## 6. Playback and the media engine
 
+`InspectionStore.recoveries` records one preference under the compatibility flag. On forced progressive renderer retries with automatic engine selection, a previously verified in-app conversion may take priority over mpv. Initial preparation, explicit player choices and protected media bypass this preference. Only opted-in trials sample actual movement and presented frames in `PlaybackStats`. An eligible report needs five seconds each of playing time and forward media progress, video frames when applicable, and no fatal error or unresolved mismatch. The seven-day cache holds at most 128 hashes and counters. Profile and privacy transitions discard outstanding trials. The runtime fingerprint includes the tool revisions and renderer capabilities. Keep this machine-local cache excluded from backups.
+
 ### 6.1 Chromium cannot decode much of what people actually stream
 
 Measured with `canPlayType`. Audio: AAC/MP3/FLAC/Opus fine; **AC-3, E-AC-3, DTS return `""`** in both MP4 and MKV. Worst failure mode: bare `video/x-matroska` reports `"maybe"` — container opens, video decodes, **audio silently dropped** (measured: 65,397 bytes video / 0 bytes audio, correct duration, no `error` event). Hits **series** hardest (HDTV/WEB-DL carries broadcast AC-3/E-AC-3 where film web-rips carry AAC) — the provider was never the variable. Video: H.264/VP8/VP9/AV1 only; no HEVC without platform decoders, no MPEG-2, VC-1, MPEG-4 Part 2, WMV. Android has none of this (ExoPlayer → hardware decoders).

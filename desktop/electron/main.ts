@@ -1243,9 +1243,12 @@ setChallengeSolver(async (url, { stale }) => {
  * reliable classifier is the first few bytes of the body.
  */
 const inspectionStore = new InspectionStore(datastore);
+privacyMode.onChange(() => inspectionStore.recoveries.discardPending());
+onActiveProfileChange(() => inspectionStore.recoveries.discardPending());
 privacyMode.onClearSession(() => inspectionStore.clearVolatile());
 
 const playbackEngine = new PlaybackEngine({
+  providerRevision: name => pluginManager.providerRevision(name),
   completedDownload: source => downloadService.completedMedia.find(source),
   appVersion: app.getVersion(),
   refreshResolver: (url) => contentService.linkResolver(url),

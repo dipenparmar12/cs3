@@ -3,6 +3,7 @@ import type { DatastoreManager } from '../datastore.ts';
 import type { DrmConfiguration, MediaMetadata, MediaTransport } from '../../src/types/media.ts';
 import { isPrivateSession } from '../cs3/privacyMode.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
+import { RecoveryHistory } from './recoveryHistory.ts';
 
 /**
  * Remembers what is *inside* a stream, so opening it again does not re-measure it.
@@ -91,11 +92,13 @@ interface StoredInspection {
 }
 
 export class InspectionStore {
+  readonly recoveries: RecoveryHistory;
   private datastore: DatastoreManager;
   private volatile = new Map<string, StoredInspection>();
 
   constructor(datastore: DatastoreManager) {
     this.datastore = datastore;
+    this.recoveries = new RecoveryHistory(datastore);
   }
 
   public clearVolatile(): void {
@@ -172,6 +175,7 @@ export class InspectionStore {
   }
 
   public clear(): void {
+    this.recoveries.clear();
     this.datastore.setObject(KEY, []);
   }
 

@@ -275,6 +275,8 @@ export interface BufferHealthMetrics {
 }
 
 export interface SourceCapabilityModel {
+  /** A previously verified conversion was selected on a renderer retry. */
+  verifiedRetry?: boolean;
   /** A transport recovery, independent of the eventual playback verdict. */
   recovery?: 'download-range' | 'download-transport';
   /** The loopback URL everything downstream was measured against. */
@@ -416,6 +418,7 @@ export interface PlaybackStreamRequest {
 }
 
 export interface PlaybackStreamResponse {
+  observeRecovery?: boolean;
   ok: boolean;
   error?: string;
   /** True when ffmpeg/ffprobe are missing, which the UI offers to fix. */
@@ -432,6 +435,10 @@ export interface PlaybackStreamResponse {
 
 /** What the element measured for one prepared stream (`player/playbackStats.ts`). */
 export interface PlaybackRuntimeReport {
+  /** Positive media-time deltas outside seeks, separate from wall time. */
+  advancedSeconds?: number;
+  presentedFrames?: number;
+  mediaError?: boolean;
   /** From the stream being handed over to the first presented frame; 0 if none. */
   firstFrameMs: number;
   playbackSeconds: number;
@@ -449,6 +456,7 @@ export interface PlaybackRuntimeReport {
 export type MismatchWarningAnswer = 'kept-watching' | 'chose-another' | 'unanswered';
 
 export interface PlaybackDiagnosticEvent {
+  verifiedRetry?: boolean;
   recovery?: SourceCapabilityModel['recovery'];
   timestamp: string;
   sessionId: string;

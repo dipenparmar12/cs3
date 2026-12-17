@@ -31,6 +31,8 @@ import { completedContainer, fileRevision, recoveryReason, type DownloadSource, 
 import { drmFromProvider } from '../cs3/providerLinks.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { inspectionKey, type InspectionStore } from './inspectionStore.ts';
+import { recoveryKey } from './recoveryHistory.ts';
+import { statSync } from 'node:fs';
 import { isPrivateSession } from '../cs3/privacyMode.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
 import { scopedLogger } from '../logging/logger.ts';
@@ -103,6 +105,7 @@ export interface PlaybackEngineDeps {
    * bare, and a missing store costs a probe rather than correctness.
    */
   inspections?: InspectionStore;
+  providerRevision?: (provider: string) => string;
   /** Developer opt-in until the compatibility fixtures and rollout gates pass. */
   compatibility?: boolean;
   completedDownload?: (source: DownloadSource) => Receipt | undefined;
@@ -229,6 +232,7 @@ export class PlaybackEngine {
 
   /** The renderer's measurements for a session, which also end it. */
   public reportPlayback(telemetryId: string, report: PlaybackRuntimeReport): void {
+    this.deps.inspections?.recoveries?.report(telemetryId, report);
     const open = this.openTelemetry.get(telemetryId);
     if (open) {
       this.openTelemetry.delete(telemetryId);
@@ -696,6 +700,29 @@ export class PlaybackEngine {
     return capability;
   }
 
+  private conversionTrial(request: PlaybackStreamRequest, model: SourceCapabilityModel) {
+    const history = this.deps.inspections?.recoveries;
+    if (!history || !request.provider || request.drm || request.preferredAudioIndex !== undefined ||
+        model.recovery || !model.metadata || model.transport !== 'progressive' || isPrivateSession()) return;
+    try {
+      const revision = this.deps.providerRevision?.(request.provider);
+      const route = this.deps.proxy.getTargetRoute(model.resolvedUrl);
+      if (!revision || !route) return;
+      const source = inspectionKey(route.url, route.headers ?? {}, false, false, true);
+      if (!source) return;
+      const binaries = [this.deps.transcoder.resolveFfmpeg(), this.deps.transcoder.resolveFfprobe()].map(file => {
+        if (!file) return null;
+        const stat = statSync(file);
+        return [file, fileRevision(stat)];
+      });
+      if (binaries.includes(null)) return;
+      const runtime = JSON.stringify([this.deps.appVersion, process.versions.electron, process.platform,
+        process.arch, binaries, this.capabilities, this.host]);
+      const key = recoveryKey(source, revision, runtime, model);
+      if (key) return history.begin(key, !!model.metadata.video);
+    } catch { /* An unavailable runtime or cache leaves the default ladder intact. */ }
+  }
+
   /**
    * The model for a session whose output this process chose.
    *
@@ -758,10 +785,10 @@ export class PlaybackEngine {
    */
   public async prepare(request: PlaybackStreamRequest): Promise<PlaybackStreamResponse> {
     const startedAt = Date.now();
-    const allowDownload = this.compatibility && !isPrivateSession();
+    const allowRecovery = this.compatibility && !isPrivateSession();
     let capability = await this.inspect(request);
     const rendererLostRange = !capability.failure && !capability.supportsRangeRequests;
-    if (allowDownload) capability = await this.recoverDownload(request, capability);
+    if (allowRecovery) capability = await this.recoverDownload(request, capability);
     // A direct renderer retry that gained seeking can use the measured file.
     // When the first preparation already used the file, preserve the ordinary
     // forced engine change so a failing local decoder does not loop.
@@ -803,6 +830,10 @@ export class PlaybackEngine {
      * for VLC ("Castle TV (Use VLC)") is not a reason to skip it. The app plays
      * first; mpv is for what it cannot play, or when Settings make it default.
      */
+    const trial = force && allowRecovery ? this.conversionTrial(request, capability) : undefined;
+    const native = force ? this.deps.nativeEngine() : undefined;
+    const preferConversion = trial?.proven && native?.available && native.policy === 'auto' &&
+      !request.avoidNativeEngine && this.deps.transcoder.isAvailable();
     const forcedToNative =
       force &&
       // "Play in this window" on the native engine: the one request that must
@@ -810,10 +841,7 @@ export class PlaybackEngine {
       !request.avoidNativeEngine &&
       capability.requiredStrategy !== 'EME_NATIVE' &&
       !capability.requiresEmeDecryption &&
-      (() => {
-        const native = this.deps.nativeEngine();
-        return native.available && native.policy !== 'off';
-      })();
+      native?.available && native.policy !== 'off' && !preferConversion;
 
     const plan =
       force && !forcedToNative
@@ -834,6 +862,7 @@ export class PlaybackEngine {
      * element would fail again and force again — the retry ladder spinning on a
      * source the native engine was ready to play.
      */
+    const inspected = capability;
     if (forcedToNative) {
       capability = { ...capability, requiredStrategy: 'NATIVE_MPV', directPlayable: false };
     } else if (force) {
@@ -844,6 +873,7 @@ export class PlaybackEngine {
        * session sat unused: "Play in this window" did nothing.
        */
       capability = { ...capability, requiredStrategy: 'FULL_TRANSCODE', directPlayable: false, transformationPlan: plan };
+      if (preferConversion) capability.verifiedRetry = true;
     }
 
     /**
@@ -927,6 +957,12 @@ export class PlaybackEngine {
       { sequentialInput: this.deps.proxy.rangeSupportFor(capability.resolvedUrl) === 'no' }
     );
     if (!streamUrl) {
+      if (preferConversion) {
+        // A hint may reorder existing choices but cannot consume the fallback.
+        capability = { ...inspected, requiredStrategy: 'NATIVE_MPV', directPlayable: false };
+        const telemetryId = this.record(request, capability, 'NATIVE_MPV', startedAt);
+        return { ok: true, playbackUrl: capability.resolvedUrl, sessionId: '', telemetryId, capability, subtitles: [] };
+      }
       this.record(request, capability, strategy, startedAt, {
         stage: 'ffmpeg',
         message: 'transcode session could not be opened',
@@ -944,8 +980,10 @@ export class PlaybackEngine {
     const sessionId = streamUrl.split('/').pop() ?? '';
     this.sessionTracks.set(sessionId, capability.metadata?.audio ?? []);
     const telemetryId = this.record(request, capability, strategy, startedAt, undefined, sessionId);
+    const observe = trial && this.deps.inspections?.recoveries.watch(telemetryId, trial);
     return {
       ok: true,
+      ...(observe ? { observeRecovery: true } : {}),
       playbackUrl: streamUrl,
       sessionId,
       telemetryId,
@@ -1072,6 +1110,7 @@ export class PlaybackEngine {
     });
 
     const event: PlaybackDiagnosticEvent = {
+      ...(capability.verifiedRetry ? { verifiedRetry: true } : {}),
       ...(capability.recovery ? { recovery: capability.recovery } : {}),
       timestamp: new Date().toISOString(),
       sessionId: String(this.nextSession++),

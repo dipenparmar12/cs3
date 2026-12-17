@@ -2471,6 +2471,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * fires these events, so its sessions report a zero first frame.
    */
   const telemetryId = prepared?.telemetryId;
+  const observeRecovery = prepared?.observeRecovery;
   useEffect(() => {
     const video = videoRef.current;
     if (!telemetryId || !video) return;
@@ -2482,6 +2483,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const onWaiting = () => stats.waiting(now());
     const onSeeking = () => stats.seekStarted(now());
     const onSeeked = () => stats.seekFinished();
+    const onSample = () => {
+      if (video.seeking) return;
+      const frames = video.getVideoPlaybackQuality();
+      stats.sample(video.currentTime, frames.totalVideoFrames - frames.droppedVideoFrames);
+    };
+    const onMediaError = () => stats.mediaError();
+    if (observeRecovery) {
+      video.addEventListener('timeupdate', onSample);
+      video.addEventListener('error', onMediaError);
+    }
     video.addEventListener('playing', onPlaying);
     video.addEventListener('pause', onPause);
     video.addEventListener('waiting', onWaiting);
@@ -2493,6 +2504,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('seeking', onSeeking);
       video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('timeupdate', onSample);
+      video.removeEventListener('error', onMediaError);
       void window.cloudstream
         ?.reportPlayback(telemetryId, {
           ...stats.report(now(), video.ended),
@@ -2500,7 +2513,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         })
         .catch(() => undefined);
     };
-  }, [telemetryId]);
+  }, [telemetryId, observeRecovery]);
 
   // Rolling on to the next episode is the expected behaviour for a series, and
   // it is the one thing a viewer should never have to reach for. Dismissing the
