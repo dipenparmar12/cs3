@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `19:29` **feat(extensions)** : Installed tab opens as one flat extension list (switch + tick per row, repository as a label, sticky Turn on/off/Uninstall bar); the repository tree is one click away via the Extensions/Repositories switch.
 - `19:24` **feat(extensions)** : Installed tab (was All): one primary Install action plus a Bulk actions menu (exclude matches, turn off, uninstall, expand/collapse, show unavailable) instead of six inline controls.
 - `19:18` **feat(sources)** : Seven unreachable, switched-off torrent sites (Nyaa, BitSearch, TheRARBG, Comet, KnightCrawler, YTS, AnimeTosho) fold behind "Show N hidden sites"; Test all skips them; EXT Torrents stays.
 - `19:11` **fix(search)** : Search sources chips: tick, flag, name and count laid out in a flex row with gaps (they were glued together in one text span).
