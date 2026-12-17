@@ -9313,12 +9313,6 @@ video::cue {
 .sub-sync__ticks { display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .sub-sync__granularity { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .sub-sync__granularity-label { font-size: 0.72rem; color: var(--text-muted); }
-.sub-sync__chip {
-  padding: 0.25rem 0.5rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14);
-  background: transparent; color: var(--text-muted); font-size: 0.7rem; cursor: pointer;
-}
-.sub-sync__chip:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.06); }
-.sub-sync__chip--on { background: var(--control-selected-bg, rgba(59, 130, 246, 0.18)); border-color: var(--accent-primary); color: var(--text-main); font-weight: 600; }
 .sub-sync__cal-wrap { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 0.55rem; }
 .sub-sync__cal-toggle {
   display: inline-flex; align-items: center; gap: 0.35rem; background: none; border: none;
@@ -12228,29 +12222,8 @@ video::cue {
   flex-wrap: wrap;
 }
 
-.trailer-results__chip {
-  padding: 0.35rem 0.75rem;
-  border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: var(--bg-card);
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
 
-.trailer-results__chip:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
-}
 
-.trailer-results__chip--on {
-  background: var(--accent, #3b82f6);
-  border-color: var(--accent, #3b82f6);
-  color: #fff;
-  font-weight: 600;
-}
 
 .trailer-results__actions {
   display: flex;
@@ -13060,22 +13033,6 @@ video::cue {
   flex-wrap: wrap;
   gap: 0.3rem;
   margin: 0.4rem 0 0.6rem;
-}
-.subtitle-panel__chip {
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
-}
-.subtitle-panel__chip:hover { color: var(--text-main); border-color: rgba(255, 255, 255, 0.28); }
-.subtitle-panel__chip--on {
-  background: rgba(229, 9, 20, 0.18);
-  border-color: rgba(229, 9, 20, 0.55);
-  color: var(--text-main);
 }
 .subtitle-panel__chip-flag {
   display: inline-block;

@@ -19,6 +19,7 @@ import {
   Move,
 } from 'lucide-react';
 import type { SavedSubtitle } from '../../../electron/subtitles/subtitleLibrary';
+import { Chip } from '../ui';
 import type { SubtitleFindResult, SubtitleSearchResult } from '../../../electron/subtitleService';
 import {
   DEFAULT_SUBTITLE_STYLE,
@@ -1105,22 +1106,20 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
       {/* Language filter row with flags, primary choices (All, English, Active), and collapsible dropdown */}
       <div className="subtitle-panel__languages" role="group" aria-label="Subtitle languages">
-        <button
-          type="button"
-          className={`subtitle-panel__chip${languages.length === 0 ? ' subtitle-panel__chip--on' : ''}`}
+        <Chip
+          selected={languages.length === 0}
           onClick={() => setLanguages([])}
         >
           <Globe size={14} aria-hidden className="subtitle-panel__flag" />
           All{results.length > 0 ? ` (${results.length})` : ''}
-        </button>
+        </Chip>
 
         {inlineChips.map(({ code, name, count }) => {
           const on = languages.includes(code);
           return (
-            <button
+            <Chip
               key={code}
-              type="button"
-              className={`subtitle-panel__chip${on ? ' subtitle-panel__chip--on' : ''}`}
+              selected={on}
               onClick={() =>
                 setLanguages((current) => (on ? current.filter((c) => c !== code) : [...current, code]))
               }
@@ -1129,7 +1128,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
               {flagFor(code, name)}
               {name}
               {count > 0 ? ` (${count})` : ''}
-            </button>
+            </Chip>
           );
         })}
 
@@ -1153,10 +1152,9 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             {dropdownChips.map(({ code, name, count }) => {
               const on = languages.includes(code);
               return (
-                <button
+                <Chip
                   key={code}
-                  type="button"
-                  className={`subtitle-panel__chip${on ? ' subtitle-panel__chip--on' : ''}`}
+                  selected={on}
                   onClick={() =>
                     setLanguages((current) =>
                       on ? current.filter((c) => c !== code) : [...current, code]
@@ -1167,7 +1165,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   {flagFor(code, name)}
                   {name}
                   {count > 0 ? ` (${count})` : ''}
-                </button>
+                </Chip>
               );
             })}
           </div>

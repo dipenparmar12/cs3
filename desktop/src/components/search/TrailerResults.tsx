@@ -16,6 +16,7 @@ import type { SearchCategory, SearchResponse } from '../../types/api';
 import type { TitleVideo } from '../../types/metadata';
 import { TitleVideoKind } from '../../types/metadata';
 import { Poster } from '../Poster';
+import { Chip } from '../ui';
 import { EmptyState } from '../EmptyState';
 import { formatVideoDuration } from '../../utils/videoGallery';
 import { categoryHeading } from '../../utils/searchCategories';
@@ -200,49 +201,49 @@ export const TrailerResults: React.FC<TrailerResultsProps> = ({
 
       {!loading && videos.length > 0 && (
         <div className="trailer-results__controls">
-          <div className="trailer-results__filters" role="tablist" aria-label="Filter promotional media by type">
-            <button
-              type="button"
-              className={`trailer-results__chip${kindFilter === 'all' ? ' trailer-results__chip--on' : ''}`}
+          <div className="trailer-results__filters" role="group" aria-label="Filter promotional media by type">
+            <Chip
+              selected={kindFilter === 'all'}
+              count={counts.total}
               onClick={() => setKindFilter('all')}
             >
-              All ({counts.total})
-            </button>
+              All
+            </Chip>
             {counts.trailers > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'trailer' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('trailer')}
-              >
-                Trailers ({counts.trailers})
-              </button>
+              <Chip
+              selected={kindFilter === 'trailer'}
+              count={counts.trailers}
+              onClick={() => setKindFilter('trailer')}
+            >
+              Trailers
+            </Chip>
             )}
             {counts.teasers > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'teaser' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('teaser')}
-              >
-                Teasers ({counts.teasers})
-              </button>
+              <Chip
+              selected={kindFilter === 'teaser'}
+              count={counts.teasers}
+              onClick={() => setKindFilter('teaser')}
+            >
+              Teasers
+            </Chip>
             )}
             {counts.clips > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'clip' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('clip')}
-              >
-                Clips ({counts.clips})
-              </button>
+              <Chip
+              selected={kindFilter === 'clip'}
+              count={counts.clips}
+              onClick={() => setKindFilter('clip')}
+            >
+              Clips
+            </Chip>
             )}
             {counts.bts > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'bts' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('bts')}
-              >
-                BTS & Featurettes ({counts.bts})
-              </button>
+              <Chip
+              selected={kindFilter === 'bts'}
+              count={counts.bts}
+              onClick={() => setKindFilter('bts')}
+            >
+              BTS & Featurettes
+            </Chip>
             )}
           </div>
 
