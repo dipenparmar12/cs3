@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `18:45` **feat(ui)** : Library tabs (Watching / Bookmarks / Saved searches); "Saved pages" renamed "Bookmarks"; poster play buttons solid and always visible; PIN field focused on unlock.
+- `18:45` **feat(ui)** : Icon choice cards (`ChoiceCards`) for Appearance, playback speed, player minimise, background, scrolling and high-performance policy; source explorer checkboxes and All/None links restyled; built-in sources collapsed behind an eye; history and detail-link contrast fixed; Home settings text shortened.
 - `18:36` **feat(settings)** : Disclaimer group at the end of Settings → About (adapted from the README; plain prose). Analytics and diagnostics were already on by default when configured; unchanged.
 - `18:34` **fix(ui)** : Light-theme contrast: incognito pill and keycaps use tokens, detail back button is a solid pill, ranking badges use status tokens; download remove is quiet until hover.
 - `18:34` **feat(extensions)** : Tab "Available" renamed "Browse"; "Built-in" shown only to advanced users (falls back to All).

@@ -2267,7 +2267,7 @@ export const App: React.FC = () => {
           <div className="offline-banner" role="status">
             <WifiOff size={15} aria-hidden />
             <span>
-              <strong>You are offline.</strong> Saved pages and downloaded files still work;
+              <strong>You are offline.</strong> Bookmarks and downloaded files still work;
               searching and streaming need a connection.
             </span>
           </div>

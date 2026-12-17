@@ -481,17 +481,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         />
       </div>
 
-      <div className="library-modes" role="tablist">
-        <Chip size="compact" selected={mode === 'watching'} role="tab" aria-selected={mode === 'watching'} onClick={() => setMode('watching')}>
-          <LibraryIcon size={13} /> Watching
-        </Chip>
-        <Chip size="compact" selected={mode === 'saved'} role="tab" aria-selected={mode === 'saved'} onClick={() => setMode('saved')}>
-          <BookmarkCheck size={13} /> Saved pages{visibleBookmarks.length ? ` (${visibleBookmarks.length})` : ''}
-        </Chip>
-        <Chip size="compact" selected={mode === 'searches'} role="tab" aria-selected={mode === 'searches'} onClick={() => setMode('searches')}>
-          <Search size={13} /> Saved searches{savedSearchCount ? ` (${savedSearchCount})` : ''}
-        </Chip>
-      </div>
+      <nav className="view-tabs" role="tablist" aria-label="Library sections">
+        <button type="button" role="tab" aria-selected={mode === 'watching'} className={'view-tab' + (mode === 'watching' ? ' view-tab--on' : '')} onClick={() => setMode('watching')}>
+          <LibraryIcon size={14} /> Watching
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'saved'} className={'view-tab' + (mode === 'saved' ? ' view-tab--on' : '')} onClick={() => setMode('saved')}>
+          <BookmarkCheck size={14} /> Bookmarks{visibleBookmarks.length ? <span className="view-tab__count">{visibleBookmarks.length}</span> : null}
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'searches'} className={'view-tab' + (mode === 'searches' ? ' view-tab--on' : '')} onClick={() => setMode('searches')}>
+          <Search size={14} /> Saved searches{savedSearchCount ? <span className="view-tab__count">{savedSearchCount}</span> : null}
+        </button>
+      </nav>
 
       {mode === 'searches' ? (
         <SavedSearchesList

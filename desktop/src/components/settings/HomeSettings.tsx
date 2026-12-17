@@ -118,17 +118,10 @@ export const HomeSettings: React.FC = () => {
     <>
       <SettingRow
         label="Continue watching"
-        description="Shows what you were in the middle of at the top of Home."
+        description="Top of Home: what you were watching."
         keywords="show continue watching row resume"
         hint={
-          <>
-            Turning it off hides the row on the home screen. Nothing is deleted — every watch position
-            is kept, so anything you open still resumes where you left off, and turning
-            this back on restores the row exactly as it was.
-            <br />
-            Off means the rows are never assembled at all, not merely hidden: on a shared
-            machine that is the point of the setting.
-          </>
+          <>Off hides the row and stops building it. Nothing is deleted, and turning it back on restores it.</>
         }
       >
         <Switch
@@ -150,7 +143,7 @@ export const HomeSettings: React.FC = () => {
       */}
       <SettingRow
         label="What Home shows"
-        description={current?.description ?? 'The service whose lists fill the home screen.'}
+        description={current?.description ?? 'Which service fills Home.'}
         note={
           providers === null ? (
             <>
@@ -168,11 +161,7 @@ export const HomeSettings: React.FC = () => {
         }
         keywords="home catalogue catalog provider source cinemeta tmdb anilist rows trending"
         hint={
-          <>
-            The rows adapt to what the chosen service publishes: one that only ranks anime gives
-            an anime home screen rather than five empty headings. A service that is not answering
-            cannot be chosen; it stays listed, marked unavailable.
-          </>
+          <>Rows follow what the service publishes. A service that is not answering stays listed but cannot be chosen.</>
         }
       >
         <Select

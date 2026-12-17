@@ -827,7 +827,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                         height: '62px',
                         borderRadius: '6px',
                         overflow: 'hidden',
-                        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                        backgroundColor: 'var(--surface-subtle)',
                         flexShrink: 0,
                         display: 'flex',
                         alignItems: 'center',
@@ -1076,8 +1076,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 {isExpanded && (
                   <div
                     style={{
-                      borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.22)',
+                      borderTop: '1px solid var(--border-color)',
+                      backgroundColor: 'var(--surface-subtle)',
                       padding: '0.75rem 1rem 0.85rem 1.75rem',
                       display: 'flex',
                       flexDirection: 'column',
@@ -1116,7 +1116,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                               alignItems: 'center',
                               justifyContent: 'space-between',
                               padding: '0.45rem 0.75rem',
-                              backgroundColor: 'rgba(255, 255, 255, 0.025)',
+                              backgroundColor: 'var(--surface-subtle)',
                               borderRadius: '6px',
                               border: '1px solid rgba(255, 255, 255, 0.05)',
                               gap: '0.75rem',
@@ -1754,7 +1754,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 justifyContent: 'space-between',
                 padding: '1rem 1.4rem',
                 borderTop: '1px solid var(--border-color)',
-                backgroundColor: 'rgba(0,0,0,0.25)',
+                backgroundColor: 'var(--surface-subtle)',
               }}
             >
               <Button

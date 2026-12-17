@@ -1822,7 +1822,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           {/*
             The way back for a page that can no longer be opened.
 
-            Saved pages, library entries and Continue Watching rows written
+            Bookmarks, library entries and Continue Watching rows written
             before the address fix carry a playback handle rather than a page,
             and no amount of retrying will make `load()` accept one — the page
             address is not recoverable from it. What *is* recoverable is the

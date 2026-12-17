@@ -1186,7 +1186,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (response?.ok) {
         setSavedBookmark(response.bookmark ?? null);
         if (!savedBookmark) {
-          notify('Playback saved — Library › Saved pages', 'good');
+          notify('Playback saved — Library › Bookmarks', 'good');
         } else if (isCurrentSourceSaved) {
           notify('Updated saved position & tracks', 'good');
         } else if (mode === 'replace') {
@@ -1221,7 +1221,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const res = await window.cloudstream.removeBookmark?.(pageUrl);
       if (res?.ok || res?.removed) {
         setSavedBookmark(null);
-        notify('Removed from Saved pages', 'good');
+        notify('Removed from Bookmarks', 'good');
       } else {
         notify('Could not remove saved playback', 'bad');
       }
@@ -1242,7 +1242,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const res = await window.cloudstream.removeBookmark(pageUrl);
     if (res?.ok || res?.removed) {
       setSavedBookmark(null);
-      notify('Removed from Saved pages', 'good');
+      notify('Removed from Bookmarks', 'good');
     } else {
       notify('Could not remove bookmark', 'bad');
     }
@@ -6100,7 +6100,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     type="button"
                     className="player__title-search player__title-save-btn"
                     onClick={() => void saveCurrentPlayback('add')}
-                    title="Save this source, tracks and position to Library › Saved pages"
+                    title="Save this source, tracks and position to Library › Bookmarks"
                     aria-label="Save playback"
                   >
                     <BookmarkPlus size={14} />
@@ -6117,7 +6117,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       onSelect: () => void saveCurrentPlayback('add'),
                     },
                     {
-                      label: savedCount > 1 ? 'Remove this saved source' : 'Remove from Saved pages',
+                      label: savedCount > 1 ? 'Remove this saved source' : 'Remove from Bookmarks',
                       description:
                         savedCount > 1
                           ? `Keeps the other ${savedCount - 1} saved source${savedCount - 1 === 1 ? '' : 's'}`
@@ -6144,7 +6144,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       description:
                         savedCount > 0
                           ? `Keep existing ${savedCount} and add this version`
-                          : 'Add this source to Saved pages',
+                          : 'Add this source to Bookmarks',
                       icon: BookmarkPlus,
                       onSelect: () => void saveCurrentPlayback('add'),
                     },
@@ -6155,7 +6155,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       onSelect: () => void saveCurrentPlayback('replace'),
                     },
                     {
-                      label: savedCount > 1 ? `Remove all saved (${savedCount})` : 'Remove from Saved pages',
+                      label: savedCount > 1 ? `Remove all saved (${savedCount})` : 'Remove from Bookmarks',
                       icon: Trash2,
                       tone: 'danger',
                       separatorBefore: true,
