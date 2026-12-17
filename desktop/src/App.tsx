@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileDown, WifiOff, Link2,
 } from 'lucide-react';
 import type { PlayedSource } from './types/library';
@@ -6,6 +6,9 @@ import { Sidebar } from './components/Sidebar';
 import type { ActiveTab } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
 import { MiniPlayerBar } from './components/player/MiniPlayerBar';
+import { ResumeLastMediaToast } from './components/player/ResumeLastMediaToast';
+import { pickStartupResumeCandidate } from './components/player/resumePrompt';
+import { useAdultMode } from './utils/useAdultMode';
 import type { OttCategoryState, OttPlatformSummary } from './views/OttPlatformView';
 import type { TorrentPlayRequest } from './views/TorrentView';
 import { ProviderInspector } from './components/ProviderInspector';
@@ -52,7 +55,7 @@ import { ScrollToTop } from './components/ScrollToTop';
 import { durableAddress } from './utils/durableAddress';
 import type { SourceVerdict } from './utils/sourceVerdict';
 import { parseTorrentAddress, torrentAddress } from './utils/torrentAddress';
-import { canonicalKey } from '../electron/cs3/libraryStore';
+import { canonicalKey, type WatchProgress } from '../electron/cs3/libraryStore';
 import { SCREEN_SEARCH_FOCUS_EVENT, screenSearchAvailable } from './utils/screenSearch';
 import { classifyDroppedPaths, droppedLinkKind, isSupportedDrag } from './utils/dropSupport';
 import { useFlash } from './utils/useFlash';
@@ -2118,6 +2121,51 @@ export const App: React.FC = () => {
     };
   }, [goBack, playerInFront]);
 
+  const [startupResumeRows, setStartupResumeRows] = useState<WatchProgress[]>([]);
+  const [startupResumeDismissed, setStartupResumeDismissed] = useState(false);
+  const adult = useAdultMode();
+
+  // Fetch recent continue-watching rows once on launch (no reactive deps that
+  // would cancel the in-flight IPC before it resolves).
+  useEffect(() => {
+    let active = true;
+    void window.cloudstream?.getContinueWatching?.(5).then((rows) => {
+      if (active && Array.isArray(rows) && rows.length > 0) {
+        setStartupResumeRows(rows);
+      }
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Dismiss the startup resume prompt as soon as any playback or trailer opens.
+  useEffect(() => {
+    if (session || playback || preparing || trailer) {
+      setStartupResumeDismissed(true);
+    }
+  }, [session, playback, preparing, trailer]);
+
+  const startupResumeItem = useMemo(() => {
+    if (startupResumeDismissed || incognito || session || playback || preparing || trailer) {
+      return null;
+    }
+    return pickStartupResumeCandidate(startupResumeRows, {
+      adultAllowed: adult.allowed,
+      adultProviders: adult.adultProviders,
+    });
+  }, [
+    startupResumeDismissed,
+    incognito,
+    session,
+    playback,
+    preparing,
+    trailer,
+    startupResumeRows,
+    adult.allowed,
+    adult.adultProviders,
+  ]);
+
   const isIncognitoBorderActive = incognito && !isFullscreen && !windowFullScreen;
 
   return (
@@ -2427,6 +2475,26 @@ export const App: React.FC = () => {
               episodeTitle={session?.context.episodeTitle ?? playback?.episodeTitle}
               onReturn={handleExpandPlayer}
               onStop={handleClosePlayer}
+            />
+          )}
+
+          {startupResumeItem && (
+            <ResumeLastMediaToast
+              item={startupResumeItem}
+              onResume={(row) => {
+                setStartupResumeDismissed(true);
+                handleResume({
+                  title: row.title,
+                  mediaUrl: row.mediaUrl,
+                  posterUrl: row.posterUrl,
+                  key: row.key,
+                  season: row.season,
+                  episode: row.episode,
+                  episodeTitle: row.episodeTitle,
+                  preferRecordedOrigin: true,
+                });
+              }}
+              onDismiss={() => setStartupResumeDismissed(true)}
             />
           )}
 
