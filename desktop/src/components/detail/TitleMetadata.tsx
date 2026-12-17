@@ -222,6 +222,10 @@ export const TitleCast: React.FC<TitleCastProps> = ({
   const answered = answeringSources(metadata?.outcomes);
 
   const [viewAll, setViewAll] = useState(false);
+  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
+  useEffect(() => {
+    measure();
+  }, [cast.length, section, measure]);
 
   if (section === 'fallback') {
     return (
@@ -248,11 +252,6 @@ export const TitleCast: React.FC<TitleCastProps> = ({
       </DetailSection>
     );
   }
-
-  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
-  useEffect(() => {
-    measure();
-  }, [cast.length, measure]);
 
   if (section !== 'content' || !metadata || cast.length === 0) {
     return null;
