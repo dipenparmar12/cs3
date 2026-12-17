@@ -728,18 +728,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       <Database size={11} aria-hidden /> {entry.sources.length}
                     </button>
                   )}
-                  {!selection.active && (
-                    <button
-                      type="button"
-                      className="library-card__refresh"
-                      aria-label={`Refresh sources for ${entry.title}`}
-                      title="Refresh sources from enabled providers"
-                      disabled={refreshingKey === entry.key}
-                      onClick={(e) => handleRefreshSources(entry, e)}
-                    >
-                      <RotateCw size={12} className={refreshingKey === entry.key ? 'spin' : undefined} aria-hidden />
-                    </button>
-                  )}
                   {percent > 0 && (
                     <div className="poster-progress">
                       <div style={{ width: `${Math.min(100, percent)}%` }} />
@@ -779,12 +767,22 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                               title={`Status: ${BUCKET_LABELS[entry.status]} — click to move`}
                             />
                           )}
-                          items={BUCKETS.map(({ status, label }) => ({
-                            id: status,
-                            label,
-                            active: entry.status === status,
-                            onSelect: () => changeStatus(entry, status),
-                          }))}
+                          items={[
+                            ...BUCKETS.map(({ status, label }) => ({
+                              id: status,
+                              label,
+                              active: entry.status === status,
+                              onSelect: () => changeStatus(entry, status),
+                            })),
+                            {
+                              id: '__refresh__',
+                              label: refreshingKey === entry.key ? 'Refreshing sources…' : 'Refresh sources',
+                              icon: RotateCw,
+                              separator: true,
+                              disabled: refreshingKey === entry.key,
+                              onSelect: () => void handleRefreshSources(entry),
+                            },
+                          ]}
                         />
                       </span>
                     </div>
