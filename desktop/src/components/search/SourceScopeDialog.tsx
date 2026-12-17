@@ -816,7 +816,6 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                           title={count !== undefined ? `${prettyType(type)}: ${count} sources` : prettyType(type)}
                         >
                           <Box state={active ? 'on' : 'off'} />
-                          {getContentTypeIcon(type)}
                           <span className="scope-guided__chip-label">{prettyType(type)}</span>
                           {count !== undefined && <span className="scope-guided__chip-count">{count}</span>}
                         </Chip>
@@ -1231,10 +1230,10 @@ const FacetGroup: React.FC<{
       {(onSelectAll || onClear) && (
         <div className="scope-modal__facet-actions">
           {onSelectAll && (
-            <Button onClick={onSelectAll} title={`Select all ${label.toLowerCase()}`}>All</Button>
+            <Button variant="ambient" size="compact" className="scope-modal__link-action" onClick={onSelectAll} title={`Select all ${label.toLowerCase()}`}>All</Button>
           )}
           {onClear && (
-            <Button onClick={onClear} title={`Clear ${label.toLowerCase()}`}>None</Button>
+            <Button variant="ambient" size="compact" className="scope-modal__link-action" onClick={onClear} title={`Clear ${label.toLowerCase()}`}>None</Button>
           )}
         </div>
       )}

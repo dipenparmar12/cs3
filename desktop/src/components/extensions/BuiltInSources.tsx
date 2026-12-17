@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { InfoHint } from '../settings/InfoHint';
-import { Loader2, Plus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Plus, Trash2 } from 'lucide-react';
 import { Badge, Toggle } from './primitives';
 import type { NativeProviderSummary } from '../../types/plugin';
 import { describeError } from '../../utils/errors';
@@ -144,6 +144,17 @@ export const BuiltInSources: React.FC = () => {
     }
   }, []);
 
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [showAll, setShowAll] = useState(false);
+  const toggleOpen = (id: string) => setOpen((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const VISIBLE = 6;
+  const shown = showAll ? providers : providers.slice(0, VISIBLE);
+
   if (loading) {
     return (
       <section className="ext-builtin">
@@ -155,14 +166,14 @@ export const BuiltInSources: React.FC = () => {
 
   return (
     <section className="ext-builtin">
-      <p className="ext-builtin__note" style={{ margin: '0 0 0.5rem' }}>
-        Ship with the app — nothing to install. A network source can still be offline or need a sign-in.
-      </p>
+      <p className="ext-builtin__note">Included with the app. Network sources can be offline or need a sign-in.</p>
 
       {error ? <p className="ext-builtin__error">{error}</p> : null}
 
       <ul className="ext-builtin__list">
-        {providers.map((provider) => (
+        {shown.map((provider) => {
+          const expanded = open.has(provider.id);
+          return (
           <li key={provider.id} className="ext-builtin__row">
             <div className="ext-builtin__main">
               <div className="ext-builtin__title">
@@ -173,9 +184,21 @@ export const BuiltInSources: React.FC = () => {
                   </span>
                 ) : null}
                 {provider.adult ? <Badge tone="warning">Adult</Badge> : null}
+                {provider.description || provider.unavailableReason ? (
+                  <Button
+                    variant="ambient"
+                    iconOnly
+                    icon={expanded ? EyeOff : Eye}
+                    className="ext-builtin__info"
+                    aria-label={expanded ? `Hide details for ${provider.name}` : `Show details for ${provider.name}`}
+                    aria-expanded={expanded}
+                    title={expanded ? 'Hide details' : 'Show details'}
+                    onClick={() => toggleOpen(provider.id)}
+                  />
+                ) : null}
               </div>
-              <p className="ext-builtin__desc">{provider.description}</p>
-              {provider.unavailableReason ? (
+              {expanded && provider.description ? <p className="ext-builtin__desc">{provider.description}</p> : null}
+              {expanded && provider.unavailableReason ? (
                 <p className="ext-builtin__reason">{provider.unavailableReason}</p>
               ) : null}
             </div>
@@ -194,8 +217,14 @@ export const BuiltInSources: React.FC = () => {
               ) : null}
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
+      {providers.length > VISIBLE ? (
+        <Button variant="ambient" size="compact" className="ext-builtin__more" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? 'Show fewer' : `Show all ${providers.length}`}
+        </Button>
+      ) : null}
 
       {/*
         Adding an addon is supporting a protocol, not blessing a host: nothing

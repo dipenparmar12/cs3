@@ -7,7 +7,8 @@ import {
   type TransparencyPreference,
 } from '../../theme/appearanceModel';
 import { useAppearance } from '../../theme/AppearanceContext';
-import { Button, Select } from '../ui';
+import { Monitor, Moon, Sun, PanelLeft, PanelLeftClose, PanelLeftDashed, Minus } from 'lucide-react';
+import { Button, ChoiceCards } from '../ui';
 import { SettingGroup, SettingRow } from './SettingRow';
 
 export const AppearanceSettings: React.FC = () => {
@@ -27,15 +28,14 @@ export const AppearanceSettings: React.FC = () => {
           note={persistError ?? undefined}
           keywords="color appearance light dark system theme"
         >
-          <Select
-            size="compact"
-            aria-label="Color appearance"
+          <ChoiceCards<ColorAppearance>
+            label="Color appearance"
             value={preferences.appearance}
-            onChange={(e) => updatePreferences({ appearance: e.target.value as ColorAppearance })}
+            onChange={(value) => updatePreferences({ appearance: value })}
             options={[
-              { value: 'system', label: 'System' },
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
+              { value: 'light', label: 'Light', icon: <Sun size={18} /> },
+              { value: 'dark', label: 'Dark', icon: <Moon size={18} /> },
+              { value: 'system', label: 'System', icon: <Monitor size={18} /> },
             ]}
           />
         </SettingRow>
@@ -96,14 +96,11 @@ export const AppearanceSettings: React.FC = () => {
           }
           keywords="transparency blur glass modern reduced opaque"
         >
-          <Select
-            size="compact"
-            aria-label="Transparency"
+          <ChoiceCards<TransparencyPreference>
+            label="Transparency"
             disabled={isClassic}
             value={preferences.transparency}
-            onChange={(e) =>
-              updatePreferences({ transparency: e.target.value as TransparencyPreference })
-            }
+            onChange={(value) => updatePreferences({ transparency: value })}
             options={[
               { value: 'system', label: 'System' },
               { value: 'reduced', label: 'Reduced' },
@@ -121,14 +118,13 @@ export const AppearanceSettings: React.FC = () => {
           }
           keywords="motion animation reduced"
         >
-          <Select
-            size="compact"
-            aria-label="Motion"
+          <ChoiceCards<MotionPreference>
+            label="Motion"
             value={preferences.motion}
-            onChange={(e) => updatePreferences({ motion: e.target.value as MotionPreference })}
+            onChange={(value) => updatePreferences({ motion: value })}
             options={[
-              { value: 'system', label: 'System' },
-              { value: 'reduced', label: 'Reduced' },
+              { value: 'system', label: 'System', icon: <Monitor size={18} /> },
+              { value: 'reduced', label: 'Reduced', icon: <Minus size={18} /> },
             ]}
           />
         </SettingRow>
@@ -144,15 +140,14 @@ export const AppearanceSettings: React.FC = () => {
           description="Expanded shows labels, Compact shows an icon rail, and Auto adapts to window width."
           keywords="sidebar compact expanded auto rail"
         >
-          <Select
-            size="compact"
-            aria-label="Sidebar"
+          <ChoiceCards<SidebarMode>
+            label="Sidebar"
             value={preferences.sidebarMode}
-            onChange={(e) => updatePreferences({ sidebarMode: e.target.value as SidebarMode })}
+            onChange={(value) => updatePreferences({ sidebarMode: value })}
             options={[
-              { value: 'expanded', label: 'Expanded' },
-              { value: 'compact', label: 'Compact' },
-              { value: 'auto', label: 'Auto' },
+              { value: 'expanded', label: 'Expanded', icon: <PanelLeft size={18} /> },
+              { value: 'compact', label: 'Compact', icon: <PanelLeftClose size={18} /> },
+              { value: 'auto', label: 'Auto', icon: <PanelLeftDashed size={18} /> },
             ]}
           />
         </SettingRow>

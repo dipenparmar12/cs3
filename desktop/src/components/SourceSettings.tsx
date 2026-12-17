@@ -409,10 +409,7 @@ export const SourceSettings: React.FC = () => {
               <strong>Prowlarr</strong> locally and add it below.
             </>
           ) : (
-            <>
-              The ones switched on work on most connections. The rest are blocked by many internet
-              providers, so they start off. Turn them on if searches keep coming back empty.
-            </>
+            <>Sites that are on work on most connections. Turn one on if searches come back empty.</>
           )
         }
       >

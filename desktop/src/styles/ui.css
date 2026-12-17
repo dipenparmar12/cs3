@@ -812,3 +812,119 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .settings-disclaimer p { margin: 0 0 0.5rem; }
 .settings-disclaimer ul { margin: 0 0 0.5rem; padding-left: 1.25rem; }
 .settings-disclaimer li + li { margin-top: 0.25rem; }
+
+/* Section tabs (Library, and any screen with a few peer views). Same
+   language as the Extensions tabs: text, a thin underline on the active one. */
+.view-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border-default); margin: 0.25rem 0 0.75rem; }
+.view-tab {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.5rem 0.8rem; margin-bottom: -1px;
+  background: transparent; border: none; border-bottom: 2px solid transparent;
+  color: var(--text-muted); font: inherit; font-size: 0.9rem; font-weight: 600;
+  cursor: pointer; transition: var(--transition);
+}
+.view-tab:hover { color: var(--text-main); }
+.view-tab:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; border-radius: 4px; }
+.view-tab--on { color: var(--text-main); border-bottom-color: var(--accent-primary); }
+.view-tab__count { font-size: 0.75rem; font-weight: 500; color: var(--text-subtle); }
+
+/* Poster play button: always visible, solid enough to read on any artwork.
+   The ghost variant made it transparent with muted text, so it vanished on
+   light cards and on posters at rest. The gradient still appears on hover. */
+.poster-overlay { opacity: 1; background: transparent; transition: background 0.2s ease; }
+.poster-card:hover .poster-overlay,
+.poster-card:focus-within .poster-overlay {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0) 45%);
+}
+.btn.play-button-overlay,
+.btn.play-button-overlay:hover:not(:disabled),
+.btn.play-button-overlay:focus-visible {
+  background: rgba(15, 20, 30, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+}
+.btn.play-button-overlay:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0f172a;
+}
+
+/* Source explorer: the tick box reads on both themes (was a white 25% line,
+   invisible on light). Checked = accent with a white mark. */
+.scope__box {
+  border: 1.5px solid var(--control-border-hover, var(--text-muted));
+  background: var(--control-bg, transparent);
+  color: #fff;
+}
+.scope__box--on,
+.scope__box--mixed { background: var(--accent-primary); border-color: var(--accent-primary); }
+.scope-modal__row:hover .scope__box:not(.scope__box--on):not(.scope__box--mixed) { border-color: var(--accent-light, var(--accent-primary)); }
+
+/* Niche row actions (All / None) are quiet text links, not pills. */
+.scope-modal__row-actions { gap: 0.6rem; padding-right: 0.5rem; }
+.scope-modal__row-action-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-subtle);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.scope-modal__row-action-btn:hover { background: transparent; border: none; color: var(--accent-primary); }
+.scope-modal__row-action-btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: 2px; }
+.scope-modal__link-action { min-height: 0; padding: 0.1rem 0.3rem; font-size: 0.75rem; font-weight: 500; color: var(--text-subtle); text-decoration: underline; text-underline-offset: 2px; }
+.scope-modal__link-action:hover:not(:disabled) { color: var(--accent-primary); }
+
+/* Guided chips: one tick, one name, one quiet count. No decorative icon. */
+.scope-guided__chips-grid .ui-chip { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.scope-guided__chip-label { line-height: 1.2; }
+
+/* Built-in sources: one line per source; details behind the eye. */
+.ext-builtin__info { width: 1.5rem; height: 1.5rem; min-height: 0; margin-left: 0.25rem; vertical-align: middle; }
+.ext-builtin__more { margin-top: 0.4rem; font-size: 0.8rem; }
+.ext-builtin__note { margin: 0 0 0.5rem; }
+
+/* Names that open someone's other work: visibly links at rest, not only on hover.
+   Accent colour and a solid underline, on either theme. */
+.metadata-facts__link,
+.detail-facts__person-link {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  text-underline-offset: 3px;
+  font-weight: 500;
+}
+.metadata-facts__link:hover,
+.detail-facts__person-link:hover {
+  color: var(--accent-hover, var(--accent-primary));
+  text-decoration-color: currentColor;
+}
+.metadata-facts__link:focus-visible,
+.detail-facts__person-link:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: 2px; }
+
+/* Icon choice cards: 2–3 mutually exclusive options, all visible at once. */
+.choice-cards { display: inline-flex; gap: 0.5rem; flex-wrap: wrap; }
+.choice-card {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.3rem; min-width: 5.6rem; padding: 0.6rem 0.75rem;
+  background: var(--control-bg); border: 1.5px solid var(--control-border); border-radius: var(--radius-md);
+  color: var(--text-muted); font: inherit; cursor: pointer; transition: var(--transition);
+}
+.choice-card:hover:not(:disabled) { background: var(--control-bg-hover); border-color: var(--control-border-hover); color: var(--text-main); }
+.choice-card:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.choice-card:disabled { opacity: 0.5; cursor: not-allowed; }
+.choice-card--on { border-color: var(--accent-primary); background: var(--accent-bg); color: var(--text-main); box-shadow: inset 0 0 0 1px var(--accent-primary); }
+.choice-card__icon { display: inline-flex; color: inherit; }
+.choice-card--on .choice-card__icon { color: var(--accent-primary); }
+.choice-card__label { font-size: 0.82rem; font-weight: 600; }
+.choice-card__hint { font-size: 0.7rem; color: var(--text-subtle); }
+.choice-cards--compact { gap: 0; flex-wrap: nowrap; }
+.choice-cards--compact .choice-card {
+  min-width: 0; flex-direction: row; gap: 0.25rem; padding: 0.3rem 0.6rem;
+  border-radius: 0; margin-left: -1.5px;
+}
+.choice-cards--compact .choice-card:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); margin-left: 0; }
+.choice-cards--compact .choice-card:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.choice-cards--compact .choice-card__label { font-size: 0.78rem; }

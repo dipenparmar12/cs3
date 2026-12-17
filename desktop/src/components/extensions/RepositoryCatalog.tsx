@@ -775,7 +775,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             <footer className="ext-drawer__foot">
               <Button
                 size="compact"
-                variant="ambient"
+                variant="destructive"
                 icon={Trash2}
                 disabled={busy === `remove:${expandedUrl}`}
                 title={installedCount > 0 ? 'Remove the repository and uninstall what it installed' : 'Remove from your list'}
