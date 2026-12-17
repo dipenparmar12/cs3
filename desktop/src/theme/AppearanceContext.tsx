@@ -110,6 +110,25 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [resolved]);
 
   useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const id = window.requestAnimationFrame(() => {
+      document.documentElement.classList.add('theme-ready');
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === APPEARANCE_STORAGE_KEY) {
+        setPreferences(parseAppearancePreferences(event.newValue));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const queries = [
       window.matchMedia('(prefers-color-scheme: dark)'),

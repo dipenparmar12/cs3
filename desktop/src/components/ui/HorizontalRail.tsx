@@ -15,14 +15,17 @@ export const HorizontalRailControls: React.FC<HorizontalRailControlsProps> = ({
   onPrev,
   onNext,
 }) => {
-  if (!overflow.overflows) return null;
   return (
-    <span className="h-rail__controls">
+    <span
+      className={overflow.overflows ? 'h-rail__controls' : 'h-rail__controls h-rail__controls--hidden'}
+      aria-hidden={!overflow.overflows || undefined}
+    >
       <button
         type="button"
         className="h-rail__nav-btn"
         onClick={onPrev}
-        disabled={!overflow.canScrollPrev}
+        disabled={!overflow.overflows || !overflow.canScrollPrev}
+        tabIndex={overflow.overflows ? 0 : -1}
         aria-label={`Previous in ${label}`}
         title={`Previous in ${label}`}
       >
@@ -32,7 +35,8 @@ export const HorizontalRailControls: React.FC<HorizontalRailControlsProps> = ({
         type="button"
         className="h-rail__nav-btn"
         onClick={onNext}
-        disabled={!overflow.canScrollNext}
+        disabled={!overflow.overflows || !overflow.canScrollNext}
+        tabIndex={overflow.overflows ? 0 : -1}
         aria-label={`Next in ${label}`}
         title={`Next in ${label}`}
       >
@@ -99,13 +103,16 @@ export function useHorizontalRail() {
   const scrollByDirection = useCallback((direction: -1 | 1) => {
     const el = trackRef.current;
     if (!el) return;
+    const style = getComputedStyle(el);
+    const gap = Number.parseFloat(style.columnGap) || 0;
     const firstChild = el.firstElementChild as HTMLElement | null;
-    const step = computeRailStep(el.clientWidth, firstChild?.offsetWidth);
+    const step = computeRailStep(el.clientWidth, firstChild?.offsetWidth, gap);
     if (step <= 0) return;
+    const rtl = style.direction === 'rtl';
     const reducedMotion =
       typeof document !== 'undefined' && document.documentElement.dataset.motion === 'reduced';
     el.scrollBy({
-      left: direction * step,
+      left: (rtl ? -direction : direction) * step,
       behavior: reducedMotion ? 'auto' : 'smooth',
     });
   }, []);

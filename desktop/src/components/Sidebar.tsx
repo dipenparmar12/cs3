@@ -360,7 +360,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               height: isCompact ? '32px' : '38px',
               borderRadius: '10px',
               flexShrink: 0,
-              filter: 'drop-shadow(0 4px 10px rgba(59, 130, 246, 0.35))',
             }}
           />
           {!isCompact && (
@@ -398,7 +397,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           return (
             <button
               key={item.id}
-              className="nav-item"
+              className={isActive ? 'nav-item nav-item--active' : 'nav-item'}
               onClick={() => setActiveTab(item.id)}
               title={isCompact ? item.label : undefined}
               aria-label={item.label}
@@ -409,10 +408,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 justifyContent: isCompact ? 'center' : 'space-between',
                 padding: isCompact ? '0.62rem 0' : '0.62rem 0.9rem',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: isActive ? 'var(--control-selected-bg)' : 'transparent',
+                backgroundColor: isActive ? 'var(--accent-subtle)' : 'transparent',
                 color: isActive ? 'var(--text-main)' : 'var(--text-muted)',
                 border: '1px solid transparent',
-                fontWeight: isActive ? 600 : 500,
+                fontWeight: isActive ? 500 : 450,
                 fontSize: 'var(--text-base)',
                 cursor: 'pointer',
                 transition: 'var(--transition)'
@@ -462,19 +461,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               )}
               {item.badge !== undefined && item.badge > 0 && (
-                <span style={{
-                  background: 'var(--accent-primary)',
-                  color: '#fff',
-                  fontSize: '0.7rem',
-                  fontWeight: 700,
-                  padding: '2px 7px',
-                  borderRadius: 'var(--radius-full)'
-                }}>
+                <span
+                  className="nav-badge"
+                  style={{
+                    background: 'var(--accent-primary)',
+                    color: 'var(--text-on-accent)',
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    padding: '2px 7px',
+                    borderRadius: 'var(--radius-full)',
+                  }}
+                >
                   {item.badge}
                 </span>
               )}
               {item.activity !== undefined && item.activity > 0 && (
                 <span
+                  className="nav-badge"
                   title={`${item.activity} extension task${item.activity === 1 ? '' : 's'} running or waiting`}
                   style={{
                     display: 'inline-flex',
@@ -482,22 +485,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     gap: '0.25rem',
                     color: 'var(--accent-light)',
                     fontSize: '0.7rem',
-                    fontWeight: 700,
+                    fontWeight: 600,
                   }}
                 >
                   <Loader2 size={12} className="spin" /> {item.activity}
                 </span>
               )}
               {item.warnBadge && (
-                <span style={{
-                  background: 'rgba(245, 158, 11, 0.2)',
-                  color: '#f59e0b',
-                  border: '1px solid rgba(245, 158, 11, 0.4)',
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  padding: '1px 6px',
-                  borderRadius: 'var(--radius-full)'
-                }} title={`${item.warnBadge} component(s) need setup`}>
+                <span
+                  className="nav-badge"
+                  style={{
+                    background: 'var(--status-warning-bg)',
+                    color: 'var(--status-warning)',
+                    border: '1px solid var(--status-warning)',
+                    fontSize: '0.68rem',
+                    fontWeight: 600,
+                    padding: '1px 6px',
+                    borderRadius: 'var(--radius-full)',
+                  }}
+                  title={`${item.warnBadge} component(s) need setup`}
+                >
                   {item.warnBadge}
                 </span>
               )}
@@ -546,35 +553,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     cursor: 'pointer',
                   }}
                 >
-                  <span className="sidebar-ott-mark" style={{ background: platform.accent }}>
+                  <span
+                    className="sidebar-ott-mark"
+                    style={{ '--ott-brand-accent': platform.accent } as React.CSSProperties}
+                  >
                     {mark}
                   </span>
                 </button>
               );
             })}
-            {onOttPlatformsChanged && (
-              <button
-                type="button"
-                className="sidebar-ott-item"
-                onClick={() => setPickerOpen(true)}
-                title="All streaming services"
-                aria-label="All streaming services"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '38px',
-                  height: '34px',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid transparent',
-                  background: 'transparent',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                }}
-              >
-                <SlidersHorizontal size={15} aria-hidden />
-              </button>
-            )}
+            <button
+              type="button"
+              className="sidebar-ott-item"
+              onClick={() => setPickerOpen(true)}
+              title="All streaming services"
+              aria-label="All streaming services"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '38px',
+                height: '34px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid transparent',
+                background: 'transparent',
+                color: 'var(--text-muted)',
+                cursor: 'pointer',
+              }}
+            >
+              <SlidersHorizontal size={15} aria-hidden />
+            </button>
           </div>
         )}
 

@@ -28,14 +28,15 @@ export function computeRailOverflow(
 }
 
 /**
- * Computes a page step for previous/next navigation, leaving ~1 item (or ~15%)
- * of visual context so the user does not lose their place.
+ * Computes a gap-aware page step for previous/next navigation, leaving ~1 item
+ * of visual context and aligning to the item stride when item width is known.
  */
-export function computeRailStep(clientWidth: number, itemWidth?: number): number {
+export function computeRailStep(clientWidth: number, itemWidth?: number, gap = 0): number {
   if (clientWidth <= 0) return 0;
   if (itemWidth && itemWidth > 0 && itemWidth < clientWidth) {
-    const step = clientWidth - itemWidth;
-    return Math.max(itemWidth, Math.floor(step));
+    const stride = itemWidth + Math.max(0, gap);
+    const itemsPerPage = Math.max(1, Math.floor((clientWidth + Math.max(0, gap)) / stride) - 1);
+    return Math.max(stride, Math.floor(itemsPerPage * stride));
   }
   return Math.max(120, Math.floor(clientWidth * 0.85));
 }

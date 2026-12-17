@@ -33,8 +33,10 @@ test('overflowing rail reports start, middle, and end states accurately', () => 
   });
 });
 
-test('rail step leaves one item of context when item width is known', () => {
-  assert.equal(computeRailStep(1000, 180), 820);
+test('rail step is gap-aware and aligns to item stride', () => {
+  // clientWidth=1000, itemWidth=180, gap=20 -> stride=200 -> 5 fit -> step 4 items = 800
+  assert.equal(computeRailStep(1000, 180, 20), 800);
+  assert.equal(computeRailStep(1000, 180), 720);
   assert.equal(computeRailStep(1000), 850);
   assert.equal(computeRailStep(0), 0);
 });

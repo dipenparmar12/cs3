@@ -24,6 +24,7 @@ export const AppearanceSettings: React.FC = () => {
         <SettingRow
           label="Color appearance"
           description="Follow your operating system or lock the app to Light or Dark."
+          note={persistError ?? undefined}
           keywords="color appearance light dark system theme"
         >
           <Select
