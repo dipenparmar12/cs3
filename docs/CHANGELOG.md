@@ -8,6 +8,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ## 2026-12-17
 
 - `13:00` **docs(roadmap)** — Reviewed the five-module "Apex Predator" PRD against the code: adopted, reframed or declined per module (Module 1 evasion declined); added `docs/roadmap/2026-12-17-apex-predator-master-prd-review.md` and its ROADMAP row. Docs only; nothing run.
+- `14:00` **docs(roadmap)** — Expanded the Apex Predator review into a full per-module document (goal, current state, design, IPC impact, acceptance, decisions D-1…D-8); Module 1 is recorded as proposed, not declined. Docs only.
 - `12:08` **feat(ui)** — Added centralized appearance system (`appearanceModel`, `AppearanceContext`, `theme.css`) with System/Light/Dark palettes, Classic/Glass styles, reduced-transparency/motion fallbacks, collapsible adaptive sidebar (`expanded`/`compact`/`auto`), shared `HorizontalRail` controls in `HomeRow`, and Appearance settings panel.
 - `11:58` **feat(media)** — Added structural FLAC, Ogg audio, WAV and MP3 recovery and offline audio-only playback. FFmpeg now emits timed AAC fragments without mapping a missing video track.
 - `11:50` **feat(media)** — Remember verified in-app conversions for matching automatic renderer retries. Scope evidence to the authorized source, profile, provider revision and runtime, with expiry and a 128-entry cap.
