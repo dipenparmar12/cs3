@@ -1,5 +1,7 @@
 # Caching and Refresh
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 12 file name(s) here that no longer exist in the code, e.g. `cs3-detail-cache.json`, `page-snapshots.json`, `cs3-discovery-cache.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 General policy: **successes are cached, failures never replace a good copy; reads answer from cache and revalidate
 behind the viewer.** All paths are under Electron's `userData` unless noted.
 

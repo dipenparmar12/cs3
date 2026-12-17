@@ -1,5 +1,7 @@
 # UI Component Inventory
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `BulkActionBar.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 Locations are under `desktop/src/`. **Reusable** = used by several screens; **screen-specific** = owned by one.
 Props below were read from the component files (2026-10-07); anything not listed was not re-read.
 

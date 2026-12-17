@@ -1,5 +1,7 @@
 # API and Service Architecture
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `cs3_datastore.json`, `cs3-provider-analytics.json`, `cs3-diagnostics.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. The IPC contract
 
 `electron/preload.ts` is the only bridge (`contextIsolation: true`, `nodeIntegration: false`), exposing
