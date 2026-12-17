@@ -13,6 +13,39 @@ import { useFlash } from '../utils/useFlash';
 import { acknowledgeAdult, isAdultAcknowledged } from '../utils/adultNotice';
 import { filterAdultItems } from '../utils/adultContent';
 import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
+import { HorizontalRailControls, useHorizontalRail } from '../components/ui/HorizontalRail';
+
+const OttRailRow: React.FC<{
+  title: string;
+  headerLeft: React.ReactNode;
+  headerRight?: React.ReactNode;
+  itemCount: number;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}> = ({ title, headerLeft, headerRight, itemCount, children, footer }) => {
+  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
+  useEffect(() => {
+    measure();
+  }, [itemCount, measure]);
+  return (
+    <section className="home-row">
+      <header>
+        {headerLeft}
+        <HorizontalRailControls
+          label={title}
+          overflow={overflow}
+          onPrev={scrollPrev}
+          onNext={scrollNext}
+        />
+        {headerRight}
+      </header>
+      <div className="home-rail h-rail__track" ref={trackRef}>
+        {children}
+      </div>
+      {footer}
+    </section>
+  );
+};
 
 /**
  * One OTT platform, as a destination.
@@ -621,27 +654,35 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
     );
 
     return (
-    <section className="home-row" key={section.key}>
-      <header>
-        <h3>
-          {section.name}
-          {section.sensitive && (
-            <>
-              {' '}
-              <span className="adult-badge" title="Adult content (18+)">18+</span>
-            </>
-          )}
-          {labelProvider && <span className="ott-view__row-provider"> · {section.provider}</span>}
-        </h3>
-        {section.loading && <Loader2 size={12} className="spin" />}
-        {section.error && <span className="ott-view__row-error">{section.error}</span>}
-        {rowItems.length > 0 && (
-          <button type="button" className="home-row__more" onClick={() => showAll(section)}>
-            Show all <ChevronRight size={14} aria-hidden />
-          </button>
-        )}
-      </header>
-      <div className="home-rail">
+      <OttRailRow
+        key={section.key}
+        title={section.name}
+        itemCount={rowItems.length}
+        headerLeft={
+          <>
+            <h3>
+              {section.name}
+              {section.sensitive && (
+                <>
+                  {' '}
+                  <span className="adult-badge" title="Adult content (18+)">18+</span>
+                </>
+              )}
+              {labelProvider && <span className="ott-view__row-provider"> · {section.provider}</span>}
+            </h3>
+            {section.loading && <Loader2 size={12} className="spin" />}
+            {section.error && <span className="ott-view__row-error">{section.error}</span>}
+          </>
+        }
+        headerRight={
+          rowItems.length > 0 ? (
+            <button type="button" className="home-row__more" onClick={() => showAll(section)}>
+              Show all <ChevronRight size={14} aria-hidden />
+            </button>
+          ) : undefined
+        }
+        footer={!section.fetched ? <RowTrigger onVisible={() => fetchRow(section)} /> : undefined}
+      >
         {rowItems.map((item, index) => (
           <PosterCard
             key={`${item.url}-${index}`}
@@ -678,10 +719,8 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
             Try again
           </button>
         )}
-      </div>
-      {!section.fetched && <RowTrigger onVisible={() => fetchRow(section)} />}
-    </section>
-  );
+      </OttRailRow>
+    );
   };
 
   if (ageCheckPending) {
@@ -945,22 +984,22 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
             </p>
           </div>
           {metaSections.map((section) => (
-            <section className="home-row" key={section.id}>
-              <header>
-                <h3>{section.title}</h3>
-              </header>
-              <div className="home-rail">
-                {section.items.map((item, index) => (
-                  <PosterCard
-                    key={`${item.url}-${index}`}
-                    item={item}
-                    onSelectMedia={onSelectMedia}
-                    onPlayDirectly={onPlayDirectly}
-                    interaction={interactionFor(item)}
-                  />
-                ))}
-              </div>
-            </section>
+            <OttRailRow
+              key={section.id}
+              title={section.title}
+              itemCount={section.items.length}
+              headerLeft={<h3>{section.title}</h3>}
+            >
+              {section.items.map((item, index) => (
+                <PosterCard
+                  key={`${item.url}-${index}`}
+                  item={item}
+                  onSelectMedia={onSelectMedia}
+                  onPlayDirectly={onPlayDirectly}
+                  interaction={interactionFor(item)}
+                />
+              ))}
+            </OttRailRow>
           ))}
         </div>
       )}

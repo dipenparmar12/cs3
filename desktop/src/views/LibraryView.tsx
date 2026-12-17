@@ -953,7 +953,30 @@ const SavedPages: React.FC<{
   return (
     <>
       <div className="saved-toolbar">
-        {providers.length > 1 ? (
+        {providers.length > 6 ? (
+          <div className="saved-filters" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Select
+              size="compact"
+              aria-label="Filter saved pages by source"
+              value={providerFilter ?? ''}
+              onChange={(event) => onProviderFilter(event.target.value || null)}
+              options={[
+                { value: '', label: `All sources (${providers.length})` },
+                ...providers.map((provider) => ({ value: provider, label: provider })),
+              ]}
+            />
+            {providerFilter && (
+              <button
+                type="button"
+                className="chip active"
+                onClick={() => onProviderFilter(null)}
+                title="Clear source filter"
+              >
+                {providerFilter} ×
+              </button>
+            )}
+          </div>
+        ) : providers.length > 1 ? (
           <div className="saved-filters">
             <button
               className={`chip ${providerFilter === null ? 'active' : ''}`}

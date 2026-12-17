@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, ExternalLink, Info, Loader2, Users } from 'lucide-react';
 import { DetailSection } from './DetailSection';
 import { CollectionDialog } from './CollectionDialog';
+import { HorizontalRailControls, useHorizontalRail } from '../ui/HorizontalRail';
 
 import { Poster } from '../Poster';
 import type { CreditPerson, ExtendedMetadata, ProductionNote } from '../../types/metadata';
@@ -248,6 +249,11 @@ export const TitleCast: React.FC<TitleCastProps> = ({
     );
   }
 
+  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
+  useEffect(() => {
+    measure();
+  }, [cast.length, measure]);
+
   if (section !== 'content' || !metadata || cast.length === 0) {
     return null;
   }
@@ -259,9 +265,17 @@ export const TitleCast: React.FC<TitleCastProps> = ({
       icon={<Users size={16} />}
       count={cast.length}
       className="detail-facts--cast"
+      actions={
+        <HorizontalRailControls
+          label="Cast"
+          overflow={overflow}
+          onPrev={scrollPrev}
+          onNext={scrollNext}
+        />
+      }
       onViewAll={cast.length > 8 ? () => setViewAll(true) : undefined}
     >
-      <div className="credit-rail">
+      <div className="credit-rail h-rail__track" ref={trackRef}>
         {cast.map((person, index) => (
           <PersonCard
             key={`${person.name}:${person.character ?? ''}:${index}`}

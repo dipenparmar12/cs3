@@ -681,6 +681,36 @@
 
 .h-rail__track {
   scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.h-rail__track:hover,
+.h-rail__track:focus-within {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.h-rail__track::-webkit-scrollbar,
+.home-rail::-webkit-scrollbar,
+.credit-rail::-webkit-scrollbar,
+.video-rail::-webkit-scrollbar {
+  height: 6px;
+}
+
+.h-rail__track::-webkit-scrollbar-thumb,
+.home-rail::-webkit-scrollbar-thumb,
+.credit-rail::-webkit-scrollbar-thumb,
+.video-rail::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.h-rail__track:hover::-webkit-scrollbar-thumb,
+.h-rail__track:focus-within::-webkit-scrollbar-thumb,
+.home-rail:hover::-webkit-scrollbar-thumb,
+.credit-rail:hover::-webkit-scrollbar-thumb,
+.video-rail:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
 }
 
 /* ===========================================================================

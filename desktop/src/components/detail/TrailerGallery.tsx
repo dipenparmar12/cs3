@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Eraser, Film, Loader2, Play, Search } from 'lucide-react';
 import { DetailSection, SectionAction } from './DetailSection';
 import { CollectionDialog } from './CollectionDialog';
+import { HorizontalRailControls, useHorizontalRail } from '../ui/HorizontalRail';
 
 import { Poster } from '../Poster';
 import type { TitleVideo } from '../../types/metadata';
@@ -115,6 +116,36 @@ const VideoCard: React.FC<{
   );
 };
 
+const VideoRailGroup: React.FC<{
+  heading?: string;
+  label: string;
+  videos: TitleVideo[];
+  onPlay: (video: TitleVideo) => void;
+}> = ({ heading, label, videos, onPlay }) => {
+  const { trackRef, overflow, scrollPrev, scrollNext, measure } = useHorizontalRail();
+  useEffect(() => {
+    measure();
+  }, [videos.length, measure]);
+  return (
+    <div className="video-group">
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+        {heading ? <h3 className="video-group__heading">{heading}</h3> : <span />}
+        <HorizontalRailControls
+          label={label}
+          overflow={overflow}
+          onPrev={scrollPrev}
+          onNext={scrollNext}
+        />
+      </div>
+      <div className="video-rail h-rail__track" ref={trackRef}>
+        {videos.map((video) => (
+          <VideoCard key={video.id} video={video} onPlay={onPlay} />
+        ))}
+      </div>
+    </div>
+  );
+};
+
 export const TrailerGallery: React.FC<TrailerGalleryProps> = ({
   videos,
   pending,
@@ -183,14 +214,13 @@ export const TrailerGallery: React.FC<TrailerGalleryProps> = ({
       onViewAll={grouped.total > 3 ? () => setViewAll(true) : undefined}
     >
       {grouped.trailerGroups.map((group) => (
-        <div className="video-group" key={group.heading ?? 'all'}>
-          {group.heading && <h3 className="video-group__heading">{group.heading}</h3>}
-          <div className="video-rail">
-            {group.videos.map((video) => (
-              <VideoCard key={video.id} video={video} onPlay={onPlay} />
-            ))}
-          </div>
-        </div>
+        <VideoRailGroup
+          key={group.heading ?? 'all'}
+          heading={group.heading}
+          label={group.heading ?? 'Trailers & videos'}
+          videos={group.videos}
+          onPlay={onPlay}
+        />
       ))}
 
       {grouped.related.length > 0 && (
