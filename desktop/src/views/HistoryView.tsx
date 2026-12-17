@@ -747,7 +747,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
             >
               <HistoryIcon size={24} />
             </div>
-            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#fff' }}>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)' }}>
               No history found
             </h3>
             <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '380px' }}>
@@ -1135,7 +1135,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                                 <SubIcon size={14} />
                               </div>
 
-                              <span style={{ color: '#fff', fontWeight: 600 }}>
+                              <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>
                                 {actionDesc}
                               </span>
 
@@ -1518,7 +1518,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
             position: 'fixed',
             inset: 0,
             zIndex: 9999,
-            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            backgroundColor: 'var(--smoke-backdrop)',
             backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
@@ -1528,14 +1528,15 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
           onClick={() => setInspectingItem(null)}
         >
           <div
+            className="material"
             style={{
               width: '100%',
               maxWidth: '750px',
               maxHeight: '90vh',
-              backgroundColor: '#141822',
+              backgroundColor: 'var(--surface-overlay)',
               borderRadius: 'var(--radius-lg)',
               border: '1px solid var(--border-color)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.85)',
+              boxShadow: 'var(--shadow-lg)',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
@@ -1570,7 +1571,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   <Terminal size={18} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-main)' }}>
                     Provider Raw Data & Source Diagnostics
                   </h3>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-subtle)' }}>
@@ -1629,7 +1630,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#fff' }}>
+                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)' }}>
                       {inspectingItem.title}
                     </h4>
                     {inspectingItem.year && (
@@ -1679,11 +1680,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   <span>Provider & Source Origin</span>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', backgroundColor: 'rgba(0, 0, 0, 0.25)', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', backgroundColor: 'var(--surface-sunken)', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                     <div>
                       <span style={{ color: 'var(--text-subtle)' }}>Provider Name:</span>{' '}
-                      <strong style={{ color: '#fff' }}>{inspectingItem.source?.providerName || inspectingItem.source?.indexerName || 'Direct / Unknown'}</strong>
+                      <strong style={{ color: 'var(--text-main)' }}>{inspectingItem.source?.providerName || inspectingItem.source?.indexerName || 'Direct / Unknown'}</strong>
                     </div>
                     <div>
                       <span style={{ color: 'var(--text-subtle)' }}>Resolution / Quality:</span>{' '}
@@ -1702,14 +1703,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   {inspectingItem.source?.sourceName && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Release Name:</span>{' '}
-                      <span style={{ color: '#fff', wordBreak: 'break-all' }}>{inspectingItem.source.sourceName}</span>
+                      <span style={{ color: 'var(--text-main)', wordBreak: 'break-all' }}>{inspectingItem.source.sourceName}</span>
                     </div>
                   )}
 
                   {inspectingItem.source?.directUrl && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Direct Source Link:</span>
-                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'rgba(0, 0, 0, 0.4)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: '#93c5fd', fontFamily: 'monospace' }}>
+                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: 'var(--accent-light)', fontFamily: 'monospace' }}>
                         {inspectingItem.source.directUrl}
                       </div>
                     </div>
@@ -1718,7 +1719,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   {inspectingItem.source?.magnet && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Magnet URI:</span>
-                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'rgba(0, 0, 0, 0.4)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: '#fbcfe8', fontFamily: 'monospace' }}>
+                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: 'var(--accent-light)', fontFamily: 'monospace' }}>
                         {inspectingItem.source.magnet}
                       </div>
                     </div>
@@ -1732,7 +1733,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   {inspectingItem.source?.directHeaders && Object.keys(inspectingItem.source.directHeaders).length > 0 && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Request Headers:</span>
-                      <pre style={{ margin: '0.25rem 0 0 0', padding: '0.4rem', backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: '4px', fontSize: '0.72rem', color: '#d1d5db', overflowX: 'auto' }}>
+                      <pre style={{ margin: '0.25rem 0 0 0', padding: '0.4rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', fontSize: '0.72rem', color: 'var(--text-main)', overflowX: 'auto' }}>
                         {JSON.stringify(inspectingItem.source.directHeaders, null, 2)}
                       </pre>
                     </div>
@@ -1747,11 +1748,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                     <AlertTriangle size={14} />
                     <span>Failure Diagnosis & Stack Trace</span>
                   </h5>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#fff' }}>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-main)' }}>
                     {inspectingItem.failureReason}
                   </p>
                   {inspectingItem.diagnostics?.details && (
-                    <pre style={{ margin: '0.5rem 0 0 0', padding: '0.5rem', backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: '4px', fontSize: '0.75rem', color: '#fca5a5', overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
+                    <pre style={{ margin: '0.5rem 0 0 0', padding: '0.5rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', fontSize: '0.75rem', color: 'var(--status-error)', overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
                       {inspectingItem.diagnostics.details}
                     </pre>
                   )}
@@ -1775,14 +1776,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           padding: '0.5rem 0.75rem',
-                          backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                          backgroundColor: 'var(--surface-subtle)',
                           borderRadius: '4px',
-                          border: '1px solid rgba(255, 255, 255, 0.06)',
+                          border: '1px solid var(--border-subtle)',
                           fontSize: '0.75rem',
                         }}
                       >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem', minWidth: 0, flex: 1 }}>
-                          <span style={{ color: '#fff', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <span style={{ color: 'var(--text-main)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {src.title || src.sourceName}
                           </span>
                           <span style={{ color: 'var(--text-subtle)' }}>

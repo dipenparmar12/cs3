@@ -299,7 +299,7 @@ body {
   background: transparent;
   border: none;
   outline: none;
-  color: #fff;
+  color: var(--text-main);
   font-size: 0.85rem;
   font-family: inherit;
 }
@@ -615,16 +615,16 @@ select:focus {
 
 select option,
 select optgroup {
-  background-color: #161b26 !important;
-  color: #f3f4f6 !important;
+  background-color: var(--bg-card) !important;
+  color: var(--text-main) !important;
   padding: 0.5rem 0.75rem;
 }
 
 select option:hover,
 select option:focus,
 select option:checked {
-  background-color: #1e2535 !important;
-  color: #60a5fa !important;
+  background-color: var(--bg-card-hover) !important;
+  color: var(--accent-light) !important;
 }
 
 /* The "best match" badge. Was an emoji plus six inline declarations: emoji

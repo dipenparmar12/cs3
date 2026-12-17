@@ -52,12 +52,12 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
       left: 0,
       right: 0,
       height: '420px',
-      backgroundColor: '#0d111a',
+      backgroundColor: 'var(--surface-overlay)',
       borderTop: '2px solid var(--accent-primary)',
       zIndex: 9000,
       display: 'flex',
       flexDirection: 'column',
-      boxShadow: '0 -10px 30px rgba(0,0,0,0.8)'
+      boxShadow: 'var(--shadow-lg)'
     }}>
       {/* Header Bar */}
       <div style={{
@@ -70,7 +70,7 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <Bug size={18} style={{ color: 'var(--accent-light)' }} />
-          <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff' }}>
+          <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-main)' }}>
             CloudStream Provider Inspector (F12)
           </h3>
         </div>
@@ -80,9 +80,9 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
             value={selectedProvider}
             onChange={(e) => setSelectedProvider(e.target.value)}
             style={{
-              backgroundColor: 'var(--bg-input, #1b2130)',
-              border: '1px solid var(--border-color, #262d3d)',
-              color: '#f3f4f6',
+              backgroundColor: 'var(--bg-input)',
+              border: '1px solid var(--border-color)',
+              color: 'var(--text-main)',
               padding: '0.35rem 0.75rem',
               borderRadius: 'var(--radius-sm)',
               fontSize: '0.8rem',
@@ -91,7 +91,7 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
             }}
           >
             {providers.map((p) => (
-              <option key={p} value={p} style={{ backgroundColor: '#161b26', color: '#f3f4f6' }}>
+              <option key={p} value={p} style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}>
                 {p}
               </option>
             ))}
@@ -122,7 +122,7 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
             backgroundColor: 'var(--bg-input)',
             border: '1px solid var(--border-color)',
             borderRadius: 'var(--radius-sm)',
-            color: '#fff',
+            color: 'var(--text-main)',
             fontSize: '0.82rem'
           }}
         />

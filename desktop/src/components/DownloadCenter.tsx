@@ -226,7 +226,7 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <h4 style={{ fontSize: isEpisode ? '0.86rem' : '0.92rem', fontWeight: 600, color: '#fff', margin: 0 }}>
+            <h4 style={{ fontSize: isEpisode ? '0.86rem' : '0.92rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
               {onOpenTitle && (task.parentMediaUrl || task.mediaUrl) ? (
                 <button
                   className="download-title"
@@ -898,7 +898,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
             color: 'var(--text-muted)',
           }}
         >
-          <p style={{ fontSize: '0.9rem', color: '#fff', marginBottom: '0.4rem' }}>
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-main)', marginBottom: '0.4rem' }}>
             {searchQuery
               ? `No downloads match "${searchQuery}" in this filter.`
               : activeFilter === 'downloading'
@@ -1047,7 +1047,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                          <h4 style={{ fontSize: '0.98rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+                          <h4 style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
                             {onOpenTitle && group.tasks[0] && (group.tasks[0].parentMediaUrl || group.tasks[0].mediaUrl) ? (
                               <button
                                 className="download-title"

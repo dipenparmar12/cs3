@@ -1,7 +1,7 @@
 .ssp-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--smoke-backdrop);
   z-index: 50;
   display: flex;
   align-items: center;
@@ -14,10 +14,10 @@
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg-sidebar);
+  background: var(--surface-overlay);
   border: 1px solid var(--border-color);
-  border-radius: 14px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 
@@ -38,7 +38,7 @@
 .ssp__title {
   margin: 0;
   font-size: 1.05rem;
-  color: #fff;
+  color: var(--text-main);
   flex: 1;
 }
 
@@ -58,7 +58,7 @@
 }
 
 .ssp__icon-btn:hover {
-  color: #fff;
+  color: var(--text-main);
   background: var(--bg-card-hover);
 }
 
@@ -86,13 +86,14 @@
 }
 
 .ssp__chip:hover {
-  color: #fff;
+  color: var(--text-main);
 }
 
 .ssp__chip[aria-pressed='true'] {
-  background: rgba(59, 130, 246, 0.18);
-  border-color: rgba(59, 130, 246, 0.55);
-  color: #fff;
+  background: var(--control-selected-bg);
+  border-color: var(--accent-primary);
+  color: var(--text-main);
+  font-weight: 500;
 }
 
 /* The "18+ only" option is tinted like the 18+ badge, so it reads as the same thing. */
@@ -123,9 +124,9 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--bg-card);
-  color: #fff;
+  color: var(--text-main);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -187,7 +188,7 @@
   border-color: color-mix(in srgb, var(--tile-accent) 45%, var(--border-color));
   border-left-color: var(--tile-accent);
   background: color-mix(in srgb, var(--tile-accent) 10%, var(--bg-card));
-  color: #fff;
+  color: var(--text-main);
 }
 
 .ssp__source {
