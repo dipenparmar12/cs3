@@ -12,7 +12,7 @@
 
 ### Implementation checkpoint, 2026-12-17
 
-Phases 2 and 3 have working paths for selected opaque manifests and completed progressive MP4 downloads. The playback engine still owns preparation. The download queue alone can attest that a transfer finished. A successful local probe can change the route, while playback progress remains a separate outcome.
+Phases 2 and 3 have working paths for selected opaque manifests and completed progressive MP4, Matroska and WebM downloads. The playback engine still owns preparation. The download queue alone can attest that a transfer finished. A successful local probe can change the route, while playback progress remains a separate outcome.
 
 ```mermaid
 flowchart TD
@@ -24,7 +24,7 @@ flowchart TD
     I -->|Transport failure or renderer retry without ranges| M{Matching live receipt?}
     R --> M
     M -->|No| F
-    M -->|Yes| V[Check file revision and bounded MP4 index]
+    M -->|Yes| V[Check file revision and bounded container structure]
     V -->|Rejected| F
     V -->|Eligible| L[Guarded local route and one ffprobe]
     L -->|Unmeasured| F

@@ -1,3 +1,4 @@
+import type { CompletedFormat } from './completedMedia.ts';
 import type {
   AudioStreamMetadata,
   DrmConfiguration,
@@ -169,6 +170,9 @@ export function inputOptionsFor(url: string, transport: MediaTransport): string[
   const options: string[] = [];
   if (transport === 'hls' || transport === 'dash') options.push(...hlsDemuxerOptions());
   if (!/^https?:\/\//i.test(url)) return options;
+  // The local file server has a finite, exact length. Reconnecting at EOF
+  // asks for byte size+1 and turns a successful demux into HTTP 416.
+  if (/^http:\/\/127\.0\.0\.1:\d+\/local\/[a-f0-9]{32}$/.test(url)) return options;
   return [
     ...options,
     '-user_agent', BROWSER_USER_AGENT,
@@ -1246,11 +1250,11 @@ export class MediaInspector {
 
   /** One bounded probe of the checked loopback file. Never autodetect a playlist,
    * follow external data references or retry this as a network source. */
-  public async inspectCompletedMp4(url: string, timeoutMs: number): Promise<MediaMetadata | null> {
+  public async inspectCompleted(url: string, demuxer: CompletedFormat['demuxer'], timeoutMs: number): Promise<MediaMetadata | null> {
     const ffprobe = this.resolveFfprobe();
     if (!ffprobe || timeoutMs <= 0) return null;
     const result = await this.executeFfprobe(ffprobe, url, 'progressive', PROBE_SIZE_DEFAULT,
-      ['-f', 'mov', '-enable_drefs', '0'], timeoutMs);
+      ['-f', demuxer, ...(demuxer === 'mov' ? ['-enable_drefs', '0'] : [])], timeoutMs);
     const meta = result.rawOutput && parseProbeOutput(result.rawOutput);
     if (!meta || isMetadataIncomplete(meta) || (!meta.video && !meta.audio.some(track => track.codec))) return null;
     return meta;

@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-17
 
+- `11:42` **feat(media)** — Recognize completed Matroska and WebM files by their EBML structure, validate clear track tables and preserve language selection and video-only playback. Finite local inputs stop at EOF.
 - `11:23` **feat(media)** — Added opt-in recovery from matching completed MP4 downloads for range and transport failures. Guarded local reads preserve profile and file identity. Real FFmpeg fixtures cover seeking, denial, playback and audio conversion.
 
 ## 2026-12-16

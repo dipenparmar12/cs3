@@ -37,7 +37,7 @@ import { runTool } from './runTool.ts';
 import { MediaTranscoder } from '../mediaTranscoder.ts';
 import { MediaProxy } from '../mediaProxy.ts';
 import { PlaybackEngine } from './playbackEngine.ts';
-import { CompletedMedia, checkCompletedMp4 } from './completedMedia.ts';
+import { CompletedMedia, completedContainer } from './completedMedia.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
 import { startHttpDownload } from '../httpDownloader.ts';
 import type { DownloadTask } from '../../src/types/download.ts';
@@ -665,6 +665,60 @@ test('a 502 recovers through the audio-only conversion plan while a 403 stops be
   }
 });
 
+test('a mislabeled Matroska download recovers the requested track and produces a decodable MP4', async () => {
+  const file = synthesise('actually-matroska.mp4', [
+    '-map', '0:v', '-map', '1:a', '-map', '1:a',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    '-c:a:0', 'ac3', '-metadata:s:a:0', 'language=eng',
+    '-c:a:1', 'aac', '-metadata:s:a:1', 'language=hin', '-f', 'matroska',
+  ]);
+  const url = 'https://cdn.example/movie.jpg';
+  const task = completedTask(url, file, fs.statSync(file).size);
+  const proxy = new MediaProxy(async () => new Response(null, { status: 502 }));
+  const player = fixturePlayer(proxy, true, task);
+  try {
+    const result = await player.prepare({ url, provider: task.providerName, preferredAudioLanguage: 'hin' });
+    assert.equal(result.capability.recovery, 'download-transport');
+    assert.equal(result.capability.metadata?.audio.length, 2);
+    assert.equal(result.capability.transformationPlan.selectedAudioIndex, 1);
+    assert.equal(result.capability.requiredStrategy, 'REMUX_CONTAINER');
+    const output = path.join(WORK, 'matroska-remuxed.mp4');
+    const response = await fetch(result.playbackUrl);
+    assert.ok(response.ok);
+    fs.writeFileSync(output, Buffer.from(await response.arrayBuffer()));
+    const tracks = probeJson(output);
+    assert.equal(audioOf(tracks)?.codec_name, 'aac');
+    assert.ok(Number((tracks.format as { duration: string }).duration) >= 3.9);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-xerror', '-i', output, '-map', '0:v', '-map', '0:a', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    player.close(result.sessionId);
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a WebM video without audio keeps its measured format and plays directly', async () => {
+  const file = synthesise('actually-webm.mkv', [
+    '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-an', '-f', 'webm',
+  ]);
+  const url = 'https://cdn.example/video.bin';
+  const task = completedTask(url, file, fs.statSync(file).size);
+  const proxy = new MediaProxy(async () => new Response(null, { status: 502 }));
+  try {
+    const result = await fixturePlayer(proxy, true, task).prepare({ url, provider: task.providerName });
+    assert.equal(result.capability.recovery, 'download-transport');
+    assert.equal(result.capability.requiredStrategy, 'DIRECT');
+    assert.equal(result.capability.metadata?.audio.length, 0);
+    assert.equal((await fetch(result.playbackUrl, { method: 'HEAD' })).headers.get('content-type'), 'video/webm');
+    const decoded = await runTool(FFMPEG!, ['-v', 'error', '-i', result.playbackUrl, '-frames:v', '1', '-f', 'null', '-'], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+  } finally {
+    proxy.shutdown();
+  }
+});
+
 test('a renderer retry gains seeking without a blind transcode and never contaminates the remote measurement', async () => {
   const file = synthesise('no-range.mp4', [
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',
@@ -799,7 +853,7 @@ test('a CENC file read without the key decodes to garbage rather than failing', 
   completed.remember(task, stat, stat.size);
   const receipt = completed.find({ url: task.link.url, provider: task.providerName });
   assert.ok(receipt);
-  assert.equal(await checkCompletedMp4(receipt), false);
+  assert.equal(await completedContainer(receipt), null);
 
   // The probe succeeds and reports the right codecs — this is the lie.
   const inspection = await inspector.inspect(encrypted);

@@ -27,7 +27,7 @@ import {
   detectDrm, type InspectionResult,
 } from './mediaInspector.ts';
 import { SourceLease, type ResolvedSource } from './sourceLease.ts';
-import { checkCompletedMp4, fileRevision, recoveryReason, type DownloadSource, type Receipt } from './completedMedia.ts';
+import { completedContainer, fileRevision, recoveryReason, type DownloadSource, type Receipt } from './completedMedia.ts';
 import { drmFromProvider } from '../cs3/providerLinks.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { inspectionKey, type InspectionStore } from './inspectionStore.ts';
@@ -655,10 +655,11 @@ export class PlaybackEngine {
     if (this.localProbes.size >= 2) return null;
     const deadline = Date.now() + 5_000;
     const work = (async () => {
-      if (!await checkCompletedMp4(receipt) || !receipt.allowed() || Date.now() >= deadline) return null;
+      const format = await completedContainer(receipt);
+      if (!format || !receipt.allowed() || Date.now() >= deadline) return null;
       const url = await this.deps.proxy.serveFile(receipt.file,
-        stat => receipt.allowed() && fileRevision(stat) === receipt.revision);
-      const metadata = await this.inspector.inspectCompletedMp4(url, deadline - Date.now());
+        stat => receipt.allowed() && fileRevision(stat) === receipt.revision, format.mime);
+      const metadata = await this.inspector.inspectCompleted(url, format.demuxer, deadline - Date.now());
       return metadata && receipt.allowed() ? { url, metadata } : null;
     })().catch(() => null);
     // An unavailable disk can outlive the caller's budget. Keep its slot

@@ -162,6 +162,7 @@ interface Route {
 
 interface LocalRoute {
   file: string
+  contentType: string
   lastAccess: number
   authorize?: (stat: fs.Stats) => boolean
 }
@@ -678,7 +679,7 @@ export class MediaProxy {
    * `contextIsolation` renderer does not. Range support is what makes seeking
    * work, and it is the whole reason this cannot be a plain `readFile`.
    */
-  public async serveFile(filePath: string, authorize?: LocalRoute['authorize']): Promise<string> {
+  public async serveFile(filePath: string, authorize?: LocalRoute['authorize'], contentType = 'video/mp4'): Promise<string> {
     if (!filePath || filePath.includes('\0')) {
       throw new Error(`Invalid file path: ${filePath}`)
     }
@@ -705,7 +706,7 @@ export class MediaProxy {
     const existing = authorize ? undefined : this.localTokensByPath.get(resolved)
     const token = existing ?? this.mintToken()
     if (!authorize) this.localTokensByPath.set(resolved, token)
-    this.localRoutes.set(token, { file: resolved, lastAccess: Date.now(), authorize })
+    this.localRoutes.set(token, { file: resolved, lastAccess: Date.now(), authorize, contentType })
     return `http://127.0.0.1:${this.port}/local/${token}`
   }
 
@@ -717,7 +718,7 @@ export class MediaProxy {
    * none of that applies to a local disk, where a short read is a real error
    * rather than something to paper over.
    */
-  private serveLocal(req: http.IncomingMessage, res: http.ServerResponse, { file, authorize }: LocalRoute): void {
+  private serveLocal(req: http.IncomingMessage, res: http.ServerResponse, { file, authorize, contentType }: LocalRoute): void {
     let size: number
     let fd: number | undefined
     try {
@@ -753,7 +754,7 @@ export class MediaProxy {
 
     const partial = Boolean(match)
     res.writeHead(partial ? 206 : 200, {
-      'Content-Type': 'video/mp4',
+      'Content-Type': contentType,
       'Content-Length': String(end - start + 1),
       'Accept-Ranges': 'bytes',
       ...(partial ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),

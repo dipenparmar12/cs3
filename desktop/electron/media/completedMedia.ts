@@ -4,6 +4,8 @@ import { DownloadState, type DownloadTask } from '../../src/types/download.ts';
 import type { PlaybackStreamRequest, SourceCapabilityModel } from '../../src/types/media.ts';
 import { isPrivateSession } from '../cs3/privacyMode.ts';
 import { activeProfileId, currentProfileId, runAsProfile } from '../profiles/profileContext.ts';
+import { sniff } from '../cs3/audit/sourceSniff.ts';
+import { matroskaType } from './matroska.ts';
 
 /** Scoped to the live queue. A restored task or renderer-supplied path is never evidence. */
 export interface Receipt {
@@ -87,48 +89,67 @@ export function recoveryReason(request: PlaybackStreamRequest, model: SourceCapa
   if (request.force && model.inspectionStatus === 'inspected' && !model.supportsRangeRequests) return 'range';
 }
 
+// Only built-in handlers may supply a demuxer or MIME type. No provider or file
+// metadata becomes an ffprobe argument.
+const formats = {
+  mp4: { demuxer: 'mov', mime: 'video/mp4' },
+  matroska: { demuxer: 'matroska', mime: 'video/x-matroska' },
+  webm: { demuxer: 'matroska', mime: 'video/webm' },
+} as const;
+export type CompletedFormat = typeof formats[keyof typeof formats];
+
 /**
- * Only accept ordinary, self-contained MP4 files. Skip the payload by box length,
+ * Accept self-contained files only. Skip the MP4 payload by box length,
  * including a multi-GB mdat before a tail index. No manifest or playlist parser
  * ever sees the download. Reject uncertain protection before calling ffprobe,
  * which can report valid-looking tracks for encrypted samples.
  */
-export async function checkCompletedMp4(receipt: Receipt): Promise<boolean> {
+export async function completedContainer(receipt: Receipt): Promise<CompletedFormat | null> {
   const file = await fs.open(receipt.file, 'r');
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || fileRevision(stat) !== receipt.revision) return false;
+    if (!stat.isFile() || fileRevision(stat) !== receipt.revision) return null;
     for (const suffix of ['.part', '.aria2']) {
-      try { await fs.stat(receipt.file + suffix); return false; }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false; }
+      try { await fs.stat(receipt.file + suffix); return null; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null; }
     }
     const head = Buffer.alloc(16);
+    if ((await file.read(head, 0, head.length, 0)).bytesRead !== head.length) return null;
+    const { kind } = sniff(head);
+    if (kind === 'mkv') {
+      const prefix = Buffer.alloc(Math.min(stat.size, 2 * 1024 * 1024));
+      head.copy(prefix);
+      const read = await file.read(prefix, head.length, prefix.length - head.length, head.length);
+      const type = matroskaType(prefix.subarray(0, head.length + read.bytesRead), stat.size);
+      return type ? formats[type] : null;
+    }
+    if (kind !== 'mp4') return null;
     let offset = 0, index = false, payload = false;
     for (let count = 0; offset < stat.size && count < 64; count++) {
-      if ((await file.read(head, 0, 8, offset)).bytesRead !== 8) return false;
+      if ((await file.read(head, 0, 8, offset)).bytesRead !== 8) return null;
       let size = head.readUInt32BE();
       const type = head.toString('latin1', 4, 8);
       const header = size === 1 ? 16 : 8;
       if (header === 16) {
-        if ((await file.read(head, 8, 8, offset + 8)).bytesRead !== 8) return false;
+        if ((await file.read(head, 8, 8, offset + 8)).bytesRead !== 8) return null;
         size = Number(head.readBigUInt64BE(8));
       }
-      if (size < header || size > stat.size - offset) return false;
-      if (!offset && type !== 'ftyp') return false;
+      if (size < header || size > stat.size - offset) return null;
+      if (!offset && type !== 'ftyp') return null;
       if (type === 'moov') {
-        if (index || size > 2 * 1024 * 1024 - 1024) return false;
+        if (index || size > 2 * 1024 * 1024 - 1040) return null;
         const body = Buffer.alloc(size - header);
-        if ((await file.read(body, 0, body.length, offset + header)).bytesRead !== body.length) return false;
+        if ((await file.read(body, 0, body.length, offset + header)).bytesRead !== body.length) return null;
         const boxes = body.toString('latin1');
         if (!boxes.includes('trak') || !boxes.includes('stsd') ||
-            /pssh|sinf|tenc|senc|encv|enca|drms|drmi|mvex|uuid|schm|cenc|cbcs/.test(boxes)) return false;
+            /pssh|sinf|tenc|senc|encv|enca|drms|drmi|mvex|uuid|schm|cenc|cbcs/.test(boxes)) return null;
         index = true;
       } else if (type === 'mdat') {
         payload ||= size > header;
-      } else if (!['ftyp', 'free', 'skip', 'wide'].includes(type)) return false;
+      } else if (!['ftyp', 'free', 'skip', 'wide'].includes(type)) return null;
       offset += size;
     }
-    return offset === stat.size && index && payload;
+    return offset === stat.size && index && payload ? formats.mp4 : null;
   } finally {
     await file.close();
   }
