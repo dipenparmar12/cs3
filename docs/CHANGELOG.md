@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `17:40` **docs(roadmap)** : Extensions screen usability analysis and plan (`2026-12-extensions-screen-ux-plan.md`): where users get lost, target model, phases, measures, decisions.
 - `17:36` **refactor(player)** : VideoPlayer icon toggles on `Button` (aria-pressed); 4 converted, 35 raw buttons left in the core player (unverified in a real playback session).
 - `17:35` **refactor(ui)** : Source picker group chips on `Chip`; the download group episode count is a badge, not a chip.
 - `17:33` **refactor(ui)** : Library and History chips on `Chip`; btn-class and icon-only buttons across components and views on `Button` (302 raw buttons left, mostly tree, card and row controls).
