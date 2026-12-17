@@ -951,13 +951,10 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 /* ---- Settings: one navigation, not two sidebars --------------------------
    The page list is a single horizontal strip at every width, title and search
    on one line above it. The window's sidebar is the only column down the side,
-   so the settings page no longer draws a second one. The strip sticks while a
-   long page scrolls, so the next section is always one click away. */
+   so the settings page no longer draws a second one. The pills wrap onto as
+   many rows as the width needs, so every label is visible with no scrolling. */
 .settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .settings__nav {
-  position: sticky;
-  top: 0;
-  z-index: 5;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(200px, 260px);
   align-items: center;
@@ -974,12 +971,10 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   grid-column: 1 / -1;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 0.3rem;
 }
-.settings__nav-list::-webkit-scrollbar { display: none; }
 .settings__nav-divider { width: 1px; height: 1.2rem; margin: 0 0.25rem; flex: 0 0 auto; background: var(--border-color); }
 .settings__nav-item {
   width: auto;
