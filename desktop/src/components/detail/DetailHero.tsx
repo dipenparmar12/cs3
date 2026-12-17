@@ -23,7 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MediaRatings } from './MediaRatings';
-import { Menu } from '../ui';
+import { Button, Menu } from '../ui';
 import type { PlotChoice } from '../../utils/metadataDisplay';
 
 /**
@@ -318,57 +318,54 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
             </button>
 
             {onWatchTrailer && (
-              <button type="button" className="detail-cta" onClick={onWatchTrailer} title="Watch the trailer">
-                <Film size={16} />
-                <span>Trailer</span>
-              </button>
+              <Button variant="default" icon={Film} className="detail-cta" onClick={onWatchTrailer} title="Watch the trailer">
+                Trailer
+              </Button>
             )}
 
             <div className="detail-hero__icons">
-              <button
-                type="button"
+              <Button
+                iconOnly
+                variant="ambient"
+                icon={saved ? BookmarkCheck : BookmarkIcon}
                 className={`detail-icon${saved ? ' detail-icon--on' : ''}`}
                 onClick={onToggleSave}
                 aria-pressed={saved}
                 aria-label={saved ? 'Saved — remove from saved pages' : 'Save this page'}
                 title={saved ? 'Saved — click to remove from your saved pages' : 'Save this page to come back to'}
-              >
-                {saved ? <BookmarkCheck size={17} /> : <BookmarkIcon size={17} />}
-              </button>
+              />
 
               {libraryControl}
 
-              <button
-                type="button"
+              <Button
+                iconOnly
+                variant="ambient"
+                icon={Download}
                 className="detail-icon"
                 onClick={onDownload}
                 aria-label={isSeries ? 'Download an episode' : 'Download'}
                 title={isSeries ? 'Download this episode' : 'Download'}
-              >
-                <Download size={17} />
-              </button>
+              />
 
               {shareControl}
 
-              <button
-                type="button"
+              <Button
+                variant="ambient"
+                icon={ListVideo}
                 className="detail-icon detail-icon--sources"
                 onClick={onChooseSource}
                 aria-label={sourceCount ? `View ${sourceCount} sources` : 'View sources'}
                 title={sourceCount ? `${sourceCount} sources found — choose one` : 'Choose a source by hand'}
               >
-                <ListVideo size={17} />
                 {sourceCount > 0 && <span className="detail-icon__badge">{sourceCount > 99 ? '99+' : sourceCount}</span>}
-              </button>
+              </Button>
 
               <Menu
                 label="More actions"
                 align="end"
                 className="detail-action__more"
                 trigger={(props) => (
-                  <button {...props} type="button" className="detail-icon" aria-label="More actions" title="More">
-                    <MoreHorizontal size={17} />
-                  </button>
+                  <Button {...props} iconOnly variant="ambient" icon={MoreHorizontal} className="detail-icon" aria-label="More actions" title="More" />
                 )}
                 items={[
                   {
