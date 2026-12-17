@@ -527,33 +527,8 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
           </div>
         </div>
         <div className="player-panel__head-actions">
-          <button
-            type="button"
-            className={`icon-button subtitle-panel__config-btn${panelTab === 'appearance' ? ' active' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setPanelTab((prev) => (prev === 'appearance' ? 'tracks' : 'appearance'));
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            title={panelTab === 'appearance' ? 'Back to tracks' : 'Subtitle style & appearance settings'}
-            aria-label="Subtitle appearance settings"
-          >
-            <Sliders size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            aria-label="Close subtitles"
-          >
-            <X size={18} />
-          </button>
+          <Button variant="ambient" iconOnly icon={Sliders} className={`icon-button subtitle-panel__config-btn${panelTab === 'appearance' ? ' active' : ''}`} onClick={(e) => { e.stopPropagation(); setPanelTab((prev) => (prev === 'appearance' ? 'tracks' : 'appearance')); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title={panelTab === 'appearance' ? 'Back to tracks' : 'Subtitle style & appearance settings'} aria-label="Subtitle appearance settings" />
+          <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={(e) => { e.stopPropagation(); onClose(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} aria-label="Close subtitles" />
         </div>
       </header>
 
@@ -967,40 +942,10 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             aria-label="Custom subtitle search query"
           />
           {searchQuery && (
-            <button
-              type="button"
-              className="subtitle-panel__search-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                userEditedRef.current = true;
-                setSearchQuery('');
-                searchInputRef.current?.focus();
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              title="Clear title query"
-              aria-label="Clear query"
-            >
-              <X size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = true; setSearchQuery(''); searchInputRef.current?.focus(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Clear title query" aria-label="Clear query" />
           )}
           {title && searchQuery !== title && (
-            <button
-              type="button"
-              className="subtitle-panel__search-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                userEditedRef.current = false;
-                setSearchQuery(title);
-                void runSearch(title);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              title="Search with the detected title again"
-              aria-label="Reset to detected title"
-            >
-              <RotateCcw size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={RotateCcw} className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = false; setSearchQuery(title); void runSearch(title); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Search with the detected title again" aria-label="Reset to detected title" />
           )}
           <button
             type="submit"

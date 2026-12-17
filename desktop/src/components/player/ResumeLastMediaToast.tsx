@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Button } from '../ui';
 import { Play, X } from 'lucide-react';
 import type { WatchProgress } from '../../../electron/cs3/libraryStore';
 import { formatResumeSubtitle } from './resumePrompt';
@@ -102,46 +103,11 @@ export const ResumeLastMediaToast: React.FC<ResumeLastMediaToastProps> = ({
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onResume(item)}
-        title={`Continue ${item.title}`}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '0.32rem',
-          padding: '0.38rem 0.7rem',
-          background: 'var(--accent-primary)',
-          border: 'none',
-          borderRadius: '6px',
-          color: 'var(--text-on-accent)',
-          fontSize: '0.78rem',
-          fontWeight: 600,
-          cursor: 'pointer',
-          flexShrink: 0,
-        }}
-      >
-        <Play size={13} fill="currentColor" aria-hidden="true" />
+      <Button variant="prominent" size="compact" icon={Play} onClick={() => onResume(item)} title={`Continue ${item.title}`}>
         Continue
-      </button>
+      </Button>
 
-      <button
-        type="button"
-        onClick={onDismiss}
-        title="Dismiss"
-        aria-label="Dismiss resume notification"
-        style={{
-          display: 'inline-flex',
-          padding: '0.32rem',
-          background: 'transparent',
-          border: 'none',
-          color: 'var(--text-subtle, #9ca3af)',
-          cursor: 'pointer',
-          flexShrink: 0,
-        }}
-      >
-        <X size={14} aria-hidden="true" />
-      </button>
+      <Button variant="ambient" iconOnly icon={X} onClick={onDismiss} title="Dismiss" aria-label="Dismiss resume notification" />
 
       {percent > 0 && (
         <div

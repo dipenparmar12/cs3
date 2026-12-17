@@ -1,4 +1,5 @@
 import React, { useCallback } from 'react';
+import { Button } from '../ui';
 import { useFlash } from '../../utils/useFlash';
 import {
   AlertTriangle,
@@ -161,13 +162,13 @@ export const PlaybackErrorPanel: React.FC<{
           </h3>
           <p className="playback-error__message">{plain.summary}</p>
           <div className="playback-error__actions">
-            <button type="button" className="btn btn-primary" onClick={onChooseAnother}>
-              <List size={16} /> Try another link
-            </button>
+            <Button variant="prominent" icon={List} onClick={onChooseAnother}>
+              Try another link
+            </Button>
             {onDownload && !dead && (
-              <button type="button" className="btn" onClick={onDownload}>
-                <Download size={16} /> Download instead
-              </button>
+              <Button icon={Download} onClick={onDownload}>
+                Download instead
+              </Button>
             )}
           </div>
         </div>
@@ -211,17 +212,17 @@ export const PlaybackErrorPanel: React.FC<{
         */}
         <div className="playback-error__actions">
           {onDownload && !dead && (
-            <button type="button" className="btn btn-primary" onClick={onDownload}>
-              <Download size={16} /> Download it instead
-            </button>
+            <Button variant="prominent" icon={Download} onClick={onDownload}>
+              Download it instead
+            </Button>
           )}
-          <button type="button" className="btn" onClick={onChooseAnother}>
-            <List size={16} /> Choose another source
-          </button>
+          <Button icon={List} onClick={onChooseAnother}>
+            Choose another source
+          </Button>
           {isNativeEngine && onConvertHere && (
-            <button type="button" className="btn" onClick={onConvertHere}>
-              <RotateCcw size={16} /> Convert and play here
-            </button>
+            <Button icon={RotateCcw} onClick={onConvertHere}>
+              Convert and play here
+            </Button>
           )}
         </div>
 
