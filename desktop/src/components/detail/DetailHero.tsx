@@ -23,7 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MediaRatings } from './MediaRatings';
-import { Button, Menu } from '../ui';
+import { Button, Chip, Menu } from '../ui';
 import type { PlotChoice } from '../../utils/metadataDisplay';
 
 /**
@@ -281,15 +281,14 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
           <div className="detail-hero__title-row">
             <h1>{title}</h1>
             {onSearchTitle && (
-              <button
-                type="button"
-                className="detail-hero__title-search"
+              <Button
+                variant="ambient"
+                iconOnly
+                icon={Search}
                 onClick={onSearchTitle}
                 aria-label={`Search for ${title}`}
                 title={`Search every source for “${title}”`}
-              >
-                <Search size={18} />
-              </button>
+              />
             )}
           </div>
 
@@ -400,31 +399,25 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
           {(longPlot || choices.length > 1) && (
             <div className="detail-hero__plot-foot">
               {longPlot && (
-                <button
-                  type="button"
-                  className="detail-hero__plot-toggle"
-                  onClick={() => setPlotOpen((open) => !open)}
-                  aria-expanded={plotOpen}
-                >
+                <Button variant="ambient" size="compact" onClick={() => setPlotOpen((open) => !open)} aria-expanded={plotOpen}>
                   {plotOpen ? 'Less' : 'More'}
-                </button>
+                </Button>
               )}
               {choices.length > 1 && (
                 <div className="detail-hero__plot-sources" role="group" aria-label="Description from">
                   <span className="detail-hero__plot-sources-label">Description:</span>
                   {choices.map((choice) => (
-                    <button
+                    <Chip
                       key={choice.id}
-                      type="button"
-                      className={`detail-hero__plot-source${choice === chosenPlot ? ' detail-hero__plot-source--on' : ''}`}
-                      aria-pressed={choice === chosenPlot}
+                      size="compact"
+                      selected={choice === chosenPlot}
                       onClick={() => {
                         setPlotChoiceId(choice.id);
                         setPlotOpen(false);
                       }}
                     >
                       {choice.label}
-                    </button>
+                    </Chip>
                   ))}
                 </div>
               )}
