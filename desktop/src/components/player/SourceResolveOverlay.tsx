@@ -138,15 +138,11 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
           <div className="player__overlay-actions">
             {expansion}
             {stop}
-            <button className="btn btn-primary" onClick={onRestart ?? onRetry}>
-              <RefreshCw size={16} /> Try again
-            </button>
+            <Button variant="prominent" icon={RefreshCw} onClick={onRestart ?? onRetry}>Try again</Button>
             {sources.length > 0 && (
-              <button className="btn" onClick={onOpenSources}>
-                <ListVideo size={16} /> Choose a link
-              </button>
+              <Button icon={ListVideo} onClick={onOpenSources}>Choose a link</Button>
             )}
-            <button className="btn" onClick={onBack}>Back</button>
+            <Button onClick={onBack}>Back</Button>
           </div>
         </div>
       );
@@ -178,16 +174,14 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
           {phase === 'searching' && sources.length > 0 && (
             // Android's "skip loading": stop waiting for the slowest sites and
             // start with the best of what has arrived.
-            <button className="btn btn-primary" onClick={onPlayNow}>
-              <Play size={16} /> {searchDone ? 'Play now' : 'Skip and play'}
-            </button>
+            <Button variant="prominent" icon={Play} onClick={onPlayNow}>{searchDone ? 'Play now' : 'Skip and play'}</Button>
           )}
           {phase === 'searching' && sources.length > 0 && (
             <Button icon={ListVideo} onClick={onOpenSources}>Choose a link</Button>
           )}
           {phase === 'searching' && expansion}
           {stop}
-          <button className="btn" onClick={onBack}>Back</button>
+          <Button onClick={onBack}>Back</Button>
         </div>
       </div>
     );
@@ -220,16 +214,12 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
         {coverage && <span className="muted">{coverage}</span>}
         <div className="player__overlay-actions">
           {sources.length > 0 && (
-            <button className="btn btn-primary" onClick={onOpenSources}>
-              <ListVideo size={16} /> Choose a source ({sources.length})
-            </button>
+            <Button variant="prominent" icon={ListVideo} onClick={onOpenSources}>Choose a source ({sources.length})</Button>
           )}
           {expansion}
           {stop}
-          <button className="btn" onClick={onRetry}>
-            <RefreshCw size={16} /> Search again
-          </button>
-          <button className="btn" onClick={onBack}>Back</button>
+          <Button icon={RefreshCw} onClick={onRetry}>Search again</Button>
+          <Button onClick={onBack}>Back</Button>
         </div>
       </div>
     );
@@ -279,17 +269,13 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
       <div className="player__overlay-actions">
         {phase === 'searching' && sources.length > 0 && (
           <>
-            <button className="btn btn-primary" onClick={onPlayNow}>
-              <Play size={16} /> Play now
-            </button>
-            <button className="btn" onClick={onOpenSources}>
-              <ListVideo size={16} /> Choose source
-            </button>
+            <Button variant="prominent" icon={Play} onClick={onPlayNow}>Play now</Button>
+            <Button icon={ListVideo} onClick={onOpenSources}>Choose source</Button>
           </>
         )}
         {phase === 'searching' && expansion}
         {stop}
-        <button className="btn" onClick={onBack}>Back</button>
+        <Button onClick={onBack}>Back</Button>
       </div>
     </div>
   );

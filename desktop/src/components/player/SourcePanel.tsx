@@ -428,14 +428,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
           )}
 
           {onDownload && (
-            <button
-              className="player-panel__source-download"
-              onClick={() => onDownload(source)}
-              title="Download this release"
-              aria-label={`Download ${source.title}`}
-            >
-              <Download size={13} />
-            </button>
+            <Button variant="ambient" iconOnly icon={Download} className="player-panel__source-download" onClick={() => onDownload(source)} title="Download this release" aria-label={`Download ${source.title}`} />
           )}
         </div>
       </li>

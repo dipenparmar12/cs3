@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `17:14` **refactor(player)** : Mini bar, resume toast, up-next, error panel, external players, episode and resolve overlays, floating window and source/subtitle icon buttons on `Button`/`Chip`; inline-styled buttons removed. VideoPlayer left as is (no visual check path for the core player).
 - `17:10` **refactor(ui)** : Streaming picker, variant chips, extension filter chips (`ext` `Chip` now wraps the shared one), trailer results and DetailView back/season/episode controls moved onto `Button`/`Chip`.
 - `17:08` **refactor(player,detail)** : PlayerDownloadPanel, DetailHero plot choices and title search, ReviewsAndExplanations and TrailerPopup buttons moved onto `Button`/`Chip`; trailer surfaces keep their dark palette by design.
 - `16:17` **refactor(player)** : SourcePanel header, group chips, search pills and source-group refresh/remove on `Button`/`Chip`; SubtitlePanel choice, preset and reset buttons on `Chip`/`Button`; toggled icon buttons get an `aria-pressed` style.
