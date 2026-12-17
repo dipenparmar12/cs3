@@ -218,6 +218,8 @@ body {
 
 /* Navbar Styles */
 .navbar {
+  position: relative;
+  z-index: 40;
   height: 64px;
   background-color: var(--bg-sidebar);
   border-bottom: 1px solid var(--border-color);

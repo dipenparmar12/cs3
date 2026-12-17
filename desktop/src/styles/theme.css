@@ -218,7 +218,12 @@
   --popover-blur: 8px;
 }
 
-/* Shared material surfaces in Glass (Shell, Dialogs, Popovers — NEVER per-card) */
+/* Shared material surfaces in Glass (Shell, Dialogs, Popovers — NEVER per-card).
+   NOTE: Never apply backdrop-filter directly to .navbar or .sidebar! A CSS
+   backdrop-filter creates a containing block for position:fixed descendants
+   (e.g. Search Source modal, Profile PIN dialog, StreamingServicePicker),
+   clipping them inside the 64px navbar or 240px sidebar. Instead, paint the
+   frosted material on a ::before layer behind the shell's children. */
 :root[data-style="glass"] .sidebar,
 :root[data-style="glass"] .navbar {
   background: var(--shell-solid);
@@ -227,7 +232,8 @@
 }
 
 :root[data-style="glass"] .ui-dialog,
-:root[data-style="glass"] .ssp {
+:root[data-style="glass"] .ssp,
+:root[data-style="glass"] .scope-modal__panel {
   background: var(--overlay-solid);
   border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 0 var(--edge-top),
@@ -236,6 +242,7 @@
   position: relative;
 }
 
+:root[data-style="glass"] .ui-menu__list,
 :root[data-style="glass"] .hover-menu__list,
 :root[data-style="glass"] .hover-preview-popup,
 :root[data-style="glass"] .source-export__menu,
@@ -253,17 +260,19 @@
   :root[data-style="glass"][data-material="reduced"] .sidebar,
   :root[data-style="glass"][data-material="reduced"] .navbar {
     background: var(--shell-tint);
-    backdrop-filter: blur(var(--shell-blur)) saturate(1.08);
   }
 
   :root[data-style="glass"][data-material="full"] .ui-dialog,
   :root[data-style="glass"][data-material="reduced"] .ui-dialog,
   :root[data-style="glass"][data-material="full"] .ssp,
-  :root[data-style="glass"][data-material="reduced"] .ssp {
+  :root[data-style="glass"][data-material="reduced"] .ssp,
+  :root[data-style="glass"][data-material="full"] .scope-modal__panel,
+  :root[data-style="glass"][data-material="reduced"] .scope-modal__panel {
     background: var(--overlay-tint);
     backdrop-filter: blur(var(--overlay-blur)) saturate(1.08);
   }
 
+  :root[data-style="glass"][data-material="full"] .ui-menu__list,
   :root[data-style="glass"][data-material="full"] .hover-menu__list,
   :root[data-style="glass"][data-material="full"] .hover-preview-popup,
   :root[data-style="glass"][data-material="full"] .source-export__menu,

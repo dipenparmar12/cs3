@@ -5802,20 +5802,21 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2rem 1.5rem;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(2px);
+  padding: 1.5rem;
+  background: var(--smoke-backdrop);
+  backdrop-filter: blur(4px);
 }
 
 .scope-modal__panel {
   display: flex;
   flex-direction: column;
-  width: min(980px, 100%);
-  height: min(760px, 86vh);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
+  width: min(980px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  height: min(760px, calc(100dvh - 48px));
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg, 12px);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 
@@ -5826,7 +5827,8 @@
   gap: 1rem;
   padding: 0.85rem 1.15rem;
   border-bottom: 1px solid var(--border-color);
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--surface-sunken);
+  flex-shrink: 0;
 }
 .scope-modal__head-left {
   display: flex;

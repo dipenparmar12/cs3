@@ -8,12 +8,12 @@
 .ui-dialog {
   display: flex;
   flex-direction: column;
-  max-height: 86vh;
+  max-height: calc(100dvh - 48px);
   width: min(520px, 100%);
-  background: var(--bg-card);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
 .ui-dialog--sm { width: min(420px, 100%); }
@@ -68,7 +68,7 @@
 .ui-dialog__foot {
   padding: 0.85rem 1.25rem;
   border-top: 1px solid var(--border-color);
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--surface-subtle);
 }
 .ui-dialog__actions { display: flex; align-items: center; gap: 0.75rem; }
 .ui-dialog__actions-start { flex: 1 1 auto; min-width: 0; font-size: 0.8rem; color: var(--text-muted); }
@@ -263,15 +263,15 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   font-family: inherit;
   font-size: 0.62rem;
   color: var(--text-subtle);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border-default);
   border-radius: 4px;
 }
 .ui-search--compact { min-height: var(--control-height-compact); border-radius: var(--control-radius-compact); }
 .ui-search--compact .ui-search__input { font-size: var(--control-font-size-compact); }
 .ui-search--compact .ui-search__icon { margin-left: 0.55rem; }
 /* Ambient: a quiet pill that belongs to the screen it filters. */
-.ui-search--ambient { border-radius: var(--radius-full); background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.1); }
-.ui-search--ambient:focus-within { background: rgba(255, 255, 255, 0.06); border-color: rgba(96, 165, 250, 0.45); }
+.ui-search--ambient { border-radius: var(--radius-full); background: var(--control-bg); border-color: var(--control-border); }
+.ui-search--ambient:focus-within { background: var(--control-bg); border-color: var(--accent-light); }
 
 /* ===========================================================================
    Choices — checkbox, radio, switch.
@@ -367,16 +367,16 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ui-menu__list {
   position: absolute;
   top: calc(100% + 4px);
-  z-index: 1000;
+  z-index: 1200;
   min-width: 220px;
   max-width: 320px;
   display: flex;
   flex-direction: column;
   padding: 0.3rem;
-  background: #161b26;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: var(--control-radius);
-  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.75);
+  background: var(--popover-solid);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
 }
 .ui-menu__list--end { right: 0; }
 .ui-menu__list--start { left: 0; }
@@ -399,13 +399,13 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ui-menu__item:hover:not(:disabled),
 .ui-menu__item:focus-visible { outline: none; background: var(--control-ambient-hover); }
 .ui-menu__item:disabled { opacity: var(--control-disabled-opacity); cursor: not-allowed; }
-.ui-menu__item--danger { color: #f87171; }
+.ui-menu__item--danger { color: var(--status-error); }
 .ui-menu__icon { flex: 0 0 auto; margin-top: 0.1rem; color: var(--text-subtle); }
 .ui-menu__item--danger .ui-menu__icon { color: inherit; }
 .ui-menu__text { display: flex; flex-direction: column; gap: 0.1rem; flex: 1; min-width: 0; }
 .ui-menu__description { font-size: 0.7rem; font-weight: 400; color: var(--text-subtle); }
 .ui-menu__header { padding: 0.45rem 0.6rem 0.5rem; }
-.ui-menu__separator { height: 1px; margin: 0.25rem 0.3rem; background: rgba(255, 255, 255, 0.08); }
+.ui-menu__separator { height: 1px; margin: 0.25rem 0.3rem; background: var(--border-subtle); }
 .ui-menu__leading { flex: 0 0 auto; display: inline-flex; }
 .ui-menu__item:has(.ui-menu__leading) { align-items: center; }
 .ui-menu__trailing { flex: 0 0 auto; display: inline-flex; align-self: center; color: var(--text-subtle); }
