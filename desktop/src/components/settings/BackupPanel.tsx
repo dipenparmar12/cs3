@@ -319,14 +319,7 @@ const RestoreWizard: React.FC<WizardProps> = (props) => {
           <Button onClick={() => setStep(back)} disabled={busy !== null}>Back</Button>
         )}
         {next && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setStep(next)}
-            disabled={busy !== null || (step === 'select' && chosen.length === 0)}
-          >
-            {step === 'summary' ? 'Choose what to restore' : 'Continue'}
-          </button>
+          <Button variant="prominent" onClick={() => setStep(next)} disabled={busy !== null || (step === 'select' && chosen.length === 0)}>{step === 'summary' ? 'Choose what to restore' : 'Continue'}</Button>
         )}
         {step === 'review' && (
           <button
@@ -457,13 +450,7 @@ const SelectStep: React.FC<WizardProps> = ({ analysis, mode, selected, setSelect
       <h4>What should be restored?</h4>
       <p className="backup-panel__note">Anything you leave unticked stays exactly as it is.</p>
       <div className="backup-panel__actions">
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => setSelected(new Set(restorable.map((section) => section.id)))}
-        >
-          Select all
-        </button>
+        <Button variant="ambient" size="compact" onClick={() => setSelected(new Set(restorable.map((section) => section.id)))}>Select all</Button>
         <Button variant="ambient" size="compact" onClick={() => setSelected(new Set())}>Select none</Button>
       </div>
       {GROUP_ORDER.map((group) => {
@@ -716,14 +703,7 @@ const RestoreResult: React.FC<{
       <div className="backup-panel__actions">
         <Button variant="prominent" onClick={onDone} disabled={busy !== null}>Done</Button>
         {summary.restartRecommended && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void window.cloudstream?.relaunchApp?.()}
-            disabled={busy !== null}
-          >
-            <RotateCw size={15} /> Restart now
-          </button>
+          <Button icon={RotateCw} onClick={() => void window.cloudstream?.relaunchApp?.()} disabled={busy !== null}>Restart now</Button>
         )}
         {summary.undoAvailable && (
           <button type="button" className="btn btn-secondary" onClick={onUndo} disabled={busy !== null}>

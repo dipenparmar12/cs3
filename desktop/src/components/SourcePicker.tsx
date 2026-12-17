@@ -614,13 +614,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                 )}
                 {expansion}
                 {best && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm source-picker__play-best"
-                    onClick={() => onPlay(best)}
-                  >
-                    <Zap size={13} /> Play best
-                  </button>
+                  <Button variant="prominent" size="compact" icon={Zap} className="source-picker__play-best" onClick={() => onPlay(best)}>Play best</Button>
                 )}
               </>
             )}

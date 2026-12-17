@@ -585,7 +585,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             variant="ambient"
             icon={Trash2}
             onClick={onClearResults}
-             className="search-bar__clear-results-btn"
+              className="search-bar__clear-results-btn"
             title="Clear these results"
           >
             Clear
@@ -707,7 +707,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             variant="ambient"
             iconOnly
             icon={Code2}
-             className="navbar-control-btn navbar-inspector-btn"
+              className="navbar-control-btn navbar-inspector-btn"
             onClick={onOpenInspector}
             title="Open Developer Inspector Drawer"
             aria-label="Open Developer Inspector"

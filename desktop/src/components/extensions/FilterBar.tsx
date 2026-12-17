@@ -123,16 +123,8 @@ export const FilterBar: React.FC<Props> = ({
         />
 
         {hasAnyFacets && (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            aria-pressed={showFacets}
-            onClick={() => setShowFacets((open) => !open)}
-          >
-            <SlidersHorizontal size={12} />
-            Filters
-            {activeFacetCount > 0 && <span className="ext-chip__count">{activeFacetCount}</span>}
-          </button>
+          <Button size="compact" icon={SlidersHorizontal} aria-pressed={showFacets} onClick={() => setShowFacets((open) => !open)}>Filters
+            {activeFacetCount > 0 && <span className="ext-chip__count">{activeFacetCount}</span>}</Button>
         )}
 
         {activeCount > 0 && (

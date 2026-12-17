@@ -152,13 +152,7 @@ export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) =
           {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
         </button>
         {queued.length > 0 ? (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => void cancelQueued(hideUpdates ? 'other' : undefined)}
-          >
-            Cancel
-          </button>
+          <Button size="compact" onClick={() => void cancelQueued(hideUpdates ? 'other' : undefined)}>Cancel</Button>
         ) : null}
         {finished > 0 ? (
           <Button variant="ambient" iconOnly icon={X}  size="compact" aria-label="Clear finished" title="Clear finished" onClick={() => { setOpen(false); void clearFinished(hideUpdates ? 'other' : undefined); }} />

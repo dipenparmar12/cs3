@@ -912,17 +912,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               : 'No downloads found.'}
           </p>
           {(searchQuery || activeFilter !== 'all') && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                setSearchQuery('');
-                setActiveFilter('all');
-              }}
-              style={{ fontSize: '0.78rem', marginTop: '0.5rem' }}
-            >
-              Reset Filters
-            </button>
+            <Button onClick={() => { setSearchQuery(''); setActiveFilter('all'); }} style={{ fontSize: '0.78rem', marginTop: '0.5rem' }}>Reset Filters</Button>
           )}
         </div>
       ) : (

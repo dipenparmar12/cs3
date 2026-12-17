@@ -188,15 +188,7 @@ export const BinarySetupModal: React.FC<BinarySetupModalProps> = ({
         <footer className="modal__foot">
           <Button onClick={onClose}>{allReady ? 'Close' : 'Not now'}</Button>
           {!allReady && (
-            <button
-              className="btn btn-primary"
-              onClick={() => void handleStartBackgroundDownload()}
-              disabled={selected.size === 0}
-              ref={startRef}
-            >
-              <Download size={16} />
-              <span>Download in background</span>
-            </button>
+            <Button variant="prominent" icon={Download} onClick={() => void handleStartBackgroundDownload()} disabled={selected.size === 0} ref={startRef}><span>Download in background</span></Button>
           )}
         </footer>
       </div>

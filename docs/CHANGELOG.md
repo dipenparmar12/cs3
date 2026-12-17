@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-17
+- `17:33` **refactor(ui)** : Library and History chips on `Chip`; btn-class and icon-only buttons across components and views on `Button` (302 raw buttons left, mostly tree, card and row controls).
 - `17:29` **refactor(ui)** : Bulk move of plain `btn`-class and icon-only buttons across components and views onto `Button`; leftover `btn` classes dropped; spinners and fills kept.
 - `17:14` **refactor(player)** : Mini bar, resume toast, up-next, error panel, external players, episode and resolve overlays, floating window and source/subtitle icon buttons on `Button`/`Chip`; inline-styled buttons removed. VideoPlayer left as is (no visual check path for the core player).
 - `17:10` **refactor(ui)** : Streaming picker, variant chips, extension filter chips (`ext` `Chip` now wraps the shared one), trailer results and DetailView back/season/episode controls moved onto `Button`/`Chip`.

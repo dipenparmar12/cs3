@@ -7,6 +7,7 @@ import { describeError } from '../../utils/errors';
 import { setAdultMode, useAdultState } from '../../utils/useAdultMode';
 import { isDependencyBusy, useDependencies } from '../../utils/useDependencies';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
+import { Button } from '../ui';
 
 /**
  * Asked once, before anything is installed (PRD-54 §6): where the viewer's
@@ -197,24 +198,12 @@ export const RegionOnboarding: React.FC = () => {
         {error && <p className="region-onboarding__error">{error}</p>}
 
         <footer className="modal__foot">
-          <button
-            className="btn btn-secondary"
-            disabled={busy}
-            onClick={() => void save(state.suggested, [])}
-          >
-            Not now
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={busy || selected.length === 0}
-            onClick={() => void save(selected, effectiveSelectedDeps)}
-          >
-            {busy
+          <Button disabled={busy} onClick={() => void save(state.suggested, [])}>Not now</Button>
+          <Button variant="prominent" disabled={busy || selected.length === 0} onClick={() => void save(selected, effectiveSelectedDeps)}>{busy
               ? 'Saving…'
               : effectiveSelectedDeps.length > 0
                 ? 'Download in background & continue'
-                : 'Continue'}
-          </button>
+                : 'Continue'}</Button>
         </footer>
       </div>
     </div>

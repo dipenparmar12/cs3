@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { Button } from './ui';
 
 interface Props {
   children: ReactNode;
@@ -80,13 +81,7 @@ export class ErrorBoundary extends Component<Props, State> {
           )}
 
           <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
-            <button
-              onClick={this.handleReset}
-              className="btn btn-primary"
-            >
-              <RefreshCw size={16} />
-              <span>Try Again</span>
-            </button>
+            <Button variant="prominent" icon={RefreshCw} onClick={this.handleReset} ><span>Try Again</span></Button>
             <button
               onClick={() => {
                 if (window.cloudstream?.reloadApp) {

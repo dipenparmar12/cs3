@@ -729,13 +729,7 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
             <button type="button" className="btn btn-secondary" onClick={onLeave} autoFocus>
               Go back
             </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={revealAdult}
-            >
-              Enable adult content for this session
-            </button>
+            <Button variant="prominent" onClick={revealAdult}>Enable adult content for this session</Button>
           </div>
         </div>
       </div>

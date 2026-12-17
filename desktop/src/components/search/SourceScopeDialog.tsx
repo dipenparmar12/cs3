@@ -34,7 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ProviderLoadProgress } from '../../../electron/pluginManager';
-import { Chip } from '../ui';
+import { Button, Chip } from '../ui';
 import { FlagIcon } from '../FlagIcon';
 import { InfoHint } from '../settings/InfoHint';
 import { getLanguageFlag, getLanguageName } from '../../utils/languageFlag';
@@ -50,7 +50,6 @@ import {
   type ScopeIntent,
   type SelectionImpact,
 } from './sourceScopeModel';
-import { Button } from '../ui';
 
 export type { CheckState, ChosenSource, Facets, FacetSelection, Row };
 
@@ -370,23 +369,10 @@ const ChosenSourcesBar: React.FC<ChosenSourcesBarProps> = ({ chosen, onDeselect,
         </span>
         <div className="scope-modal__chosen-actions">
           {hasOverflow && (
-            <button
-              type="button"
-              className="scope-modal__chosen-toggle"
-              onClick={() => setExpanded((prev) => !prev)}
-            >
-              {expanded ? 'Show less' : `+${chosen.length - CHIP_COLLAPSE_THRESHOLD} more`}
-            </button>
+            <Button onClick={() => setExpanded((prev) => !prev)}>{expanded ? 'Show less' : `+${chosen.length - CHIP_COLLAPSE_THRESHOLD} more`}</Button>
           )}
           {onClearAll && (
-            <button
-              type="button"
-              className="scope-modal__chosen-clear"
-              onClick={onClearAll}
-              title="Clear all selected sources"
-            >
-              Clear all
-            </button>
+            <Button onClick={onClearAll} title="Clear all selected sources">Clear all</Button>
           )}
         </div>
       </div>
@@ -763,7 +749,7 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
         <header className="scope-modal__head">
           <div className="scope-modal__head-left">
             {viewMode === 'explorer' && (
-              <Button variant="ambient" iconOnly icon={ArrowLeft}  className="scope-modal__back-btn" onClick={() => setViewMode('guided')} title="Back to source lists and filters" aria-label="Back to source lists" />
+              <Button variant="ambient" iconOnly icon={ArrowLeft}   className="scope-modal__back-btn" onClick={() => setViewMode('guided')} title="Back to source lists and filters" aria-label="Back to source lists" />
             )}
             <div className="scope-modal__title-row">
               <h2 id="scope-modal-title">
@@ -885,23 +871,8 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                   Choose sources one by one <ChevronRight size={14} aria-hidden />
                 </button>
                 <span className="scope-guided__actions-end">
-                  <button
-                    type="button"
-                    className="scope-guided__action"
-                    onClick={onSelectAll}
-                    title="Tick every installed source by name"
-                  >
-                    Select all
-                  </button>
-                  <button
-                    type="button"
-                    className="scope-guided__action"
-                    onClick={onReset}
-                    disabled={totalChosen === 0}
-                    title="Go back to searching all sources"
-                  >
-                    Reset
-                  </button>
+                  <Button onClick={onSelectAll} title="Tick every installed source by name">Select all</Button>
+                  <Button onClick={onReset} disabled={totalChosen === 0} title="Go back to searching all sources">Reset</Button>
                 </span>
               </div>
             </div>
@@ -996,52 +967,46 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
               )}
 
               {facetsActive && (
-                <button className="scope-modal__clear" onClick={onClearFacets}>
-                  <RotateCcw size={12} /> Clear filters
-                </button>
+                <Button icon={RotateCcw} onClick={onClearFacets}>Clear filters</Button>
               )}
             </aside>
 
             <section className="scope-modal__main" aria-label="Sources">
               {/* Explorer Tabs: All sources, Included sources, Not included, Unavailable or issues */}
               <div className="scope-explorer-tabs" role="tablist">
-                <button
-                  type="button"
+                <Chip
+                  size="compact"
                   role="tab"
-                  className={`scope-explorer-tab${explorerTab === 'all' ? ' scope-explorer-tab--active' : ''}`}
+                  selected={explorerTab === 'all'}
                   onClick={() => setExplorerTab('all')}
-                  aria-selected={explorerTab === 'all'}
                 >
                   All sources ({totalAvailable})
-                </button>
-                <button
-                  type="button"
+                </Chip>
+                <Chip
+                  size="compact"
                   role="tab"
-                  className={`scope-explorer-tab${explorerTab === 'selected' ? ' scope-explorer-tab--active' : ''}`}
+                  selected={explorerTab === 'selected'}
                   onClick={() => setExplorerTab('selected')}
-                  aria-selected={explorerTab === 'selected'}
                 >
                   Included sources ({totalChosen})
-                </button>
-                <button
-                  type="button"
+                </Chip>
+                <Chip
+                  size="compact"
                   role="tab"
-                  className={`scope-explorer-tab${explorerTab === 'excluded' ? ' scope-explorer-tab--active' : ''}`}
+                  selected={explorerTab === 'excluded'}
                   onClick={() => setExplorerTab('excluded')}
-                  aria-selected={explorerTab === 'excluded'}
                 >
                   Not included ({Math.max(0, totalAvailable - totalChosen)})
-                </button>
-                <button
-                  type="button"
+                </Chip>
+                <Chip
+                  size="compact"
                   role="tab"
-                  className={`scope-explorer-tab${explorerTab === 'attention' ? ' scope-explorer-tab--active' : ''}`}
+                  selected={explorerTab === 'attention'}
                   onClick={() => setExplorerTab('attention')}
-                  aria-selected={explorerTab === 'attention'}
                   title="Sources reporting poor or unreliable performance"
                 >
                   Unavailable or issues
-                </button>
+                </Chip>
               </div>
 
               <div className="scope-modal__search">
@@ -1105,34 +1070,9 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                   <div className="scope-modal__tree-bar">
                     <span>{displayedRows.length} {displayedRows.length === 1 ? 'item' : 'items'}</span>
                     <div className="scope-modal__tree-controls">
-                      <button
-                        type="button"
-                        className="scope-modal__tree-control-btn"
-                        onClick={handleSelectAllAction}
-                        disabled={isFiltered ? (filteredCount ?? 0) === 0 : totalAvailable === 0}
-                        title={
-                          isFiltered
-                            ? allFilteredSelected
-                              ? 'Deselect all sources matching current filter'
-                              : 'Select all sources matching current filter'
-                            : 'Tick every source as it is right now, rather than following what is installed'
-                        }
-                      >
-                        {selectAllButtonText}
-                      </button>
+                      <Button onClick={handleSelectAllAction} disabled={isFiltered ? (filteredCount ?? 0) === 0 : totalAvailable === 0} title={ isFiltered ? allFilteredSelected ? 'Deselect all sources matching current filter' : 'Select all sources matching current filter' : 'Tick every source as it is right now, rather than following what is installed' }>{selectAllButtonText}</Button>
                       {hasIndexers && onToggleAllTorrents && (
-                        <button
-                          type="button"
-                          className="scope-modal__tree-control-btn"
-                          onClick={onToggleAllTorrents}
-                          title={
-                            (chosenTorrentCount ?? 0) > 0
-                              ? 'Unselect all torrent sources'
-                              : 'Select all torrent sources'
-                          }
-                        >
-                          {(chosenTorrentCount ?? 0) > 0 ? 'Exclude torrents' : 'Include torrents'}
-                        </button>
+                        <Button onClick={onToggleAllTorrents} title={ (chosenTorrentCount ?? 0) > 0 ? 'Unselect all torrent sources' : 'Select all torrent sources' }>{(chosenTorrentCount ?? 0) > 0 ? 'Exclude torrents' : 'Include torrents'}</Button>
                       )}
                       {(onExpandAll || onCollapseAll) && (
                         <button
@@ -1195,31 +1135,10 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
           </p>
           <div className="scope-modal__actions">
             {viewMode === 'explorer' && onInvert && (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={onInvert}
-                disabled={!canInvert}
-                title={
-                  canInvert
-                    ? isFiltered
-                      ? 'Flip the selection of the sources matching the filter'
-                      : 'Flip the selection of every source'
-                    : 'Inverting would leave nothing selected, which searches everything'
-                }
-              >
-                Invert
-              </button>
+              <Button variant="ambient" onClick={onInvert} disabled={!canInvert} title={ canInvert ? isFiltered ? 'Flip the selection of the sources matching the filter' : 'Flip the selection of every source' : 'Inverting would leave nothing selected, which searches everything' }>Invert</Button>
             )}
             {viewMode === 'explorer' && (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={onReset}
-                disabled={totalChosen === 0}
-              >
-                Reset
-              </button>
+              <Button variant="ambient" onClick={onReset} disabled={totalChosen === 0}>Reset</Button>
             )}
             <Button variant="prominent" onClick={onClose}>Done</Button>
           </div>
@@ -1289,20 +1208,8 @@ export const SourceScopeDialog: React.FC<SourceScopeDialogProps> = ({
                 </div>
               </div>
               <div className="scope-confirm-dialog__foot">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={onCancelImpact}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={onConfirmImpact}
-                >
-                  Confirm changes
-                </button>
+                <Button variant="ambient" onClick={onCancelImpact}>Cancel</Button>
+                <Button variant="prominent" onClick={onConfirmImpact}>Confirm changes</Button>
               </div>
             </div>
           </div>
@@ -1324,24 +1231,10 @@ const FacetGroup: React.FC<{
       {(onSelectAll || onClear) && (
         <div className="scope-modal__facet-actions">
           {onSelectAll && (
-            <button
-              type="button"
-              className="scope-modal__facet-action-btn"
-              onClick={onSelectAll}
-              title={`Select all ${label.toLowerCase()}`}
-            >
-              All
-            </button>
+            <Button onClick={onSelectAll} title={`Select all ${label.toLowerCase()}`}>All</Button>
           )}
           {onClear && (
-            <button
-              type="button"
-              className="scope-modal__facet-action-btn"
-              onClick={onClear}
-              title={`Clear ${label.toLowerCase()}`}
-            >
-              None
-            </button>
+            <Button onClick={onClear} title={`Clear ${label.toLowerCase()}`}>None</Button>
           )}
         </div>
       )}

@@ -278,14 +278,7 @@ export const TorrentView: React.FC<{
 
       <span className="torrent-file__actions">
         {file.kind === 'video' && (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => onPlay(requestFor(file))}
-            title="Stream this file now — the rest of the torrent is not downloaded"
-          >
-            <Play size={13} /> Play
-          </button>
+          <Button variant="prominent" size="compact" icon={Play} onClick={() => onPlay(requestFor(file))} title="Stream this file now — the rest of the torrent is not downloaded">Play</Button>
         )}
         <button
           type="button"
@@ -333,13 +326,7 @@ export const TorrentView: React.FC<{
 
         <div className="torrent-view__head-actions">
           {contents.primary && contents.shape !== 'series' && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onPlay(requestFor(contents.primary!))}
-            >
-              <Play size={16} /> Play
-            </button>
+            <Button variant="prominent" icon={Play} onClick={() => onPlay(requestFor(contents.primary!))}>Play</Button>
           )}
           <button
             type="button"
