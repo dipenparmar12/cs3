@@ -473,9 +473,9 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 /* Library card: remove and saved sources live on the poster (no clipping in the body). */
 .library-card__remove, .library-card__sources-chip {
   position: absolute; z-index: 3; display: inline-flex; align-items: center; gap: 0.25rem;
-  border: 1px solid var(--border-strong); background: rgba(10, 12, 18, 0.82); color: var(--text-main);
-  font: inherit; font-size: var(--text-xs); cursor: pointer; backdrop-filter: blur(6px);
-  transition: opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+  border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(15, 20, 30, 0.78); color: var(--text-on-media, #ffffff);
+  font: inherit; font-size: var(--text-xs); font-weight: 500; cursor: pointer; backdrop-filter: blur(8px);
+  transition: opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .library-card__remove { top: 0.45rem; right: 0.45rem; width: 1.65rem; height: 1.65rem; justify-content: center; border-radius: var(--radius-full); opacity: 0; }
 .poster-card:hover .library-card__remove,
