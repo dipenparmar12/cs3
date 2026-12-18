@@ -77,8 +77,9 @@ export const SidebarResizeHandle: React.FC<{
       onPointerUp={(event) => end(event.currentTarget, event.pointerId, true)}
       onPointerCancel={(event) => end(event.currentTarget, event.pointerId, false)}
       onLostPointerCapture={(event) => {
-        // Capture lost mid-drag (the window lost focus): keep what was shown.
-        if (drag.current) end(event.currentTarget, event.pointerId, true);
+        // Capture lost mid-drag (the window lost focus): keep what was shown,
+        // but never read a press that did not move as a click.
+        if (drag.current) end(event.currentTarget, event.pointerId, drag.current.moved);
       }}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
