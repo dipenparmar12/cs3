@@ -1243,3 +1243,9 @@ textarea:focus-visible { outline: none; }
 .dt__card-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.75rem; margin: 0.15rem 0 0; font-size: 0.76rem; }
 .dt__card-facts dt { color: var(--text-subtle); }
 .dt__card-facts dd { margin: 0; min-width: 0; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .modal-backdrop > .ui-dialog, .facet__menu, .ui-menu__list {
+    animation-name: ui-fade-in !important;
+    animation-duration: 140ms !important;
+  }
+}
