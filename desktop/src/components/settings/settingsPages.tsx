@@ -71,7 +71,7 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   {
     id: 'sources',
     label: 'Sources',
-    description: 'Where videos are found, and which copies you are offered first.',
+    description: 'Where videos are found, which copies you are offered first, and how extensions update.',
     icon: <Layers size={16} />,
   },
   {

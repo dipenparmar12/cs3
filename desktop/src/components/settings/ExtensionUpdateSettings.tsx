@@ -1,0 +1,77 @@
+import React, { useEffect, useState } from 'react';
+import {
+  clampJobConcurrency,
+  DEFAULT_JOB_CONCURRENCY,
+  JOB_CONCURRENCY_CHOICES,
+} from '../../../electron/cs3/extensionJobs';
+import { Select } from '../ui';
+import { SettingGroup, SettingRow } from './SettingRow';
+
+const OPTIONS = JOB_CONCURRENCY_CHOICES.map((count) => ({
+  value: String(count),
+  label:
+    count === 1
+      ? '1 (one by one)'
+      : count === DEFAULT_JOB_CONCURRENCY
+        ? `${count} (default)`
+        : String(count),
+}));
+
+/**
+ * Settings → Sources → Extensions: how many extensions install or update side
+ * by side. The same stored value as the Updates tab's "5 at a time" button,
+ * so changing either changes both; the queue takes a change at once.
+ */
+export const ExtensionUpdateSettings: React.FC = () => {
+  const [atOnce, setAtOnce] = useState<number | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    window.cloudstream
+      ?.getUpdateSettings?.()
+      .then((settings) => {
+        if (live) setAtOnce(clampJobConcurrency(settings?.concurrency));
+      })
+      .catch(() => {
+        if (live) setAtOnce(DEFAULT_JOB_CONCURRENCY);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const change = async (value: number) => {
+    setAtOnce(value);
+    const saved = await window.cloudstream?.saveUpdateSettings?.({ concurrency: value }).catch(() => null);
+    if (saved) setAtOnce(clampJobConcurrency(saved.concurrency));
+  };
+
+  return (
+    <SettingGroup
+      title="Extensions"
+      keywords="extensions plugins updates install repository"
+    >
+      <SettingRow
+        label="Extension updates at once"
+        description="How many extensions update at the same time. The rest wait their turn."
+        keywords="parallel concurrent simultaneous concurrency queue one by one update install extensions plugins"
+        hint={
+          <>
+            Also set from the Extensions screen’s Updates tab, and used when installing several
+            extensions together, such as a whole repository. Most come from the same few sites and
+            are set up one after another, so a higher number mostly adds waiting; the most is 20.
+          </>
+        }
+      >
+        <Select
+          size="compact"
+          aria-label="Extension updates at once"
+          value={atOnce === null ? '' : String(atOnce)}
+          disabled={atOnce === null}
+          onChange={(event) => void change(Number(event.target.value))}
+          options={atOnce === null ? [{ value: '', label: '…' }] : OPTIONS}
+        />
+      </SettingRow>
+    </SettingGroup>
+  );
+};

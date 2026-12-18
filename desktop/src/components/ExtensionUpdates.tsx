@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Check,
+  ChevronsUpDown,
   EyeOff,
   RotateCcw,
   Settings2,
@@ -20,6 +21,7 @@ import type {
 } from '../../electron/cs3/extensionUpdater';
 import { describeError } from '../utils/errors';
 import { useAdultState } from '../utils/useAdultMode';
+import { clampJobConcurrency, quickConcurrencyChoices } from '../../electron/cs3/extensionJobs';
 import { JobRow } from './extensions/JobsTray';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { ProgressBar } from './extensions/primitives';
@@ -63,12 +65,10 @@ const MODE_LABEL: Record<UpdateMode, string> = {
   manual: 'Only when I check',
 };
 
-const CONCURRENCY_OPTIONS: Array<{ value: number; label: string }> = [
-  { value: 3, label: '3 parallel downloads' },
-  { value: 5, label: '5 parallel downloads (default)' },
-  { value: 10, label: '10 parallel downloads' },
-  { value: 20, label: '20 parallel downloads' },
-];
+/** "1 at a time", "5 at a time": the trigger's label and each menu row's. */
+function atATime(count: number): string {
+  return `${count} at a time`;
+}
 
 export interface StatusMessage {
   text: string;
@@ -386,6 +386,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
   const mode = settings ? modeOf(settings) : null;
   const busyUpdating = progress !== null || updating.length > 0;
   const lastResult = settings?.lastResult;
+  const concurrency = clampJobConcurrency(settings?.concurrency);
 
   return (
     <div className="ext-updates">
@@ -442,7 +443,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               <Menu
                 label="Update settings"
                 trigger={(props) => (
-                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" title="Update mode, concurrency, and automation" />
+                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" title="Update mode and automation" />
                 )}
                 items={[
                   ...(['automatic', 'notify', 'manual'] as const).map((choice) => ({
@@ -477,15 +478,45 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                         autoAddRepositories: settings.autoAddRepositories === false,
                       }),
                   },
-                  ...CONCURRENCY_OPTIONS.map((option, idx) => ({
-                    label: option.label,
-                    icon: (settings.concurrency ?? 5) === option.value ? Check : undefined,
-                    separatorBefore: idx === 0,
-                    onSelect: () => void changeSettings({ concurrency: option.value }),
-                  })),
                 ]}
               />
             </>
+          )}
+          {settings && (
+            /*
+             * How many update side by side: a quiet text button just before
+             * Update all, so the two read together ("5 at a time · Update
+             * all"), since most people never change it. One stored value with
+             * Settings → Sources; the queue takes a change at once, mid-run too.
+             */
+            <Menu
+              label="Updates at the same time"
+              header={
+                <span className="ext-updates__parallel-head">
+                  <strong>Updates at the same time</strong>
+                  <span>Lowering it lets the ones already running finish. Also in Settings → Sources.</span>
+                </span>
+              }
+              trigger={(props) => (
+                <Button
+                  {...props}
+                  size="compact"
+                  variant="ambient"
+                  className="ext-updates__parallel"
+                  aria-label={`Updates at the same time: ${concurrency}`}
+                  title="How many extensions update at the same time"
+                >
+                  {atATime(concurrency)}
+                  <ChevronsUpDown size={12} aria-hidden />
+                </Button>
+              )}
+              items={quickConcurrencyChoices(concurrency).map((count) => ({
+                label: count === 1 ? `${atATime(1)} (one by one)` : atATime(count),
+                // A trailing tick, so the counts stay in one column.
+                trailing: count === concurrency ? <Check size={14} aria-label="Current" /> : undefined,
+                onSelect: () => void changeSettings({ concurrency: count }),
+              }))}
+            />
           )}
           {queued.length > 0 && (
             <Button size="compact" variant="ambient" onClick={() => void jobs.cancelQueued('updates')}>
