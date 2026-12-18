@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-18
+- `19:30` **docs(roadmap)** : Handoff for the source-recovery work (root causes, what is built, ordered plan for stale rows in the picker, status lines, reliability ranking, central facade): `docs/roadmap/2026-12-18-source-recovery-handoff.md`.
 - `13:25` **fix(telemetry)** (#36): Sentry source maps upload from every platform build under dist `<commit>.<platform>-<arch>` (`sentryDist`), not linux-x64's alone; one failure is reported at most 3 times per run (quota); published betas report `distribution_channel` `github_release`.
 - `18:20` **fix(player)** : Menus drawn in the body portal no longer count as "outside the panel": in-player dropdowns and the save-page menu work again (pointer, wheel and key guards on `[data-popover]`).
 - `18:05` **fix(sources)** : Source cache keeps every provider's rows across restarts and refreshes (expired links stay as expired rows with a lifecycle; re-signed links replace their row and inherit play history; empty/failed refresh never erases; 30-day lifetime from last use). Reopen restores last-played first, refreshes stale providers (last-played first, 3 at a time) before any global search, records start failures in the cache, and keeps partial results of a cancelled run.
