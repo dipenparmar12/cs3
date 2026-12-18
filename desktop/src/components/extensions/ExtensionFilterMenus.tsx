@@ -8,8 +8,9 @@
  * still drawn as `FacetMenu`s, with the labels and wording from
  * `extensionFacets.ts`, so Language, Category and Content read and behave
  * exactly as they do on Installed. In the catalogue's table view State, Language
- * and Category sit under their own column headings (each column's
- * `filterControl`); Content has no column, so it stays in the Filters row.
+ * and Category open from the filter button beside their own column headings
+ * (each column's `filterControl`); Content has no column, so it stays in the
+ * Filters row.
  *
  * Replaces the old chip drawer (`FilterBar`), which sat above the catalogue
  * with its own search field and spelled the same filters differently.
@@ -22,12 +23,12 @@ import type { useExtensionFilters } from './useExtensionFilters';
 
 type Filters = ReturnType<typeof useExtensionFilters>;
 
-/** Where a menu is drawn: the Filters row, or under its column's heading in the table view. */
+/** Where a menu is drawn: the Filters row, or as the filter button beside its column's heading. */
 export type MenuPlace = 'chips' | 'header';
 type MenuProps = { filters: Filters; place?: MenuPlace };
 
-// Under a heading the menu fills its cell and reads "All" until something is chosen.
-const placed = (place?: MenuPlace) => (place === 'header' ? { placeholder: 'All', className: 'facet--fill' } : {});
+// Beside a column heading the menu opens from the small filter button, as the table's own do.
+const placed = (place?: MenuPlace) => ({ trigger: place === 'header' ? ('icon' as const) : ('chip' as const) });
 
 export const StateMenu: React.FC<MenuProps> = ({ filters, place }) => (
   <FacetMenu
