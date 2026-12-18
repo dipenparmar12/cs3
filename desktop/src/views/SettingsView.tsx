@@ -1,34 +1,24 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import {
   AlertTriangle,
-  Captions,
   ChevronRight,
-  Download,
-  HardDrive,
-  Info,
-  Keyboard,
-  Layers,
-  LifeBuoy,
   List,
   Crosshair,
-  Palette,
-  Play,
   SearchX,
-  Shield,
-  Sliders,
 } from 'lucide-react';
 import { UnifiedComponentManager } from '../components/UnifiedComponentManager';
 import { SourceSettings } from '../components/SourceSettings';
 import { HomeSettings } from '../components/settings/HomeSettings';
-import { AppearanceSettings } from '../components/settings/AppearanceSettings';
-import { SubtitleSettings } from '../components/settings/SubtitleSettings';
-import { PrivacySettings } from '../components/settings/PrivacySettings';
-import { PlayerSettings } from '../components/PlayerSettings';
 import { ProviderRankingPanel } from '../components/settings/ProviderRankingPanel';
 import { NetworkSettings } from '../components/NetworkSettings';
-import { AdultContentSetting } from '../components/AdultContentSetting';
 import { RegionSettings } from '../components/regions/RegionSettings';
 import { SettingGroup, SettingRow, SettingsSection } from '../components/settings/SettingRow';
+import {
+  QuickSettingsPageContent,
+  SETTINGS_PAGES,
+  type SettingsPageId,
+  type SettingsPageInfo,
+} from '../components/settings/settingsPages';
 import { useExperienceMode, useSetExperienceMode } from '../utils/ExperienceModeContext';
 import { SettingsQueryProvider } from '../components/settings/SettingsLevelContext';
 import { useFlash } from '../utils/useFlash';
@@ -61,19 +51,8 @@ import { DEFAULT_PROVIDER_LIMIT, INITIAL_PROVIDER_LIMIT, initialProviderLimit } 
  * `all` is a view, not a page: every page's groups, in order, with a heading
  * before each — no second copy of any control, so the two cannot disagree.
  */
-type TabId =
-  | 'all'
-  | 'general'
-  | 'appearance'
-  | 'player'
-  | 'subtitles'
-  | 'downloads'
-  | 'sources'
-  | 'privacy'
-  | 'storage'
-  | 'help'
-  | 'shortcuts'
-  | 'about';
+export type SettingsTabId = 'all' | SettingsPageId;
+type TabId = SettingsTabId;
 
 interface SettingsViewProps {
   hasBinaries?: boolean;
@@ -82,14 +61,9 @@ interface SettingsViewProps {
   initialTab?: TabId;
 }
 
-interface Page {
-  id: Exclude<TabId, 'all'>;
-  label: string;
-  description: string;
-  icon: React.ReactNode;
+/** A page's name and purpose (`settingsPages.tsx`), plus anything live it shows. */
+interface Page extends SettingsPageInfo {
   badge?: React.ReactNode;
-  /** Draws a rule above this entry in the side list. */
-  divider?: boolean;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
@@ -306,85 +280,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   /** True on that page, on the one-page view, and for every page while searching. */
   const shows = (id: TabId) => searching || tab === id || tab === 'all';
 
-  const pages: Page[] = [
-    {
-      id: 'general',
-      label: 'General',
-      description: 'What the home screen shows and the regions you watch from.',
-      icon: <Sliders size={16} />,
-    },
-    {
-      id: 'appearance',
-      label: 'Appearance',
-      description: 'Light or dark mode, Classic or Modern style, transparency, motion and sidebar layout.',
-      icon: <Palette size={16} />,
-    },
-    {
-      id: 'player',
-      label: 'Playback',
-      description: 'How videos start, which buttons the player shows, and what it does while you do other things.',
-      icon: <Play size={16} />,
-    },
-    {
-      id: 'subtitles',
-      label: 'Subtitles',
-      description: 'How subtitles look while you watch.',
-      icon: <Captions size={16} />,
-    },
-    {
-      id: 'downloads',
-      label: 'Downloads',
-      description: 'Where downloads are saved and what happens when you start or remove one.',
-      icon: <Download size={16} />,
-    },
-    {
-      id: 'sources',
-      label: 'Sources',
-      description: 'Where videos are found, and which copies you are offered first.',
-      icon: <Layers size={16} />,
-    },
-    {
-      id: 'privacy',
-      label: 'Privacy & safety',
-      description: 'Incognito, adult content, and what the app keeps about you.',
-      icon: <Shield size={16} />,
-    },
-    {
-      id: 'storage',
-      label: 'Storage & backup',
-      description: 'Disk space the app uses, and a copy of your data to keep or move.',
-      icon: <HardDrive size={16} />,
-    },
-    {
-      id: 'help',
-      label: 'Help & repair',
-      description: 'When something will not play, download or load: check what is missing, test the connection, and gather details for a report.',
-      icon: <LifeBuoy size={16} />,
-      divider: true,
-      badge:
-        missingComponentCount > 0 ? (
-          <span
-            className="settings__nav-badge"
-            title={`${missingComponentCount} part${missingComponentCount === 1 ? '' : 's'} missing`}
-          >
-            <AlertTriangle size={10} aria-hidden /> {missingComponentCount}
-            <span className="sr-only"> missing</span>
-          </span>
-        ) : undefined,
-    },
-    {
-      id: 'shortcuts',
-      label: 'Keyboard shortcuts',
-      description: 'Keys you can press while a video is playing.',
-      icon: <Keyboard size={16} />,
-    },
-    {
-      id: 'about',
-      label: 'About',
-      description: 'Version, updates, the people behind the app and how to support it.',
-      icon: <Info size={16} />,
-    },
-  ];
+  const pages: Page[] = SETTINGS_PAGES.map((entry) =>
+    entry.id === 'help' && missingComponentCount > 0
+      ? {
+          ...entry,
+          badge: (
+            <span
+              className="settings__nav-badge"
+              title={`${missingComponentCount} part${missingComponentCount === 1 ? '' : 's'} missing`}
+            >
+              <AlertTriangle size={10} aria-hidden /> {missingComponentCount}
+              <span className="sr-only"> missing</span>
+            </span>
+          ),
+        }
+      : entry
+  );
   const pageFor = (id: TabId) => pages.find((page) => page.id === id);
 
   const open = (id: TabId) => {
@@ -564,11 +475,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         </>
       )}
 
-      {page('appearance', <AppearanceSettings />)}
+      {page('appearance', <QuickSettingsPageContent id="appearance" />)}
 
-      {page('player', <PlayerSettings />)}
+      {page('player', <QuickSettingsPageContent id="player" />)}
 
-      {page('subtitles', <SubtitleSettings />)}
+      {page('subtitles', <QuickSettingsPageContent id="subtitles" />)}
 
       {page(
         'downloads',
@@ -791,20 +702,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         </>
       )}
 
-      {page(
-        'privacy',
-        <PrivacySettings
-          adultContent={
-            <SettingGroup
-              title="Adult content"
-              description="Whether 18+ titles and extensions are offered, and how their artwork is shown."
-              keywords="adult nsfw 18 content mature hide show blur parental"
-            >
-              <AdultContentSetting />
-            </SettingGroup>
-          }
-        />
-      )}
+      {page('privacy', <QuickSettingsPageContent id="privacy" />)}
 
       {page(
         'storage',
