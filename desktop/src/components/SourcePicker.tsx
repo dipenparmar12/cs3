@@ -115,6 +115,8 @@ interface SourcePickerProps extends SourceExpansionProps {
   onRemoveOrigin?: (origin: string) => void;
   /** The provider/indexer currently being refreshed, if any. */
   refreshingOrigin?: string;
+  /** The provider the title was opened from; its group is listed first. */
+  leadOrigin?: string;
 }
 
 /** Seeder count is the strongest predictor of whether a stream will actually start. */
@@ -150,7 +152,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
   isOpen, isLoading, data, error, contextLabel, onClose, onPlay, onDownload, onRetry,
   searching = false, searched = 0, totalSources = 0, cancelled = false, onCancelSearch,
   onWiden, canWiden = false, walk, widened = false, onClearCache, notice,
-  onRefreshOrigin, onRemoveOrigin, refreshingOrigin,
+  onRefreshOrigin, onRemoveOrigin, refreshingOrigin, leadOrigin,
 }) => {
   const [showFiltered, setShowFiltered] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -227,14 +229,14 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
       hasDirectOverall && filterState.kind !== 'torrent'
         ? TORRENTS_SHOWN_BESIDE_STREAMS
         : TORRENTS_SHOWN_ALONE;
-    return groupSourcesByOrigin(filteredSources).map((group) => {
+    return groupSourcesByOrigin(filteredSources, leadOrigin).map((group) => {
       if (expandedTorrentOrigins.has(group.origin)) {
         return { origin: group.origin, sources: group.sources, total: group.sources.length, hidden: 0 };
       }
       const { shown, hidden } = foldTorrents(group.sources, filterState, undefined, perGroupLimit);
       return { origin: group.origin, sources: shown, total: group.sources.length, hidden };
     });
-  }, [filteredSources, filterState, expandedTorrentOrigins]);
+  }, [filteredSources, filterState, expandedTorrentOrigins, leadOrigin]);
   const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
   const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => foldStateOnOpen(loadFoldState()));
