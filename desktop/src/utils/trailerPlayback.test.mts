@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_RECOVERIES,
+  MAX_KEYFRAME_GAP_SECONDS,
+  SEEK_PAST_KEYFRAME,
   clampSeek,
   controlsFor,
+  conversionSeek,
   isLiveConversionUrl,
   playheadSeconds,
   recoveryPlan,
@@ -86,4 +89,30 @@ test('controls other than the transport work before the stream is ready', () => 
     assert.equal(c.volume && c.fullscreen && c.queue, true);
   }
   assert.equal(controlsFor('ready').transport, true);
+});
+
+test('a restart asks for a point just past the keyframe and counts the clock from the keyframe', () => {
+  // Keyframes every 5 s, seek to 13: the stream can only start at 10.
+  const seek = conversionSeek(13, 10);
+  assert.equal(seek.startsAt, 10);
+  assert.equal(seek.requestAt, 10 + SEEK_PAST_KEYFRAME);
+  // Rounded to the hundredth the request URL carries, it still lands past the keyframe.
+  const odd = conversionSeek(7, 5.015510204081632);
+  assert.ok(Math.round(odd.requestAt * 100) / 100 > 5.015510204081632);
+  assert.equal(odd.startsAt, 5.015510204081632);
+});
+
+test('a restart from the very start asks for the start', () => {
+  assert.deepEqual(conversionSeek(3, 0), { startsAt: 0, requestAt: 0 });
+});
+
+test('without a usable keyframe a restart goes to the target, as before', () => {
+  for (const keyframe of [undefined, null, Number.NaN, -1]) {
+    assert.deepEqual(conversionSeek(42, keyframe), { startsAt: 42, requestAt: 42 });
+  }
+  // A keyframe after the target, or implausibly far behind it, is not trusted.
+  assert.deepEqual(conversionSeek(42, 50), { startsAt: 42, requestAt: 42 });
+  const far = 42 - MAX_KEYFRAME_GAP_SECONDS - 1;
+  assert.deepEqual(conversionSeek(42, far), { startsAt: 42, requestAt: 42 });
+  assert.deepEqual(conversionSeek(-5, undefined), { startsAt: 0, requestAt: 0 });
 });
