@@ -31,10 +31,11 @@
  * the heavier action and says how many extensions it is about to fetch.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Download, ChevronDown, ChevronRight, ChevronUp, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, ChevronDown, ChevronUp, Loader2, Plus, Search, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Badge, ExternalLink, ProgressBar } from './primitives';
 import { matchesLanguages, matchesQuery, matchesTags, type FilterState } from './useExtensionFilters';
 import { languageChoices } from './extensionFacets';
+import { categoryIcon, IconChips, LanguageFlags, withVerdictUi } from './facetIcons';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 import { planCatalogInstall, pluginMatches, type CatalogInstallPlan } from './catalogInstall';
 import { CatalogInstallBar } from './CatalogInstallBar';
@@ -232,13 +233,11 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
     }
   };
   const [drawerQuery, setDrawerQuery] = useState('');
-  const [drawerSearch, setDrawerSearch] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
 
   // A new repository starts the drawer fresh: no stale search, facts folded.
   useEffect(() => {
     setDrawerQuery('');
-    setDrawerSearch(false);
     setAboutOpen(false);
   }, [expandedUrl]);
 
@@ -389,6 +388,51 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
       ),
     [tree]
   );
+  /** How many extensions a repository lists, when its list has been read. */
+  const listedCount = (repository: OfficialRepository): number | null => {
+    const plugins = listings?.get(repository.rawRepoUrl);
+    return Array.isArray(plugins) ? plugins.length : null;
+  };
+  const installedCountOf = (repository: OfficialRepository): number =>
+    nodeFor(repository.url, repository.rawRepoUrl)?.extensions.length ?? 0;
+
+  /** In the list or not, with the one action that calls for; the same on cards, list and table. */
+  const statusFor = (repository: OfficialRepository) => {
+    if (isInstalled(repository, installed)) {
+      const count = installedCountOf(repository);
+      return (
+        <span className="ext-card__state ext-card__state--in">
+          <Check size={12} aria-hidden />
+          {count > 0 ? `${count} installed` : 'In your list'}
+        </span>
+      );
+    }
+    const addJob = jobFor(`repo-add:${repository.rawRepoUrl}`);
+    return addJob?.state === 'done' ? (
+      <span className="ext-card__state ext-card__state--in">
+        <Check size={12} aria-hidden /> Added
+      </span>
+    ) : (
+      <Button
+        size="compact"
+        variant="ambient"
+        icon={Plus}
+        loading={working(addJob)}
+        title="Keep this repository in your list without installing anything"
+        onClick={() => onAdd(repository.rawRepoUrl, repository.name)}
+      >
+        Add
+      </Button>
+    );
+  };
+
+  const verifiedMark = (repository: OfficialRepository) =>
+    repository.verified ? (
+      <ShieldCheck size={13} className="facet-glyph facet-glyph--ok" aria-label="Verified" />
+    ) : (
+      <ShieldAlert size={13} className="facet-glyph facet-glyph--warn" aria-label="Not verified" />
+    );
+
   const catalogueColumns = useMemo<DataColumn<OfficialRepository>[]>(
     () => [
       {
@@ -397,28 +441,12 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
         locked: true,
         value: (repository) => repository.name,
         render: (repository) => (
-          <>
-            {repository.name}
-            {repository.verified ? null : <Badge tone="warning">unverified</Badge>}
-          </>
+          <span className="facet-cell" title={repository.verified ? 'Verified' : 'Not confirmed to return a plugin list'}>
+            {verifiedMark(repository)}
+            <span>{repository.name}</span>
+            {repository.adult ? <Badge tone="warning">18+</Badge> : null}
+          </span>
         ),
-      },
-      {
-        id: 'state',
-        label: 'State',
-        value: (repository) => (isInstalled(repository, installed) ? 'In your list' : 'Not added'),
-        render: (repository) =>
-          isInstalled(repository, installed) ? (
-            <span className="ext-card__state">
-              <Check size={12} />
-              {(() => {
-                const count = nodeFor(repository.url, repository.rawRepoUrl)?.extensions.length ?? 0;
-                return count > 0 ? `${count} installed` : 'In your list';
-              })()}
-            </span>
-          ) : (
-            <span className="dt__muted">Not added</span>
-          ),
       },
       // State, Language, Category and Content are Browse's own menus (they also narrow the
       // details panel and "Install all"), so these columns only show the value.
@@ -426,65 +454,59 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
         id: 'language',
         label: 'Language',
         value: (repository) => languageChoices(repository.language).join(', ') || repository.language,
+        render: (repository) => <LanguageFlags labels={languageChoices(repository.language)} />,
       },
-      { id: 'category', label: 'Category', value: (repository) => repository.category },
+      {
+        id: 'category',
+        label: 'Category',
+        value: (repository) => repository.category,
+        render: (repository) => (
+          <IconChips values={repository.category ? [repository.category] : []} icon={categoryIcon} max={1} />
+        ),
+      },
+      {
+        id: 'extensions',
+        label: 'Extensions',
+        first: 'desc',
+        value: (repository) => listedCount(repository),
+        render: (repository) => {
+          const count = listedCount(repository);
+          return count === null ? <span className="dt__muted">—</span> : count;
+        },
+      },
       {
         id: 'about',
         label: 'About',
+        filter: 'text',
         value: (repository) => repository.description ?? '',
         defaultVisible: false,
         render: (repository) => <span className="dt__clip">{repository.description}</span>,
       },
-      {
+      withVerdictUi<OfficialRepository>({
         id: 'source',
         label: 'Source',
         filter: 'select',
         value: (repository) => (repository.source === 'directory' ? 'Community directory' : 'Catalogue'),
         defaultVisible: false,
-      },
-      {
+      }),
+      withVerdictUi<OfficialRepository>({
         id: 'checked',
         label: 'Checked',
         filter: 'select',
         value: (repository) => (repository.verified ? 'Verified' : 'Unverified'),
         defaultVisible: false,
-      },
+      }),
       {
-        id: 'firstrun',
-        label: 'First run',
-        value: (repository) => (repository.bundled ? 'Yes' : 'No'),
-        defaultVisible: false,
-      },
-      {
-        id: 'add',
-        label: '',
-        sortable: false,
+        id: 'state',
+        label: 'Status',
         locked: true,
         align: 'right',
-        value: () => null,
-        render: (repository) => {
-          if (isInstalled(repository, installed)) return null;
-          const addJob = jobFor(`repo-add:${repository.rawRepoUrl}`);
-          return addJob?.state === 'done' ? (
-            <span className="ext-card__state">
-              <Check size={12} /> Added
-            </span>
-          ) : (
-            <Button
-              size="compact"
-              variant="ambient"
-              icon={Plus}
-              loading={working(addJob)}
-              onClick={() => onAdd(repository.rawRepoUrl, repository.name)}
-            >
-              Add
-            </Button>
-          );
-        },
+        value: (repository) => (isInstalled(repository, installed) ? 'In your list' : 'Not added'),
+        render: statusFor,
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [installed, tree, jobFor, onAdd]
+    [installed, tree, jobFor, onAdd, listings]
   );
 
   const plan = useMemo(
@@ -554,14 +576,13 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
     const addJob = jobFor(`repo-add:${repository.rawRepoUrl}`);
     const installJob = jobFor(`repo:${repository.rawRepoUrl}`);
     const failedJob = [installJob, addJob].find((job) => job?.state === 'failed') ?? null;
-    const open = expandedUrl === repository.rawRepoUrl;
     const installedDeep = deepMatchFor(repository, tree, filters.query);
-    const listed = ownTextMatches(repository) ? [] : listingMatches(repository);
+    const listedMatches = ownTextMatches(repository) ? [] : listingMatches(repository);
     const deep =
-      installedDeep || listed.length > 0
+      installedDeep || listedMatches.length > 0
         ? {
             providers: installedDeep?.providers ?? [],
-            extensions: [...new Set([...(installedDeep?.extensions ?? []), ...listed])],
+            extensions: [...new Set([...(installedDeep?.extensions ?? []), ...listedMatches])],
           }
         : null;
 
@@ -576,57 +597,26 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
           ? addJob
           : null);
 
+    const listed = listedCount(repository);
+    const installedCount = installedCountOf(repository);
+    const languages = languageChoices(repository.language);
+
+    /*
+     * A card is a summary: what the repository is, whether it is yours, and
+     * how big it is. Everything else (links, shortcode, provenance, the
+     * extensions themselves) is one click away in the panel, and the whole
+     * card is that click.
+     */
     return (
-      <div
-        className="ext-browse-card"
-        onClick={(event) => {
-          // The card is the target; its own buttons and links keep theirs.
-          if ((event.target as HTMLElement).closest('button, a, input')) return;
-          if (!open) onBrowse({ name: repository.name, url: repository.rawRepoUrl });
-        }}
-      >
-        <div className="ext-row__title">
-          {repository.name}
-          {activeJobCount > 0 ? (
-            <Badge tone="accent" title={`${activeJobCount} installation tasks active`}>
-              <Loader2 size={11} className="spin" />
-              {currentRunningJob ? `Installing (${activeJobCount})` : `Queued (${activeJobCount})`}
-            </Badge>
-          ) : null}
-          {/* Title row carries state only; what the repository is lives in the line below. */}
-          {repository.verified ? null : (
-            <Badge tone="warning" title="Not confirmed to return a plugin list">
-              unverified
-            </Badge>
-          )}
-          {here ? <Badge tone="accent">installed</Badge> : null}
+      <div className="ext-browse-card">
+        <div className="ext-browse-card__head">
+          {verifiedMark(repository)}
+          <strong className="ext-browse-card__name" title={repository.name}>{repository.name}</strong>
+          {repository.adult ? <Badge tone="warning">18+</Badge> : null}
+          <span className="ext-browse-card__spacer" />
+          {here ? statusFor(repository) : null}
         </div>
-        <p className="ext-card__description">{repository.description}</p>
-        {activeJobCount > 0 ? (
-          <div className="ext-card__job-status">
-            <div className="ext-card__job-info">
-              <Loader2 size={13} className="spin" />
-              <span>
-                {currentRunningJob
-                  ? `Installing ${currentRunningJob.label}${currentRunningJob.percent ? ` (${Math.round(currentRunningJob.percent)}%)` : ''}${repoJobs && repoJobs.queued.length > 0 ? ` · ${repoJobs.queued.length} queued` : ''}`
-                  : `${repoJobs?.queued.length ?? 1} task(s) waiting in queue`}
-              </span>
-            </div>
-            {currentRunningJob?.percent !== undefined ? (
-              <ProgressBar
-                step={currentRunningJob.step ?? 'Installing…'}
-                percent={currentRunningJob.percent}
-              />
-            ) : null}
-          </div>
-        ) : repoJobs && repoJobs.failed.length > 0 ? (
-          <div className="ext-card__job-error">
-            <AlertTriangle size={12} />
-            <span>
-              {repoJobs.failed.length} extension install{repoJobs.failed.length === 1 ? '' : 's'} failed
-            </span>
-          </div>
-        ) : null}
+        {repository.description ? <p className="ext-card__description">{repository.description}</p> : null}
         {/*
           Why this row is in the results when its own text does not say so.
           Without it, searching a provider name and getting a repository
@@ -647,51 +637,43 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
               .join(' · ')}
           </p>
         ) : null}
-        {/* One quiet line. Links, shortcodes and provenance live in the drawer. */}
-        <div className="ext-row__subtitle">
-          {[languageChoices(repository.language).join(', ') || repository.language, repository.category]
-            .filter(Boolean)
-            .join(' · ')}
-        </div>
-        <div className="ext-card__actions">
-          {here ? (
-            <span className="ext-card__state">
-              <Check size={12} />
-              {(() => {
-                const count = nodeFor(repository.url, repository.rawRepoUrl)?.extensions.length ?? 0;
-                return count > 0 ? `${count} installed` : 'In your list';
-              })()}
+        {activeJobCount > 0 ? (
+          <div className="ext-card__job-status">
+            <span className="ext-card__job-info">
+              <Loader2 size={12} className="spin" aria-hidden />
+              {currentRunningJob
+                ? `Installing ${currentRunningJob.label}${repoJobs && repoJobs.queued.length > 0 ? ` · ${repoJobs.queued.length} waiting` : ''}`
+                : `${repoJobs?.queued.length ?? 1} waiting`}
             </span>
-          ) : addJob?.state === 'done' ? (
-            <span className="ext-card__state">
-              <Check size={12} /> Added
+            {currentRunningJob?.percent !== undefined ? (
+              <ProgressBar step="" percent={currentRunningJob.percent} />
+            ) : null}
+          </div>
+        ) : repoJobs && repoJobs.failed.length > 0 ? (
+          <div className="ext-card__job-error">
+            <AlertTriangle size={12} aria-hidden />
+            {repoJobs.failed.length} install{repoJobs.failed.length === 1 ? '' : 's'} failed
+          </div>
+        ) : failedJob?.message ? (
+          <div className="ext-card__job-error">
+            <AlertTriangle size={12} aria-hidden /> {failedJob.message}
+          </div>
+        ) : null}
+        <div className="ext-browse-card__foot">
+          {languages.length > 0 ? <LanguageFlags labels={languages} max={3} /> : null}
+          {repository.category ? (
+            <span className="facet-cell">
+              {categoryIcon(repository.category)}
+              <span>{repository.category}</span>
             </span>
-          ) : (
-            <Button
-              size="compact"
-              variant="ambient"
-              icon={Plus}
-              loading={working(addJob)}
-              title="Keep this repository in your list without installing anything"
-              onClick={() => onAdd(repository.rawRepoUrl, repository.name)}
-            >
-              Add
-            </Button>
-          )}
-          {failedJob?.message ? <span className="ext-item__error">{failedJob.message}</span> : null}
-          <Button
-            size="compact"
-            variant="ambient"
-            iconOnly
-            icon={ChevronRight}
-            className="ext-card__open"
-            aria-label={`Details for ${repository.name}`}
-            aria-expanded={open}
-            aria-controls="ext-browse-details"
-            onClick={() =>
-              open ? onCollapse() : onBrowse({ name: repository.name, url: repository.rawRepoUrl })
-            }
-          />
+          ) : null}
+          <span className="ext-browse-card__spacer" />
+          <span className="ext-browse-card__counts">
+            {listed !== null ? `${listed} extension${listed === 1 ? '' : 's'}` : null}
+            {listed !== null && here ? ' · ' : null}
+            {here ? `${installedCount} installed` : null}
+          </span>
+          {here ? null : statusFor(repository)}
         </div>
       </div>
     );
@@ -876,9 +858,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
       const installJob = jobFor(`repo:${expandedUrl}`);
       const facts: Array<[string, React.ReactNode]> = catalogued
         ? [
-            ['About', catalogued.description],
-            ['Category', catalogued.category],
-            ['Language', catalogued.language],
+            // What it is, its languages and category are at the top of the panel already.
             ...(catalogued.shortcode ? [['Shortcode', catalogued.shortcode] as [string, React.ReactNode]] : []),
             ['Checked', catalogued.verified ? 'Returns a plugin list' : 'Not confirmed to return a plugin list'],
             ['Project', <ExternalLink key="p" url={catalogued.url} />],
@@ -909,69 +889,79 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             aria-modal="true"
             aria-label={`${opened.name} details`}
           >
+          {/*
+           * Hierarchy: who it is (name, marks, one line of what it is), then
+           * where you stand with it (a count, a bar, the one action that state
+           * calls for), then what it holds. Search sits with the list it
+           * searches, always visible on a long list rather than behind an icon.
+           */}
           <header className="ext-drawer__head">
             <div className="ext-drawer__title">
+              {catalogued ? verifiedMark(catalogued) : null}
               <strong>{opened.name}</strong>
-              <span className="ext-drawer__badges">
-                {catalogued?.verified ? <Badge tone="success">verified</Badge> : null}
-                {catalogued?.adult ? <Badge tone="warning">18+</Badge> : null}
-                {!catalogued ? <Badge tone="neutral">added by you</Badge> : null}
-              </span>
+              {catalogued?.adult ? <Badge tone="warning">18+</Badge> : null}
+              {!catalogued ? <Badge tone="neutral">added by you</Badge> : null}
             </div>
-            {(available?.total ?? 0) > 6 ? (
-              <Button
-                size="compact"
-                variant="ambient"
-                iconOnly
-                icon={Search}
-                aria-label="Search this repository"
-                aria-pressed={drawerSearch}
-                onClick={() => {
-                  setDrawerSearch((on) => !on);
-                  setDrawerQuery('');
-                }}
-              />
-            ) : null}
             <Button size="compact" variant="ambient" iconOnly icon={X} aria-label="Close details" onClick={onCollapse} />
           </header>
+          {catalogued ? (
+            <div className="ext-drawer__intro">
+              {catalogued.description ? <p className="ext-drawer__description">{catalogued.description}</p> : null}
+              <div className="ext-drawer__meta">
+                {languageChoices(catalogued.language).length > 0 ? (
+                  <LanguageFlags labels={languageChoices(catalogued.language)} max={6} />
+                ) : null}
+                {catalogued.category ? (
+                  <span className="facet-cell">
+                    {categoryIcon(catalogued.category)}
+                    <span>{catalogued.category}</span>
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {/* State first, with the one action that state calls for. */}
           <div className="ext-drawer__status">
             {!inList && addJob?.state !== 'done' ? (
               <>
-                <span>Not in your list</span>
-                <Button size="compact" variant="prominent" icon={Plus} loading={working(addJob)} onClick={() => onAdd(expandedUrl ?? '', opened.name)}>
-                  Add
-                </Button>
+                <span className="ext-drawer__state">Not in your list</span>
                 <Button size="compact" loading={working(installJob)} onClick={() => onInstallAll(expandedUrl ?? '', opened.name)}>
                   Install all
+                </Button>
+                <Button size="compact" variant="prominent" icon={Plus} loading={working(addJob)} onClick={() => onAdd(expandedUrl ?? '', opened.name)}>
+                  Add
                 </Button>
               </>
             ) : available && available.missing > 0 ? (
               <>
-                <span>
-                  {installedCount > 0 ? `${available.total - available.missing} of ${available.total} installed` : `${available.total} extensions, none installed`}
+                <span className="ext-drawer__state">
+                  <span>
+                    {available.total - available.missing} of {available.total} installed
+                  </span>
+                  <span className="ext-drawer__meter" aria-hidden>
+                    <span style={{ width: `${((available.total - available.missing) / Math.max(1, available.total)) * 100}%` }} />
+                  </span>
                 </span>
-                <Button size="compact" variant="prominent" loading={working(installJob)} onClick={() => onInstallAll(expandedUrl ?? '', opened.name)}>
+                <Button size="compact" variant="prominent" icon={Download} loading={working(installJob)} onClick={() => onInstallAll(expandedUrl ?? '', opened.name)}>
                   {installedCount > 0 ? `Install ${available.missing} more` : 'Install all'}
                 </Button>
               </>
             ) : available ? (
-              <span className="ext-drawer__ok">
-                <Check size={13} /> All {available.total} extensions installed
+              <span className="ext-drawer__state ext-drawer__ok">
+                <Check size={13} aria-hidden /> All {available.total} extensions installed
               </span>
             ) : (
-              <span>{installedCount > 0 ? `${installedCount} installed` : 'In your list'}</span>
+              <span className="ext-drawer__state">{installedCount > 0 ? `${installedCount} installed` : 'In your list'}</span>
             )}
           </div>
 
-          {drawerSearch ? (
+          {(available?.total ?? 0) > 6 ? (
             <div className="ext-drawer__search">
               <SearchInput
                 variant="compact"
-                autoFocus
                 label="Search this repository"
-                placeholder="Extensions and providers"
+                placeholder="Search extensions and providers"
                 value={drawerQuery}
                 onChange={setDrawerQuery}
               />
@@ -984,7 +974,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             <section className="ext-drawer__about">
               <button type="button" className="ext-section-toggle" aria-expanded={aboutOpen} onClick={() => setAboutOpen((o) => !o)}>
                 {aboutOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                About this repository
+                Links and details
               </button>
               {aboutOpen ? (
                 <dl className="ext-drawer__facts">

@@ -9,6 +9,8 @@ import {
   List,
   Plus,
   Radio,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ import type { InventoryRepositoryRow } from './inventoryView';
 import type { ExtensionJob } from './useExtensionJobs';
 import type { SitePlugin } from '../../types/plugin';
 import { languageLabel, tagLabel } from './useExtensionFilters';
+import { categoryIcon, contentIcon, languageIcon } from './facetIcons';
 
 const CATALOG_FILTERS = {
   query: '',
@@ -190,77 +193,87 @@ export const EntityInspector: React.FC<{
 
   const renderRepository = () => (
     <>
-      <div className="ext-inspector__bar">
+      {/* What it is (description, languages, category), then where you stand
+          with it: a count and bar, the one action that state calls for, and
+          the switch. Remove is a quiet icon at the end; it is rarely wanted. */}
+      {row.description ? <p className="ext-inspector__description">{row.description}</p> : null}
+      {row.category || row.language ? (
         <div className="ext-inspector__chips">
-          {row.category ? <span className="ext-chip">{row.category}</span> : null}
-          {row.language ? <span className="ext-chip">{row.language}</span> : null}
-          <span className="ext-chip ext-chip--quiet">
-            {row.installed
-              ? row.listedCount === null
-                ? `${row.installedCount} installed`
-                : `${row.installedCount} of ${row.listedCount} installed`
-              : row.listedCount === null
-                ? 'Not added'
-                : `Not added · ${row.listedCount} extensions`}
-          </span>
+          {row.language ? (
+            <span className="ext-chip ext-chip--icon">{languageIcon(row.language, 14)}{row.language}</span>
+          ) : null}
+          {row.category ? <span className="ext-chip ext-chip--icon">{categoryIcon(row.category)}{row.category}</span> : null}
         </div>
-        <div className="ext-inspector__actions">
-          {!row.installed ? (
-            <Button
-              size="compact"
-              variant="prominent"
-              icon={Plus}
-              loading={working(addJob)}
-              onClick={() => onAdd(row)}
-            >
-              Add
-            </Button>
-          ) : null}
-          {missing > 0 ? (
-            <Button
-              size="compact"
-              variant={row.installed ? 'prominent' : 'ambient'}
-              icon={Download}
-              loading={working(installJob)}
-              disabled={loading}
-              onClick={() =>
-                onInstall(
-                  plugins.filter((plugin) => !installedNames.has(plugin.internalName)),
-                  row.fetchUrl
-                )
-              }
-            >
-              Install {missing}
-            </Button>
-          ) : plugins.length > 0 && row.installed ? (
-            <span className="ext-drawer__ok">
-              <Check size={13} /> All installed
-            </span>
-          ) : null}
-          {row.installed ? (
+      ) : null}
+      <div className="ext-drawer__status ext-inspector__status">
+        <span className={`ext-drawer__state${row.installed && missing === 0 && plugins.length > 0 ? ' ext-drawer__ok' : ''}`}>
+          {row.installed && missing === 0 && plugins.length > 0 ? (
             <>
-              <Button
-                size="compact"
-                variant="ambient"
-                icon={Trash2}
-                disabled={busy === `remove:${row.installedRepository?.url ?? row.fetchUrl}`}
-                title="Remove the repository and uninstall the extensions it installed"
-                onClick={() => onRemoveRepository(row)}
-              >
-                Remove
-              </Button>
-              <Toggle
-                on={row.installedRepository?.enabled !== false}
-                label={`Ask ${row.name} providers when searching`}
-                disabled={busy === `repo:${row.installedRepository?.id ?? row.installedRepository?.url}`}
-                onChange={(next) => onToggleRepository(row, next)}
-              />
+              <Check size={13} aria-hidden /> All {plugins.length} installed
             </>
-          ) : null}
-        </div>
+          ) : (
+            <>
+              <span>
+                {row.installed
+                  ? row.listedCount === null
+                    ? `${row.installedCount} installed`
+                    : `${row.installedCount} of ${row.listedCount} installed`
+                  : row.listedCount === null
+                    ? 'Not in your list'
+                    : `Not in your list · ${row.listedCount} extensions`}
+              </span>
+              {row.installed && row.listedCount ? (
+                <span className="ext-drawer__meter" aria-hidden>
+                  <span style={{ width: `${(row.installedCount / Math.max(1, row.listedCount)) * 100}%` }} />
+                </span>
+              ) : null}
+            </>
+          )}
+        </span>
+        {!row.installed ? (
+          <Button size="compact" variant="prominent" icon={Plus} loading={working(addJob)} onClick={() => onAdd(row)}>
+            Add
+          </Button>
+        ) : null}
+        {missing > 0 ? (
+          <Button
+            size="compact"
+            variant={row.installed ? 'prominent' : 'ambient'}
+            icon={Download}
+            loading={working(installJob)}
+            disabled={loading}
+            onClick={() =>
+              onInstall(
+                plugins.filter((plugin) => !installedNames.has(plugin.internalName)),
+                row.fetchUrl
+              )
+            }
+          >
+            Install {missing}
+          </Button>
+        ) : null}
+        {row.installed ? (
+          <>
+            <Toggle
+              on={row.installedRepository?.enabled !== false}
+              label={`Ask ${row.name} providers when searching`}
+              disabled={busy === `repo:${row.installedRepository?.id ?? row.installedRepository?.url}`}
+              onChange={(next) => onToggleRepository(row, next)}
+            />
+            <Button
+              size="compact"
+              variant="ambient"
+              iconOnly
+              icon={Trash2}
+              aria-label={`Remove ${row.name}`}
+              disabled={busy === `remove:${row.installedRepository?.url ?? row.fetchUrl}`}
+              title="Remove the repository and uninstall the extensions it installed"
+              onClick={() => onRemoveRepository(row)}
+            />
+          </>
+        ) : null}
       </div>
 
-      {row.description ? <p className="ext-inspector__description">{row.description}</p> : null}
 
       {plugins.length > 0 ? (
         <div className="ext-inspector__filter-bar">
@@ -396,9 +409,10 @@ export const EntityInspector: React.FC<{
             {row.name}
           </button>
           {version ? <span className="ext-chip">v{version}</span> : null}
-          {language ? <span className="ext-chip">{languageLabel(language)}</span> : null}
+          {language ? <span className="ext-chip ext-chip--icon">{languageIcon(language, 14)}{languageLabel(language)}</span> : null}
           {tags.map((tag) => (
-            <span key={String(tag)} className="ext-chip">
+            <span key={String(tag)} className="ext-chip ext-chip--icon">
+              {contentIcon(String(tag))}
               {tagLabel(String(tag))}
             </span>
           ))}
@@ -536,9 +550,10 @@ export const EntityInspector: React.FC<{
           >
             {row.name}
           </button>
-          {provider.lang ? <span className="ext-chip">{languageLabel(provider.lang)}</span> : null}
+          {provider.lang ? <span className="ext-chip ext-chip--icon">{languageIcon(provider.lang, 14)}{languageLabel(provider.lang)}</span> : null}
           {(provider.supportedTypes ?? []).map((tag) => (
-            <span key={String(tag)} className="ext-chip">
+            <span key={String(tag)} className="ext-chip ext-chip--icon">
+              {contentIcon(String(tag))}
               {tagLabel(String(tag))}
             </span>
           ))}
@@ -685,6 +700,8 @@ export const EntityInspector: React.FC<{
       tabIndex={-1}
     >
       <div className="ext-inspector__nav">
+        {canBack || canForward ? (
+        <>
         <Button
           size="compact"
           variant="ambient"
@@ -705,16 +722,19 @@ export const EntityInspector: React.FC<{
           disabled={!canForward}
           onClick={onForward}
         />
+        </>
+        ) : null}
+        <span className="ext-inspector__eyebrow">{kindLabel}</span>
         <span className="ext-inspector__spacer" />
         <Button
           size="compact"
           variant="ambient"
+          iconOnly
           icon={List}
-          title="Reveal this item in the inventory list"
+          aria-label="Show in the list"
+          title="Show this in the list"
           onClick={() => onShowInInventory(showTarget)}
-        >
-          Show in inventory
-        </Button>
+        />
         <Button
           size="compact"
           variant="ambient"
@@ -753,26 +773,24 @@ export const EntityInspector: React.FC<{
 
       <header className="ext-inspector__head">
         <div className="ext-inspector__title">
+          {!extension && !provider && row.official ? (
+            row.verified ? (
+              <ShieldCheck size={15} className="facet-glyph facet-glyph--ok" aria-label="Verified" />
+            ) : (
+              <ShieldAlert size={15} className="facet-glyph facet-glyph--warn" aria-label="Unverified" />
+            )
+          ) : null}
           <strong>{title}</strong>
-          <Badge tone={state.tone}>{state.label}</Badge>
+          {/* The switch already says on or off; a word appears only when something needs a look. */}
+          {state.tone === 'warning' ? <Badge tone={state.tone}>{state.label}</Badge> : null}
           {!extension && !provider ? (
             <span className="ext-drawer__badges">
-              {row.official ? (
-                <Badge tone={row.verified ? 'success' : 'warning'}>
-                  {row.verified ? 'verified' : 'unverified'}
-                </Badge>
-              ) : (
-                <Badge>added by you</Badge>
-              )}
+              {!row.official ? <Badge>added by you</Badge> : null}
               {row.adult ? <Badge tone="warning">18+</Badge> : null}
             </span>
           ) : null}
         </div>
       </header>
-
-      <p className="ext-inspector__origin">
-        {kindLabel}
-      </p>
 
       {resolution.missing ? (
         <div className="ext-inspector__body">

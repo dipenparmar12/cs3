@@ -7,6 +7,7 @@ import {
   contentChoices,
   contentColumn,
   languageChoices,
+  languageCodeForLabel,
   languageColumn,
   languageLabel,
   repositoryColumn,
@@ -113,4 +114,10 @@ test("the Filters button counts each chosen value, and a state other than any", 
     browseFilterCount({ status: 'installed', languages: new Set(['en', 'hi']), categories: new Set(['Anime']), tags: new Set(['MOVIE']) }),
     5
   );
+});
+
+test('a language label maps back to its code, so a cell can show the right flag', () => {
+  assert.equal(languageCodeForLabel('English'), 'en');
+  assert.equal(languageCodeForLabel(' hindi '), 'hi');
+  assert.equal(languageCodeForLabel(languageLabel('ja')), 'ja');
 });

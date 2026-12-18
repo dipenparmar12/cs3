@@ -29,7 +29,7 @@
   grid-column: 1 / -1;
 }
 
-.region-picker__item input:disabled + span {
+.region-picker__item input:disabled ~ span {
   opacity: 0.75;
 }
 
@@ -177,3 +177,8 @@
   color: var(--text-main);
   font-weight: 600;
 }
+
+/* A flag for a one-country region, a globe for a wider one. */
+.region-picker__icon { display: inline-flex; align-items: center; justify-content: center; width: 18px; flex: 0 0 auto; }
+.region-picker__glyph { color: var(--text-subtle); }
+.region-picker__item.is-checked .region-picker__glyph { color: var(--accent-light); }
