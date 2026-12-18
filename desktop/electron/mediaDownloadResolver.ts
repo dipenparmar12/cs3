@@ -3,6 +3,7 @@ import os from 'os';
 import type { DownloadTask } from '../src/types/download';
 import { Aria2Engine } from './aria2Engine';
 import { variantPathSegment } from '../src/utils/downloadIdentity.ts';
+import { videoContainerOf } from '../src/utils/mediaContainers.ts';
 import { appStorage } from './storage/appStorage.ts';
 
 export class MediaDownloadResolver {
@@ -55,8 +56,8 @@ export class MediaDownloadResolver {
     // overwrites this path at that point.
     if (url.startsWith('magnet:') || /^[a-f0-9]{40}$/i.test(url)) return '.mp4';
 
-    const match = clean.match(/\.(mp4|mkv|avi|mov|m4v|webm|ts|m2ts|flv|wmv|mpg|mpeg)$/i);
-    return match ? `.${match[1].toLowerCase()}` : '.mp4';
+    const container = videoContainerOf(clean);
+    return container ? `.${container}` : '.mp4';
   }
 
   /**

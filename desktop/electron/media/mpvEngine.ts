@@ -15,6 +15,7 @@ import { scopedLogger } from '../logging/logger.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { COALESCE_MS, isSignificantChange } from './mpvEmitPolicy.ts';
 import { appStorage } from '../storage/appStorage.ts';
+import { MPV_DEFAULT_AUDIO, audioAtLaunch, rememberObserved, rememberRequested, type MpvAudio } from './mpvAudioState.ts';
 
 /** `sun_path` is 104 bytes on macOS and 108 on Linux; leave room for the terminator. */
 const MAX_SOCKET_PATH_BYTES = 100;
@@ -256,6 +257,13 @@ export class MpvEngine {
 
   /** Last known value of every observed property, keyed by mpv's own name. */
   private properties = new Map<string, unknown>();
+  /**
+   * Volume, mute and speed, kept outside {@link properties} because that map is
+   * cleared on every `loadfile` and every exit, and mpv does not report an
+   * unchanged level again. Reading them from the map made the snapshot say 0
+   * after a clear, which the player saved as the viewer's volume (#52).
+   */
+  private audio: MpvAudio = { ...MPV_DEFAULT_AUDIO };
   private currentSubtitleProperties: Record<string, unknown> | null = null;
   private state: MpvSnapshot['state'] = 'idle';
   private lastLoggedState: MpvSnapshot['state'] | null = null;
@@ -434,6 +442,10 @@ export class MpvEngine {
     this.state = 'loading';
 
     if (!this.process) {
+      // Only the volume is a launch argument; mute and speed go per file below.
+      this.audio = audioAtLaunch({
+        volume: typeof request.volume === 'number' ? clampVolume(request.volume) : undefined,
+      });
       const started = await this.launch(binary, request);
       if (!started.ok) {
         /**
@@ -450,6 +462,15 @@ export class MpvEngine {
     this.sessionId = String(this.nextSession++);
     this.properties.clear();
     this.startedAt = Date.now();
+    // The per-file options `loadfileOptions` is about to send. A reused process
+    // keeps its volume: `loadfile` does not change it.
+    this.audio = rememberRequested(this.audio, {
+      muted: typeof request.muted === 'boolean' ? request.muted : undefined,
+      speed:
+        typeof request.speed === 'number' && Number.isFinite(request.speed)
+          ? Math.max(0.25, Math.min(4, request.speed))
+          : undefined,
+    });
 
     const result = await this.command([
       'loadfile',
@@ -948,7 +969,10 @@ export class MpvEngine {
   private handleEvent(frame: Record<string, unknown>): void {
     switch (frame.event) {
       case 'property-change': {
-        if (typeof frame.name === 'string') this.properties.set(frame.name, frame.data);
+        if (typeof frame.name === 'string') {
+          this.properties.set(frame.name, frame.data);
+          this.audio = rememberObserved(this.audio, frame.name, frame.data);
+        }
         this.deriveState();
         this.emit();
         break;
@@ -1158,9 +1182,10 @@ export class MpvEngine {
       cachedBytes: this.cachedByteCount(),
       cacheSpeedBytes: this.numberProperty('cache-speed'),
       paused: this.properties.get('pause') === true,
-      volume: this.numberProperty('volume'),
-      muted: this.properties.get('mute') === true,
-      speed: this.numberProperty('speed') || 1,
+      // Last known, not last observed this session: see `audio`.
+      volume: this.audio.volume,
+      muted: this.audio.muted,
+      speed: this.audio.speed,
       fullscreen: this.properties.get('fullscreen') === true,
 
       width: typeof params?.w === 'number' ? (params.w as number) : 0,
@@ -1354,15 +1379,20 @@ export class MpvEngine {
   }
 
   public setVolume(volume: number): Promise<MpvCommandResult> {
-    return this.command(['set_property', 'volume', clampVolume(volume)]);
+    const level = clampVolume(volume);
+    if (this.process) this.audio = rememberRequested(this.audio, { volume: level });
+    return this.command(['set_property', 'volume', level]);
   }
 
   public setMuted(muted: boolean): Promise<MpvCommandResult> {
+    if (this.process) this.audio = rememberRequested(this.audio, { muted });
     return this.command(['set_property', 'mute', muted]);
   }
 
   public setSpeed(speed: number): Promise<MpvCommandResult> {
-    return this.command(['set_property', 'speed', Math.max(0.25, Math.min(4, speed))]);
+    const rate = Math.max(0.25, Math.min(4, speed));
+    if (this.process) this.audio = rememberRequested(this.audio, { speed: rate });
+    return this.command(['set_property', 'speed', rate]);
   }
 
   /**
