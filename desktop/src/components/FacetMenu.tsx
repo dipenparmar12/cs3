@@ -55,6 +55,14 @@ interface CommonProps {
   loading?: boolean;
   /** Said when there are no options at all. */
   emptyLabel?: string;
+  /**
+   * The trigger's words when nothing is chosen, where `label` is already on
+   * screen beside it (a table's column heading): "All" rather than "Language"
+   * under "Language". `label` still names the menu and the "· 2" count.
+   */
+  placeholder?: string;
+  /** Extra class on the wrapper, e.g. `facet--fill` to fill a table cell. */
+  className?: string;
 }
 
 type FacetMenuProps =
@@ -62,7 +70,7 @@ type FacetMenuProps =
   | (CommonProps & { multiple: true; value: string[]; onChange: (value: string[]) => void });
 
 export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
-  const { label, options, allValue = 'all', allLabel, icon, searchable, title, loading, emptyLabel } = props;
+  const { label, options, allValue = 'all', allLabel, icon, searchable, title, loading, emptyLabel, placeholder, className } = props;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wrapper = useRef<HTMLDivElement | null>(null);
@@ -117,7 +125,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
   })();
 
   const triggerText = (() => {
-    if (!active) return label;
+    if (!active) return placeholder ?? label;
     if (props.multiple) {
       const first = options.find((option) => option.value === props.value[0]);
       return props.value.length === 1 ? (first?.label ?? props.value[0]) : `${label} · ${props.value.length}`;
@@ -173,7 +181,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
   };
 
   return (
-    <div className="facet" ref={wrapper}>
+    <div className={className ? `facet ${className}` : 'facet'} ref={wrapper}>
       <button
         ref={trigger}
         type="button"

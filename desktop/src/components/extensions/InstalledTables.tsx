@@ -370,6 +370,7 @@ export const RepositoriesTable: React.FC<{
         id: 'actions',
         label: 'Actions',
         sortable: false,
+        filter: false,
         align: 'right',
         locked: true,
         value: () => null,
