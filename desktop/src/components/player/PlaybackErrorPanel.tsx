@@ -18,6 +18,7 @@ import { ExternalPlayerFallback } from './ExternalPlayerFallback';
 import { provenanceChain, sourceAddress, type SourceProvenance } from '../../utils/sourceExport';
 import { plainMessage } from '../../utils/experienceMode';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
+import { useSettledPhase } from './useSettledPhase';
 
 /**
  * The one surface shown when a stream will not play.
@@ -42,7 +43,7 @@ import { useIsDeveloper } from '../../utils/ExperienceModeContext';
  * film: download it, try another source, convert it, hand it to another player.
  */
 
-export const PlaybackErrorPanel: React.FC<{
+type PlaybackErrorPanelProps = {
   message: string;
   title: string;
   episodeTitle?: string;
@@ -62,7 +63,27 @@ export const PlaybackErrorPanel: React.FC<{
   onChooseAnother: () => void;
   /** Forces the ffmpeg ladder in this window. Only meaningful off the native engine. */
   onConvertHere?: () => void;
-}> = ({
+};
+
+/**
+ * Holds the card back for a moment. A failed source is usually followed at once
+ * by the next attempt, and drawing "This source would not play" for that beat
+ * is the flicker; only an error that stays is shown.
+ */
+export const PlaybackErrorPanel: React.FC<PlaybackErrorPanelProps> = (props) => {
+  const shown = useSettledPhase<'error' | 'wait'>('error', 'wait', 1400, props.message);
+  if (shown === 'wait') {
+    return (
+      <div className="player__overlay player__overlay--simple">
+        <Loader2 className="spin" size={32} />
+        <p>Trying another way to play this…</p>
+      </div>
+    );
+  }
+  return <PlaybackErrorCard {...props} />;
+};
+
+const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
   message,
   title,
   episodeTitle,

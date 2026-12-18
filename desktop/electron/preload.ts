@@ -517,7 +517,8 @@ export interface CloudStreamElectronAPI {
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
   playbackSelectSource: (
     sessionId: string,
-    infoHash: string
+    infoHash: string,
+    options?: { failover?: boolean }
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
   /** Refresh, continue within the selected scope, or retry unsuccessful providers. */
   playbackRefreshSources: (
@@ -2329,8 +2330,8 @@ const api: CloudStreamElectronAPI = {
   reportRendererError: (failure, stack) => ipcRenderer.invoke('telemetry:rendererError', failure, stack),
   skipPlaybackSource: (sessionId, reason, verdict, failedHash) =>
     ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict, failedHash),
-  playbackSelectSource: (sessionId, infoHash) =>
-    ipcRenderer.invoke('playback:selectSource', sessionId, infoHash),
+  playbackSelectSource: (sessionId, infoHash, options) =>
+    ipcRenderer.invoke('playback:selectSource', sessionId, infoHash, options),
   playbackRefreshSources: (sessionId, widen, origin, removeOnly) =>
     ipcRenderer.invoke('playback:refreshSources', sessionId, widen ?? false, origin, removeOnly ?? false),
   startSourceDiscovery: (request, title, episodeTitle, options) =>
