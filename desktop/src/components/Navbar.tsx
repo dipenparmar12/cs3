@@ -21,6 +21,7 @@ import { useSessionState } from '../utils/useSessionState';
 import type { SavedSearchSummary } from '../../electron/savedSearches';
 import { mergeHistoryAndSaved } from '../utils/searchHistoryMerge';
 import { ProfileMenu } from './profiles/ProfileMenu';
+import { exactFromSuggestion, pickedQueryText } from '../utils/pickedTitle';
 import { Button } from './ui';
 
 interface NavbarProps {
@@ -310,7 +311,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     (text: string, exact?: ExactMedia) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      setQuery(trimmed);
+      // A pinned search keeps its year on show: the box reads "Dashavatar 2008",
+      // not the bare title, while providers are still asked for the title.
+      setQuery(exact ? pickedQueryText(trimmed, exact.year) : trimmed);
       setSuggestOpen(false);
       setHighlightedKey(null);
       inputRef.current?.blur();
@@ -348,16 +351,11 @@ export const Navbar: React.FC<NavbarProps> = ({
    */
   const pickSuggestion = useCallback(
     (suggestion: SearchSuggestion) => {
-      runSearch(suggestion.title, {
-        title: suggestion.title,
-        year: suggestion.year,
-        type: suggestion.type,
-        imdbId: suggestion.imdbId,
-        url: suggestion.url,
-        posterUrl: suggestion.posterUrl,
-      });
+      // Every row the catalogues returned, hidden ones included: a namesake the
+      // viewer cannot see still makes a year-less provider row ambiguous.
+      runSearch(suggestion.title, exactFromSuggestion(suggestion, suggestions));
     },
-    [runSearch]
+    [runSearch, suggestions]
   );
 
   const pickEntity = useCallback(

@@ -10,7 +10,7 @@ import {
   type ResultMenuActions,
 } from '../components/search/ResultContextMenu';
 import { useFlash } from '../utils/useFlash';
-import { groupResults, isBareGroup, isRelevant, type ResultGroup, type ResultGroupId } from '../utils/resultGroups';
+import { groupResults, isBareGroup, isFoldedGroup, isRelevant, onlyCatalogueRow, type ResultGroup, type ResultGroupId } from '../utils/resultGroups';
 import type { SearchSnapshot, SearchSourceOutcome } from '../../electron/searchSession';
 import { AlertTriangle, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, Eye, EyeOff, Filter, Loader2, MoreHorizontal, RotateCcw, RotateCw, Search, SearchX, Server, Target, Trash2, Wrench, X } from 'lucide-react';
 import { PosterCard } from '../components/PosterCard';
@@ -464,7 +464,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   const onToggleGroup = useCallback(
     (id: ResultGroupId) => {
-      const fallback = id !== 'other';
+      const fallback = !isFoldedGroup(id);
       onUiChange((current) => ({
         ...current,
         openGroups: { ...current.openGroups, [id]: !(current.openGroups[id] ?? fallback) },
@@ -578,7 +578,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const sourceOptions = useMemo<FacetOption[]>(() => {
     const stats = new Map<string, { total: number; matched: number }>();
     for (const item of results) {
-      const relevant = Boolean(item.isExactMatch) || isRelevant(item, activeQuery);
+      const relevant = Boolean(item.isExactMatch || item.isPossibleMatch) || isRelevant(item, activeQuery);
       for (const name of sourcesOf(item)) {
         const entry = stats.get(name) ?? { total: 0, matched: 0 };
         entry.total += 1;
@@ -1030,7 +1030,9 @@ const ResultGrid: React.FC<{
     );
   }
 
-  const hasOther = groups.some((group) => group.id === 'other');
+  const hasOther = groups.some((group) => isFoldedGroup(group.id));
+  /** The infinite-scroll tail goes above the first folded group, so matches stay together. */
+  const tailBefore = groups.find((group) => isFoldedGroup(group.id))?.id;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
@@ -1038,9 +1040,9 @@ const ResultGrid: React.FC<{
         const open = openGroups[group.id] ?? group.defaultOpen;
         return (
           <React.Fragment key={group.id}>
-            {group.id === 'other' && tail}
+            {group.id === tailBefore && tail}
             <section
-              className={group.id === 'other' && !open ? 'search-other' : undefined}
+              className={isFoldedGroup(group.id) && !open ? 'search-other' : undefined}
               style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
             >
             <div className="search-section">
@@ -1056,7 +1058,7 @@ const ResultGrid: React.FC<{
                 ) : (
                   <Search size={15} style={{ color: 'var(--text-subtle)' }} />
                 )}
-                <h3 className={group.id === 'other' && open ? 'search-section__muted' : undefined}>
+                <h3 className={isFoldedGroup(group.id) && open ? 'search-section__muted' : undefined}>
                   {group.label}
                 </h3>
                 <span className="search-group__count">{group.items.length}</span>
@@ -1064,6 +1066,21 @@ const ResultGrid: React.FC<{
 
               {group.id === 'chosen' && (
                 <span className="chip search-section__chip">Chosen from suggestions</span>
+              )}
+              {group.id === 'chosen' && onlyCatalogueRow(group) && (
+                <span className="search-group__note">
+                  No provider has confirmed this release yet. Opening it looks for sources by title and year.
+                </span>
+              )}
+              {group.id === 'possible' && (
+                <span className="search-group__note">
+                  These sources don&apos;t say which year, so some may be another title with this name.
+                </span>
+              )}
+              {group.id === 'otherWorks' && open && (
+                <span className="search-group__note">
+                  Other titles with this name, not the one you picked.
+                </span>
               )}
               {group.id === 'other' && open && (
                 <span className="search-group__note">
@@ -1078,11 +1095,13 @@ const ResultGrid: React.FC<{
               a preview of what is inside and a plain "Show all" is what makes
               these rows (often the same work under another name) reachable.
             */}
-            {group.id === 'other' && !open && (
+            {isFoldedGroup(group.id) && !open && (
               <div className="search-other__body">
                 <p className="search-other__note">
-                  These sources answered with titles that don&apos;t match what you typed. Often the
-                  same film or show under another name, a translation or a related release.
+                  {group.id === 'otherWorks'
+                    ? 'Other titles with this name, from a different year than the one you picked.'
+                    : <>These sources answered with titles that don&apos;t match what you typed. Often the
+                  same film or show under another name, a translation or a related release.</>}
                 </p>
                 <div className="search-other__preview" aria-label="Preview">
                   {[...group.items.filter((i) => i.posterUrl), ...group.items.filter((i) => !i.posterUrl)]
