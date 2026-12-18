@@ -56,7 +56,8 @@ export interface DataColumn<T> extends ModelColumn<T> {
    * The screen's own control for this column, used in place of the table's
    * filter: Browse filters by language through its own menu, which also
    * narrows its details panel. `place` says where it is drawn: `chips` (the
-   * Filters row) or `header` (under the column heading in the table view).
+   * Filters row) or `header` (the small filter button beside the column's
+   * heading in the table view; pass `trigger="icon"` to `FacetMenu`).
    */
   filterControl?: (place: 'chips' | 'header') => React.ReactNode;
 }
@@ -67,17 +68,19 @@ const isInteractive = (target: EventTarget | null) =>
   target instanceof Element && target.closest(INTERACTIVE) !== null;
 
 /**
- * A free-text column filter, drawn as a chip like every other filter: the
+ * A free-text column filter, drawn as a chip like every other filter (or, beside
+ * a column heading, as the same small filter button a list column has): the
  * text box opens under it. A box sitting permanently in the Filters row read as
  * a second search field — the first thing a viewer asked to be removed — while
  * a chip says what it narrows ("Providers contains…") and stays one row high.
  */
-const TextFacet: React.FC<{ label: string; value: string; numeric?: boolean; onChange: (next: string) => void }> = ({
-  label,
-  value,
-  numeric,
-  onChange,
-}) => {
+const TextFacet: React.FC<{
+  label: string;
+  value: string;
+  numeric?: boolean;
+  iconOnly?: boolean;
+  onChange: (next: string) => void;
+}> = ({ label, value, numeric, iconOnly, onChange }) => {
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -86,35 +89,50 @@ const TextFacet: React.FC<{ label: string; value: string; numeric?: boolean; onC
   useDismissable(open, wrapper, close, [panel]);
   const active = value.trim() !== '';
   return (
-    <div className="facet" ref={wrapper}>
-      <button
-        ref={trigger}
-        type="button"
-        className={`facet__trigger${active ? ' facet__trigger--active' : ''}`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        title={`Filter ${label.toLowerCase()} by text`}
-        onClick={() => setOpen((on) => !on)}
-      >
-        <span className="facet__icon"><TextSearch size={12} aria-hidden /></span>
-        <span className="facet__value">{active ? `${label}: ${value}` : label}</span>
-        {active ? (
-          <span
-            className="facet__clear"
-            role="button"
-            tabIndex={-1}
-            aria-label={`Clear ${label} filter`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onChange('');
-            }}
-          >
-            <X size={11} />
-          </span>
-        ) : (
-          <ChevronDown size={12} />
-        )}
-      </button>
+    <div className={iconOnly ? 'facet facet--icon' : 'facet'} ref={wrapper}>
+      {iconOnly ? (
+        <button
+          ref={trigger}
+          type="button"
+          className={`facet__icon-trigger${active ? ' facet__icon-trigger--active' : ''}`}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label={active ? `${label} filter: ${value}` : `Filter ${label.toLowerCase()}`}
+          title={active ? `${label}: ${value}` : `Filter ${label.toLowerCase()}`}
+          onClick={() => setOpen((on) => !on)}
+        >
+          <ListFilter size={12} aria-hidden />
+        </button>
+      ) : (
+        <button
+          ref={trigger}
+          type="button"
+          className={`facet__trigger${active ? ' facet__trigger--active' : ''}`}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          title={`Filter ${label.toLowerCase()} by text`}
+          onClick={() => setOpen((on) => !on)}
+        >
+          <span className="facet__icon"><TextSearch size={12} aria-hidden /></span>
+          <span className="facet__value">{active ? `${label}: ${value}` : label}</span>
+          {active ? (
+            <span
+              className="facet__clear"
+              role="button"
+              tabIndex={-1}
+              aria-label={`Clear ${label} filter`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onChange('');
+              }}
+            >
+              <X size={11} />
+            </span>
+          ) : (
+            <ChevronDown size={12} />
+          )}
+        </button>
+      )}
       {open ? (
         <PopoverPortal
           anchor={trigger}
@@ -423,8 +441,7 @@ export function DataTable<T>({
         <FacetMenu
           multiple
           label={column.label}
-          placeholder={place === 'header' ? 'All' : undefined}
-          className={place === 'header' ? 'facet--fill' : undefined}
+          trigger={place === 'header' ? 'icon' : 'chip'}
           value={splitChoices(filters[column.id] ?? '')}
           onChange={(values) => setFilter(column.id, joinChoices(values))}
           options={choiceCounts(rows, column).map(({ value, count }) => ({
@@ -438,18 +455,9 @@ export function DataTable<T>({
     }
     if (column.filter !== 'text') return null;
     const numeric = rows.some((row) => typeof column.value(row) === 'number');
-    return place === 'header' ? (
-      <SearchInput
-        variant="compact"
-        className="dt__head-filter"
-        label={`Filter ${column.label}`}
-        placeholder={numeric ? 'e.g. >2 or 1-5' : 'Filter…'}
-        title={numeric ? 'Type a number, or compare: >2, <=10, 1-5' : `Rows whose ${column.label.toLowerCase()} contains this`}
-        value={filters[column.id] ?? ''}
-        onChange={(next) => setFilter(column.id, next)}
-      />
-    ) : (
+    return (
       <TextFacet
+        iconOnly={place === 'header'}
         label={column.label}
         numeric={numeric}
         value={filters[column.id] ?? ''}
@@ -463,12 +471,11 @@ export function DataTable<T>({
    * where its column starts hidden.
    */
   const filterable = resolved.filter((c) => c.filterControl || c.filter);
-  // In the table view a shown column's filter sits under its heading; the Filters row keeps the rest.
-  const headerFilters =
-    view === 'table' && showFilters && shownColumns.some((c) => filterable.some((f) => f.id === c.id));
-  const chipColumns = headerFilters ? filterable.filter((c) => !visible.includes(c.id)) : filterable;
-  const hasChips = filterControls != null || chipColumns.length > 0;
-  const hasFilters = filterable.length > 0 || filterControls != null;
+  // In the table view a shown column filters from the button beside its heading, as it sorts
+  // from the heading itself; the Filters row keeps the screen's own menus and hidden columns.
+  const inHeading = (column: DataColumn<T>) => view === 'table' && visible.includes(column.id);
+  const chipColumns = filterable.filter((c) => !inHeading(c));
+  const hasFilters = filterControls != null || chipColumns.length > 0;
   const clearAll = () => {
     setQuery('');
     setFilters({});
@@ -538,7 +545,7 @@ export function DataTable<T>({
         {hideViewSwitch || views.length < 2 ? null : <ViewSwitch value={view} onChange={chooseView} views={views} />}
       </div>
 
-      {showFilters && hasChips ? (
+      {showFilters && hasFilters ? (
         <div className="dt__facets">
           {filterControls}
           {chipColumns.map((column) => (
@@ -582,6 +589,7 @@ export function DataTable<T>({
               {shownColumns.map((column) => {
                 const active = sort?.by === column.id;
                 const sortable = column.sortable !== false;
+                const own = filterable.find((f) => f.id === column.id);
                 return (
                   <th
                     key={column.id}
@@ -589,35 +597,25 @@ export function DataTable<T>({
                     className={column.align === 'right' ? 'dt__right' : undefined}
                     aria-sort={active ? (sort?.order === 'asc' ? 'ascending' : 'descending') : undefined}
                   >
-                    {sortable ? (
-                      <button type="button" className="dt__head" onClick={() => toggleSort(column)}>
-                        {column.label}
-                        {active ? (
-                          sort?.order === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />
-                        ) : (
-                          <ChevronsUpDown size={12} className="dt__idle" aria-hidden />
-                        )}
-                      </button>
-                    ) : (
-                      column.label
-                    )}
+                    <span className="dt__th">
+                      {sortable ? (
+                        <button type="button" className="dt__head" onClick={() => toggleSort(column)}>
+                          {column.label}
+                          {active ? (
+                            sort?.order === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />
+                          ) : (
+                            <ChevronsUpDown size={12} className="dt__idle" aria-hidden />
+                          )}
+                        </button>
+                      ) : (
+                        column.label
+                      )}
+                      {own ? filterControl(own, 'header') : null}
+                    </span>
                   </th>
                 );
               })}
             </tr>
-            {headerFilters ? (
-              <tr className="dt__filters">
-                {selectable ? <th className="dt__check" aria-hidden /> : null}
-                {shownColumns.map((column) => {
-                  const own = filterable.find((f) => f.id === column.id);
-                  return (
-                    <th key={column.id} className={column.align === 'right' ? 'dt__right' : undefined}>
-                      {own ? filterControl(own, 'header') : null}
-                    </th>
-                  );
-                })}
-              </tr>
-            ) : null}
           </thead>
           <tbody>
             {shown.map((row) => {

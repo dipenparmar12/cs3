@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { Check, ChevronDown, ListFilter, Search, X } from 'lucide-react';
 import { useDismissable } from '../utils/useDismissable';
 import { PopoverPortal } from './ui/PopoverPortal';
 
@@ -56,13 +56,12 @@ interface CommonProps {
   /** Said when there are no options at all. */
   emptyLabel?: string;
   /**
-   * The trigger's words when nothing is chosen, where `label` is already on
-   * screen beside it (a table's column heading): "All" rather than "Language"
-   * under "Language". `label` still names the menu and the "· 2" count.
+   * `chip` (default) shows the label and the choice. `icon` is the small filter
+   * button beside a table's column heading, where the heading already names it:
+   * it lights up and counts the picks when set, and is cleared from the menu's
+   * first row ("All …").
    */
-  placeholder?: string;
-  /** Extra class on the wrapper, e.g. `facet--fill` to fill a table cell. */
-  className?: string;
+  trigger?: 'chip' | 'icon';
 }
 
 type FacetMenuProps =
@@ -70,7 +69,7 @@ type FacetMenuProps =
   | (CommonProps & { multiple: true; value: string[]; onChange: (value: string[]) => void });
 
 export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
-  const { label, options, allValue = 'all', allLabel, icon, searchable, title, loading, emptyLabel, placeholder, className } = props;
+  const { label, options, allValue = 'all', allLabel, icon, searchable, title, loading, emptyLabel, trigger: triggerKind = 'chip' } = props;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wrapper = useRef<HTMLDivElement | null>(null);
@@ -125,7 +124,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
   })();
 
   const triggerText = (() => {
-    if (!active) return placeholder ?? label;
+    if (!active) return label;
     if (props.multiple) {
       const first = options.find((option) => option.value === props.value[0]);
       return props.value.length === 1 ? (first?.label ?? props.value[0]) : `${label} · ${props.value.length}`;
@@ -180,52 +179,72 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
     );
   };
 
-  return (
-    <div className={className ? `facet ${className}` : 'facet'} ref={wrapper}>
-      <button
-        ref={trigger}
-        type="button"
-        className={`facet__trigger${active ? ' facet__trigger--active' : ''}`}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            setOpen(true);
-            requestAnimationFrame(() =>
-              withSearch ? list.current?.querySelector<HTMLInputElement>('input')?.focus() : focusOption(0)
-            );
-          } else if (event.key === 'Escape' && open) {
-            event.stopPropagation();
-            close(true);
-          }
-        }}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        title={title ?? label}
-      >
-        {triggerIcon ? <span className="facet__icon">{triggerIcon}</span> : null}
-        <span className="facet__value">{triggerText}</span>
-        {active ? (
-          // Clearing is the most likely next action once a facet is set, so it
-          // is on the chip rather than inside the menu it would have to reopen.
-          <span
-            className="facet__clear"
-            role="button"
-            tabIndex={-1}
-            aria-label={`Clear ${label} filter`}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (props.multiple) props.onChange([]);
-              else props.onChange(allValue);
-            }}
-          >
-            <X size={11} />
-          </span>
-        ) : (
-          <ChevronDown size={12} />
-        )}
-      </button>
+  const onTriggerKey = (event: React.KeyboardEvent) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setOpen(true);
+      requestAnimationFrame(() =>
+        withSearch ? list.current?.querySelector<HTMLInputElement>('input')?.focus() : focusOption(0)
+      );
+    } else if (event.key === 'Escape' && open) {
+      event.stopPropagation();
+      close(true);
+    }
+  };
 
+  return (
+    <div className={triggerKind === 'icon' ? 'facet facet--icon' : 'facet'} ref={wrapper}>
+      {triggerKind === 'icon' ? (
+        <button
+          ref={trigger}
+          type="button"
+          className={`facet__icon-trigger${active ? ' facet__icon-trigger--active' : ''}`}
+          onClick={() => setOpen((value) => !value)}
+          onKeyDown={onTriggerKey}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-label={active ? `${label} filter: ${triggerText}` : `Filter ${label.toLowerCase()}`}
+          title={active ? `${label}: ${triggerText}` : `Filter ${label.toLowerCase()}`}
+        >
+          <ListFilter size={12} aria-hidden />
+          {active && props.multiple && props.value.length > 1 ? (
+            <span className="facet__icon-count">{props.value.length}</span>
+          ) : null}
+        </button>
+      ) : (
+        <button
+          ref={trigger}
+          type="button"
+          className={`facet__trigger${active ? ' facet__trigger--active' : ''}`}
+          onClick={() => setOpen((value) => !value)}
+          onKeyDown={onTriggerKey}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          title={title ?? label}
+        >
+          {triggerIcon ? <span className="facet__icon">{triggerIcon}</span> : null}
+          <span className="facet__value">{triggerText}</span>
+          {active ? (
+            // Clearing is the most likely next action once a facet is set, so it
+            // is on the chip rather than inside the menu it would have to reopen.
+            <span
+              className="facet__clear"
+              role="button"
+              tabIndex={-1}
+              aria-label={`Clear ${label} filter`}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (props.multiple) props.onChange([]);
+                else props.onChange(allValue);
+              }}
+            >
+              <X size={11} />
+            </span>
+          ) : (
+            <ChevronDown size={12} />
+          )}
+        </button>
+      )}
       {open && (
         <PopoverPortal
           anchor={trigger}

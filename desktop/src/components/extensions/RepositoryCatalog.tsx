@@ -67,8 +67,8 @@ interface RepositoryCatalogProps {
   /** All of Browse's filter menus (`ExtensionFilterMenus`), for the "Added by you" table's Filters row. */
   filterControls: React.ReactNode;
   /**
-   * The catalogue's menus, one per column it narrows, so each sits under its heading
-   * in the table view; `content` has no column and stays in the Filters row.
+   * The catalogue's menus, one per column it narrows, so each opens from the filter
+   * button beside its heading in the table view; `content` has no column and stays in the Filters row.
    */
   menus: {
     state(place: MenuPlace): React.ReactNode;
