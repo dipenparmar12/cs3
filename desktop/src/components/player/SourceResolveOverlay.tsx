@@ -6,6 +6,8 @@ import { plainMessage } from '../../utils/experienceMode';
 import { Button } from '../ui';
 import { useSettledPhase } from './useSettledPhase';
 import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
+import { failureSummary } from '../../utils/failureSummary';
+import { stageLabel } from '../../utils/resolveStage';
 
 /**
  * What the viewer sees between pressing play and the picture appearing.
@@ -53,44 +55,11 @@ interface SourceResolveOverlayProps extends SourceExpansionProps {
   tried?: number;
   /** A provider whose links are being asked for again, by name. */
   refreshingOrigin?: string;
+  /** The source being started is the one that played last time. */
+  restoring?: boolean;
   /** Starts the whole attempt again. Standard mode's "Try again". */
   onRestart?: () => void;
   onBack: () => void;
-}
-
-/**
- * What the wait is called.
- *
- * The stages this app goes through are real and each one is a different thing
- * to be waiting on — a scope being resolved, fifteen scrapers answering, a
- * swarm producing leading bytes. Naming them is the right thing to do for
- * whoever is debugging a source and the wrong thing to put in front of someone
- * who pressed play: "Connecting to the swarm" asks them to know what a swarm
- * is in order to understand that the film is starting.
- *
- * So each stage has both spellings, and neither is a lie — the standard one is
- * the same fact at a coarser grain.
- */
-function stageLabel(
-  phase: 'searching' | 'starting',
-  sourceCount: number,
-  isDeveloper: boolean,
-  tried = 0
-): string {
-  if (phase === 'starting') {
-    if (isDeveloper) return 'Connecting to the swarm…';
-    // The link being tried, as the Android player counts them. Once one has
-    // failed this is what says the app is moving on rather than stuck.
-    return tried > 0 && sourceCount > 0
-      ? `Trying link ${Math.min(tried + 1, sourceCount)} of ${sourceCount}…`
-      : 'Starting…';
-  }
-  if (sourceCount > 0) {
-    return isDeveloper
-      ? `${sourceCount} source${sourceCount === 1 ? '' : 's'} found`
-      : `${sourceCount} link${sourceCount === 1 ? '' : 's'} found`;
-  }
-  return isDeveloper ? 'Searching for sources…' : 'Finding links…';
 }
 
 /** The failed attempts, one line per distinct reason, with who produced them. */
@@ -134,6 +103,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   retryingElsewhere,
   tried = 0,
   refreshingOrigin,
+  restoring = false,
   onRestart,
   onBack,
 }) => {
@@ -144,6 +114,14 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   );
   const stop = !searchDone && onCancelSearch && (
     <Button onClick={onCancelSearch}>Stop search</Button>
+  );
+  // A stop after one or a few sources leaves the rest to walk: one tap does it
+  // (the app's walk, so a failure moves on rather than stopping again).
+  const failure = failureSummary({ listed: sources.length, tried, attempts: attempts.length });
+  const tryOthers = phase === 'error' && failure.untried > 0 && (
+    <Button variant="prominent" icon={Play} onClick={onPlayNow}>
+      Try the other {failure.untried}
+    </Button>
   );
   if (!isDeveloper) {
     const heading = episodeTitle ? `${title} — ${episodeTitle}` : title;
@@ -160,7 +138,8 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
           <div className="player__overlay-actions">
             {expansion}
             {stop}
-            <Button variant="prominent" icon={RefreshCw} onClick={onRestart ?? onRetry}>Try again</Button>
+            {tryOthers}
+            <Button variant={tryOthers ? 'default' : 'prominent'} icon={RefreshCw} onClick={onRestart ?? onRetry}>Try again</Button>
             {sources.length > 0 && (
               <Button icon={ListVideo} onClick={onOpenSources}>Choose a link</Button>
             )}
@@ -173,7 +152,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
     return (
       <div className="player__overlay player__overlay--simple">
         {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
-        <p>{stageLabel(phase, sources.length, false, tried)}</p>
+        <p>{stageLabel(phase, sources.length, false, { tried, restoring, searched })}</p>
         <span className="muted">{heading}</span>
         {refreshingOrigin ? (
           // The provider that played before is asked first: say so, because a
@@ -219,11 +198,10 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   // every action, because the stop is the information.
   if (phase === 'error') {
     const groups = summariseAttempts(attempts);
-    const total = Math.max(sources.length, attempts.length);
     return (
       <div className="player__overlay">
         <AlertTriangle size={36} />
-        <p>{attempts.length > 0 ? `None of the ${total} source${total === 1 ? '' : 's'} started` : 'Could not start playback'}</p>
+        <p>{failure.heading}</p>
         {/* The original, verbatim — `plainMessage` keeps it as `detail`. */}
         {error && attempts.length === 0 && <span className="muted">{plainMessage(error).detail}</span>}
 
@@ -242,8 +220,9 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
 
         {coverage && <span className="muted">{coverage}</span>}
         <div className="player__overlay-actions">
+          {tryOthers}
           {sources.length > 0 && (
-            <Button variant="prominent" icon={ListVideo} onClick={onOpenSources}>Choose a source ({sources.length})</Button>
+            <Button variant={tryOthers ? 'default' : 'prominent'} icon={ListVideo} onClick={onOpenSources}>Choose a source ({sources.length})</Button>
           )}
           <Button icon={RefreshCw} onClick={onRetry}>Search again</Button>
           {expansion}
@@ -260,7 +239,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
     <div className="player__overlay">
       {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
 
-      <p>{stageLabel(phase, sources.length, true)}</p>
+      <p>{stageLabel(phase, sources.length, true, { restoring, searched })}</p>
       {refreshingOrigin && <span className="muted"><RefreshCw size={12} /> Refreshing {refreshingOrigin}…</span>}
 
       <span className="muted">

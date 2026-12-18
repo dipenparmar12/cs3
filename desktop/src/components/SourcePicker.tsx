@@ -48,6 +48,7 @@ import {
 } from './player/sourceGroupFold';
 import { Button } from './ui';
 import { Chip } from './ui';
+import { StaleSourceList } from './StaleSourceList';
 
 export interface SourcePickerData {
   sources: TorrentResult[];
@@ -66,6 +67,8 @@ export interface SourcePickerData {
   /** The structured form of `emptyReason`, when the failure produced one. */
   diagnosis?: SourceDiagnosis;
   query: { title: string; season?: number; episode?: number; imdbId?: string };
+  /** Rows whose links went stale: listed under the live ones, never played as they are. */
+  staleSources?: TorrentResult[];
 }
 
 interface SourcePickerProps extends SourceExpansionProps {
@@ -298,6 +301,9 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             <div className="source-row__head">
               <strong className="source-row__title">{source.title}</strong>
               {index === 0 && <span className="source-row__best-tag">Best</span>}
+              {source.lifecycle === 'previously-played' && (
+                <span className="source-row__best-tag source-row__played-tag">Played before</span>
+              )}
             </div>
 
             <div className="source-row__meta">
@@ -775,6 +781,15 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
           </div>
         )}
 
+        {!isLoading && !searching && !error && data && data.sources.length === 0 && (
+          <StaleSourceList
+            className="source-picker__stale"
+            sources={data.staleSources ?? []}
+            onRefreshOrigin={onRefreshOrigin}
+            refreshingOrigin={refreshingOrigin}
+          />
+        )}
+
         {hasSources && data && (
           <>
             <SourceFilterBar
@@ -910,6 +925,11 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                   );
                 })
               )}
+              <StaleSourceList
+                sources={data.staleSources ?? []}
+                onRefreshOrigin={onRefreshOrigin}
+                refreshingOrigin={refreshingOrigin}
+              />
             </div>
           </>
         )}

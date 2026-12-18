@@ -315,6 +315,20 @@ export function orderedSourcesForWalk(sources: TorrentResult[]): TorrentResult[]
   return groupSourcesByOrigin(sortSources(sources, 'score')).flatMap((group) => group.sources);
 }
 
+/** Lifecycles whose link must be found again before anything plays it. */
+const STALE_LIFECYCLES: ReadonlySet<string> = new Set(['expired', 'temporarily-unavailable', 'failed']);
+
+/**
+ * True when a row may be started as it is.
+ *
+ * A cached row whose link expired or kept failing is shown so the viewer can
+ * see what was found before, but starting it would only fail: its provider is
+ * asked again first. Rows without a lifecycle are live discovery answers.
+ */
+export function isPlayableAsIs(source: TorrentResult): boolean {
+  return !source.lifecycle || !STALE_LIFECYCLES.has(source.lifecycle);
+}
+
 /**
  * Untried sources in visual order, starting immediately after `afterInfoHash`
  * and wrapping around to earlier untried rows once the bottom is reached.
@@ -333,8 +347,9 @@ export function nextCandidateSources(
     afterIndex >= 0
       ? [...ordered.slice(afterIndex + 1), ...ordered.slice(0, afterIndex)]
       : ordered;
+  // Never an automatic start for a row whose link is known to be stale.
   return rotated.filter((source) =>
-    source.infoHash ? !excluded.has(source.infoHash) : !options.requireInfoHash
+    isPlayableAsIs(source) && (source.infoHash ? !excluded.has(source.infoHash) : !options.requireInfoHash)
   );
 }
 
