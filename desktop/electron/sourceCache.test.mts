@@ -432,6 +432,47 @@ test('expired rows nobody has seen for a month age out, but played ones stay', (
   });
 });
 
+test('a row the cache reported as stale, written back, does not come back to life', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+  later(2 * HOUR, () => {
+    const stale = cache.peek(MEDIA).expired.slice(0, 3).map((s) => ({ ...s, lifecycle: 'expired' as const }));
+    // Something hands the picker's stale rows back to the cache as if found.
+    cache.write(MEDIA, stale);
+    const read = cache.peek(MEDIA);
+    assert.equal(read.fresh.length, 0, 'still expired, not given a fresh deadline');
+    assert.equal(read.expired.length, 33);
+    // A live row that happens to carry a lifecycle is stored without it.
+    cache.write(MEDIA, [{ ...row('Netflix', 'Odyssey', 9, 'z'), lifecycle: 'previously-played' }]);
+    const stored = cache.peek(MEDIA).fresh.find((s) => s.infoHash.endsWith('z9'));
+    assert.ok(stored);
+    assert.equal(stored.lifecycle, undefined);
+  });
+});
+
+test('Incognito: what a session finds is used, then gone after a restart', () => {
+  const store = stubDatastore();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cache = new SourceCache(store as any);
+  cache.write(MEDIA, batch('Netflix', 2));
+  const before = store.getString('source_cache_v1', '');
+
+  cache.setVolatileMode(true);
+  cache.write(MEDIA, batch('4K HD Hub', 4));
+  cache.recordSuccess(MEDIA, row('4K HD Hub', 'Odyssey', 0).infoHash);
+  // Within the session the new rows and the play are there.
+  assert.equal(cache.peek(MEDIA).fresh.length, 6);
+  assert.equal(cache.peek(MEDIA).lastPlayed?.provider, '4K HD Hub');
+  assert.equal(store.getString('source_cache_v1', ''), before, 'nothing reached the datastore');
+
+  // A restart is a new instance over the stored text.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const restarted = new SourceCache(store as any);
+  const read = restarted.peek(MEDIA);
+  assert.equal(read.fresh.length, 2);
+  assert.equal(read.lastPlayed, undefined, 'an Incognito play does not steer the next reopen');
+});
+
 // --- runner ----------------------------------------------------------------
 
 let failed = 0;

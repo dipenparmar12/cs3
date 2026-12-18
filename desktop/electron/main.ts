@@ -982,6 +982,14 @@ const providerRecommender = new ProviderRecommender(
 );
 pluginManager.setAnalytics(providerAnalytics);
 contentService.setAnalytics(providerAnalytics);
+// The reliability nudge on each source row uses the provider's standing only
+// when the viewer lets analytics shape ranking, the same switch as above.
+contentService.setProviderStanding((name) => {
+  const settings = providerAnalytics.getSettings();
+  if (!settings.enabled || !settings.applyToRanking) return null;
+  const { score, confidence } = providerRanking.score(name);
+  return { score, confidence };
+});
 downloadService.setAnalytics(providerAnalytics);
 // Stream failures are otherwise invisible: the request succeeded, and the break
 // happens minutes later with nothing watching.

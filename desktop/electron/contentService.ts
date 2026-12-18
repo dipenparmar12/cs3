@@ -33,7 +33,7 @@ import {
   parseExtensionUrl,
 } from './cs3/extensionAddress.ts';
 import type { AnalyticsSink, PluginManager } from './pluginManager';
-import { SourceCache, deadlineFromUrl } from './sourceCache';
+import { SourceCache, deadlineFromUrl, type CacheReadResult, type SourceEvidence } from './sourceCache';
 import { orderStaleProviders, refreshUntilFirst } from './cs3/staleRefresh.ts';
 import { MediaProxy } from './mediaProxy';
 import type { MediaTranscoder } from './mediaTranscoder';
@@ -82,6 +82,8 @@ import { describeError } from '../src/utils/errors.ts';
 import type { PageSnapshotStore } from './cs3/pageSnapshot.ts';
 import { tidyReleaseName } from '../src/utils/releaseName.ts';
 import { originOf } from '../src/utils/sourceFilter.ts';
+import { applyReliability, type ProviderStanding, type ReliabilityInput } from './cs3/sourceReliability.ts';
+import { staleRowsForPicker } from './cs3/staleRows.ts';
 import { extractSizeBytes } from '../src/utils/format.ts';
 
 /** The catalogue's answer to "what is this title", as `TitleEnricher` gives it. */
@@ -237,6 +239,17 @@ export interface SourceResponse {
    * having to press anything.
    */
   widenedAutomatically?: boolean;
+  /**
+   * Rows this title had before whose links have gone stale: expired, failing
+   * for now, or failed outright (`cs3/staleRows.ts`).
+   *
+   * Kept apart from `sources` on purpose. Every caller of `getSources` — the
+   * walk, the downloader, the prefetcher — takes `sources` as things that can
+   * start, and a dead link started as-is is the failure this exists to avoid.
+   * The picker lists these with a badge, and choosing one refreshes its
+   * provider for a working link to the same release.
+   */
+  stale?: TorrentResult[];
 }
 
 /** Extracts `?s=1&e=2` appended to episode URLs by the metadata provider. */
@@ -402,6 +415,33 @@ export class ContentService {
   /** Wired by `main.ts`; playback outcomes are counted from here onwards. */
   public setAnalytics(sink: AnalyticsSink): void {
     this.analytics = sink;
+  }
+
+  /**
+   * How a provider does across titles, for the reliability nudge on its rows.
+   * Wired by `main.ts` to `ProviderRanking.score`; answers null when the
+   * viewer has turned analytics off or out of ranking, so the nudge then rests
+   * on this title's own history alone.
+   */
+  private providerStanding: ((provider: string) => ProviderStanding | null) | null = null;
+
+  public setProviderStanding(lookup: (provider: string) => ProviderStanding | null): void {
+    this.providerStanding = lookup;
+  }
+
+  /** What reliability is judged on for one row: its own history here, then its provider's. */
+  private reliabilityInput(buckets: CacheReadResult[]): (source: TorrentResult) => ReliabilityInput | undefined {
+    const evidence: Record<string, SourceEvidence> = {};
+    for (const bucket of buckets) {
+      for (const [hash, entry] of Object.entries(bucket.evidence ?? {})) evidence[hash] ??= entry;
+    }
+    return (source) => {
+      const own = source.infoHash ? evidence[source.infoHash] : undefined;
+      const provider = source.indexerId === 'extension' && source.providerName
+        ? this.providerStanding?.(source.providerName) ?? null
+        : null;
+      return own || provider ? { ...own, provider } : undefined;
+    };
   }
 
   /** Creating a handle can succeed even for HTML or an expired URL. Wait for the player's progress report. */
@@ -1354,7 +1394,7 @@ export class ContentService {
       onProgress?.(progress);
     };
     try {
-      const response = await this.discover(request, tracked, options);
+      const response = await this.withHistory(request, await this.discover(request, tracked, options));
       finish({
         status: response.sources.length > 0 ? 'ok' : 'empty',
         sources: response.sources.length,
@@ -1366,6 +1406,45 @@ export class ContentService {
       finish({ status: 'threw', error: describeError(error) });
       this.keepPartial(request, partial);
       throw error;
+    }
+  }
+
+  /**
+   * Adds what this machine remembers to an answer: reliability on each row's
+   * score, and the rows whose links went stale as `stale`.
+   *
+   * After `discover` rather than inside it, so every way an answer is made
+   * (cache, search, refresh) gets the same treatment, and the cache-write
+   * paths inside it never see a stale row. A refresh of one provider
+   * (`onlyOrigin`) gets the reliability but no stale list: its caller merges
+   * it into a list that already has one. Never a reason to fail the answer.
+   */
+  private async withHistory(request: SourceQuery, response: SourceResponse): Promise<SourceResponse> {
+    try {
+      const base = stripQuery(request.mediaUrl);
+      if (!base || base.startsWith('magnet:')) return response;
+      const fromUrl = parseEpisodeParams(request.mediaUrl);
+      const season = request.season ?? fromUrl.season;
+      const episode = request.episode ?? fromUrl.episode;
+      const buckets = [this.cache.peek(base, season, episode), this.cache.peek(this.cacheUrlFor(base, 'all'), season, episode)];
+      const sources = applyReliability(response.sources, this.reliabilityInput(buckets));
+      if (request.onlyOrigin || !buckets.some((bucket) => bucket.expired.length)) return { ...response, sources };
+      const enabled = new Set(this.scope.resolveProviders(await this.plugins.listEnabledProviders()).allowed);
+      const eligibleIndexers = new Set(
+        this.scope.resolveIndexers(this.registry.getConfigs().filter((c) => c.enabled).map((c) => c.id)).allowed
+      );
+      // A stale row is only worth listing if choosing it can do something:
+      // its provider can still be asked for a fresh link.
+      const usable = (source: TorrentResult) => {
+        if (source.indexerId === 'extension') return Boolean(source.providerName && enabled.has(source.providerName));
+        if (source.indexerId.startsWith('native:')) return this.natives.handles(base);
+        return eligibleIndexers.has(source.indexerId);
+      };
+      const stale = staleRowsForPicker(buckets, sources, { usable });
+      return stale.length ? { ...response, sources, stale } : { ...response, sources };
+    } catch (error) {
+      log.warn('source_history_failed', { mediaId: request.mediaUrl, error: describeError(error) });
+      return response;
     }
   }
 
@@ -1497,6 +1576,11 @@ export class ContentService {
           source.infoHash === lastPlayed?.hash
             ? 2
             : buckets.some((bucket) => bucket.lifecycle?.[source.infoHash] === 'previously-played') ? 1 : 0;
+        // Reliability first, so the order the session auto-starts from (this
+        // progress event) is the same one the final answer carries.
+        const judged = applyReliability(sources, this.reliabilityInput(buckets))
+          .map((source) => (proven(source) > 0 ? { ...source, lifecycle: 'previously-played' as const } : source));
+        sources.splice(0, sources.length, ...judged);
         sources.sort((a, b) => proven(b) - proven(a));
         if (sources.length) {
           const hasBroad = broad.fresh.some((s) => seen.has(s.infoHash));

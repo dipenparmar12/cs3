@@ -13,6 +13,8 @@ import {
   foldTorrents,
   groupSourcesByOrigin,
   isFilterActive,
+  isPlayableAsIs,
+  nextCandidateSources,
   matchesLanguage,
   matchesSize,
 } from './sourceFilter.ts';
@@ -264,6 +266,21 @@ test('adjacentSources walks in SourcePanel grouped order, deduplicates, and boun
   assert.equal(atLast.currentIndex, 2);
   assert.equal(atLast.previous?.infoHash, 'a2');
   assert.equal(atLast.next, null);
+});
+
+test('a cached row whose link went stale is never an automatic candidate', () => {
+  const live = createSource({ infoHash: 'live', score: 10 });
+  const expired = createSource({ infoHash: 'old', score: 99, lifecycle: 'expired' });
+  const failing = createSource({ infoHash: 'bad', score: 98, lifecycle: 'failed' });
+  const flaky = createSource({ infoHash: 'flaky', score: 97, lifecycle: 'temporarily-unavailable' });
+  const played = createSource({ infoHash: 'played', score: 5, lifecycle: 'previously-played' });
+  const walk = nextCandidateSources([expired, failing, flaky, live, played], new Set()).map((s) => s.infoHash);
+  assert.deepEqual(walk.sort(), ['live', 'played']);
+  // Only stale rows: nothing to start, rather than starting a dead link.
+  assert.deepEqual(nextCandidateSources([expired], new Set()), []);
+  assert.equal(isPlayableAsIs(live), true);
+  assert.equal(isPlayableAsIs(played), true);
+  assert.equal(isPlayableAsIs(expired), false);
 });
 
 let failed = 0;
