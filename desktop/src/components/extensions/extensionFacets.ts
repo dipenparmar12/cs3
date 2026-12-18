@@ -96,6 +96,20 @@ export function languageLabel(code: string): string {
   return LANGUAGE_LABELS[canonical] ?? canonical.toUpperCase();
 }
 
+/**
+ * The code behind a display label, for drawing its flag: table filters hold
+ * labels ("Hindi"), Browse's menus hold codes ("hi"), and a flag needs the code.
+ * Unknown labels come back as written, lower-cased, which is already the code
+ * for anything `languageLabel` could only spell as its code ("GU" → "gu").
+ */
+export function languageCodeForLabel(label: string): string {
+  const wanted = label.trim().toLowerCase();
+  for (const [code, name] of Object.entries(LANGUAGE_LABELS)) {
+    if (name.toLowerCase() === wanted) return code;
+  }
+  return canonicalLanguageCode(wanted);
+}
+
 const unique = (values: string[]) => [...new Set(values)];
 
 /** The languages a declared value names, as their display labels ("Turkish (TR) / Multilingual" → Turkish, Multilingual). */

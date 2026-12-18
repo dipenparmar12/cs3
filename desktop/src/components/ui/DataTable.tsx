@@ -12,12 +12,14 @@
  * filter visibility are remembered per `name` for the viewer's profile.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3, LayoutGrid, List as ListIcon, ListFilter, Table2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, Columns3, Eye, LayoutGrid, List as ListIcon, ListFilter, Table2, TextSearch, X } from 'lucide-react';
 import { Button } from './Button';
 import { Checkbox } from './Choice';
 import { SearchInput } from './Field';
 import { FacetMenu } from '../FacetMenu';
 import { Menu, type MenuItem } from './Menu';
+import { PopoverPortal } from './PopoverPortal';
+import { useDismissable } from '../../utils/useDismissable';
 import { profileStorage } from '../../utils/profileStorage';
 import {
   choiceCounts,
@@ -45,7 +47,94 @@ export interface DataColumn<T> extends ModelColumn<T> {
   width?: string;
   /** Sort by this heading. Defaults to true. */
   sortable?: boolean;
+  /** A flag or icon for each choice of a `select` filter, drawn in its menu. */
+  choiceIcon?: (value: string) => React.ReactNode;
+  /** Track width in the list view (a CSS grid track). Defaults to an equal share. */
+  listWidth?: string;
 }
+
+/** Clicks on a control inside a row or card belong to the control, not the row. */
+const INTERACTIVE = 'button, a, input, select, textarea, label, [role="switch"], [role="checkbox"], [role="menu"], [role="listbox"]';
+const isInteractive = (target: EventTarget | null) =>
+  target instanceof Element && target.closest(INTERACTIVE) !== null;
+
+/**
+ * A free-text column filter, drawn as a chip like every other filter: the
+ * text box opens under it. A box sitting permanently in the Filters row read as
+ * a second search field — the first thing a viewer asked to be removed — while
+ * a chip says what it narrows ("Providers contains…") and stays one row high.
+ */
+const TextFacet: React.FC<{ label: string; value: string; onChange: (next: string) => void }> = ({
+  label,
+  value,
+  onChange,
+}) => {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismissable(open, wrapper, close, [panel]);
+  const active = value.trim() !== '';
+  return (
+    <div className="facet" ref={wrapper}>
+      <button
+        ref={trigger}
+        type="button"
+        className={`facet__trigger${active ? ' facet__trigger--active' : ''}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title={`Filter ${label.toLowerCase()} by text`}
+        onClick={() => setOpen((on) => !on)}
+      >
+        <span className="facet__icon"><TextSearch size={12} aria-hidden /></span>
+        <span className="facet__value">{active ? `${label}: ${value}` : label}</span>
+        {active ? (
+          <span
+            className="facet__clear"
+            role="button"
+            tabIndex={-1}
+            aria-label={`Clear ${label} filter`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onChange('');
+            }}
+          >
+            <X size={11} />
+          </span>
+        ) : (
+          <ChevronDown size={12} />
+        )}
+      </button>
+      {open ? (
+        <PopoverPortal
+          anchor={trigger}
+          align="start"
+          className="facet__menu facet__menu--text"
+          role="dialog"
+          aria-label={`Filter ${label}`}
+          ref={panel}
+        >
+          <SearchInput
+            variant="compact"
+            autoFocus
+            label={`${label} contains`}
+            placeholder={`${label} contains…`}
+            value={value}
+            onChange={onChange}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || (event.key === 'Escape' && !value)) {
+                event.preventDefault();
+                setOpen(false);
+                trigger.current?.focus();
+              }
+            }}
+          />
+        </PopoverPortal>
+      ) : null}
+    </div>
+  );
+};
 
 export type TableView = 'table' | 'list' | 'cards';
 const VIEW_LABEL: Record<TableView, { label: string; icon: typeof Table2 }> = {
@@ -323,15 +412,18 @@ export function DataTable<T>({
         label={column.label}
         value={splitChoices(filters[column.id] ?? '')}
         onChange={(values) => setFilter(column.id, joinChoices(values))}
-        options={choiceCounts(rows, column).map(({ value, count }) => ({ value, label: value, count }))}
+        options={choiceCounts(rows, column).map(({ value, count }) => ({
+          value,
+          label: value,
+          count,
+          icon: column.choiceIcon?.(value),
+        }))}
       />
     ) : column.filter === 'text' ? (
-      <input
-        className="dt__filter"
+      <TextFacet
+        label={column.label}
         value={filters[column.id] ?? ''}
-        placeholder={`Filter ${column.label.toLowerCase()}`}
-        aria-label={`Filter ${column.label}`}
-        onChange={(event) => setFilter(column.id, event.target.value)}
+        onChange={(next) => setFilter(column.id, next)}
       />
     ) : null;
   /*
@@ -350,6 +442,24 @@ export function DataTable<T>({
   const nothingMatches = `No ${noun} match. Clear the search or filters.`;
 
   const shown = processed.slice(0, limit);
+  /*
+   * List and card views: the first column is the title, right-aligned columns
+   * (switches, actions) sit at the trailing edge, everything else between.
+   * The list is one grid whose rows share its tracks (subgrid), so a switch is
+   * in the same place on every row however long the name before it is.
+   */
+  const [titleColumn, ...restColumns] = shownColumns;
+  const listMiddle = restColumns.filter((column) => column.align !== 'right');
+  const listTrailing = restColumns.filter((column) => column.align === 'right');
+  const listTemplate = [
+    selectable ? 'auto' : null,
+    'minmax(10rem, 1.6fr)',
+    ...listMiddle.map((column) => column.listWidth ?? 'minmax(0, 1fr)'),
+    onRowClick ? 'auto' : null,
+    ...listTrailing.map(() => 'auto'),
+  ]
+    .filter(Boolean)
+    .join(' ');
   const colSpan = shownColumns.length + (selectable ? 1 : 0);
 
   return (
@@ -396,10 +506,7 @@ export function DataTable<T>({
         <div className="dt__facets">
           {filterControls}
           {filterable.map((column) => (
-            <label key={column.id} className="dt__facet">
-              {column.filter === 'text' ? <span>{column.label}</span> : null}
-              {filterControl(column)}
-            </label>
+            <React.Fragment key={column.id}>{filterControl(column)}</React.Fragment>
           ))}
         </div>
       ) : null}
@@ -523,45 +630,107 @@ export function DataTable<T>({
               {allRows === 0 ? (emptyMessage ?? `No ${noun}.`) : nothingMatches}
             </p>
           ) : (
-            <ul className={view === 'cards' ? 'dt__cards' : 'dt__list'}>
+            <ul
+              className={view === 'cards' ? 'dt__cards' : 'dt__list'}
+              style={view === 'list' ? { gridTemplateColumns: listTemplate } : undefined}
+            >
               {shown.map((row) => {
                 const key = rowKey(row);
                 const disabled = rowDisabled?.(row) ?? false;
-                const [first, ...rest] = shownColumns;
                 const cls = [
                   view === 'cards' ? 'dt__card' : 'dt__item',
+                  view === 'cards' && renderCard ? 'dt__card--custom' : '',
+                  onRowClick ? 'dt__clickable' : '',
                   picked.includes(key) ? 'dt__row--picked' : '',
                   activeKey === key ? 'dt__row--active' : '',
                   flash === key ? 'dt__row--flash' : '',
                   rowClassName?.(row) ?? '',
                 ].filter(Boolean).join(' ');
-                const title = first ? (first.render ? first.render(row) : (first.value(row) ?? '—')) : null;
+                const cell = (column: DataColumn<T>) =>
+                  column.render ? column.render(row) : (column.value(row) ?? '—');
+                const title = titleColumn ? cell(titleColumn) : null;
+                const check = selectable ? (
+                  disabled ? (
+                    <span className="dt__check-gap" />
+                  ) : (
+                    <Checkbox
+                      checked={selected.has(key)}
+                      onChange={(on) => toggleRow(key, on)}
+                      label={<span className="dt__sr">Select row</span>}
+                    />
+                  )
+                ) : null;
+                const details = onRowClick ? (
+                  <Button
+                    size="compact"
+                    variant="ambient"
+                    iconOnly
+                    icon={Eye}
+                    className="dt__peek"
+                    aria-label="View details"
+                    title="View details"
+                    onClick={() => onRowClick(row)}
+                  />
+                ) : null;
                 return (
-                  <li key={key} data-row-key={key} className={cls}>
-                    {selectable && !disabled ? (
-                      <Checkbox
-                        checked={selected.has(key)}
-                        onChange={(on) => toggleRow(key, on)}
-                        label={<span className="dt__sr">Select row</span>}
-                      />
-                    ) : selectable ? <span className="dt__check-gap" /> : null}
+                  <li
+                    key={key}
+                    data-row-key={key}
+                    className={cls}
+                    // The whole row or card opens it; its own controls keep their clicks.
+                    // Clicks inside a portal (a menu or dialog opened from the row) bubble
+                    // here through React too, so only clicks inside the row's own DOM count.
+                    onClick={onRowClick ? (event) => {
+                      if (!event.currentTarget.contains(event.target as Node) || isInteractive(event.target)) return;
+                      onRowClick(row);
+                    } : undefined}
+                  >
                     {renderCard && view === 'cards' ? (
-                      renderCard(row)
-                    ) : (
                       <>
-                        <div className="dt__item-title">
+                        {check}
+                        {renderCard(row)}
+                      </>
+                    ) : view === 'list' ? (
+                      <>
+                        {selectable ? <span className="dt__item-cell dt__item-cell--check">{check}</span> : null}
+                        <span className="dt__item-title">
                           {onRowClick ? (
                             <button type="button" className="dt__open" onClick={() => onRowClick(row)}>{title}</button>
                           ) : title}
-                        </div>
-                        <div className="dt__item-meta">
-                          {rest.map((column) => (
-                            <span key={column.id} className="dt__item-field">
-                              {view === 'cards' ? <em>{column.label}</em> : null}
-                              {column.render ? column.render(row) : (column.value(row) ?? '—')}
-                            </span>
+                        </span>
+                        {listMiddle.map((column) => (
+                          <span key={column.id} className="dt__item-cell" title={column.label}>
+                            {cell(column)}
+                          </span>
+                        ))}
+                        {onRowClick ? <span className="dt__item-cell dt__item-cell--end">{details}</span> : null}
+                        {listTrailing.map((column) => (
+                          <span key={column.id} className="dt__item-cell dt__item-cell--end">
+                            {cell(column)}
+                          </span>
+                        ))}
+                      </>
+                    ) : (
+                      <>
+                        <div className="dt__card-head">
+                          {check}
+                          <div className="dt__item-title">
+                            {onRowClick ? (
+                              <button type="button" className="dt__open" onClick={() => onRowClick(row)}>{title}</button>
+                            ) : title}
+                          </div>
+                          {listTrailing.map((column) => (
+                            <span key={column.id} className="dt__card-end">{cell(column)}</span>
                           ))}
                         </div>
+                        <dl className="dt__card-facts">
+                          {listMiddle.map((column) => (
+                            <React.Fragment key={column.id}>
+                              <dt>{column.label}</dt>
+                              <dd>{cell(column)}</dd>
+                            </React.Fragment>
+                          ))}
+                        </dl>
                       </>
                     )}
                   </li>
