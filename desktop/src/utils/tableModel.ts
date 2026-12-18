@@ -19,6 +19,21 @@ export interface ModelColumn<T> {
   first?: SortOrder;
   /** `select` offers the distinct values as choices; `text` is a substring box. */
   filter?: 'text' | 'select';
+  /**
+   * The choices a `select` filter offers and matches, when one cell holds
+   * several (an extension in two languages, a provider with four content
+   * types). Without it the cell's whole value is one choice, so a joined
+   * "Anime, Movies" would be offered as a value of its own and nobody could
+   * pick "Anime" alone — which is why such columns used to get a text box.
+   */
+  values?: (row: T) => readonly string[];
+}
+
+/** What a select filter offers and matches for one row. */
+export function choicesOf<T>(row: T, column: ModelColumn<T>): string[] {
+  if (column.values) return column.values(row).filter((value) => value !== '');
+  const value = column.value(row);
+  return value == null || value === '' ? [] : [String(value)];
 }
 
 export function compareValues(x: CellValue, y: CellValue, order: SortOrder): number {
@@ -78,10 +93,10 @@ export function matchesColumnFilters<T>(
     if (!wanted) continue;
     const column = columns.find((c) => c.id === id);
     if (!column) continue;
-    const cell = fold(column.value(row));
     if (column.filter === 'select') {
-      if (!splitChoices(wanted).some((choice) => fold(choice) === cell)) return false;
-    } else if (!cell.includes(fold(wanted))) return false;
+      const cells = choicesOf(row, column).map(fold);
+      if (!splitChoices(wanted).some((choice) => cells.includes(fold(choice)))) return false;
+    } else if (!fold(column.value(row)).includes(fold(wanted))) return false;
   }
   return true;
 }
@@ -95,14 +110,32 @@ export function filterRows<T>(
   return rows.filter((row) => matchesGlobal(row, columns, query) && matchesColumnFilters(row, columns, filters));
 }
 
-/** Distinct non-empty values of a column, for a `select` filter. */
+/** Distinct non-empty values of a column, for a `select` filter (each of a multi-valued cell's own). */
 export function distinctValues<T>(rows: readonly T[], column: ModelColumn<T>): string[] {
   const seen = new Set<string>();
   for (const row of rows) {
-    const value = column.value(row);
-    if (value != null && value !== '') seen.add(String(value));
+    for (const value of choicesOf(row, column)) seen.add(value);
   }
   return [...seen].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+}
+
+/**
+ * The choices a `select` filter offers, each with how many rows carry it, so
+ * every filter on every table says what picking it would leave (the counts
+ * the extensions screen's chips used to show, now in one place). Most common
+ * first, then by name, the order Browse's chips always used.
+ */
+export function choiceCounts<T>(rows: readonly T[], column: ModelColumn<T>): Array<{ value: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    for (const value of new Set(choicesOf(row, column))) counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([value, count]) => ({ value, count }))
+    .sort(
+      (a, b) =>
+        b.count - a.count || a.value.localeCompare(b.value, undefined, { numeric: true, sensitivity: 'base' })
+    );
 }
 
 /** Selection is only ever what the current filters show. */

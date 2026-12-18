@@ -20,6 +20,8 @@ import {
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { useAppearance } from '../theme/AppearanceContext';
+import type { SidebarDragResult } from '../theme/appearanceModel';
+import { SidebarResizeHandle } from './SidebarResizeHandle';
 import { StreamingServicePicker } from './StreamingServicePicker';
 import appIconUrl from '../assets/app-icon.svg';
 import { Button } from './ui';
@@ -301,8 +303,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setServiceQuery('');
   };
   const { snapshot: extensionJobs } = useExtensionJobs();
-  const { sidebarLayout, toggleSidebar } = useAppearance();
-  const isCompact = sidebarLayout === 'compact';
+  const { sidebarLayout, toggleSidebar, preferences, updatePreferences } = useAppearance();
+  /*
+   * While the edge is being dragged, the sidebar draws the dragged state;
+   * the preference is written once, on release.
+   */
+  const [resizePreview, setResizePreview] = useState<SidebarDragResult | null>(null);
+  const layout = resizePreview?.layout ?? sidebarLayout;
+  const expandedWidth = resizePreview?.width ?? preferences.sidebarWidth;
+  const isCompact = layout === 'compact';
 
   // Opening a service that is not installed should not then hide the row that
   // is currently selected.
@@ -336,9 +345,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={isCompact ? 'sidebar sidebar--compact' : 'sidebar'}
+      className={[
+        'sidebar',
+        isCompact ? 'sidebar--compact' : '',
+        resizePreview ? 'sidebar--resizing' : '',
+      ].filter(Boolean).join(' ')}
       style={{
+        // The dragged width; the CSS variable keeps anything else that reads
+        // it in step.
+        ['--sidebar-width-expanded' as string]: `${expandedWidth}px`,
         width: isCompact ? 'var(--sidebar-width-compact)' : 'var(--sidebar-width-expanded)',
+        minWidth: isCompact ? 'var(--sidebar-width-compact)' : 'var(--sidebar-width-expanded)',
+        position: 'relative',
         backgroundColor: 'var(--bg-sidebar)',
         borderRight: '1px solid var(--border-color)',
         display: 'flex',
@@ -513,8 +531,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
 
+        {/*
+          Every service, as in the labelled list. It used to stop at six, so
+          the rest could be neither seen nor scrolled to until the sidebar was
+          expanded. The whole nav scrolls; the list just has to be all there.
+        */}
         {platformsList.length > 0 && isCompact && (
           <div
+            className="sidebar-ott-compact"
+            role="group"
+            aria-label="Streaming services"
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -525,7 +551,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               borderTop: '1px solid var(--border-subtle)',
             }}
           >
-            {orderedRows.slice(0, 6).map((platform) => {
+            {orderedRows.map((platform) => {
               const isActive = activeTab === `ott:${platform.id}`;
               const mark = platform.name
                 .split(/\s+/)
@@ -846,6 +872,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="sidebar-sandbox-label">Sandboxed renderer</span>
         </div>
       )}
+
+      <SidebarResizeHandle
+        layout={layout}
+        width={expandedWidth}
+        onPreview={setResizePreview}
+        onCommit={(result) =>
+          updatePreferences({ sidebarMode: result.layout, sidebarWidth: result.width })
+        }
+        onToggle={toggleSidebar}
+      />
     </aside>
   );
 };
