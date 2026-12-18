@@ -4,6 +4,8 @@ import { AlertTriangle, Check, Loader2, RefreshCw } from 'lucide-react';
 import { SettingMore, SettingRow } from './SettingRow';
 import { useReveal } from '../../utils/ExperienceModeContext';
 import { Button, Input, Select, Switch } from '../ui';
+import { profileStorage } from '../../utils/profileStorage';
+import { HERO_CHANGED_EVENT, readHeroHidden, writeHeroHidden } from '../../utils/homeHero';
 
 /**
  * Where the home screen's catalogue comes from, and whether it works.
@@ -66,6 +68,14 @@ export const HomeSettings: React.FC = () => {
   const [customUrl, setCustomUrl] = useState('');
 
   const [continueWatching, setContinueWatching] = useState(true);
+  // Per person, like the hidden rows: read through the active profile.
+  const [heroShown, setHeroShown] = useState(() => !readHeroHidden(profileStorage));
+  useEffect(() => {
+    // Closing the banner on Home, with quick settings open over it, flips this.
+    const onChanged = () => setHeroShown(!readHeroHidden(profileStorage));
+    window.addEventListener(HERO_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(HERO_CHANGED_EVENT, onChanged);
+  }, []);
 
   const load = useCallback(async (force = false) => {
     setChecking(force);
@@ -133,6 +143,25 @@ export const HomeSettings: React.FC = () => {
               if (response?.ok) setContinueWatching(response.enabled);
             }}
           label="Continue watching"
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="Trending banner"
+        description="Top of Home: popular titles in turn, with Surprise me."
+        keywords="home banner hero trending now featured carousel surprise random dismiss hide"
+        hint={
+          <>Closing the banner on Home turns this off. Surprise me stays in the Home toolbar either way.</>
+        }
+      >
+        <Switch
+          checked={heroShown}
+          onChange={(checked) => {
+            setHeroShown(checked);
+            writeHeroHidden(profileStorage, !checked);
+            window.dispatchEvent(new Event(HERO_CHANGED_EVENT));
+          }}
+          label="Trending banner"
         />
       </SettingRow>
 

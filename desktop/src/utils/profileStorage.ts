@@ -19,6 +19,7 @@ const PER_PROFILE_KEYS = [
   'home_hidden_rows',
   'home_include_anime',
   'home_continue_watching_collapsed',
+  'home_hero_hidden',
   'cs3.detailSections.collapsed',
   'cs3.player.timeDisplay',
 ] as const;

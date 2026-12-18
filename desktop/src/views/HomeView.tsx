@@ -4,7 +4,7 @@ import { providerFromAddress } from '../utils/originName';
 import { useTitleInteractions } from '../components/useTitleInteractions';
 import type { SearchResponse } from '../types/api';
 import { matchesTab, tabsFor } from '../utils/contentTypes';
-import { Play, History, Loader2, RefreshCw, Sparkles, ChevronDown, ChevronRight } from 'lucide-react';
+import { History, Loader2, RefreshCw, Shuffle, ChevronDown, ChevronRight } from 'lucide-react';
 import type { WatchProgress } from '../../electron/cs3/libraryStore';
 import type { DiscoverySection } from '../../electron/cs3/discovery';
 import { TvType } from '../types/api';
@@ -17,6 +17,7 @@ import {
   ContinueWatchingActions,
   ContinueWatchingGrid,
 } from '../components/home/ContinueWatchingGrid';
+import { HomeHero } from '../components/home/HomeHero';
 import { HomeRow } from '../components/home/HomeRow';
 import { RowPicker } from '../components/home/RowPicker';
 import { describeError } from '../utils/errors';
@@ -31,6 +32,14 @@ import {
 } from '../utils/homeRows';
 import type { HomeCategoryState } from './homeCategoryState';
 import { profileStorage } from '../utils/profileStorage';
+import {
+  HERO_CHANGED_EVENT,
+  heroCandidates,
+  pickRandom,
+  readHeroHidden,
+  writeHeroHidden,
+} from '../utils/homeHero';
+import { useFlash } from '../utils/useFlash';
 import { Button } from '../components/ui';
 
 /** Anime is a row like any other now; this id is also how the old switch is read. */
@@ -168,6 +177,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [hidden, setHidden] = useState<string[]>(() => readHiddenRows(storage()));
   const includeAnime = !hidden.includes(ANIME_ROW);
 
+  /** Whether the viewer closed the banner; Settings → Home screen turns it back on. */
+  const [heroHidden, setHeroHidden] = useState<boolean>(() => readHeroHidden(storage()));
+  const { message: heroNote, flash: flashHeroNote, dismiss: dismissHeroNote } = useFlash<string>(8000);
+
+  useEffect(() => {
+    const onChanged = () => setHeroHidden(readHeroHidden(storage()));
+    window.addEventListener(HERO_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(HERO_CHANGED_EVENT, onChanged);
+  }, []);
+
+  const changeHeroHidden = useCallback(
+    (next: boolean) => {
+      setHeroHidden(next);
+      writeHeroHidden(storage(), next);
+      window.dispatchEvent(new Event(HERO_CHANGED_EVENT));
+      if (next) flashHeroNote('Banner hidden. Turn it back on in Settings → General → Home screen.');
+      else dismissHeroNote();
+    },
+    [flashHeroNote, dismissHeroNote]
+  );
+
   const loadSections = useCallback(async () => {
     if (!window.cloudstream?.getDiscoverySections) {
       setLoading(false);
@@ -191,6 +221,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
   useEffect(() => {
     void loadSections();
   }, [loadSections]);
+
+  /**
+   * Re-ask once a row that was refreshing in the background has landed.
+   *
+   * A row past its six hours is served from the cache while the main process
+   * fetches it again, and it says so (`refreshing`). Nothing asked a second
+   * time, so the new copy reached the screen only on the next visit to Home:
+   * the rows showed their spinner and then kept the old titles. A handful of
+   * tries, because a host that never answers must not have Home asking forever.
+   */
+  const reasks = useRef(0);
+  useEffect(() => {
+    if (!sections.some((section) => section.refreshing)) {
+      reasks.current = 0;
+      return;
+    }
+    if (reasks.current >= 6) return;
+    const timer = window.setTimeout(() => {
+      reasks.current += 1;
+      void loadSections();
+    }, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [sections, loadSections]);
 
   /**
    * The catalogue behind these rows changed, so re-ask for them.
@@ -354,9 +407,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
     });
   }, [onCategoryChange]);
 
-  const hero = visibleSections[0]?.items[0];
-  const heroIsAdult = Boolean(hero && isAdultMedia(hero, adult.adultProviders));
-  const heroBlurred = Boolean(hero && heroIsAdult && isAdultItemBlurred(adult, hero.url || hero.name));
+  const heroSection = visibleSections[0];
+  const heroItems = useMemo(() => heroCandidates(heroSection?.items ?? []), [heroSection]);
+  const heroBlurred = useCallback(
+    (item: SearchResponse) =>
+      isAdultMedia(item, adult.adultProviders) && isAdultItemBlurred(adult, item.url || item.name),
+    [adult]
+  );
+  const showHero = !heroHidden && heroItems.length > 0;
+
+  /** One title at random from everything Home is showing under the current tab. */
+  const surprise = useCallback(
+    (current?: SearchResponse) => {
+      const pick = pickRandom(
+        visibleSections.flatMap((section) => section.items),
+        Math.random,
+        current?.url
+      );
+      if (pick) open(pick);
+    },
+    [visibleSections, open]
+  );
   const hasAnything = filteredSections.length > 0 || visibleContinueWatching.length > 0;
 
   if (category?.id === CONTINUE_WATCHING_ROW) {
@@ -401,32 +472,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div className="home" ref={topRef}>
       {/*
-        The hero is the top of the first section rather than a separate fetch.
+        The hero is the head of the first section rather than a separate fetch,
+        rotated (`homeHero.ts`): it was the first item alone, and one film held
+        the top of Home for weeks while it stayed first in the catalogue.
 
         It used to describe itself as "Featured Live Title" with a sentence
         about multi-provider community repositories — copy about the app's
         architecture, on the largest element of its front page.
       */}
-      {hero && (
-        <div
-          className="home-hero"
-          style={
-            hero.posterUrl && !heroBlurred
-              ? {
-                  backgroundImage: `linear-gradient(90deg, rgba(10,10,12,0.96) 0%, rgba(10,10,12,0.55) 60%, rgba(10,10,12,0.25) 100%), url(${hero.posterUrl})`,
-                }
-              : undefined
-          }
-        >
-          <div className="home-hero__body">
-            <span className="home-hero__eyebrow">
-              <Sparkles size={13} /> {visibleSections[0].title}
-            </span>
-            <h2>{hero.name}</h2>
-            {hero.year && <p className="home-hero__meta">{hero.year}</p>}
-            <Button variant="prominent" icon={Play} onClick={() => open(hero)}><span>Watch now</span></Button>
-          </div>
-        </div>
+      {showHero && heroSection && (
+        <HomeHero
+          items={heroItems}
+          label={heroSection.title}
+          isBlurred={heroBlurred}
+          onOpen={open}
+          onSurprise={surprise}
+          onDismiss={() => changeHeroHidden(true)}
+        />
       )}
 
       <div className="home-toolbar">
@@ -457,16 +519,38 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <CataloguePicker onChanged={() => void loadSections()} />
         <RowPicker hidden={hidden} onChange={changeHidden} />
 
-        <button
-          className="home-refresh"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-          title="Fetch the catalogues again now"
-        >
-          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </button>
+        <div className="home-toolbar__actions">
+          {/* On the banner while it is up; here once it is closed or empty. */}
+          {!showHero && allItems.length > 0 && (
+            <Button
+              size="compact"
+              icon={Shuffle}
+              onClick={() => surprise()}
+              title="Open a random title from Home"
+            >
+              Surprise me
+            </Button>
+          )}
+          <Button
+            size="compact"
+            icon={RefreshCw}
+            loading={refreshing}
+            onClick={() => void refresh()}
+            title="Fetch the catalogues again now"
+          >
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </Button>
+        </div>
       </div>
+
+      {heroNote && (
+        <p className="home-note" role="status">
+          <span>{heroNote}</span>
+          <Button size="compact" variant="ambient" onClick={() => changeHeroHidden(false)}>
+            Undo
+          </Button>
+        </p>
+      )}
 
       {error && sections.length === 0 && (
         <p className="home-error">
