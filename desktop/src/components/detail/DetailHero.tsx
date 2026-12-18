@@ -12,7 +12,6 @@ import {
   Clock,
   Download,
   Film,
-  Layers,
   ListVideo,
   MoreHorizontal,
   Play,
@@ -144,7 +143,6 @@ interface DetailHeroProps {
   onSearchTitle?: () => void;
   onWatchTrailer?: () => void;
   shareControl?: React.ReactNode;
-  onDownloadSeason?: () => void;
   /** The library bucket selector, rendered as an icon. */
   libraryControl?: React.ReactNode;
 }
@@ -183,7 +181,6 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
   onSearchTitle,
   onWatchTrailer,
   shareControl,
-  onDownloadSeason,
   libraryControl,
 }) => {
   const isDeveloper = useIsDeveloper();
@@ -322,6 +319,23 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
               </Button>
             )}
 
+            {/*
+              A series' Download is a labelled button, not one icon among six:
+              it opens the episode panel (every season, every episode), which
+              viewers looked for and did not find behind an unlabelled icon.
+            */}
+            {isSeries && (
+              <Button
+                variant="default"
+                icon={Download}
+                className="detail-cta"
+                onClick={onDownload}
+                title="Pick seasons, episodes, quality and language"
+              >
+                Download episodes
+              </Button>
+            )}
+
             <div className="detail-hero__icons">
               <Button
                 iconOnly
@@ -336,15 +350,17 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
 
               {libraryControl}
 
-              <Button
-                iconOnly
-                variant="ambient"
-                icon={Download}
-                className="detail-icon"
-                onClick={onDownload}
-                aria-label={isSeries ? 'Download an episode' : 'Download'}
-                title={isSeries ? 'Download this episode' : 'Download'}
-              />
+              {!isSeries && (
+                <Button
+                  iconOnly
+                  variant="ambient"
+                  icon={Download}
+                  className="detail-icon"
+                  onClick={onDownload}
+                  aria-label="Download"
+                  title="Download"
+                />
+              )}
 
               {shareControl}
 
@@ -375,16 +391,6 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
                     icon: SearchCheck,
                     onSelect: onFindMoreSources,
                   },
-                  ...(isSeries && onDownloadSeason
-                    ? [
-                        {
-                          label: 'Download season',
-                          description: 'Every episode in this season',
-                          icon: Layers,
-                          onSelect: onDownloadSeason,
-                        },
-                      ]
-                    : []),
                 ]}
               />
             </div>

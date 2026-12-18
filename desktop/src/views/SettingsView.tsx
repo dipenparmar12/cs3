@@ -37,6 +37,7 @@ import { DeveloperPanel, SupportCard, SupportSettings } from '../components/sett
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
 import { Button, Input, SearchInput, Select, Switch } from '../components/ui';
 import { DEFAULT_DISCOVERY_MODE, DEFAULT_PROVIDER_LIMIT, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, type DiscoveryMode } from '../types/api';
+import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
 
 /**
  * The settings pages, in the order a viewer reaches for them.
@@ -110,6 +111,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
    * become visible before the bytes start.
    */
   const [confirmDownloads, setConfirmDownloads] = useState<'ask' | 'immediate'>('immediate');
+  const [downloadsAtOnce, setDownloadsAtOnce] = useState<number | null>(null);
   const [useLiveStreams, setUseLiveStreams] = useState(true);
   const { message: statusMessage, flash } = useFlash<string>(3000);
   const [missingComponentCount, setMissingComponentCount] = useState<number>(0);
@@ -170,7 +172,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     void window.cloudstream?.getDownloadConfirmPreference?.().then((response) => {
       if (response?.ok) setConfirmDownloads(response.preference);
     });
+    void window.cloudstream?.getDownloadConcurrency?.().then((response) => {
+      if (response?.ok) setDownloadsAtOnce(response.concurrency);
+    });
   }, []);
+
+  // The series download panel sets the same value; the main process clamps it.
+  const handleChangeDownloadsAtOnce = async (value: number) => {
+    setDownloadsAtOnce(value);
+    const reply = await window.cloudstream?.setDownloadConcurrency?.(value);
+    if (reply?.ok) setDownloadsAtOnce(reply.concurrency);
+  };
 
   /*
    * Changes save as they are made, and the control shows its new state, so a
@@ -524,6 +536,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 { value: 'immediate', label: 'Start straight away' },
                 { value: 'ask', label: 'Show me the details first' },
               ]}
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Downloads at once"
+            description="How many files download at the same time. The rest wait their turn."
+            keywords="parallel concurrent simultaneous queue one by one series episodes"
+            hint="Also set from a series' Download episodes panel. One at a time finishes each episode sooner; more at once can be faster overall on a quick connection."
+          >
+            <Select
+              size="compact"
+              value={downloadsAtOnce === null ? '' : String(downloadsAtOnce)}
+              disabled={downloadsAtOnce === null}
+              onChange={(e) => void handleChangeDownloadsAtOnce(Number(e.target.value))}
+              aria-label="Downloads at once"
+              options={
+                downloadsAtOnce === null
+                  ? [{ value: '', label: '…' }]
+                  : DOWNLOAD_CONCURRENCY_OPTIONS
+              }
             />
           </SettingRow>
 

@@ -1249,6 +1249,9 @@ export interface CloudStreamElectronAPI {
    * Whether pressing Download asks first. Defaults to `immediate`, which is
    * what the button has always done.
    */
+  /** Transfers Downloads runs at once, 1 to 6 (default 3). */
+  getDownloadConcurrency: () => Promise<Envelope & { concurrency: number }>;
+  setDownloadConcurrency: (value: number) => Promise<Envelope & { concurrency: number }>;
   getDownloadConfirmPreference: () => Promise<Envelope & { preference: 'ask' | 'immediate' }>;
   setDownloadConfirmPreference: (
     preference: 'ask' | 'immediate'
@@ -2615,6 +2618,8 @@ const api: CloudStreamElectronAPI = {
   getDeleteDownloadPreference: () => ipcRenderer.invoke('download:getDeletePreference'),
   setDeleteDownloadPreference: (preference) =>
     ipcRenderer.invoke('download:setDeletePreference', preference),
+  getDownloadConcurrency: () => ipcRenderer.invoke('download:getConcurrency'),
+  setDownloadConcurrency: (value) => ipcRenderer.invoke('download:setConcurrency', value),
   getDownloadConfirmPreference: () => ipcRenderer.invoke('download:getConfirmPreference'),
   setDownloadConfirmPreference: (preference) =>
     ipcRenderer.invoke('download:setConfirmPreference', preference),
