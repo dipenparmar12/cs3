@@ -1043,6 +1043,34 @@ body.is-resizing-sidebar * {
   opacity: 1;
 }
 
+/* The home banner sits on artwork in both palettes too, so its secondary and
+   ambient buttons take the detail hero's glass look rather than the page's
+   light-palette surfaces, which read as pale boxes on a dark picture. */
+.home-hero .btn.home-hero__secondary,
+.home-hero .btn.home-hero__dismiss,
+.home-hero .btn.home-hero__step {
+  background: rgba(12, 15, 23, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+  box-shadow: none;
+}
+.home-hero .btn.home-hero__dismiss,
+.home-hero .btn.home-hero__step {
+  border-color: transparent;
+  background: rgba(12, 15, 23, 0.35);
+}
+.home-hero .btn.home-hero__secondary:hover:not(:disabled),
+.home-hero .btn.home-hero__secondary:focus-visible,
+.home-hero .btn.home-hero__dismiss:hover:not(:disabled),
+.home-hero .btn.home-hero__dismiss:focus-visible,
+.home-hero .btn.home-hero__step:hover:not(:disabled),
+.home-hero .btn.home-hero__step:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+
 /* Detail hero actions use the shared Button (components/ui) for focus, disabled
    and icon handling. The hero sits on a dark media backdrop in both palettes,
    so its glass look is scoped here and outranks the shared ghost/secondary

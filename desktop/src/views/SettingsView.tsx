@@ -456,7 +456,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         <>
           <SettingGroup
             title="Home screen"
-            keywords="home catalogue catalog rows trending cinemeta anime anilist continue watching"
+            keywords="home catalogue catalog rows trending banner surprise random cinemeta anime anilist continue watching"
           >
             <HomeSettings />
           </SettingGroup>
