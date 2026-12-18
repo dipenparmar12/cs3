@@ -22,6 +22,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { MediaProxy } from './mediaProxy.ts'
+import { SourceLease } from './media/sourceLease.ts'
 
 const MPD_RELATIVE = `<?xml version="1.0"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static">
@@ -848,6 +849,212 @@ test('a request whose Host is not loopback is refused', async () => {
   assert.equal(await statusWithHost('evil.example.com'), 403)
   // …and the ordinary case still works, or the check is a denial of service.
   assert.equal(await statusWithHost(`127.0.0.1:${target.port}`), 200)
+})
+
+
+// --- bounded-range (windowed) streams ---------------------------------------
+
+/**
+ * An origin shaped like YouTube's DASH rungs: it refuses open-ended ranges and
+ * answers bounded windows from `data`. `misbehave` decides, per window, whether
+ * to refuse it or to break its body partway.
+ */
+function boundedOrigin(
+  data: Uint8Array,
+  misbehave: (window: number, start: number, target: string) => 'ok' | 'break' | number = () => 'ok',
+) {
+  const asked: Array<{ target: string; range: string }> = []
+  let windows = 0
+  const fetchImpl = async (target: string, init?: RequestInit) => {
+    const range = new Headers(init?.headers).get('Range') ?? ''
+    asked.push({ target, range })
+    const m = range.match(/^bytes=(\d+)-(\d+)$/)
+    if (!m) return new Response('open-ended ranges are refused', { status: 403 })
+    const from = Number(m[1])
+    const to = Math.min(Number(m[2]), data.length - 1)
+    if (from >= data.length) return new Response('', { status: 416 })
+    windows++
+    const verdict = misbehave(windows, from, target)
+    if (typeof verdict === 'number') return new Response('refused', { status: verdict })
+    const slice = data.slice(from, to + 1)
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (verdict === 'break') {
+          controller.enqueue(slice.slice(0, Math.min(1000, slice.length)))
+          setTimeout(() => controller.error(new Error('ECONNRESET')), 10)
+        } else {
+          controller.enqueue(slice)
+          controller.close()
+        }
+      },
+    })
+    return new Response(body, {
+      status: 206,
+      headers: { 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Type': 'video/mp4' },
+    })
+  }
+  return { fetchImpl, asked }
+}
+
+function patterned(length: number): Uint8Array {
+  const data = new Uint8Array(length)
+  for (let i = 0; i < length; i++) data[i] = (i * 7 + (i >> 11)) & 0xff
+  return data
+}
+
+/** Reads a whole response, or reports how it ended if it did not end cleanly. */
+async function readAll(url: string, init?: RequestInit): Promise<{ status: number; bytes: Uint8Array; error?: string; ms: number }> {
+  const started = Date.now()
+  const controller = new AbortController()
+  const guard = setTimeout(() => controller.abort(), 20_000)
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal })
+    const parts: Uint8Array[] = []
+    let error: string | undefined
+    try {
+      const reader = response.body!.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        parts.push(value)
+      }
+    } catch (failure) {
+      error = controller.signal.aborted ? 'hung' : String((failure as Error)?.name ?? failure)
+    }
+    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+    let at = 0
+    for (const part of parts) {
+      bytes.set(part, at)
+      at += part.length
+    }
+    return { status: response.status, bytes, error, ms: Date.now() - started }
+  } finally {
+    clearTimeout(guard)
+  }
+}
+
+test('a windowed stream whose window breaks midway still delivers every byte, in order', async () => {
+  // The trailer bug: one window's connection drops a minute in. The response
+  // had promised the whole file, so it must still arrive — and arrive intact.
+  const data = patterned(3 * 1024 * 1024 + 12345)
+  const origin = boundedOrigin(data, (window) => (window === 3 || window === 4 ? 'break' : 'ok'))
+  const player = new MediaProxy(origin.fetchImpl, { resumeDelayMs: 1 })
+  try {
+    const wrapped = await player.wrap('https://rr1.googlevideo.test/videoplayback?id=1', {}, { boundedRanges: true })
+    const result = await readAll(wrapped)
+    assert.equal(result.status, 200)
+    assert.equal(result.error, undefined)
+    assert.equal(result.bytes.length, data.length)
+    assert.deepEqual(result.bytes, data)
+  } finally {
+    player.shutdown()
+  }
+})
+
+test('a window refused midway is asked again from the byte it reached, and the stream continues', async () => {
+  const data = patterned(2 * 1024 * 1024)
+  let refusals = 0
+  const origin = boundedOrigin(data, (_window, start) => {
+    if (start > 0 && refusals < 6) {
+      refusals++
+      return 403
+    }
+    return 'ok'
+  })
+  const player = new MediaProxy(origin.fetchImpl, { resumeDelayMs: 1 })
+  try {
+    const wrapped = await player.wrap('https://rr1.googlevideo.test/videoplayback?id=2', {}, { boundedRanges: true })
+    const result = await readAll(wrapped)
+    assert.equal(result.error, undefined)
+    assert.deepEqual(result.bytes, data)
+  } finally {
+    player.shutdown()
+  }
+})
+
+test('a windowed stream that cannot continue fails the connection at once instead of leaving the client waiting', async () => {
+  // Ending the response short of its Content-Length left the client blocked
+  // until Node's keep-alive timer closed the socket. Destroying it tells the
+  // client now, so ffmpeg's own reconnect can ask again from where it got to.
+  const data = patterned(2 * 1024 * 1024)
+  const origin = boundedOrigin(data, (_, start) => (start > 0 ? 403 : 'ok'))
+  const player = new MediaProxy(origin.fetchImpl, { resumeDelayMs: 1 })
+  try {
+    const wrapped = await player.wrap('https://rr1.googlevideo.test/videoplayback?id=3', {}, { boundedRanges: true })
+    const result = await readAll(wrapped)
+    assert.equal(result.status, 200)
+    assert.ok(result.error && result.error !== 'hung', `the client was told (${result.error})`)
+    // Ended short instead, the socket stayed open until the 5 s keep-alive.
+    assert.ok(result.ms < 2000, `and told at once, not after ${result.ms} ms`)
+    assert.ok(result.bytes.length < data.length)
+    assert.deepEqual(result.bytes, data.slice(0, result.bytes.length), 'what did arrive is a true prefix')
+  } finally {
+    player.shutdown()
+  }
+})
+
+test('a window whose upstream goes silent is abandoned and asked again', async () => {
+  const data = patterned(2 * 1024 * 1024)
+  let silenced = false
+  const base = boundedOrigin(data)
+  const fetchImpl = async (target: string, init?: RequestInit) => {
+    const range = new Headers(init?.headers).get('Range') ?? ''
+    if (!silenced && /^bytes=[1-9]\d*-/.test(range)) {
+      silenced = true
+      // Headers arrive, then nothing ever again: no error, no end.
+      return new Response(new ReadableStream({ start() {} }), {
+        status: 206,
+        headers: { 'Content-Range': `${range.replace('=', ' ')}/${data.length}` },
+      })
+    }
+    return base.fetchImpl(target, init)
+  }
+  const player = new MediaProxy(fetchImpl, { resumeDelayMs: 1, windowStallMs: 200 })
+  try {
+    const wrapped = await player.wrap('https://rr1.googlevideo.test/videoplayback?id=6', {}, { boundedRanges: true })
+    const result = await readAll(wrapped)
+    assert.ok(silenced)
+    assert.equal(result.error, undefined)
+    assert.deepEqual(result.bytes, data)
+  } finally {
+    player.shutdown()
+  }
+})
+
+test('a windowed stream refused before any byte answers with the refusal straight away', async () => {
+  const origin = boundedOrigin(patterned(1024 * 1024), () => 403)
+  const player = new MediaProxy(origin.fetchImpl)
+  try {
+    const wrapped = await player.wrap('https://rr1.googlevideo.test/videoplayback?id=4', {}, { boundedRanges: true })
+    const result = await readAll(wrapped)
+    assert.equal(result.status, 403)
+    assert.equal(origin.asked.length, 1, 'a dead link costs one round trip, not five')
+  } finally {
+    player.shutdown()
+  }
+})
+
+test('a leased windowed stream whose link stops working mid-stream is renewed and resumed at the same byte', async () => {
+  const data = patterned(2 * 1024 * 1024 + 99)
+  const stale = 'https://rr1.googlevideo.test/videoplayback?id=5&expire=old'
+  const fresh = 'https://rr2.googlevideo.test/videoplayback?id=5&expire=new'
+  const origin = boundedOrigin(data, (_, start, target) => (target === stale && start > 0 ? 403 : 'ok'))
+  const lease = new SourceLease({
+    initialSource: { url: stale, headers: {} },
+    resolve: async () => ({ url: fresh, headers: {} }),
+  })
+  const player = new MediaProxy(origin.fetchImpl)
+  try {
+    const wrapped = await player.wrapLease(lease, { boundedRanges: true })
+    const result = await readAll(wrapped)
+    assert.equal(result.error, undefined)
+    assert.deepEqual(result.bytes, data)
+    const afterRefresh = origin.asked.filter((a) => a.target === fresh)
+    assert.ok(afterRefresh.length > 0, 'the fresh link was used')
+    assert.match(afterRefresh[0].range, /^bytes=65536-/, 'and picked up exactly where the stale one stopped')
+  } finally {
+    player.shutdown()
+  }
 })
 
 // --- runner ----------------------------------------------------------------

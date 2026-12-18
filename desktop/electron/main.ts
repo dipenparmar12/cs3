@@ -5003,6 +5003,21 @@ ipcMain.handle(
     playbackEngine.switchAudio(sessionId, audioIndex, positionSeconds)
 );
 
+/**
+ * Where a seek in a muxed trailer will really start: the keyframe at or before
+ * the target, so the popup can seek to it and count its clock from it. `null`
+ * when the stream has no index to read; the popup then seeks as before. See
+ * `media/segmentIndex.ts`.
+ */
+ipcMain.handle('media:keyframeAt', async (_, playbackUrl: string, seconds: number) => {
+  try {
+    const keyframe = await mediaTranscoder.keyframeAtOrBefore(String(playbackUrl), Number(seconds));
+    return { ok: true, keyframe };
+  } catch (error) {
+    return { ...fail(error), keyframe: null };
+  }
+});
+
 ipcMain.handle('media:closeStream', async (_, sessionId: string) => {
   playbackEngine.close(sessionId);
   return { ok: true };

@@ -10,6 +10,7 @@ import type {
   TransformationPlan,
 } from '../src/types/media';
 import { inputOptionsFor, toneMapFilters } from './media/mediaInspector.ts';
+import { keyframeAtOrBefore, keyframeTimes } from './media/segmentIndex.ts';
 import { runTool } from './media/runTool.ts';
 import { scopedLogger } from './logging/logger.ts';
 
@@ -137,6 +138,11 @@ interface Session {
    * dropped connection at its offset, and MP4s whose `moov` sits at the end.
    */
   sequentialInput?: boolean;
+  /**
+   * The video input's keyframe times, read once from its segment index.
+   * `null` when it has none to read; unset until first asked.
+   */
+  keyframes?: Promise<number[] | null | undefined>;
 }
 
 /** Codecs a session's caller guarantees, for a probe that can then be skipped. */
@@ -334,6 +340,38 @@ export class MediaTranscoder {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The keyframe a seek to `seconds` will really start from, for a session
+   * whose video and audio are separate inputs; `null` where that is unknown.
+   *
+   * See `media/segmentIndex.ts` for why the trailer popup needs it: a stream
+   * copy starts at the keyframe before the target, so a caller that restarts
+   * at `t` and counts its clock from `t` runs ahead of the picture by up to a
+   * whole segment. Asked first, the caller can seek to the keyframe itself and
+   * count from where the stream truly begins.
+   *
+   * Two-input sessions only, because those are the ones whose inputs are known
+   * to be DASH rungs with a segment index at the top (`pickPromoStream` picks
+   * them). The index is one bounded read of the first 64 KB through the proxy,
+   * done once per session and shared by every later seek.
+   */
+  public async keyframeAtOrBefore(
+    url: string,
+    seconds: number,
+    fetchImpl: (input: string, init?: RequestInit) => Promise<Response> = fetch,
+  ): Promise<number | null> {
+    const session = this.describeSession(url);
+    if (!session?.audioUrl || !Number.isFinite(seconds) || seconds < 0) return null;
+    if (!session.keyframes) {
+      session.keyframes = readKeyframes(session.url, fetchImpl);
+    }
+    const pending = session.keyframes;
+    const times = await pending;
+    // A read that failed is asked again next time; a rung with no index is not.
+    if (times === undefined && session.keyframes === pending) session.keyframes = undefined;
+    return times ? keyframeAtOrBefore(times, seconds) : null;
   }
 
   /**
@@ -802,5 +840,43 @@ export class MediaTranscoder {
     this.subtitleCache.clear();
     this.server?.close();
     this.server = null;
+  }
+}
+
+/** How much of a rung is read for its segment index; YouTube's sits in the first few KB. */
+const INDEX_PROBE_BYTES = 64 * 1024;
+
+async function readKeyframes(
+  url: string,
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
+): Promise<number[] | null | undefined> {
+  try {
+    const response = await fetchImpl(url, {
+      headers: { Range: `bytes=0-${INDEX_PROBE_BYTES - 1}` },
+      signal: AbortSignal.timeout(4_000),
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    // Read no further than the probe, whatever the origin chose to send.
+    const reader = response.body.getReader();
+    const buffer = new Uint8Array(INDEX_PROBE_BYTES);
+    let filled = 0;
+    try {
+      while (filled < INDEX_PROBE_BYTES) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        const take = Math.min(value.byteLength, INDEX_PROBE_BYTES - filled);
+        buffer.set(value.subarray(0, take), filled);
+        filled += take;
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+    return keyframeTimes(buffer.subarray(0, filled));
+  } catch {
+    // Not knowing is fine: the caller seeks to its own target, as before.
+    return undefined;
   }
 }

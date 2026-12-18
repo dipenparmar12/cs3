@@ -32,6 +32,7 @@ import { describeError } from '../../utils/errors';
 import { formatTimecode } from '../../utils/format';
 import {
   controlsFor,
+  conversionSeek,
   isLiveConversionUrl,
   playheadSeconds,
   recoveryPlan,
@@ -141,6 +142,8 @@ export const TrailerPopup: React.FC<{
       onCommit: (req) => commitSeekRef.current(req),
     });
   }
+  /** Bumped on every restart and entry change, so a late keyframe answer is dropped. */
+  const restartGenerationRef = useRef(0);
   /** Frames were presented for this entry; recoveries spent on it. */
   const hasPlayedRef = useRef(false);
   const recoveriesRef = useRef(0);
@@ -174,6 +177,7 @@ export const TrailerPopup: React.FC<{
     scrubbingTimeRef.current = null;
     hasPlayedRef.current = false;
     recoveriesRef.current = 0;
+    restartGenerationRef.current += 1;
     seekControllerRef.current?.reset();
   }, []);
 
@@ -276,6 +280,7 @@ export const TrailerPopup: React.FC<{
     scrubbingTimeRef.current = null;
     hasPlayedRef.current = false;
     recoveriesRef.current = 0;
+    restartGenerationRef.current += 1;
     seekControllerRef.current?.reset();
 
     void (async () => {
@@ -477,25 +482,53 @@ export const TrailerPopup: React.FC<{
     }
   }, []);
 
+  /**
+   * Restarts the live conversion so it begins at the keyframe at or before
+   * `target`, and counts the playhead from that keyframe.
+   *
+   * The keyframe is asked for first because a stream copy cannot begin
+   * anywhere else: restarted at the target and counted from it, the clock ran
+   * ahead of the picture by the distance back to the keyframe for the rest of
+   * the trailer. See `conversionSeek`.
+   */
+  const restartConversionAt = useCallback(
+    async (target: number, resume: boolean) => {
+      const element = videoRef.current;
+      if (!element || stage.phase !== 'ready') return;
+      const generation = ++restartGenerationRef.current;
+      const wanted = Math.max(0, Math.round(target * 100) / 100);
+      let keyframe: number | null | undefined;
+      try {
+        keyframe = (await window.cloudstream?.keyframeAt(stage.url, wanted))?.keyframe;
+      } catch {
+        keyframe = undefined;
+      }
+      if (generation !== restartGenerationRef.current || videoRef.current !== element) return;
+      const { startsAt, requestAt } = conversionSeek(wanted, keyframe);
+      offsetRef.current = startsAt;
+      currentTimeRef.current = startsAt;
+      // The stream starts at the keyframe, so that is where the seek settled.
+      seekControllerRef.current?.onSeekSettled(startsAt);
+      element.src = atTime(stage.url, requestAt);
+      element.load();
+      if (resume) void element.play().catch(() => undefined);
+    },
+    [stage]
+  );
+
   const commitSeek = useCallback(
     ({ target }: SeekRequest) => {
       const element = videoRef.current;
       if (!element || stage.phase !== 'ready') return;
       const isConv = !stage.isHls && isLiveConversionUrl(stage.url);
       if (isConv) {
-        const seekAt = Math.max(0, Math.round(target * 100) / 100);
-        offsetRef.current = seekAt;
-        currentTimeRef.current = seekAt;
-        const wasPlaying = !element.paused;
-        element.src = atTime(stage.url, seekAt);
-        element.load();
-        if (wasPlaying) void element.play().catch(() => undefined);
+        void restartConversionAt(target, !element.paused);
       } else {
         currentTimeRef.current = target;
         element.currentTime = target;
       }
     },
-    [stage]
+    [stage, restartConversionAt]
   );
   commitSeekRef.current = commitSeek;
 
@@ -545,12 +578,7 @@ export const TrailerPopup: React.FC<{
         const isConv = !stage.isHls && isLiveConversionUrl(stage.url);
         seekControllerRef.current?.reset();
         if (isConv) {
-          const seekAt = Math.max(0, Math.round(plan.at * 100) / 100);
-          offsetRef.current = seekAt;
-          currentTimeRef.current = seekAt;
-          element.src = atTime(stage.url, seekAt);
-          element.load();
-          void element.play().catch(() => undefined);
+          void restartConversionAt(plan.at, true);
           return;
         } else {
           // Restore position after reload — setting currentTime before load()
@@ -573,7 +601,7 @@ export const TrailerPopup: React.FC<{
       phase: 'error',
       message: 'This trailer could not be played in the player.',
     });
-  }, [duration, handleEnded, stage]);
+  }, [duration, handleEnded, stage, restartConversionAt]);
 
   const handleVolumeChange = useCallback((newVol: number) => {
     const element = videoRef.current;
