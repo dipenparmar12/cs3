@@ -7,7 +7,7 @@ import {
   useSettingsQuery,
   type RowLevel,
 } from './SettingsLevelContext';
-import { matchesSettingQuery } from './settingsSearch';
+import { matchesSettingQuery, matchRanges } from './settingsSearch';
 import { useSettingCollapse } from './useSettingCollapse';
 
 // The two contexts a group gives its rows. Private to this file: only
@@ -104,6 +104,29 @@ function useFoldedRegistration(level: RowLevel | undefined): boolean {
   return more.open;
 }
 
+/**
+ * A label with the words a search found in it marked, so a result shows why
+ * it is there. Plain text when nothing is typed or the match was elsewhere.
+ */
+const MarkedLabel: React.FC<{ text: string; query: string }> = ({ text, query }) => {
+  const ranges = query ? matchRanges(text, query) : [];
+  if (ranges.length === 0) return <span>{text}</span>;
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  for (const [start, end] of ranges) {
+    if (start > at) parts.push(text.slice(at, start));
+    parts.push(
+      <mark key={start} className="setting-row__match">
+        {text.slice(start, end)}
+      </mark>
+    );
+    at = end;
+  }
+  if (at < text.length) parts.push(text.slice(at));
+  // One span, so the title's flex gap does not open between the pieces.
+  return <span>{parts}</span>;
+};
+
 export const SettingRow: React.FC<SettingRowProps> = (props) => {
   const { label, description, hint, note, children, stacked = false, level = 'basic' } = props;
   const query = useSettingsQuery();
@@ -119,7 +142,7 @@ export const SettingRow: React.FC<SettingRowProps> = (props) => {
     <div className={`setting-row${stacked ? ' setting-row--stacked' : ''}`}>
       <div className="setting-row__label">
         <span className="setting-row__title">
-          {label}
+          <MarkedLabel text={label} query={query} />
           {hint && <InfoHint label={`About ${label}`}>{hint}</InfoHint>}
         </span>
         {description && <span className="setting-row__description">{description}</span>}
