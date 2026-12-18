@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Telemetry, telemetryOperation } from './telemetry.ts';
-import { Diagnostics, appStack, repeatsPerRun, sentryDist } from './diagnostics.ts';
+import { Diagnostics, appStack, repeatsPerRun, sentryDist, stackOrigin } from './diagnostics.ts';
+import { rendererFailure } from '../../src/utils/rendererFailure.ts';
 import type { DesktopEvent } from '../../src/types/telemetry.ts';
 
 function fixture() {
@@ -244,4 +245,50 @@ test('diagnostics names source maps per platform build and caps a recurring fail
   } finally {
     Date.now = realNow;
   }
+});
+
+test('renderer failures with no app frame keep a site, a class name and an origin, never a message', async () => {
+  const { service } = fixture();
+  const captured: Record<string, any>[] = [];
+  const diag = new Diagnostics(service, {
+    dsn: 'https://abc123@o1.ingest.sentry.io/1', release: 'cs3-desktop@1.0.0',
+    environment: 'beta', build: 'abc1234', sampleRate: 1, errorSampleRate: 1,
+    loadSdk: async () => ({
+      init: () => undefined,
+      createTransport: () => ({ send: async () => ({}), flush: async () => true }),
+      captureEvent: (event: Record<string, any>) => { captured.push(event); return `evt-${captured.length}`; },
+      flush: async () => true,
+    } as unknown as typeof import('@sentry/electron/main')),
+  });
+
+  // An Error raised by Chromium with no app frame, thrown where the error event points into a bundle.
+  const asset = 'file:///C:/Users/Jo Doe/AppData/Local/Programs/cs3/resources/app.asar/dist/assets/index-Ab_1.js';
+  const native = Object.assign(new Error('private detail'), { name: 'TypeError', stack: 'TypeError: private detail\n    at Array.forEach (<anonymous>)' });
+  const located = rendererFailure(native, { filename: asset, lineno: 12, colno: 34 });
+  assert.equal(located.errorName, 'TypeError');
+  assert.deepEqual(appStack(located.stack), [{ filename: 'app:///dist/assets/index-Ab_1.js', lineno: 12, colno: 34, in_app: true }]);
+
+  // Without a location the class and origin still tell failures apart.
+  const bare = rendererFailure(native);
+  assert.equal(stackOrigin(bare.stack), 'native');
+  assert.equal(stackOrigin('Error: x'), 'none');
+  assert.equal(stackOrigin('Error: x\n    at node:electron/js2c/renderer_init:2:1'), 'node');
+  assert.equal(stackOrigin(located.stack), 'app');
+  assert.equal(rendererFailure('a string').errorName, 'ThrownString');
+  assert.equal(rendererFailure(Object.assign(new Error('x'), { name: 'Jo Doe' })).errorName, 'Error');
+
+  await diag.report('renderer_exception', 'renderer', bare.stack, 'error', { errorName: bare.errorName });
+  const range = rendererFailure(Object.assign(new RangeError('y'), { stack: 'RangeError: y' }));
+  await diag.report('renderer_exception', 'renderer', range.stack, 'error', { errorName: range.errorName });
+  await diag.report('renderer_exception', 'renderer', located.stack, 'error', { errorName: located.errorName });
+  assert.equal(captured.length, 3);
+  const [first, second, third] = captured;
+  assert.equal(first.exception.values[0].type, 'TypeError');
+  assert.equal(first.tags.stack_origin, 'native');
+  assert.equal(second.exception.values[0].type, 'RangeError');
+  assert.equal(second.tags.stack_origin, 'none');
+  assert.notDeepEqual(first.fingerprint, second.fingerprint);
+  assert.deepEqual(third.exception.values[0].stacktrace.frames.at(-1).filename, 'app:///dist/assets/index-Ab_1.js');
+  assert.ok(!JSON.stringify(captured).includes('private detail'));
+  assert.ok(!JSON.stringify(captured).includes('Jo Doe'));
 });

@@ -3171,9 +3171,9 @@ ipcMain.handle('telemetry:screen', (event, screen: unknown) => {
     telemetry.screenViewed(screen, telemetryWindowActive());
   }
 });
-ipcMain.handle('telemetry:rendererError', (_, failure: unknown, stack: unknown) => {
+ipcMain.handle('telemetry:rendererError', (_, failure: unknown, stack: unknown, errorName: unknown) => {
   const operation = rendererFailures.find((candidate) => candidate === failure);
-  if (operation) void remoteDiagnostics.report(operation, 'renderer', stack);
+  if (operation) void remoteDiagnostics.report(operation, 'renderer', stack, 'error', { errorName });
 });
 
 // --- diagnostics ----------------------------------------------------------
