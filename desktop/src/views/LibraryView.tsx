@@ -525,12 +525,20 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       ) : (
         <>
       <div className="library-buckets">
-        {BUCKETS.map(({ status, label }) => (
-          <Chip size="compact" selected={activeStatus === status} key={status} onClick={() => setActiveStatus(status)} >
-            {label}
-            {counts[status] ? ` (${counts[status]})` : ''}
-          </Chip>
-        ))}
+        <div className="type-tabs" role="tablist" aria-label="Show">
+          {BUCKETS.map(({ status, label }) => (
+            <button
+              key={status}
+              type="button"
+              role="tab"
+              aria-selected={activeStatus === status}
+              className={`type-tabs__tab${activeStatus === status ? ' type-tabs__tab--on' : ''}`}
+              onClick={() => setActiveStatus(status)}
+            >
+              {label} <span>{counts[status] ?? 0}</span>
+            </button>
+          ))}
+        </div>
         {!selection.active && entries.length > 0 && (
           <Button
             size="compact"
