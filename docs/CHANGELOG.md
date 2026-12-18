@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-18
+- `19:30` **docs(roadmap)** : Handoff for the source-recovery work (root causes, what is built, ordered plan for stale rows in the picker, status lines, reliability ranking, central facade): `docs/roadmap/2026-12-18-source-recovery-handoff.md`.
 - `13:15` **feat(ranking)** : Community source ratings (#38): thumbs up/down per provider (local always, shared only if the viewer opts in), `viewer-rating` and `community-approval` ranking criteria (Wilson bound, off by default), Supabase client with day-bucketed batches and retries (`electron/cs3/community/`), Settings → "Ratings from other viewers", schema + local-Postgres check in `tools/community/supabase/`. Thumbs control built, not yet mounted in the player.
 - `18:20` **fix(player)** : Menus drawn in the body portal no longer count as "outside the panel": in-player dropdowns and the save-page menu work again (pointer, wheel and key guards on `[data-popover]`).
 - `18:05` **fix(sources)** : Source cache keeps every provider's rows across restarts and refreshes (expired links stay as expired rows with a lifecycle; re-signed links replace their row and inherit play history; empty/failed refresh never erases; 30-day lifetime from last use). Reopen restores last-played first, refreshes stale providers (last-played first, 3 at a time) before any global search, records start failures in the cache, and keeps partial results of a cancelled run.
