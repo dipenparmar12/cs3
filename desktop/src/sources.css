@@ -14408,8 +14408,18 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .episode-picker { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
 .episode-picker__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .episode-picker__toolbar > :first-child { flex: 1 1 16rem; }
-.episode-picker__list { max-height: 46vh; overflow: auto; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; }
-.episode-picker__season + .episode-picker__season { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.episode-picker__list { max-height: 46vh; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 10px; }
+.episode-picker__season + .episode-picker__season { border-top: 1px solid var(--border-subtle); }
+.episode-picker__summary { font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* Opened from one episode's own button: that row is where the eye lands. */
+.episode-picker__row--focus { background: var(--accent-subtle); border-radius: 6px; margin: 0 -0.35rem; padding-left: 0.35rem; padding-right: 0.35rem; }
+/* Series download panel: the defaults every episode takes unless it has its own. */
+.bulk-download__defaults { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.9rem; padding: 0.7rem 0.8rem; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-subtle); }
+.bulk-download__heading { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--text-main); }
+.bulk-download__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.5rem 0.7rem; }
+.ui-dialog.bulk-download { width: min(980px, 94vw); }
+.bulk-download__grid > .ui-field + .ui-field { margin-top: 0; }
+.bulk-download__defaults .modal__hint { margin: 0; }
 .episode-picker__season-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.45rem 0.7rem; background: var(--bg-card); }
 .episode-picker__fold { display: inline-flex; align-items: center; gap: 0.35rem; border: 0; background: none; color: var(--text-main); font: inherit; font-weight: 600; cursor: pointer; }
 .episode-picker__count { font-weight: 400; font-size: 0.8rem; color: var(--text-muted); margin-left: 0.4rem; }

@@ -4,6 +4,7 @@ import { useSessionState } from '../utils/useSessionState';
 import type { PlaybackPreferences, StoredSource } from '../types/library';
 import {
   Play, ArrowLeft, Loader2, AlertTriangle, ListVideo, Search, Sparkles, Tv, ChevronsDownUp, ChevronsUpDown,
+  Download,
 } from 'lucide-react';
 import type { SearchResponse, Episode, ProviderTrailerData } from '../types/api';
 import { TvType } from '../types/api';
@@ -22,6 +23,7 @@ import {
 } from '../components/player/seriesContext';
 import { pickResumePoint, playLabel, resumeSeconds } from '../utils/resumePoint';
 import { SeasonDownloadDialog } from '../components/SeasonDownloadDialog';
+import { episodeKey as downloadEpisodeKey } from '../components/downloads/episodeSelection';
 import { LibraryBucketSelector } from '../components/LibraryBucketSelector';
 import { PosterCard } from '../components/PosterCard';
 import { Poster } from '../components/Poster';
@@ -451,7 +453,17 @@ export const DetailView: React.FC<DetailViewProps> = ({
   const [startingStream, setStartingStream] = useState(false);
   /** A confirmation that clears itself; `useFlash` explains what it replaced. */
   const { message: toast, flash } = useFlash<string>(5000);
-  const [seasonDownloadOpen, setSeasonDownloadOpen] = useState(false);
+  /**
+   * The series download panel, when open. `opening` changes on every opening
+   * so the panel mounts afresh and ticks what it was opened for: the season on
+   * screen from the title's Download, one episode from that episode's button.
+   */
+  const [seasonDownload, setSeasonDownload] = useState<{ opening: number; episodeKey?: string } | null>(null);
+  const openSeasonDownload = (episode?: Episode) =>
+    setSeasonDownload((previous) => ({
+      opening: (previous?.opening ?? 0) + 1,
+      episodeKey: episode ? downloadEpisodeKey(episode) : undefined,
+    }));
   /**
    * Set when a fallback route answered rather than the row's own.
    *
@@ -1999,7 +2011,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
         // empty answer is not a dead end either — the picker explains it and
         // offers the bypassing search from there.
         onChooseSource={() => openSources(heroEpisode)}
-        onDownload={() => openSources(heroEpisode)}
+        // A series downloads from the episode panel (every season, every
+        // episode, defaults and per-episode choices), never the one-source
+        // picker, which can only fetch the episode on screen.
+        onDownload={isSeries ? () => openSeasonDownload() : () => openSources(heroEpisode)}
         // "Find more" and "Refresh" are the same search with the cache bypassed,
         // and they stay two entries because they answer two questions people
         // actually ask: "is there anything else?" and "these links are dead".
@@ -2013,7 +2028,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
               () => onSearch(`${detail.name}${detail.year ? ` ${detail.year}` : ''}`)
             : undefined
         }
-        onDownloadSeason={isSeries ? () => setSeasonDownloadOpen(true) : undefined}
         onWatchTrailer={handleWatchTrailer}
         libraryControl={
           // The selector keys off a search result; `detail` carries everything
@@ -2150,6 +2164,15 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Button variant="prominent" size="compact" icon={Play} onClick={() => playNow(episode)}>
                         {percent > 0 && percent < 100 ? 'Resume' : 'Play'}
                       </Button>
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={Download}
+                        onClick={() => openSeasonDownload(episode)}
+                        title="Download this episode"
+                        aria-label={`Download ${episode.name ?? `episode ${episode.episode ?? ''}`}`}
+                      />
                       <Button
                         variant="ambient"
                         size="compact"
@@ -2340,9 +2363,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
         }}
       />
 
-      {isSeries && (
+      {isSeries && seasonDownload && (
         <SeasonDownloadDialog
-          open={seasonDownloadOpen}
+          key={seasonDownload.opening}
+          open
           title={detail.name}
           parentUrl={detail.url}
           posterUrl={detail.posterUrl}
@@ -2351,7 +2375,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
           year={detail.year}
           episodes={detail.episodes ?? []}
           activeSeason={activeSeason}
-          onClose={() => setSeasonDownloadOpen(false)}
+          initialEpisodeKey={seasonDownload.episodeKey}
+          onClose={() => setSeasonDownload(null)}
         />
       )}
 
