@@ -34,6 +34,7 @@ import {
 } from './cs3/extensionAddress.ts';
 import type { AnalyticsSink, PluginManager } from './pluginManager';
 import { SourceCache, deadlineFromUrl } from './sourceCache';
+import { orderStaleProviders, refreshUntilFirst } from './cs3/staleRefresh.ts';
 import { MediaProxy } from './mediaProxy';
 import type { MediaTranscoder } from './mediaTranscoder';
 import { DetailCache } from './detailCache';
@@ -192,6 +193,10 @@ export interface SourceQuery {
    */
   onlyOrigin?: string;
 }
+
+/** Providers asked at once when cached links have gone stale, and how long each gets. */
+const STALE_REFRESH_CONCURRENCY = 3;
+const STALE_REFRESH_TIMEOUT_MS = 15_000;
 
 export interface SourceResponse {
   fromCache?: boolean;
@@ -1121,7 +1126,8 @@ export class ContentService {
       origin.trim(),
       [],
       request.season ?? fromUrl.season,
-      request.episode ?? fromUrl.episode
+      request.episode ?? fromUrl.episode,
+      true
     );
   }
 
@@ -1134,13 +1140,17 @@ export class ContentService {
     origin: string,
     fresh: TorrentResult[],
     season?: number,
-    episode?: number
+    episode?: number,
+    force = false
   ): void {
     const target = origin.toLowerCase();
     for (const key of [this.cacheUrlFor(base, 'origin'), this.cacheUrlFor(base, 'all')]) {
       const existing = this.cache.peek(key, season, episode);
       if (!existing.hit) continue;
-      this.cache.write(key, fresh, season, episode, (s) => originOf(s).toLowerCase() === target);
+      // An empty answer only clears when the viewer asked for that
+      // (`clearCachedOrigin`); a refresh that came back empty or failed must not
+      // erase what the provider returned before.
+      this.cache.write(key, fresh, season, episode, (s) => originOf(s).toLowerCase() === target, { force });
     }
   }
 
@@ -1213,6 +1223,34 @@ export class ContentService {
     void this.getSources(refresh, undefined, { bypassCache: true, autoWiden: false })
       .catch((error) => log.warn('expired_refresh_failed', { mediaId: base, error: describeError(error) }));
   }
+  /**
+   * Asks the providers whose cached links went stale, up to three at a time,
+   * and answers as soon as one of them produces a link — the rest carry on
+   * and write the cache when they land. Each is bounded, so a provider that
+   * never answers cannot hold the viewer up; false means none produced one.
+   */
+  private refreshStaleFirst(
+    request: SourceQuery,
+    providers: string[],
+    base: string,
+    season: number | undefined,
+    episode: number | undefined,
+    signal?: AbortSignal
+  ): Promise<boolean> {
+    return refreshUntilFirst(
+      providers,
+      async (provider) => {
+        const refresh = { ...request, onlyOrigin: provider, season, episode };
+        this.expiredRefreshAt.set(this.sourceKey(refresh, false), Date.now());
+        const bound = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(STALE_REFRESH_TIMEOUT_MS)]);
+        const answer = await this.getSources(refresh, undefined, { bypassCache: true, autoWiden: false, signal: bound });
+        return answer.sources.length > 0;
+      },
+      STALE_REFRESH_CONCURRENCY,
+      (provider, error) => log.warn('stale_refresh_failed', { mediaId: base, provider, error: describeError(error) })
+    );
+  }
+
   /**
    * Discovery runs currently in flight, so a second caller joins rather than
    * starting an identical scrape.
@@ -1308,8 +1346,15 @@ export class ContentService {
       episode: request.episode,
       bypassCache: Boolean(options.bypassCache),
     });
+    // What has arrived so far, so a run that is cancelled or cut short still
+    // leaves its findings behind rather than only a run that finishes.
+    let partial: TorrentResult[] = [];
+    const tracked = (progress: SearchProgress) => {
+      if (progress.results?.length) partial = progress.results;
+      onProgress?.(progress);
+    };
     try {
-      const response = await this.discover(request, onProgress, options);
+      const response = await this.discover(request, tracked, options);
       finish({
         status: response.sources.length > 0 ? 'ok' : 'empty',
         sources: response.sources.length,
@@ -1319,7 +1364,26 @@ export class ContentService {
       return response;
     } catch (error) {
       finish({ status: 'threw', error: describeError(error) });
+      this.keepPartial(request, partial);
       throw error;
+    }
+  }
+
+  /** Writes what an interrupted run had found; never a reason to fail the run. */
+  private keepPartial(request: SourceQuery, partial: TorrentResult[]): void {
+    if (partial.length === 0 || request.onlyOrigin) return;
+    try {
+      const base = stripQuery(request.mediaUrl);
+      if (!base || base.startsWith('magnet:')) return;
+      const fromUrl = parseEpisodeParams(request.mediaUrl);
+      this.cache.write(
+        this.cacheUrlFor(base, request.scope ?? 'origin'),
+        partial,
+        request.season ?? fromUrl.season,
+        request.episode ?? fromUrl.episode
+      );
+    } catch {
+      // The run already failed for its own reason; that is the one to report.
     }
   }
 
@@ -1364,12 +1428,55 @@ export class ContentService {
     const eligibleIndexers = new Set(indexerScope.allowed);
     const origin = parseExtensionUrl(base)?.provider;
     if (!options.bypassCache) {
-      const narrow = this.cache.peek(base, season, episode);
-      const broad = this.cache.peek(this.cacheUrlFor(base, 'all'), season, episode);
-      const buckets = requestedScope === 'all' ? [broad, narrow] : [narrow, broad];
+      const peekBuckets = () => {
+        const narrow = this.cache.peek(base, season, episode);
+        const broad = this.cache.peek(this.cacheUrlFor(base, 'all'), season, episode);
+        return { narrow, broad, buckets: requestedScope === 'all' ? [broad, narrow] : [narrow, broad] };
+      };
+      let { narrow, broad, buckets } = peekBuckets();
+      const standalone = this.natives.handles(base) || looksLikeWebPage(base);
+      const lastPlayed = buckets
+        .map((bucket) => bucket.lastPlayed)
+        .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+        .sort((x, y) => y.at - x.at)[0];
+
+      // Links that have gone stale name providers that already answered for this
+      // title. Ask those, the last one that played first, before any search
+      // across the other providers: a refresh of one provider is one request,
+      // a global search is hundreds.
+      const staleProviders = async (): Promise<string[]> => {
+        const enabled = new Set(await providers());
+        const names = new Set<string>();
+        for (const bucket of buckets) {
+          for (const source of bucket.expired) {
+            if (source.indexerId === 'extension' && source.providerName && enabled.has(source.providerName)) {
+              names.add(source.providerName);
+            }
+          }
+          // A provider that was updated since can no longer read its old handles.
+          for (const source of bucket.fresh) {
+            const name = source.providerName;
+            if (source.indexerId === 'extension' && name && enabled.has(name) && source.providerRevision !== revision(name)) {
+              names.add(name);
+            }
+          }
+        }
+        return orderStaleProviders([...names], lastPlayed?.provider);
+      };
+
+      if (!buckets.some((bucket) => bucket.fresh.length) && buckets.some((bucket) => bucket.expired.length) && !standalone) {
+        const stale = await staleProviders();
+        options.signal?.throwIfAborted();
+        if (stale.length) {
+          onProgress?.({ results: [], settled: 0, totalRelevant: stale.length, lastIndexerName: `Refreshing ${stale[0]}`, done: false });
+          if (await this.refreshStaleFirst(request, stale, base, season, episode, options.signal)) {
+            ({ narrow, broad, buckets } = peekBuckets());
+          }
+        }
+      }
+
       const cached = buckets.flatMap((bucket) => bucket.fresh);
       if (cached.length) {
-        const standalone = this.natives.handles(base) || looksLikeWebPage(base);
         const eligible = standalone && !cached.some((s) => s.indexerId === 'extension') ? [] : await providers();
         const names = new Set(eligible);
         const usable = (source: TorrentResult) => {
@@ -1384,14 +1491,20 @@ export class ContentService {
         };
         const seen = new Set<string>();
         const sources = cached.filter((s) => usable(s) && permitted(s) && !seen.has(s.infoHash) && seen.add(s.infoHash));
+        // Evidence outranks discovery order: what played last, then whatever has
+        // played before, then the rest as they were ranked.
+        const proven = (source: TorrentResult) =>
+          source.infoHash === lastPlayed?.hash
+            ? 2
+            : buckets.some((bucket) => bucket.lifecycle?.[source.infoHash] === 'previously-played') ? 1 : 0;
+        sources.sort((a, b) => proven(b) - proven(a));
         if (sources.length) {
           const hasBroad = broad.fresh.some((s) => seen.has(s.infoHash));
           const coverage = providerCoverage(eligible, answers);
-          const stale = new Set(buckets.flatMap((b) => b.expired).filter(usable).map((s) => s.providerName));
-          // Revalidate expired providers only. A partial cache hit must never
-          // trigger an unrelated provider or indexer sweep.
-          for (const name of [...stale].slice(0, 2)) {
-            if (name && names.has(name)) this.refreshExpired(request, name, base, season, episode);
+          // Refresh the rest in the background; the last provider that played
+          // goes first. The next ask gets the new links.
+          for (const name of (await staleProviders()).slice(0, 4)) {
+            if (names.has(name)) this.refreshExpired(request, name, base, season, episode);
           }
           onProgress?.({ results: sources, settled: 1, totalRelevant: 1, lastIndexerName: 'Cached sources', done: true });
           return {

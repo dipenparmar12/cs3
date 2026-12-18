@@ -50,8 +50,10 @@ export const PopoverPortal = React.forwardRef<HTMLDivElement, Props>(function Po
     const list = node.current;
     if (!trigger || !list) return;
     const a = trigger.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    // The trigger may live in another window (the floating player).
+    const view = trigger.ownerDocument.defaultView ?? window;
+    const vw = view.innerWidth;
+    const vh = view.innerHeight;
     // Measure at natural size: the clamp below must not feed back into it.
     const width = Math.max(list.scrollWidth, list.offsetWidth, matchWidth ? a.width : 0);
     const height = list.scrollHeight;
@@ -82,18 +84,19 @@ export const PopoverPortal = React.forwardRef<HTMLDivElement, Props>(function Po
   useLayoutEffect(place);
 
   useEffect(() => {
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    const view = anchor.current?.ownerDocument.defaultView ?? window;
+    view.addEventListener('resize', place);
+    view.addEventListener('scroll', place, true);
     return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      view.removeEventListener('resize', place);
+      view.removeEventListener('scroll', place, true);
     };
-  }, [place]);
+  }, [place, anchor]);
 
   return createPortal(
     <div {...rest} ref={setRef} data-popover style={{ ...style, ...box }}>
       {children}
     </div>,
-    document.body
+    anchor.current?.ownerDocument.body ?? document.body
   );
 });

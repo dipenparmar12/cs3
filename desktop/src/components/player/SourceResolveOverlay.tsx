@@ -51,6 +51,8 @@ interface SourceResolveOverlayProps extends SourceExpansionProps {
   retryingElsewhere?: boolean;
   /** Sources ruled out so far, for "trying link 3 of 12". */
   tried?: number;
+  /** A provider whose links are being asked for again, by name. */
+  refreshingOrigin?: string;
   /** Starts the whole attempt again. Standard mode's "Try again". */
   onRestart?: () => void;
   onBack: () => void;
@@ -131,6 +133,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   widened,
   retryingElsewhere,
   tried = 0,
+  refreshingOrigin,
   onRestart,
   onBack,
 }) => {
@@ -172,7 +175,13 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
         {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
         <p>{stageLabel(phase, sources.length, false, tried)}</p>
         <span className="muted">{heading}</span>
-        {retryingElsewhere ? (
+        {refreshingOrigin ? (
+          // The provider that played before is asked first: say so, because a
+          // known source being refreshed is not "searching" and not stuck.
+          <span className="muted"><RefreshCw size={12} /> Refreshing {refreshingOrigin}…</span>
+        ) : lastIndexerName?.startsWith('Refreshing ') && !searchDone ? (
+          <span className="muted"><RefreshCw size={12} /> {lastIndexerName}…</span>
+        ) : retryingElsewhere ? (
           <span className="muted">
             <Globe size={13} /> Those links did not play — looking in more places…
           </span>
@@ -252,6 +261,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
       {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
 
       <p>{stageLabel(phase, sources.length, true)}</p>
+      {refreshingOrigin && <span className="muted"><RefreshCw size={12} /> Refreshing {refreshingOrigin}…</span>}
 
       <span className="muted">
         {episodeTitle ? `${title} — ${episodeTitle}` : title}
