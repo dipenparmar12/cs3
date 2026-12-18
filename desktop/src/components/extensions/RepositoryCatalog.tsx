@@ -31,7 +31,7 @@
  * the heavier action and says how many extensions it is about to fetch.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, ChevronRight, ChevronUp, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, ChevronDown, ChevronRight, ChevronUp, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { Badge, ExternalLink, ProgressBar } from './primitives';
 import { matchesQuery, type FilterState } from './useExtensionFilters';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
@@ -39,7 +39,19 @@ import { planCatalogInstall, pluginMatches, type CatalogInstallPlan } from './ca
 import { CatalogInstallBar } from './CatalogInstallBar';
 import type { OfficialRepository } from './useExtensionCatalog';
 import type { ExtensionJob, RepositoryJobsSummary } from './useExtensionJobs';
-import { Button, SearchInput } from '../ui';
+import { Button, DataTable, SearchInput, type DataColumn } from '../ui';
+import { profileStorage } from '../../utils/profileStorage';
+
+type BrowseView = 'cards' | 'list' | 'table';
+const VIEW_KEY = 'cs3.browse.view';
+const readView = (): BrowseView => {
+  try {
+    const saved = profileStorage.getItem(VIEW_KEY);
+    return saved === 'list' || saved === 'table' ? saved : 'cards';
+  } catch {
+    return 'cards';
+  }
+};
 
 interface RepositoryCatalogProps {
   official: OfficialRepository[];
@@ -198,6 +210,15 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
   onRetryJobs,
 }) => {
   const [catalogueOpen, setCatalogueOpen] = useState(true);
+  const [view, setViewState] = useState<BrowseView>(readView);
+  const setView = (next: BrowseView) => {
+    setViewState(next);
+    try {
+      profileStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // The choice lasts until the screen is left.
+    }
+  };
   const [drawerQuery, setDrawerQuery] = useState('');
   const [drawerSearch, setDrawerSearch] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -336,6 +357,100 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
       ),
     [tree]
   );
+  const catalogueColumns = useMemo<DataColumn<OfficialRepository>[]>(
+    () => [
+      {
+        id: 'name',
+        label: 'Repository',
+        locked: true,
+        value: (repository) => repository.name,
+        render: (repository) => (
+          <>
+            {repository.name}
+            {repository.verified ? null : <Badge tone="warning">unverified</Badge>}
+          </>
+        ),
+      },
+      {
+        id: 'state',
+        label: 'State',
+        filter: 'select',
+        value: (repository) => (isInstalled(repository, installed) ? 'In your list' : 'Not added'),
+        render: (repository) =>
+          isInstalled(repository, installed) ? (
+            <span className="ext-card__state">
+              <Check size={12} />
+              {(() => {
+                const count = nodeFor(repository.url, repository.rawRepoUrl)?.extensions.length ?? 0;
+                return count > 0 ? `${count} installed` : 'In your list';
+              })()}
+            </span>
+          ) : (
+            <span className="dt__muted">Not added</span>
+          ),
+      },
+      { id: 'language', label: 'Language', filter: 'select', value: (repository) => repository.language },
+      { id: 'category', label: 'Category', filter: 'select', value: (repository) => repository.category },
+      {
+        id: 'about',
+        label: 'About',
+        value: (repository) => repository.description ?? '',
+        defaultVisible: false,
+        render: (repository) => <span className="dt__clip">{repository.description}</span>,
+      },
+      {
+        id: 'source',
+        label: 'Source',
+        filter: 'select',
+        value: (repository) => (repository.source === 'directory' ? 'Community directory' : 'Catalogue'),
+        defaultVisible: false,
+      },
+      {
+        id: 'checked',
+        label: 'Checked',
+        filter: 'select',
+        value: (repository) => (repository.verified ? 'Verified' : 'Unverified'),
+        defaultVisible: false,
+      },
+      {
+        id: 'firstrun',
+        label: 'First run',
+        filter: 'select',
+        value: (repository) => (repository.bundled ? 'Yes' : 'No'),
+        defaultVisible: false,
+      },
+      {
+        id: 'add',
+        label: '',
+        sortable: false,
+        locked: true,
+        align: 'right',
+        value: () => null,
+        render: (repository) => {
+          if (isInstalled(repository, installed)) return null;
+          const addJob = jobFor(`repo-add:${repository.rawRepoUrl}`);
+          return addJob?.state === 'done' ? (
+            <span className="ext-card__state">
+              <Check size={12} /> Added
+            </span>
+          ) : (
+            <Button
+              size="compact"
+              variant="ambient"
+              icon={Plus}
+              loading={working(addJob)}
+              onClick={() => onAdd(repository.rawRepoUrl, repository.name)}
+            >
+              Add
+            </Button>
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [installed, tree, jobFor, onAdd]
+  );
+
   const plan = useMemo(
     () =>
       narrowed && onInstallMatching
@@ -394,6 +509,27 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
   return (
     <div className="ext-browse">
     <div className="ext-panel ext-browse__list">
+      <div className="ext-browse__views">
+        <span className="ext-view-switch" role="group" aria-label="Catalogue view">
+          {(['cards', 'list', 'table'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={view === option}
+              onClick={() => setView(option)}
+              title={
+                option === 'cards'
+                  ? 'Cards: a description for each repository'
+                  : option === 'list'
+                    ? 'List: one line per repository'
+                    : 'Table: sortable columns, filters and bulk selection'
+              }
+            >
+              {option === 'cards' ? 'Cards' : option === 'list' ? 'List' : 'Table'}
+            </button>
+          ))}
+        </span>
+      </div>
       <button
         type="button"
         className="ext-section-toggle"
@@ -413,7 +549,108 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
         />
       ) : null}
 
-      {catalogueOpen && (
+      {catalogueOpen && view === 'list' ? (
+        <ul className="ext-browse-list">
+          {visible.map((repository) => {
+            const here = isInstalled(repository, installed);
+            const addJob = jobFor(`repo-add:${repository.rawRepoUrl}`);
+            const open = expandedUrl === repository.rawRepoUrl;
+            const count = nodeFor(repository.url, repository.rawRepoUrl)?.extensions.length ?? 0;
+            return (
+              <li key={repository.id} className={`ext-browse-list__row${open ? ' ext-browse-list__row--open' : ''}`}>
+                <button
+                  type="button"
+                  className="ext-browse-list__main"
+                  onClick={() => (open ? onCollapse() : onBrowse({ name: repository.name, url: repository.rawRepoUrl }))}
+                >
+                  <span className="ext-browse-list__name">
+                    {repository.name}
+                    {repository.verified ? null : <Badge tone="warning">unverified</Badge>}
+                  </span>
+                  <span className="ext-browse-list__meta">
+                    {[repository.language, repository.category].filter(Boolean).join(' · ')}
+                  </span>
+                </button>
+                {here ? (
+                  <span className="ext-card__state">
+                    <Check size={12} /> {count > 0 ? `${count} installed` : 'In your list'}
+                  </span>
+                ) : addJob?.state === 'done' ? (
+                  <span className="ext-card__state">
+                    <Check size={12} /> Added
+                  </span>
+                ) : (
+                  <Button size="compact" variant="ambient" icon={Plus} loading={working(addJob)} onClick={() => onAdd(repository.rawRepoUrl, repository.name)}>
+                    Add
+                  </Button>
+                )}
+                <Button
+                  size="compact"
+                  variant="ambient"
+                  iconOnly
+                  icon={ChevronRight}
+                  aria-label={`Details for ${repository.name}`}
+                  aria-expanded={open}
+                  onClick={() => (open ? onCollapse() : onBrowse({ name: repository.name, url: repository.rawRepoUrl }))}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+
+      {catalogueOpen && view === 'table' ? (
+        <div className="ext-browse-table">
+          <DataTable
+            name="browse-catalogue"
+            noun="repositories"
+            rows={visible}
+            rowKey={(repository) => repository.rawRepoUrl}
+            columns={catalogueColumns}
+            selectable
+            defaultSort={{ by: 'name', order: 'asc' }}
+            activeKey={expandedUrl}
+            onRowClick={(repository) =>
+              expandedUrl === repository.rawRepoUrl
+                ? onCollapse()
+                : onBrowse({ name: repository.name, url: repository.rawRepoUrl })
+            }
+            bulkActions={(picked, clear) => {
+              const toAdd = picked.filter((repository) => !isInstalled(repository, installed));
+              return (
+                <>
+                  {toAdd.length > 0 ? (
+                    <Button
+                      size="compact"
+                      variant="prominent"
+                      icon={Plus}
+                      onClick={() => {
+                        toAdd.forEach((repository) => onAdd(repository.rawRepoUrl, repository.name));
+                        clear();
+                      }}
+                    >
+                      Add {toAdd.length}
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="compact"
+                    icon={Download}
+                    title="Downloads every extension in these repositories"
+                    onClick={() => {
+                      picked.forEach((repository) => onInstallAll(repository.rawRepoUrl, repository.name));
+                      clear();
+                    }}
+                  >
+                    Install everything in {picked.length}
+                  </Button>
+                </>
+              );
+            }}
+          />
+        </div>
+      ) : null}
+
+      {catalogueOpen && view === 'cards' && (
       <ul className="ext-cards">
         {visible.map((repository) => {
           const here = isInstalled(repository, installed);
@@ -566,7 +803,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
       </ul>
       )}
 
-      {catalogueOpen && visible.length === 0 ? (
+      {catalogueOpen && visible.length === 0 && view !== 'table' ? (
         <p className="ext-empty">No repositories match those filters.</p>
       ) : null}
 
@@ -581,7 +818,40 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             {customOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             Added by you <span>{custom.length}</span>
           </button>
-          {customOpen && (
+          {customOpen && view === 'table' ? (
+            <div className="ext-browse-table ext-browse-table--short">
+              <DataTable
+                name="browse-added"
+                noun="repositories"
+                rows={custom}
+                rowKey={(url) => url}
+                selectable
+                defaultSort={{ by: 'name', order: 'asc' }}
+                activeKey={expandedUrl}
+                onRowClick={(url) =>
+                  expandedUrl === url ? onCollapse() : onBrowse({ name: repositoryKey(url), url })
+                }
+                columns={[
+                  { id: 'name', label: 'Repository', locked: true, value: (url: string) => repositoryKey(url) },
+                  { id: 'address', label: 'Address', value: (url: string) => url, render: (url: string) => <span className="dt__clip">{url}</span> },
+                ]}
+                bulkActions={(picked, clear) => (
+                  <Button
+                    size="compact"
+                    variant="destructive"
+                    icon={Trash2}
+                    onClick={() => {
+                      picked.forEach((url) => onRemove(url));
+                      clear();
+                    }}
+                  >
+                    Remove {picked.length}
+                  </Button>
+                )}
+              />
+            </div>
+          ) : null}
+          {customOpen && view !== 'table' && (
             <ul className="ext-custom-list">
               {custom.map((url) => {
                 const open = expandedUrl === url;

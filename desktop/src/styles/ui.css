@@ -1066,3 +1066,72 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ext-item { padding: 0.7rem 0.75rem; }
 .ext-item__description { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; margin: 0.1rem 0 0; color: var(--text-muted); font-size: 0.82rem; }
 .ext-item__meta { color: var(--text-subtle); font-size: 0.76rem; }
+
+/* Drawer picker: the avatar column is gone, so the row is check | text | action.
+   The old four-column grid pushed the text into the 2rem avatar track. */
+.ext-item { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
+.ext-drawer .ext-panel--embedded { max-height: none; overflow: visible; padding: 0; }
+.ext-item__avatar { display: none; }
+
+/* ---- DataTable ------------------------------------------------------------
+   Scrolls inside itself with a sticky header; the page around it never has to. */
+.dt { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-height: 0; min-width: 0; }
+.dt__bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.dt__search { flex: 0 1 320px; min-width: 200px; }
+.dt__spacer { flex: 1; }
+.dt__muted { color: var(--text-subtle); font-size: 0.78rem; }
+.dt__selection {
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+  padding: 0.35rem 0.6rem; border: 1px solid var(--accent-primary); border-radius: var(--radius-md, 10px);
+  background: var(--accent-bg); font-size: 0.85rem;
+}
+.dt__scroll {
+  flex: 1; min-height: 0; overflow: auto;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px); background: var(--bg-card);
+}
+.dt__table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
+.dt__table thead th {
+  position: sticky; top: 0; z-index: 1; background: var(--surface-subtle); text-align: left;
+  padding: 0.45rem 0.75rem; font-weight: 600; font-size: 0.76rem; color: var(--text-muted);
+  border-bottom: 1px solid var(--border-color); white-space: nowrap;
+}
+.dt__table thead tr.dt__filters th { top: 2.1rem; padding: 0.3rem 0.5rem; background: var(--bg-card); font-weight: 400; }
+.dt__table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); vertical-align: middle; color: var(--text-main); }
+.dt__row:last-child td { border-bottom: none; }
+.dt__row:hover td { background: var(--surface-subtle); }
+.dt__row--picked td { background: var(--accent-bg); }
+.dt__row--active td { box-shadow: inset 3px 0 0 var(--accent-primary); }
+.dt__row--flash td { animation: dt-flash 1.8s ease-out; }
+@keyframes dt-flash { 0%, 40% { background: var(--accent-bg); } 100% { background: transparent; } }
+.dt__right { text-align: right !important; }
+.dt__check { width: 2.2rem; padding-right: 0 !important; }
+.dt__head { display: inline-flex; align-items: center; gap: 0.3rem; background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.dt__head:hover { color: var(--text-main); }
+.dt__idle { opacity: 0.35; }
+.dt__open { background: none; border: none; padding: 0; font: inherit; color: var(--text-main); text-align: left; cursor: pointer; font-weight: 600; max-width: 100%; }
+.dt__open:hover { color: var(--accent-light); text-decoration: underline; }
+.dt__filter { width: 100%; min-width: 5rem; padding: 0.25rem 0.5rem; border: 1px solid var(--control-border); border-radius: var(--radius-sm, 6px); background: var(--control-bg); color: var(--text-main); font: inherit; font-size: 0.78rem; }
+.dt__empty { text-align: center; color: var(--text-muted); padding: 2rem 1rem !important; }
+.dt__foot { display: flex; align-items: center; gap: 0.75rem; font-size: 0.78rem; color: var(--text-muted); }
+.dt__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.dt__cell-sub { display: block; font-size: 0.75rem; color: var(--text-subtle); font-weight: 400; }
+.dt__cells { display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.dt__ver { margin-left: 0.4rem; font-weight: 500; font-size: 0.72rem; color: var(--text-subtle); }
+.dt__clip { display: inline-block; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+/* Installed: one calm row above the table. */
+.ext-installed-bar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.ext-installed-bar__count { font-size: 0.8rem; color: var(--text-muted); }
+.ext-installed-bar__spacer { flex: 1; }
+
+/* Browse: the catalogue as cards, a list or a table. */
+.ext-browse__views { display: flex; justify-content: flex-end; margin-bottom: 0.4rem; }
+.ext-browse-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.ext-browse-list__row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px); background: var(--bg-card); }
+.ext-browse-list__row--open { border-color: var(--accent-primary); }
+.ext-browse-list__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; text-align: left; background: none; border: none; padding: 0; color: inherit; cursor: pointer; }
+.ext-browse-list__name { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; color: var(--text-main); }
+.ext-browse-list__meta { font-size: 0.78rem; color: var(--text-subtle); }
+.ext-browse-table { display: flex; flex-direction: column; min-height: 22rem; max-height: 70vh; }
+.ext-browse-table--short { min-height: 12rem; max-height: 40vh; }
+.ext-excluded--table { display: flex; flex-direction: column; height: calc(100vh - 15rem); min-height: 22rem; }
