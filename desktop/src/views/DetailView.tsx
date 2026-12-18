@@ -45,8 +45,7 @@ import { MetadataSource, TitleVideoKind } from '../types/metadata';
 import { formatRuntimeMinutes, formatSeasonCount, parseRuntimeMinutes, plotChoices } from '../utils/metadataDisplay';
 import { DetailSection, setSectionsCollapsed } from '../components/detail/DetailSection';
 import { CollectionDialog } from '../components/detail/CollectionDialog';
-import { FilmographyDialog } from '../components/detail/FilmographyDialog';
-import type { FilmographyRequest } from '../types/filmography';
+import { FilmographyDialog, type FilmographyView } from '../components/detail/FilmographyDialog';
 import type { CreditPerson } from '../types/metadata';
 import { mergeVideos, youTubeIdFrom, youTubeThumbnail } from '../utils/videoGallery';
 import { ShareButton } from '../components/ShareButton';
@@ -179,6 +178,12 @@ interface DetailViewProps {
   /** Plays another title straight away (related titles, a person's work). */
   onPlayDirectly?: (item: SearchResponse) => void;
   /**
+   * Opens "More from …" in the app shell, which keeps it in the Back history:
+   * a title opened from it returns to it on Back. Without it the page shows
+   * the window itself, and Back from a title opened there returns to the page.
+   */
+  onOpenFilmography?: (view: FilmographyView) => void;
+  /**
    * Plays a trailer in the app shell, where it can be minimised and keep
    * playing after this page is left. Without it the page shows its own popup.
    */
@@ -255,6 +260,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   onSearch,
   onSelectMedia,
   onPlayDirectly,
+  onOpenFilmography,
   onPlayTrailer,
   searchQuery,
 }) => {
@@ -285,7 +291,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
    */
   const [watchState, setWatchState] = useState<Record<string, EpisodeWatchState>>({});
   /** A person or studio whose other work is open. */
-  const [filmography, setFilmography] = useState<{ request: FilmographyRequest; hint?: { imageUrl?: string; subtitle?: string } } | null>(null);
+  const [localFilmography, setFilmography] = useState<FilmographyView | null>(null);
+  const filmography = onOpenFilmography ? null : localFilmography;
+  const showFilmography = useCallback(
+    (view: FilmographyView) => (onOpenFilmography ? onOpenFilmography(view) : setFilmography(view)),
+    [onOpenFilmography]
+  );
   /** "View all" for related titles. */
   const [moreLikeThisOpen, setMoreLikeThisOpen] = useState(false);
   /** A trailer goes to the app shell when it can be minimised there. */
@@ -1032,7 +1043,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   /** The person behind a credit, looked up by id where the catalogue gave one. */
   const openPerson = useCallback(
     (person: CreditPerson) =>
-      setFilmography({
+      showFilmography({
         request: {
           kind: 'person',
           name: person.name,
@@ -1044,11 +1055,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
           subtitle: person.character ? `${person.character} in ${detail?.name ?? 'this title'}` : person.job,
         },
       }),
-    [detail?.imdbId, detail?.name, extended?.ids?.imdb]
+    [detail?.imdbId, detail?.name, extended?.ids?.imdb, showFilmography]
   );
   const openStudio = useCallback(
     (studio: { name: string; url?: string }) =>
-      setFilmography({
+      showFilmography({
         request: {
           kind: 'studio',
           name: studio.name,
@@ -1056,7 +1067,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           contextImdbId: detail?.imdbId || extended?.ids?.imdb,
         },
       }),
-    [detail?.imdbId, extended?.ids?.imdb]
+    [detail?.imdbId, extended?.ids?.imdb, showFilmography]
   );
 
   // --- sources -------------------------------------------------------------
