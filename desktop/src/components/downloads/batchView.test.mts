@@ -25,6 +25,7 @@ function progress(over: Partial<BatchProgress> = {}): BatchProgress {
     finished: false,
     cancelled: false,
     failures: [],
+    notes: [],
     ...over,
   };
 }
@@ -55,4 +56,13 @@ test('batchLine says where a run stands and how strict its quality is', () => {
     'Done, 10 episodes · 3 queued · 1 already there · 2 not found · exactly 4K'
   );
   assert.equal(batchLine(progress({ status: 'paused', maxResolution: undefined, queued: 0, skipped: 0 })), 'Paused at 4 of 10 episodes · best quality');
+});
+
+test('batchLine names the run language and counts episodes that fell back to another one', () => {
+  const plain = batchLine(progress());
+  assert.doesNotMatch(plain, /English|Hindi|another language/);
+  const prefer = batchLine(progress({ language: 'hi', languagePolicy: 'prefer', notes: [{ episode: 'S01E02', key: '1:2', note: 'No Hindi source; took another language.' }] }));
+  assert.match(prefer, /1 in another language/);
+  assert.match(prefer, /· Hindi$/);
+  assert.match(batchLine(progress({ language: 'en', languagePolicy: 'only' })), /· only English$/);
 });
