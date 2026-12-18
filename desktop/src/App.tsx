@@ -38,6 +38,7 @@ import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
+import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './components/search/sessionSources';
 import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
@@ -1193,6 +1194,8 @@ export const App: React.FC = () => {
       handleShareLink(query);
       return;
     }
+    // Providers picked with "Search with" ride on the request, never on the saved scope.
+    options = withSessionPick(options, getSessionPick());
     lastQuery.current = { query, options };
     setPeopleSearch(null);
     setTrailerSearch(null);
@@ -1343,9 +1346,16 @@ export const App: React.FC = () => {
       id: `saved:${saved.id}`,
       query: saved.query,
       results: saved.results,
-      settled: 0,
-      total: 0,
-      outcomes: [],
+      // Recorded per-source answers, so the saved copy still says who had it.
+      settled: saved.checked ?? saved.sources?.length ?? 0,
+      total: saved.checked ?? saved.sources?.length ?? 0,
+      outcomes: (saved.sources ?? []).map((source) => ({
+        id: source.name,
+        name: source.name,
+        kind: source.kind,
+        state: source.state,
+        count: source.count,
+      })),
       scope: {
         active: saved.providers.length > 0 || saved.indexers.length > 0,
         providers: saved.providers,
@@ -1369,6 +1379,17 @@ export const App: React.FC = () => {
       results: search.results,
       providers: search.scope.active ? search.scope.providers : [],
       indexers: search.scope.active ? search.scope.indexers : [],
+      // Who answered and with how many rows, as the screen shows it now.
+      sources: search.outcomes
+        .filter((outcome) => outcome.state === 'failed' || (outcome.state === 'ok' && outcome.count > 0))
+        .map((outcome) => ({
+          name: outcome.name,
+          kind: outcome.kind,
+          count: outcome.count,
+          state: outcome.state === 'failed' ? ('failed' as const) : ('ok' as const),
+        })),
+      checked: search.outcomes.filter((outcome) => outcome.state !== 'pending').length,
+      picked: ranOnPick(search.scope, getSessionPick()),
     });
     if (!response?.ok) {
       setActionNotice(response?.error ?? 'Those results could not be saved.');
@@ -1421,8 +1442,25 @@ export const App: React.FC = () => {
       // and silently restoring it afterwards would make the next search narrow
       // again for reasons nothing on screen explains.
       await window.cloudstream?.setSearchScope?.({ providers: [], indexers: [] });
+      // "Globally" includes a one-session pick, or the next search would narrow again.
+      setSessionPick(null);
       void handleSearch(previous.query, { exact: previous.options?.exact });
     })();
+  }, [handleSearch]);
+
+  /**
+   * "Search with": run the current query on these providers, and keep them for
+   * searches until the app restarts. Null goes back to the saved sources.
+   *
+   * The saved scope is not touched in either direction — that is the point of
+   * the feature (`sessionSources.ts`). The query re-runs because pressing
+   * "Search N sources" is an explicit search, unlike editing the saved scope.
+   */
+  const handleSearchWith = useCallback((providers: string[] | null) => {
+    setSessionPick(providers);
+    const previous = lastQuery.current;
+    if (!previous?.query) return;
+    void handleSearch(previous.query, previous.options?.exact ? { exact: previous.options.exact } : undefined);
   }, [handleSearch]);
 
   /**
@@ -2754,6 +2792,7 @@ export const App: React.FC = () => {
                     ui={searchUi}
                     onUiChange={setSearchUi}
                     onSearchAllSources={handleSearchAllSources}
+                    onSearchWith={handleSearchWith}
                     onRetry={handleRetrySearch}
                     savedView={savedView}
                     onSaveResults={handleSaveSearch}

@@ -36,6 +36,9 @@ import { useAdultMode } from '../utils/useAdultMode';
 import { useCreditsForQuery } from '../components/search/useCreditsForQuery';
 import { matchReasons, reasonFor, workAsItem } from '../utils/matchReasons';
 import { HomeRow } from '../components/home/HomeRow';
+import { SearchWithMenu } from '../components/search/SearchWithMenu';
+import { useSessionPick } from '../components/search/useSessionPick';
+import { ranOnPick } from '../components/search/sessionSources';
 import type { Filmography } from '../types/filmography';
 
 /** The credited work of the person or company the query names; cards say which credit put them here. */
@@ -72,6 +75,12 @@ interface SearchViewProps {
    * this the empty screen names a cause and offers no way to act on it.
    */
   onSearchAllSources?: () => void;
+  /**
+   * Runs the current query on these providers and keeps them for searches
+   * until the app restarts; null goes back to the saved sources. Never changes
+   * the saved scope. See `sessionSources.ts`.
+   */
+  onSearchWith?: (providers: string[] | null) => void;
   /**
    * Re-runs the current query unchanged.
    *
@@ -433,6 +442,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   ui,
   onUiChange,
   onSearchAllSources,
+  onSearchWith,
   onExtend,
   onRetry,
   savedView,
@@ -616,6 +626,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const running = Boolean(search && !search.done);
   const scopeLabel = describeScope(search);
   const scoped = Boolean(search?.scope.active);
+  const sessionPick = useSessionPick();
+  /** This search ran on the session pick, which the Search with chip already names. */
+  const onPick = Boolean(search && ranOnPick(search.scope, sessionPick));
 
   /*
    * The per-source breakdown lives under the results, closed. "from 12
@@ -624,7 +637,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
    */
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sourcesRef = useRef<HTMLDetailsElement | null>(null);
-  const showSourceSummary = Boolean(search?.done && !search.cancelled && !savedView && filtered.length > 0);
+  // A saved search shows the sources it recorded when it was saved, if any.
+  const showSourceSummary = Boolean(
+    search?.done && !search.cancelled && filtered.length > 0 && (!savedView || search.outcomes.length > 0)
+  );
   const revealSources = () => {
     setSourcesOpen(true);
     requestAnimationFrame(() =>
@@ -704,7 +720,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </div>
           )}
           <p className="search-toolbar__meta">
-            {scoped && (
+            {scoped && !onPick && (
               <span className="search-toolbar__scope" title={`Searching only: ${scopeLabel}`}>
                 <Target size={11} aria-hidden /> {scopeLabel}
               </span>
@@ -733,6 +749,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
 
         <div className="search-toolbar__actions">
+          {search && onSearchWith && (
+            <SearchWithMenu outcomes={search.outcomes} adultAllowed={adult.allowed} onApply={onSearchWith} />
+          )}
           {hiddenProviders.length > 0 && (
             <HiddenProvidersMenu
               providers={hiddenProviders}
@@ -892,9 +911,11 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     : search?.cancelled ? 'Search stopped before all sources answered.' : 'Try a shorter query.')
                 }
                 action={
-                  !running && scoped && !search?.remainingProviders && onSearchAllSources
-                    ? { label: 'Clear selection and search globally', onClick: onSearchAllSources }
-                    : undefined
+                  !running && onPick && onSearchWith
+                    ? { label: 'Search all my sources', onClick: () => onSearchWith(null) }
+                    : !running && scoped && !search?.remainingProviders && onSearchAllSources
+                      ? { label: 'Clear selection and search globally', onClick: onSearchAllSources }
+                      : undefined
                 }
               />
             )}

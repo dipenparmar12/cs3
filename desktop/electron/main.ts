@@ -2682,7 +2682,7 @@ app.whenReady().then(async () => {
     // many results it turned out to have. A cancelled search never reached a
     // meaningful count, so its entry keeps the one it already had.
     if (snapshot.done && !snapshot.cancelled && snapshot.query) {
-      searchHistory.setResultCount(snapshot.query, snapshot.results.length);
+      searchHistory.setResultCount(snapshot.query, snapshot.results.length, SearchHistoryStore.summarise(snapshot));
     }
   });
 
