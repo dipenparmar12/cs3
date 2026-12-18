@@ -774,6 +774,11 @@ export interface CloudStreamElectronAPI {
     positionSeconds: number
   ) => Promise<Envelope & { url?: string }>;
   closePlaybackStream: (sessionId: string) => Promise<Envelope>;
+  /**
+   * The keyframe a seek to `seconds` in a muxed trailer stream will start from,
+   * or `null` when that is unknown. Seeking to it keeps the clock on the picture.
+   */
+  keyframeAt: (playbackUrl: string, seconds: number) => Promise<Envelope & { keyframe?: number | null }>;
   /** What the element measured for a prepared stream, sent once when it is left. */
   reportPlayback: (telemetryId: string, report: PlaybackRuntimeReport) => Promise<Envelope>;
   /** Strategy, codecs and encoder timings for every playback attempt. */
@@ -2390,6 +2395,7 @@ const api: CloudStreamElectronAPI = {
   switchAudioTrack: (sessionId, audioIndex, positionSeconds) =>
     ipcRenderer.invoke('media:switchAudio', sessionId, audioIndex, positionSeconds),
   closePlaybackStream: (sessionId) => ipcRenderer.invoke('media:closeStream', sessionId),
+  keyframeAt: (playbackUrl, seconds) => ipcRenderer.invoke('media:keyframeAt', playbackUrl, seconds),
   reportPlayback: (telemetryId, report) => ipcRenderer.invoke('media:reportPlayback', telemetryId, report),
   getPlaybackDiagnostics: (sessionId) =>
     ipcRenderer.invoke('media:getPlaybackDiagnostics', sessionId),
