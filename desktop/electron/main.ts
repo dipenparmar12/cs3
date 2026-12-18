@@ -50,6 +50,12 @@ import type {
   FloatingPlayerStateSnapshot,
 } from '../src/types/player';
 import { computeFloatingWindowBounds } from '../src/components/player/miniPlayerModel.ts';
+import {
+  DEFAULT_START_VOLUME,
+  sanitizeStartVolume,
+  sanitizeStoredVolume,
+  type StartVolume,
+} from '../src/components/player/startVolume.ts';
 import { createBackupSections } from './cs3/backupSections.ts';
 import type { RestorePlan } from '../src/types/backup.ts';
 import fs from 'fs';
@@ -6145,6 +6151,8 @@ interface StoredPlayerPreferences {
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway: boolean;
   wheelAction?: 'volume' | 'seek';
+  /** Whether a video starts at the last volume or muted (#52). */
+  startVolume?: StartVolume;
 }
 
 const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
@@ -6169,6 +6177,7 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   // app the viewer switched to was reported as the mini player being broken.
   floatWhenAway: true,
   wheelAction: 'volume',
+  startVolume: DEFAULT_START_VOLUME,
 };
 
 const FLOATING_MODES = new Set(['mini', 'floating', 'pip', 'background']);
@@ -6186,7 +6195,10 @@ function sanitizePlayerPreferences(
     ...DEFAULT_PLAYER_PREFERENCES,
     ...(stored ?? {}),
   };
-  preferences.volume = Math.min(1, Math.max(0, Number(preferences.volume) || 0));
+  // Unreadable falls back to full volume, not 0: a silent default looks exactly
+  // like broken audio and then gets saved as the viewer's choice (#52).
+  preferences.volume = sanitizeStoredVolume(preferences.volume);
+  preferences.startVolume = sanitizeStartVolume(preferences.startVolume);
   preferences.speed = Math.min(4, Math.max(0.25, Number(preferences.speed) || 1));
   preferences.muted = preferences.muted === true;
   // Same rule as volume, for the same reason: a scale of 0 renders nothing at
