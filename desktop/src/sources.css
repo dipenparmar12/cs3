@@ -5119,6 +5119,14 @@
   font-weight: 500;
   color: var(--text-main);
 }
+/* The words a settings search found, marked in the label (SettingRow). */
+.setting-row__match {
+  padding: 0 0.08em;
+  border-radius: 3px;
+  background: var(--accent-subtle);
+  color: inherit;
+  box-shadow: inset 0 -1px 0 var(--accent-light);
+}
 .setting-row__description {
   max-width: 58ch;
   font-size: var(--text-sm, 0.78rem);
