@@ -116,6 +116,7 @@ import { MediaTranscoder, VIDEO_CODEC_PROBES } from './mediaTranscoder';
 import { PlaybackEngine } from './media/playbackEngine';
 import { InspectionStore } from './media/inspectionStore';
 import { probeDeadline, readPrefix } from './media/probeInput.ts';
+import { FormatSupportService } from './media/formatSupportService.ts';
 import {
   answered,
   fingerprintOf,
@@ -5035,6 +5036,30 @@ ipcMain.handle('media:getPlaybackDiagnostics', async (_, sessionId?: string) => 
   summary: playbackEngine.getTelemetrySummary(),
 }));
 
+/**
+ * What this machine's ffmpeg and mpv can read, format by format (issue #64).
+ *
+ * Settings → Help & repair → Media compatibility. Asked only when that panel
+ * opens and remembered per binary, so it costs launch nothing. See
+ * `media/formatCatalog.ts` for the table and `media/formatInventory.ts` for how
+ * a row is decided.
+ */
+const formatSupport = new FormatSupportService({
+  resolveFfmpeg: () => mediaTranscoder.resolveFfmpeg(),
+  resolveMpv: () => mpvEngine.resolvePath(),
+  rendererCapabilities: () => playbackEngine.getCapabilities(),
+  cacheFile: storage.cacheFile('cs3-media-format-inventory.json'),
+  run: runToolOffThread,
+});
+
+ipcMain.handle('media:getFormatSupport', async (_, options?: { refresh?: boolean }) => {
+  try {
+    return { ok: true, report: await formatSupport.getReport({ refresh: Boolean(options?.refresh) }) };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
 // --- native playback engine (mpv) -----------------------------------------
 
 /**
@@ -5527,6 +5552,8 @@ const selfManaged: Array<[string, string, string, (() => unknown) | undefined]> 
   ['catalogues', 'Streaming-service catalogues', 'cs3-catalogue-cache.json', undefined],
   ['repository-listings', 'Add-on lists', 'cs3-repository-listings.json', undefined],
   ['ffmpeg', 'Media tool capabilities', 'cs3-ffmpeg-capabilities.json', undefined],
+  // Read from disk on every ask, so deleting the file is enough to ask the tools again.
+  ['media-formats', 'Media format compatibility', 'cs3-media-format-inventory.json', undefined],
 ];
 for (const [id, label, file, clear] of selfManaged) {
   storage.registerCacheArea({ id, label, path: storage.cacheFile(file), kind: 'self-managed', clear });

@@ -279,4 +279,40 @@ fallbacks were also exercised against a real `ffprobe` 7.1 with a `dvh1`-tagged 
 Full matrix (both files' formats plus MPEG-2/Xvid/VC-1/ProRes/TrueHD/8K/Hi10P) resolves to
 a working strategy in every row, with and without mpv — nothing falls through.
 
+### 6.17 Format compatibility: the catalogue and the tool inventory (issue #64)
+
+Issue #64 asked what CloudStream can play, per container, codec, subtitle, protocol, video
+technology and protection, and asked that the answer come from the binaries actually
+installed, not from a hand-kept table. Three pieces, all under `electron/media/`:
+
+- **`formatCatalog.ts`** — one row per format from the issue's tables: what the format needs
+  from a tool (any-of: `decoder vvc` or `decoder libvvdec`), which engines play it, and how
+  CloudStream routes it (`routed`, `unverified`, `conditional`, `not-integrated`). Adding a
+  format is one row. The catalogue says what CloudStream *does*; the tools say what they *can*.
+- **`formatInventory.ts`** — parsers for `ffmpeg -decoders/-demuxers/-protocols/-filters/-hwaccels`
+  and `mpv --vd=help/--ad=help/--hwdec=help/--list-protocols`, and `decideFormat`, which joins
+  a row with the inventories. Order matters and is tested: `not-integrated` first; then
+  **`unknown` when no tool that answers that kind of question answered** (mpv does not list
+  demuxers or filters, and a timed-out tool is incomplete) — never `missing`, which would tell
+  the viewer to install a decoder they already have; then `missing` with the names lacking.
+  Parsers are pinned to real output from ffmpeg 6.1.1 and mpv 0.37.0 in `fixtures/tool-help/`.
+- **`formatSupportService.ts`** — asks each tool once (off the main thread, 15 s each), caches
+  in `cs3-media-format-inventory.json` keyed by the binary's path, size and mtime, and only
+  keeps complete answers, so a timeout is asked again next time. IPC
+  `media:getFormatSupport({refresh?})`; Settings → Help & repair → **Media compatibility**
+  (`settings/MediaCompatibilityPanel.tsx`, words in `mediaCompatibilityModel.ts`). The group
+  is folded, so nothing is asked until someone opens it.
+
+**Listed is not played.** `ready` means the tools can read it and the route exists; real
+playback of each format is the fixture matrix #64 still asks for. Hardware decoders come
+from mpv's `--hwdec=help`, which lists what mpv was built with, not what this GPU does.
+
+The torrent file picker, the download filename and the resume check now share one video
+extension list, `src/utils/mediaContainers.ts`; before, they disagreed (a `.3gp` feature
+downloaded as `.mp4`). `.iso` stays out: no player here opens a disc image as a file.
+
+Verified: `bun run test formatInventory formatSupport mediaCompatibilityModel mediaContainers`, mutation-checked (dropping
+the `unknown` branch, the demuxer family split, the complete-only cache filter or the shared
+in-flight promise each fails a test).
+
 ---
