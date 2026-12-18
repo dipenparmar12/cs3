@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, ExternalLink, Loader2, User } from 'lucide-react';
 import { Dialog } from '../ui';
 import { Poster } from '../Poster';
@@ -20,6 +20,24 @@ import { workAsItem as asItem } from '../../utils/matchReasons';
  */
 const EMPTY_WORKS: FilmographyWork[] = [];
 
+export type FilmographyType = 'all' | 'movie' | 'series';
+
+/** Where the window was when a title was opened from it, so Back can reopen it there. */
+export interface FilmographyPlace {
+  role: FilmographyRole | 'all';
+  type: FilmographyType;
+  scrollTop: number;
+}
+
+/** Everything needed to open the window, and to open it again as it was left. */
+export interface FilmographyView {
+  request: FilmographyRequest;
+  hint?: { imageUrl?: string; subtitle?: string };
+  initialRole?: FilmographyRole;
+  /** Set when reopening on Back: the filters and scroll it was left at. */
+  place?: FilmographyPlace;
+}
+
 export const FilmographyDialog: React.FC<{
   request: FilmographyRequest;
   /** The person's photo and job on the title in view, shown while loading. */
@@ -30,12 +48,23 @@ export const FilmographyDialog: React.FC<{
   onSearch?: (query: string) => void;
   /** The role filter to open on (a Director chip opens on Directing), when they hold it. */
   initialRole?: FilmographyRole;
-}> = ({ request, hint, onClose, onSelectMedia, onPlayDirectly, onSearch, initialRole }) => {
+  /** Reopening after Back: the filters and scroll to restore. */
+  place?: FilmographyPlace;
+  /**
+   * Called just before a title opened from here replaces the page, with where
+   * the window was, so Back to the page under it can bring the window back.
+   */
+  onLeave?: (place: FilmographyPlace) => void;
+}> = ({ request, hint, onClose, onSelectMedia, onPlayDirectly, onSearch, initialRole, place, onLeave }) => {
   const [state, setState] = useState<{ status: 'loading' | 'ready' | 'none' | 'error'; data?: Filmography; error?: string }>({
     status: 'loading',
   });
-  const [chosenRole, setRole] = useState<FilmographyRole | 'all'>(initialRole ?? 'all');
-  const [type, setType] = useState<'all' | 'movie' | 'series'>('all');
+  const [chosenRole, setRole] = useState<FilmographyRole | 'all'>(place?.role ?? initialRole ?? 'all');
+  const [type, setType] = useState<FilmographyType>(place?.type ?? 'all');
+  // Inside the dialog's scrolling body; used to read and restore its scroll.
+  const headRef = useRef<HTMLDivElement>(null);
+  const scroller = () => headRef.current?.closest<HTMLElement>('.ui-dialog__body') ?? null;
+  const pendingScroll = useRef(place?.scrollTop ?? 0);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +84,21 @@ export const FilmographyDialog: React.FC<{
     };
   }, [request]);
 
+  /*
+   * The scroll is restored once the works are on screen; before that the
+   * body is too short to hold it. After paint, for the same reason.
+   */
+  useEffect(() => {
+    if (state.status !== 'ready' || pendingScroll.current <= 0) return;
+    const target = pendingScroll.current;
+    pendingScroll.current = 0;
+    const frame = requestAnimationFrame(() => {
+      const body = scroller();
+      if (body) body.scrollTop = target;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [state.status]);
+
   const works = state.data?.works ?? EMPTY_WORKS;
   const roles = useMemo(() => {
     const counts = new Map<FilmographyRole, number>();
@@ -70,11 +114,14 @@ export const FilmographyDialog: React.FC<{
   );
 
   const open = (work: FilmographyWork) => {
-    onClose();
     if (!work.imdbId && onSearch) {
+      onClose();
       onSearch(work.title);
       return;
     }
+    // Only a title page is something to come Back from; a search is not.
+    onLeave?.({ role, type, scrollTop: scroller()?.scrollTop ?? 0 });
+    onClose();
     onSelectMedia(asItem(work));
   };
 
@@ -89,7 +136,7 @@ export const FilmographyDialog: React.FC<{
       onClose={onClose}
       className="filmography"
     >
-      <div className="filmography__head">
+      <div className="filmography__head" ref={headRef}>
         {!isStudio && (
           <Poster
             src={state.data?.imageUrl ?? hint?.imageUrl}

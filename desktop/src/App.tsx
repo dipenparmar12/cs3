@@ -71,6 +71,8 @@ import {
   topOf,
   type TabNavigationState,
 } from './utils/tabNavigation';
+import { overlayAnchor, pruneOverlays, takeOverlay, type OverlayAnchor } from './utils/returnOverlays';
+import type { FilmographyPlace, FilmographyView } from './components/detail/FilmographyDialog';
 
 /**
  * Every screen except Home, loaded when it is opened.
@@ -252,6 +254,22 @@ export const App: React.FC = () => {
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const scrollMemory = useRef(new Map<string, number>());
+  /**
+   * "More from …": a person's or studio's work, opened from a title's cast and
+   * crew or picked in the search box. Held here rather than by the page it
+   * opens over so that Back from a title opened in it can bring it back
+   * (`utils/returnOverlays.ts`): the window is kept against the page under it
+   * when a title is opened from it, and reopened, filters and scroll as they
+   * were, when Back returns to that page.
+   */
+  const [filmography, setFilmography] = useState<FilmographyView | null>(null);
+  const filmographyRef = useRef(filmography);
+  filmographyRef.current = filmography;
+  const returnOverlays = useRef(new Map<OverlayAnchor, FilmographyView>());
+  const rememberFilmography = useCallback((view: FilmographyView, place: FilmographyPlace) => {
+    const tab = activeTabRef.current;
+    returnOverlays.current.set(overlayAnchor(topOf(navigationRef.current, tab), tab), { ...view, place });
+  }, []);
   const selectedMedia = topOf(navigation, activeTab);
   const selectedMediaRef = useRef(selectedMedia);
   selectedMediaRef.current = selectedMedia;
@@ -284,6 +302,7 @@ export const App: React.FC = () => {
       const next = push(navigationRef.current, tab, item, 30, isSameNavigationItem);
       const returnDepth = Math.max(0, depthOf(next, tab) - 1);
       scrollMemory.current.set(scrollKey(tab, returnDepth), viewportRef.current?.scrollTop ?? 0);
+      pruneOverlays(returnOverlays.current, next.stacks);
       setNavigation((current) => push(current, tab, item, 30, isSameNavigationItem));
       scrollAfterPaint(0);
     },
@@ -292,15 +311,27 @@ export const App: React.FC = () => {
 
   /** One step back on the current screen, to the scroll that level had. */
   const goBack = useCallback(() => {
+    // A window open over the page is the top layer: Back closes it first.
+    if (filmographyRef.current) {
+      setFilmography(null);
+      return;
+    }
     const tab = activeTabRef.current;
     const depth = depthOf(navigationRef.current, tab);
     if (depth === 0) return;
+    const next = pop(navigationRef.current, tab);
+    pruneOverlays(returnOverlays.current, next.stacks);
+    // The cast window this page was left through, if any, opens again.
+    const overlay = takeOverlay(returnOverlays.current, overlayAnchor(topOf(next, tab), tab));
     setNavigation((current) => pop(current, tab));
+    if (overlay) setFilmography(overlay);
     scrollAfterPaint(scrollMemory.current.get(scrollKey(tab, depth - 1)) ?? 0);
   }, [scrollAfterPaint]);
 
   /** Back to a screen's root, forgetting the pages opened on it. */
   const resetScreen = useCallback((tab: string) => {
+    setFilmography(null);
+    pruneOverlays(returnOverlays.current, reset(navigationRef.current, tab).stacks, [tab]);
     setNavigation((current) => reset(current, tab));
     for (const key of [...scrollMemory.current.keys()]) {
       if (key.startsWith(`${tab}:`)) scrollMemory.current.delete(key);
@@ -313,6 +344,8 @@ export const App: React.FC = () => {
       const current = activeTabRef.current;
       if (next === current) return;
       rememberScroll(current);
+      // The window belongs to the screen it was opened on.
+      setFilmography(null);
       setActiveTab(next);
       scrollAfterPaint(
         scrollMemory.current.get(scrollKey(next, depthOf(navigationRef.current, next))) ?? 0
@@ -489,7 +522,19 @@ export const App: React.FC = () => {
 
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   /** A person or studio picked from the search box, with the chips in force when it was picked. */
-  const [openEntity, setOpenEntity] = useState<{ entity: EntitySuggestion; categories: SearchCategory[] } | null>(null);
+  const openEntity = useCallback(
+    (entity: EntitySuggestion, categories: SearchCategory[]) =>
+      setFilmography({
+        request: {
+          kind: entity.kind === 'company' ? 'studio' : 'person',
+          name: entity.name,
+          profileUrl: entity.profileUrl,
+        },
+        hint: { imageUrl: entity.imageUrl, subtitle: entity.description },
+        initialRole: filmographyRoles(categories)?.[0],
+      }),
+    []
+  );
   /** The last search was for people or studios only (no Titles chip): shown by PeopleResults, not SearchView. */
   const [peopleSearch, setPeopleSearch] = useState<{ query: string; categories: SearchCategory[] } | null>(null);
   /** The last search was for trailers only (Trailers chip): shown by TrailerResults, not SearchView. */
@@ -2059,7 +2104,8 @@ export const App: React.FC = () => {
     void window.cloudstream?.recordTelemetryScreen(screen).catch(() => undefined);
   }, [activeTab, Boolean(selectedMedia), playerInFront]);
   useEffect(() => {
-    const canGoBack = () => !playerInFront && depthOf(navigationRef.current, activeTabRef.current) > 0;
+    const canGoBack = () =>
+      !playerInFront && (Boolean(filmographyRef.current) || depthOf(navigationRef.current, activeTabRef.current) > 0);
     const onMouse = (event: MouseEvent) => {
       if (event.button !== 3 || !canGoBack()) return;
       event.preventDefault();
@@ -2222,7 +2268,7 @@ export const App: React.FC = () => {
           isSearching={Boolean(search && !search.done)}
           onScopeChange={handleScopeChange}
           onOpenInspector={() => setIsInspectorOpen(true)}
-          onOpenEntity={(entity, categories) => setOpenEntity({ entity, categories })}
+          onOpenEntity={openEntity}
           onSearchPeople={(query, categories) => void handleSearchPeople(query, categories)}
           onSearchTrailers={(query, categories) => void handleSearchTrailers(query, categories)}
           // So a search started from the details page shows in the bar that
@@ -2515,6 +2561,7 @@ export const App: React.FC = () => {
               // scroll-restore behaviour.
               onSelectMedia={handleSelectMedia}
               onPlayDirectly={handleQuickPlay}
+              onOpenFilmography={setFilmography}
               onPlayTrailer={(videos, startId, titleName) => {
                 setTrailerMini(false);
                 setTrailer({ videos, startId, titleName, key: Date.now() });
@@ -2631,7 +2678,7 @@ export const App: React.FC = () => {
                     onSaveResults={handleSaveSearch}
                     onClearResults={handleClearSearchResults}
                     onSearch={(query) => void handleSearch(query)}
-                    onOpenEntity={(entity) => setOpenEntity({ entity, categories: [] })}
+                    onOpenEntity={(entity) => openEntity(entity, [])}
                   />
                 </ErrorBoundary>
               )}
@@ -2818,18 +2865,16 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {openEntity && (
+      {filmography && (
         <Suspense fallback={null}>
           <FilmographyDialog
-            key={openEntity.entity.id}
-            request={{
-              kind: openEntity.entity.kind === 'company' ? 'studio' : 'person',
-              name: openEntity.entity.name,
-              profileUrl: openEntity.entity.profileUrl,
-            }}
-            hint={{ imageUrl: openEntity.entity.imageUrl, subtitle: openEntity.entity.description }}
-            initialRole={filmographyRoles(openEntity.categories)?.[0]}
-            onClose={() => setOpenEntity(null)}
+            key={`${filmography.request.kind}:${filmography.request.name}:${filmography.request.profileUrl ?? ''}`}
+            request={filmography.request}
+            hint={filmography.hint}
+            initialRole={filmography.initialRole}
+            place={filmography.place}
+            onLeave={(place) => rememberFilmography(filmography, place)}
+            onClose={() => setFilmography(null)}
             onSelectMedia={handleSelectMedia}
             onPlayDirectly={handleQuickPlay}
             onSearch={handleSearchFromDetail}

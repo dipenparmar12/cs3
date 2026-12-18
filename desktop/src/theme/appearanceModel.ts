@@ -22,6 +22,8 @@ export interface AppearancePreferences {
   transparency: TransparencyPreference;
   motion: MotionPreference;
   sidebarMode: SidebarMode;
+  /** Width of the expanded sidebar in CSS px, set by dragging its edge. */
+  sidebarWidth: number;
 }
 
 export interface SystemAppearanceSignals {
@@ -57,6 +59,21 @@ export const APPEARANCE_STORAGE_KEY = 'cs3.appearance.v1';
 export const SIDEBAR_AUTO_COLLAPSE_PX = 1080;
 export const SIDEBAR_AUTO_EXPAND_PX = 1200;
 
+/** The expanded sidebar's width (CSS px): default, and the range a drag may set. */
+export const SIDEBAR_WIDTH_DEFAULT = 240;
+export const SIDEBAR_WIDTH_MIN = 200;
+export const SIDEBAR_WIDTH_MAX = 420;
+/** The icons-only sidebar's width (CSS px); matches `--sidebar-width-compact`. */
+export const SIDEBAR_WIDTH_COMPACT = 64;
+/**
+ * Where a drag of the sidebar's edge switches between icons and labels: a
+ * drag narrower than this collapses it, a drag from icons past it expands it.
+ * Between the icons width and the minimum, so neither end is a dead zone.
+ */
+export const SIDEBAR_COLLAPSE_SNAP_PX = 140;
+/** How far one arrow key moves the edge. */
+export const SIDEBAR_WIDTH_STEP = 16;
+
 export const BUILTIN_THEME_STYLES: readonly ThemeStyleDefinition[] = [
   {
     id: 'classic',
@@ -83,6 +100,7 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   transparency: 'system',
   motion: 'system',
   sidebarMode: 'expanded',
+  sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
 };
 
 const VALID_APPEARANCES = new Set<ColorAppearance>(['system', 'light', 'dark']);
@@ -157,6 +175,7 @@ export function normalizeAppearancePreferences(
     transparency,
     motion,
     sidebarMode,
+    sidebarWidth: clampSidebarWidth(obj.sidebarWidth),
   };
 }
 
@@ -225,4 +244,65 @@ export function resolveSidebarLayout(
   if (viewportWidth < SIDEBAR_AUTO_COLLAPSE_PX) return 'compact';
   if (viewportWidth >= SIDEBAR_AUTO_EXPAND_PX) return 'expanded';
   return previousLayout;
+}
+
+/** A stored or dragged width, made safe: whole pixels inside the allowed range. */
+export function clampSidebarWidth(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return SIDEBAR_WIDTH_DEFAULT;
+  return Math.round(Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, value)));
+}
+
+export interface SidebarDragResult {
+  layout: ResolvedSidebarLayout;
+  /** The expanded width to keep. Unchanged by a collapse, so expanding again restores it. */
+  width: number;
+}
+
+/**
+ * Where a drag of the sidebar's edge leaves it.
+ *
+ * `startLayout` and `startWidth` are the sidebar when the drag began, `dx` how
+ * far the edge moved (positive is wider). Dragging the labelled sidebar
+ * narrower than {@link SIDEBAR_COLLAPSE_SNAP_PX} collapses it to icons and
+ * keeps the width it had, so expanding brings that width back; dragging the
+ * icons-only sidebar past the same point expands it to the dragged width.
+ */
+export function sidebarDragResult(
+  startLayout: ResolvedSidebarLayout,
+  startWidth: number,
+  dx: number
+): SidebarDragResult {
+  const kept = clampSidebarWidth(startWidth);
+  const from = startLayout === 'compact' ? SIDEBAR_WIDTH_COMPACT : kept;
+  const proposed = from + (Number.isFinite(dx) ? dx : 0);
+  if (proposed < SIDEBAR_COLLAPSE_SNAP_PX) return { layout: 'compact', width: kept };
+  return { layout: 'expanded', width: clampSidebarWidth(proposed) };
+}
+
+/**
+ * The sidebar's edge moved by keyboard: arrows step, Home and End jump to the
+ * narrowest and widest. Stepping left from the narrowest collapses to icons;
+ * stepping right from icons expands at the narrowest width.
+ */
+export function sidebarKeyResult(
+  layout: ResolvedSidebarLayout,
+  width: number,
+  key: string
+): SidebarDragResult | null {
+  const kept = clampSidebarWidth(width);
+  switch (key) {
+    case 'ArrowLeft':
+      if (layout === 'compact') return null;
+      if (kept <= SIDEBAR_WIDTH_MIN) return { layout: 'compact', width: kept };
+      return { layout: 'expanded', width: clampSidebarWidth(kept - SIDEBAR_WIDTH_STEP) };
+    case 'ArrowRight':
+      if (layout === 'compact') return { layout: 'expanded', width: kept };
+      return { layout: 'expanded', width: clampSidebarWidth(kept + SIDEBAR_WIDTH_STEP) };
+    case 'Home':
+      return { layout: 'expanded', width: SIDEBAR_WIDTH_MIN };
+    case 'End':
+      return { layout: 'expanded', width: SIDEBAR_WIDTH_MAX };
+    default:
+      return null;
+  }
 }
