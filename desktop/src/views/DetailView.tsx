@@ -1115,6 +1115,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     emptyReason: discovery.searchDone ? discovery.emptyReason : undefined,
     diagnosis: discovery.searchDone ? discovery.diagnosis : undefined,
     query: { title: discovery.title, season: pendingEpisode?.season, episode: pendingEpisode?.episode },
+    staleSources: discovery.staleSources,
   } : null;
 
   const refreshSources = useCallback(async (widen: boolean | SourceExpansion, origin?: string, removeOnly?: boolean) => {
