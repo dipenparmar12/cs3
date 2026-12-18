@@ -14,6 +14,12 @@ test('the provider that played last is asked first, the rest keep their order', 
   assert.deepEqual(orderStaleProviders(['A', 'B'], 'Z'), ['A', 'B']);
 });
 
+test('the provider the title was opened from is refreshed before the one that played last', () => {
+  assert.deepEqual(orderStaleProviders(['A', 'B', 'C', 'D'], 'C', 'D'), ['D', 'C', 'A', 'B']);
+  assert.deepEqual(orderStaleProviders(['A', 'B', 'C'], undefined, 'B'), ['B', 'A', 'C']);
+  assert.deepEqual(orderStaleProviders(['A', 'B'], 'B', 'B'), ['B', 'A']);
+});
+
 test('answers true as soon as one provider produces a link, without waiting for the rest', async () => {
   const finished: string[] = [];
   const ask = async (p: string) => {

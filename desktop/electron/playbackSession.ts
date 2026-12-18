@@ -7,7 +7,7 @@ import type { SourceDiagnosis } from '../src/types/diagnostics';
 import type { BufferHealthMetrics } from '../src/types/media';
 import { describeError } from '../src/utils/errors.ts';
 import type { SourceVerdict } from '../src/utils/sourceVerdict.ts';
-import { nextCandidateSources, originOf } from '../src/utils/sourceFilter.ts';
+import { nextCandidateSources, originOf, selectedProviderOf } from '../src/utils/sourceFilter.ts';
 import { pickReplacement } from './cs3/playedSource.ts';
 import { releaseKeyOf } from './sourceCache.ts';
 import type { StoredSource } from '../src/types/library';
@@ -1167,7 +1167,9 @@ export class PlaybackSessionManager {
     afterInfoHash?: string,
     options: { requireInfoHash?: boolean } = {}
   ): TorrentResult[] {
-    return nextCandidateSources(session.sources, session.unplayable, afterInfoHash, options);
+    // The provider the viewer opened the title from is walked first (issue #80).
+    const leadOrigin = selectedProviderOf(session.request.mediaUrl);
+    return nextCandidateSources(session.sources, session.unplayable, afterInfoHash, { ...options, leadOrigin });
   }
 
   private retireAndRemain(session: Session, tried: Iterable<string>): TorrentResult[] {

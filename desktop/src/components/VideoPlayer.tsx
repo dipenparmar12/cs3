@@ -111,7 +111,7 @@ import type { SubtitlePlacement } from '../utils/subtitlePlacement';
 import { durationCloseness, subtitleFitsMedia } from '../utils/subtitleDuration';
 import { durableAddress } from '../utils/durableAddress';
 import { formatBufferingMetrics, formatBufferAhead, formatDeltaSeconds, loadTimeDisplayMode, rightHandSeconds, saveTimeDisplayMode, type TimeDisplayMode } from './player/timeDisplay';
-import { adjacentSources, originOf } from '../utils/sourceFilter';
+import { adjacentSources, originOf, selectedProviderOf } from '../utils/sourceFilter';
 import {
   bufferedEndAt,
   mpvBufferedRanges,
@@ -6409,6 +6409,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onDownload={sourceSession.onDownloadSource}
           sourceStates={sourceSession.sourceStates}
           rememberedHash={rememberedHash}
+          leadOrigin={selectedProviderOf(progress?.mediaUrl)}
           staleSources={sourceSession.staleSources}
           mediaContext={{
             title,
@@ -6505,7 +6506,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onMouseLeave={() => setIsHoveringControls(false)}
       >
         {showQuickSourceSwitch && sourceSession && (() => {
-          const nav = adjacentSources(sourceSession.sources, sourceSession.activeInfoHash);
+          const nav = adjacentSources(sourceSession.sources, sourceSession.activeInfoHash, selectedProviderOf(progress?.mediaUrl));
           if (nav.ordered.length < 2) return null;
           const stepSource = (target: TorrentResult | null, targetIndex: number) => {
             if (!target || pendingSourceHash) return;

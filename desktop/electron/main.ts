@@ -1018,6 +1018,10 @@ pluginManager.setSearchOrder((names) => {
     return record && providerAnalytics.totalSamples(record) > 0 ? 'known' : 'new';
   });
 });
+pluginManager.setSearchOrderScored(() => {
+  const settings = providerAnalytics.getSettings();
+  return settings.enabled && settings.applyToRanking;
+});
 const providerRecommender = new ProviderRecommender(
   providerAnalytics,
   providerRanking,
