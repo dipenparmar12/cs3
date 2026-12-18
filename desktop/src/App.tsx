@@ -32,6 +32,8 @@ import { FirstRunBanner } from './components/FirstRunBanner';
 import { RegionOnboarding } from './components/regions/RegionOnboarding';
 import { AdultSessionPrompt } from './components/AdultSessionPrompt';
 import { ExtensionUpdateNotice } from './components/extensions/ExtensionUpdateNotice';
+import { BatchTray } from './components/downloads/BatchTray';
+import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
@@ -2238,6 +2240,11 @@ export const App: React.FC = () => {
   const [startupResumeRows, setStartupResumeRows] = useState<WatchProgress[]>([]);
   const [startupResumeDismissed, setStartupResumeDismissed] = useState(false);
   const adult = useAdultMode();
+  const hideAdultBatch = useCallback(
+    (batch: { title: string; providerName?: string }) =>
+      !adult.allowed && isAdultMedia({ title: batch.title, apiName: batch.providerName }, adult.adultProviders),
+    [adult.allowed, adult.adultProviders]
+  );
 
   // Fetch recent continue-watching rows once on launch (no reactive deps that
   // would cancel the in-flight IPC before it resolves).
@@ -2925,6 +2932,14 @@ export const App: React.FC = () => {
         held={playerInFront || isBinaryModalOpen || Boolean(pendingDownload)}
         isOffline={isOffline}
         onViewDetails={openComponentsSettings}
+      />
+
+      {/* Bulk episode downloads keep going on every screen; the Downloads
+          screen shows the same runs as cards, so the window steps aside there. */}
+      <BatchTray
+        held={playerInFront || activeTab === 'downloads'}
+        hide={hideAdultBatch}
+        onOpenDownloads={() => switchTab('downloads')}
       />
 
       {/* Dismissed by clicking it, because it reports something the viewer
