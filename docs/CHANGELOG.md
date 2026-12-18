@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-18
+- `11:05` **fix(ui)** : Library status filters use the History pill style with tighter spacing under the tabs; Home Rows and Categories pickers use theme tokens (were dark-only in light theme).
 - `10:45` **feat(extensions)** : Inspector identity is one chip line (repository, version, language, types, count), About is a visible chevron section open by default, inspector capped to a side column so the table keeps its width.
 - `10:20` **feat(extensions)** : Installed (extensions, repositories), Browse (cards/list/table), Added by you and Hidden are now one shared `DataTable` (search, per-column filters, sorting, column choice, select all/invert); Built-in sources open from the ⋯ menu as a dialog; Show in inventory reveals the row; drawer text no longer squeezed.
 
