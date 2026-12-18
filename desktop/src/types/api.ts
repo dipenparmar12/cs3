@@ -86,6 +86,14 @@ export interface SearchResponse {
   imdbId?: string;
   /** Present when the item is the exact selection chosen from search suggestions. */
   isExactMatch?: boolean;
+  /**
+   * Same title as the picked work, but the row states no year, and another
+   * work shares that title. It may be the pick or its namesake; nothing the
+   * provider sent can tell them apart, so it is neither "Your selection" nor noise.
+   */
+  isPossibleMatch?: boolean;
+  /** Same title as the picked work, but a different year or IMDb id: a namesake, not the pick. */
+  isOtherWork?: boolean;
   /** The other providers that returned this same title. */
   alternates?: SearchAlternate[];
 }
@@ -204,6 +212,13 @@ export interface ExactMedia {
   /** The catalogue URL the suggestion came from, so the row always survives. */
   url?: string;
   posterUrl?: string;
+  /**
+   * Another work with this title exists (Dashavatar 2008, 1977 and 2025), so a
+   * provider row that names the title without a year cannot be counted as the
+   * pick. Set by the suggestion list, which saw the namesakes; the main process
+   * also infers it from the catalogue rows a search returns.
+   */
+  ambiguous?: boolean;
 }
 
 export const PROVIDER_BATCH_OPTIONS = [10, 20, 50] as const;
