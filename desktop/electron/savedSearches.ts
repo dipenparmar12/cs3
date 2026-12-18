@@ -34,6 +34,26 @@ export interface SavedSearch {
   /** The providers and indexers it was narrowed to; both empty means everything. */
   providers: string[];
   indexers: string[];
+  /**
+   * Which sources answered, as the search screen showed them when it was saved.
+   *
+   * Sources with rows and sources that failed; the ones that answered with
+   * nothing are counted in `checked` and not listed, because a list of two
+   * hundred zeroes buries the five providers that had the title. Absent on
+   * searches saved before this was kept.
+   */
+  sources?: SavedSearchSource[];
+  /** How many sources the search had asked when it was saved. */
+  checked?: number;
+  /** True when it ran on providers picked for that session ("Search with"). */
+  picked?: boolean;
+}
+
+export interface SavedSearchSource {
+  name: string;
+  kind: 'provider' | 'catalogue' | 'indexer';
+  count: number;
+  state: 'ok' | 'failed';
 }
 
 export interface SavedSearchSummary {
@@ -44,6 +64,8 @@ export interface SavedSearchSummary {
   /** A few posters, so a list of saved searches is recognisable at a glance. */
   posters: string[];
   scoped: boolean;
+  /** Sources that gave it rows, when that was recorded. */
+  sourceCount?: number;
 }
 
 export interface SaveSearchInput {
@@ -51,6 +73,34 @@ export interface SaveSearchInput {
   results: SearchResponse[];
   providers?: string[];
   indexers?: string[];
+  sources?: SavedSearchSource[];
+  checked?: number;
+  picked?: boolean;
+}
+
+/** Enough for any real search; a bound so a bad caller cannot bloat the file. */
+export const MAX_SAVED_SOURCES = 400;
+
+/** Keeps only well-formed source rows, in the shape stored. */
+export function cleanSources(value: unknown): SavedSearchSource[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const rows: SavedSearchSource[] = [];
+  const seen = new Set<string>();
+  for (const row of value) {
+    const candidate = row as Partial<SavedSearchSource> | null;
+    if (!candidate || typeof candidate.name !== 'string' || !candidate.name.trim()) continue;
+    const kind = candidate.kind === 'catalogue' || candidate.kind === 'indexer' ? candidate.kind : 'provider';
+    const state = candidate.state === 'failed' ? 'failed' : 'ok';
+    const count = typeof candidate.count === 'number' && Number.isFinite(candidate.count) ? Math.max(0, Math.floor(candidate.count)) : 0;
+    // Answered with nothing is counted in `checked`, never listed.
+    if (state === 'ok' && count === 0) continue;
+    const key = `${kind}:${candidate.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ name: candidate.name.slice(0, 120), kind, count: state === 'failed' ? 0 : count, state });
+    if (rows.length >= MAX_SAVED_SOURCES) break;
+  }
+  return rows;
 }
 
 export const MAX_SAVED_SEARCHES = 50;
@@ -71,6 +121,23 @@ function summarise(search: SavedSearch): SavedSearchSummary {
       .filter((url): url is string => typeof url === 'string' && url.length > 0)
       .slice(0, 4),
     scoped: search.providers.length > 0 || search.indexers.length > 0,
+    ...(search.sources
+      ? { sourceCount: search.sources.filter((source) => source.state === 'ok' && source.count > 0).length }
+      : {}),
+  };
+}
+
+/** A stored or restored row in the current shape; the optional parts are checked, not trusted. */
+function normaliseRow(row: SavedSearch): SavedSearch {
+  const { sources: rawSources, checked, picked, ...rest } = row;
+  const sources = cleanSources(rawSources);
+  return {
+    ...rest,
+    providers: Array.isArray(row.providers) ? row.providers : [],
+    indexers: Array.isArray(row.indexers) ? row.indexers : [],
+    ...(sources ? { sources } : {}),
+    ...(typeof checked === 'number' && Number.isFinite(checked) && checked >= 0 ? { checked } : {}),
+    ...(picked === true ? { picked: true } : {}),
   };
 }
 
@@ -109,7 +176,7 @@ export class SavedSearchStore {
     const known = new Set(this.searches.map((search) => search.id));
     for (const row of rows) {
       if (!isSavedSearch(row) || known.has(row.id)) continue;
-      this.searches.push({ ...row, providers: row.providers ?? [], indexers: row.indexers ?? [] });
+      this.searches.push(normaliseRow(row));
     }
     this.searches.sort((a, b) => b.savedAt - a.savedAt);
   }
@@ -139,6 +206,7 @@ export class SavedSearchStore {
     const indexers = input.indexers ?? [];
 
     const existing = this.matching(query, providers, indexers);
+    const sources = cleanSources(input.sources);
     const search: SavedSearch = {
       id: existing?.id ?? `saved-${this.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       query,
@@ -146,6 +214,11 @@ export class SavedSearchStore {
       results: input.results.slice(0, MAX_SAVED_RESULTS),
       providers,
       indexers,
+      ...(sources ? { sources } : {}),
+      ...(typeof input.checked === 'number' && Number.isFinite(input.checked) && input.checked >= 0
+        ? { checked: Math.floor(input.checked) }
+        : {}),
+      ...(input.picked ? { picked: true } : {}),
     };
     this.searches = [search, ...this.searches.filter((row) => row.id !== search.id)].slice(
       0,
@@ -180,7 +253,7 @@ export class SavedSearchStore {
     this.hydrate();
     this.searches = rows
       .filter(isSavedSearch)
-      .map((row) => ({ ...row, providers: row.providers ?? [], indexers: row.indexers ?? [] }))
+      .map(normaliseRow)
       .sort((a, b) => b.savedAt - a.savedAt)
       .slice(0, MAX_SAVED_SEARCHES);
     this.file.schedule();
@@ -195,7 +268,7 @@ export class SavedSearchStore {
       const current = this.searches.find((search) => search.id === row.id);
       if (current && current.savedAt >= row.savedAt) continue;
       this.searches = [
-        { ...row, providers: row.providers ?? [], indexers: row.indexers ?? [] },
+        normaliseRow(row),
         ...this.searches.filter((search) => search.id !== row.id),
       ];
       count++;
