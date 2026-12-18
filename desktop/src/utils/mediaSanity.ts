@@ -35,11 +35,30 @@ export interface MediaSanityInput {
  */
 export function looksLikeWrongMedia(input: MediaSanityInput): boolean {
   if (input.isLive) return false;
-  return (
+  if (
     validateContent({ kind: 'movie', expectedSeconds: input.expectedSeconds, detectedSeconds: input.actualSeconds })
       .identity === 'confirmed-mismatch'
+  ) {
+    return true;
+  }
+  // A feature-length film is not a documentary, a making-of or a trailer reel:
+  // 22 minutes against a 2 h 30 film played "The Odyssey" from a source named
+  // for it. The band between the placeholder ceiling and a different cut is
+  // judged only for long films, where nothing legitimate is that short.
+  const { actualSeconds: actual, expectedSeconds: expected } = input;
+  return (
+    expected !== undefined &&
+    Number.isFinite(actual) &&
+    actual > 0 &&
+    expected >= FEATURE_MINUTES * 60 &&
+    actual < EXTRA_CEILING_MINUTES * 60 &&
+    actual < expected * EXTRA_RATIO
   );
 }
+
+const FEATURE_MINUTES = 75;
+const EXTRA_CEILING_MINUTES = 40;
+const EXTRA_RATIO = 0.3;
 
 /**
  * The length a stream may be judged by — `undefined` when nothing measured it.
@@ -86,5 +105,5 @@ export function wrongMediaBeforePlay(input: { sourceSeconds?: number; expectedSe
 export function wrongMediaReason(actualSeconds: number, expectedSeconds: number): string {
   const minutes = (seconds: number) =>
     seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
-  return `This source plays a ${minutes(actualSeconds)} clip, not the ${minutes(expectedSeconds)} title — likely an advert or a notice.`;
+  return `This source plays a ${minutes(actualSeconds)} clip, not the ${minutes(expectedSeconds)} title — likely an advert, a trailer or an extra, not the film.`;
 }

@@ -1,0 +1,101 @@
+/* Extensions-screen overrides of the shared design system. Loaded after extensions.css (a lazy chunk, which otherwise wins at equal specificity). */
+
+
+/* Built-in sources: one line per source; details behind the eye. */
+.ext-builtin__info { width: 1.5rem; height: 1.5rem; min-height: 0; margin-left: 0.25rem; vertical-align: middle; }
+.ext-builtin__more { margin-top: 0.4rem; font-size: 0.8rem; }
+.ext-builtin__note { margin: 0 0 0.5rem; }
+
+/* Browse cards: the subtitle line is the facts (category, language, shortcode,
+   source); the title row is only state. */
+.ext-card__shortcode { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.72rem; color: var(--text-subtle); }
+
+/* ---- Extensions: the flat Installed list -------------------------------- */
+.ext-flat { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.ext-flat__bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.4rem 0.75rem; min-height: 2.6rem;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px);
+  background: var(--surface-subtle);
+  position: sticky; top: 0; z-index: 2;
+}
+.ext-flat__actions { display: flex; align-items: center; gap: 0.4rem; }
+.ext-flat__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.ext-flat__row {
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px);
+  background: var(--bg-card);
+}
+.ext-flat__row:hover { border-color: var(--control-border-hover); }
+.ext-flat__row--picked { background: var(--accent-bg); border-color: var(--accent-primary); }
+.ext-flat__row--open { border-color: var(--accent-primary); }
+.ext-flat__main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem;
+  text-align: left; background: transparent; border: none; padding: 0; color: inherit; cursor: pointer;
+}
+.ext-flat__name { font-weight: 600; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-flat__version { margin-left: 0.4rem; font-weight: 500; font-size: 0.72rem; color: var(--text-subtle); }
+.ext-flat__meta { display: flex; gap: 0.75rem; font-size: 0.78rem; color: var(--text-muted); overflow: hidden; white-space: nowrap; }
+.ext-flat__meta > span { overflow: hidden; text-overflow: ellipsis; }
+.ext-flat__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ext-flat__more { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; font-size: 0.8rem; color: var(--text-muted); }
+.ext-view-switch { display: inline-flex; border: 1px solid var(--control-border); border-radius: 999px; padding: 2px; gap: 2px; }
+.ext-view-switch button { border: none; background: transparent; color: var(--text-muted); padding: 0.2rem 0.75rem; border-radius: 999px; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.ext-view-switch button[aria-pressed="true"] { background: var(--accent-bg); color: var(--text-main); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-primary); }
+
+/* ---- Browse: a card says what it is and what to do, nothing else --------- */
+/* The table's own card (tick box, picked and open states); this is its body. */
+.ext-browse-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.45rem; cursor: pointer; }
+.ext-browse-card .ext-card__description {
+  margin: 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.ext-browse-card .ext-row__subtitle { color: var(--text-subtle); font-size: 0.78rem; }
+.ext-browse-card .ext-card__actions { margin-top: auto; padding-top: 0.25rem; }
+.dt__card:has(> .ext-browse-card):hover { border-color: rgba(255, 255, 255, 0.18); }
+
+/* The drawer's picker: one quiet row per extension, a header that changes with the selection. */
+.ext-list__toolbar { gap: 0.6rem; padding: 0.5rem 0.75rem; position: sticky; top: 0; z-index: 2; background: var(--surface-subtle); border-radius: var(--radius-md, 10px); }
+.ext-list__count { font-size: 0.82rem; color: var(--text-muted); }
+.ext-item { padding: 0.7rem 0.75rem; }
+.ext-item__description { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; margin: 0.1rem 0 0; color: var(--text-muted); font-size: 0.82rem; }
+.ext-item__meta { color: var(--text-subtle); font-size: 0.76rem; }
+
+/* Drawer picker: the avatar column is gone, so the row is check | text | action.
+   The old four-column grid pushed the text into the 2rem avatar track. */
+.ext-item { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
+.ext-drawer .ext-panel--embedded { max-height: none; overflow: visible; padding: 0; }
+.ext-item__avatar { display: none; }
+
+/* Installed: one calm row above the table. */
+.ext-installed-bar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.ext-installed-bar__count { font-size: 0.8rem; color: var(--text-muted); }
+.ext-installed-bar__spacer { flex: 1; }
+
+.ext-excluded--table { display: flex; flex-direction: column; height: calc(100vh - 15rem); min-height: 22rem; }
+
+/* Inspector: two-line identity (chips), tighter rhythm, visible About toggle */
+.ext-inspector__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-width: 0; }
+.ext-chip {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 0.12rem 0.5rem;
+  border: 1px solid var(--control-border); border-radius: 999px; background: var(--control-bg);
+  color: var(--text-muted); font: inherit; font-size: 0.72rem; line-height: 1.4; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.ext-chip--link { cursor: pointer; color: var(--accent-light); border-color: var(--accent-bg, var(--control-border)); }
+.ext-chip--link:hover { text-decoration: underline; }
+.ext-chip--link:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.ext-chip--quiet { background: transparent; border-style: dashed; color: var(--text-subtle); }
+.ext-chip--warn { color: var(--status-warning, #b45309); border-color: currentColor; background: transparent; }
+.ext-inspector__about { padding-top: 0.15rem; }
+.ext-inspector__about .ext-section-toggle {
+  display: flex; width: 100%; margin: 0; padding: 0.4rem 0.45rem; gap: 0.35rem;
+  border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text-main);
+}
+.ext-inspector__about .ext-section-toggle:hover { background: var(--control-bg); }
+.ext-inspector__about .ext-drawer__facts { margin-top: 0.5rem; }
+.ext-workspace.ext-workspace--inspecting { grid-template-columns: minmax(0, 1fr) minmax(19rem, 25rem); }
+.ext-workspace__main .dt__table td:nth-child(3), .ext-workspace__main .dt__table th:nth-child(3) { min-width: 8rem; }
+.ext-updates__table { display: flex; flex-direction: column; min-height: 14rem; max-height: 60vh; }
+.ext-browse__table .dt__cards { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }

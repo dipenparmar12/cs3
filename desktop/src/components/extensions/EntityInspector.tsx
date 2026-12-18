@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   Download,
   List,
   Plus,
@@ -11,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, ExternalLink, Toggle } from './primitives';
-import { Button } from '../ui';
+import { Button, SearchInput } from '../ui';
 import { ExtensionCatalog } from './ExtensionCatalog';
 import {
   extensionTarget,
@@ -132,14 +134,14 @@ export const EntityInspector: React.FC<{
   onToggleExtension,
   onToggleProvider,
 }) => {
-  const [aboutOpen, setAboutOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(true);
   const [search, setSearch] = useState('');
   const [repoTab, setRepoTab] = useState<'all' | 'installed' | 'available'>('all');
   const { repository: row, extension, provider } = resolution;
   const target = resolution.target;
 
   useEffect(() => {
-    setAboutOpen(false);
+    setAboutOpen(true);
     setSearch('');
     setRepoTab('all');
   }, [targetKey(target)]);
@@ -189,19 +191,19 @@ export const EntityInspector: React.FC<{
   const renderRepository = () => (
     <>
       <div className="ext-inspector__bar">
-        <span className="ext-inspector__status-text">
-          {row.installed ? (
-            row.listedCount === null ? (
-              `${row.installedCount} installed · unchecked`
-            ) : (
-              `${row.installedCount} / ${row.listedCount} installed`
-            )
-          ) : row.listedCount === null ? (
-            'Not added · unchecked'
-          ) : (
-            `Not added · ${row.listedCount} extensions`
-          )}
-        </span>
+        <div className="ext-inspector__chips">
+          {row.category ? <span className="ext-chip">{row.category}</span> : null}
+          {row.language ? <span className="ext-chip">{row.language}</span> : null}
+          <span className="ext-chip ext-chip--quiet">
+            {row.installed
+              ? row.listedCount === null
+                ? `${row.installedCount} installed`
+                : `${row.installedCount} of ${row.listedCount} installed`
+              : row.listedCount === null
+                ? 'Not added'
+                : `Not added · ${row.listedCount} extensions`}
+          </span>
+        </div>
         <div className="ext-inspector__actions">
           {!row.installed ? (
             <Button
@@ -284,13 +286,14 @@ export const EntityInspector: React.FC<{
             ))}
           </div>
           {plugins.length > 6 ? (
-            <input
-              className="ui-input ui-input--compact ext-inspector__search"
-              type="search"
-              aria-label="Search this repository"
-              placeholder="Search…"
+            // The design system's search field, scoped to this repository's list.
+            <SearchInput
+              className="ext-inspector__search"
+              variant="compact"
+              label="Search this repository"
+              placeholder="Search this repository"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={setSearch}
             />
           ) : null}
         </div>
@@ -383,25 +386,27 @@ export const EntityInspector: React.FC<{
 
     return (
       <>
-        <div className="ext-inspector__status">
-          <span>
-            {treeExtension
-              ? `${extension.providers.length} registered ${
-                  extension.providers.length === 1 ? 'provider' : 'providers'
-                }`
-              : 'Known from the repository listing · not installed'}
-          </span>
-        </div>
-
-        <div className="ext-inspector__origin-row">
-          <span>Repository</span>
+        <div className="ext-inspector__chips">
           <button
             type="button"
-            className="ext-link"
+            className="ext-chip ext-chip--link"
+            title="Open the repository"
             onClick={() => onNavigate(repositoryTarget(row.key))}
           >
             {row.name}
           </button>
+          {version ? <span className="ext-chip">v{version}</span> : null}
+          {language ? <span className="ext-chip">{languageLabel(language)}</span> : null}
+          {tags.map((tag) => (
+            <span key={String(tag)} className="ext-chip">
+              {tagLabel(String(tag))}
+            </span>
+          ))}
+          <span className="ext-chip ext-chip--quiet">
+            {treeExtension
+              ? `${extension.providers.length} ${extension.providers.length === 1 ? 'provider' : 'providers'}`
+              : 'Not installed'}
+          </span>
         </div>
 
         <div className="ext-inspector__actions">
@@ -443,17 +448,8 @@ export const EntityInspector: React.FC<{
 
         {description ? <p className="ext-inspector__description">{description}</p> : null}
 
-        {version || authors?.length || language || tags.length > 0 ? (
-          <p className="ext-inspector__meta">
-            {[
-              version ? `v${version}` : null,
-              language ? languageLabel(language) : null,
-              tags.length > 0 ? tags.map((tag) => tagLabel(String(tag))).join(', ') : null,
-              authors?.length ? authors.join(', ') : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+        {authors?.length ? (
+          <p className="ext-inspector__meta">By {authors.join(', ')}</p>
         ) : null}
 
         {treeExtension?.unavailableReason ? (
@@ -523,35 +519,33 @@ export const EntityInspector: React.FC<{
 
     return (
       <>
-        <div className="ext-inspector__status">
-          <span>
-            {!own
-              ? 'Its own switch is off.'
-              : blocked
-                ? 'Off because a parent source is off.'
-                : 'Eligible to answer searches when the active profile allows it.'}
-          </span>
-        </div>
-
-        <div className="ext-inspector__origin-row">
-          <span>Extension</span>
+        <div className="ext-inspector__chips">
           <button
             type="button"
-            className="ext-link"
+            className="ext-chip ext-chip--link"
+            title="Open the extension"
             onClick={() => onNavigate(extensionTarget(row.key, extension.internalName))}
           >
             {extension.name}
           </button>
-        </div>
-        <div className="ext-inspector__origin-row">
-          <span>Repository</span>
           <button
             type="button"
-            className="ext-link"
+            className="ext-chip ext-chip--link"
+            title="Open the repository"
             onClick={() => onNavigate(repositoryTarget(row.key))}
           >
             {row.name}
           </button>
+          {provider.lang ? <span className="ext-chip">{languageLabel(provider.lang)}</span> : null}
+          {(provider.supportedTypes ?? []).map((tag) => (
+            <span key={String(tag)} className="ext-chip">
+              {tagLabel(String(tag))}
+            </span>
+          ))}
+          {provider.adult ? <span className="ext-chip ext-chip--warn">18+</span> : null}
+          <span className="ext-chip ext-chip--quiet">
+            {!own ? 'Its own switch is off' : blocked ? 'Off via a parent' : 'Eligible for searches'}
+          </span>
         </div>
 
         <div className="ext-inspector__actions">
@@ -569,18 +563,6 @@ export const EntityInspector: React.FC<{
             Turn on the parent source first, or open it above to review what else it restores.
           </p>
         ) : null}
-
-        <p className="ext-inspector__meta">
-          {[
-            provider.lang ? languageLabel(provider.lang) : null,
-            provider.supportedTypes?.length
-              ? provider.supportedTypes.map((tag) => tagLabel(String(tag))).join(', ')
-              : null,
-            provider.adult ? '18+' : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
 
         {extension.providers.length > 1 ? (
           <section className="ext-inspector__section">
@@ -790,8 +772,6 @@ export const EntityInspector: React.FC<{
 
       <p className="ext-inspector__origin">
         {kindLabel}
-        {row.category && !extension && !provider ? ` · ${row.category}` : ''}
-        {row.language && !extension && !provider ? ` · ${row.language}` : ''}
       </p>
 
       {resolution.missing ? (
@@ -827,6 +807,7 @@ export const EntityInspector: React.FC<{
             aria-expanded={aboutOpen}
             onClick={() => setAboutOpen((value) => !value)}
           >
+            {aboutOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
             About this {kindLabel.toLowerCase()}
           </button>
           {aboutOpen ? renderFacts() : null}

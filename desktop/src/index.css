@@ -345,7 +345,7 @@ body {
   font-weight: 500;
   border-radius: var(--radius-md);
   background-color: rgba(239, 68, 68, 0.15);
-  color: #fca5a5;
+  color: var(--status-error);
   border: 1px solid rgba(239, 68, 68, 0.35);
   cursor: pointer;
   transition: var(--transition);
@@ -746,7 +746,7 @@ select option:checked {
 }
 
 .startup-profile__mark--bad dd {
-  color: #ff9a8b;
+  color: var(--status-error);
 }
 
 .startup-profile__heading {
@@ -830,15 +830,16 @@ select option:checked {
   box-shadow: var(--control-focus-ring);
 }
 .navbar__incognito--on {
-  background: rgba(168, 85, 247, 0.16);
-  border-color: rgba(168, 85, 247, 0.45);
-  color: #e9d5ff;
+  background: var(--incognito-bg);
+  border-color: var(--incognito-border);
+  color: var(--incognito-text);
+  font-weight: 600;
   box-shadow: 0 0 10px rgba(168, 85, 247, 0.15);
 }
 .navbar__incognito--on:hover {
-  background: rgba(168, 85, 247, 0.24);
-  border-color: rgba(168, 85, 247, 0.65);
-  color: #ffffff;
+  background: var(--incognito-bg-hover);
+  border-color: var(--incognito-border-hover);
+  color: var(--incognito-text-hover);
 }
 .navbar__incognito-icon {
   flex-shrink: 0;
@@ -846,14 +847,14 @@ select option:checked {
 }
 .navbar__incognito--on .navbar__incognito-icon {
   opacity: 1;
-  color: #d8b4fe;
+  color: var(--incognito-icon);
 }
 .navbar__incognito-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background-color: #c084fc;
-  box-shadow: 0 0 6px #c084fc;
+  background-color: var(--incognito-dot);
+  box-shadow: 0 0 6px var(--incognito-dot);
   flex-shrink: 0;
 }
 @media (max-width: 1100px) {
@@ -912,7 +913,7 @@ body:has(:fullscreen) .app-container--incognito::after {
 .scroll-to-top:focus-visible {
   opacity: 1;
   background: rgba(30, 30, 36, 0.9);
-  color: #fff;
+  color: var(--text-main);
   transform: translateY(-1px);
 }
 
@@ -1053,7 +1054,7 @@ body:has(:fullscreen) .app-container--incognito::after {
   border: 0;
   border-radius: 999px;
   background: rgba(59, 130, 246, 0.16);
-  color: #93c5fd;
+  color: var(--accent-light);
   cursor: pointer;
 }
 .variant-chip__play:hover,

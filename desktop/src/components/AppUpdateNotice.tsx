@@ -86,15 +86,7 @@ export const AppUpdateNotice: React.FC<{ held: boolean }> = ({ held }) => {
       <Button size="compact" variant="ambient" onClick={() => void window.cloudstream?.skipAppUpdate?.(offer.version)}>
         Skip this version
       </Button>
-      <button
-        type="button"
-        className="ext-update-notice__close"
-        aria-label="Later"
-        title="Later"
-        onClick={() => setLaterFor(offer.version)}
-      >
-        <X size={13} />
-      </button>
+      <Button variant="ambient" iconOnly icon={X} className="ext-update-notice__close" aria-label="Later" title="Later" onClick={() => setLaterFor(offer.version)} />
     </div>
   );
 };

@@ -71,7 +71,7 @@ export const ExtensionSandboxSetting: React.FC = () => {
       {confirmingOff && (
         <Dialog
           title="Run extensions without the sandbox?"
-          description="Every extension you have installed will be able to read and change your files, this app’s data and other programs. Extensions restart now."
+          description="Off lets extensions read and change your files and other programs."
           icon={<ShieldAlert size={18} />}
           tone="danger"
           size="sm"

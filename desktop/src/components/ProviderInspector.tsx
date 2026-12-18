@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Bug, X, Play } from 'lucide-react';
 import type { ExtractorLink } from '../types/api';
+import { Button } from './ui';
 
 interface ProviderInspectorProps {
   isOpen: boolean;
@@ -126,10 +127,7 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
             fontSize: '0.82rem'
           }}
         />
-        <button onClick={handleTestExtract} className="btn btn-primary" style={{ padding: '0.45rem 1rem', fontSize: '0.82rem' }}>
-          <Play size={14} />
-          <span>{isLoading ? 'Extracting...' : 'Test Extractor'}</span>
-        </button>
+        <Button variant="prominent" icon={Play} onClick={handleTestExtract} style={{ padding: '0.45rem 1rem', fontSize: '0.82rem' }}><span>{isLoading ? 'Extracting...' : 'Test Extractor'}</span></Button>
       </div>
 
       {/* Content Inspector Body */}

@@ -188,6 +188,19 @@ test('a source the viewer picked is the only one tried', async () => {
   );
 });
 
+test('"Play best" starts the first source but walks on when it fails', async () => {
+  const sources = Array.from({ length: 6 }, (_, i) => source(i));
+  // Only the fourth works (the set holds the sources that start).
+  const { content } = stubContent(new Set(['hash3']));
+  const manager = new PlaybackSessionManager(content);
+  const id = sessionWith(manager, sources);
+
+  const after = await manager.selectSource(id, 'hash0', { failover: true });
+
+  assert.equal(after?.phase, 'playing');
+  assert.equal(after?.activeInfoHash, 'hash3', 'the walk moved past the dead sources by itself');
+});
+
 // --- standard mode: keep trying, then look everywhere -----------------------
 
 /**
@@ -366,7 +379,7 @@ test('a handle is not playback evidence; only the current source can be confirme
 });
 
 test('failed widened searches auto-advance across checked providers, excluding dead sources and stopping at a cap', async () => {
-  const { content } = stubContent(new Set(['hash0', 'hash1', 'hash2', 'hash3']));
+  const { content } = stubContent(new Set(['hash0', 'hash1', 'hash2', 'hash3', 'hash4', 'hash5']));
   const calls: SourceQuery[] = [];
   Object.assign(content, {
     getSources: async (query: SourceQuery) => {
@@ -377,18 +390,19 @@ test('failed widened searches auto-advance across checked providers, excluding d
   const manager = new PlaybackSessionManager(content);
   const { sessionId } = manager.start({ mediaUrl: 'cs3ext://A/work', scope: 'all' }, 'Work', undefined, { persistent: true });
   await new Promise((r) => setTimeout(r, 10));
-  for (let n = 0; n <= 2; n++) {
+  // The first search plus four automatic widenings, then it stops and says so.
+  for (let n = 0; n <= 4; n++) {
     assert.equal(manager.get(sessionId)?.activeInfoHash, 'hash' + n);
     const next = await manager.skipCurrentSource(sessionId, 'HTTP 410');
-    assert.equal(next?.phase, n < 2 ? 'playing' : 'error');
+    assert.equal(next?.phase, n < 4 ? 'playing' : 'error');
     assert.equal(next?.canWiden, true, 'manual discovery stays available');
   }
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
   assert.equal(calls[2].continuation, 'auto');
   assert.deepEqual(calls[2].excludeHashes, ['hash0', 'hash1']);
   const more = await manager.refresh(sessionId, { widen: 10 });
   assert.equal(more?.phase, 'searching', 'new results replace the error');
-  assert.equal((await manager.playNow(sessionId))?.activeInfoHash, 'hash3');
+  assert.equal((await manager.playNow(sessionId))?.activeInfoHash, 'hash5');
 });
 
 test('a picked direct stream never falls back to a different release, even on a late decoder failure', async () => {

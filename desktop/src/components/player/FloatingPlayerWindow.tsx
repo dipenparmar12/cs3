@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '../ui';
 import Hls from 'hls.js';
 import {
   ArrowUpLeft,
@@ -710,24 +711,8 @@ export const FloatingPlayerWindow: React.FC = () => {
           >
             {alwaysOnTop ? <Pin size={14} /> : <PinOff size={14} />}
           </button>
-          <button
-            type="button"
-            className="player-mini__btn"
-            onClick={expandToMain}
-            title="Return to full player (F / Esc)"
-            aria-label="Return to full player"
-          >
-            <ArrowUpLeft size={14} />
-          </button>
-          <button
-            type="button"
-            className="player-mini__btn player-mini__btn--close"
-            onClick={closeFloating}
-            title="Close floating window"
-            aria-label="Close floating window"
-          >
-            <X size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={ArrowUpLeft} className="player-mini__btn" onClick={expandToMain} title="Return to full player (F / Esc)" aria-label="Return to full player" />
+          <Button variant="ambient" iconOnly icon={X} className="player-mini__btn player-mini__btn--close" onClick={closeFloating} title="Close floating window" aria-label="Close floating window" />
         </div>
       </div>
 
@@ -746,23 +731,9 @@ export const FloatingPlayerWindow: React.FC = () => {
         </div>
         <div className="floating-player-win__controls">
           {payload?.hasPrevEpisode && (
-            <button
-              type="button"
-              onClick={() => window.cloudstream?.sendFloatingPlayerAction('prev')}
-              title="Previous episode"
-              aria-label="Previous episode"
-            >
-              <SkipBack size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipBack} onClick={() => window.cloudstream?.sendFloatingPlayerAction('prev')} title="Previous episode" aria-label="Previous episode" />
           )}
-          <button
-            type="button"
-            onClick={() => seekBy(-SKIP_SECONDS)}
-            title={`Back ${SKIP_SECONDS}s (←)`}
-            aria-label={`Back ${SKIP_SECONDS} seconds`}
-          >
-            <RotateCcw size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={RotateCcw} onClick={() => seekBy(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`} aria-label={`Back ${SKIP_SECONDS} seconds`} />
           <button
             type="button"
             onClick={togglePlay}
@@ -771,23 +742,9 @@ export const FloatingPlayerWindow: React.FC = () => {
           >
             {isPlaying ? <Pause size={15} /> : <Play size={15} />}
           </button>
-          <button
-            type="button"
-            onClick={() => seekBy(SKIP_SECONDS)}
-            title={`Forward ${SKIP_SECONDS}s (→)`}
-            aria-label={`Forward ${SKIP_SECONDS} seconds`}
-          >
-            <RotateCw size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={RotateCw} onClick={() => seekBy(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`} aria-label={`Forward ${SKIP_SECONDS} seconds`} />
           {payload?.hasNextEpisode && (
-            <button
-              type="button"
-              onClick={() => window.cloudstream?.sendFloatingPlayerAction('next')}
-              title="Next episode"
-              aria-label="Next episode"
-            >
-              <SkipForward size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipForward} onClick={() => window.cloudstream?.sendFloatingPlayerAction('next')} title="Next episode" aria-label="Next episode" />
           )}
           <button
             type="button"
@@ -814,15 +771,7 @@ export const FloatingPlayerWindow: React.FC = () => {
           <span className="player-mini__spacer" />
           {speed !== 1 && <span className="floating-player-win__badge">{speed}x</span>}
           {(payload?.subtitles.length ?? 0) > 0 && (
-            <button
-              type="button"
-              className={activeSubtitleUrl ? 'icon-button--on' : undefined}
-              onClick={cycleSubtitles}
-              title="Cycle subtitles (C / V)"
-              aria-label="Cycle subtitles"
-            >
-              <Captions size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={Captions} className={activeSubtitleUrl ? 'icon-button--on' : undefined} onClick={cycleSubtitles} title="Cycle subtitles (C / V)" aria-label="Cycle subtitles" />
           )}
         </div>
       </div>

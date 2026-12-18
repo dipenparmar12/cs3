@@ -4485,9 +4485,9 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('playback:selectSource', async (_, sessionId: string, infoHash: string) => {
+ipcMain.handle('playback:selectSource', async (_, sessionId: string, infoHash: string, options?: { failover?: boolean }) => {
   try {
-    return { ok: true, snapshot: await playbackSessions.selectSource(sessionId, infoHash) };
+    return { ok: true, snapshot: await playbackSessions.selectSource(sessionId, infoHash, { failover: options?.failover === true }) };
   } catch (error) {
     return { ...fail(error), snapshot: null };
   }

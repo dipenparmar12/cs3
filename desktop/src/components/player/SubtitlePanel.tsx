@@ -19,6 +19,7 @@ import {
   Move,
 } from 'lucide-react';
 import type { SavedSubtitle } from '../../../electron/subtitles/subtitleLibrary';
+import { Button, Chip } from '../ui';
 import type { SubtitleFindResult, SubtitleSearchResult } from '../../../electron/subtitleService';
 import {
   DEFAULT_SUBTITLE_STYLE,
@@ -526,33 +527,8 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
           </div>
         </div>
         <div className="player-panel__head-actions">
-          <button
-            type="button"
-            className={`icon-button subtitle-panel__config-btn${panelTab === 'appearance' ? ' active' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setPanelTab((prev) => (prev === 'appearance' ? 'tracks' : 'appearance'));
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            title={panelTab === 'appearance' ? 'Back to tracks' : 'Subtitle style & appearance settings'}
-            aria-label="Subtitle appearance settings"
-          >
-            <Sliders size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            aria-label="Close subtitles"
-          >
-            <X size={18} />
-          </button>
+          <Button variant="ambient" iconOnly icon={Sliders} className={`icon-button subtitle-panel__config-btn${panelTab === 'appearance' ? ' active' : ''}`} onClick={(e) => { e.stopPropagation(); setPanelTab((prev) => (prev === 'appearance' ? 'tracks' : 'appearance')); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title={panelTab === 'appearance' ? 'Back to tracks' : 'Subtitle style & appearance settings'} aria-label="Subtitle appearance settings" />
+          <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={(e) => { e.stopPropagation(); onClose(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} aria-label="Close subtitles" />
         </div>
       </header>
 
@@ -614,12 +590,11 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                 { value: 'center', label: 'Center', Icon: AlignCenter },
                 { value: 'right', label: 'Right', Icon: AlignRight },
               ] as const).map(({ value, label, Icon }) => (
-                <button
+                <Chip
                   key={value}
-                  type="button"
+                  size="compact"
                   disabled={isBitmapTrack}
-                  className={`sub-choice${(style.horizontalAlign ?? 'center') === value ? ' sub-choice--on' : ''}`}
-                  aria-pressed={(style.horizontalAlign ?? 'center') === value}
+                  selected={(style.horizontalAlign ?? 'center') === value}
                   onClick={() =>
                     updateStyle({
                       horizontalAlign: value as SubtitleHorizontalAlign,
@@ -628,7 +603,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   }
                 >
                   <Icon size={13} aria-hidden /> {label}
-                </button>
+                </Chip>
               ))}
             </div>
           </div>
@@ -659,14 +634,13 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
           </div>
 
           <div className="subtitle-panel__config-footer">
-            <button
-              type="button"
-              className="sub-choice"
+            <Button
+              size="compact"
               disabled={isBitmapTrack}
               onClick={() => updateStyle({ position: 0, horizontalAlign: 'center', positionX: 0.5 })}
             >
               Reset position
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -698,16 +672,16 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   preset.patch.background === style.background &&
                   (preset.patch.weight ?? style.weight) === style.weight;
                 return (
-                  <button
+                  <Chip
                     key={preset.id}
-                    type="button"
+                    size="compact"
                     disabled={isBitmapTrack}
-                    className={`sub-preset${active ? ' sub-preset--on' : ''}`}
+                    selected={active}
                     title={preset.description}
                     onClick={() => updateStyle(preset.patch)}
                   >
-                    <span className="sub-preset__name">{preset.label}</span>
-                  </button>
+                    {preset.label}
+                  </Chip>
                 );
               })}
             </div>
@@ -744,15 +718,14 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             />
             <div className="sub-choices--compact" role="group" aria-label="Quick size presets">
               {SUBTITLE_SCALES.map((scale) => (
-                <button
+                <Chip
                   key={scale}
-                  type="button"
                   disabled={isBitmapTrack}
-                  className={`sub-chip${Math.abs(style.scale - scale) < 0.01 ? ' sub-chip--on' : ''}`}
+          selected={Math.abs(style.scale - scale) < 0.01}
                   onClick={() => updateStyle({ scale })}
                 >
                   {Math.round(scale * 100)}%
-                </button>
+                </Chip>
               ))}
             </div>
           </div>
@@ -884,14 +857,9 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
           {/* Reset */}
           <div className="subtitle-panel__config-footer">
-            <button
-              type="button"
-              className="sub-choice"
-              disabled={isBitmapTrack}
-              onClick={() => updateStyle(DEFAULT_SUBTITLE_STYLE)}
-            >
+            <Button size="compact" disabled={isBitmapTrack} onClick={() => updateStyle(DEFAULT_SUBTITLE_STYLE)}>
               Reset appearance
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -974,40 +942,10 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             aria-label="Custom subtitle search query"
           />
           {searchQuery && (
-            <button
-              type="button"
-              className="subtitle-panel__search-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                userEditedRef.current = true;
-                setSearchQuery('');
-                searchInputRef.current?.focus();
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              title="Clear title query"
-              aria-label="Clear query"
-            >
-              <X size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X}   className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = true; setSearchQuery(''); searchInputRef.current?.focus(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Clear title query" aria-label="Clear query" />
           )}
           {title && searchQuery !== title && (
-            <button
-              type="button"
-              className="subtitle-panel__search-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                userEditedRef.current = false;
-                setSearchQuery(title);
-                void runSearch(title);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              title="Search with the detected title again"
-              aria-label="Reset to detected title"
-            >
-              <RotateCcw size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={RotateCcw}   className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = false; setSearchQuery(title); void runSearch(title); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Search with the detected title again" aria-label="Reset to detected title" />
           )}
           <button
             type="submit"
@@ -1105,22 +1043,20 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
       {/* Language filter row with flags, primary choices (All, English, Active), and collapsible dropdown */}
       <div className="subtitle-panel__languages" role="group" aria-label="Subtitle languages">
-        <button
-          type="button"
-          className={`subtitle-panel__chip${languages.length === 0 ? ' subtitle-panel__chip--on' : ''}`}
+        <Chip
+          selected={languages.length === 0}
           onClick={() => setLanguages([])}
         >
           <Globe size={14} aria-hidden className="subtitle-panel__flag" />
           All{results.length > 0 ? ` (${results.length})` : ''}
-        </button>
+        </Chip>
 
         {inlineChips.map(({ code, name, count }) => {
           const on = languages.includes(code);
           return (
-            <button
+            <Chip
               key={code}
-              type="button"
-              className={`subtitle-panel__chip${on ? ' subtitle-panel__chip--on' : ''}`}
+              selected={on}
               onClick={() =>
                 setLanguages((current) => (on ? current.filter((c) => c !== code) : [...current, code]))
               }
@@ -1129,7 +1065,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
               {flagFor(code, name)}
               {name}
               {count > 0 ? ` (${count})` : ''}
-            </button>
+            </Chip>
           );
         })}
 
@@ -1153,10 +1089,9 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             {dropdownChips.map(({ code, name, count }) => {
               const on = languages.includes(code);
               return (
-                <button
+                <Chip
                   key={code}
-                  type="button"
-                  className={`subtitle-panel__chip${on ? ' subtitle-panel__chip--on' : ''}`}
+                  selected={on}
                   onClick={() =>
                     setLanguages((current) =>
                       on ? current.filter((c) => c !== code) : [...current, code]
@@ -1167,7 +1102,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   {flagFor(code, name)}
                   {name}
                   {count > 0 ? ` (${count})` : ''}
-                </button>
+                </Chip>
               );
             })}
           </div>

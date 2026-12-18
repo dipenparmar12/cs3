@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { ChevronUp } from 'lucide-react';
+import { Button } from './ui';
 
 /**
  * One viewport-height of travel: far enough that the top of the page is out
@@ -43,14 +44,6 @@ export function ScrollToTop({ target, hidden = false }: {
     && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   return (
-    <button
-      type="button"
-      className="scroll-to-top"
-      aria-label="Scroll to top"
-      title="Scroll to top"
-      onClick={() => target.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })}
-    >
-      <ChevronUp size={18} aria-hidden="true" />
-    </button>
+    <Button variant="ambient" iconOnly icon={ChevronUp} className="scroll-to-top" aria-label="Scroll to top" title="Scroll to top" onClick={() => target.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })} />
   );
 }
