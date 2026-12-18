@@ -171,7 +171,10 @@ A series has seasons of many episodes, and some providers split one season over 
 | Quality policies: closest (default), at most, exactly, at least | Built, tested | `pickSource` |
 | Missing episodes scope; skip checked again at lookup time | Built, tested | `episodeStatuses`, `missingEpisodes`, `existingReason` |
 | Picker: Invert, Missing only, ranges, per-episode state, long seasons paged by 150 | Built (range and state logic tested; UI not run) | `downloads/EpisodePicker.tsx`, `episodeSelection.ts` |
-| Provider switching, language and provider policies, smallest / consistent quality | **Open** | |
+| Episode date and description in the picker (2-line clamp, More/Less, hide all); filter matches descriptions | Built (filter tested; UI not run) | `EpisodePicker.tsx`, `filterEpisodes` |
+| Language per run and per episode: `prefer` falls back and lists the episode on the run, `only` marks it unavailable; read from release names | Built, tested | `pickSource`, `BatchProgress.notes`, `batchDownloader.ts` |
+| Quality or language set for every ticked episode at once | Built, tested (`setForSelected`; UI not run) | `EpisodePicker.tsx` |
+| Provider switching, provider policies, smallest / consistent quality | **Open** | |
 | File naming and folder layout, disk space and bandwidth limits, saved preferences | **Open** | |
 | True list virtualisation | **Open** (paging is enough for 1,000 rows; not measured) | |
 | Run on a real series in the built app | **Not done** | Electron does not launch in the cloud copy |
