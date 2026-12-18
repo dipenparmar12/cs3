@@ -154,6 +154,20 @@ export const BatchPanel: React.FC<{
                 </ul>
               </details>
             )}
+            {batch.notes.length > 0 && (
+              <details className="batch-card__failures">
+                <summary>
+                  {batch.notes.length} episode{batch.notes.length === 1 ? '' : 's'} in another language
+                </summary>
+                <ul>
+                  {batch.notes.map((n) => (
+                    <li key={n.key}>
+                      <strong>{n.episode}</strong> {n.note}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </article>
         );
       })}
