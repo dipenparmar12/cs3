@@ -225,3 +225,82 @@ test('pruning keeps running batches and the newest finished ones', () => {
   assert.deepEqual(pruneBatches(batches, now, 1).map((b) => b.id), ['run', 'paused', 'new']);
   assert.deepEqual(pruneBatches([], now), []);
 });
+
+const named = (title: string, resolution: number, languages: string[] = []): TorrentResult =>
+  ({ title, infoHash: title, directUrl: `https://x/${encodeURIComponent(title)}`, parsed: { resolution, languages } }) as unknown as TorrentResult;
+
+test('a language is chosen before quality, then quality inside it', () => {
+  const en1080 = named('Show S01E01 1080p WEB', 1080);
+  const hi720 = named('Show S01E01 720p Hindi', 720);
+  const hi480 = named('Show S01E01 480p Hindi', 480);
+  const choice = pickSource([en1080, hi480, hi720], 1080, 'preferred', 'hi');
+  assert.equal(choice.source, hi720, 'the nearest Hindi quality, not the English 1080p');
+  assert.equal(choice.note, undefined);
+});
+
+test('prefer: no source in the language takes another one and says so', () => {
+  const en = named('Show S01E01 1080p WEB', 1080);
+  const choice = pickSource([en], 1080, 'preferred', 'hi', 'prefer');
+  assert.equal(choice.source, en);
+  assert.match(choice.note ?? '', /No Hindi source/);
+});
+
+test('only: no source in the language leaves the episode unavailable, with the reason', () => {
+  const en = named('Show S01E01 1080p WEB', 1080);
+  const choice = pickSource([en], 1080, 'preferred', 'hi', 'only');
+  assert.equal(choice.source, null);
+  assert.match(choice.reason ?? '', /No Hindi source among 1/);
+});
+
+test('only: a strict quality inside the language names the language in its reason', () => {
+  const hi720 = named('Show S01E01 720p Hindi', 720);
+  const en1080 = named('Show S01E01 1080p', 1080);
+  const choice = pickSource([hi720, en1080], 1080, 'exact', 'hi', 'only');
+  assert.equal(choice.source, null);
+  assert.match(choice.reason ?? '', /^No Hindi 1080p source/);
+  // `prefer` lets the other language meet the strict quality instead.
+  const prefer = pickSource([hi720, en1080], 1080, 'exact', 'hi', 'prefer');
+  assert.equal(prefer.source, en1080);
+  assert.match(prefer.note ?? '', /at this quality/);
+});
+
+test('any language leaves the quality rules as they were', () => {
+  const a = named('a', 1080);
+  const b = named('b 720p Hindi', 720);
+  assert.equal(pickSource([b, a], 1080, 'preferred', 'all').source, a);
+  assert.equal(pickSource([b, a], 1080).source, a);
+});
+
+test('a batch keeps its language and each episode its own, and drops unknown values', () => {
+  const batch = createBatch(
+    {
+      parentUrl: 'show://1',
+      title: 'Show',
+      language: 'hi',
+      languagePolicy: 'only',
+      episodes: [
+        { url: 'ep://1/1', season: 1, episode: 1, language: 'en' },
+        { url: 'ep://1/2', season: 1, episode: 2, language: 'klingon' as never },
+        { url: 'ep://1/3', season: 1, episode: 3, language: 'all' },
+      ],
+    },
+    { id: 'b', now: 1 }
+  );
+  assert.equal(batch.language, 'hi');
+  assert.equal(batch.languagePolicy, 'only');
+  assert.deepEqual(batch.items.map((i) => i.language), ['en', undefined, 'all']);
+  const progress = summarise(batch);
+  assert.equal(progress.language, 'hi');
+  assert.equal(progress.languagePolicy, 'only');
+  // A run asking for any language stores none, so older batches read the same.
+  assert.equal(make([[1, 1]], { language: 'all' }).language, undefined);
+});
+
+test('queued episodes with a note are listed for the viewer', () => {
+  const batch = make([[1, 1], [1, 2]]);
+  batch.items[0].state = 'queued';
+  batch.items[0].note = 'No Hindi source; took another language.';
+  batch.items[1].state = 'queued';
+  const progress = summarise(batch);
+  assert.deepEqual(progress.notes, [{ episode: 'S01E01', note: 'No Hindi source; took another language.', key: '1:1' }]);
+});

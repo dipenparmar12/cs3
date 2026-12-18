@@ -1,4 +1,5 @@
 import type { BatchProgress } from '../../../electron/cs3/batchPlan.ts';
+import { languageName } from '../../../electron/cs3/batchPlan.ts';
 
 /**
  * What the Downloads screen shows of bulk runs, kept pure so it is tested
@@ -56,6 +57,10 @@ export function batchLine(batch: BatchProgress): string {
   if (batch.queued > 0) parts.push(`${batch.queued} queued`);
   if (batch.skipped > 0) parts.push(`${batch.skipped} already there`);
   if (batch.failed > 0) parts.push(`${batch.failed} not found`);
+  if (batch.notes?.length) parts.push(`${batch.notes.length} in another language`);
   parts.push(qualityLabel(batch));
+  if (batch.language && batch.language !== 'all') {
+    parts.push(`${batch.languagePolicy === 'only' ? 'only ' : ''}${languageName(batch.language)}`);
+  }
   return parts.join(' · ');
 }

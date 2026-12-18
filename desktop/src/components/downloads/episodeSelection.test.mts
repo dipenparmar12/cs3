@@ -9,6 +9,7 @@ import {
   invertSelection,
   missingEpisodes,
   rangeKeys,
+  setForSelected,
   groupBySeason,
   seasonState,
   toggleSeason,
@@ -118,4 +119,29 @@ test('missing episodes are those with no file and nothing on its way', () => {
     ['2:2', '1:3', '2:1']
   );
   assert.equal(missingEpisodes([], new Map()).length, 0);
+});
+
+test('the batch carries a per-episode language only where one was set', () => {
+  const out = batchEpisodes(series, new Set(['1:1', '1:2']), new Map(), new Map([['1:2', 'hi']]));
+  assert.deepEqual(out.map((e) => [e.episode, e.language]), [[1, undefined], [2, 'hi']]);
+  assert.equal('language' in out[0], false, 'no key at all means "use the run default"');
+});
+
+test('setting a value for the ticked episodes leaves the rest alone, and clearing removes it', () => {
+  const before = new Map([['1:1', 720], ['2:1', 480]]);
+  const set = setForSelected(before, new Set(['1:1', '1:2']), 1080);
+  assert.deepEqual([...set].sort(), [['1:1', 1080], ['1:2', 1080], ['2:1', 480]]);
+  assert.equal(before.get('1:1'), 720, 'the input map is not changed');
+  const cleared = setForSelected(set, new Set(['1:1']), undefined);
+  assert.deepEqual([...cleared].sort(), [['1:2', 1080], ['2:1', 480]]);
+  assert.deepEqual([...setForSelected(before, new Set(), 1080)].sort(), [...before].sort(), 'nothing ticked changes nothing');
+});
+
+test('a filter also finds an episode by words of its description', () => {
+  const withDesc = [
+    { ...ep(1, 1), description: 'They drive out to the lake house.' },
+    { ...ep(1, 2), description: 'A quiet night in.' },
+  ] as Episode[];
+  const found = filterEpisodes(groupBySeason(withDesc), 'lake house');
+  assert.deepEqual(found.flatMap((g) => g.episodes.map((e) => e.episode)), [1]);
 });
