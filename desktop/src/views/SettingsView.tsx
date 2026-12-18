@@ -315,7 +315,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     {
       id: 'appearance',
       label: 'Appearance',
-      description: 'Light or dark mode, Classic or Glass style, transparency, motion and sidebar layout.',
+      description: 'Light or dark mode, Classic or Modern style, transparency, motion and sidebar layout.',
       icon: <Palette size={16} />,
     },
     {
@@ -539,7 +539,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
 
           <SettingGroup
             title="Regions"
-            description="Where your films and shows come from. CloudStream sets up matching sources for each region you pick."
+            description="Where your films and shows come from."
             hint="Adding a region sets up its repositories, extensions and providers in the background. Removing one never deletes anything, and anything you switched on or off yourself keeps your choice."
             keywords="region country language india global asia europe repositories extensions providers onboarding"
           >
@@ -699,7 +699,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
 
             <SettingRow
               label="Initial provider limit"
-              description="Maximum providers to check for a title before you scroll for more. Search can stop sooner when it finds a match."
+              description="How many providers to check before you scroll for more."
               keywords="search providers limit infinite scrolling first batch"
             >
               <div className="settings__slider">
@@ -971,6 +971,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           >
             <div id="settings-about">
               <AboutPanel />
+            </div>
+          </SettingGroup>
+          <SettingGroup
+            title="Disclaimer"
+            description="Use at your own risk. Read this before you use the app."
+            keywords="disclaimer terms liability responsibility risk warranty piracy legal sources content"
+          >
+            <div className="settings-disclaimer">
+              <p>CloudStream 3 Desktop is provided “as is”, without warranty of any kind.</p>
+              <ul>
+                <li>It is a player and an engine. It hosts, stores and distributes no films, series or other content. Sources you add or enable are run by independent third parties, and this project does not vet or endorse them.</li>
+                <li>Do not use it to access, copy or share content you have no legal right to. You are responsible for the sources you add and for the laws where you live.</li>
+                <li>The developers and contributors are not liable for any loss, damage, claim or consequence of using the app or any source it connects to. You use it entirely at your own risk.</li>
+                <li>This is an independent community project, not affiliated with CloudStream, Android, Google, Microsoft or any content provider named in the app.</li>
+              </ul>
+              <p>If you do not accept these terms, do not use, build or distribute this software.</p>
             </div>
           </SettingGroup>
         </>

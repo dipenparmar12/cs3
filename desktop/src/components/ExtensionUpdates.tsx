@@ -23,7 +23,7 @@ import { useAdultState } from '../utils/useAdultMode';
 import { JobRow } from './extensions/JobsTray';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { ProgressBar } from './extensions/primitives';
-import { Button, Menu, Switch } from './ui';
+import { Button, DataTable, Menu, Switch } from './ui';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -528,42 +528,96 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </p>
       ))}
 
-      {(updating.length > 0 || waiting.length > 0) && (
-        <ul className="ext-updates__list ext-updates__work" aria-label="Extension updates">
+      {updating.length > 0 && (
+        <ul className="ext-updates__list ext-updates__work" aria-label="Updates in progress">
           {updating.map(job => <JobRow key={job.id} job={job} showKind={false} onCancel={id => void jobs.cancel(id)} onRetry={id => void jobs.retry(id)} />)}
-          {waiting.map((u) => (
-            <li key={u.internalName} className="ext-updates__row">
-              <span className="ext-updates__name" title={u.description || undefined}>
-                {u.name}
-              </span>
-              <span className="ext-updates__version">
-                {u.reason === 'republished'
-                  ? `v${u.availableVersion} rebuilt`
-                  : `v${u.installedVersion} → v${u.availableVersion}`}
-                {u.fileSize ? ` · ${(u.fileSize / 1024).toFixed(0)} KB` : ''}
-              </span>
-              <span className="ext-updates__row-actions">
-                <Button
-                  size="compact"
-                  variant="ambient"
-                  iconOnly
-                  icon={EyeOff}
-                  aria-label={`Ignore the update to ${u.name}`}
-                  title="Ignore this update"
-                  onClick={() => ignoreUpdate(u.internalName, 'Ignored by user')}
-                />
-                <Button
-                  size="compact"
-                  loading={isUpdating(u.internalName)}
-                  disabled={progress !== null}
-                  onClick={() => updateOne(u.internalName)}
-                >
-                  Update
-                </Button>
-              </span>
-            </li>
-          ))}
         </ul>
+      )}
+
+      {waiting.length > 0 && (
+        <div className="ext-updates__table">
+          <DataTable
+            name="extension-updates"
+            noun="updates"
+            rows={waiting}
+            rowKey={(u) => u.internalName}
+            selectable
+            rowDisabled={(u) => isUpdating(u.internalName)}
+            defaultSort={{ by: 'name', order: 'asc' }}
+            columns={[
+              { id: 'name', label: 'Extension', locked: true, value: (u) => u.name },
+              { id: 'installed', label: 'Installed', value: (u) => `v${u.installedVersion}` },
+              { id: 'available', label: 'Available', value: (u) => `v${u.availableVersion}` },
+              {
+                id: 'change',
+                label: 'Change',
+                filter: 'select',
+                value: (u) => (u.reason === 'republished' ? 'Rebuilt' : 'New version'),
+              },
+              {
+                id: 'size',
+                label: 'Size',
+                align: 'right',
+                value: (u) => u.fileSize ?? null,
+                render: (u) => (u.fileSize ? `${(u.fileSize / 1024).toFixed(0)} KB` : '—'),
+              },
+              {
+                id: 'act',
+                label: '',
+                sortable: false,
+                align: 'right',
+                value: () => '',
+                render: (u) => (
+                  <span className="ext-updates__row-actions">
+                    <Button
+                      size="compact"
+                      variant="ambient"
+                      iconOnly
+                      icon={EyeOff}
+                      aria-label={`Ignore the update to ${u.name}`}
+                      title="Ignore this update"
+                      onClick={() => ignoreUpdate(u.internalName, 'Ignored by user')}
+                    />
+                    <Button
+                      size="compact"
+                      loading={isUpdating(u.internalName)}
+                      disabled={progress !== null}
+                      onClick={() => updateOne(u.internalName)}
+                    >
+                      Update
+                    </Button>
+                  </span>
+                ),
+              },
+            ]}
+            bulkActions={(picked, clear) => (
+              <>
+                <Button
+                  size="compact"
+                  variant="prominent"
+                  icon={ArrowUpCircle}
+                  disabled={progress !== null}
+                  onClick={() => {
+                    picked.forEach((u) => updateOne(u.internalName));
+                    clear();
+                  }}
+                >
+                  Update {picked.length}
+                </Button>
+                <Button
+                  size="compact"
+                  icon={EyeOff}
+                  onClick={() => {
+                    picked.forEach((u) => ignoreUpdate(u.internalName, 'Ignored by user'));
+                    clear();
+                  }}
+                >
+                  Ignore {picked.length}
+                </Button>
+              </>
+            )}
+          />
+        </div>
       )}
 
       {failed.length > 0 && (

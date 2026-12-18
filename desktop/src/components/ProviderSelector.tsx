@@ -4,6 +4,7 @@ import {
   Package, Globe, RefreshCw, X,
 } from 'lucide-react';
 import type { ExtensionProvider } from '../../electron/pluginManager';
+import { Button } from './ui';
 
 /**
  * Hierarchical provider selection with global search.
@@ -129,9 +130,7 @@ export const ProviderSelector: React.FC<ProviderSelectorProps> = ({ compact = fa
           onChange={(e) => setQuery(e.target.value)}
         />
         {query && (
-          <button onClick={() => setQuery('')} aria-label="Clear search">
-            <X size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={X} onClick={() => setQuery('')} aria-label="Clear search" />
         )}
       </div>
 
@@ -139,12 +138,8 @@ export const ProviderSelector: React.FC<ProviderSelectorProps> = ({ compact = fa
           searching "anime" then pressing Enable all is the fast path. */}
       {visibleProviders.length > 0 && (
         <div className="provider-selector__bulk">
-          <button className="btn btn-sm" onClick={() => toggleMany(visibleProviders, true)}>
-            Enable {query ? 'matching' : 'all'}
-          </button>
-          <button className="btn btn-sm" onClick={() => toggleMany(visibleProviders, false)}>
-            Disable {query ? 'matching' : 'all'}
-          </button>
+          <Button size="compact" onClick={() => toggleMany(visibleProviders, true)}>Enable {query ? 'matching' : 'all'}</Button>
+          <Button size="compact" onClick={() => toggleMany(visibleProviders, false)}>Disable {query ? 'matching' : 'all'}</Button>
         </div>
       )}
 

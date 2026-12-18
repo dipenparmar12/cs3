@@ -106,6 +106,18 @@ export const SourceExportButton: React.FC<SourceReportOptions & {
           },
           {
             disabled: !sources.length,
+            label: 'Copy as Markdown',
+            icon: FileText,
+            description: 'Visible sources as a Markdown table',
+            onSelect: () =>
+              void write(
+                sourceReportFile(sources, 'md', {
+                  heading: `${heading} (${sources.length})`, provenanceFor, sourceStates, mediaContext,
+                }).text,
+              ),
+          },
+          {
+            disabled: !sources.length,
             label: 'Copy links only',
             description: 'Original links may include private tokens',
             onSelect: () => void write(sources.map(sourceAddress).filter(Boolean).join('\n')),

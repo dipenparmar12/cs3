@@ -80,7 +80,7 @@ export const AppUpdateSettings: React.FC = () => {
       </SettingRow>
 
       <SettingRow label="Download updates automatically"
-        description="Download and verify new versions in the background. On installed Windows copies, choose when to restart to apply the update.">
+        description="Downloads and checks new versions in the background.">
         <Switch label="Download updates automatically" checked={state.autoCheck && state.autoDownload}
           disabled={!state.autoCheck}
           onChange={(autoDownload) => void window.cloudstream?.setAppUpdateSettings?.({ autoDownload })} />

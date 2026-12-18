@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Cpu, CheckCircle2, AlertCircle, RefreshCw, Download, Loader2 } from 'lucide-react';
 import type { SystemRuntimeStatus, RuntimeProgress } from '../../electron/cs3/runtimeProvisioner';
+import { Button } from './ui';
 
 export const RuntimeProvisionerCard: React.FC = () => {
   const [status, setStatus] = useState<SystemRuntimeStatus | null>(null);
@@ -168,14 +169,7 @@ export const RuntimeProvisionerCard: React.FC = () => {
           <span>{status?.ready ? 'Re-provision Components' : 'Install Required Components'}</span>
         </button>
 
-        <button
-          className="btn btn-secondary"
-          onClick={handleRepair}
-          disabled={isBusy}
-        >
-          <RefreshCw size={14} className={isBusy ? 'spin' : ''} />
-          <span>Repair Runtime</span>
-        </button>
+        <Button icon={RefreshCw} onClick={handleRepair} disabled={isBusy}><span>Repair Runtime</span></Button>
       </div>
     </section>
   );

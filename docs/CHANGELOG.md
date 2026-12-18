@@ -5,7 +5,49 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-18
+- `11:25` **feat(extensions)** : One search field per tab and one set of filters everywhere: Language, Content, Category and Repository defined once (`extensionFacets.ts`) as menus with counts; Installed's Repository/Types text boxes became menus; Browse's chip bar and section headers gave way to Installed's frame (Catalogue | Added by you switch, one table, filters in its Filters row, no gap); "Install the rest…" no longer reads Browse's hidden search.
+- `12:21` **feat(home,sidebar,detail)** : Continue watching gets Show all (its own page) where Clear all was; Clear moves to the row's ⋯ menu with an inline confirm. Collapsed sidebar lists and scrolls every service (was capped at 6); its edge drags 200–420 px, snaps to icons, click toggles, width saved. Back from a title opened in "More from …" reopens that window with its filters and scroll (`utils/returnOverlays.ts`).
+- `15:40` **fix(ui)** : Floating lists (action menus, filter dropdowns, copy-error menu, catalogue/row pickers, library bucket, variant chip, ⓘ hints) now draw in a body portal (`ui/PopoverPortal`): fixed-positioned from the trigger, flipped/clamped to the window, never clipped by cards, tables, drawers or dialogs.
+- `14:30` **fix(player)** : "Play best" starts with automatic failover (`playback:selectSource` takes `{failover}`); recoveries 2→4; error overlays wait 1.4–1.6 s so a handover to the next source no longer flashes "not responding"; developer error screen groups attempts by reason; wrong-media check also skips a ~22 min stream against a feature film; source panel opens with a provider group open, sticky provider bars flush and opaque, Copy-error menu opens upward.
+- `13:10` **feat(extensions)** : Cards/List/Table on every table (Installed, Browse, Updates, Hidden); multi-select dropdown and text filters; opaque sticky header; Built-in is a tab that opens its dialog; Sources-on notes clip and expand; Extensions overrides moved after the lazy extensions.css (fixes the squeezed drawer); Downloads get Expand/Collapse all and a compact theme-safe group card.
+- `11:40` **fix(ui)** : Player dialog actions (bring playback back, pick episode/source, mismatch warning) on the shared Button; streaming-page 18+ badge, notice and row error get dark light-theme colours (pastel-on-light).
+- `11:05` **fix(ui)** : Library status filters use the History pill style with tighter spacing under the tabs; Home Rows and Categories pickers use theme tokens (were dark-only in light theme).
+- `10:45` **feat(extensions)** : Inspector identity is one chip line (repository, version, language, types, count), About is a visible chevron section open by default, inspector capped to a side column so the table keeps its width.
+- `10:20` **feat(extensions)** : Installed (extensions, repositories), Browse (cards/list/table), Added by you and Hidden are now one shared `DataTable` (search, per-column filters, sorting, column choice, select all/invert); Built-in sources open from the ⋯ menu as a dialog; Show in inventory reveals the row; drawer text no longer squeezed.
+
 ## 2026-12-17
+- `19:35` **feat(extensions)** : Repository drawer picker: one header that changes with the selection (Install/Uninstall/Invert/Clear), no avatars, one-line descriptions, row buttons on the shared Button.
+- `19:31` **feat(extensions)** : Browse cards cut to name, two-line summary, language and one action; project/community links and first-run note moved into the repository drawer.
+- `19:29` **feat(extensions)** : Installed tab opens as one flat extension list (switch + tick per row, repository as a label, sticky Turn on/off/Uninstall bar); the repository tree is one click away via the Extensions/Repositories switch.
+- `19:24` **feat(extensions)** : Installed tab (was All): one primary Install action plus a Bulk actions menu (exclude matches, turn off, uninstall, expand/collapse, show unavailable) instead of six inline controls.
+- `19:18` **feat(sources)** : Seven unreachable, switched-off torrent sites (Nyaa, BitSearch, TheRARBG, Comet, KnightCrawler, YTS, AnimeTosho) fold behind "Show N hidden sites"; Test all skips them; EXT Torrents stays.
+- `19:11` **fix(search)** : Search sources chips: tick, flag, name and count laid out in a flex row with gaps (they were glued together in one text span).
+- `19:10` **fix(detail,sources)** : Adult notice button now turns adult content on (ask mode); a session unlock alone did nothing while the setting was Off. Torrent Test all runs 12 sites at once (was 3).
+- `19:05` **fix(settings)** : Page list wraps onto rows instead of scrolling sideways; every label visible, no shift-scroll.
+- `19:01` **feat(settings)** : One navigation: the settings page list is a single horizontal strip with title and search on one line (no second sidebar); page descriptions hidden; the sticky strip stays while scrolling.
+- `19:01` **docs(settings)** : Longest settings descriptions cut to one short line (eight rows, privacy, Regions); support banner copy one line.
+- `18:57` **feat(extensions)** : Browse cards: title row shows state only (installed, unverified, installing); category, language, shortcode and source move to the subtitle line; "verified" no longer badged on every card.
+- `18:57` **fix(ui)** : Recommended good-score text uses the accent-light token (~3.4:1 to 6:1+ contrast on dark and light). Settings → Appearance icon cards checked in both themes; minimise button on Button.
+- `18:54` **refactor(player)** : Play/pause, mute, fullscreen and episodes buttons on `Button` (aria-pressed); 33 raw buttons left, 4 with badges. Not checked in a real playback.
+- `18:54` **check(ott)** : Streaming page rendered with stubbed titles (4 theme/navigation combinations): titles keep their colour; the reported white-on-white bug is not reproduced.
+- `18:50` **feat(player)** : Saved-source controls before the saved list ("Save as source"); source panel shows Resume search after a stop; provider chips scroll with the wheel; source titles truncate with full text on hover.
+- `18:50` **feat(export)** : Copy as Markdown in the source export menu (same report as the Markdown download).
+- `18:45` **feat(ui)** : Library tabs (Watching / Bookmarks / Saved searches); "Saved pages" renamed "Bookmarks"; poster play buttons solid and always visible; PIN field focused on unlock.
+- `18:45` **feat(ui)** : Icon choice cards (`ChoiceCards`) for Appearance, playback speed, player minimise, background, scrolling and high-performance policy; source explorer checkboxes and All/None links restyled; built-in sources collapsed behind an eye; history and detail-link contrast fixed; Home settings text shortened.
+- `18:36` **feat(settings)** : Disclaimer group at the end of Settings → About (adapted from the README; plain prose). Analytics and diagnostics were already on by default when configured; unchanged.
+- `18:34` **fix(ui)** : Light-theme contrast: incognito pill and keycaps use tokens, detail back button is a solid pill, ranking badges use status tokens; download remove is quiet until hover.
+- `18:34` **feat(extensions)** : Tab "Available" renamed "Browse"; "Built-in" shown only to advanced users (falls back to All).
+- `17:40` **docs(roadmap)** : Extensions screen usability analysis and plan (`2026-12-extensions-screen-ux-plan.md`): where users get lost, target model, phases, measures, decisions.
+- `17:36` **refactor(player)** : VideoPlayer icon toggles on `Button` (aria-pressed); 4 converted, 35 raw buttons left in the core player (unverified in a real playback session).
+- `17:35` **refactor(ui)** : Source picker group chips on `Chip`; the download group episode count is a badge, not a chip.
+- `17:33` **refactor(ui)** : Library and History chips on `Chip`; btn-class and icon-only buttons across components and views on `Button` (302 raw buttons left, mostly tree, card and row controls).
+- `17:29` **refactor(ui)** : Bulk move of plain `btn`-class and icon-only buttons across components and views onto `Button`; leftover `btn` classes dropped; spinners and fills kept.
+- `17:14` **refactor(player)** : Mini bar, resume toast, up-next, error panel, external players, episode and resolve overlays, floating window and source/subtitle icon buttons on `Button`/`Chip`; inline-styled buttons removed. VideoPlayer left as is (no visual check path for the core player).
+- `17:10` **refactor(ui)** : Streaming picker, variant chips, extension filter chips (`ext` `Chip` now wraps the shared one), trailer results and DetailView back/season/episode controls moved onto `Button`/`Chip`.
+- `17:08` **refactor(player,detail)** : PlayerDownloadPanel, DetailHero plot choices and title search, ReviewsAndExplanations and TrailerPopup buttons moved onto `Button`/`Chip`; trailer surfaces keep their dark palette by design.
+- `16:17` **refactor(player)** : SourcePanel header, group chips, search pills and source-group refresh/remove on `Button`/`Chip`; SubtitlePanel choice, preset and reset buttons on `Chip`/`Button`; toggled icon buttons get an `aria-pressed` style.
+- `16:00` **refactor(player)** : Copy menu rebuilt on the shared `Menu` (toggles, headings, placement above); `Menu` gains `checked`, `heading`, `keepOpen`, `placement`; 19 dead `player-copy__*` rules removed.
 - `20:20` **docs(agents)** — Corrected `AGENTS.md` counts to measured values: 61 sidecar `@Test`s, 249 suites (247 fast, 2 slow), 404 `ipcMain.handle` calls; README test counts aligned.
 - `20:08` **docs(readme)** — Rewrote root `README.md`: added the as-is, no-hosting, no-piracy, no-liability disclaimer at the top; corrected setup commands (`bun run setup`), test counts and stale claims (WebView host is built).
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { PopoverPortal } from '../ui/PopoverPortal';
 import { AlertTriangle, Check, ChevronDown, Layers, Loader2 } from 'lucide-react';
 
 /**
@@ -65,6 +66,7 @@ export const CataloguePicker: React.FC<{
   const [switching, setSwitching] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   /*
    * Loaded on mount rather than on open, so the button can show the current
@@ -87,7 +89,8 @@ export const CataloguePicker: React.FC<{
   useEffect(() => {
     if (!open) return;
     const onDocument = (event: MouseEvent) => {
-      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+      const t = event.target as Node;
+      if (!wrap.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
@@ -155,7 +158,7 @@ export const CataloguePicker: React.FC<{
       </button>
 
       {open && (
-        <div className="cat-picker__menu" role="menu">
+        <PopoverPortal ref={menuRef} anchor={wrap} align="start" className="cat-picker__menu" role="menu">
           <p className="cat-picker__hint">
             Where these rows come from. The page rebuilds from whatever you pick.
           </p>
@@ -250,7 +253,7 @@ export const CataloguePicker: React.FC<{
               <AlertTriangle size={12} aria-hidden /> {error}
             </p>
           )}
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );

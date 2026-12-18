@@ -1,0 +1,592 @@
+/**
+ * The app's table: global search, per-column filters, sortable headings,
+ * choose-your-columns, and row selection with Select all / Invert / Clear.
+ *
+ * One table for every list a person has to manage in bulk (extensions,
+ * repositories, the catalogue, hidden items), so each reads and behaves alike.
+ * The rules (sorting, searching, filtering, selection) are pure and tested in
+ * `utils/tableModel.ts`; this file only draws them.
+ *
+ * The table scrolls inside itself with a sticky header, so a long list never
+ * depends on the page around it having a scrollbar. Column choice, sort and
+ * filter visibility are remembered per `name` for the viewer's profile.
+ */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3, LayoutGrid, List as ListIcon, ListFilter, Table2, X } from 'lucide-react';
+import { Button } from './Button';
+import { Checkbox } from './Choice';
+import { SearchInput } from './Field';
+import { FacetMenu } from '../FacetMenu';
+import { Menu, type MenuItem } from './Menu';
+import { profileStorage } from '../../utils/profileStorage';
+import {
+  choiceCounts,
+  filterRows,
+  invertSelection,
+  joinChoices,
+  splitChoices,
+  nextSort,
+  readSort,
+  readVisibleColumns,
+  selectionWithin,
+  sortRows,
+  type ModelColumn,
+  type Sort,
+} from '../../utils/tableModel';
+
+export interface DataColumn<T> extends ModelColumn<T> {
+  label: string;
+  render?: (row: T) => React.ReactNode;
+  /** Shown unless the viewer hides it. Defaults to true. */
+  defaultVisible?: boolean;
+  /** Cannot be hidden (the name column). */
+  locked?: boolean;
+  align?: 'right';
+  width?: string;
+  /** Sort by this heading. Defaults to true. */
+  sortable?: boolean;
+}
+
+export type TableView = 'table' | 'list' | 'cards';
+const VIEW_LABEL: Record<TableView, { label: string; icon: typeof Table2 }> = {
+  cards: { label: 'Cards', icon: LayoutGrid },
+  list: { label: 'List', icon: ListIcon },
+  table: { label: 'Table', icon: Table2 },
+};
+
+/** Cards / List / Table, one control for every screen that offers the three. */
+export const ViewSwitch: React.FC<{
+  value: TableView;
+  onChange: (view: TableView) => void;
+  views?: readonly TableView[];
+}> = ({ value, onChange, views = ['cards', 'list', 'table'] }) => (
+  <div className="ext-view-switch" role="group" aria-label="View">
+    {views.map((view) => {
+      const { label, icon: Icon } = VIEW_LABEL[view];
+      return (
+        <button
+          key={view}
+          type="button"
+          aria-pressed={value === view}
+          title={`${label} view`}
+          onClick={() => onChange(view)}
+        >
+          <Icon size={13} aria-hidden /> {label}
+        </button>
+      );
+    })}
+  </div>
+);
+
+const PAGE = 200;
+const PREFIX = 'cs3.table.';
+
+function read(name: string, part: string): string | null {
+  try {
+    return profileStorage.getItem(`${PREFIX}${name}.${part}`);
+  } catch {
+    return null;
+  }
+}
+function write(name: string, part: string, value: string | null): void {
+  try {
+    if (value === null) profileStorage.removeItem(`${PREFIX}${name}.${part}`);
+    else profileStorage.setItem(`${PREFIX}${name}.${part}`, value);
+  } catch {
+    // Storage refused: the choice lasts until the screen is left.
+  }
+}
+
+export interface DataTableProps<T> {
+  /** Storage name: one table, one remembered layout. */
+  name: string;
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  columns: readonly DataColumn<T>[];
+  /** Adds a tick column and the selection bar. */
+  selectable?: boolean;
+  /** Actions for the ticked rows, drawn in the selection bar. */
+  bulkActions?: (selected: T[], clear: () => void) => React.ReactNode;
+  /** Extra controls on the right of the search row. */
+  toolbar?: React.ReactNode;
+  searchLabel?: string;
+  /** Opening a row (usually the inspector). Name cells call it. */
+  onRowClick?: (row: T) => void;
+  activeKey?: string | null;
+  /** Scroll to a row and flash it. A new `token` re-triggers it. */
+  reveal?: { key: string; token: number } | null;
+  /** Row can't be ticked (a job holds it). */
+  rowDisabled?: (row: T) => boolean;
+  rowClassName?: (row: T) => string | undefined;
+  defaultSort?: Sort | null;
+  emptyMessage?: React.ReactNode;
+  /** Wording for the count, e.g. "extensions". */
+  noun?: string;
+  /** Which of the three views to offer. Default: all. */
+  views?: readonly TableView[];
+  /** Controlled view (the screen draws the switch itself). */
+  view?: TableView;
+  onViewChange?: (view: TableView) => void;
+  /** The screen draws the switch elsewhere. */
+  hideViewSwitch?: boolean;
+  /**
+   * The screen does the searching itself (Browse reaches through a repository
+   * into its extensions and providers). The table draws the same search box,
+   * bound to the screen's text, and does not search its rows a second time —
+   * so every table still shows exactly one search field.
+   */
+  search?: { value: string; onChange: (next: string) => void; label?: string };
+  /** Filters the screen applies itself, drawn first in the Filters row, beside the column filters. */
+  filterControls?: React.ReactNode;
+  /** How many of those are set, so the Filters button counts them too. */
+  filterCount?: number;
+  /** Clears them, from "Clear search and filters". */
+  onClearFilters?: () => void;
+  /** How many rows there were before the screen's own filtering, for "12 of 40". */
+  total?: number;
+  /** Replaces the generated card. */
+  renderCard?: (row: T) => React.ReactNode;
+}
+
+export function DataTable<T>({
+  name,
+  rows,
+  rowKey,
+  columns,
+  selectable,
+  bulkActions,
+  toolbar,
+  searchLabel,
+  onRowClick,
+  activeKey,
+  reveal,
+  rowDisabled,
+  rowClassName,
+  defaultSort = null,
+  emptyMessage,
+  noun = 'rows',
+  views = ['cards', 'list', 'table'],
+  view: controlledView,
+  onViewChange,
+  hideViewSwitch,
+  search,
+  filterControls,
+  filterCount = 0,
+  onClearFilters,
+  total,
+  renderCard,
+}: DataTableProps<T>) {
+  const ids = useMemo(() => columns.map((c) => c.id), [columns]);
+  const locked = useMemo(() => columns.filter((c) => c.locked).map((c) => c.id), [columns]);
+  const defaults = useMemo(
+    () => columns.filter((c) => c.defaultVisible !== false).map((c) => c.id),
+    [columns]
+  );
+
+  const [visible, setVisible] = useState<string[]>(() =>
+    readVisibleColumns(read(name, 'cols'), ids, locked, defaults)
+  );
+  const [sort, setSort] = useState<Sort | null>(() =>
+    readSort(read(name, 'sort'), ids, defaultSort)
+  );
+  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [showFilters, setShowFilters] = useState(() => read(name, 'filters') === '1');
+  const [ownView, setOwnView] = useState<TableView>(() => {
+    const saved = read(name, 'view') as TableView | null;
+    return saved && views.includes(saved) ? saved : 'table';
+  });
+  const view = controlledView ?? ownView;
+  const chooseView = (next: TableView) => {
+    setOwnView(next);
+    write(name, 'view', next);
+    onViewChange?.(next);
+  };
+  const [limit, setLimit] = useState(PAGE);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  const shownColumns = columns.filter((c) => visible.includes(c.id));
+  // A screen that searches for itself hands over its text; the rows are already searched.
+  const searchText = search ? search.value : query;
+  const ownQuery = search ? '' : query;
+  const allRows = total ?? rows.length;
+
+  const processed = useMemo(
+    () => sortRows(filterRows(rows, columns, ownQuery, filters), columns, sort),
+    [rows, columns, ownQuery, filters, sort]
+  );
+  const keys = useMemo(() => processed.map(rowKey), [processed, rowKey]);
+  const pickable = useMemo(
+    () => processed.filter((row) => !rowDisabled?.(row)).map(rowKey),
+    [processed, rowDisabled, rowKey]
+  );
+  const picked = useMemo(() => selectionWithin(selected, pickable), [selected, pickable]);
+  const hiddenPicked = selected.size - picked.length;
+  const activeFilters = Object.values(filters).filter(Boolean).length + filterCount;
+
+  useEffect(() => setLimit(PAGE), [searchText, filters, sort, rows.length]);
+
+  const toggleSort = useCallback(
+    (column: DataColumn<T>) => {
+      const next = nextSort(sort, column.id, column.first ?? 'asc', defaultSort);
+      setSort(next);
+      write(name, 'sort', next ? JSON.stringify(next) : null);
+    },
+    [sort, defaultSort, name]
+  );
+
+  const chooseColumns = (next: string[]) => {
+    const withLocked = ids.filter((id) => next.includes(id) || locked.includes(id));
+    setVisible(withLocked);
+    write(name, 'cols', JSON.stringify(withLocked));
+  };
+
+  // A reveal widens the page far enough to hold the row, scrolls to it, and flashes it.
+  useEffect(() => {
+    if (!reveal) return;
+    const index = keys.indexOf(reveal.key);
+    if (index < 0) {
+      // The row exists but the viewer's search or filters hide it: showing it wins.
+      // Only the table's own search and filters: the screen's are the screen's to clear.
+      if (query || Object.values(filters).some(Boolean)) {
+        setQuery('');
+        setFilters({});
+      }
+      return;
+    }
+    if (index >= limit) {
+      setLimit(index + 20);
+      return;
+    }
+    setFlash(reveal.key);
+    const frame = requestAnimationFrame(() => {
+      const node = scroller.current?.querySelector<HTMLElement>(
+        `[data-row-key="${CSS.escape(reveal.key)}"]`
+      );
+      node?.scrollIntoView({ block: 'center' });
+    });
+    const timer = window.setTimeout(() => setFlash(null), 1800);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [reveal?.token, reveal?.key, keys, limit]);
+
+  const toggleRow = (key: string, on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+
+  const clear = useCallback(() => setSelected(new Set()), []);
+  const allPicked = pickable.length > 0 && picked.length === pickable.length;
+  const pickedRows = useMemo(() => {
+    const set = new Set(picked);
+    return processed.filter((row) => set.has(rowKey(row)));
+  }, [processed, picked, rowKey]);
+
+  const columnItems: MenuItem[] = [
+    {
+      heading: 'Columns',
+      label: 'Show default columns',
+      onSelect: () => {
+        setVisible(ids.filter((id) => defaults.includes(id) || locked.includes(id)));
+        write(name, 'cols', null);
+      },
+    },
+    ...columns.map(
+      (column, index): MenuItem => ({
+        label: column.label,
+        checked: visible.includes(column.id),
+        keepOpen: true,
+        disabled: column.locked,
+        separatorBefore: index === 0,
+        onSelect: () =>
+          chooseColumns(
+            visible.includes(column.id)
+              ? visible.filter((id) => id !== column.id)
+              : [...visible, column.id]
+          ),
+      })
+    ),
+  ];
+
+  const setFilter = (id: string, value: string) => setFilters((f) => ({ ...f, [id]: value }));
+  const filterControl = (column: DataColumn<T>) =>
+    column.filter === 'select' ? (
+      <FacetMenu
+        multiple
+        label={column.label}
+        value={splitChoices(filters[column.id] ?? '')}
+        onChange={(values) => setFilter(column.id, joinChoices(values))}
+        options={choiceCounts(rows, column).map(({ value, count }) => ({ value, label: value, count }))}
+      />
+    ) : column.filter === 'text' ? (
+      <input
+        className="dt__filter"
+        value={filters[column.id] ?? ''}
+        placeholder={`Filter ${column.label.toLowerCase()}`}
+        aria-label={`Filter ${column.label}`}
+        onChange={(event) => setFilter(column.id, event.target.value)}
+      />
+    ) : null;
+  /*
+   * Filters are about rows, not columns, so every filterable column offers its
+   * filter whether or not it is shown: Language is there on every tab even
+   * where its column starts hidden.
+   */
+  const filterable = columns.filter((c) => c.filter);
+  const hasFilters = filterable.length > 0 || filterControls != null;
+  const clearAll = () => {
+    setQuery('');
+    setFilters({});
+    search?.onChange('');
+    onClearFilters?.();
+  };
+  const nothingMatches = `No ${noun} match. Clear the search or filters.`;
+
+  const shown = processed.slice(0, limit);
+  const colSpan = shownColumns.length + (selectable ? 1 : 0);
+
+  return (
+    <div className="dt">
+      <div className="dt__bar">
+        <SearchInput
+          className="dt__search"
+          value={searchText}
+          onChange={search ? search.onChange : setQuery}
+          label={search?.label ?? searchLabel ?? `Search ${noun}`}
+          variant="compact"
+          meta={searchText ? `${processed.length} of ${allRows}` : undefined}
+        />
+        <span className="dt__spacer" />
+        {toolbar}
+        {hasFilters ? <Button
+          size="compact"
+          variant={showFilters || activeFilters > 0 ? 'default' : 'ambient'}
+          icon={ListFilter}
+          aria-pressed={showFilters}
+          onClick={() => {
+            setShowFilters((on) => {
+              write(name, 'filters', on ? null : '1');
+              return !on;
+            });
+          }}
+          title="Filter by column"
+        >
+          Filters{activeFilters > 0 ? ` · ${activeFilters}` : ''}
+        </Button> : null}
+        {view === 'table' ? <Menu
+          label="Choose columns"
+          items={columnItems}
+          trigger={(props) => (
+            <Button {...props} size="compact" variant="ambient" icon={Columns3} title="Choose which columns to show">
+              Columns
+            </Button>
+          )}
+        /> : null}
+        {hideViewSwitch || views.length < 2 ? null : <ViewSwitch value={view} onChange={chooseView} views={views} />}
+      </div>
+
+      {showFilters && hasFilters ? (
+        <div className="dt__facets">
+          {filterControls}
+          {filterable.map((column) => (
+            <label key={column.id} className="dt__facet">
+              {column.filter === 'text' ? <span>{column.label}</span> : null}
+              {filterControl(column)}
+            </label>
+          ))}
+        </div>
+      ) : null}
+
+      {selectable && selected.size > 0 ? (
+        <div className="dt__selection" role="status">
+          <strong>{picked.length} selected</strong>
+          {hiddenPicked > 0 ? <span className="dt__muted">{hiddenPicked} hidden by filters, not included</span> : null}
+          <Button size="compact" variant="ambient" onClick={() => setSelected(new Set(pickable))} disabled={allPicked}>
+            Select all {pickable.length}
+          </Button>
+          <Button size="compact" variant="ambient" onClick={() => setSelected(invertSelection(selected, pickable))}>
+            Invert
+          </Button>
+          <span className="dt__spacer" />
+          {bulkActions ? bulkActions(pickedRows, clear) : null}
+          <Button size="compact" variant="ambient" iconOnly icon={X} aria-label="Clear selection" onClick={clear} />
+        </div>
+      ) : null}
+
+      {view === 'table' ? (
+      <div className="dt__scroll" ref={scroller}>
+        <table className="dt__table">
+          <thead>
+            <tr>
+              {selectable ? (
+                <th className="dt__check">
+                  <Checkbox
+                    checked={allPicked}
+                    indeterminate={picked.length > 0 && !allPicked}
+                    onChange={(on) => setSelected(on ? new Set(pickable) : new Set())}
+                    label={<span className="dt__sr">Select all {pickable.length} shown</span>}
+                    disabled={pickable.length === 0}
+                  />
+                </th>
+              ) : null}
+              {shownColumns.map((column) => {
+                const active = sort?.by === column.id;
+                const sortable = column.sortable !== false;
+                return (
+                  <th
+                    key={column.id}
+                    style={column.width ? { width: column.width } : undefined}
+                    className={column.align === 'right' ? 'dt__right' : undefined}
+                    aria-sort={active ? (sort?.order === 'asc' ? 'ascending' : 'descending') : undefined}
+                  >
+                    {sortable ? (
+                      <button type="button" className="dt__head" onClick={() => toggleSort(column)}>
+                        {column.label}
+                        {active ? (
+                          sort?.order === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />
+                        ) : (
+                          <ChevronsUpDown size={12} className="dt__idle" aria-hidden />
+                        )}
+                      </button>
+                    ) : (
+                      column.label
+                    )}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((row) => {
+              const key = rowKey(row);
+              const disabled = rowDisabled?.(row) ?? false;
+              const cls = [
+                'dt__row',
+                picked.includes(key) ? 'dt__row--picked' : '',
+                activeKey === key ? 'dt__row--active' : '',
+                flash === key ? 'dt__row--flash' : '',
+                rowClassName?.(row) ?? '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+              return (
+                <tr key={key} data-row-key={key} className={cls}>
+                  {selectable ? (
+                    <td className="dt__check">
+                      {disabled ? null : (
+                        <Checkbox
+                          checked={selected.has(key)}
+                          onChange={(on) => toggleRow(key, on)}
+                          label={<span className="dt__sr">Select row</span>}
+                        />
+                      )}
+                    </td>
+                  ) : null}
+                  {shownColumns.map((column, index) => {
+                    const content = column.render ? column.render(row) : (column.value(row) ?? '—');
+                    return (
+                      <td key={column.id} className={column.align === 'right' ? 'dt__right' : undefined}>
+                        {index === 0 && onRowClick ? (
+                          <button type="button" className="dt__open" onClick={() => onRowClick(row)}>
+                            {content}
+                          </button>
+                        ) : (
+                          content
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+            {shown.length === 0 ? (
+              <tr>
+                <td colSpan={Math.max(colSpan, 1)} className="dt__empty">
+                  {allRows === 0 ? (emptyMessage ?? `No ${noun}.`) : nothingMatches}
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      ) : (
+        <div className="dt__scroll" ref={scroller}>
+          {shown.length === 0 ? (
+            <p className="dt__empty">
+              {allRows === 0 ? (emptyMessage ?? `No ${noun}.`) : nothingMatches}
+            </p>
+          ) : (
+            <ul className={view === 'cards' ? 'dt__cards' : 'dt__list'}>
+              {shown.map((row) => {
+                const key = rowKey(row);
+                const disabled = rowDisabled?.(row) ?? false;
+                const [first, ...rest] = shownColumns;
+                const cls = [
+                  view === 'cards' ? 'dt__card' : 'dt__item',
+                  picked.includes(key) ? 'dt__row--picked' : '',
+                  activeKey === key ? 'dt__row--active' : '',
+                  flash === key ? 'dt__row--flash' : '',
+                  rowClassName?.(row) ?? '',
+                ].filter(Boolean).join(' ');
+                const title = first ? (first.render ? first.render(row) : (first.value(row) ?? '—')) : null;
+                return (
+                  <li key={key} data-row-key={key} className={cls}>
+                    {selectable && !disabled ? (
+                      <Checkbox
+                        checked={selected.has(key)}
+                        onChange={(on) => toggleRow(key, on)}
+                        label={<span className="dt__sr">Select row</span>}
+                      />
+                    ) : selectable ? <span className="dt__check-gap" /> : null}
+                    {renderCard && view === 'cards' ? (
+                      renderCard(row)
+                    ) : (
+                      <>
+                        <div className="dt__item-title">
+                          {onRowClick ? (
+                            <button type="button" className="dt__open" onClick={() => onRowClick(row)}>{title}</button>
+                          ) : title}
+                        </div>
+                        <div className="dt__item-meta">
+                          {rest.map((column) => (
+                            <span key={column.id} className="dt__item-field">
+                              {view === 'cards' ? <em>{column.label}</em> : null}
+                              {column.render ? column.render(row) : (column.value(row) ?? '—')}
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="dt__foot">
+        <span>
+          {processed.length === allRows ? `${allRows} ${noun}` : `${processed.length} of ${allRows} ${noun}`}
+        </span>
+        {processed.length > limit ? (
+          <Button size="compact" variant="ambient" onClick={() => setLimit((n) => n + PAGE)}>
+            Show {Math.min(PAGE, processed.length - limit)} more
+          </Button>
+        ) : null}
+        {activeFilters > 0 || searchText ? (
+          <Button size="compact" variant="ambient" onClick={clearAll}>
+            Clear search and filters
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}

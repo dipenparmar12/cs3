@@ -1,5 +1,6 @@
 import React from 'react';
 import { Poster } from './Poster';
+import { Chip } from './ui';
 import { BookmarkCheck, Building2, Clock, Loader2, Search, Trash2, User, X } from 'lucide-react';
 import type { EntitySuggestion, SearchCategory, SearchHistoryEntry, SearchSuggestion } from '../types/api';
 import { SEARCH_CATEGORIES, toggleCategory, wantsEntities, wantsTitles } from '../utils/searchCategories';
@@ -7,6 +8,7 @@ import { rowPosition, suggestionRows, type SuggestionRowKind } from '../utils/su
 import type { SavedSearchSummary } from '../../electron/savedSearches';
 import { isAdultMedia } from '../utils/adultContent';
 import { useAdultMode } from '../utils/useAdultMode';
+import { Button } from './ui';
 
 /**
  * The panel under the search box: what you searched before, and what you
@@ -97,10 +99,9 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
       {[{ id: 'all' as const, label: 'All' }, ...SEARCH_CATEGORIES].map((chip) => {
         const on = chip.id === 'all' ? categories.length === 0 : categories.includes(chip.id);
         return (
-          <button
+          <Chip
             key={chip.id}
-            type="button"
-            className={`search-suggest__chip${on ? ' search-suggest__chip--on' : ''}`}
+            selected={on}
             aria-pressed={on}
             tabIndex={-1}
             onMouseDown={(e) => {
@@ -109,7 +110,7 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
             }}
           >
             {chip.label}
-          </button>
+          </Chip>
         );
       })}
     </div>
@@ -190,33 +191,9 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
               </span>
             </button>
             {isSaved && onRunFreshSearch && (
-              <button
-                type="button"
-                className="search-suggest__action-btn"
-                title={`Run live search for "${entry.query}"`}
-                aria-label={`Run live search for ${entry.query}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onRunFreshSearch(entry.query);
-                }}
-              >
-                <Search size={12} />
-              </button>
+              <Button variant="ambient" iconOnly icon={Search}   className="search-suggest__action-btn" title={`Run live search for "${entry.query}"`} aria-label={`Run live search for ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRunFreshSearch(entry.query); }} />
             )}
-            <button
-              type="button"
-              className="search-suggest__remove"
-              aria-label={`Remove ${entry.query} from history`}
-              title={`Remove ${entry.query}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onRemoveHistory(entry);
-              }}
-            >
-              <X size={12} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} className="search-suggest__remove" aria-label={`Remove ${entry.query} from history`} title={`Remove ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRemoveHistory(entry); }} />
           </div>
         );
       })}

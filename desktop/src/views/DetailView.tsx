@@ -45,8 +45,7 @@ import { MetadataSource, TitleVideoKind } from '../types/metadata';
 import { formatRuntimeMinutes, formatSeasonCount, parseRuntimeMinutes, plotChoices } from '../utils/metadataDisplay';
 import { DetailSection, setSectionsCollapsed } from '../components/detail/DetailSection';
 import { CollectionDialog } from '../components/detail/CollectionDialog';
-import { FilmographyDialog } from '../components/detail/FilmographyDialog';
-import type { FilmographyRequest } from '../types/filmography';
+import { FilmographyDialog, type FilmographyView } from '../components/detail/FilmographyDialog';
 import type { CreditPerson } from '../types/metadata';
 import { mergeVideos, youTubeIdFrom, youTubeThumbnail } from '../utils/videoGallery';
 import { ShareButton } from '../components/ShareButton';
@@ -56,7 +55,8 @@ import { detailFromSnapshot, mergeDetail, savedCopyAge } from '../utils/savedPag
 import { FranchiseRail } from '../components/detail/FranchiseRail';
 import { distinctRecommendations } from '../utils/relatedRails';
 import { filterAdultItems, isAdultMedia } from '../utils/adultContent';
-import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
+import { revealAdultForSession, setAdultMode, useAdultMode } from '../utils/useAdultMode';
+import { Button, Chip } from '../components/ui';
 
 /** Cards the rail is sized for before "Show all" is worth offering. */
 const RAIL_PREVIEW = 8;
@@ -178,6 +178,12 @@ interface DetailViewProps {
   /** Plays another title straight away (related titles, a person's work). */
   onPlayDirectly?: (item: SearchResponse) => void;
   /**
+   * Opens "More from …" in the app shell, which keeps it in the Back history:
+   * a title opened from it returns to it on Back. Without it the page shows
+   * the window itself, and Back from a title opened there returns to the page.
+   */
+  onOpenFilmography?: (view: FilmographyView) => void;
+  /**
    * Plays a trailer in the app shell, where it can be minimised and keep
    * playing after this page is left. Without it the page shows its own popup.
    */
@@ -254,6 +260,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   onSearch,
   onSelectMedia,
   onPlayDirectly,
+  onOpenFilmography,
   onPlayTrailer,
   searchQuery,
 }) => {
@@ -284,7 +291,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
    */
   const [watchState, setWatchState] = useState<Record<string, EpisodeWatchState>>({});
   /** A person or studio whose other work is open. */
-  const [filmography, setFilmography] = useState<{ request: FilmographyRequest; hint?: { imageUrl?: string; subtitle?: string } } | null>(null);
+  const [localFilmography, setFilmography] = useState<FilmographyView | null>(null);
+  const filmography = onOpenFilmography ? null : localFilmography;
+  const showFilmography = useCallback(
+    (view: FilmographyView) => (onOpenFilmography ? onOpenFilmography(view) : setFilmography(view)),
+    [onOpenFilmography]
+  );
   /** "View all" for related titles. */
   const [moreLikeThisOpen, setMoreLikeThisOpen] = useState(false);
   /** A trailer goes to the app shell when it can be minimised there. */
@@ -1031,7 +1043,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   /** The person behind a credit, looked up by id where the catalogue gave one. */
   const openPerson = useCallback(
     (person: CreditPerson) =>
-      setFilmography({
+      showFilmography({
         request: {
           kind: 'person',
           name: person.name,
@@ -1043,11 +1055,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
           subtitle: person.character ? `${person.character} in ${detail?.name ?? 'this title'}` : person.job,
         },
       }),
-    [detail?.imdbId, detail?.name, extended?.ids?.imdb]
+    [detail?.imdbId, detail?.name, extended?.ids?.imdb, showFilmography]
   );
   const openStudio = useCallback(
     (studio: { name: string; url?: string }) =>
-      setFilmography({
+      showFilmography({
         request: {
           kind: 'studio',
           name: studio.name,
@@ -1055,7 +1067,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           contextImdbId: detail?.imdbId || extended?.ids?.imdb,
         },
       }),
-    [detail?.imdbId, extended?.ids?.imdb]
+    [detail?.imdbId, extended?.ids?.imdb, showFilmography]
   );
 
   // --- sources -------------------------------------------------------------
@@ -1471,7 +1483,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
    * which is better placed to decide what to show over a running video.
    */
   const playEpisodeDirectly = useCallback(
-    async (requested: Episode | null, chosen?: TorrentResult) => {
+    async (requested: Episode | null, chosen?: TorrentResult, options?: { failover?: boolean }) => {
       const sessionId = chosen ? discoveryRef.current : null;
       if (!window.cloudstream || !detail) return;
 
@@ -1516,7 +1528,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       let existing: PlaybackSnapshot | undefined;
       if (chosen) {
         if (!sessionId || discoveryRef.current !== sessionId) return;
-        const answer = await window.cloudstream.playbackSelectSource(sessionId, chosen.infoHash);
+        const answer = await window.cloudstream.playbackSelectSource(sessionId, chosen.infoHash, options);
         if (discoveryRef.current !== sessionId) return;
         if (!answer.ok || !answer.snapshot?.handle || answer.snapshot.phase !== 'playing') {
           setPickerNotice(answer.snapshot?.error ?? answer.error ?? 'Could not start this source.');
@@ -1688,10 +1700,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
     }
   }, [detail?.name, detail?.year, flash]);
 
-  const handlePlaySource = useCallback(async (source: TorrentResult) => {
+  const handlePlaySource = useCallback(async (source: TorrentResult, options?: { failover?: boolean }) => {
     setStartingStream(true);
     try {
-      await playEpisodeDirectly(pendingEpisode, source);
+      await playEpisodeDirectly(pendingEpisode, source, options);
     } finally {
       setStartingStream(false);
     }
@@ -1713,20 +1725,23 @@ export const DetailView: React.FC<DetailViewProps> = ({
         <AlertTriangle size={32} />
         <p>Adult content is currently disabled for this session.</p>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', maxWidth: '480px' }}>
-          Sensitive titles, posters, and metadata are hidden while adult content is turned off or awaiting confirmation. You can enable adult content in Settings or Extensions.
+          Sensitive titles, posters, and metadata are hidden while adult content is turned off or awaiting confirmation. Turning it on here is asked about again at each launch.
         </p>
         <div className="detail-view__actions">
-          <button className="btn" onClick={onBack}>
-            <ArrowLeft size={16} /> Back
-          </button>
-          <button
-            className="btn btn-primary"
+          <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
+          <Button
+            variant="prominent"
             onClick={async () => {
-              await revealAdultForSession(true, { blurred: false });
+              // A session unlock alone changes nothing while the setting is Off
+              // (availability follows the saved setting), so turn it on in "ask"
+              // mode, which confirms again each launch, then reveal.
+              if (await setAdultMode('ask')) {
+                await revealAdultForSession(true, { blurred: false });
+              }
             }}
           >
-            Enable for Session
-          </button>
+            Turn on adult content
+          </Button>
         </div>
       </div>
     );
@@ -1738,9 +1753,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     return (
       <div className="detail-view">
         <div className="detail-view__topbar">
-          <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         </div>
         <DetailHeroSkeleton
           title={mediaItem.name}
@@ -1807,9 +1820,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     return (
       <div className="detail-view">
         <div className="detail-view__topbar">
-          <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         </div>
         <DetailHeroSkeleton
           title={displayTitle || mediaItem.name}
@@ -1827,7 +1838,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           {/*
             The way back for a page that can no longer be opened.
 
-            Saved pages, library entries and Continue Watching rows written
+            Bookmarks, library entries and Continue Watching rows written
             before the address fix carry a playback handle rather than a page,
             and no amount of retrying will make `load()` accept one — the page
             address is not recoverable from it. What *is* recoverable is the
@@ -1836,23 +1847,16 @@ export const DetailView: React.FC<DetailViewProps> = ({
             permanent dead end with a Back button.
           */}
           {onSearch && (
-            <button
-              className="btn btn-primary"
-              onClick={() => onSearch(displayTitle || mediaItem.name)}
-            >
-              <Search size={16} />{' '}
+            <Button variant="prominent" icon={Search} onClick={() => onSearch(displayTitle || mediaItem.name)}>{' '}
               {isPlaybackHandle
                 ? displayTitle
                   ? `Search “${displayTitle}” globally`
                   : 'Search title globally'
                 : displayTitle
                   ? `Find “${displayTitle}” again`
-                  : 'Find title again'}
-            </button>
+                  : 'Find title again'}</Button>
           )}
-          <button className="btn" onClick={onBack}>
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
           <CopyErrorButton
             context={{
               title: displayTitle || mediaItem.name,
@@ -1875,9 +1879,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   return (
     <div className="detail-view">
       <div className={`detail-view__topbar${topbarStuck ? ' detail-view__topbar--stuck' : ''}`} ref={topbarRef}>
-        <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-          <ArrowLeft size={16} /> Back
-        </button>
+        <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         <DetailSectionNav />
         {/*
           The page is the saved copy, and that is said out loud.
@@ -2033,22 +2035,19 @@ export const DetailView: React.FC<DetailViewProps> = ({
               {savedCopyAge(snapshot)} · {servedFromSnapshot}
             </span>
           </div>
-          <button
-            className="detail-saved__retry"
+          <Button
+            size="compact"
             onClick={() => {
               setIsLoading(true);
               setReloadToken((token) => token + 1);
             }}
           >
             Try again
-          </button>
+          </Button>
           {onSearch && (
-            <button
-              className="detail-saved__retry"
-              onClick={() => onSearch(mediaItem.originalTitle || mediaItem.name)}
-            >
+            <Button size="compact" onClick={() => onSearch(mediaItem.originalTitle || mediaItem.name)}>
               Find it again
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -2065,18 +2064,18 @@ export const DetailView: React.FC<DetailViewProps> = ({
             {seasonNumbers.length > 1 && (
               <div className="season-tabs" role="tablist">
                 {seasonNumbers.map((season) => (
-                  <button
+                  <Chip
                     key={season}
-                    role="tab"
-                    aria-selected={season === activeSeason}
-                    className={`season-tab${season === activeSeason ? ' season-tab--active' : ''}`}
+                    size="compact"
+                    selected={season === activeSeason}
+                    className="season-tab"
                     onClick={() => {
                       setActiveSeason(season);
                       setChosenSeason(season);
                     }}
                   >
                     Season {season}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             )}
@@ -2147,24 +2146,21 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       )}
                     </div>
                     <div className="episode-row__actions">
-                      <button
-                        className="btn btn-primary btn-sm"
-                        onClick={() => playNow(episode)}
-                      >
-                        <Play size={14} />
+                      <Button variant="prominent" size="compact" icon={Play} onClick={() => playNow(episode)}>
                         {percent > 0 && percent < 100 ? 'Resume' : 'Play'}
-                      </button>
-                      <button
-                        className="btn btn-sm"
+                      </Button>
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={ListVideo}
                         onClick={() => {
                           setSelectedEpisode(episode);
                           openSources(episode);
                         }}
                         title="Pick a source by hand"
                         aria-label={`Choose a source for ${episode.name ?? 'this episode'}`}
-                      >
-                        <ListVideo size={14} />
-                      </button>
+                      />
                     </div>
                   </li>
                 );
@@ -2440,24 +2436,8 @@ const DetailSectionNav: React.FC = () => {
         </button>
       ))}
       <span className="detail-nav__sep" aria-hidden />
-      <button
-        type="button"
-        className="detail-nav__link detail-nav__link--icon"
-        title="Collapse every section"
-        aria-label="Collapse every section"
-        onClick={() => setSectionsCollapsed(present, true)}
-      >
-        <ChevronsDownUp size={14} />
-      </button>
-      <button
-        type="button"
-        className="detail-nav__link detail-nav__link--icon"
-        title="Expand every section"
-        aria-label="Expand every section"
-        onClick={() => setSectionsCollapsed(present, false)}
-      >
-        <ChevronsUpDown size={14} />
-      </button>
+      <Button variant="ambient" iconOnly icon={ChevronsDownUp} className="detail-nav__link detail-nav__link--icon" title="Collapse every section" aria-label="Collapse every section" onClick={() => setSectionsCollapsed(present, true)} />
+      <Button variant="ambient" iconOnly icon={ChevronsUpDown} className="detail-nav__link detail-nav__link--icon" title="Expand every section" aria-label="Expand every section" onClick={() => setSectionsCollapsed(present, false)} />
     </nav>
   );
 };

@@ -122,15 +122,7 @@ export const DependencyReminderNotice: React.FC<DependencyReminderNoticeProps> =
           </Button>
         </div>
       </div>
-      <button
-        type="button"
-        className="ext-update-notice__close"
-        aria-label="Dismiss reminder"
-        title="Dismiss"
-        onClick={() => void handleAction('dismiss')}
-      >
-        <X size={13} />
-      </button>
+      <Button variant="ambient" iconOnly icon={X} className="ext-update-notice__close" aria-label="Dismiss reminder" title="Dismiss" onClick={() => void handleAction('dismiss')} />
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Bookmark, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { Chip } from '../ui';
 
 export type SyncStepMs = 50 | 100 | 250;
 
@@ -114,15 +115,14 @@ export const SubtitleSyncSlider: React.FC<SubtitleSyncSliderProps> = ({
           { ms: 100, label: 'Normal (100ms)' },
           { ms: 250, label: 'Coarse (250ms)' },
         ] as const).map((opt) => (
-          <button
+          <Chip
             key={opt.ms}
-            type="button"
-            className={`sub-sync__chip${stepMs === opt.ms ? ' sub-sync__chip--on' : ''}`}
+            selected={stepMs === opt.ms}
             aria-pressed={stepMs === opt.ms}
             onClick={() => setStepMs(opt.ms)}
           >
             {opt.label}
-          </button>
+          </Chip>
         ))}
       </div>
 
@@ -143,27 +143,22 @@ export const SubtitleSyncSlider: React.FC<SubtitleSyncSliderProps> = ({
                 Mark when a distinct word is spoken, then mark when its subtitle appears.
               </p>
               <div className="sub-sync__cal-actions">
-                <button
-                  type="button"
-                  className="sub-sync__chip"
+                <Chip
                   onClick={() => setAudioMark(currentTime)}
                 >
                   {audioMark !== null ? `Dialogue: ${audioMark.toFixed(2)}s` : '1. Mark Dialogue'}
-                </button>
-                <button
-                  type="button"
-                  className="sub-sync__chip"
+                </Chip>
+                <Chip
                   onClick={() => setCueMark(activeCueStartTime ?? currentTime)}
                 >
                   {cueMark !== null ? `Subtitle: ${cueMark.toFixed(2)}s` : '2. Mark Subtitle'}
-                </button>
+                </Chip>
               </div>
               {calibratedOffsetSeconds !== null && (
                 <div className="sub-sync__cal-apply">
                   <span>Computed offset: {formatMs(Math.round(calibratedOffsetSeconds * 1000))}</span>
-                  <button
-                    type="button"
-                    className="sub-sync__chip sub-sync__chip--on"
+                  <Chip
+                    selected={true}
                     onClick={() => {
                       onDelayChange(calibratedOffsetSeconds);
                       setAudioMark(null);
@@ -171,7 +166,7 @@ export const SubtitleSyncSlider: React.FC<SubtitleSyncSliderProps> = ({
                     }}
                   >
                     Apply Calibration
-                  </button>
+                  </Chip>
                 </div>
               )}
             </div>

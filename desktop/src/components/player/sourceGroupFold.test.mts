@@ -66,3 +66,8 @@ assert.equal(isOriginCollapsed(state, 'Torrentio', 1, 10, undefined), false);
 assert.equal(isOriginCollapsed(state, 'MovieBox', 0, 10, undefined), true);
 
 console.log('sourceGroupFold: ok');
+
+// A stored "collapse all" does not greet the next opening of the panel.
+import { foldStateOnOpen as onOpen } from './sourceGroupFold.ts';
+assert.equal(onOpen({ defaultCollapsed: true, collapsed: [], expanded: [] }).defaultCollapsed, false);
+assert.deepEqual(onOpen({ defaultCollapsed: false, collapsed: ['a'], expanded: [] }).collapsed, ['a']);

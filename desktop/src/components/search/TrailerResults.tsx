@@ -16,6 +16,7 @@ import type { SearchCategory, SearchResponse } from '../../types/api';
 import type { TitleVideo } from '../../types/metadata';
 import { TitleVideoKind } from '../../types/metadata';
 import { Poster } from '../Poster';
+import { Button, Chip } from '../ui';
 import { EmptyState } from '../EmptyState';
 import { formatVideoDuration } from '../../utils/videoGallery';
 import { categoryHeading } from '../../utils/searchCategories';
@@ -200,63 +201,62 @@ export const TrailerResults: React.FC<TrailerResultsProps> = ({
 
       {!loading && videos.length > 0 && (
         <div className="trailer-results__controls">
-          <div className="trailer-results__filters" role="tablist" aria-label="Filter promotional media by type">
-            <button
-              type="button"
-              className={`trailer-results__chip${kindFilter === 'all' ? ' trailer-results__chip--on' : ''}`}
+          <div className="trailer-results__filters" role="group" aria-label="Filter promotional media by type">
+            <Chip
+              selected={kindFilter === 'all'}
+              count={counts.total}
               onClick={() => setKindFilter('all')}
             >
-              All ({counts.total})
-            </button>
+              All
+            </Chip>
             {counts.trailers > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'trailer' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('trailer')}
-              >
-                Trailers ({counts.trailers})
-              </button>
+              <Chip
+              selected={kindFilter === 'trailer'}
+              count={counts.trailers}
+              onClick={() => setKindFilter('trailer')}
+            >
+              Trailers
+            </Chip>
             )}
             {counts.teasers > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'teaser' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('teaser')}
-              >
-                Teasers ({counts.teasers})
-              </button>
+              <Chip
+              selected={kindFilter === 'teaser'}
+              count={counts.teasers}
+              onClick={() => setKindFilter('teaser')}
+            >
+              Teasers
+            </Chip>
             )}
             {counts.clips > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'clip' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('clip')}
-              >
-                Clips ({counts.clips})
-              </button>
+              <Chip
+              selected={kindFilter === 'clip'}
+              count={counts.clips}
+              onClick={() => setKindFilter('clip')}
+            >
+              Clips
+            </Chip>
             )}
             {counts.bts > 0 && (
-              <button
-                type="button"
-                className={`trailer-results__chip${kindFilter === 'bts' ? ' trailer-results__chip--on' : ''}`}
-                onClick={() => setKindFilter('bts')}
-              >
-                BTS & Featurettes ({counts.bts})
-              </button>
+              <Chip
+              selected={kindFilter === 'bts'}
+              count={counts.bts}
+              onClick={() => setKindFilter('bts')}
+            >
+              BTS & Featurettes
+            </Chip>
             )}
           </div>
 
           <div className="trailer-results__actions">
-            <button
-              type="button"
-              className={`trailer-results__toggle${officialOnly ? ' trailer-results__toggle--on' : ''}`}
+            <Chip
+              size="compact"
+              selected={officialOnly}
               onClick={() => setOfficialOnly((prev) => !prev)}
-              aria-pressed={officialOnly}
               title="Show only videos uploaded by official studios and networks"
+              icon={ShieldCheck}
             >
-              <ShieldCheck size={14} />
               <span>Official Channels Only</span>
-            </button>
+            </Chip>
 
             <select
               className="trailer-results__sort"
@@ -389,8 +389,9 @@ export const TrailerResults: React.FC<TrailerResultsProps> = ({
                 </div>
 
                 <div className="trailer-card__actions">
-                  <button
-                    type="button"
+                  <Button
+                    variant="prominent"
+                    size="compact"
                     className="trailer-card__btn-play"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -399,25 +400,27 @@ export const TrailerResults: React.FC<TrailerResultsProps> = ({
                     title="Play trailer now"
                   >
                     <Play size={13} fill="currentColor" /> Play
-                  </button>
+                  </Button>
 
-                  <button
-                    type="button"
+                  <Button
+                    size="compact"
+                    icon={ExternalLink}
                     className="trailer-card__btn-action"
                     onClick={(e) => handleSearchWork(e, video)}
                     title="Search for this title in CS3"
                   >
-                    <ExternalLink size={13} /> Find Title
-                  </button>
+                    Find Title
+                  </Button>
 
-                  <button
-                    type="button"
+                  <Button
+                    variant="ambient"
+                    iconOnly
+                    icon={isCopied ? Check : Copy}
                     className="trailer-card__btn-action"
                     onClick={(e) => handleCopyLink(e, video)}
                     title="Copy video link"
-                  >
-                    {isCopied ? <Check size={13} className="text-green" /> : <Copy size={13} />}
-                  </button>
+                    aria-label="Copy video link"
+                  />
                 </div>
               </div>
             </article>

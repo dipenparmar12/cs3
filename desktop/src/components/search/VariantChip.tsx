@@ -2,7 +2,9 @@ import React, { useCallback, useRef, useState } from 'react';
 import { ChevronDown, Layers, Play } from 'lucide-react';
 import type { SearchResponse } from '../../types/api';
 import { releaseNameOf, type VariantInfo } from '../../utils/variantGroups';
+import { PopoverPortal } from '../ui/PopoverPortal';
 import { useDismissable } from '../../utils/useDismissable';
+import { Button } from '../ui';
 
 /**
  * "4 variants · 1080p · 720p · Hindi" under a card, and the list behind it.
@@ -22,14 +24,16 @@ export const VariantChip: React.FC<{
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismissable(open, wrapper, close);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  useDismissable(open, wrapper, close, [menuRef]);
 
   const label = identical ? `${variants.length} copies` : `${variants.length} variants`;
 
   return (
     <div className="variant-chip" ref={wrapper}>
-      <button
-        type="button"
+      <Button
+        size="compact"
+        variant="ambient"
         className={`variant-chip__trigger${open ? ' is-open' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -43,10 +47,10 @@ export const VariantChip: React.FC<{
         <span className="variant-chip__count">{label}</span>
         {summary && <span className="variant-chip__summary">{summary}</span>}
         <ChevronDown size={11} aria-hidden />
-      </button>
+      </Button>
 
       {open && (
-        <div className="variant-chip__menu" role="menu" onClick={(event) => event.stopPropagation()}>
+        <PopoverPortal ref={menuRef} anchor={wrapper} align="start" className="variant-chip__menu" role="menu" onClick={(event) => event.stopPropagation()}>
           {variants.map((variant, index) => (
             <div key={`${variant.item.url}-${index}`} className="variant-chip__row" role="none">
               <button
@@ -63,8 +67,10 @@ export const VariantChip: React.FC<{
                 <span className="variant-chip__name">{releaseNameOf(variant.item)}</span>
               </button>
               {onPlay && (
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={Play}
                   className="variant-chip__play"
                   aria-label={`Play ${variant.label}`}
                   title="Play this one"
@@ -72,13 +78,11 @@ export const VariantChip: React.FC<{
                     setOpen(false);
                     onPlay(variant.item);
                   }}
-                >
-                  <Play size={12} fill="currentColor" />
-                </button>
+                />
               )}
             </div>
           ))}
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );

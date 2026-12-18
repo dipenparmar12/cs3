@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button } from '../ui';
 import { ChevronUp, X, Radio } from 'lucide-react';
 
 /**
@@ -79,43 +80,10 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
       </div>
     </div>
 
-    <button
-      onClick={onReturn}
-      title="Back to the player"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '0.35rem',
-        padding: '0.4rem 0.7rem',
-        background: 'var(--accent-primary)',
-        border: 'none',
-        borderRadius: '6px',
-        color: 'var(--text-on-accent)',
-        fontSize: '0.8rem',
-        fontWeight: 600,
-        cursor: 'pointer',
-        flexShrink: 0,
-      }}
-    >
-      <ChevronUp size={14} />
+    <Button variant="prominent" size="compact" icon={ChevronUp} onClick={onReturn} title="Back to the player">
       Return
-    </button>
+    </Button>
 
-    <button
-      onClick={onStop}
-      title="Stop playback and close"
-      aria-label="Stop playback"
-      style={{
-        display: 'flex',
-        padding: '0.4rem',
-        background: 'transparent',
-        border: 'none',
-        color: '#aaa',
-        cursor: 'pointer',
-        flexShrink: 0,
-      }}
-    >
-      <X size={16} />
-    </button>
+    <Button variant="ambient" iconOnly icon={X} onClick={onStop} title="Stop playback and close" aria-label="Stop playback" />
   </div>
 );

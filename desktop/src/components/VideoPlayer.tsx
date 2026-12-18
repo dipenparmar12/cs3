@@ -124,6 +124,7 @@ import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { findResolutionVariants, findLanguageVariants, extractResolution, formatResolutionLabel } from '../utils/resolutionVariants';
 import { isWindowFullScreen, setWindowFullScreen, toggleWindowFullScreen, useWindowFullScreen } from '../utils/useWindowFullScreen';
 import { recordedAudioChoice, wantedAudioLanguage as pickAudioLanguage } from '../utils/audioPreference';
+import { Button } from './ui';
 
 interface VideoPlayerProps {
   onPlaySaved?: (target: ResumeTarget) => void;
@@ -1185,7 +1186,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (response?.ok) {
         setSavedBookmark(response.bookmark ?? null);
         if (!savedBookmark) {
-          notify('Playback saved — Library › Saved pages', 'good');
+          notify('Playback saved — Library › Bookmarks', 'good');
         } else if (isCurrentSourceSaved) {
           notify('Updated saved position & tracks', 'good');
         } else if (mode === 'replace') {
@@ -1220,7 +1221,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const res = await window.cloudstream.removeBookmark?.(pageUrl);
       if (res?.ok || res?.removed) {
         setSavedBookmark(null);
-        notify('Removed from Saved pages', 'good');
+        notify('Removed from Bookmarks', 'good');
       } else {
         notify('Could not remove saved playback', 'bad');
       }
@@ -1241,7 +1242,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const res = await window.cloudstream.removeBookmark(pageUrl);
     if (res?.ok || res?.removed) {
       setSavedBookmark(null);
-      notify('Removed from Saved pages', 'good');
+      notify('Removed from Bookmarks', 'good');
     } else {
       notify('Could not remove bookmark', 'bad');
     }
@@ -5190,7 +5191,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const target = e.target as HTMLElement | null;
       if (
         target?.closest('.player-panel') ||
-        target?.closest('.player-copy__menu') ||
+        target?.closest('.ui-menu__list') ||
         target?.closest('.hover-menu') ||
         target?.closest('.player__menu')
       ) {
@@ -5686,9 +5687,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   : 'This player cannot be controlled from here — use its own window.'}
               </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary"
+            <Button
               onClick={() => {
                 void window.cloudstream?.externalStop();
                 setExternalControl(null);
@@ -5696,7 +5695,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               }}
             >
               Bring playback back here
-            </button>
+            </Button>
           </div>
         )}
         {/* Silence with no error is the worst possible failure mode: the volume
@@ -5757,11 +5756,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <p>{switchError}</p>
           <div className="player__overlay-actions">
             {series && (
-              <button className="btn btn-primary" onClick={() => setPanelOpen(true)}>
-                <List size={16} /> Pick another episode
-              </button>
+              <Button variant="prominent" icon={List} onClick={() => setPanelOpen(true)}>
+                Pick another episode
+              </Button>
             )}
-            <button className="btn" onClick={onBack}>Back</button>
+            <Button onClick={onBack}>Back</Button>
           </div>
         </div>
       )}
@@ -5922,9 +5921,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 {/* A dead swarm is the case where downloading is *also* the
                     honest suggestion: the same bytes are not arriving either
                     way, and another source is the real fix. */}
-                <button className="btn btn-primary" onClick={() => setSourcePanelOpen(true)}>
-                  <List size={16} /> Choose another source
-                </button>
+                <Button variant="prominent" icon={List} onClick={() => setSourcePanelOpen(true)}>
+                  Choose another source
+                </Button>
               </div>
             </>
           )}
@@ -5974,9 +5973,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         {mismatchWarning && (
           <div className="player__mismatch" role="alert">
             <span>{mismatchWarning}</span>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
+            <Button
+              size="compact"
+              variant="prominent"
               onClick={() => {
                 warningAnswerRef.current = 'chose-another';
                 setMismatchWarning(null);
@@ -5984,17 +5983,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               }}
             >
               Choose another source
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
+            </Button>
+            <Button
+              size="compact"
               onClick={() => {
                 warningAnswerRef.current = 'kept-watching';
                 setMismatchWarning(null);
               }}
             >
               Keep watching
-            </button>
+            </Button>
           </div>
         )}
         {/* Above the controls, clear of the seek bar, gone in four seconds. */}
@@ -6016,16 +6014,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onMouseEnter={() => setIsHoveringControls(true)}
         onMouseLeave={() => setIsHoveringControls(false)}
       >
-        <button
-          className="icon-button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onBack();
-          }}
-          aria-label="Back"
-        >
-          <ArrowLeft size={22} />
-        </button>
+        <Button variant="ambient" iconOnly icon={ArrowLeft} onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Back" />
         {/*
           Minimise, next to Back and deliberately not folded into it.
 
@@ -6034,8 +6023,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           and gets the first has lost their place and their buffer.
         */}
         {onMinimize && (
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={Minimize2}
             onClick={(e) => {
               e.stopPropagation();
               if (floatingMode === 'pip') {
@@ -6052,9 +6043,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   ? 'Keep the sound playing while you browse (C)'
                   : 'Mini player — keep playing while you browse (C)'
             }
-          >
-            <Minimize2 size={19} />
-          </button>
+          />
         )}
         {/*
           Offered only when it can actually work. `requestPictureInPicture`
@@ -6064,21 +6053,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           floating player being broken rather than as unavailable here.
         */}
         {(floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
-          <button
-            className={`icon-button${floatingWindowOpen || floating.isPip ? ' icon-button--on' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              void toggleWindowsFloating();
-            }}
-            aria-label={floatingWindowOpen || floating.isPip ? 'Close the floating window' : 'Open in a floating window'}
-            title={
-              floating.isPip
-                ? 'Bring playback back into the app'
-                : 'Float above other applications, like a browser'
-            }
-          >
-            <PictureInPicture2 size={19} />
-          </button>
+          <Button variant="ambient" iconOnly icon={PictureInPicture2} aria-pressed={floatingWindowOpen || floating.isPip} onClick={(e) => { e.stopPropagation(); void toggleWindowsFloating(); }} aria-label={floatingWindowOpen || floating.isPip ? 'Close the floating window' : 'Open in a floating window'} title={ floating.isPip ? 'Bring playback back into the app' : 'Float above other applications, like a browser' } />
         )}
         {/*
           The window pin is a *setting*, and it lives in Player Settings.
@@ -6122,7 +6097,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     type="button"
                     className="player__title-search player__title-save-btn"
                     onClick={() => void saveCurrentPlayback('add')}
-                    title="Save this source, tracks and position to Library › Saved pages"
+                    title="Save this source, tracks and position to Library › Bookmarks"
                     aria-label="Save playback"
                   >
                     <BookmarkPlus size={14} />
@@ -6139,7 +6114,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       onSelect: () => void saveCurrentPlayback('add'),
                     },
                     {
-                      label: savedCount > 1 ? 'Remove this saved source' : 'Remove from Saved pages',
+                      label: savedCount > 1 ? 'Remove this saved source' : 'Remove from Bookmarks',
                       description:
                         savedCount > 1
                           ? `Keeps the other ${savedCount - 1} saved source${savedCount - 1 === 1 ? '' : 's'}`
@@ -6162,11 +6137,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   ]
                 : [
                     {
-                      label: 'Save as another source',
+                      label: 'Save as source',
                       description:
                         savedCount > 0
                           ? `Keep existing ${savedCount} and add this version`
-                          : 'Add this source to Saved pages',
+                          : 'Add this source to Bookmarks',
                       icon: BookmarkPlus,
                       onSelect: () => void saveCurrentPlayback('add'),
                     },
@@ -6177,7 +6152,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       onSelect: () => void saveCurrentPlayback('replace'),
                     },
                     {
-                      label: savedCount > 1 ? `Remove all saved (${savedCount})` : 'Remove from Saved pages',
+                      label: savedCount > 1 ? `Remove all saved (${savedCount})` : 'Remove from Bookmarks',
                       icon: Trash2,
                       tone: 'danger',
                       separatorBefore: true,
@@ -6197,8 +6172,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   });
                 }
                 if (entries.length) {
-                  items[0].separatorBefore = true;
-                  items.unshift(...entries);
+                  // Controls first (save, update, remove); the list of saved sources to play follows.
+                  entries[0].separatorBefore = true;
+                  items.push(...entries);
                 }
               }
               const buttonLabel = isCurrentSourceSaved
@@ -6662,19 +6638,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         <div className="player__buttons">
           {series && (
-            <button
-              className="icon-button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (previousEpisode && onSelectEpisode) onSelectEpisode(previousEpisode);
-                revealControls();
-              }}
-              disabled={!previousEpisode}
-              aria-label="Previous episode"
-              title="Previous episode (P)"
-            >
-              <SkipBack size={18} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipBack} onClick={(e) => { e.stopPropagation(); if (previousEpisode && onSelectEpisode) onSelectEpisode(previousEpisode); revealControls(); }} disabled={!previousEpisode} aria-label="Previous episode" title="Previous episode (P)" />
           )}
 
           <button
@@ -6693,17 +6657,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             <span className="icon-button__badge">{SKIP_SECONDS}</span>
           </button>
 
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={isPlaying ? Pause : Play}
             onClick={(e) => {
               e.stopPropagation();
               togglePlay();
               revealControls();
             }}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? <Pause size={20} /> : <Play size={20} />}
-          </button>
+          />
 
           <button
             className="icon-button"
@@ -6722,19 +6686,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           </button>
 
           {series && (
-            <button
-              className="icon-button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (nextEpisode && onSelectEpisode) onSelectEpisode(nextEpisode);
-                revealControls();
-              }}
-              disabled={!nextEpisode}
-              aria-label="Next episode"
-              title="Next episode (N)"
-            >
-              <SkipForward size={18} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipForward} onClick={(e) => { e.stopPropagation(); if (nextEpisode && onSelectEpisode) onSelectEpisode(nextEpisode); revealControls(); }} disabled={!nextEpisode} aria-label="Next episode" title="Next episode (N)" />
           )}
 
           <button
@@ -6751,17 +6703,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </span>
           )}
 
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={isMuted || volume === 0 ? VolumeX : Volume2}
             onClick={(e) => {
               e.stopPropagation();
               setIsMuted((v) => !v);
               revealControls();
             }}
             aria-label="Mute"
-          >
-            {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </button>
+          />
           <input
             className="player__volume"
             type="range"
@@ -6789,8 +6741,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <div className="player__spacer" />
 
           {series && (
-            <button
-              className={`icon-button${panelOpen ? ' active' : ''}`}
+            <Button
+              variant="ambient"
+              iconOnly
+              icon={List}
+              aria-pressed={panelOpen}
               data-panel-toggle
               onClick={(e) => {
                 e.stopPropagation();
@@ -6799,9 +6754,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               }}
               aria-label="Episodes"
               title="Episodes (E)"
-            >
-              <List size={18} />
-            </button>
+            />
           )}
 
           {sourceSession && (
@@ -7212,8 +7165,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }}
           />
 
-          <button
-            className="icon-button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={isFullscreen ? Minimize : Maximize}
             onClick={(e) => {
               e.stopPropagation();
               toggleFullscreen();
@@ -7221,9 +7176,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }}
             aria-label="Fullscreen"
             title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
-          >
-            {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-          </button>
+          />
         </div>
       </footer>
 

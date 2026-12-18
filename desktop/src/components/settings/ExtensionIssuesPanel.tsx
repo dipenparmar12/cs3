@@ -3,6 +3,7 @@ import { useFlash } from '../../utils/useFlash';
 import { BellOff, ClipboardCopy, RefreshCw, Trash2 } from 'lucide-react';
 import type { ExtensionIssue, IssueSummary } from '../../../electron/cs3/extensionIssues';
 import { FacetMenu, type FacetOption } from '../FacetMenu';
+import { Button } from '../ui';
 
 /**
  * What is actually broken, counted — the "count before fixing" view.
@@ -125,14 +126,8 @@ export const ExtensionIssuesPanel: React.FC = () => {
       )}
 
       <div className="diag__actions">
-        <button className="btn btn-secondary" onClick={copyReport} disabled={issues.length === 0}>
-          <ClipboardCopy size={14} />
-          <span>{copied ? 'Copied' : 'Copy report'}</span>
-        </button>
-        <button className="btn btn-secondary" onClick={refresh} disabled={loading}>
-          <RefreshCw size={14} />
-          <span>Refresh</span>
-        </button>
+        <Button icon={ClipboardCopy} onClick={copyReport} disabled={issues.length === 0}><span>{copied ? 'Copied' : 'Copy report'}</span></Button>
+        <Button icon={RefreshCw} onClick={refresh} disabled={loading}><span>Refresh</span></Button>
         {causes.length > 1 && (
           <FacetMenu
             label="Cause"
@@ -159,17 +154,7 @@ export const ExtensionIssuesPanel: React.FC = () => {
           />
           <span>Include muted</span>
         </label>
-        <button
-          className="btn btn-secondary"
-          onClick={async () => {
-            await window.cloudstream?.clearIssues?.();
-            void refresh();
-          }}
-          disabled={issues.length === 0}
-        >
-          <Trash2 size={14} />
-          <span>Clear</span>
-        </button>
+        <Button icon={Trash2} onClick={async () => { await window.cloudstream?.clearIssues?.(); void refresh(); }} disabled={issues.length === 0}><span>Clear</span></Button>
       </div>
 
       {shown.length === 0 ? (

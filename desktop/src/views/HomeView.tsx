@@ -4,14 +4,19 @@ import { providerFromAddress } from '../utils/originName';
 import { useTitleInteractions } from '../components/useTitleInteractions';
 import type { SearchResponse } from '../types/api';
 import { matchesTab, tabsFor } from '../utils/contentTypes';
-import { Play, History, Loader2, RefreshCw, Sparkles, X, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
+import { Play, History, Loader2, RefreshCw, Sparkles, ChevronDown, ChevronRight } from 'lucide-react';
 import type { WatchProgress } from '../../electron/cs3/libraryStore';
 import type { DiscoverySection } from '../../electron/cs3/discovery';
 import { TvType } from '../types/api';
-import { Poster } from '../components/Poster';
 import { PosterCard } from '../components/PosterCard';
 import { CataloguePicker } from '../components/home/CataloguePicker';
 import { CategoryGrid } from '../components/home/CategoryGrid';
+import { ContinueWatchingCard, continueWatchingKey } from '../components/home/ContinueWatchingCard';
+import {
+  CONTINUE_WATCHING_ROW,
+  ContinueWatchingActions,
+  ContinueWatchingGrid,
+} from '../components/home/ContinueWatchingGrid';
 import { HomeRow } from '../components/home/HomeRow';
 import { RowPicker } from '../components/home/RowPicker';
 import { describeError } from '../utils/errors';
@@ -26,9 +31,13 @@ import {
 } from '../utils/homeRows';
 import type { HomeCategoryState } from './homeCategoryState';
 import { profileStorage } from '../utils/profileStorage';
+import { Button } from '../components/ui';
 
 /** Anime is a row like any other now; this id is also how the old switch is read. */
 const ANIME_ROW = 'trending-anime';
+
+/** How many Continue watching titles the home rail draws; "Show all" has the rest. */
+const CONTINUE_WATCHING_RAIL = 12;
 
 /** The home layout is a person's, so it is read through the active profile. */
 function storage(): typeof profileStorage | null {
@@ -128,11 +137,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
       posterUrl: row.posterUrl,
     });
   };
+  const isAdultRow = (row: WatchProgress) =>
+    isAdultMedia({ title: row.title, url: row.mediaUrl }, adult.adultProviders);
+
+  const dismissRow = (row: WatchProgress) => {
+    void window.cloudstream?.dismissContinueWatching(row.key);
+    setContinueWatching((rows) => rows.filter((r) => r.key !== row.key));
+  };
+
   const [continueWatchingCollapsed, setContinueWatchingCollapsed] = useState<boolean>(() =>
     readContinueWatchingCollapsed(storage())
   );
   const [typeTab, setTypeTab] = useState<string>('all');
-  const [confirmClear, setConfirmClear] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
 
   const toggleContinueWatchingCollapsed = useCallback(() => {
@@ -201,7 +217,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
    */
   useEffect(() => {
     let mounted = true;
-    window.cloudstream?.getContinueWatching(12).then((rows) => {
+    window.cloudstream?.getContinueWatching(CONTINUE_WATCHING_RAIL).then((rows) => {
       if (mounted) setContinueWatching(rows);
     });
     return () => {
@@ -321,10 +337,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
     );
   }, [category?.returnScroll, onCategoryChange]);
 
+  /** Continue watching's "Show all": the whole list as a grid, held like any other row's. */
+  const showAllContinueWatching = useCallback(() => {
+    onCategoryChange({
+      id: CONTINUE_WATCHING_ROW,
+      title: 'Continue watching',
+      items: [],
+      skip: 0,
+      page: 1,
+      done: true,
+      returnScroll: viewportOf(topRef.current)?.scrollTop ?? 0,
+    });
+    requestAnimationFrame(() => {
+      const viewport = viewportOf(topRef.current);
+      if (viewport) viewport.scrollTop = 0;
+    });
+  }, [onCategoryChange]);
+
   const hero = visibleSections[0]?.items[0];
   const heroIsAdult = Boolean(hero && isAdultMedia(hero, adult.adultProviders));
   const heroBlurred = Boolean(hero && heroIsAdult && isAdultItemBlurred(adult, hero.url || hero.name));
   const hasAnything = filteredSections.length > 0 || visibleContinueWatching.length > 0;
+
+  if (category?.id === CONTINUE_WATCHING_ROW) {
+    return (
+      <div className="home" ref={topRef}>
+        <ContinueWatchingGrid
+          onBack={closeCategory}
+          onResume={resumeRow}
+          onOpenDetails={openRowDetails}
+          isAdult={isAdultRow}
+          adultAllowed={adult.allowed}
+          onRowsChanged={(rows) => setContinueWatching(rows.slice(0, CONTINUE_WATCHING_RAIL))}
+        />
+      </div>
+    );
+  }
 
   if (category) {
     return (
@@ -376,10 +424,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </span>
             <h2>{hero.name}</h2>
             {hero.year && <p className="home-hero__meta">{hero.year}</p>}
-            <button className="btn btn-primary" onClick={() => open(hero)}>
-              <Play size={16} fill="#fff" />
-              <span>Watch now</span>
-            </button>
+            <Button variant="prominent" icon={Play} onClick={() => open(hero)}><span>Watch now</span></Button>
           </div>
         </div>
       )}
@@ -432,174 +477,50 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Local, so it lands before anything from the network. */}
       {visibleContinueWatching.length > 0 && (
-        <section className="home-row">
+        <section className="home-row home-row--continue">
+          {/*
+            Laid out like every other row: the heading on the left, "Show all"
+            on the right. Clearing the row used to sit where "Show all" sits
+            everywhere else, one slip from emptying it; it is now in the ⋯ menu
+            beside the heading and asks once before it does anything.
+          */}
           <header>
             <History size={17} />
             <h3>Continue watching</h3>
+            <span className="home-row__count">{visibleContinueWatching.length}</span>
             <button
               type="button"
-              className="home-row__action"
-              style={{ marginLeft: 0 }}
+              className="home-row__toggle"
               onClick={toggleContinueWatchingCollapsed}
               title={continueWatchingCollapsed ? 'Expand Continue watching' : 'Collapse Continue watching'}
               aria-label={continueWatchingCollapsed ? 'Expand Continue watching' : 'Collapse Continue watching'}
+              aria-expanded={!continueWatchingCollapsed}
             >
-              {continueWatchingCollapsed ? (
-                <>
-                  <ChevronRight size={13} /> Expand ({visibleContinueWatching.length})
-                </>
-              ) : (
-                <>
-                  <ChevronDown size={13} /> Collapse
-                </>
-              )}
+              {continueWatchingCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
             </button>
-            {/*
-              Inline rather than a modal. A modal over the home screen to
-              confirm tidying a row is a heavier interruption than the action
-              deserves — and the sentence it needs to say is short enough to fit
-              here, which is what makes the confirmation meaningful rather than
-              a reflex "Are you sure?".
-            */}
-            {confirmClear ? (
-              <span className="home-row__confirm">
-                Clear the row? Your positions are kept — anything you open again
-                resumes where you left off.
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    void window.cloudstream?.clearContinueWatching().then(() => {
-                      setContinueWatching([]);
-                      setConfirmClear(false);
-                    });
-                  }}
-                >
-                  Clear
-                </button>
-                <button type="button" className="btn btn-sm btn-secondary" onClick={() => setConfirmClear(false)}>
-                  Keep
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="home-row__action"
-                onClick={() => setConfirmClear(true)}
-                title="Clear Continue watching"
-              >
-                <Trash2 size={13} /> Clear all
-              </button>
-            )}
+            <ContinueWatchingActions
+              onClear={async () => {
+                await window.cloudstream?.clearContinueWatching();
+                setContinueWatching([]);
+              }}
+            />
+            <button type="button" className="home-row__more" onClick={showAllContinueWatching}>
+              Show all <ChevronRight size={14} aria-hidden />
+            </button>
           </header>
           {!continueWatchingCollapsed && (
             <div className="home-rail">
-            {visibleContinueWatching.map((row) => {
-              const percent = row.durationSeconds
-                ? (row.positionSeconds / row.durationSeconds) * 100
-                : 0;
-              const minutesLeft = Math.round(
-                Math.max(0, row.durationSeconds - row.positionSeconds) / 60
-              );
-              const rowAdult = isAdultMedia(
-                { title: row.title, url: row.mediaUrl },
-                adult.adultProviders
-              );
-
-              return (
-                <div
-                  key={`${row.key}-${row.season ?? ''}-${row.episode ?? ''}`}
-                  className="poster-card"
-                >
-                  {/*
-                    The poster is the resume target, as on every streaming
-                    app's Continue row; the title opens the details. The Play
-                    button here used to have no handler at all, so the press
-                    fell through to "open the detail page" and the viewer had to
-                    pick a provider and a source again for something they were
-                    halfway through.
-                  */}
-                  <div
-                    className="poster-container"
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Resume ${row.title}`}
-                    onClick={(event) => {
-                      (event.currentTarget as HTMLElement)?.blur();
-                      resumeRow(row);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        resumeRow(row);
-                      }
-                    }}
-                  >
-                    <Poster
-                      src={row.posterUrl}
-                      title={row.title}
-                      decorative
-                      sensitive={rowAdult}
-                      itemKey={row.mediaUrl || row.key}
-                      allowIndividualReveal={rowAdult}
-                      fallback={
-                        <div className="poster-image poster-image--empty">
-                          {row.title.slice(0, 1)}
-                        </div>
-                      }
-                    />
-                    <div className="poster-overlay">
-                      <span className="play-button-overlay" aria-hidden>
-                        <Play size={17} fill="#fff" />
-                      </span>
-                    </div>
-                    {/*
-                      Removes the title from this row and nothing else. The
-                      position is kept, so opening it again still resumes — and
-                      watching more of it brings the card back, which is what
-                      someone who removed it by accident would expect.
-
-                      `stopPropagation` because the whole card is a play target.
-                    */}
-                    <button
-                      type="button"
-                      className="poster-dismiss"
-                      title="Remove from Continue watching (your position is kept)"
-                      aria-label={`Remove ${row.title} from Continue watching`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void window.cloudstream?.dismissContinueWatching(row.key);
-                        setContinueWatching((rows) => rows.filter((r) => r.key !== row.key));
-                      }}
-                    >
-                      <X size={13} />
-                    </button>
-                    <div className="poster-progress">
-                      <div style={{ width: `${Math.min(100, percent)}%` }} />
-                    </div>
-                  </div>
-
-                  <div className="poster-info">
-                    <h4
-                      className="poster-title"
-                      title={`Open ${row.title}`}
-                      onClick={() => openRowDetails(row)}
-                    >
-                      {row.title}
-                    </h4>
-                    <div className="poster-meta">
-                      <span>
-                        {row.season != null && row.episode != null
-                          ? `S${row.season}E${row.episode}`
-                          : `${Math.round(percent)}% watched`}
-                      </span>
-                      <span className="poster-meta__accent">{minutesLeft} min left</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+              {visibleContinueWatching.map((row) => (
+                <ContinueWatchingCard
+                  key={continueWatchingKey(row)}
+                  row={row}
+                  adult={isAdultRow(row)}
+                  onResume={resumeRow}
+                  onOpenDetails={openRowDetails}
+                  onDismiss={dismissRow}
+                />
+              ))}
+            </div>
           )}
         </section>
       )}

@@ -2,9 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import {
   ArrowLeftRight,
-  ArrowUpRight,
   Check,
-  ClipboardCopy,
   Clock,
   Download,
   ExternalLink,
@@ -15,7 +13,6 @@ import {
   MonitorPlay,
   MoreHorizontal,
   PlayCircle,
-  SlidersHorizontal,
   Tv,
 } from 'lucide-react';
 import type { SourceCapabilityModel } from '../../types/media';
@@ -28,6 +25,7 @@ import {
   type SourceProvenance,
 } from '../../utils/sourceExport';
 import { useDismissable } from '../../utils/useDismissable';
+import { Button, Menu, type MenuItem } from '../ui';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 
 /**
@@ -385,6 +383,42 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
       ]
     : [];
 
+  const menuItems: MenuItem[] = [
+    ...toggleItems.map((item, i) => ({
+      heading: i === 0 ? 'Controls' : undefined,
+      label: item.label,
+      leading: item.icon,
+      checked: item.checked,
+      keepOpen: true,
+      onSelect: item.toggle,
+    })),
+    ...externalApps.map((p, i) => {
+      const meta = playerAppMeta(p);
+      return {
+        heading: i === 0 ? 'Open in player' : undefined,
+        label: p.name,
+        description: meta.subtitle,
+        leading: <span className={`player-copy__app-icon ${meta.accent}`}>{meta.icon}</span>,
+        onSelect: () => onOpenExternal?.(p.id),
+      };
+    }),
+    ...everyday.map((item, i) => ({
+      heading: i === 0 ? 'Copy' : undefined,
+      label: item.label,
+      description: item.hint,
+      leading: item.icon,
+      onSelect: item.run,
+    })),
+    ...technical.map((item, i) => ({
+      heading: i === 0 ? 'Developer' : undefined,
+      label: item.label,
+      description: item.hint,
+      onSelect: item.run,
+    })),
+  ];
+
+  // Shared Menu: one trigger, one list, keyboard and dismiss handled there.
+  // Opens upward because the player's controls sit at the bottom of the window.
   return (
     <div
       className="player-copy"
@@ -392,102 +426,15 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
-      <button
-        type="button"
-        className="icon-button"
-        onClick={() => setOpen((value) => !value)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Options"
-        aria-label="Options"
-      >
-        {copied ? <Check size={17} /> : <MoreHorizontal size={17} />}
-      </button>
-
-      {open && (
-        <div className="player-copy__menu" role="menu">
-          {toggleItems.length > 0 && (
-            <>
-              <p className="player-copy__heading">
-                <SlidersHorizontal size={12} /> Controls
-              </p>
-              {toggleItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={item.checked}
-                  className="player-copy__row player-copy__toggle"
-                  onClick={item.toggle}
-                >
-                  <span className="player-copy__row-icon">{item.icon}</span>
-                  <span className="player-copy__row-label">{item.label}</span>
-                  <span className={`player-copy__pill${item.checked ? ' is-on' : ''}`} aria-hidden="true">
-                    <span className="player-copy__pill-thumb" />
-                  </span>
-                </button>
-              ))}
-            </>
-          )}
-
-          {externalApps.length > 0 && (
-            <>
-              <p className={`player-copy__heading${toggleItems.length > 0 ? ' player-copy__heading--sub' : ''}`}>
-                <MonitorPlay size={12} /> Open in player
-              </p>
-              {externalApps.map((p) => {
-                const meta = playerAppMeta(p);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="menuitem"
-                    className="player-copy__row player-copy__app"
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenExternal?.(p.id);
-                    }}
-                  >
-                    <span className={`player-copy__app-icon ${meta.accent}`}>{meta.icon}</span>
-                    <span className="player-copy__row-body">
-                      <span className="player-copy__row-label">{p.name}</span>
-                      <em className="player-copy__hint">{meta.subtitle}</em>
-                    </span>
-                    <ArrowUpRight size={13} className="player-copy__app-arrow" aria-hidden="true" />
-                  </button>
-                );
-              })}
-            </>
-          )}
-
-          <p
-            className={`player-copy__heading${
-              toggleItems.length > 0 || externalApps.length > 0 ? ' player-copy__heading--sub' : ''
-            }`}
-          >
-            <ClipboardCopy size={12} /> Copy
-          </p>
-          {everyday.map((item) => (
-            <button key={item.label} type="button" role="menuitem" className="player-copy__row" onClick={item.run}>
-              <span className="player-copy__row-icon">{item.icon}</span>
-              <span className="player-copy__row-body">
-                <span className="player-copy__row-label">{item.label}</span>
-                {item.hint && <em className="player-copy__hint">{item.hint}</em>}
-              </span>
-            </button>
-          ))}
-          {technical.length > 0 && (
-            <>
-              <p className="player-copy__heading player-copy__heading--sub">Developer</p>
-              {technical.map((item) => (
-                <button key={item.label} type="button" role="menuitem" onClick={item.run}>
-                  {item.label}
-                </button>
-              ))}
-            </>
-          )}
-        </div>
-      )}
+      <Menu
+        label="Options"
+        align="end"
+        placement="above"
+        items={menuItems}
+        trigger={(props) => (
+          <Button {...props} iconOnly variant="ambient" icon={copied ? Check : MoreHorizontal} title="Options" aria-label="Options" />
+        )}
+      />
     </div>
   );
 };

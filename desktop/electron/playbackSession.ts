@@ -46,9 +46,10 @@ export type PlaybackPhase = 'searching' | 'starting' | 'playing' | 'error';
  */
 const MAX_AUTO_ADVANCES = 2;
 
-// One initial recovery and one more after an offer fails. Each uses the
-// planner's own budget. More providers are reachable on explicit request.
-const MAX_AUTO_RECOVERIES = 2;
+// Each recovery widens to every provider once and offers what that finds. A
+// run that has found good sources keeps going until the list is used up, so
+// the cap only bounds searches that keep coming back empty-handed.
+const MAX_AUTO_RECOVERIES = 4;
 
 export type SourceExpansion = Exclude<SourceQuery['continuation'], 'auto' | undefined>;
 export interface PlaybackSnapshot {
@@ -385,6 +386,11 @@ export class PlaybackSessionManager {
    * The release that played last time, first — when its saved link had expired
    * and discovery has just produced a fresh one for it.
    */
+  /** The chosen source first, then everything else not yet ruled out, in list order. */
+  private preferFirst(session: Session, first: TorrentResult): TorrentResult[] {
+    return [first, ...this.nextCandidates(session).filter((s) => s.infoHash !== first.infoHash)];
+  }
+
   private preferResumed(session: Session, list: TorrentResult[]): TorrentResult[] {
     const match = session.resume?.match?.(list);
     if (!match) return list;
@@ -617,7 +623,8 @@ export class PlaybackSessionManager {
   /** Switches to a specific source, replacing whatever is playing. */
   public async selectSource(
     sessionId: string,
-    infoHash: string
+    infoHash: string,
+    options: { failover?: boolean } = {}
   ): Promise<PlaybackSnapshot | null> {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
@@ -634,6 +641,16 @@ export class PlaybackSessionManager {
     // worse answer than saying it did not work, and making them wait out a
     // readiness check before anything happens is what made choosing a source
     // feel like it had been ignored.
+    // "Play best" is the app's pick, not the viewer's: it starts first but a
+    // failure walks on down the list like any other persistent session.
+    if (options.failover) {
+      session.persistent = true;
+      await this.beginStream(session, this.preferFirst(session, chosen), {
+        failover: true,
+        immediate: true,
+      });
+      return this.snapshot(session);
+    }
     await this.beginStream(session, [chosen], {
       failover: false,
       immediate: true,

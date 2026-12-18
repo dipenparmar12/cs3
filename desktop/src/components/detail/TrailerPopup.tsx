@@ -39,6 +39,7 @@ import {
 } from '../../utils/trailerPlayback';
 import { SeekController, type SeekMode, type SeekRequest } from '../player/seekController';
 import { isTextEntryTarget, shouldYieldKeyToControl } from '../player/miniPlayerModel';
+import { Button } from '../ui';
 
 const SKIP_SECONDS = 10;
 const FINE_SKIP_SECONDS = 3;
@@ -820,47 +821,47 @@ export const TrailerPopup: React.FC<{
           </div>
           <div className="trailer-popup__actions-group">
             {mini && onExpand && (
-              <button
-                type="button"
-                className="trailer-popup__btn"
+              <Button
                 onClick={onExpand}
                 title="Expand"
                 aria-label="Expand trailer"
-              >
-                <Maximize2 size={14} />
-              </button>
+                variant="ambient"
+                iconOnly
+                icon={Maximize2}
+                className="trailer-popup__btn"
+              />
             )}
             {!mini && onMinimize && (
-              <button
-                type="button"
-                className="trailer-popup__btn"
+              <Button
                 onClick={onMinimize}
                 title="Minimise — keep playing while you browse (Esc)"
                 aria-label="Minimise trailer"
-              >
-                <PictureInPicture2 size={14} />
-              </button>
+                variant="ambient"
+                iconOnly
+                icon={PictureInPicture2}
+                className="trailer-popup__btn"
+              />
             )}
             {!mini && (
-            <button
-              type="button"
-              className="trailer-popup__btn"
+            <Button
               onClick={() => void window.cloudstream?.openExternalLink?.(video.url)}
               title={`Open video in external browser (${video.url})`}
               aria-label={`Open video in external browser: ${video.url}`}
-            >
-              <ExternalLink size={14} />
-            </button>
-            )}
-            <button
-              type="button"
+              variant="ambient"
+              iconOnly
+              icon={ExternalLink}
               className="trailer-popup__btn"
+            />
+            )}
+            <Button
               onClick={onClose}
               title="Close"
               aria-label="Close trailer"
-            >
-              <X size={15} />
-            </button>
+              variant="ambient"
+              iconOnly
+              icon={X}
+              className="trailer-popup__btn"
+            />
           </div>
         </header>
 
@@ -912,28 +913,21 @@ export const TrailerPopup: React.FC<{
                 </strong>
                 {context && <span className="trailer-popup__context">{context}</span>}
               </div>
-              <button
-                type="button"
-                className="trailer-popup__btn"
+              <Button
                 onClick={toggleFullscreen}
                 title="Exit Fullscreen (F)"
                 aria-label="Exit Fullscreen"
-              >
-                <Minimize2 size={16} />
-              </button>
+                variant="ambient"
+                iconOnly
+                icon={Minimize2}
+                className="trailer-popup__btn"
+              />
             </div>
           )}
 
           {/* Center Play button when paused */}
           {stage.phase === 'ready' && !isPlaying && countdown === null && (
-            <button
-              type="button"
-              className="trailer-popup__center-play"
-              onClick={togglePlay}
-              aria-label="Play"
-            >
-              <Play size={28} fill="currentColor" />
-            </button>
+            <Button variant="ambient" iconOnly icon={Play} className="trailer-popup__center-play" onClick={togglePlay} aria-label="Play" />
           )}
 
           {/* Custom Player Controls - mounted across all phases */}
@@ -978,20 +972,18 @@ export const TrailerPopup: React.FC<{
             {/* Controls bar */}
             <div className="trailer-popup__bar">
               <div className="trailer-popup__bar-group">
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={isPlaying ? Pause : Play}
                   className="trailer-popup__btn"
                   onClick={togglePlay}
                   disabled={!ctrl.transport}
                   title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
-                </button>
+                />
 
-                <button
-                  type="button"
-                  className="trailer-popup__btn"
+                <Button
                   onClick={() => {
                     seekBy(-SKIP_SECONDS);
                     popupRef.current?.focus({ preventScroll: true });
@@ -999,13 +991,13 @@ export const TrailerPopup: React.FC<{
                   disabled={!ctrl.transport}
                   title="Skip back 10s (Left Arrow)"
                   aria-label="Skip back 10 seconds"
-                >
-                  <RotateCcw size={15} />
-                </button>
-
-                <button
-                  type="button"
+                  variant="ambient"
+                  iconOnly
+                  icon={RotateCcw}
                   className="trailer-popup__btn"
+                />
+
+                <Button
                   onClick={() => {
                     seekBy(SKIP_SECONDS);
                     popupRef.current?.focus({ preventScroll: true });
@@ -1013,19 +1005,21 @@ export const TrailerPopup: React.FC<{
                   disabled={!ctrl.transport}
                   title="Skip forward 10s (Right Arrow)"
                   aria-label="Skip forward 10 seconds"
-                >
-                  <RotateCw size={15} />
-                </button>
+                  variant="ambient"
+                  iconOnly
+                  icon={RotateCw}
+                  className="trailer-popup__btn"
+                />
 
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={muted || volume === 0 ? VolumeX : Volume2}
                   className="trailer-popup__btn"
                   onClick={toggleMute}
                   title={muted ? 'Unmute (M)' : 'Mute (M)'}
                   aria-label={muted ? 'Unmute' : 'Mute'}
-                >
-                  {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
-                </button>
+                />
 
                 <input
                   type="range"
@@ -1046,28 +1040,27 @@ export const TrailerPopup: React.FC<{
 
               <div className="trailer-popup__bar-group">
                 {Boolean(stage.phase === 'ready' && stage.subtitles && stage.subtitles.length > 0) && (
-                  <button
-                    type="button"
-                    className={`trailer-popup__btn ${
-                      subtitlesEnabled ? 'trailer-popup__btn--active' : ''
-                    }`}
+                  <Button
+                    variant="ambient"
+                    iconOnly
+                    icon={Subtitles}
+                    className={`trailer-popup__btn ${subtitlesEnabled ? 'trailer-popup__btn--active' : ''}`}
+                    aria-pressed={subtitlesEnabled}
                     onClick={() => setSubtitlesEnabled((prev) => !prev)}
                     title="Subtitles"
                     aria-label="Toggle subtitles"
-                  >
-                    <Subtitles size={16} />
-                  </button>
+                  />
                 )}
 
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={isFullscreen ? Minimize2 : Maximize2}
                   className="trailer-popup__btn"
                   onClick={toggleFullscreen}
                   title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
                   aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                >
-                  {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                </button>
+                />
               </div>
             </div>
           </div>
@@ -1084,25 +1077,23 @@ export const TrailerPopup: React.FC<{
               <AlertTriangle size={24} />
               <span>{stage.message}</span>
               <div className="trailer-popup__error-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
+                <Button
+                  variant="prominent"
+                  icon={ExternalLink}
                   onClick={() => void window.cloudstream?.openExternalLink?.(video.url)}
                   title={`Open ${video.url} in external browser`}
                 >
-                  <ExternalLink size={15} />
-                  <span>Open in external browser</span>
-                </button>
+                  Open in external browser
+                </Button>
                 {!stage.needsComponents && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
+                  <Button
+                    size="compact"
+                    icon={RotateCcw}
                     onClick={() => setAttempt((count) => count + 1)}
                     title="Retry loading this trailer"
                   >
-                    <RotateCcw size={13} />
-                    <span>Try again</span>
-                  </button>
+                    Try again
+                  </Button>
                 )}
               </div>
               <span className="trailer-popup__error-url" title={video.url}>
@@ -1116,16 +1107,12 @@ export const TrailerPopup: React.FC<{
               <span className="trailer-popup__next-heading">Up next</span>
               <strong className="trailer-popup__next-label">{next.label}</strong>
               <div className="trailer-popup__next-actions">
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => go(1)}>
-                  <Play size={13} /> Play now
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setCountdown(null)}
-                >
+                <Button variant="prominent" size="compact" icon={Play} onClick={() => go(1)}>
+                  Play now
+                </Button>
+                <Button size="compact" onClick={() => setCountdown(null)}>
                   Cancel
-                </button>
+                </Button>
               </div>
               <span className="trailer-popup__countdown">Starting in {countdown}s</span>
             </div>
@@ -1134,22 +1121,12 @@ export const TrailerPopup: React.FC<{
 
         <footer className="trailer-popup__foot">
           <div className="trailer-popup__steps">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => go(-1)}
-              disabled={!previous}
-            >
-              <ChevronLeft size={14} /> Previous
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => go(1)}
-              disabled={!next}
-            >
+            <Button size="compact" icon={ChevronLeft} onClick={() => go(-1)} disabled={!previous}>
+              Previous
+            </Button>
+            <Button size="compact" onClick={() => go(1)} disabled={!next}>
               Next <ChevronRight size={14} />
-            </button>
+            </Button>
           </div>
 
           <label className="trailer-popup__autoplay">

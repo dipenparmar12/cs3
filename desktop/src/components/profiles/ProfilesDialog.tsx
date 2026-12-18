@@ -324,6 +324,7 @@ const UnlockView: React.FC<{
   return (
     <Dialog
       size="sm"
+      initialFocus=".profiles-dialog__unlock input"
       icon={<Lock size={18} />}
       title={`Unlock ${profile.name}`}
       description="Enter its PIN or password."

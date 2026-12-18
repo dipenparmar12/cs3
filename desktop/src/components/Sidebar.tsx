@@ -20,8 +20,11 @@ import {
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { useAppearance } from '../theme/AppearanceContext';
+import type { SidebarDragResult } from '../theme/appearanceModel';
+import { SidebarResizeHandle } from './SidebarResizeHandle';
 import { StreamingServicePicker } from './StreamingServicePicker';
 import appIconUrl from '../assets/app-icon.svg';
+import { Button } from './ui';
 
 /**
  * The `ott:` arm is a template literal rather than a fixed union because the
@@ -300,8 +303,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setServiceQuery('');
   };
   const { snapshot: extensionJobs } = useExtensionJobs();
-  const { sidebarLayout, toggleSidebar } = useAppearance();
-  const isCompact = sidebarLayout === 'compact';
+  const { sidebarLayout, toggleSidebar, preferences, updatePreferences } = useAppearance();
+  /*
+   * While the edge is being dragged, the sidebar draws the dragged state;
+   * the preference is written once, on release.
+   */
+  const [resizePreview, setResizePreview] = useState<SidebarDragResult | null>(null);
+  const layout = resizePreview?.layout ?? sidebarLayout;
+  const expandedWidth = resizePreview?.width ?? preferences.sidebarWidth;
+  const isCompact = layout === 'compact';
 
   // Opening a service that is not installed should not then hide the row that
   // is currently selected.
@@ -335,9 +345,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={isCompact ? 'sidebar sidebar--compact' : 'sidebar'}
+      className={[
+        'sidebar',
+        isCompact ? 'sidebar--compact' : '',
+        resizePreview ? 'sidebar--resizing' : '',
+      ].filter(Boolean).join(' ')}
       style={{
+        // The dragged width; the CSS variable keeps anything else that reads
+        // it in step.
+        ['--sidebar-width-expanded' as string]: `${expandedWidth}px`,
         width: isCompact ? 'var(--sidebar-width-compact)' : 'var(--sidebar-width-expanded)',
+        minWidth: isCompact ? 'var(--sidebar-width-compact)' : 'var(--sidebar-width-expanded)',
+        position: 'relative',
         backgroundColor: 'var(--bg-sidebar)',
         borderRight: '1px solid var(--border-color)',
         display: 'flex',
@@ -512,8 +531,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
 
+        {/*
+          Every service, as in the labelled list. It used to stop at six, so
+          the rest could be neither seen nor scrolled to until the sidebar was
+          expanded. The whole nav scrolls; the list just has to be all there.
+        */}
         {platformsList.length > 0 && isCompact && (
           <div
+            className="sidebar-ott-compact"
+            role="group"
+            aria-label="Streaming services"
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -524,7 +551,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               borderTop: '1px solid var(--border-subtle)',
             }}
           >
-            {orderedRows.slice(0, 6).map((platform) => {
+            {orderedRows.map((platform) => {
               const isActive = activeTab === `ott:${platform.id}`;
               const mark = platform.name
                 .split(/\s+/)
@@ -562,27 +589,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
-            <button
-              type="button"
-              className="sidebar-ott-item"
-              onClick={() => setPickerOpen(true)}
-              title="All streaming services"
-              aria-label="All streaming services"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '38px',
-                height: '34px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid transparent',
-                background: 'transparent',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              <SlidersHorizontal size={15} aria-hidden />
-            </button>
+            <Button variant="ambient" iconOnly icon={SlidersHorizontal} className="sidebar-ott-item" onClick={() => setPickerOpen(true)} title="All streaming services" aria-label="All streaming services" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '34px', borderRadius: 'var(--radius-md)', border: '1px solid transparent', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', }} />
           </div>
         )}
 
@@ -600,35 +607,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               textTransform: 'uppercase',
               color: 'var(--text-subtle)',
             }}>
-              <button
-                onClick={() => {
-                  setSearchOpen((open) => !open);
-                  setServiceQuery('');
-                }}
-                title="Find a streaming service"
-                aria-label="Find a streaming service"
-                aria-expanded={searchOpen}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: searchOpen ? 'var(--accent-light)' : 'var(--text-subtle)',
-                  cursor: 'pointer',
-                  padding: 0,
-                  display: 'inline-flex',
-                }}
-              >
-                <Search size={13} />
-              </button>
+              <Button variant="ambient" iconOnly icon={Search} onClick={() => { setSearchOpen((open) => !open); setServiceQuery(''); }} title="Find a streaming service" aria-label="Find a streaming service" aria-expanded={searchOpen} style={{ background: 'none', border: 'none', color: searchOpen ? 'var(--accent-light)' : 'var(--text-subtle)', cursor: 'pointer', padding: 0, display: 'inline-flex', }} />
               <span style={{ flex: 1 }}>Streaming services</span>
               {onOttPlatformsChanged && (
-                <button
-                  onClick={() => setPickerOpen(true)}
-                  title="Choose which services appear here"
-                  aria-label="Choose streaming services"
-                  style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem' }}
-                >
-                  <SlidersHorizontal size={13} />
-                </button>
+                <Button variant="ambient" iconOnly icon={SlidersHorizontal} onClick={() => setPickerOpen(true)} title="Choose which services appear here" aria-label="Choose streaming services" style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem' }} />
               )}
             </div>
 
@@ -745,7 +727,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     // Dimmed rather than hidden: the row still says the service
                     // exists and is one click from working, which is the whole
                     // reason unavailable platforms are listed at all.
-                    opacity: platform.availability === 'ready' ? 1 : 0.6,
+                    opacity: platform.availability === 'ready' ? 1 : 0.8,
                   }}
                 >
                   <span
@@ -890,6 +872,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="sidebar-sandbox-label">Sandboxed renderer</span>
         </div>
       )}
+
+      <SidebarResizeHandle
+        layout={layout}
+        width={expandedWidth}
+        onPreview={setResizePreview}
+        onCommit={(result) =>
+          updatePreferences({ sidebarMode: result.layout, sidebarWidth: result.width })
+        }
+        onToggle={toggleSidebar}
+      />
     </aside>
   );
 };

@@ -30,8 +30,12 @@ test('a different cut or a long recap is not flagged', () => {
   // A 22-minute episode where the catalogue says 45: a different broadcast
   // length, not an advert.
   assert.equal(looksLikeWrongMedia({ actualSeconds: 22 * 60, expectedSeconds: 45 * 60 }), false);
-  // Seven minutes is past the placeholder ceiling, whatever the ratio.
-  assert.equal(looksLikeWrongMedia({ actualSeconds: 7 * 60, expectedSeconds: 180 * 60 }), false);
+  // A 2 h 30 film is never 22 minutes: a documentary or making-of, not the film.
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 22 * 60, expectedSeconds: 150 * 60 }), true);
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 7 * 60, expectedSeconds: 180 * 60 }), true);
+  // But a shorter cut of a feature, or a short film, is still left alone.
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 50 * 60, expectedSeconds: 150 * 60 }), false);
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 22 * 60, expectedSeconds: 60 * 60 }), false);
 });
 
 test('a conversion is judged by the source length, never by what ffmpeg has muxed so far', () => {
