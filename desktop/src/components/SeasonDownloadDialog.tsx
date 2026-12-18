@@ -1,18 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { Episode } from '../types/api';
-import type { BatchProgress } from '../../electron/cs3/batchDownloader';
-import { Button, Dialog, DialogActions } from './ui';
+import type { BatchProgress, QualityPolicy } from '../../electron/cs3/batchDownloader';
+import { Button, Dialog, DialogActions, Select } from './ui';
 import { EpisodePicker } from './downloads/EpisodePicker';
-import { batchEpisodes, episodeKey } from './downloads/episodeSelection';
+import {
+  batchEpisodes,
+  episodeKey,
+  episodeStatuses,
+  missingEpisodes,
+  type EpisodeDownloadStatus,
+} from './downloads/episodeSelection';
 
 /**
  * One decision, then a whole season downloads.
  *
  * Downloading a 100-episode series episode-by-episode means 100 source searches
  * and 100 picks. Here the user chooses a scope and a quality once; resolution
- * and queueing happen in the main process, so navigating away does not abandon
- * the run.
+ * and queueing happen in the main process, so closing this dialog, leaving
+ * the page or restarting the app does not abandon the run: it is kept, and
+ * Downloads shows it with pause, resume, retry and cancel.
  */
 
 interface SeasonDownloadDialogProps {
@@ -37,6 +44,31 @@ const QUALITIES = [
   { value: 0, label: 'Best available' },
 ];
 
+const POLICIES: { value: QualityPolicy; label: string; hint: string }[] = [
+  {
+    value: 'preferred',
+    label: 'This quality, or the closest',
+    hint: 'Takes this quality, else the nearest below it, else the nearest above. No episode is left out over quality.',
+  },
+  {
+    value: 'maximum',
+    label: 'At most this quality',
+    hint: 'Never larger than this. Episodes with only bigger sources are listed as unavailable.',
+  },
+  {
+    value: 'exact',
+    label: 'Exactly this quality',
+    hint: 'Only this quality. Episodes without it are listed as unavailable, so the series stays consistent.',
+  },
+  {
+    value: 'minimum',
+    label: 'At least this quality',
+    hint: 'Never smaller than this. Episodes with only smaller sources are listed as unavailable.',
+  },
+];
+
+type Scope = 'season' | 'all' | 'missing' | 'pick';
+
 export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
   open,
   title,
@@ -49,14 +81,21 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
   activeSeason,
   onClose,
 }) => {
-  const [scope, setScope] = useState<'season' | 'all' | 'pick'>('season');
+  const [scope, setScope] = useState<Scope>('season');
   // "Choose episodes": the picked keys and any per-episode quality.
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [episodeQuality, setEpisodeQuality] = useState<Map<string, number>>(() => new Map());
   const [quality, setQuality] = useState(1080);
+  const [policy, setPolicy] = useState<QualityPolicy>('preferred');
   const [skipExisting, setSkipExisting] = useState(true);
   const [progress, setProgress] = useState<BatchProgress | null>(null);
-  const [running, setRunning] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  // Only while the request is in flight: the run itself goes on without us.
+  const [starting, setStarting] = useState(false);
+  const batchId = useRef<string | null>(null);
+  // This title's episodes as Downloads has them, for badges and "Missing".
+  const [statuses, setStatuses] = useState<ReadonlyMap<string, EpisodeDownloadStatus> | null>(null);
+  const running = starting || Boolean(progress && !progress.finished);
 
   const seasonNumbers = useMemo(
     () => [...new Set(episodes.map((e) => e.season ?? 1))].sort((a, b) => a - b),
@@ -69,27 +108,52 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
         ? episodes
         : scope === 'pick'
           ? episodes.filter((e) => picked.has(episodeKey(e)))
-          : episodes.filter((e) => (e.season ?? 1) === activeSeason),
-    [scope, episodes, activeSeason, picked]
+          : scope === 'missing'
+            ? missingEpisodes(episodes, statuses ?? new Map())
+            : episodes.filter((e) => (e.season ?? 1) === activeSeason),
+    [scope, episodes, activeSeason, picked, statuses]
+  );
+  const missingCount = useMemo(
+    () => (statuses ? missingEpisodes(episodes, statuses).length : null),
+    [episodes, statuses]
   );
 
   useEffect(() => {
     if (!window.cloudstream || !open) return;
-    return window.cloudstream.onBatchProgress(setProgress);
+    // Every batch reports on one channel; follow only the one started here.
+    return window.cloudstream.onBatchProgress((next) => {
+      if (next.batchId === batchId.current) setProgress(next);
+    });
   }, [open]);
 
-  // Escape closes — unless a run is in flight, where a stray keypress would
-  // hide the only progress report for something that keeps going regardless.
-  // The shared Dialog does both (`dismissable={!running}`).
+  useEffect(() => {
+    const api = window.cloudstream;
+    if (!api || !open) return;
+    let live = true;
+    const read = (tasks: Parameters<typeof episodeStatuses>[0]) => {
+      if (live) setStatuses(episodeStatuses(tasks, parentUrl));
+    };
+    api.getDownloadQueue().then(read).catch(() => undefined);
+    const off = api.onDownloadProgress(read);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [open, parentUrl]);
+
+  // Closing never stops a run: it is kept in the main process and listed in
+  // Downloads, so Escape and the backdrop close this at any point except the
+  // moment the request is in flight.
 
   if (!open) return null;
 
   const start = async () => {
     if (!window.cloudstream || selected.length === 0) return;
-    setRunning(true);
+    setStarting(true);
     setProgress(null);
+    setStartError(null);
 
-    await window.cloudstream.startBatchDownload({
+    const result = await window.cloudstream.startBatchDownload({
       parentUrl,
       title,
       posterUrl,
@@ -106,9 +170,16 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
               episode: e.episode,
             })),
       maxResolution: quality || undefined,
+      qualityPolicy: quality ? policy : 'preferred',
       skipExisting,
-    });
-    setRunning(false);
+    }).catch((error: unknown) => ({ ok: false as const, error: String(error), progress: null }));
+    setStarting(false);
+    if (result.ok && result.progress) {
+      batchId.current = result.progress.batchId;
+      setProgress(result.progress);
+    } else {
+      setStartError(result.error || 'The download could not be started.');
+    }
   };
 
   const cancel = async () => {
@@ -128,19 +199,32 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
       makes the accessible dialog region the whole screen.
     */
     <Dialog
-      title={`Download ${scope === 'all' ? 'entire series' : scope === 'pick' ? 'episodes' : `season ${activeSeason}`}`}
+      title={`Download ${
+        scope === 'all'
+          ? 'entire series'
+          : scope === 'pick'
+            ? 'episodes'
+            : scope === 'missing'
+              ? 'missing episodes'
+              : `season ${activeSeason}`
+      }`}
       icon={<Download size={18} />}
       size={scope === 'pick' ? 'lg' : 'md'}
       onClose={onClose}
-      dismissable={!running}
+      dismissable={!starting}
       footer={
         <DialogActions>
           {progress && !progress.finished ? (
-            <Button onClick={cancel}>Cancel remaining</Button>
+            <>
+              <Button variant="ambient" onClick={cancel}>
+                Cancel remaining
+              </Button>
+              <Button onClick={onClose}>Close</Button>
+            </>
           ) : (
             <Button onClick={onClose}>{progress?.finished ? 'Done' : 'Cancel'}</Button>
           )}
-          {!progress?.finished && (
+          {!progress && (
             <Button
               variant="prominent"
               icon={Download}
@@ -157,7 +241,7 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
       }
     >
 
-        {!progress?.finished && (
+        {!progress && (
           <>
             <div className="modal__field">
               <span className="modal__label">What to download</span>
@@ -186,6 +270,15 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                   <em>{episodes.length} episodes</em>
                 </button>
                 <button
+                  className={`btn ${scope === 'missing' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setScope('missing')}
+                  disabled={running || missingCount === null}
+                  title="Every episode not downloaded and not on its way, failed ones included"
+                >
+                  Missing episodes
+                  <em>{missingCount === null ? 'checking Downloads…' : `${missingCount} episodes`}</em>
+                </button>
+                <button
                   className={`btn ${scope === 'pick' ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => {
                     // Starts from the active season ticked, the commonest pick.
@@ -212,6 +305,7 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                 onSelectedChange={setPicked}
                 quality={episodeQuality}
                 onQualityChange={setEpisodeQuality}
+                statuses={statuses ?? undefined}
                 disabled={running}
               />
             )}
@@ -230,10 +324,21 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                   </button>
                 ))}
               </div>
-              <p className="modal__hint">
-                The best ranked source at or below this resolution is taken. Episodes with nothing
-                at this quality fall back to their best available source rather than being skipped.
-              </p>
+              {quality === 0 ? (
+                <p className="modal__hint">The best ranked source of the highest quality is taken.</p>
+              ) : (
+                <>
+                  <Select
+                    size="compact"
+                    aria-label="How strict the quality is"
+                    value={policy}
+                    disabled={running}
+                    onChange={(e) => setPolicy(e.target.value as QualityPolicy)}
+                    options={POLICIES.map((p) => ({ value: p.value, label: p.label }))}
+                  />
+                  <p className="modal__hint">{POLICIES.find((p) => p.value === policy)?.hint}</p>
+                </>
+              )}
             </div>
 
             <label className="modal__check">
@@ -243,8 +348,13 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                 onChange={(e) => setSkipExisting(e.target.checked)}
                 disabled={running}
               />
-              Skip episodes already in the download queue
+              Skip episodes already downloaded or in Downloads
             </label>
+            {startError && (
+              <p className="modal__hint" role="alert" style={{ color: 'var(--status-error)' }}>
+                {startError}
+              </p>
+            )}
           </>
         )}
 
@@ -265,17 +375,23 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
               ) : (
                 <>
                   <Loader2 className="spin" size={15} />
-                  Resolving {progress.resolved} of {progress.total}
-                  {progress.currentEpisode && ` — ${progress.currentEpisode}`}
+                  {progress.status === 'paused' ? 'Paused at' : 'Finding sources:'} {progress.resolved} of{' '}
+                  {progress.total}
+                  {progress.currentEpisode && `, now ${progress.currentEpisode}`}
                 </>
               )}
             </div>
+            {!progress.finished && (
+              <p className="modal__hint">
+                You can close this. The run carries on, and Downloads shows it with pause, retry and cancel.
+              </p>
+            )}
 
             {progress.failures.length > 0 && (
               <details className="modal__failures">
                 <summary>
                   <AlertTriangle size={14} /> {progress.failures.length} episode
-                  {progress.failures.length === 1 ? '' : 's'} without a source
+                  {progress.failures.length === 1 ? '' : 's'} not queued
                 </summary>
                 <ul>
                   {progress.failures.map((f, i) => (

@@ -33,6 +33,16 @@ const telemetry = {
   errorSample: sampleRate(process.env.CS3_SENTRY_ERROR_SAMPLE, 1),
   traceSample: sampleRate(process.env.CS3_SENTRY_TRACE_SAMPLE, 0.05),
 };
+/**
+ * Community source ratings (issue #38): the project's Supabase URL and its
+ * publishable key, which only allows the two functions in
+ * tools/community/supabase/schema.sql. Absent → every vote stays local.
+ */
+const community = {
+  url: httpsEndpoint(process.env.CS3_COMMUNITY_URL),
+  key: /^[\w.-]{20,400}$/.test(process.env.CS3_COMMUNITY_KEY ?? '') ? process.env.CS3_COMMUNITY_KEY : '',
+};
+
 const telemetrySourceMaps = process.env.CS3_SENTRY_SOURCEMAPS === '1' ? 'hidden' as const : false;
 
 /**
@@ -108,7 +118,7 @@ export default defineConfig({
           }
         },
         vite: {
-          define: { __CS3_TELEMETRY__: JSON.stringify(telemetry) },
+          define: { __CS3_TELEMETRY__: JSON.stringify(telemetry), __CS3_COMMUNITY__: JSON.stringify(community) },
           build: {
             outDir: 'dist-electron',
             sourcemap: telemetrySourceMaps,

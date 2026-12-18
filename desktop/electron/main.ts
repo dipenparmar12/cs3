@@ -50,6 +50,12 @@ import type {
   FloatingPlayerStateSnapshot,
 } from '../src/types/player';
 import { computeFloatingWindowBounds } from '../src/components/player/miniPlayerModel.ts';
+import {
+  DEFAULT_START_VOLUME,
+  sanitizeStartVolume,
+  sanitizeStoredVolume,
+  type StartVolume,
+} from '../src/components/player/startVolume.ts';
 import { createBackupSections } from './cs3/backupSections.ts';
 import type { RestorePlan } from '../src/types/backup.ts';
 import fs from 'fs';
@@ -116,6 +122,7 @@ import { MediaTranscoder, VIDEO_CODEC_PROBES } from './mediaTranscoder';
 import { PlaybackEngine } from './media/playbackEngine';
 import { InspectionStore } from './media/inspectionStore';
 import { probeDeadline, readPrefix } from './media/probeInput.ts';
+import { FormatSupportService } from './media/formatSupportService.ts';
 import {
   answered,
   fingerprintOf,
@@ -183,6 +190,8 @@ import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
 import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
+import { CommunityFeedback } from './cs3/community/communityFeedback.ts';
+import { parseEndpoint, SupabaseTransport } from './cs3/community/communityTransport.ts';
 import { exploreProviders } from './cs3/searchOrder.ts';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
@@ -679,7 +688,9 @@ const repositoryListings = new RepositoryListingCache(
 const ottService = new OttService(pluginManager, datastore, catalogueCache);
 /** Metadata catalogues for the platforms no installed provider can describe. */
 const ottCatalog = new OttCatalogService();
-const batchDownloader = new BatchDownloader(contentService, downloadService);
+// Kept in the datastore (shared, like the download queue), so a season still
+// being looked up carries on after a restart (issue #46).
+const batchDownloader = new BatchDownloader(contentService, downloadService, datastore);
 /**
  * The stores that hold a viewer's data in memory, one instance per profile.
  *
@@ -932,6 +943,38 @@ const providerAnalytics = new ProviderAnalytics();
 const providerRanking = new ProviderRanking(providerAnalytics);
 
 /**
+ * Community source ratings (issue #38): the viewer's thumbs, and, only when
+ * they choose, counts shared with and read from the project's Supabase. A
+ * build without `CS3_COMMUNITY_URL`/`CS3_COMMUNITY_KEY` keeps every vote local.
+ */
+declare const __CS3_COMMUNITY__: { url: string; key: string };
+const communityEndpoint = smokeTestRequested ? null : parseEndpoint(__CS3_COMMUNITY__.url, __CS3_COMMUNITY__.key);
+const communityFeedback = new CommunityFeedback({
+  directory: app.getPath('userData'),
+  transport: communityEndpoint ? new SupabaseTransport(communityEndpoint) : null,
+  // The same gate as telemetry: incognito, or the adult-content setting.
+  isPrivate: () => isPrivateSession() || runAsProfile(activeProfileId(), () =>
+    isPrivateSession() || bootstrap.isAdultAllowed()),
+  appVersion: app.getVersion(),
+  platform: ['win32', 'darwin', 'linux'].includes(process.platform)
+    ? process.platform as 'win32' | 'darwin' | 'linux' : 'other',
+});
+// Only what the local ranking already trusts is shared (see `onObserve`).
+providerAnalytics.onObserve((record, stage, outcome) =>
+  communityFeedback.observeOutcome(record.provider, stage, outcome, {
+    extension: record.extensionInternalName,
+    repository: record.repositoryId,
+  }));
+if (communityEndpoint) {
+  const tick = () => {
+    void communityFeedback.send().catch(() => undefined);
+    void communityFeedback.refreshRatings().catch(() => undefined);
+  };
+  setTimeout(tick, 60_000).unref();
+  setInterval(tick, 30 * 60_000).unref();
+}
+
+/**
  * The maintainer's own health flag, quoted into the ranking.
  *
  * Read live from the install records rather than snapshotted, so an extension
@@ -953,6 +996,9 @@ providerRanking.setContext({
       ?.language,
   // The first-run region choice orders providers too, not only what is installed.
   viewerLanguages: () => wantedLanguages(bootstrap.getRegionState().selected),
+  viewerVotes: (provider) => communityFeedback.viewerVotes(provider),
+  community: (provider, extension) => communityFeedback.community(provider, extension),
+  communityEnabled: () => communityFeedback.getSettings().useCommunity,
 });
 contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap.getRegionState().selected));
 
@@ -2344,9 +2390,13 @@ app.whenReady().then(async () => {
     }
   });
 
-  void downloadService.start().catch((e) => {
-    console.warn('DownloadService lazy-start warning:', e);
-  });
+  void downloadService
+    .start()
+    .catch((e) => {
+      console.warn('DownloadService lazy-start warning:', e);
+    })
+    // After the queue, so a resumed batch's skip checks see its tasks.
+    .finally(() => batchDownloader.load());
 
   // Extension updates flow from the original Android maintainers straight to the
   // user's install, so a provider fix never waits on an app release.
@@ -2415,7 +2465,12 @@ app.whenReady().then(async () => {
 
   // The player renders from these snapshots, so they must keep flowing for the
   // whole life of a session — source discovery, failover and switching alike.
-  playbackSessions.onVerdict((provider, verdict) => providerAnalytics.observeValidation(provider, verdict));
+  playbackSessions.onVerdict((provider, verdict) => {
+    providerAnalytics.observeValidation(provider, verdict);
+    // Confirmed "not this title" is the one verdict about what played, not
+    // whether it played: shared as the community's wrong-media signal.
+    if (verdict === 'confirmed-mismatch') communityFeedback.observeImplicit(provider, 'clip');
+  });
   playbackSessions.setNotifier((snapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('playback:update', snapshot);
@@ -2664,6 +2719,8 @@ async function shutdownServices(): Promise<void> {
   // Started now, awaited below with the other child processes: the flushes in
   // between must not wait on it.
   const downloadsStopped = downloadService.stop();
+  // Lookups in flight are written back as pending and run again next launch.
+  batchDownloader.dispose();
   extensionUpdater.stop();
   // Installs already running finish or die with the sidecar; nothing new starts.
   extensionJobs.cancelQueued();
@@ -2677,6 +2734,7 @@ async function shutdownServices(): Promise<void> {
   datastore.flushSync();
   diagnostics.flush();
   providerAnalytics.flush();
+  communityFeedback.flushToDisk();
   // The pages opened in the last few seconds of a session are the ones most
   // likely to be reopened in the first few of the next.
   pageSnapshots.flush();
@@ -3987,6 +4045,66 @@ ipcMain.handle('analytics:reset', async (_, provider?: string) => {
   return { ok: true };
 });
 
+/**
+ * Community source ratings (issue #38). Every channel answers even when the
+ * build has no community service: votes still count locally.
+ */
+ipcMain.handle('community:getState', async () => ({ ok: true, state: communityFeedback.state() }));
+
+ipcMain.handle('community:setSettings', async (_, next: unknown) => {
+  const input = next && typeof next === 'object' ? (next as Record<string, unknown>) : {};
+  const settings = communityFeedback.setSettings({
+    share: typeof input.share === 'boolean' ? input.share : undefined,
+    useCommunity: typeof input.useCommunity === 'boolean' ? input.useCommunity : undefined,
+    asked: typeof input.asked === 'boolean' ? input.asked : undefined,
+  });
+  if (settings.useCommunity) void communityFeedback.refreshRatings().catch(() => undefined);
+  return { ok: true, settings };
+});
+
+ipcMain.handle('community:rate', async (_, input: unknown) => {
+  const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const provider = typeof value.provider === 'string' ? value.provider : '';
+  const record = provider ? providerAnalytics.get(provider) : undefined;
+  return communityFeedback.rate(
+    {
+      provider,
+      work: typeof value.work === 'string' ? value.work : '',
+      vote: value.vote === 'up' || value.vote === 'down' ? value.vote : (undefined as never),
+      reason: value.reason as never,
+      content: value.content as never,
+    },
+    { extension: record?.extensionInternalName, repository: record?.repositoryId }
+  );
+});
+
+ipcMain.handle('community:hasRated', async (_, provider: unknown, work: unknown) => ({
+  ok: true,
+  vote: typeof provider === 'string' && typeof work === 'string' ? communityFeedback.hasRated(provider, work) : null,
+}));
+
+ipcMain.handle('community:observe', async (_, provider: unknown, signal: unknown, content: unknown) => {
+  if (typeof provider !== 'string' || (signal !== 'engaged' && signal !== 'abandoned' && signal !== 'clip')) {
+    return { ok: false };
+  }
+  const record = providerAnalytics.get(provider);
+  communityFeedback.observeImplicit(
+    provider,
+    signal,
+    { extension: record?.extensionInternalName, repository: record?.repositoryId },
+    content as never
+  );
+  return { ok: true };
+});
+
+/** `identity`: a new random installation id. `local`: forget own votes and the queue. */
+ipcMain.handle('community:reset', async (_, kind: unknown) => {
+  if (kind === 'identity') communityFeedback.resetIdentity();
+  else if (kind === 'local') communityFeedback.resetLocal();
+  else return { ok: false };
+  return { ok: true, state: communityFeedback.state() };
+});
+
 ipcMain.handle('analytics:applyAutoEnable', async () => {
   try {
     return { ok: true, enabled: providerRecommender.applyAutoEnable() };
@@ -5043,6 +5161,30 @@ ipcMain.handle('media:getPlaybackDiagnostics', async (_, sessionId?: string) => 
   summary: playbackEngine.getTelemetrySummary(),
 }));
 
+/**
+ * What this machine's ffmpeg and mpv can read, format by format (issue #64).
+ *
+ * Settings → Help & repair → Media compatibility. Asked only when that panel
+ * opens and remembered per binary, so it costs launch nothing. See
+ * `media/formatCatalog.ts` for the table and `media/formatInventory.ts` for how
+ * a row is decided.
+ */
+const formatSupport = new FormatSupportService({
+  resolveFfmpeg: () => mediaTranscoder.resolveFfmpeg(),
+  resolveMpv: () => mpvEngine.resolvePath(),
+  rendererCapabilities: () => playbackEngine.getCapabilities(),
+  cacheFile: storage.cacheFile('cs3-media-format-inventory.json'),
+  run: runToolOffThread,
+});
+
+ipcMain.handle('media:getFormatSupport', async (_, options?: { refresh?: boolean }) => {
+  try {
+    return { ok: true, report: await formatSupport.getReport({ refresh: Boolean(options?.refresh) }) };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
 // --- native playback engine (mpv) -----------------------------------------
 
 /**
@@ -5535,6 +5677,8 @@ const selfManaged: Array<[string, string, string, (() => unknown) | undefined]> 
   ['catalogues', 'Streaming-service catalogues', 'cs3-catalogue-cache.json', undefined],
   ['repository-listings', 'Add-on lists', 'cs3-repository-listings.json', undefined],
   ['ffmpeg', 'Media tool capabilities', 'cs3-ffmpeg-capabilities.json', undefined],
+  // Read from disk on every ask, so deleting the file is enough to ask the tools again.
+  ['media-formats', 'Media format compatibility', 'cs3-media-format-inventory.json', undefined],
 ];
 for (const [id, label, file, clear] of selfManaged) {
   storage.registerCacheArea({ id, label, path: storage.cacheFile(file), kind: 'self-managed', clear });
@@ -6153,6 +6297,8 @@ interface StoredPlayerPreferences {
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway: boolean;
   wheelAction?: 'volume' | 'seek';
+  /** Whether a video starts at the last volume or muted (#52). */
+  startVolume?: StartVolume;
 }
 
 const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
@@ -6177,6 +6323,7 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   // app the viewer switched to was reported as the mini player being broken.
   floatWhenAway: true,
   wheelAction: 'volume',
+  startVolume: DEFAULT_START_VOLUME,
 };
 
 const FLOATING_MODES = new Set(['mini', 'floating', 'pip', 'background']);
@@ -6194,7 +6341,10 @@ function sanitizePlayerPreferences(
     ...DEFAULT_PLAYER_PREFERENCES,
     ...(stored ?? {}),
   };
-  preferences.volume = Math.min(1, Math.max(0, Number(preferences.volume) || 0));
+  // Unreadable falls back to full volume, not 0: a silent default looks exactly
+  // like broken audio and then gets saved as the viewer's choice (#52).
+  preferences.volume = sanitizeStoredVolume(preferences.volume);
+  preferences.startVolume = sanitizeStartVolume(preferences.startVolume);
   preferences.speed = Math.min(4, Math.max(0.25, Number(preferences.speed) || 1));
   preferences.muted = preferences.muted === true;
   // Same rule as volume, for the same reason: a scale of 0 renders nothing at
@@ -6365,9 +6515,11 @@ ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
 
 // Season and series downloads. Resolution runs here rather than in the
 // renderer so a long season survives the user navigating away mid-run.
+// Answers as soon as the batch is kept; lookups run in the background and
+// report on `download:batchProgress`, so the dialog can close at once.
 ipcMain.handle('download:startBatch', async (_, request: BatchDownloadRequest) => {
   try {
-    return { ok: true, progress: await batchDownloader.start(request) };
+    return { ok: true, progress: batchDownloader.start(request) };
   } catch (error) {
     return { ...fail(error), progress: null };
   }
@@ -6378,6 +6530,13 @@ ipcMain.handle('download:cancelBatch', async (_, batchId: string) =>
 );
 
 ipcMain.handle('download:getActiveBatches', async () => batchDownloader.getActive());
+ipcMain.handle('download:getBatches', async () => batchDownloader.getBatches());
+ipcMain.handle('download:pauseBatch', async (_, batchId: string) => batchDownloader.pause(batchId));
+ipcMain.handle('download:resumeBatch', async (_, batchId: string) => batchDownloader.resume(batchId));
+ipcMain.handle('download:retryBatch', async (_, batchId: string, keys?: string[]) =>
+  batchDownloader.retry(batchId, Array.isArray(keys) ? keys.filter((k) => typeof k === 'string') : undefined)
+);
+ipcMain.handle('download:dismissBatch', async (_, batchId: string) => batchDownloader.dismiss(batchId));
 
 ipcMain.handle('download:revealInFolder', async (_, targetPath?: string) => {
   const defaultDir = storage.downloadsDir();
@@ -8340,7 +8499,11 @@ const userDataAreas: ResetAreaDefinition[] = [
     description: 'How often each provider answered for you, used to rank them.',
     defaultSelected: true,
     count: () => null,
-    clear: () => providerAnalytics.reset(),
+    clear: () => {
+      providerAnalytics.reset();
+      // The viewer's own thumbs feed the same ranking.
+      communityFeedback.resetLocal();
+    },
   },
   {
     id: 'downloads',

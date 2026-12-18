@@ -86,6 +86,8 @@ export interface StoredPlayerPreferences {
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway?: boolean;
   wheelAction?: WheelAction;
+  /** Whether a video starts at the last volume or muted. */
+  startVolume?: 'last' | 'muted';
 }
 
 /**

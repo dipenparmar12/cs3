@@ -486,3 +486,77 @@ export interface PlaybackDiagnosticEvent {
   errorMessage?: string;
   ffmpegExitCode?: number;
 }
+
+// --- Media format support (issue #64) ---------------------------------------
+
+/** The seven ways a stream can fail to play even when another part of it is fine. */
+export type FormatCategory =
+  | 'container'
+  | 'video-codec'
+  | 'audio-codec'
+  | 'subtitle'
+  | 'protocol'
+  | 'video-technology'
+  | 'protection';
+
+/**
+ * Where one format stands on this machine.
+ *
+ * - `ready`: the tools here can read it and CS3 routes it today.
+ * - `unverified`: the tools here can read it, but nothing has played it
+ *   through CS3's own pipeline yet.
+ * - `conditional`: readable, but the result depends on hardware, the display,
+ *   the audio receiver or the engine that ends up playing it.
+ * - `missing`: CS3 would route it, but no media tool here has the decoder,
+ *   demuxer, protocol or filter it needs.
+ * - `not-integrated`: CS3 has no pipeline for it, whatever the tools can do.
+ * - `unknown`: the media tools it depends on were not found or did not answer.
+ */
+export type FormatStatus = 'ready' | 'unverified' | 'conditional' | 'missing' | 'not-integrated' | 'unknown';
+
+export type FormatPriority = 'P0' | 'P1' | 'P2' | 'P3';
+
+/** Which tool answered for a part of the inventory. */
+export type MediaToolName = 'ffmpeg' | 'mpv';
+
+export interface FormatSupportEntry {
+  id: string;
+  category: FormatCategory;
+  label: string;
+  status: FormatStatus;
+  /** Engines that would play it, in the order CS3 prefers them. */
+  engines: string[];
+  /** What else the outcome depends on, in plain words. */
+  dependsOn?: string;
+  /** The backlog priority from issue #64, where it names one. */
+  priority?: FormatPriority;
+  note?: string;
+  /** The tool names that satisfied the requirement, e.g. `ffmpeg:hevc`. */
+  foundIn: string[];
+  /** What was looked for and not found, e.g. `decoder vvc`. Empty unless `missing`. */
+  lacking: string[];
+  /** mpv's hardware decoders listed for this codec. Listed is not tested. */
+  hardwareDecoders?: string[];
+  /** Whether the renderer's `canPlayType` accepted it, where it was asked. */
+  browser?: boolean;
+}
+
+export interface MediaToolInventorySummary {
+  tool: MediaToolName;
+  path: string | null;
+  version: string | null;
+  /** False when the tool was absent or one of its answers timed out. */
+  complete: boolean;
+  counts: { decoders: number; demuxers: number; protocols: number; filters: number; hwaccels: number };
+  hwaccels: string[];
+}
+
+export interface FormatSupportReport {
+  generatedAt: string;
+  /** True when the inventory came from the cache rather than asking the tools now. */
+  cached: boolean;
+  tools: MediaToolInventorySummary[];
+  /** Whether the renderer's decoder record had been registered. */
+  browserMeasured: boolean;
+  entries: FormatSupportEntry[];
+}

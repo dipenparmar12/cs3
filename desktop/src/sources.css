@@ -14409,6 +14409,17 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .episode-picker__row .ui-check { min-width: 0; flex: 1; }
 .episode-picker__num { font-variant-numeric: tabular-nums; color: var(--text-muted); margin-right: 0.45rem; }
 .episode-picker__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.episode-picker__range { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.episode-picker__range > .ui-input { flex: 1 1 16rem; }
+.episode-picker__range-note { font-size: 0.8rem; color: var(--text-muted); }
+.episode-picker__status { flex: none; padding: 0.05rem 0.45rem; border-radius: 999px; font-size: 0.72rem; line-height: 1.5; white-space: nowrap; color: var(--text-muted); background: var(--surface-subtle); }
+.episode-picker__status--downloaded { color: var(--status-success); background: var(--status-success-bg); }
+.episode-picker__status--downloading,
+.episode-picker__status--queued { color: var(--accent-primary); background: var(--accent-subtle); }
+.episode-picker__status--failed,
+.episode-picker__status--missing { color: var(--status-error); background: var(--status-error-bg); }
+.episode-picker__status--paused { color: var(--status-warning); background: var(--status-warning-bg); }
+.episode-picker__more { display: flex; justify-content: center; padding: 0.4rem 0; }
 /* Source picker: one foldable section per provider, with single-line jump chips. */
 .source-picker__groups {
   display: flex;
@@ -14755,5 +14766,25 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .stale-sources__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stale-sources__badge { flex: 0 0 auto; font-size: 0.68rem; font-weight: 600; padding: 0.1rem 0.45rem; border-radius: 999px; border: 1px solid currentColor; letter-spacing: 0.02em; }
 .stale-sources__badge--neutral { color: var(--text-muted); }
-.stale-sources__badge--warning { color: var(--warning); }
-.stale-sources__badge--danger { color: var(--danger); }
+.stale-sources__badge--warning { color: var(--status-warning); }
+.stale-sources__badge--danger { color: var(--status-error); }
+
+/* Bulk download runs on the Downloads screen (downloads/BatchPanel.tsx). */
+.batch-panel { display: flex; flex-direction: column; gap: 0.5rem; }
+.batch-card { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem 0.85rem; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); }
+.batch-card__head { display: flex; align-items: center; gap: 0.65rem; min-width: 0; }
+.batch-card__icon { flex: none; display: inline-flex; color: var(--text-muted); }
+.batch-card--running .batch-card__icon { color: var(--accent-primary); }
+.batch-card--paused .batch-card__icon { color: var(--status-warning); }
+.batch-card--finished .batch-card__icon { color: var(--status-success); }
+.batch-card__titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.batch-card__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
+.batch-card__line { font-size: 0.8rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-card__actions { flex: none; display: flex; align-items: center; gap: 0.3rem; }
+.batch-card__bar { height: 4px; border-radius: 2px; background: var(--surface-sunken); overflow: hidden; }
+.batch-card__bar div { height: 100%; background: var(--accent-primary); transition: width 0.2s ease; }
+.batch-card--paused .batch-card__bar div { background: var(--status-warning); }
+.batch-card__failures { font-size: 0.8rem; color: var(--text-muted); }
+.batch-card__failures summary { cursor: pointer; color: var(--status-warning); }
+.batch-card__failures ul { margin: 0.35rem 0 0; padding-left: 1.1rem; max-height: 10rem; overflow: auto; }
+.batch-card__failures strong { color: var(--text-main); font-weight: 500; margin-right: 0.35rem; }
