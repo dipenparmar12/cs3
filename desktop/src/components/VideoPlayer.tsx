@@ -125,6 +125,7 @@ import { findResolutionVariants, findLanguageVariants, extractResolution, format
 import { isWindowFullScreen, setWindowFullScreen, toggleWindowFullScreen, useWindowFullScreen } from '../utils/useWindowFullScreen';
 import { recordedAudioChoice, wantedAudioLanguage as pickAudioLanguage } from '../utils/audioPreference';
 import { Button } from './ui';
+import { startingAudio } from './player/startVolume';
 
 interface VideoPlayerProps {
   onPlaySaved?: (target: ResumeTarget) => void;
@@ -3031,10 +3032,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const preferences = stored.preferences;
       // Clamped on the way in: this is the one volume that comes from a file
       // rather than from a control, so it is the one that can be anything.
-      const storedVolume = clampVolume(preferences.volume);
-      audioSettings.current = { volume: storedVolume, muted: preferences.muted };
-      setVolume(storedVolume);
-      setIsMuted(preferences.muted);
+      // `startingAudio` also applies the "start muted" choice (#52).
+      const start = startingAudio(preferences);
+      audioSettings.current = start;
+      setVolume(start.volume);
+      setIsMuted(start.muted);
       setSpeed(preferences.speed);
       if (preferences.subtitleLanguage) preferredSubtitleLanguage.current = preferences.subtitleLanguage;
       // An empty stored language is an explicit "Off", not an absence of choice.
