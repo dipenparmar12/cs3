@@ -647,6 +647,83 @@
   padding: 0 4px;
 }
 
+/* Resizable sidebar edge: drag to set the width, click to collapse or
+   expand. The hit area straddles the border so it is easy to grab; the
+   visible line only shows on hover, focus or while dragging. */
+.sidebar__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 8px;
+  z-index: 30;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.sidebar__resize-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.sidebar__resize:hover .sidebar__resize-line,
+.sidebar--resizing .sidebar__resize-line {
+  opacity: 0.55;
+}
+
+.sidebar__resize:focus-visible .sidebar__resize-line {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--control-focus-ring);
+}
+
+/* No width animation while the edge follows the pointer. */
+.sidebar.sidebar--resizing {
+  transition: none !important;
+}
+
+body.is-resizing-sidebar,
+body.is-resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* Narrow widths: labels shorten instead of wrapping. */
+.sidebar .sidebar-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collapsed: every service is listed, so the column scrolls. Keep the
+   scrollbar thin so the icons stay centred. */
+.sidebar--compact nav {
+  scrollbar-width: thin;
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
+}
+
+.sidebar--compact nav::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar--compact nav::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--border-subtle);
+}
+
+:root[data-motion="reduced"] .sidebar__resize-line {
+  transition: none;
+}
+
 /* F9: Contrast-safe neutral OTT mark with 2px brand indicator */
 .sidebar-ott-mark {
   display: inline-flex;
