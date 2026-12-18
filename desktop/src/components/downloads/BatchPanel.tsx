@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { AlertTriangle, CheckCircle2, Layers, Loader2, Pause, Play, RotateCw, X } from 'lucide-react';
 import type { BatchProgress } from '../../../electron/cs3/batchDownloader';
 import { Button } from '../ui';
-import { batchLine, mergeBatch, visibleBatches } from './batchView';
+import { batchLine, visibleBatches } from './batchView';
+import { useBatchDownloads, type BatchAction } from './useBatchDownloads';
 
 /**
  * Bulk downloads on the Downloads screen: one card per run, above the list.
@@ -18,49 +19,15 @@ export const BatchPanel: React.FC<{
   /** Hides runs the screen hides, such as adult titles with adult mode off. */
   hide?: (batch: BatchProgress) => boolean;
 }> = ({ hide }) => {
-  const [batches, setBatches] = useState<BatchProgress[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  useEffect(() => {
-    const api = window.cloudstream;
-    if (!api) return;
-    let live = true;
-    api
-      .getBatchDownloads()
-      .then((list) => live && setBatches(list))
-      .catch(() => undefined);
-    const off = api.onBatchProgress((next) => setBatches((prev) => mergeBatch(prev, next)));
-    return () => {
-      live = false;
-      off();
-    };
-  }, []);
-
+  const { batches, act, isBusy: busyFor } = useBatchDownloads();
   const shown = visibleBatches(batches).filter((b) => !hide?.(b));
   if (shown.length === 0) return null;
-
-  const act = async (batch: BatchProgress, action: 'pause' | 'resume' | 'retry' | 'cancel' | 'dismiss') => {
-    const api = window.cloudstream;
-    if (!api) return;
-    setBusy(`${batch.batchId}:${action}`);
-    try {
-      if (action === 'pause') await api.pauseBatchDownload(batch.batchId);
-      else if (action === 'resume') await api.resumeBatchDownload(batch.batchId);
-      else if (action === 'retry') await api.retryBatchDownload(batch.batchId);
-      else if (action === 'cancel') await api.cancelBatchDownload(batch.batchId);
-      else if (await api.dismissBatchDownload(batch.batchId)) {
-        setBatches((prev) => prev.filter((b) => b.batchId !== batch.batchId));
-      }
-    } finally {
-      setBusy(null);
-    }
-  };
 
   return (
     <section className="batch-panel" aria-label="Bulk downloads">
       {shown.map((batch) => {
         const percent = batch.total ? Math.round((batch.resolved / batch.total) * 100) : 100;
-        const isBusy = (action: string) => busy === `${batch.batchId}:${action}`;
+        const isBusy = (action: BatchAction) => busyFor(batch, action);
         return (
           <article key={batch.batchId} className={`batch-card batch-card--${batch.status}`}>
             <div className="batch-card__head">

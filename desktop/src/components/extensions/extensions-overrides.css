@@ -142,51 +142,6 @@
 .ext-updates__table { display: flex; flex-direction: column; min-height: 14rem; max-height: 60vh; }
 .ext-browse__table .dt__cards { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
 
-/* ---- Background activity window ----------------------------------------- */
-/* A small dialog: title bar on top (drag it to move), list, then a footer with
-   the bulk actions. Its spot comes from the component (inline right/bottom). */
-.ext-jobs--floating {
-  gap: 0; padding: 0; overflow: hidden; width: min(400px, calc(100vw - 2rem));
-  border: 1px solid var(--border-subtle, var(--border-color));
-  background: var(--popover-solid);
-  box-shadow: var(--shadow-popover);
-  backdrop-filter: none;
-  animation: ui-pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.ext-jobs--floating.ext-jobs--open { width: min(440px, calc(100vw - 2rem)); }
-.ext-jobs--floating.ext-jobs--busy { border-color: var(--border-subtle, var(--border-color)); }
-.ext-jobs--floating .ext-jobs__head {
-  gap: 0.45rem; padding: 0.4rem 0.4rem 0.4rem 0.5rem; min-height: 2.4rem;
-  cursor: grab; user-select: none; touch-action: none; color: var(--text-muted);
-}
-.ext-jobs--floating .ext-jobs__head:active { cursor: grabbing; }
-.ext-jobs__grip { color: var(--text-subtle); flex: 0 0 auto; }
-.ext-jobs__status { display: inline-flex; color: var(--accent-light); }
-.ext-jobs--floating:not(.ext-jobs--busy) .ext-jobs__status { color: var(--status-success); }
-.ext-jobs__status--failed, .ext-jobs--floating:not(.ext-jobs--busy) .ext-jobs__status--failed { color: var(--status-danger, #f87171); }
-.ext-jobs--floating .ext-jobs__summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ext-jobs__tools { display: inline-flex; align-items: center; gap: 0.1rem; flex: 0 0 auto; }
-.ext-jobs--floating .ext-jobs__list {
-  padding: 0.4rem; border-top: 1px solid var(--border-subtle, var(--border-color)); border-bottom: none;
-}
-.ext-jobs__foot {
-  display: flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.5rem 0.45rem 0.75rem;
-  border-top: 1px solid var(--border-subtle, var(--border-color));
-}
-.ext-jobs__foot .ext-jobs__hint { flex: 1; min-width: 0; }
-
-.ext-jobs-pill {
-  position: fixed; z-index: 50; display: inline-flex; align-items: center; gap: 0.4rem;
-  padding: 0.35rem 0.7rem; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--border-subtle, var(--border-color)); background: var(--popover-solid);
-  color: var(--text-main); font: inherit; font-size: 0.78rem; font-variant-numeric: tabular-nums;
-  box-shadow: var(--shadow-popover); animation: ui-pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.ext-jobs-pill svg { color: var(--status-success); }
-.ext-jobs-pill--busy svg { color: var(--accent-light); }
-.ext-jobs-pill--failed svg { color: var(--status-danger, #f87171); }
-.ext-jobs-pill:hover { border-color: var(--control-border-hover, var(--border-color)); }
-
 /* ---- Installed side panel ------------------------------------------------- */
 /* Kind as a quiet eyebrow in the top bar (was its own line), the status strip
    shared with Browse's panel, and chips that carry a flag or icon. */

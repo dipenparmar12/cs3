@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Download, Loader2, AlertTriangle, CheckCircle2, Minus } from 'lucide-react';
 import type { Episode } from '../types/api';
 import type { BatchProgress, QualityPolicy } from '../../electron/cs3/batchDownloader';
 import type { BatchLanguage, LanguagePolicy } from '../../electron/cs3/batchPlan';
@@ -26,9 +26,10 @@ import {
  *
  * Downloading a 100-episode series episode by episode means 100 source
  * searches and 100 picks. Here resolution and queueing happen in the main
- * process, so closing this panel, leaving the page or restarting the app does
- * not abandon the run: it is kept, and Downloads shows it with pause, resume,
- * retry and cancel. How many transfers run at once is the Downloads at once
+ * process, so minimising or closing this panel, leaving the page or
+ * restarting the app does not abandon the run: it is kept, the floating
+ * Bulk downloads window (downloads/BatchTray.tsx) follows it on every screen,
+ * and Downloads shows it with pause, resume, retry and cancel. How many transfers run at once is the Downloads at once
  * setting, set here too.
  */
 
@@ -259,7 +260,14 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
               <Button variant="ambient" onClick={cancel}>
                 Cancel remaining
               </Button>
-              <Button onClick={onClose}>Close</Button>
+              <Button
+                variant="prominent"
+                icon={Minus}
+                onClick={onClose}
+                title="Keep downloading in a small window in the corner while you use the app"
+              >
+                Minimise
+              </Button>
             </>
           ) : (
             <Button onClick={onClose}>{progress?.finished ? 'Done' : 'Cancel'}</Button>
@@ -423,8 +431,8 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
             </div>
             {!progress.finished && (
               <p className="modal__hint">
-                You can close this. Each episode joins Downloads once its source is found, {concurrency ?? 3} at a
-                time.
+                Minimise to keep using the app: the run carries on in a small window in the corner. Each episode
+                joins Downloads once its source is found, {concurrency ?? 3} at a time.
               </p>
             )}
 

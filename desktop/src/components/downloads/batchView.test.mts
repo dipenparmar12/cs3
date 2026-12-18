@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { batchLine, mergeBatch, visibleBatches } from './batchView.ts';
+import { batchLine, batchTrayState, mergeBatch, trayBatches, visibleBatches } from './batchView.ts';
 import type { BatchProgress } from '../../../electron/cs3/batchPlan.ts';
 
 function progress(over: Partial<BatchProgress> = {}): BatchProgress {
@@ -65,4 +65,46 @@ test('batchLine names the run language and counts episodes that fell back to ano
   assert.match(prefer, /1 in another language/);
   assert.match(prefer, /· Hindi$/);
   assert.match(batchLine(progress({ language: 'en', languagePolicy: 'only' })), /· only English$/);
+});
+
+test('trayBatches keeps runs still going and runs finished since the window mounted', () => {
+  const going = progress({ batchId: 'going' });
+  const paused = progress({ batchId: 'paused', status: 'paused' });
+  const old = progress({ batchId: 'old', finished: true, status: 'finished', finishedAt: 50 });
+  const fresh = progress({ batchId: 'fresh', finished: true, status: 'finished', finishedAt: 150 });
+  assert.deepEqual(trayBatches([old, going, fresh, paused], 100).map((b) => b.batchId).sort(), ['fresh', 'going', 'paused']);
+  // Nothing to show: an empty list, and only old finished runs.
+  assert.deepEqual(trayBatches([], 100), []);
+  assert.deepEqual(trayBatches([old], 100), []);
+});
+
+test('batchTrayState: one running run names the title and the progress', () => {
+  const state = batchTrayState([progress({ title: 'Campus Drivers', resolved: 12, total: 100, createdAt: 7 })]);
+  assert.equal(state.summary, 'Campus Drivers · finding sources 12 of 100');
+  assert.equal(state.tone, 'busy');
+  assert.equal(state.count, 88);
+  assert.equal(state.newest, 7);
+});
+
+test('batchTrayState: paused runs do not spin, several runs add up', () => {
+  const paused = batchTrayState([progress({ title: 'A', status: 'paused', resolved: 3, total: 10 })]);
+  assert.equal(paused.summary, 'A · paused at 3 of 10');
+  assert.equal(paused.tone, 'paused');
+  const two = batchTrayState([
+    progress({ batchId: 'a', resolved: 4, total: 10 }),
+    progress({ batchId: 'b', status: 'paused', resolved: 1, total: 5, failed: 2 }),
+  ]);
+  assert.equal(two.summary, '2 bulk downloads · 5 of 15 episodes · 2 not found');
+  assert.equal(two.tone, 'busy');
+  assert.equal(two.count, 10);
+});
+
+test('batchTrayState: finished runs say what was queued, failures turn it red', () => {
+  const ok = batchTrayState([progress({ title: 'A', finished: true, status: 'finished', queued: 9, resolved: 10, total: 10 })]);
+  assert.equal(ok.summary, 'A · 9 episodes queued');
+  assert.equal(ok.tone, 'done');
+  assert.equal(ok.count, 1);
+  const bad = batchTrayState([progress({ title: 'A', finished: true, status: 'finished', queued: 1, failed: 3 })]);
+  assert.equal(bad.summary, 'A · 1 episode queued · 3 not found');
+  assert.equal(bad.tone, 'failed');
 });

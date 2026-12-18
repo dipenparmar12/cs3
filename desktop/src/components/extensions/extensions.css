@@ -558,32 +558,7 @@
   overflow: hidden;
 }
 
-/* --- the background job tray --- */
-
-.ext-jobs {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-}
-.ext-jobs--busy { border-color: var(--accent-primary); }
-.ext-jobs__head { display: flex; align-items: center; gap: 0.5rem; color: var(--accent-light); }
-.ext-jobs__summary { font-size: 0.83rem; font-weight: 600; color: var(--text-main); }
-.ext-jobs__hint { font-size: 0.72rem; color: var(--text-subtle); }
-
-.ext-jobs__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 16rem;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
+/* --- job rows (the tray itself is FloatingTray, in styles/ui.css) --- */
 
 .ext-job {
   display: flex;
@@ -1158,41 +1133,6 @@
   border-radius: var(--radius-sm);
 }
 
-.ext-jobs--floating {
-  position: fixed;
-  right: 1.25rem;
-  bottom: 1rem;
-  z-index: 50;
-  width: auto;
-  max-width: min(440px, calc(100vw - 2.5rem));
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(10px);
-}
-
-.ext-jobs--floating.ext-jobs--open {
-  width: min(440px, calc(100vw - 2.5rem));
-}
-
-.ext-jobs--floating .ext-jobs__list {
-  max-height: min(320px, 45vh);
-  overflow-y: auto;
-  border-top: none;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.ext-jobs__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.ext-jobs__toggle:hover { color: var(--accent-light); }
 .ext-truncate {
   overflow: hidden;
   text-overflow: ellipsis;
