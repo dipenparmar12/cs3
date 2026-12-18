@@ -169,7 +169,8 @@ jobs:
       # same name is read too, since it was set as one on 2026-12-12.
       CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL || secrets.CS3_ANALYTICS_URL }}
       CS3_BUILD_ID: ${{ github.sha }}
-      CS3_DISTRIBUTION_CHANNEL: ${{ github.ref_type == 'tag' && 'github_release' || '' }}
+      # A tag push, or a beta that release.yml publishes (beta.yml calls it with publish).
+      CS3_DISTRIBUTION_CHANNEL: ${{ (github.ref_type == 'tag' || inputs.publish) && 'github_release' || '' }}
       # Code signing, from repository secrets only (docs/release/distribution.md).
       # Without them the build is unsigned: it is still published, with the
       # first-launch steps in .github/release-notes.md. `vars.REQUIRE_SIGNING ==
@@ -236,9 +237,13 @@ jobs:
           done
           node tools/package/build-installer.mjs --fast --arch ${{ matrix.arch }} --version "$VERSION"
       - name: Upload Sentry source maps
-        if: vars.CS3_SENTRY_DSN != '' && matrix.label == 'linux-x64'
+        if: vars.CS3_SENTRY_DSN != ''
         # Source maps only make crash reports readable; a Sentry outage or a bad
         # token must not hold back a release (v1.0.0 stopped here on a 401).
+        # Every build uploads its own: a Windows checkout (CRLF) or another
+        # path can change the bundles, and so their hashed names. The dist is
+        # <commit>.<platform>-<arch>, as the app reports it (sentryDist in
+        # electron/telemetry/diagnostics.ts).
         continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -252,9 +257,10 @@ jobs:
             echo '::warning::SENTRY_AUTH_TOKEN is missing. This build will not have production source maps in Sentry.'
             exit 0
           fi
+          DIST="$CS3_BUILD_ID.$(node -p process.platform)-${{ matrix.arch }}"
           CLI=(bunx --package @sentry/cli@4.8.0 sentry)
-          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist' dist
-          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist-electron' dist-electron
+          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$DIST" --url-prefix 'app:///dist' dist
+          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$DIST" --url-prefix 'app:///dist-electron' dist-electron
       # Windows signing through SignPath Foundation (free for open source),
       # once the repository variables name a SignPath project. The installer
       # and portable exe go up as one artifact; SignPath's artifact
