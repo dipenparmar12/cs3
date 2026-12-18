@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  compareValues, distinctValues, joinChoices, filterRows, invertSelection, nextSort, readSort,
+  choiceCounts, compareValues, distinctValues, joinChoices, filterRows, invertSelection, nextSort, readSort,
   readVisibleColumns, selectionWithin, sortRows, type ModelColumn,
 } from './tableModel.ts';
 
@@ -49,6 +49,39 @@ assert.deepEqual(
 assert.equal(filterRows([], cols, 'x', {}).length, 0);
 
 assert.deepEqual(distinctValues(rows, cols[1]), ['English', 'French']);
+
+// a multi-valued cell offers and matches each of its own values, never the joined text
+type Ext = { name: string; types: string[] };
+const typeCol: ModelColumn<Ext> = {
+  id: 'types',
+  value: (r) => r.types.join(', '),
+  values: (r) => r.types,
+  filter: 'select',
+};
+const exts: Ext[] = [
+  { name: 'A', types: ['Anime', 'Movies'] },
+  { name: 'B', types: ['Movies'] },
+  { name: 'C', types: [] },
+  { name: 'D', types: ['Anime', 'Anime'] },
+];
+assert.deepEqual(distinctValues(exts, typeCol), ['Anime', 'Movies']);
+assert.deepEqual(filterRows(exts, [typeCol], '', { types: 'Anime' }).map((r) => r.name), ['A', 'D']);
+assert.deepEqual(filterRows(exts, [typeCol], '', { types: 'Movies' }).map((r) => r.name), ['A', 'B']);
+assert.equal(filterRows(exts, [typeCol], '', { types: 'Anime, Movies' }).length, 0); // the joined text is not a choice
+assert.deepEqual(
+  filterRows(exts, [typeCol], '', { types: joinChoices(['Movies', 'Anime']) }).map((r) => r.name),
+  ['A', 'B', 'D']
+);
+// counts: a row counts once per value, however often it repeats it; empty cells count nowhere
+assert.deepEqual(choiceCounts(exts, typeCol), [
+  { value: 'Anime', count: 2 },
+  { value: 'Movies', count: 2 },
+]);
+assert.deepEqual(choiceCounts([], typeCol), []);
+assert.deepEqual(choiceCounts(rows, cols[1]), [
+  { value: 'English', count: 2 },
+  { value: 'French', count: 1 },
+]);
 
 // selection never reaches past what is shown
 const sel = new Set(['a', 'b', 'z']);

@@ -15,8 +15,10 @@
  *
  * ## Where the pieces come from
  *
- * `primitives`, `FilterBar`, `BulkActionBar`, `ProvenancePanel`,
- * `CompatibilityReport` and `useExtensionFilters` are the original components.
+ * `primitives`, `BulkActionBar`, `ProvenancePanel`, `CompatibilityReport`
+ * and `useExtensionFilters` are the original components. (`FilterBar`, the
+ * chip drawer above Browse, was replaced on 2026-12-18 by `ExtensionFilterMenus`
+ * in the table's Filters row, so every tab filters with the same menus.)
  * The container and the three views were reconstructed on 2026-08-21 after an
  * unanchored `extensions/` ignore rule meant they were never committed and
  * `App.tsx` imported a module no clone contained. Where the two overlapped the
@@ -39,7 +41,8 @@ import {
 } from 'lucide-react';
 import { useExtensionCatalog } from './useExtensionCatalog';
 import { useExtensionFilters } from './useExtensionFilters';
-import { FilterBar } from './FilterBar';
+import { ExtensionFilterMenus } from './ExtensionFilterMenus';
+import { browseFilterCount } from './extensionFacets';
 import { ExtensionUpdates } from '../ExtensionUpdates';
 import { Button, Dialog, Menu } from '../ui';
 import { AddRepositoryDialog } from './AddRepositoryDialog';
@@ -49,8 +52,6 @@ import { ExcludedTab } from './ExcludedTab';
 import { buildExcludedEntries, type ExcludedEntry } from './excludedModel';
 import {
   filterTree,
-  matchesLanguages,
-  matchesTags,
   planBulk,
   extKey,
   NO_FILTER,
@@ -71,7 +72,6 @@ import { useCatalogListings } from './useCatalogListings';
 import {
   describeExclusions,
   planCatalogInstall,
-  pluginMatches,
   type CatalogInstallPlan,
 } from './catalogInstall';
 import {
@@ -205,17 +205,17 @@ export const ExtensionsScreen: React.FC<{
     adult.allowed
   );
 
-  /**
-   * The stored plugin lists, read once a Browse search or filter narrows
-   * something — so the search reaches extensions nobody has installed, and
-   * "Install all" can act on them (`catalogInstall.ts`).
-   */
-  const browseNarrowed =
-    filters.state.query !== '' || filters.state.categories.size > 0 || filters.state.languages.size > 0;
   const [reviewingBulkInstall, setReviewingBulkInstall] = useState(false);
+  /**
+   * The stored plugin lists, so a Browse search reaches extensions nobody has
+   * installed, "Install all" can act on them (`catalogInstall.ts`), and a card
+   * can say how many extensions its repository lists.
+   */
   const catalogListings = useCatalogListings(
     state.official,
-    tab === 'all' || tab === 'excluded' || (tab === 'repositories' && browseNarrowed),
+    // Browse reads them always: a card says how many extensions a repository
+    // lists. Reading is a peek at what the main process already holds, no fetch.
+    tab === 'all' || tab === 'excluded' || tab === 'repositories',
     adult.allowed
   );
   const activeTargets = useMemo(
@@ -317,18 +317,6 @@ export const ExtensionsScreen: React.FC<{
     },
     [actions, refresh]
   );
-
-  const [invertMatch, setInvertMatch] = useState(false);
-
-  const hasSearchCriteria =
-    filters.state.query !== '' ||
-    filters.state.tags.size > 0 ||
-    filters.state.languages.size > 0 ||
-    filters.state.categories.size > 0;
-
-  useEffect(() => {
-    if (!hasSearchCriteria && invertMatch) setInvertMatch(false);
-  }, [hasSearchCriteria, invertMatch]);
 
   const inventoryAll = useMemo(
     () =>
@@ -504,8 +492,13 @@ export const ExtensionsScreen: React.FC<{
     [refresh]
   );
 
+  /**
+   * Installed's "Install the rest…": everything not yet installed from the
+   * repositories in the list. It used to read Browse's search text, which
+   * Installed does not show, so a word typed in Browse quietly shrank this
+   * plan on another tab. Installed's own search narrows its table, not this.
+   */
   const allInstallPlan = useMemo(() => {
-    const query = filters.state.query;
     const repositories = displayedRepositories.map((row) => {
       let plugins: SitePlugin[] | null = null;
       for (const address of [row.fetchUrl, ...row.aliases]) {
@@ -514,32 +507,17 @@ export const ExtensionsScreen: React.FC<{
           break;
         }
       }
-      if (invertMatch && hasSearchCriteria && Array.isArray(plugins)) {
-        plugins = plugins.filter((plugin) => {
-          if (query !== '' && pluginMatches(plugin, query)) return false;
-          if (filters.state.tags.size > 0 && matchesTags(plugin.tvTypes, filters.state.tags)) {
-            return false;
-          }
-          if (
-            filters.state.languages.size > 0 &&
-            matchesLanguages(plugin.language, filters.state.languages)
-          ) {
-            return false;
-          }
-          return true;
-        });
-      }
       return {
         url: row.fetchUrl || row.url,
         name: row.name,
-        matchedItself: invertMatch ? true : query === '' || row.matchedItself,
+        matchedItself: true,
         plugins,
         disabled: Boolean(row.installed && row.installedRepository?.enabled === false),
       };
     });
     return planCatalogInstall({
       repositories,
-      query: invertMatch ? '' : query,
+      query: '',
       installed: installedNames,
       active: activeTargets,
       adultAllowed: adult.allowed,
@@ -550,11 +528,6 @@ export const ExtensionsScreen: React.FC<{
   }, [
     displayedRepositories,
     catalogListings,
-    filters.state.query,
-    filters.state.tags,
-    filters.state.languages,
-    invertMatch,
-    hasSearchCriteria,
     installedNames,
     activeTargets,
     adult.allowed,
@@ -715,7 +688,7 @@ export const ExtensionsScreen: React.FC<{
   }, []);
 
   return (
-    <div className={`ext-screen${tab === 'all' ? ' ext-screen--all' : ''}`}>
+    <div className={`ext-screen${tab === 'all' || tab === 'repositories' ? ' ext-screen--fill' : ''}`}>
       <header className="ext-header">
         <div className="ext-header__title">
           <Boxes size={18} />
@@ -847,29 +820,6 @@ export const ExtensionsScreen: React.FC<{
           </div>
         </button>
       </nav>
-
-      {tab === 'repositories' && (
-        <FilterBar
-          query={filters.query}
-          onQuery={filters.setQuery}
-          status={filters.status}
-          onStatus={filters.setStatus}
-          tags={filters.tags}
-          onToggleTag={filters.toggleTag}
-          languages={filters.languages}
-          onToggleLanguage={filters.toggleLanguage}
-          categories={filters.categories}
-          onToggleCategory={filters.toggleCategory}
-          facets={filters.facets}
-          activeCount={filters.activeCount}
-          onReset={() => {
-            setInvertMatch(false);
-            filters.reset();
-          }}
-          showCategories={true}
-          scope={tab === 'repositories' ? 'repositories' : 'all'}
-        />
-      )}
 
       {tab === 'all' ? (
         <>
@@ -1053,6 +1003,10 @@ export const ExtensionsScreen: React.FC<{
           installed={state.installedRepositories}
           adultAllowed={adult.allowed}
           filters={filters.state}
+          search={{ value: filters.query, onChange: filters.setQuery }}
+          filterControls={<ExtensionFilterMenus filters={filters} />}
+          filterCount={browseFilterCount(filters)}
+          onClearFilters={filters.reset}
           busy={busy}
           jobFor={jobs.jobFor}
           jobsForRepository={jobs.jobsForRepository}
