@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
-import { Ban, Download, ExternalLink, Headphones, Layers, Minimize2, Pause, PictureInPicture2, Play, Plus, RefreshCw, Rows3, SkipForward, Volume2, Wand2, Zap, X } from 'lucide-react';
+import { Ban, Download, ExternalLink, Headphones, Layers, Minimize2, Pause, PictureInPicture2, Play, Plus, RefreshCw, Rows3, SkipForward, Volume2, VolumeX, Wand2, Zap, X } from 'lucide-react';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import { SettingGroup, SettingRow } from './settings/SettingRow';
@@ -20,6 +20,7 @@ type NativePolicy = 'off' | 'auto' | 'aggressive';
 type FloatingMode = 'mini' | 'floating' | 'pip' | 'background';
 type BackgroundPlayback = 'continue' | 'audio-only' | 'pause';
 type WheelAction = 'volume' | 'seek';
+type StartVolume = 'last' | 'muted';
 
 /**
  * Plain-language names for the stored values.
@@ -50,6 +51,7 @@ export const PlayerSettings: React.FC = () => {
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [floatWhenAway, setFloatWhenAway] = useState(true);
   const [wheelAction, setWheelAction] = useState<WheelAction>('volume');
+  const [startVolume, setStartVolume] = useState<StartVolume>('last');
 
   useEffect(() => {
     void window.cloudstream?.getPlayerPreferences().then((stored) => {
@@ -59,6 +61,7 @@ export const PlayerSettings: React.FC = () => {
       setAlwaysOnTop(stored.preferences.alwaysOnTop === true);
       setFloatWhenAway(stored.preferences.floatWhenAway !== false);
       setWheelAction(stored.preferences.wheelAction ?? 'volume');
+      setStartVolume(stored.preferences.startVolume === 'muted' ? 'muted' : 'last');
     });
   }, []);
 
@@ -73,12 +76,14 @@ export const PlayerSettings: React.FC = () => {
     alwaysOnTop?: boolean;
     floatWhenAway?: boolean;
     wheelAction?: WheelAction;
+    startVolume?: StartVolume;
   }) => {
     if (patch.floatingMode !== undefined) setFloatingMode(patch.floatingMode);
     if (patch.backgroundPlayback !== undefined) setBackgroundPlayback(patch.backgroundPlayback);
     if (patch.alwaysOnTop !== undefined) setAlwaysOnTop(patch.alwaysOnTop);
     if (patch.floatWhenAway !== undefined) setFloatWhenAway(patch.floatWhenAway);
     if (patch.wheelAction !== undefined) setWheelAction(patch.wheelAction);
+    if (patch.startVolume !== undefined) setStartVolume(patch.startVolume);
     await window.cloudstream?.setPlayerPreferences(patch);
   };
 
@@ -316,6 +321,23 @@ export const PlayerSettings: React.FC = () => {
             options={[
               { value: 'volume', label: 'Volume', icon: <Volume2 size={18} /> },
               { value: 'seek', label: 'Skip', icon: <SkipForward size={18} /> },
+            ]}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Volume when a video starts"
+          description="Start at the volume you left the last video on, or start every video muted."
+          keywords="volume start startup muted mute remember last level sound"
+          hint="Muted keeps your last volume, so unmuting brings it back."
+        >
+          <ChoiceCards<StartVolume>
+            label="Volume when a video starts"
+            value={startVolume}
+            onChange={(value) => void saveFloating({ startVolume: value })}
+            options={[
+              { value: 'last', label: 'Last volume', icon: <Volume2 size={18} /> },
+              { value: 'muted', label: 'Muted', icon: <VolumeX size={18} /> },
             ]}
           />
         </SettingRow>
