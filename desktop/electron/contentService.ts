@@ -1504,6 +1504,13 @@ export class ContentService {
     const indexerScope = this.scope.resolveIndexers(indexers.map((c) => c.id));
     const eligibleIndexers = new Set(indexerScope.allowed);
     const origin = parseExtensionUrl(base)?.provider;
+    /**
+     * The provider the viewer opened this title from: a search row, a bookmark,
+     * a revisit (issue #80). It gets the first attempt, ahead of whatever played
+     * last or answered before; cached and remembered sources are fallbacks.
+     * Only a provider the viewer still has enabled and in scope counts.
+     */
+    const selectedProvider = origin && !request.onlyOrigin && (await providers()).includes(origin) ? origin : undefined;
     if (!options.bypassCache) {
       const peekBuckets = () => {
         const narrow = this.cache.peek(base, season, episode);
@@ -1538,7 +1545,7 @@ export class ContentService {
             }
           }
         }
-        return orderStaleProviders([...names], lastPlayed?.provider);
+        return orderStaleProviders([...names], lastPlayed?.provider, selectedProvider);
       };
 
       if (!buckets.some((bucket) => bucket.fresh.length) && buckets.some((bucket) => bucket.expired.length) && !standalone) {
@@ -1568,19 +1575,32 @@ export class ContentService {
         };
         const seen = new Set<string>();
         const sources = cached.filter((s) => usable(s) && permitted(s) && !seen.has(s.infoHash) && seen.add(s.infoHash));
-        // Evidence outranks discovery order: what played last, then whatever has
-        // played before, then the rest as they were ranked.
+        const fromSelected = (source: TorrentResult) =>
+          source.indexerId === 'extension' && source.providerName === selectedProvider;
+        /*
+         * Cached sources from other providers do not stand in for the one the
+         * viewer opened. When none of the cache is that provider's and it has
+         * not already said it has nothing, it is asked first; if it fails, the
+         * widening reads this same cache as its fallback.
+         */
+        const prior = selectedProvider ? answers.get(selectedProvider) : undefined;
+        const askSelectedFirst = Boolean(selectedProvider) && requestedScope === 'origin' &&
+          !sources.some(fromSelected) && (!prior || prior.outcome === 'sources');
+        // The selected provider's own sources lead. Then evidence outranks
+        // discovery order: what played last, then whatever has played before,
+        // then the rest as they were ordered.
         const proven = (source: TorrentResult) =>
           source.infoHash === lastPlayed?.hash
             ? 2
             : buckets.some((bucket) => bucket.lifecycle?.[source.infoHash] === 'previously-played') ? 1 : 0;
+        const lead = (source: TorrentResult) => (fromSelected(source) ? 3 : 0) + proven(source);
         // Reliability first, so the order the session auto-starts from (this
         // progress event) is the same one the final answer carries.
         const judged = applyReliability(sources, this.reliabilityInput(buckets))
           .map((source) => (proven(source) > 0 ? { ...source, lifecycle: 'previously-played' as const } : source));
         sources.splice(0, sources.length, ...judged);
-        sources.sort((a, b) => proven(b) - proven(a));
-        if (sources.length) {
+        sources.sort((a, b) => lead(b) - lead(a));
+        if (sources.length && !askSelectedFirst) {
           const hasBroad = broad.fresh.some((s) => seen.has(s.infoHash));
           const coverage = providerCoverage(eligible, answers);
           // Refresh the rest in the background; the last provider that played
@@ -1980,7 +2000,9 @@ export class ContentService {
     const ranked = this.plugins.rankForSearch(broad ? eligible : [...routes.keys()]);
     // Break close ranking ties in favour of providers declaring the requested
     // category. Unsupported or absent declarations are common, never a veto.
-    if (work.type) {
+    // Only when scores order the search: the default is the configured order,
+    // left as the viewer set it (issue #80).
+    if (work.type && this.plugins.isSearchOrderScored()) {
       const typed = new Set(this.plugins.getProviders().filter((p) => p.supportedTypes.includes(work.type!)).map((p) => p.name));
       for (let i = 0; i < ranked.length; i += 5) {
         const group = ranked.slice(i, i + 5).sort((a, b) => Number(typed.has(b)) - Number(typed.has(a)));
@@ -1988,7 +2010,7 @@ export class ContentService {
       }
     }
     const selection = planSourceDiscovery({
-      ranked, played, routes, answers,
+      ranked, played, routes, answers, selected: selectedProvider,
       continuation: options.escalated ? (request.exhaustive ? 'all' : 'auto') : request.continuation,
       exhaustive: request.exhaustive, refresh: options.bypassCache && !options.escalated,
       concurrency: this.plugins.searchConcurrency(),

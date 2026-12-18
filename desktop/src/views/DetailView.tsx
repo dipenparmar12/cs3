@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { originNameFor } from '../utils/originName';
 import { useSessionState } from '../utils/useSessionState';
+import { selectedProviderOf } from '../utils/sourceFilter';
 import type { PlaybackPreferences, StoredSource } from '../types/library';
 import {
   Play, ArrowLeft, Loader2, AlertTriangle, ListVideo, Search, Sparkles, Tv, ChevronsDownUp, ChevronsUpDown,
@@ -2350,6 +2351,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
         onRefreshOrigin={(origin) => void refreshSources(false, origin)}
         onRemoveOrigin={(origin) => void refreshSources(false, origin, true)}
         refreshingOrigin={discovery?.refreshingOrigin}
+        leadOrigin={selectedProviderOf(pendingEpisode?.url ?? detail.url)}
         onClearCache={() => void clearCachedSources()}
         notice={pickerNotice}
         onWiden={(count) => void refreshSources(count ?? true)}

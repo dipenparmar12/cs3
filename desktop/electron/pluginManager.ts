@@ -948,6 +948,8 @@ export class PluginManager {
    * which is what it was before. See `cs3/searchOrder.ts`.
    */
   private searchOrder: ((names: string[]) => string[]) | null = null;
+  /** Whether measured scores, not just the viewer's pins, order a search. Off by default. */
+  private searchOrderScored: () => boolean = () => false;
 
   /**
    * How many searches are running, so the warm-up can stay out of their way.
@@ -3758,6 +3760,19 @@ export class PluginManager {
    * is what keeps the extensions screen authoritative over the scope picker.
    */
   /** The enabled providers (narrowed to `only`), best first: the order a search asks them in. */
+  public setSearchOrderScored(scored: () => boolean): void {
+    this.searchOrderScored = scored;
+  }
+
+  /** True only when the viewer let analytics shape ranking (Settings); the default is the configured order. */
+  public isSearchOrderScored(): boolean {
+    try {
+      return this.searchOrderScored();
+    } catch {
+      return false;
+    }
+  }
+
   public rankForSearch(only?: string[]): string[] {
     return applySearchOrder(this.enabledProviderNames(only), this.searchOrder);
   }

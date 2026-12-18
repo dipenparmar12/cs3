@@ -46,6 +46,12 @@ export function planSourceDiscovery(input: {
   played: string[];
   routes: ReadonlyMap<string, string>;
   answers: ReadonlyMap<string, ProviderAttempt>;
+  /**
+   * The provider the viewer opened this title from (a search row, a bookmark,
+   * a revisit). It is asked before anything history or cache would prefer;
+   * once it has answered without a source the walk moves on to the rest.
+   */
+  selected?: string;
   continuation?: 'auto' | SearchExpansion;
   exhaustive?: boolean;
   refresh?: boolean;
@@ -66,8 +72,10 @@ export function planSourceDiscovery(input: {
   // single catalogue RPC, including in an explicit exhaustive search.
   const known = ranked.filter((name) => routes.has(name));
   const firstBatch = known.length ? Math.min(known.length, initial) : initial;
+  const selected = input.selected && ranked.includes(input.selected) ? [input.selected] : [];
   const batches = planDiscoveryWalk({
-    ranked, preferred: [...input.played.filter((name) => routes.has(name)), ...known, ...preferred], firstBatch,
+    ranked, preferred: [...selected, ...input.played.filter((name) => routes.has(name)), ...known, ...preferred],
+    firstBatch: Math.max(firstBatch, selected.length),
     batchSize: known.length ? initial : undefined,
   });
   return { batches, automatic, limit };

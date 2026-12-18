@@ -7,9 +7,12 @@
  */
 
 /** The provider that last played first; everything else keeps its order. */
-export function orderStaleProviders(names: string[], lastPlayed?: string): string[] {
-  if (!lastPlayed) return names;
-  return [...names].sort((a, b) => Number(b === lastPlayed) - Number(a === lastPlayed));
+export function orderStaleProviders(names: string[], lastPlayed?: string, selected?: string): string[] {
+  if (!lastPlayed && !selected) return names;
+  // The provider the viewer opened the title from goes before the one that
+  // played last: a past success elsewhere does not override their choice.
+  const rank = (name: string) => (name === selected ? 2 : name === lastPlayed ? 1 : 0);
+  return [...names].sort((a, b) => rank(b) - rank(a));
 }
 
 /**
