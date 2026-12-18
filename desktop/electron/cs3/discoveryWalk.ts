@@ -70,7 +70,12 @@ export function planSourceDiscovery(input: {
   const limit = typeof continuation === 'number' ? continuation : automatic ? maximum : ranked.length;
   // A saved address can be refreshed directly. Give it a chance before a
   // single catalogue RPC, including in an explicit exhaustive search.
-  const known = ranked.filter((name) => routes.has(name));
+  // In the routes' own order, not the ranking's: the opened page first, then
+  // its merged copies, then the other rows the search screen showed it from.
+  // That order is evidence about this work; the ranking (now shuffled by
+  // default) is not.
+  const asked = new Set(ranked);
+  const known = [...routes.keys()].filter((name) => asked.has(name));
   const firstBatch = known.length ? Math.min(known.length, initial) : initial;
   const selected = input.selected && ranked.includes(input.selected) ? [input.selected] : [];
   const batches = planDiscoveryWalk({

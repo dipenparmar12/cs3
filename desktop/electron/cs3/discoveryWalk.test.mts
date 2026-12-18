@@ -142,3 +142,16 @@ test('a selected provider outside the eligible list is not added', () => {
   });
   assert.deepEqual(plan.batches.flat().sort(), ['A', 'B']);
 });
+
+// dpn, Dec 18: after the opened provider, the other providers the search
+// screen showed the title from are asked in the screen's order, whatever the
+// (shuffled) ranking says.
+test('known pages are asked in the order they were found, not the ranking order', () => {
+  const routes = new Map([['HDMovies4', 'cs3ext://HDMovies4/a'], ['UHDMovies', 'cs3ext://UHDMovies/a'], ['Castle', 'cs3ext://Castle/a']]);
+  const plan = planSourceDiscovery({
+    ranked: ['Castle', 'Other', 'UHDMovies', 'HDMovies4', 'More'], played: [], routes, answers: new Map(),
+    selected: 'HDMovies4', concurrency: 8,
+  });
+  assert.deepEqual(plan.batches.flat().slice(0, 3), ['HDMovies4', 'UHDMovies', 'Castle']);
+  assert.deepEqual(plan.batches.flat().sort(), ['Castle', 'HDMovies4', 'More', 'Other', 'UHDMovies']);
+});

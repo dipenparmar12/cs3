@@ -192,7 +192,8 @@ import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
 import { CommunityFeedback } from './cs3/community/communityFeedback.ts';
 import { parseEndpoint, SupabaseTransport } from './cs3/community/communityTransport.ts';
-import { exploreProviders } from './cs3/searchOrder.ts';
+import { exploreProviders, shuffleProviders } from './cs3/searchOrder.ts';
+import { DEFAULT_PROVIDER_ORDER, PROVIDER_ORDER_KEY, providerOrderOf } from '../src/types/api';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
 import {
@@ -1009,9 +1010,16 @@ contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap
  * can cost a little latency and can never quietly shrink a search.
  */
 pluginManager.setSearchOrder((names) => {
-  const ranked = providerRanking.rank(names);
   const settings = providerAnalytics.getSettings();
-  if (!settings.enabled || !settings.applyToRanking) return ranked;
+  const scored = settings.enabled && settings.applyToRanking;
+  // Unscored, the configured order is install order: the same few providers
+  // took the first lanes of every search. Shuffle (the default) deals a new
+  // order each time; pins and blocks keep their places either way.
+  if (!scored && providerOrderOf(datastore.getString(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER, true)) === 'shuffle') {
+    return shuffleProviders(names, (name) => providerAnalytics.getPreference(name));
+  }
+  const ranked = providerRanking.rank(names);
+  if (!scored) return ranked;
   return exploreProviders(ranked, (name) => {
     if (providerAnalytics.getPreference(name)) return 'fixed';
     const record = providerAnalytics.get(name);
