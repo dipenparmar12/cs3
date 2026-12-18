@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   choiceCounts, compareValues, distinctValues, joinChoices, filterRows, invertSelection, nextSort, readSort,
   readVisibleColumns, selectionWithin, sortRows, type ModelColumn,
+  inferFilter, matchesText, parseNumberQuery, resolveFilters,
 } from './tableModel.ts';
 
 type Row = { name: string; lang: string | null; n: number | null };
@@ -95,4 +96,43 @@ assert.deepEqual(readVisibleColumns('junk', ['name', 'lang'], ['name'], ['name',
 assert.deepEqual(readVisibleColumns('[]', ['name', 'lang'], [], ['lang']), ['lang']);
 assert.deepEqual(readSort('{"by":"gone","order":"asc"}', ['name'], { by: 'name', order: 'desc' }), { by: 'name', order: 'desc' });
 assert.deepEqual(readSort('{"by":"name","order":"asc"}', ['name'], null), { by: 'name', order: 'asc' });
+// every column with values gets a filter when its definition does not name one
+const auto: ModelColumn<Row>[] = [
+  { id: 'name', value: (r) => r.name },
+  { id: 'lang', value: (r) => r.lang },
+  { id: 'n', value: (r) => r.n },
+  { id: 'act', value: () => null },
+  { id: 'off', value: (r) => r.name, filter: false },
+];
+const many = Array.from({ length: 20 }, (_, i) => ({ name: `Repo ${i}`, lang: i % 2 ? 'English' : 'Hindi', n: i }));
+assert.equal(inferFilter(auto[0], many), 'text'); // names: many distinct values, free text
+assert.equal(inferFilter(auto[1], many), 'select'); // a few repeated labels: a multi-select
+assert.equal(inferFilter(auto[2], many), 'text'); // numbers: free text with comparisons
+assert.equal(inferFilter(auto[3], many), undefined); // a column of buttons: no filter
+assert.equal(inferFilter(auto[4], many), undefined); // opted out
+assert.equal(inferFilter({ id: 'v', value: (r: Row) => `v1.${r.n}` }, rows), 'text'); // versions
+assert.equal(inferFilter({ id: 'u', value: () => 'https://x.io/repo.json' }, rows), 'text'); // addresses
+assert.equal(inferFilter({ id: 't', value: () => 'x', values: () => ['a'] }, rows), 'select'); // multi-valued
+assert.equal(inferFilter(cols[1], []), 'select'); // a stated kind stands, even with no rows yet
+// the inferred kind drives matching: a select matches whole choices, a text box substrings
+const resolved = resolveFilters(auto, many);
+assert.deepEqual(filterRows(many, resolved, '', { lang: 'Hindi' }).length, 10);
+assert.deepEqual(filterRows(many, resolved, '', { name: 'repo 1' }).map((r) => r.name).slice(0, 2), ['Repo 1', 'Repo 10']);
+// filters on several columns combine
+assert.deepEqual(filterRows(many, resolved, '', { lang: 'English', n: '>15' }).map((r) => r.n), [17, 19]);
+assert.equal(filterRows(many, resolved, '', { off: 'zzz' }).length, 20); // an opted-out column never filters
+
+// number comparisons in a text filter
+assert.deepEqual(parseNumberQuery('>2'), { op: '>', n: 2 });
+assert.deepEqual(parseNumberQuery(' <= 10 '), { op: '<=', n: 10 });
+assert.deepEqual(parseNumberQuery('5-1'), { op: 'range', min: 1, max: 5 });
+assert.deepEqual(parseNumberQuery('1..5'), { op: 'range', min: 1, max: 5 });
+assert.equal(parseNumberQuery('abc'), null);
+assert.equal(matchesText(3, '>2'), true);
+assert.equal(matchesText(2, '>2'), false);
+assert.equal(matchesText(4, '1-5'), true);
+assert.equal(matchesText(12, '1'), true); // plain digits stay a substring: "1" finds 12
+assert.equal(matchesText(null, '>2'), false);
+assert.equal(matchesText('Café', 'cafe'), true);
+assert.equal(matchesText('a-b', 'a-b'), true); // a dash in text is not a range
 console.log('tableModel: ok');

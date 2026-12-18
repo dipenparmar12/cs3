@@ -558,13 +558,15 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                 id: 'size',
                 label: 'Size',
                 align: 'right',
-                value: (u) => u.fileSize ?? null,
+                // In KB, as shown, so a filter like ">500" means what it reads.
+                value: (u) => (u.fileSize ? Math.round(u.fileSize / 1024) : null),
                 render: (u) => (u.fileSize ? `${(u.fileSize / 1024).toFixed(0)} KB` : '—'),
               },
               {
                 id: 'act',
                 label: '',
                 sortable: false,
+                filter: false,
                 align: 'right',
                 value: () => '',
                 render: (u) => (
