@@ -19,6 +19,7 @@ import type {
 } from '../../types/analytics';
 import { SettingGroup, SettingMore, SettingRow } from './SettingRow';
 import { ConfirmButton } from './ConfirmButton';
+import { CommunityRatingsGroup } from './CommunityRatingsGroup';
 import { Button, Switch } from '../ui';
 
 /** Rows shown before "Show all": enough to see the order, short enough to scan. */
@@ -205,6 +206,8 @@ export const ProviderRankingPanel: React.FC = () => {
           </ConfirmButton>
         </SettingRow>
       </SettingGroup>
+
+      <CommunityRatingsGroup onSay={say} />
 
       {/* --- recommendations --------------------------------------------- */}
       {recommendations.length > 0 && (

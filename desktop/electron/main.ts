@@ -190,6 +190,8 @@ import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
 import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
+import { CommunityFeedback } from './cs3/community/communityFeedback.ts';
+import { parseEndpoint, SupabaseTransport } from './cs3/community/communityTransport.ts';
 import { exploreProviders } from './cs3/searchOrder.ts';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
@@ -941,6 +943,38 @@ const providerAnalytics = new ProviderAnalytics();
 const providerRanking = new ProviderRanking(providerAnalytics);
 
 /**
+ * Community source ratings (issue #38): the viewer's thumbs, and, only when
+ * they choose, counts shared with and read from the project's Supabase. A
+ * build without `CS3_COMMUNITY_URL`/`CS3_COMMUNITY_KEY` keeps every vote local.
+ */
+declare const __CS3_COMMUNITY__: { url: string; key: string };
+const communityEndpoint = smokeTestRequested ? null : parseEndpoint(__CS3_COMMUNITY__.url, __CS3_COMMUNITY__.key);
+const communityFeedback = new CommunityFeedback({
+  directory: app.getPath('userData'),
+  transport: communityEndpoint ? new SupabaseTransport(communityEndpoint) : null,
+  // The same gate as telemetry: incognito, or the adult-content setting.
+  isPrivate: () => isPrivateSession() || runAsProfile(activeProfileId(), () =>
+    isPrivateSession() || bootstrap.isAdultAllowed()),
+  appVersion: app.getVersion(),
+  platform: ['win32', 'darwin', 'linux'].includes(process.platform)
+    ? process.platform as 'win32' | 'darwin' | 'linux' : 'other',
+});
+// Only what the local ranking already trusts is shared (see `onObserve`).
+providerAnalytics.onObserve((record, stage, outcome) =>
+  communityFeedback.observeOutcome(record.provider, stage, outcome, {
+    extension: record.extensionInternalName,
+    repository: record.repositoryId,
+  }));
+if (communityEndpoint) {
+  const tick = () => {
+    void communityFeedback.send().catch(() => undefined);
+    void communityFeedback.refreshRatings().catch(() => undefined);
+  };
+  setTimeout(tick, 60_000).unref();
+  setInterval(tick, 30 * 60_000).unref();
+}
+
+/**
  * The maintainer's own health flag, quoted into the ranking.
  *
  * Read live from the install records rather than snapshotted, so an extension
@@ -962,6 +996,9 @@ providerRanking.setContext({
       ?.language,
   // The first-run region choice orders providers too, not only what is installed.
   viewerLanguages: () => wantedLanguages(bootstrap.getRegionState().selected),
+  viewerVotes: (provider) => communityFeedback.viewerVotes(provider),
+  community: (provider, extension) => communityFeedback.community(provider, extension),
+  communityEnabled: () => communityFeedback.getSettings().useCommunity,
 });
 contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap.getRegionState().selected));
 
@@ -2420,7 +2457,12 @@ app.whenReady().then(async () => {
 
   // The player renders from these snapshots, so they must keep flowing for the
   // whole life of a session — source discovery, failover and switching alike.
-  playbackSessions.onVerdict((provider, verdict) => providerAnalytics.observeValidation(provider, verdict));
+  playbackSessions.onVerdict((provider, verdict) => {
+    providerAnalytics.observeValidation(provider, verdict);
+    // Confirmed "not this title" is the one verdict about what played, not
+    // whether it played: shared as the community's wrong-media signal.
+    if (verdict === 'confirmed-mismatch') communityFeedback.observeImplicit(provider, 'clip');
+  });
   playbackSessions.setNotifier((snapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('playback:update', snapshot);
@@ -2684,6 +2726,7 @@ async function shutdownServices(): Promise<void> {
   datastore.flushSync();
   diagnostics.flush();
   providerAnalytics.flush();
+  communityFeedback.flushToDisk();
   // The pages opened in the last few seconds of a session are the ones most
   // likely to be reopened in the first few of the next.
   pageSnapshots.flush();
@@ -3992,6 +4035,66 @@ ipcMain.handle('analytics:reset', async (_, provider?: string) => {
   if (provider) providerAnalytics.resetProvider(provider);
   else providerAnalytics.reset();
   return { ok: true };
+});
+
+/**
+ * Community source ratings (issue #38). Every channel answers even when the
+ * build has no community service: votes still count locally.
+ */
+ipcMain.handle('community:getState', async () => ({ ok: true, state: communityFeedback.state() }));
+
+ipcMain.handle('community:setSettings', async (_, next: unknown) => {
+  const input = next && typeof next === 'object' ? (next as Record<string, unknown>) : {};
+  const settings = communityFeedback.setSettings({
+    share: typeof input.share === 'boolean' ? input.share : undefined,
+    useCommunity: typeof input.useCommunity === 'boolean' ? input.useCommunity : undefined,
+    asked: typeof input.asked === 'boolean' ? input.asked : undefined,
+  });
+  if (settings.useCommunity) void communityFeedback.refreshRatings().catch(() => undefined);
+  return { ok: true, settings };
+});
+
+ipcMain.handle('community:rate', async (_, input: unknown) => {
+  const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const provider = typeof value.provider === 'string' ? value.provider : '';
+  const record = provider ? providerAnalytics.get(provider) : undefined;
+  return communityFeedback.rate(
+    {
+      provider,
+      work: typeof value.work === 'string' ? value.work : '',
+      vote: value.vote === 'up' || value.vote === 'down' ? value.vote : (undefined as never),
+      reason: value.reason as never,
+      content: value.content as never,
+    },
+    { extension: record?.extensionInternalName, repository: record?.repositoryId }
+  );
+});
+
+ipcMain.handle('community:hasRated', async (_, provider: unknown, work: unknown) => ({
+  ok: true,
+  vote: typeof provider === 'string' && typeof work === 'string' ? communityFeedback.hasRated(provider, work) : null,
+}));
+
+ipcMain.handle('community:observe', async (_, provider: unknown, signal: unknown, content: unknown) => {
+  if (typeof provider !== 'string' || (signal !== 'engaged' && signal !== 'abandoned' && signal !== 'clip')) {
+    return { ok: false };
+  }
+  const record = providerAnalytics.get(provider);
+  communityFeedback.observeImplicit(
+    provider,
+    signal,
+    { extension: record?.extensionInternalName, repository: record?.repositoryId },
+    content as never
+  );
+  return { ok: true };
+});
+
+/** `identity`: a new random installation id. `local`: forget own votes and the queue. */
+ipcMain.handle('community:reset', async (_, kind: unknown) => {
+  if (kind === 'identity') communityFeedback.resetIdentity();
+  else if (kind === 'local') communityFeedback.resetLocal();
+  else return { ok: false };
+  return { ok: true, state: communityFeedback.state() };
 });
 
 ipcMain.handle('analytics:applyAutoEnable', async () => {
@@ -8388,7 +8491,11 @@ const userDataAreas: ResetAreaDefinition[] = [
     description: 'How often each provider answered for you, used to rank them.',
     defaultSelected: true,
     count: () => null,
-    clear: () => providerAnalytics.reset(),
+    clear: () => {
+      providerAnalytics.reset();
+      // The viewer's own thumbs feed the same ranking.
+      communityFeedback.resetLocal();
+    },
   },
   {
     id: 'downloads',
