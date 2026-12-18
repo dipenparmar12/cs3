@@ -111,7 +111,10 @@ export class SupabaseTransport implements CommunityTransport {
     // message names the rule (e.g. "daily limit") and contains nothing of ours.
     const message = await response
       .json()
-      .then((body) => (typeof body?.message === 'string' ? body.message.slice(0, 120) : ''))
+      .then((body: unknown) => {
+        const text = (body as { message?: unknown } | null)?.message;
+        return typeof text === 'string' ? text.slice(0, 120) : '';
+      })
       .catch(() => '');
     return { ok: false, retry: false, reason: message || `http ${response.status}` };
   }

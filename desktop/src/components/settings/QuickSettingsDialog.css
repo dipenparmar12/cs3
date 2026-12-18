@@ -1,0 +1,48 @@
+/*
+ * Quick settings (QuickSettingsDialog.tsx): the Settings screen's side list
+ * and page content, inside a dialog. Rows, groups and the side list keep the
+ * Settings screen's own classes, so both look alike; this only lays them out.
+ */
+.quick-settings.ui-dialog--xl { width: min(980px, 94vw); }
+.quick-settings .ui-dialog__body {
+  padding-top: 0.25rem;
+  color: inherit;
+  container: quick-settings / inline-size;
+}
+
+.quick-settings__layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 1.75rem;
+  align-items: start;
+}
+
+/* Stays in view while a long page scrolls inside the dialog. */
+.quick-settings__nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.quick-settings__content { max-width: none; padding-bottom: 0.5rem; }
+
+/* A narrow window: the page list becomes a strip above the page. */
+@container quick-settings (max-width: 620px) {
+  .quick-settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .quick-settings__nav {
+    position: static;
+    flex-direction: row;
+    gap: 0.3rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+  .quick-settings__tab {
+    width: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    border-radius: 999px;
+    padding: 0.35rem 0.75rem;
+  }
+}

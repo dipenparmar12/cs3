@@ -53,8 +53,10 @@ export function filterEpisodes(groups: SeasonGroup[], query: string): SeasonGrou
         if (se) return group.season === Number(se[1]) && e.episode === Number(se[2]);
         if (seasonOnly) return group.season === Number(seasonOnly[1]);
         if (number !== null) return e.episode === number;
-        const name = (e.name ?? '').toLowerCase();
-        return words.every((w) => name.includes(w));
+        // Name and synopsis both: "the one where they go to the lake" is how
+        // people remember an episode they want again.
+        const text = `${e.name ?? ''} ${e.description ?? ''}`.toLowerCase();
+        return words.every((w) => text.includes(w));
       }),
     }))
     .filter((group) => group.episodes.length > 0);
@@ -77,25 +79,47 @@ export function toggleSeason(group: SeasonGroup, selected: ReadonlySet<string>):
   return next;
 }
 
-/** The episodes to send, in season and episode order, each with its quality. */
-export function batchEpisodes(
+/** The episodes to send, in season and episode order, each with its own quality and language. */
+export function batchEpisodes<L extends string = string>(
   episodes: Episode[],
   selected: ReadonlySet<string>,
-  quality: ReadonlyMap<string, number>
-): Array<{ url: string; name?: string; season?: number; episode?: number; maxResolution?: number }> {
+  quality: ReadonlyMap<string, number>,
+  language: ReadonlyMap<string, L> = new Map()
+): Array<{ url: string; name?: string; season?: number; episode?: number; maxResolution?: number; language?: L }> {
   return groupBySeason(episodes)
     .flatMap((group) => group.episodes)
     .filter((e) => selected.has(episodeKey(e)))
     .map((e) => {
-      const own = quality.get(episodeKey(e));
+      const key = episodeKey(e);
+      const own = quality.get(key);
+      const lang = language.get(key);
       return {
         url: e.url,
         name: e.name,
         season: e.season,
         episode: e.episode,
         ...(own !== undefined ? { maxResolution: own } : {}),
+        ...(lang !== undefined ? { language: lang } : {}),
       };
     });
+}
+
+/**
+ * Sets one value (a quality or a language) on every ticked episode in one step,
+ * or clears it back to the run's default with `undefined`. Unticked episodes
+ * keep what they had.
+ */
+export function setForSelected<V>(
+  map: ReadonlyMap<string, V>,
+  selected: ReadonlySet<string>,
+  value: V | undefined
+): Map<string, V> {
+  const next = new Map(map);
+  for (const key of selected) {
+    if (value === undefined) next.delete(key);
+    else next.set(key, value);
+  }
+  return next;
 }
 
 /** Flips every shown episode: ticked ones untick, the rest tick. */
