@@ -66,6 +66,7 @@ import { EpisodePanel } from './player/EpisodePanel';
 import { SourcePanel } from './player/SourcePanel';
 import { SourceResolveOverlay } from './player/SourceResolveOverlay';
 import { SubtitlePanel } from './player/SubtitlePanel';
+import { SubtitleOverlay } from './player/SubtitleOverlay';
 import { PlayerDownloadPanel } from './player/PlayerDownloadPanel';
 import type { MismatchWarningAnswer, PlaybackStreamResponse, SourceCapabilityModel } from '../types/media';
 import { attachClearKey, type ClearKeyAttachment } from '../utils/clearKeySession';
@@ -103,8 +104,10 @@ import {
   DEFAULT_SUBTITLE_STYLE,
   subtitleCssVariables,
   subtitleMpvProperties,
+  subtitleStyleFromPreferences,
   type SubtitleStyle,
 } from '../utils/subtitleStyle';
+import type { SubtitlePlacement } from '../utils/subtitlePlacement';
 import { durationCloseness, subtitleFitsMedia } from '../utils/subtitleDuration';
 import { durableAddress } from '../utils/durableAddress';
 import { formatBufferingMetrics, formatBufferAhead, formatDeltaSeconds, loadTimeDisplayMode, rightHandSeconds, saveTimeDisplayMode, type TimeDisplayMode } from './player/timeDisplay';
@@ -2989,7 +2992,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           : 'none';
     const bgColor = vars['--cue-bg'];
     const lineHeight = vars['--cue-line-height'] ?? '1.3';
-    const shiftX = vars['--cue-shift-x'] ?? '0%';
     const textAlign = vars['--cue-align'] ?? 'center';
 
     styleTag.textContent = `
@@ -3007,7 +3009,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         padding: 0.1em 0.35em !important;
       }
       .player video::-webkit-media-text-track-container {
-        transform: translate(${shiftX}, min(-${subtitleStyle.position}%, calc(-1 * var(--player-cue-clearance, 0px)))) !important;
+        transform: translateY(min(-${subtitleStyle.position}%, calc(-1 * var(--player-cue-clearance, 0px)))) !important;
       }
       .player video::-webkit-media-text-track-display {
         line-height: ${lineHeight} !important;
@@ -3049,13 +3051,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const action = preferences.wheelAction === 'seek' ? 'seek' : 'volume';
       setWheelAction(action);
       wheelActionRef.current = action;
-      setSubtitleStyle({
-        scale: preferences.subtitleScale ?? DEFAULT_SUBTITLE_STYLE.scale,
-        color: preferences.subtitleColor ?? DEFAULT_SUBTITLE_STYLE.color,
-        background: preferences.subtitleBackground ?? DEFAULT_SUBTITLE_STYLE.background,
-        weight: preferences.subtitleWeight ?? DEFAULT_SUBTITLE_STYLE.weight,
-        position: preferences.subtitlePosition ?? DEFAULT_SUBTITLE_STYLE.position,
-      });
+      setSubtitleStyle(subtitleStyleFromPreferences(preferences));
       preferencesLoaded.current = true;
     })();
     return () => {
@@ -3065,13 +3061,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   useEffect(() => {
     const unsubscribe = window.cloudstream?.onPlayerPreferencesChanged?.((prefs) => {
-      setSubtitleStyle({
-        scale: prefs.subtitleScale ?? DEFAULT_SUBTITLE_STYLE.scale,
-        color: prefs.subtitleColor ?? DEFAULT_SUBTITLE_STYLE.color,
-        background: prefs.subtitleBackground ?? DEFAULT_SUBTITLE_STYLE.background,
-        weight: prefs.subtitleWeight ?? DEFAULT_SUBTITLE_STYLE.weight,
-        position: prefs.subtitlePosition ?? DEFAULT_SUBTITLE_STYLE.position,
-      });
+      setSubtitleStyle(subtitleStyleFromPreferences(prefs));
       if (prefs.floatingMode) setFloatingMode(prefs.floatingMode);
       if (prefs.backgroundPlayback) setBackgroundPlayback(prefs.backgroundPlayback);
       if (typeof prefs.alwaysOnTop === 'boolean') setAlwaysOnTop(prefs.alwaysOnTop);
@@ -3394,6 +3384,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     toggleFullscreen();
     revealControls();
   }, [playerElement, toggleFullscreen, revealControls]);
+
+  /** A subtitle line dropped somewhere on the picture: shown at once, then stored. */
+  const handleSubtitlePlaced = useCallback((placement: SubtitlePlacement) => {
+    setSubtitleStyle((current) => ({ ...current, position: placement.lift, positionX: placement.x }));
+    void window.cloudstream?.setPlayerPreferences({
+      subtitlePosition: placement.lift,
+      subtitlePositionX: placement.x,
+    });
+    revealControls();
+  }, [revealControls]);
 
   // --- seek bar interaction ------------------------------------------------
 
@@ -5590,7 +5590,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
       <video
         ref={videoRef}
-        className={`player__video player__video--${aspect}${privacy.state === 'open' ? '' : ' player__video--protected'}`}
+        className={`player__video player__video--${aspect}${privacy.state === 'open' ? '' : ' player__video--protected'}${isNativeEngine ? '' : ' player__video--dom-cues'}`}
         playsInline
         crossOrigin="anonymous"
       >
@@ -5600,6 +5600,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <track key={sub.url} kind="subtitles" label={sub.name} src={sub.url} />
         ))}
       </video>
+
+      {/* The `<video>` path's subtitles, drawn as DOM so they can be picked up
+          and placed; the track still decides what shows and when. */}
+      <SubtitleOverlay
+        videoRef={videoRef}
+        active={!isNativeEngine && privacy.state === 'open'}
+        interactive={!showMini}
+        placement={{ x: subtitleStyle.positionX ?? DEFAULT_SUBTITLE_STYLE.positionX ?? 0.5, lift: subtitleStyle.position }}
+        onCommit={handleSubtitlePlaced}
+        onClick={handleSurfaceClick}
+        onDoubleClick={handleSurfaceDoubleClick}
+      />
 
       {isNativeEngine && capability && prepared?.playbackUrl && (
         <NativeEngineStage
@@ -6454,6 +6466,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onDelayChange={setSubtitleDelay}
         currentTime={currentTime}
         onStyleChange={setSubtitleStyle}
+        playerStyle={subtitleStyle}
+        canDragOnVideo={!isNativeEngine}
       />
 
       <PlayerDownloadPanel
