@@ -97,3 +97,128 @@ export function batchEpisodes(
       };
     });
 }
+
+/** Flips every shown episode: ticked ones untick, the rest tick. */
+export function invertSelection(groups: SeasonGroup[], selected: ReadonlySet<string>): Set<string> {
+  const next = new Set(selected);
+  for (const group of groups) {
+    for (const episode of group.episodes) {
+      const key = episodeKey(episode);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+    }
+  }
+  return next;
+}
+
+/**
+ * The episodes a typed range names, or null when it is not a range.
+ *
+ * - `25-100`: episodes 25 to 100 of `season` (the season on screen), which is
+ *   how long anime with one season of hundreds of episodes is numbered;
+ * - `s1e5-s2e3` (or `1x05-2x03`): from one episode to another across seasons;
+ * - `s2-s4`: whole seasons;
+ * - `s2e5-12`: episodes 5 to 12 of season 2.
+ *
+ * Ends may be given either way round. Episodes the list does not have are
+ * simply not there; a range never invents keys.
+ */
+export function rangeKeys(groups: SeasonGroup[], input: string, season: number): string[] | null {
+  const q = input.trim().toLowerCase().replace(/\s+/g, '').replace(/[–—]/g, '-');
+  if (!q) return null;
+  const point = (s: number, e: number) => s * 1_000_000 + e;
+  let from: number;
+  let to: number;
+  let m: RegExpExecArray | null;
+  if ((m = /^(\d+)-(\d+)$/.exec(q))) {
+    from = point(season, Number(m[1]));
+    to = point(season, Number(m[2]));
+  } else if ((m = /^s?(\d+)(?:e|x)(\d+)-s?(\d+)(?:e|x)(\d+)$/.exec(q))) {
+    from = point(Number(m[1]), Number(m[2]));
+    to = point(Number(m[3]), Number(m[4]));
+  } else if ((m = /^s(\d+)(?:e|x)(\d+)-(?:e)?(\d+)$/.exec(q))) {
+    from = point(Number(m[1]), Number(m[2]));
+    to = point(Number(m[1]), Number(m[3]));
+  } else if ((m = /^s(\d+)-s?(\d+)$/.exec(q))) {
+    from = point(Number(m[1]), 0);
+    to = point(Number(m[2]), 999_999);
+  } else {
+    return null;
+  }
+  if (from > to) [from, to] = [to, from];
+  const keys: string[] = [];
+  for (const group of groups) {
+    for (const episode of group.episodes) {
+      if (episode.episode === undefined) continue;
+      const at = point(group.season, episode.episode);
+      if (at >= from && at <= to) keys.push(episodeKey(episode));
+    }
+  }
+  return keys;
+}
+
+/** Where an episode stands in Downloads, shown beside it in the picker. */
+export type EpisodeDownloadStatus = 'downloaded' | 'downloading' | 'queued' | 'paused' | 'failed' | 'missing';
+
+/** Highest first: an episode with a finished file and a failed retry reads as downloaded. */
+const STATUS_ORDER: EpisodeDownloadStatus[] = ['downloaded', 'downloading', 'queued', 'paused', 'failed', 'missing'];
+
+function statusOf(state: string): EpisodeDownloadStatus | null {
+  switch (state) {
+    case 'Completed':
+      return 'downloaded';
+    case 'Downloading':
+    case 'Retrying':
+    case 'RefreshingSource':
+      return 'downloading';
+    case 'Queued':
+      return 'queued';
+    case 'Paused':
+      return 'paused';
+    case 'Failed':
+      return 'failed';
+    case 'File missing':
+    case 'File unavailable':
+      return 'missing';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Each episode's state in Downloads, for one series. Matched on the series and
+ * the episode's numbers (any source variant counts), never a source address.
+ */
+export function episodeStatuses(
+  tasks: ReadonlyArray<{
+    parentId?: string;
+    parentMediaUrl?: string;
+    seasonNumber?: number;
+    episodeNumber?: number;
+    state: string;
+  }>,
+  parentUrl: string
+): Map<string, EpisodeDownloadStatus> {
+  const out = new Map<string, EpisodeDownloadStatus>();
+  for (const task of tasks) {
+    if (task.episodeNumber === undefined) continue;
+    if (task.parentId !== parentUrl && task.parentMediaUrl !== parentUrl) continue;
+    const status = statusOf(task.state);
+    if (!status) continue;
+    const key = `${task.seasonNumber ?? 1}:${task.episodeNumber}`;
+    const had = out.get(key);
+    if (!had || STATUS_ORDER.indexOf(status) < STATUS_ORDER.indexOf(had)) out.set(key, status);
+  }
+  return out;
+}
+
+/**
+ * Episodes with no file and nothing on its way: never downloaded, failed, or
+ * whose file went missing. What "Download missing" queues.
+ */
+export function missingEpisodes(episodes: Episode[], statuses: ReadonlyMap<string, EpisodeDownloadStatus>): Episode[] {
+  return episodes.filter((e) => {
+    const status = statuses.get(episodeKey(e));
+    return status === undefined || status === 'failed' || status === 'missing';
+  });
+}

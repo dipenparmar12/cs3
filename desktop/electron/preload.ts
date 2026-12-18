@@ -1270,7 +1270,16 @@ export interface CloudStreamElectronAPI {
     request: BatchDownloadRequest
   ) => Promise<Envelope & { progress: BatchProgress | null }>;
   cancelBatchDownload: (batchId: string) => Promise<boolean>;
+  /** Batches still looking up episodes. */
   getActiveBatches: () => Promise<BatchProgress[]>;
+  /** Every kept batch, finished ones included, newest first. */
+  getBatchDownloads: () => Promise<BatchProgress[]>;
+  pauseBatchDownload: (batchId: string) => Promise<boolean>;
+  resumeBatchDownload: (batchId: string) => Promise<boolean>;
+  /** Looks up again the episodes with no download (or only `keys`); answers how many. */
+  retryBatchDownload: (batchId: string, keys?: string[]) => Promise<number>;
+  /** Forgets a finished batch; its downloads stay. */
+  dismissBatchDownload: (batchId: string) => Promise<boolean>;
   onBatchProgress: (callback: (progress: BatchProgress) => void) => () => void;
 
   // Unified Components & Binaries
@@ -2575,6 +2584,11 @@ const api: CloudStreamElectronAPI = {
   startBatchDownload: (request) => ipcRenderer.invoke('download:startBatch', request),
   cancelBatchDownload: (batchId) => ipcRenderer.invoke('download:cancelBatch', batchId),
   getActiveBatches: () => ipcRenderer.invoke('download:getActiveBatches'),
+  getBatchDownloads: () => ipcRenderer.invoke('download:getBatches'),
+  pauseBatchDownload: (batchId) => ipcRenderer.invoke('download:pauseBatch', batchId),
+  resumeBatchDownload: (batchId) => ipcRenderer.invoke('download:resumeBatch', batchId),
+  retryBatchDownload: (batchId, keys) => ipcRenderer.invoke('download:retryBatch', batchId, keys),
+  dismissBatchDownload: (batchId) => ipcRenderer.invoke('download:dismissBatch', batchId),
   onBatchProgress: (callback) => subscribe('download:batchProgress', callback),
 
   // Unified Components & Binaries

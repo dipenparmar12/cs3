@@ -4,7 +4,11 @@ import assert from 'node:assert/strict';
 import {
   batchEpisodes,
   episodeKey,
+  episodeStatuses,
   filterEpisodes,
+  invertSelection,
+  missingEpisodes,
+  rangeKeys,
   groupBySeason,
   seasonState,
   toggleSeason,
@@ -44,4 +48,74 @@ test("a season's select-all is all, some or none, and toggles the whole season",
 test('the batch is in order and carries a per-episode quality only where one was set', () => {
   const out = batchEpisodes(series, new Set(['2:1', '1:2']), new Map([['2:1', 720]]));
   assert.deepEqual(out.map((e) => [e.season, e.episode, e.maxResolution]), [[1, 2, undefined], [2, 1, 720]]);
+});
+
+test('invert flips only the episodes shown', () => {
+  const groups = groupBySeason(series);
+  const s1 = filterEpisodes(groups, 's1');
+  const next = invertSelection(s1, new Set(['1:1', '2:1']));
+  assert.deepEqual([...next].sort(), ['1:2', '1:3', '2:1']);
+  assert.deepEqual([...invertSelection([], new Set(['1:1']))], ['1:1']);
+});
+
+test('a range names episodes in the season on screen, across seasons, or whole seasons', () => {
+  const groups = groupBySeason(series);
+  assert.deepEqual(rangeKeys(groups, '2-3', 1), ['1:2', '1:3']);
+  assert.deepEqual(rangeKeys(groups, '3 - 2', 1), ['1:2', '1:3'], 'either way round');
+  assert.deepEqual(rangeKeys(groups, '1-9', 2), ['2:1', '2:2']);
+  assert.deepEqual(rangeKeys(groups, 's1e3-s2e1', 1), ['1:3', '2:1']);
+  assert.deepEqual(rangeKeys(groups, '1x02-2x02', 1), ['1:2', '1:3', '2:1', '2:2']);
+  assert.deepEqual(rangeKeys(groups, 's2e1-2', 1), ['2:1', '2:2']);
+  assert.deepEqual(rangeKeys(groups, 's2-s2', 1), ['2:1', '2:2']);
+  assert.deepEqual(rangeKeys(groups, '40-50', 1), [], 'a range past the list is empty, not invented');
+  assert.equal(rangeKeys(groups, 'long night', 1), null);
+  assert.equal(rangeKeys(groups, '', 1), null);
+});
+
+test('a long single season is reachable by range', () => {
+  const long = Array.from({ length: 1000 }, (_, i) => ep(1, i + 1));
+  const keys = rangeKeys(groupBySeason(long), '25-100', 1) ?? [];
+  assert.equal(keys.length, 76);
+  assert.equal(keys[0], '1:25');
+  assert.equal(keys.at(-1), '1:100');
+});
+
+test('episode statuses come from the series tasks, best state winning', () => {
+  const t = (season: number, episode: number, state: string, parentId = 'show') => ({
+    parentId,
+    seasonNumber: season,
+    episodeNumber: episode,
+    state,
+  });
+  const statuses = episodeStatuses(
+    [
+      t(1, 1, 'Failed'),
+      t(1, 1, 'Completed'),
+      t(1, 2, 'Downloading'),
+      t(1, 3, 'File missing'),
+      t(2, 1, 'Completed', 'other'),
+      { parentId: 'show', state: 'Completed' },
+    ],
+    'show'
+  );
+  assert.deepEqual([...statuses.entries()].sort(), [
+    ['1:1', 'downloaded'],
+    ['1:2', 'downloading'],
+    ['1:3', 'missing'],
+  ]);
+  assert.equal(episodeStatuses([], 'show').size, 0);
+});
+
+test('missing episodes are those with no file and nothing on its way', () => {
+  const statuses = new Map([
+    ['1:1', 'downloaded'],
+    ['1:2', 'queued'],
+    ['1:3', 'failed'],
+    ['2:1', 'missing'],
+  ] as const);
+  assert.deepEqual(
+    missingEpisodes(series, new Map(statuses)).map((e) => episodeKey(e)),
+    ['2:2', '1:3', '2:1']
+  );
+  assert.equal(missingEpisodes([], new Map()).length, 0);
 });

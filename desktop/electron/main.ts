@@ -679,7 +679,9 @@ const repositoryListings = new RepositoryListingCache(
 const ottService = new OttService(pluginManager, datastore, catalogueCache);
 /** Metadata catalogues for the platforms no installed provider can describe. */
 const ottCatalog = new OttCatalogService();
-const batchDownloader = new BatchDownloader(contentService, downloadService);
+// Kept in the datastore (shared, like the download queue), so a season still
+// being looked up carries on after a restart (issue #46).
+const batchDownloader = new BatchDownloader(contentService, downloadService, datastore);
 /**
  * The stores that hold a viewer's data in memory, one instance per profile.
  *
@@ -2336,9 +2338,13 @@ app.whenReady().then(async () => {
     }
   });
 
-  void downloadService.start().catch((e) => {
-    console.warn('DownloadService lazy-start warning:', e);
-  });
+  void downloadService
+    .start()
+    .catch((e) => {
+      console.warn('DownloadService lazy-start warning:', e);
+    })
+    // After the queue, so a resumed batch's skip checks see its tasks.
+    .finally(() => batchDownloader.load());
 
   // Extension updates flow from the original Android maintainers straight to the
   // user's install, so a provider fix never waits on an app release.
@@ -2656,6 +2662,8 @@ async function shutdownServices(): Promise<void> {
   // Started now, awaited below with the other child processes: the flushes in
   // between must not wait on it.
   const downloadsStopped = downloadService.stop();
+  // Lookups in flight are written back as pending and run again next launch.
+  batchDownloader.dispose();
   extensionUpdater.stop();
   // Installs already running finish or die with the sidecar; nothing new starts.
   extensionJobs.cancelQueued();
@@ -6357,9 +6365,11 @@ ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
 
 // Season and series downloads. Resolution runs here rather than in the
 // renderer so a long season survives the user navigating away mid-run.
+// Answers as soon as the batch is kept; lookups run in the background and
+// report on `download:batchProgress`, so the dialog can close at once.
 ipcMain.handle('download:startBatch', async (_, request: BatchDownloadRequest) => {
   try {
-    return { ok: true, progress: await batchDownloader.start(request) };
+    return { ok: true, progress: batchDownloader.start(request) };
   } catch (error) {
     return { ...fail(error), progress: null };
   }
@@ -6370,6 +6380,13 @@ ipcMain.handle('download:cancelBatch', async (_, batchId: string) =>
 );
 
 ipcMain.handle('download:getActiveBatches', async () => batchDownloader.getActive());
+ipcMain.handle('download:getBatches', async () => batchDownloader.getBatches());
+ipcMain.handle('download:pauseBatch', async (_, batchId: string) => batchDownloader.pause(batchId));
+ipcMain.handle('download:resumeBatch', async (_, batchId: string) => batchDownloader.resume(batchId));
+ipcMain.handle('download:retryBatch', async (_, batchId: string, keys?: string[]) =>
+  batchDownloader.retry(batchId, Array.isArray(keys) ? keys.filter((k) => typeof k === 'string') : undefined)
+);
+ipcMain.handle('download:dismissBatch', async (_, batchId: string) => batchDownloader.dismiss(batchId));
 
 ipcMain.handle('download:revealInFolder', async (_, targetPath?: string) => {
   const defaultDir = storage.downloadsDir();
