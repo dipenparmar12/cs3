@@ -2027,7 +2027,8 @@ export class MediaProxy {
     if (!response.body) return
     const reader = response.body.getReader()
 
-    const read = (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    // Electron's Node typings have no global ReadableStreamReadResult; take it from the reader.
+    const read = (): ReturnType<typeof reader.read> => {
       if (!stallMs) return reader.read()
       let timer: ReturnType<typeof setTimeout> | undefined
       const stalled = new Promise<never>((_, reject) => {
