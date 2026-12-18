@@ -1030,7 +1030,6 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   padding: 0.45rem 0.75rem; font-weight: 600; font-size: 0.76rem; color: var(--text-muted);
   border-bottom: 1px solid var(--border-color); white-space: nowrap;
 }
-.dt__table thead tr.dt__filters th { top: 2.1rem; padding: 0.3rem 0.5rem; background: var(--bg-card); font-weight: 400; }
 .dt__table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); vertical-align: middle; color: var(--text-main); }
 .dt__row:last-child td { border-bottom: none; }
 .dt__row:hover td { background: var(--surface-subtle); }
@@ -1250,13 +1249,21 @@ textarea:focus-visible { outline: none; }
   }
 }
 
-/* DataTable: the filter under each heading (table view, Filters on). Same band as the
-   headings so it reads as part of the header; each control fills its column. */
-.dt__table thead tr.dt__filters th {
-  background: linear-gradient(var(--surface-subtle), var(--surface-subtle)), var(--bg-card);
-  padding: 0.3rem 0.5rem 0.45rem;
+/* DataTable: a column filters from a small button beside its heading, as it sorts from the
+   heading itself. The button stays out of sight until the heading is hovered or focused,
+   and stays lit while its filter is set, so nothing sits in front of the rows. */
+.dt__th { display: inline-flex; align-items: center; gap: 0.2rem; }
+.facet--icon { display: inline-flex; }
+.facet__icon-trigger {
+  display: inline-flex; align-items: center; gap: 0.15rem; height: 1.3rem; min-width: 1.3rem; padding: 0 0.25rem;
+  border: none; border-radius: var(--control-radius-compact, 6px); background: none; color: var(--text-muted);
+  font: inherit; cursor: pointer; opacity: 0; transition: opacity 120ms ease, background-color 120ms ease;
 }
-.dt__table thead tr.dt__filters th.dt__check { padding: 0; }
-.facet--fill { display: block; min-width: 6.5rem; }
-.facet--fill .facet__trigger { width: 100%; max-width: none; justify-content: space-between; }
-.dt__head-filter { width: 100%; min-width: 6.5rem; }
+.dt__table th:hover .facet__icon-trigger,
+.dt__table th:focus-within .facet__icon-trigger,
+.facet__icon-trigger[aria-expanded="true"],
+.facet__icon-trigger--active { opacity: 1; }
+.facet__icon-trigger:hover { color: var(--text-main); background: var(--control-ambient-hover, var(--bg-card-hover)); }
+.facet__icon-trigger--active, .facet__icon-trigger--active:hover { color: var(--accent-primary); background: var(--accent-bg); }
+.facet__icon-count { font-size: 0.66rem; font-weight: 600; line-height: 1; }
+@media (prefers-reduced-motion: reduce) { .facet__icon-trigger { transition: none; } }
