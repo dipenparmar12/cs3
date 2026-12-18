@@ -12401,6 +12401,62 @@ video::cue {
 .home-row__more:hover { background: rgba(96, 165, 250, 0.1); }
 .home-row__more:focus-visible { outline: 2px solid var(--accent, #60a5fa); outline-offset: 2px; }
 
+/* Continue watching: the same heading as every row (title left, "Show all"
+   right), with its count, a fold toggle and a quiet ⋯ menu that holds Clear. */
+.home-row--continue > header { align-items: center; }
+.home-row__count {
+  display: inline-flex;
+  align-items: center;
+  min-width: 1.35rem;
+  height: 1.15rem;
+  padding: 0 0.4rem;
+  border-radius: var(--radius-full, 999px);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  justify-content: center;
+}
+.home-row__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--control-radius-compact, 6px);
+  background: transparent;
+  color: var(--text-subtle);
+  cursor: pointer;
+  transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease), color var(--duration-fast, 120ms) var(--ease-standard, ease);
+}
+.home-row header .home-row__toggle svg,
+.home-row header .home-row__menu svg { color: currentColor; }
+.home-row__toggle:hover { background: var(--control-ambient-hover); color: var(--text-main); }
+.home-row__toggle:focus-visible { outline: 2px solid var(--control-focus-ring, var(--accent-primary)); outline-offset: 1px; }
+.home-row__menu.btn { color: var(--text-subtle); }
+.home-row__menu.btn:hover,
+.home-row__menu.btn[aria-expanded="true"] { color: var(--text-main); }
+/* Sits beside the menu that opened it, never in "Show all"'s place. */
+.home-row .home-row__confirm,
+.category-page__head-end .home-row__confirm {
+  margin-left: 0;
+  padding: 0.25rem 0.35rem 0.25rem 0.7rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 8px);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  max-width: none;
+  animation: home-confirm-in var(--duration-normal, 180ms) var(--ease-standard, ease);
+}
+@keyframes home-confirm-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
+}
+:root[data-motion="reduced"] .home-row__confirm { animation: none; }
+
 /* The last tile of a rail, the size of a poster so it reads as "more of these". */
 .home-rail__all {
   display: flex;
