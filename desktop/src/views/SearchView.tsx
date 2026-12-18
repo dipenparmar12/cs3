@@ -268,6 +268,19 @@ const SourceProgress: React.FC<Pick<SearchViewProps, 'onCancel' | 'onExtend' | '
   const remaining = snapshot.remainingProviders ?? 0;
   const reused = snapshot.outcomes.filter((outcome) => outcome.cached).length;
   const actions = [];
+  // While the search runs, "remaining" still counts the providers in flight.
+  // Only the ones nobody has asked yet can be added (dpn, Dec 18).
+  const unasked = Math.max(0, snapshot.total - snapshot.outcomes.length);
+  const adding: Array<{ label: string; onSelect: () => void }> = [];
+  if (onExtend && !snapshot.done && !snapshot.cancelled && unasked > 0) {
+    for (const count of PROVIDER_BATCH_OPTIONS) {
+      if (count < unasked) adding.push({ label: `Add ${count} more providers`, onSelect: () => onExtend(count) });
+    }
+    adding.push({
+      label: unasked === 1 ? 'Add the last provider' : `Add all ${unasked} not yet asked`,
+      onSelect: () => onExtend('all'),
+    });
+  }
   if (onExtend && remaining > 0) {
     for (const count of PROVIDER_BATCH_OPTIONS) {
       if (count < remaining) actions.push({ label: `Next ${count} providers`, onSelect: () => onExtend(count) });
@@ -326,6 +339,18 @@ const SourceProgress: React.FC<Pick<SearchViewProps, 'onCancel' | 'onExtend' | '
               </Button>
             )}
             items={actions}
+          />
+        )}
+        {adding.length > 0 && (
+          <Menu
+            label="Add providers to this search"
+            align="start"
+            trigger={(props) => (
+              <Button {...props} size="compact" variant="ambient" icon={ChevronDown}>
+                Search more providers
+              </Button>
+            )}
+            items={adding}
           />
         )}
         {!snapshot.done && onCancel && (
@@ -921,7 +946,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             )}
           </div>
           {search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) && (
-            <SearchTail key={search.id} loading={running} onExtend={onExtend} />
+            <SearchTail key={search.id} loading={running} unasked={Math.max(0, search.total - search.outcomes.length)} rows={search.results.length} onExtend={onExtend} />
           )}
         </>
       ) : (
@@ -935,7 +960,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           onPlayDirectly={onPlayDirectly}
           tail={
             search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) ? (
-              <SearchTail key={search.id} loading={running} onExtend={onExtend} />
+              <SearchTail key={search.id} loading={running} unasked={Math.max(0, search.total - search.outcomes.length)} rows={search.results.length} onExtend={onExtend} />
             ) : null
           }
         />
@@ -957,19 +982,33 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
 /** Listen to the shared viewport once, outside all virtualised card groups.
  * An initially short list or a filter change alone must never spend a batch. */
-function SearchTail({ loading, onExtend }: { loading: boolean; onExtend: NonNullable<SearchViewProps['onExtend']> }) {
+function SearchTail({ loading, unasked, rows, onExtend }: {
+  loading: boolean;
+  /** Providers nobody has asked yet; a running search can still take them. */
+  unasked: number;
+  /** Result count: the list grew, so the tail moved and may ask again. */
+  rows: number;
+  onExtend: NonNullable<SearchViewProps['onExtend']>;
+}) {
   const tail = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   const requested = useRef(false);
+  // A running search takes more providers too, so the next group is already
+  // answering when the viewer reaches the end.
+  const canFetch = !loading || unasked > 0;
+  useEffect(() => { requested.current = false; }, [rows]);
   useLayoutEffect(() => {
     const anchor = tail.current;
     const viewport = anchor?.closest<HTMLElement>('.view-viewport');
     if (!anchor || !viewport) return;
     let previous = viewport.scrollTop;
     const check = () => {
-      if (!pending.current || requested.current || loading || !viewport.clientHeight) return;
+      if (!pending.current || requested.current || !canFetch || !viewport.clientHeight) return;
       const distance = anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().bottom;
-      if (distance > viewport.clientHeight * 0.75) return;
+      // Ask once about the last quarter of the list is left (dpn, Dec 18), or
+      // three quarters of a screen on a short list, so the next results have
+      // landed by the time the viewer gets there.
+      if (distance > Math.max(viewport.clientHeight * 0.75, viewport.scrollHeight * 0.25)) return;
       requested.current = true;
       onExtend('scroll');
     };
@@ -991,7 +1030,7 @@ function SearchTail({ loading, onExtend }: { loading: boolean; onExtend: NonNull
       viewport.removeEventListener('scroll', scroll);
       viewport.removeEventListener('wheel', wheel);
     };
-  }, [loading, onExtend]);
+  }, [canFetch, onExtend]);
   const loadMore = () => {
     if (requested.current || loading) return;
     requested.current = true;

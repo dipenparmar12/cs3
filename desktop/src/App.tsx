@@ -1243,14 +1243,24 @@ export const App: React.FC = () => {
 
   const extending = useRef<string | null>(null);
   const handleExtendSearch = useCallback(async (count: TitleSearchExpansion) => {
-    if (!search?.done || !window.cloudstream || extending.current === search.id) return;
-    extending.current = search.id;
+    if (!search || search.cancelled || !window.cloudstream) return;
+    // A running search takes more providers as it goes; a finished one starts
+    // a continuation. Either way, one request per click.
+    const key = search.done ? search.id : `${search.id}:running`;
+    if (extending.current === key) return;
+    extending.current = key;
     setSearchError(null);
     try {
       const { snapshot, error } = await window.cloudstream.startSearch(search.query, {
         extend: { id: search.id, count },
       });
-      if (snapshot) {
+      if (snapshot?.id === search.id) {
+        // Joined the running search: only the counts move.
+        extending.current = null;
+        setSearch((current) => current?.id === snapshot.id
+          ? { ...current, total: snapshot.total, remainingProviders: snapshot.remainingProviders, outcomes: snapshot.outcomes }
+          : current);
+      } else if (snapshot) {
         // Keep filters, scroll and cards in place while the next group starts.
         setSearch((current) => current?.id === search.id
           ? { ...current, id: snapshot.id, done: false, cancelled: false, emptyReason: undefined }

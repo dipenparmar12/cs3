@@ -128,3 +128,31 @@ export function orderProviders(
     return a.localeCompare(b);
   });
 }
+
+/**
+ * A new random order for every search (Settings → Provider order: Shuffle).
+ *
+ * Pinned providers still lead and blocked ones still trail, each group in the
+ * order it came; only the neutral middle is dealt afresh. The same set always
+ * comes back, so `applySearchOrder` accepts it. `random` is injectable for
+ * tests and must return a number in [0, 1).
+ */
+export function shuffleProviders(
+  providers: string[],
+  preference: (provider: string) => 'preferred' | 'blocked' | undefined,
+  random: () => number = Math.random,
+): string[] {
+  const pinned: string[] = [];
+  const neutral: string[] = [];
+  const blocked: string[] = [];
+  for (const name of providers) {
+    const pref = preference(name);
+    (pref === 'preferred' ? pinned : pref === 'blocked' ? blocked : neutral).push(name);
+  }
+  // Fisher–Yates: every order equally likely.
+  for (let i = neutral.length - 1; i > 0; i--) {
+    const j = Math.min(i, Math.floor(random() * (i + 1)));
+    [neutral[i], neutral[j]] = [neutral[j], neutral[i]];
+  }
+  return [...pinned, ...neutral, ...blocked];
+}

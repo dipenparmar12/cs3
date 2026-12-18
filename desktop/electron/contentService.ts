@@ -56,6 +56,7 @@ import { parseNativeAddress } from './cs3/nativeProviders/types.ts';
 import { classifyFailure } from './cs3/failureTaxonomy.ts';
 import { planSourceScope, shouldEscalateScope } from './cs3/sourceScope';
 import { judgeProviderHit } from './cs3/providerHitMatch.ts';
+import { siblingRoutes } from './cs3/searchSiblings.ts';
 import { planSourceDiscovery, providerCoverage, walkDiscovery, type WalkStop } from './cs3/discoveryWalk.ts';
 import { ProviderAttemptStore, reusablePage, type ProviderAttempt } from './cs3/providerAttempts.ts';
 import { currentProfileId } from './profiles/profileContext.ts';
@@ -1968,6 +1969,17 @@ export class ContentService {
       const name = parseExtensionUrl(url)?.provider;
       if (name && allowed.has(name) && !routes.has(name)) routes.set(name, url);
     }
+    // The other providers the search screen showed this work from come next, in
+    // the screen's order. Only when the title was opened from a provider row:
+    // a catalogue title already carries its merged rows as alternates.
+    const siblingRows = routes.size ? this.searchSiblings.get(base) : undefined;
+    if (siblingRows) {
+      const wantedWork = { title: wanted.title, year: isAnime ? undefined : wanted.year, type: detail?.type, imdbId: wanted.imdbId, season };
+      for (const url of siblingRoutes(siblingRows, base, wantedWork)) {
+        const name = parseExtensionUrl(url)?.provider;
+        if (name && allowed.has(name) && !routes.has(name)) routes.set(name, url);
+      }
+    }
     const plan = planSourceScope({
       requested: onlyOrigin ? 'all' : requestedScope,
       routes: [...routes.values()],
@@ -2039,6 +2051,12 @@ export class ContentService {
       });
     };
 
+    // Each provider's own links, kept under that provider's page, so opening
+    // its row later shows them at once instead of searching again (dpn, Dec 18).
+    // Films only: a series page's links belong to one episode, and an episode
+    // reached from another row is not keyed the same way.
+    const keepPerProvider = season === undefined && episode === undefined;
+    const perProvider = new Map<string, TorrentResult[]>();
     // Known pages and search hits share extraction, filtering and accounting.
     // A link is only a candidate. Only actual media progress earns playback credit.
     const collect = async (name: string, hits: SearchResponse[], error?: string) => {
@@ -2080,6 +2098,10 @@ export class ContentService {
             if (candidate.matched && languageFits) satisfactory = true;
           }
           produced ||= res.sources.length > 0;
+          if (keepPerProvider && candidate.matched && candidate.url !== base) {
+            const own = res.sources.filter(permitted);
+            if (own.length) perProvider.set(candidate.url, [...(perProvider.get(candidate.url) ?? []), ...own]);
+          }
           if (before !== hashes.size) report(true);
         } catch (cause) {
           if (options.signal?.aborted) return;
@@ -2141,6 +2163,7 @@ export class ContentService {
     // entry and is still eligible next time. Never write across privacy changes.
     lifetime.signal.throwIfAborted();
     this.attempts.record(answered);
+    for (const [page, own] of perProvider) this.cache.write(page, own);
     const coverage = providerCoverage(eligible, answers);
     const walk = { stoppedBy: walked.stoppedBy, asked: extensionsSettled, ...coverage };
     log.info('discovery_walk', walk);
@@ -2832,6 +2855,14 @@ export class ContentService {
   private alternateRoutes = new Map<string, string[]>();
 
   /**
+   * Every row of the search a result was shown in, keyed by that result's
+   * address (and its merged alternates'). Source discovery reads it to ask the
+   * other providers that showed the same work right after the one the viewer
+   * opened (`cs3/searchSiblings.ts`). Same lifetime and bound as the routes.
+   */
+  private searchSiblings = new Map<string, SearchResponse[]>();
+
+  /**
    * Which providers a source of this work played from, for this viewer
    * (`main.ts` reads the played-source records). Those are asked first by the
    * widened search; nothing about them is skipped or trusted beyond the order.
@@ -2873,6 +2904,15 @@ export class ContentService {
 
   private rememberRoutes(results: SearchResponse[]): void {
     for (const result of results) {
+      for (const url of [result.url, ...(result.alternates ?? []).map((alternate) => alternate.url)]) {
+        if (!url.startsWith('cs3ext://')) continue;
+        this.searchSiblings.delete(url);
+        this.searchSiblings.set(url, results);
+        if (this.searchSiblings.size > MAX_REMEMBERED_ROUTES * 4) {
+          const oldest = this.searchSiblings.keys().next().value;
+          if (oldest !== undefined) this.searchSiblings.delete(oldest);
+        }
+      }
       const routes = (result.alternates ?? [])
         .map((alternate) => alternate.url)
         .filter((url) => url.startsWith('cs3ext://'));
