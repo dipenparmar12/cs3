@@ -4,7 +4,7 @@
  *   node --experimental-strip-types src/utils/resultGroups.test.mts
  */
 import assert from 'node:assert/strict';
-import { groupResults, isBareGroup } from './resultGroups.ts';
+import { groupResults, isBareGroup, onlyCatalogueRow } from './resultGroups.ts';
 import type { SearchResponse } from '../types/api.ts';
 
 const tests: Array<[string, () => void]> = [];
@@ -104,6 +104,28 @@ test('compound and accented spellings match their spaced or diacritic titles', (
   const pokemon = groupResults([item('Pokémon: The First Movie')], 'Pokemon');
   assert.equal(pokemon.length, 1);
   assert.equal(pokemon[0].id, 'matches');
+});
+
+test('a shared title splits into the pick, the maybes and the namesakes, namesakes folded', () => {
+  const groups = groupResults(
+    [
+      item('Dashavatar', 'Catalogue', { year: 2008, isExactMatch: true }),
+      item('Dashavatar', 'MovieBox', { isPossibleMatch: true }),
+      item('Dashavatar', 'Cinezo', { year: 2025, isOtherWork: true }),
+      item('Front Page Drama', 'MovieBox'),
+    ],
+    'Dashavatar'
+  );
+  assert.deepEqual(groups.map((g) => [g.id, g.defaultOpen]), [
+    ['chosen', true],
+    ['possible', true],
+    ['otherWorks', false],
+    ['other', false],
+  ]);
+  assert.equal(onlyCatalogueRow(groups[0]), true);
+  // A namesake alone still sits behind its disclosure.
+  const alone = groupResults([item('Dashavatar', 'Cinezo', { year: 2025, isOtherWork: true })], 'Dashavatar');
+  assert.equal(isBareGroup(alone), false);
 });
 
 let failed = 0;

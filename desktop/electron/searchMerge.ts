@@ -6,6 +6,7 @@ import {
 } from '../src/types/api.ts';
 import { normaliseTitleForMatch, titleSimilarity } from './torrent/releaseParser.ts';
 import { parseCinemetaUrl } from './cinemeta.ts';
+import { parseReleaseTitle } from './cs3/titleEnricher.ts';
 
 /**
  * Collapses duplicate results within each provider / source down to one row.
@@ -82,64 +83,138 @@ const YEAR_TOLERANCE = 1;
 const EXACT_TITLE_THRESHOLD = 0.95;
 
 /**
+ * How a result relates to the work the viewer picked.
+ *
+ * - `confirmed`: the same work. An IMDb id agrees, or the title matches and the
+ *   year agrees within {@link YEAR_TOLERANCE}, or the title matches, the row
+ *   gives no year and no other work shares the title.
+ * - `possible`: the title matches but the row gives no year, and another work
+ *   has that title. "Dashavatar" from a provider could be the 2008 animation or
+ *   the 2025 film; calling it the pick is how a 2008 pick came back as seven
+ *   2025 cards labelled Best match.
+ * - `other-work`: the title matches but the year or the IMDb id says it is a
+ *   namesake.
+ * - `unrelated`: the title does not match.
+ */
+export type ExactVerdict = 'confirmed' | 'possible' | 'other-work' | 'unrelated';
+
+/**
+ * The title and year a row names, reading the year out of the name when the
+ * provider put it there ("Dashavatar (2008)", "Dashavatar 2008 Hindi") rather
+ * than in `year`. The raw name is tried first, so a title that ends in a number
+ * (*Blade Runner 2049*, *Wonder Woman 1984*) is never cut down to its prefix
+ * when it already matches as written.
+ */
+function namedYear(result: SearchResponse, title: string): { matches: boolean; year?: number } {
+  if (titleSimilarity(result.name, title) >= EXACT_TITLE_THRESHOLD) {
+    return { matches: true, year: result.year };
+  }
+  if (result.originalTitle && titleSimilarity(result.originalTitle, title) >= EXACT_TITLE_THRESHOLD) {
+    return { matches: true, year: result.year };
+  }
+  const parsed = parseReleaseTitle(result.name);
+  if (parsed.year !== undefined && titleSimilarity(parsed.title, title) >= EXACT_TITLE_THRESHOLD) {
+    return { matches: true, year: result.year ?? parsed.year };
+  }
+  return { matches: false };
+}
+
+export function classifyExact(result: SearchResponse, exact: ExactMedia): ExactVerdict {
+  const named = namedYear(result, exact.title);
+  const resultImdb = imdbIdOf(result);
+  if (exact.imdbId && resultImdb) {
+    if (exact.imdbId === resultImdb) return 'confirmed';
+    return named.matches ? 'other-work' : 'unrelated';
+  }
+  if (!named.matches) return 'unrelated';
+
+  if (named.year !== undefined && exact.year !== undefined) {
+    return Math.abs(named.year - exact.year) <= YEAR_TOLERANCE ? 'confirmed' : 'other-work';
+  }
+  // A missing year cannot contradict one. Extension providers rarely publish a
+  // year, and rejecting them for it would undo the point of asking them — but
+  // when the title is shared, it cannot confirm one either.
+  return exact.ambiguous && exact.year !== undefined ? 'possible' : 'confirmed';
+}
+
+/**
  * Does this result name the work the viewer picked?
  *
  * An IMDb id settles it outright, in both directions: two different ids are a
  * definite no, which is what separates the three different films simply called
- * "The Killers".
+ * "The Killers". Only a confirmed match counts; this is what stops the
+ * provider walk early, so a "possible" row must not.
  */
 export function matchesExact(result: SearchResponse, exact: ExactMedia): boolean {
-  const resultImdb = imdbIdOf(result);
-  if (exact.imdbId && resultImdb) return exact.imdbId === resultImdb;
+  return classifyExact(result, exact) === 'confirmed';
+}
 
-  if (titleSimilarity(result.name, exact.title) < EXACT_TITLE_THRESHOLD) return false;
-
-  // A missing year cannot contradict one. Extension providers rarely publish a
-  // year, and rejecting them for it would undo the point of asking them.
-  if (result.year === undefined || exact.year === undefined) return true;
-  return Math.abs(result.year - exact.year) <= YEAR_TOLERANCE;
+/**
+ * The pick, marked ambiguous when the catalogue rows of this very search name
+ * another work with its title.
+ *
+ * The suggestion list usually says so already (it showed the namesakes), but a
+ * pick restored from history or made before every catalogue answered may not,
+ * and Cinemeta's own answer to the search is the same evidence.
+ */
+export function withAmbiguity(exact: ExactMedia, results: readonly SearchResponse[]): ExactMedia {
+  if (exact.ambiguous || exact.year === undefined) return exact;
+  const namesake = results.some((row) => {
+    if (row.apiName !== 'Catalogue') return false;
+    const imdb = imdbIdOf(row);
+    if (exact.imdbId && imdb === exact.imdbId) return false;
+    const named = namedYear(row, exact.title);
+    if (!named.matches || named.year === undefined) return false;
+    return Math.abs(named.year - (exact.year as number)) > YEAR_TOLERANCE;
+  });
+  return namesake ? { ...exact, ambiguous: true } : exact;
 }
 
 /**
  * Narrows a result set to the one work the viewer selected from the dropdown.
  *
  * The search still runs wide, because extension providers only accept text and
- * will answer with whatever their site matched. Filtering afterwards is what
- * turns that back into the specific answer that was asked for.
+ * will answer with whatever their site matched. Sorting afterwards is what
+ * turns that back into the specific answer that was asked for: confirmed rows
+ * first and marked, then rows that may be it, then everything else, with
+ * namesakes marked so they are never shown as the pick.
  *
- * The selected row is guaranteed to survive even when nothing returned it —
- * a suggestion the catalogues agreed on is real, and showing an empty page for
- * something the user just saw and clicked would be the worst outcome here.
+ * The selected row is guaranteed to survive even when nothing confirmed it —
+ * a suggestion the catalogues agreed on is real, and showing an empty page (or
+ * only its namesakes) for something the user just saw and clicked would be the
+ * worst outcome here.
  */
 export function restrictToExact(
   results: SearchResponse[],
   exact: ExactMedia
 ): SearchResponse[] {
+  const pick = withAmbiguity(exact, results);
   const exactMatches: SearchResponse[] = [];
+  const possibleMatches: SearchResponse[] = [];
   const otherMatches: SearchResponse[] = [];
 
   for (const item of results) {
-    if (matchesExact(item, exact)) {
-      exactMatches.push({ ...item, isExactMatch: true });
-    } else {
-      otherMatches.push(item);
-    }
+    const verdict = classifyExact(item, pick);
+    if (verdict === 'confirmed') exactMatches.push({ ...item, isExactMatch: true });
+    else if (verdict === 'possible') possibleMatches.push({ ...item, isPossibleMatch: true });
+    else if (verdict === 'other-work') otherMatches.push({ ...item, isOtherWork: true });
+    else otherMatches.push(item);
   }
 
-  if (exactMatches.length === 0 && exact.url) {
+  if (exactMatches.length === 0 && pick.url) {
     exactMatches.push({
-      name: exact.title,
-      url: exact.url,
+      name: pick.title,
+      url: pick.url,
       apiName: 'Catalogue',
-      type: exact.type,
-      year: exact.year,
-      posterUrl: exact.posterUrl,
+      type: pick.type,
+      year: pick.year,
+      posterUrl: pick.posterUrl,
       isExactMatch: true,
-      ...(exact.imdbId ? { imdbId: exact.imdbId } : {}),
+      ...(pick.imdbId ? { imdbId: pick.imdbId } : {}),
     });
   }
 
-  return [...exactMatches, ...otherMatches];
+  return [...exactMatches, ...possibleMatches, ...otherMatches];
 }
 
 export function mergeSearchResults(results: SearchResponse[]): SearchResponse[] {

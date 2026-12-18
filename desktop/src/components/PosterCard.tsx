@@ -229,6 +229,13 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
           <span className="poster-badge poster-badge--match">
             <Target size={11} aria-hidden /> Best match
           </span>
+        ) : item?.isPossibleMatch ? (
+          <span
+            className="poster-badge"
+            title="This source doesn't say which year, so it may be another title with this name."
+          >
+            Year not given
+          </span>
         ) : (
           <span className="poster-badge">
             {isAdult
