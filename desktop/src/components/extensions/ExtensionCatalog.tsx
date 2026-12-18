@@ -31,7 +31,7 @@ import {
 import { Badge, ProgressBar, TriStateCheckbox } from './primitives';
 import { Button } from '../ui/Button';
 import { CompatibilityReport } from './CompatibilityReport';
-import { matchesQuery, matchesTags, tagLabel, type FilterState } from './useExtensionFilters';
+import { matchesLanguages, matchesQuery, matchesTags, tagLabel, type FilterState } from './useExtensionFilters';
 import type { PluginCompatibilityReport, SitePlugin } from '../../types/plugin';
 import type { ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
@@ -183,12 +183,8 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
       plugins.filter((plugin) => {
         if (!adultAllowed && isAdultOnlyPlugin(plugin)) return false;
         if (!matchesTags(plugin.tvTypes, filters.tags)) return false;
-        if (
-          filters.languages.size > 0 &&
-          !(plugin.language && filters.languages.has(plugin.language.toLowerCase()))
-        ) {
-          return false;
-        }
+        // Canonical codes, as every other language filter: "English" and "en" are one choice.
+        if (!matchesLanguages(plugin.language, filters.languages)) return false;
         const here = installedNames.has(plugin.internalName);
         if (filters.status === 'installed' && !here) return false;
         if (filters.status === 'available' && here) return false;
