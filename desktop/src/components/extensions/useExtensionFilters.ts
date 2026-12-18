@@ -1,7 +1,11 @@
 import { useMemo, useState, useEffect } from 'react';
 import type { SitePlugin, ProviderTreeRepository } from '../../types/plugin';
 import type { OfficialRepository } from '../../../electron/officialRepositories';
-import { canonicalLanguageCode, extractLanguageCodes } from './bulkSelection';
+import { extractLanguageCodes } from './bulkSelection';
+import { isAdultTag, languageLabel, tagLabel } from './extensionFacets';
+
+// Labels live with the shared filter definitions; re-exported for the views.
+export { isAdultTag, languageLabel, tagLabel } from './extensionFacets';
 
 /**
  * Filtering for the extensions screen.
@@ -46,87 +50,6 @@ export interface FacetOption {
   value: string;
   label: string;
   count: number;
-}
-
-/**
- * Display names for upstream's `TvType` values.
- *
- * Only a relabelling — an unlisted type still appears, spelled as the provider
- * declared it, because a tag the user can see in a row must be selectable.
- */
-const TAG_LABELS: Record<string, string> = {
-  MOVIE: 'Movies',
-  TVSERIES: 'TV Series',
-  ANIME: 'Anime',
-  ANIMEMOVIE: 'Anime Films',
-  ONA: 'ONA',
-  OVA: 'OVA',
-  CARTOON: 'Cartoons',
-  DOCUMENTARY: 'Documentary',
-  ASIANDRAMA: 'Asian Drama',
-  LIVE: 'Live TV',
-  TORRENT: 'Torrent',
-  OTHERS: 'Other',
-  NSFW: '18+ Adult',
-  AUDIOBOOK: 'Audiobooks',
-  AUDIO: 'Audio',
-  PODCAST: 'Podcasts',
-  MUSIC: 'Music',
-  CUSTOMMEDIA: 'Custom Media',
-};
-
-export function tagLabel(tag: string): string {
-  return TAG_LABELS[tag.toUpperCase()] ?? tag;
-}
-
-export function isAdultTag(tag: string): boolean {
-  return tag.toUpperCase() === 'NSFW';
-}
-
-/** Language codes seen in the corpus, mapped to something readable. */
-const LANGUAGE_LABELS: Record<string, string> = {
-  en: 'English',
-  de: 'German',
-  fr: 'French',
-  es: 'Spanish',
-  it: 'Italian',
-  pt: 'Portuguese',
-  nl: 'Dutch',
-  ar: 'Arabic',
-  hi: 'Hindi',
-  ta: 'Tamil',
-  te: 'Telugu',
-  tr: 'Turkish',
-  ru: 'Russian',
-  pl: 'Polish',
-  sv: 'Swedish',
-  no: 'Norwegian',
-  da: 'Danish',
-  fi: 'Finnish',
-  id: 'Indonesian',
-  vi: 'Vietnamese',
-  th: 'Thai',
-  ko: 'Korean',
-  ja: 'Japanese',
-  zh: 'Chinese',
-  uk: 'Ukrainian',
-  fa: 'Persian',
-  he: 'Hebrew',
-  ro: 'Romanian',
-  cs: 'Czech',
-  el: 'Greek',
-  bn: 'Bengali',
-  ml: 'Malayalam',
-  mr: 'Marathi',
-  kn: 'Kannada',
-  universal: 'Universal',
-  multi: 'Multilingual',
-};
-
-export function languageLabel(code: string): string {
-  if (!code) return 'Unknown';
-  const canonical = canonicalLanguageCode(code);
-  return LANGUAGE_LABELS[canonical] ?? canonical.toUpperCase();
 }
 
 function bump(counts: Map<string, number>, key: string | undefined | null): void {
@@ -266,8 +189,10 @@ export function useExtensionFilters(
     status,
     setStatus,
     tags,
+    setTags,
     toggleTag: (value: string) => toggleIn(tags, setTags, value),
     languages,
+    setLanguages,
     toggleLanguage: (value: string) => toggleIn(languages, setLanguages, value),
     categories,
     setCategories,

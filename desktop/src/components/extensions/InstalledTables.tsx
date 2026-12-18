@@ -1,15 +1,18 @@
 /**
  * The Installed tab's two tables: every extension, and every repository.
  *
- * They replace the old tree. Each is the shared DataTable, so search (global
- * and per column), sorting, choosing columns and Select all / Invert / Clear
- * work the same here as in Browse and Hidden. A row's name opens the details
- * panel; the switch and the bulk bar change state.
+ * They replace the old tree. Each is the shared DataTable, so search, the
+ * filter menus, sorting, choosing columns and Select all / Invert / Clear work
+ * the same here as in Browse and Hidden. Language, content, category and
+ * repository come from `extensionFacets.ts`, so a filter reads the same on
+ * every tab. A row's name opens the details panel; the switch and the bulk bar
+ * change state.
  */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Download, Info, MoreHorizontal, Plus, Power, PowerOff, Trash2 } from 'lucide-react';
 import { Button, DataTable, Menu, type DataColumn, type MenuItem } from '../ui';
 import { Badge, Toggle } from './primitives';
+import { categoryColumn, contentColumn, languageColumn, repositoryColumn } from './extensionFacets';
 import type { InventoryExtensionRow, InventoryRepositoryRow } from './inventoryView';
 import {
   extensionTarget,
@@ -114,7 +117,7 @@ export const ExtensionsTable: React.FC<{
           </>
         ),
       },
-      { id: 'repo', label: 'Repository', value: (l) => l.row.name, filter: 'text' },
+      repositoryColumn<ExtensionLine>((l) => l.row.name),
       {
         id: 'sources',
         label: 'Sources on',
@@ -141,20 +144,8 @@ export const ExtensionsTable: React.FC<{
           );
         },
       },
-      {
-        id: 'language',
-        label: 'Language',
-        filter: 'select',
-        value: (l) => l.entry.extension.language ?? '',
-        defaultVisible: false,
-      },
-      {
-        id: 'types',
-        label: 'Types',
-        filter: 'text',
-        value: (l) => (l.entry.extension.tvTypes ?? []).join(', '),
-        defaultVisible: false,
-      },
+      languageColumn<ExtensionLine>((l) => l.entry.extension.language, { defaultVisible: false }),
+      contentColumn<ExtensionLine>((l) => l.entry.extension.tvTypes, { defaultVisible: false }),
       {
         id: 'version',
         label: 'Version',
@@ -344,14 +335,8 @@ export const RepositoriesTable: React.FC<{
         value: (r) => (r.installed ? r.enabledProviderCount : null),
         render: (r) => (r.installed && r.providerCount > 0 ? `${r.enabledProviderCount} of ${r.providerCount}` : '—'),
       },
-      { id: 'language', label: 'Language', filter: 'select', value: (r) => r.language ?? '' },
-      {
-        id: 'category',
-        label: 'Category',
-        filter: 'select',
-        value: (r) => r.category ?? '',
-        defaultVisible: false,
-      },
+      languageColumn<InventoryRepositoryRow>((r) => r.language),
+      categoryColumn<InventoryRepositoryRow>((r) => r.category, { defaultVisible: false }),
       {
         id: 'origin',
         label: 'Origin',

@@ -20,7 +20,7 @@
   margin: 0 auto;
 }
 
-.ext-screen--all {
+.ext-screen--fill {
   height: calc(100vh - 4rem);
   overflow: hidden;
   box-sizing: border-box;
@@ -240,7 +240,6 @@
 .ext-chip:hover { color: var(--text-main); }
 .ext-chip[aria-pressed='true'] { background: var(--accent-primary); border-color: var(--accent-primary); color: #fff; }
 .ext-chip--adult[aria-pressed='true'] { background: var(--status-error); border-color: var(--status-error); }
-.ext-chip__count { opacity: 0.7; font-variant-numeric: tabular-nums; font-size: 0.68rem; }
 
 .ext-progress { display: flex; flex-direction: column; gap: 0.25rem; }
 .ext-progress__label { font-size: 0.72rem; color: var(--text-muted); }
@@ -265,33 +264,6 @@
 .ext-link:hover { color: var(--accent-light); }
 
 /* Buttons: the shared .btn family (src/styles/ui.css). The old .ext-btn set is gone. */
-
-/* --- filter bar --- */
-
-.ext-filters {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.ext-filters__drawer {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.6rem 0.75rem;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-}
-
-.ext-filters__active-summary { gap: 0.35rem; }
-
-.ext-filters__row { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
-.ext-filters__row--bar { flex-wrap: nowrap; }
-.ext-filters__label { font-size: 0.68rem; color: var(--text-subtle); text-transform: uppercase; letter-spacing: 0.05em; }
-
-/* The shared SearchInput and Select (compact); layout only. */
-.ext-search { flex: 1; min-width: 190px; }
 
 /* --- bulk action bar --- */
 
@@ -349,25 +321,6 @@
 
 .ext-hint { margin: 0; font-size: 0.74rem; color: var(--text-subtle); }
 .ext-hint code { background: var(--bg-input); padding: 0 0.25rem; border-radius: 3px; }
-
-.ext-cards {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 0.7rem;
-}
-
-.ext-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.75rem;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-}
 
 .ext-card__description { margin: 0; font-size: 0.78rem; color: var(--text-muted); line-height: 1.45; }
 .ext-card__actions { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; margin-top: auto; }
@@ -443,11 +396,6 @@
  * list would render inside one 290px column and read as belonging to the card's
  * neighbours; `1 / -1` gives it the whole row, immediately after its own card.
  */
-/* The open card and its panel read as one object. */
-.ext-card--open {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 1px var(--accent-primary) inset;
-}
 
 .ext-panel--embedded {
   padding: 0.85rem 1rem 1rem;
@@ -764,12 +712,6 @@
   margin-top: 0.2rem;
 }
 
-/* --- category filter row --- */
-
-.ext-filters__row--categories {
-  padding-bottom: 0.2rem;
-}
-
 /* --- updates tab & badges --- */
 
 .ext-tab__head {
@@ -889,8 +831,6 @@
 .ext-updates__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.3rem; background: none; border: 0; padding: 0.15rem 0; font: inherit; font-size: 0.78rem; color: var(--text-muted); cursor: pointer; }
 .ext-updates__disclosure:hover { color: var(--text-primary); }
 
-/* Browse: the viewer's own repositories, above the catalogue. */
-.ext-custom-repos { display: flex; flex-direction: column; }
 .add-repository { display: flex; flex-direction: column; gap: 0.4rem; }
 .add-repository__label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--text-muted); }
 
@@ -898,17 +838,15 @@
 .ext-section-toggle { display: inline-flex; align-items: center; gap: 0.35rem; align-self: flex-start; margin: 0.35rem 0 0.5rem; padding: 0.15rem 0; background: none; border: 0; font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--text-muted); cursor: pointer; }
 .ext-section-toggle:hover { color: var(--text-primary); }
 .ext-section-toggle span { font-weight: 400; color: var(--text-subtle); }
-.ext-custom-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
-.ext-custom-list__row { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.6rem; font-size: 0.8rem; }
-.ext-custom-list__row + .ext-custom-list__row { border-top: 1px solid var(--border-color); }
-.ext-custom-list__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
 .ext-empty .btn { margin-top: 0.5rem; }
 
-/* Browse: the grid never moves; a repository's details slide in over it. */
-.ext-browse { position: relative; }
-.ext-card--selectable { cursor: pointer; }
-.ext-card--selectable:hover { border-color: rgba(255, 255, 255, 0.18); }
-.ext-card--open { border-color: var(--accent-primary); box-shadow: 0 0 0 1px var(--accent-primary) inset; }
+/*
+ * Browse: the same frame as Installed — a bar, then one table that fills the
+ * screen and scrolls inside itself. The list never moves; a repository's
+ * details slide in over it.
+ */
+.ext-browse { position: relative; display: flex; flex-direction: column; gap: 0.55rem; flex: 1; min-height: 0; }
+.ext-browse__table { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ext-card__actions { align-items: center; }
 .ext-card__state { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.74rem; color: var(--text-subtle); }
 .ext-card__open { margin-left: auto; }
