@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { UnifiedComponentManager } from '../components/UnifiedComponentManager';
 import { SourceSettings } from '../components/SourceSettings';
+import { ExtensionUpdateSettings } from '../components/settings/ExtensionUpdateSettings';
 import { HomeSettings } from '../components/settings/HomeSettings';
 import { ProviderRankingPanel } from '../components/settings/ProviderRankingPanel';
 import { NetworkSettings } from '../components/NetworkSettings';
@@ -727,6 +728,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
               )}
             </SettingRow>
           </SettingGroup>
+
+          <ExtensionUpdateSettings />
 
           <SourceSettings />
 
