@@ -284,7 +284,13 @@ export class BatchDownloader {
         );
         if (!this.stillWanted(batch, item, controller)) return;
 
-        const choice = pickSource(response?.sources, item.maxResolution ?? batch.maxResolution, batch.qualityPolicy);
+        const choice = pickSource(
+          response?.sources,
+          item.maxResolution ?? batch.maxResolution,
+          batch.qualityPolicy,
+          item.language ?? batch.language ?? 'all',
+          batch.languagePolicy ?? 'prefer'
+        );
         if (!choice.source) {
           const reason =
             (response?.sources?.length ?? 0) === 0 && response?.emptyReason ? response.emptyReason : choice.reason;
@@ -311,6 +317,7 @@ export class BatchDownloader {
         }
         item.taskId = result.taskId ?? task.id;
         item.resolution = choice.source.parsed?.resolution || undefined;
+        item.note = choice.note;
         if (result.action === 'completed') this.settle(batch, item, 'skipped', 'Already downloaded.');
         else if (result.action === 'cancelled') this.settle(batch, item, 'cancelled', result.message);
         else this.settle(batch, item, 'queued');

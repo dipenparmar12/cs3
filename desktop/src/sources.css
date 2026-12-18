@@ -3116,6 +3116,7 @@
 .modal__label { font-size: 0.76rem; color: var(--text-muted); }
 .modal__choices { display: flex; gap: 0.5rem; }
 .modal__choices--wrap { flex-wrap: wrap; }
+.modal__inline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 /* Each choice is one button carrying its own count, so picking a scope needs no
    second look at a separate summary line. */
 .modal__choices .btn { flex-direction: column; align-items: flex-start; gap: 0.1rem; }
@@ -14413,10 +14414,20 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .episode-picker__fold { display: inline-flex; align-items: center; gap: 0.35rem; border: 0; background: none; color: var(--text-main); font: inherit; font-weight: 600; cursor: pointer; }
 .episode-picker__count { font-weight: 400; font-size: 0.8rem; color: var(--text-muted); margin-left: 0.4rem; }
 .episode-picker__episodes { list-style: none; margin: 0; padding: 0 0.7rem 0.4rem; }
-.episode-picker__row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.2rem 0; }
-.episode-picker__row .ui-check { min-width: 0; flex: 1; }
+.episode-picker__row { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border-subtle); }
+.episode-picker__row:last-child { border-bottom: 0; }
+.episode-picker__main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.15rem; }
+.episode-picker__main .ui-check { min-width: 0; }
+.episode-picker__controls { flex: none; display: flex; align-items: center; gap: 0.35rem; }
 .episode-picker__num { font-variant-numeric: tabular-nums; color: var(--text-muted); margin-right: 0.45rem; }
-.episode-picker__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.episode-picker__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
+.episode-picker__date { margin-left: 0.5rem; font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
+/* Lines up under the name, past the checkbox. */
+.episode-picker__desc { margin: 0 0 0 1.75rem; font-size: 0.8rem; line-height: 1.4; color: var(--text-muted); }
+.episode-picker__desc--clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.episode-picker__desc-toggle { align-self: flex-start; margin-left: 1.75rem; padding: 0; border: 0; background: none; font-size: 0.78rem; color: var(--accent-primary); cursor: pointer; }
+.episode-picker__bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.4rem 0.6rem; border-radius: 8px; background: var(--surface-subtle); }
+.episode-picker__bulk-label { font-size: 0.8rem; color: var(--text-muted); margin-right: 0.2rem; }
 .episode-picker__range { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .episode-picker__range > .ui-input { flex: 1 1 16rem; }
 .episode-picker__range-note { font-size: 0.8rem; color: var(--text-muted); }
