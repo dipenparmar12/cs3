@@ -14818,3 +14818,19 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .batch-card__failures summary { cursor: pointer; color: var(--status-warning); }
 .batch-card__failures ul { margin: 0.35rem 0 0; padding-left: 1.1rem; max-height: 10rem; overflow: auto; }
 .batch-card__failures strong { color: var(--text-main); font-weight: 500; margin-right: 0.35rem; }
+
+/* The same runs in the floating window (downloads/BatchTray.tsx): one row
+   each, laid out like the extension jobs window's rows. */
+.batch-tray-row { display: flex; align-items: center; gap: 0.55rem; padding: 0.35rem 0.4rem; border-radius: var(--radius-sm); }
+.batch-tray-row__icon { flex: none; display: inline-flex; color: var(--text-subtle); }
+.batch-tray-row--running .batch-tray-row__icon { color: var(--accent-light); }
+.batch-tray-row--paused .batch-tray-row__icon { color: var(--status-warning); }
+.batch-tray-row--finished .batch-tray-row__icon { color: var(--status-success); }
+.batch-tray-row--failed .batch-tray-row__icon { color: var(--status-danger, #f87171); }
+.batch-tray-row__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.batch-tray-row__title { font-size: 0.8rem; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-tray-row__line { font-size: 0.72rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-tray-row--failed .batch-tray-row__line { color: var(--status-danger, #f87171); }
+.batch-tray-row__actions { flex: none; display: inline-flex; align-items: center; gap: 0.1rem; }
+.batch-tray-row .batch-card__bar { background: var(--border-default, var(--surface-sunken)); }
+.batch-tray-row--paused .batch-card__bar div { background: var(--status-warning); }

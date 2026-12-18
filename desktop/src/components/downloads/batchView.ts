@@ -64,3 +64,56 @@ export function batchLine(batch: BatchProgress): string {
   }
   return parts.join(' · ');
 }
+
+/**
+ * Runs the floating window speaks for: every run still going (running or
+ * paused), and runs that finished while this window has been mounted. A run
+ * that finished in an earlier session stays on the Downloads screen until it
+ * is dismissed, but it must not pop a window up at every launch.
+ */
+export function trayBatches(list: readonly BatchProgress[], since: number): BatchProgress[] {
+  return visibleBatches(list).filter((b) => !b.finished || (b.finishedAt ?? 0) >= since);
+}
+
+export type BatchTrayTone = 'busy' | 'paused' | 'failed' | 'done';
+
+export interface BatchTrayState {
+  /** The title-bar line. */
+  summary: string;
+  tone: BatchTrayTone;
+  /** The pill's number: episodes still to look up, or runs once all are done. */
+  count: number;
+  /** Newest run's start, so closing hides only what was already there. */
+  newest: number;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** What the floating window's title bar says about the runs it shows. */
+export function batchTrayState(runs: readonly BatchProgress[]): BatchTrayState {
+  const active = runs.filter((b) => !b.finished);
+  const running = active.filter((b) => b.status === 'running');
+  const failed = runs.reduce((sum, b) => sum + b.failed, 0);
+  const newest = runs.reduce((latest, b) => Math.max(latest, b.createdAt), 0);
+  const notFound = failed > 0 ? ` · ${failed} not found` : '';
+
+  if (active.length > 0) {
+    const resolved = active.reduce((sum, b) => sum + b.resolved, 0);
+    const total = active.reduce((sum, b) => sum + b.total, 0);
+    const tone: BatchTrayTone = running.length > 0 ? 'busy' : 'paused';
+    const where =
+      active.length === 1
+        ? `${active[0].title} · ${tone === 'busy' ? 'finding sources' : 'paused at'} ${resolved} of ${total}`
+        : `${active.length} bulk downloads · ${tone === 'busy' ? '' : 'paused at '}${resolved} of ${plural(total, 'episode')}`;
+    return { summary: `${where}${notFound}`, tone, count: total - resolved, newest };
+  }
+
+  const queued = runs.reduce((sum, b) => sum + b.queued, 0);
+  const head = runs.length === 1 ? runs[0].title : `${runs.length} bulk downloads`;
+  return {
+    summary: `${head} · ${plural(queued, 'episode')} queued${notFound}`,
+    tone: failed > 0 ? 'failed' : 'done',
+    count: runs.length,
+    newest,
+  };
+}
