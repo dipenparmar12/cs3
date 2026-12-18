@@ -737,11 +737,41 @@
   border-radius: var(--radius-lg, 12px);
   overflow: hidden;
   border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
-  background-size: cover;
-  background-position: center 30%;
+  /* The banner is a picture in both palettes: its text is white on this, and
+     on the artwork's own dark gradient, never on the page colour. */
+  background-color: rgb(10, 10, 12);
   display: flex;
   align-items: center;
   padding: 2.5rem;
+  isolation: isolate;
+}
+
+.home-hero__art {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-size: cover;
+  background-position: center 30%;
+  animation: home-hero-in var(--duration-slow, 280ms) var(--ease-decelerate, ease-out);
+}
+
+/* The gradient is its own layer so it stays put while the artwork fades. */
+.home-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(10, 10, 12, 0.96) 0%, rgba(10, 10, 12, 0.55) 60%, rgba(10, 10, 12, 0.25) 100%);
+}
+
+@keyframes home-hero-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero__art { animation: none; }
 }
 
 .home-hero__body { max-width: 34rem; display: flex; flex-direction: column; gap: 0.75rem; }
@@ -754,12 +784,34 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--accent-light, #60a5fa);
+  /* Fixed, not --accent-light: the light palette's accent is a dark blue,
+     and this always sits on the banner's dark artwork. */
+  color: #93c5fd;
 }
 
 .home-hero h2 { font-size: 1.9rem; font-weight: 800; color: #fff; line-height: 1.15; }
-.home-hero__meta { font-size: 0.85rem; color: var(--text-muted); margin: 0; }
-.home-hero .btn { width: fit-content; padding: 0.62rem 1.4rem; }
+.home-hero__meta { font-size: 0.85rem; color: rgba(255, 255, 255, 0.7); margin: 0; }
+.home-hero__actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.home-hero__actions .btn { width: fit-content; padding: 0.62rem 1.4rem; }
+
+.home-hero__dismiss { position: absolute; top: 0.75rem; right: 0.75rem; }
+
+.home-hero__nav {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.home-hero__position {
+  min-width: 3.2em;
+  text-align: center;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.75);
+}
 
 .home-toolbar {
   display: flex;
@@ -769,22 +821,21 @@
   flex-wrap: wrap;
 }
 
-.home-refresh {
+.home-toolbar__actions {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
   margin-left: auto;
-  padding: 0.32rem 0.7rem;
-  border-radius: 0.4rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  cursor: pointer;
 }
 
-.home-refresh:hover:not(:disabled) { color: var(--text-main); border-color: rgba(255, 255, 255, 0.28); }
-.home-refresh:disabled { opacity: 0.6; cursor: default; }
+.home-note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin: 0;
+}
 
 .home-error { font-size: 0.82rem; color: var(--text-muted); line-height: 1.5; }
 
