@@ -165,6 +165,7 @@ import type {
   RendererCapabilities,
   SourceCapabilityModel,
   PlaybackRuntimeReport,
+  FormatSupportReport,
 } from '../src/types/media';
 import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
 import type {
@@ -792,6 +793,11 @@ export interface CloudStreamElectronAPI {
       summary?: TelemetrySummary;
     }
   >;
+  /**
+   * What this machine's ffmpeg and mpv can read, format by format (issue #64).
+   * Remembered per binary; `refresh` asks the tools again.
+   */
+  getFormatSupport: (options?: { refresh?: boolean }) => Promise<Envelope & { report?: FormatSupportReport }>;
   /** Codec strings to hand `canPlayType`, keyed by ffprobe's name for each. */
   getCodecProbes: () => Promise<Record<string, string>>;
   /**
@@ -2399,6 +2405,7 @@ const api: CloudStreamElectronAPI = {
   reportPlayback: (telemetryId, report) => ipcRenderer.invoke('media:reportPlayback', telemetryId, report),
   getPlaybackDiagnostics: (sessionId) =>
     ipcRenderer.invoke('media:getPlaybackDiagnostics', sessionId),
+  getFormatSupport: (options) => ipcRenderer.invoke('media:getFormatSupport', options),
   getCodecProbes: () => ipcRenderer.invoke('media:getCodecProbes'),
   getProbeConfig: () => ipcRenderer.invoke('media:getProbeConfig'),
   setProbeConfig: (config) => ipcRenderer.invoke('media:setProbeConfig', config),

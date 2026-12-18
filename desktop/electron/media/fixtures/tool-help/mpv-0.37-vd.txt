@@ -1,0 +1,299 @@
+Video decoders:
+    aasc - Autodesk RLE
+    aic - Apple Intermediate Codec
+    alias_pix - Alias/Wavefront PIX image
+    agm - Amuse Graphics Movie
+    amv - AMV Video
+    anm - Deluxe Paint Animation
+    ansi - ASCII/ANSI art
+    apng - APNG (Animated Portable Network Graphics) image
+    arbc - Gryphon's Anim Compressor
+    argo - Argonaut Games Video
+    asv1 - ASUS V1
+    asv2 - ASUS V2
+    aura - Auravision AURA
+    aura2 - Auravision Aura 2
+    avrp - Avid 1:1 10-bit RGB Packer
+    avrn - Avid AVI Codec
+    avs - AVS (Audio Video Standard) video
+    avui - Avid Meridien Uncompressed
+    ayuv - Uncompressed packed MS 4:4:4:4
+    bethsoftvid - Bethesda VID video
+    bfi - Brute Force & Ignorance
+    binkvideo - Bink video
+    bitpacked - Bitpacked
+    bmp - BMP (Windows and OS/2 bitmap)
+    bmv_video - Discworld II BMV video
+    brender_pix - BRender PIX image
+    c93 - Interplay C93
+    cavs - Chinese AVS (Audio Video Standard) (AVS1-P2, JiZhun profile)
+    cdgraphics - CD Graphics video
+    cdtoons - CDToons video
+    cdxl - Commodore CDXL video
+    cfhd - GoPro CineForm HD
+    cinepak - Cinepak
+    clearvideo - Iterated Systems ClearVideo
+    cljr - Cirrus Logic AccuPak
+    cllc - Canopus Lossless Codec
+    cpia - CPiA video format
+    cri - Cintel RAW
+    camstudio (cscd) - CamStudio
+    cyuv - Creative YUV (CYUV)
+    dds - DirectDraw Surface image decoder
+    dfa - Chronomaster DFA
+    dirac - BBC Dirac VC-2
+    dnxhd - VC3/DNxHD
+    dpx - DPX (Digital Picture Exchange) image
+    dsicinvideo - Delphine Software International CIN video
+    dvvideo - DV (Digital Video)
+    dxa - Feeble Files/ScummVM DXA
+    dxtory - Dxtory
+    dxv - Resolume DXV
+    eacmv (cmv) - Electronic Arts CMV video
+    eamad (mad) - Electronic Arts Madcow Video
+    eatgq (tgq) - Electronic Arts TGQ video
+    eatgv (tgv) - Electronic Arts TGV video
+    eatqi (tqi) - Electronic Arts TQI Video
+    8bps - QuickTime 8BPS video
+    escape124 - Escape 124
+    escape130 - Escape 130
+    exr - OpenEXR image
+    ffv1 - FFmpeg video codec #1
+    ffvhuff - Huffyuv FFmpeg variant
+    fic - Mirillis FIC
+    fits - Flexible Image Transport System
+    flashsv - Flash Screen Video v1
+    flashsv2 - Flash Screen Video v2
+    flic - Autodesk Animator Flic video
+    flv (flv1) - FLV / Sorenson Spark / Sorenson H.263 (Flash Video)
+    fmvc - FM Screen Capture Codec
+    4xm - 4X Movie
+    fraps - Fraps
+    frwu - Forward Uncompressed
+    g2m - Go2Meeting
+    gdv - Gremlin Digital Video
+    gem - GEM Raster image
+    gif - GIF (Graphics Interchange Format)
+    h261 - H.261
+    h263 - H.263 / H.263-1996, H.263+ / H.263-1998 / H.263 version 2
+    h263i - Intel H.263
+    h263p - H.263 / H.263-1996, H.263+ / H.263-1998 / H.263 version 2
+    h263_v4l2m2m (h263) - V4L2 mem2mem H.263 decoder wrapper
+    h264 - H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10
+    h264_v4l2m2m (h264) - V4L2 mem2mem H.264 decoder wrapper
+    h264_qsv (h264) - H264 video (Intel Quick Sync Video acceleration)
+    hap - Vidvox Hap
+    hevc - HEVC (High Efficiency Video Coding)
+    hevc_qsv (hevc) - HEVC video (Intel Quick Sync Video acceleration)
+    hevc_v4l2m2m (hevc) - V4L2 mem2mem HEVC decoder wrapper
+    hnm4video - HNM 4 video
+    hq_hqa - Canopus HQ/HQA
+    hqx - Canopus HQX
+    huffyuv - Huffyuv / HuffYUV
+    hymt - HuffYUV MT
+    idcinvideo (idcin) - id Quake II CIN video
+    iff (iff_ilbm) - IFF ACBM/ANIM/DEEP/ILBM/PBM/RGB8/RGBN
+    imm4 - Infinity IMM4
+    imm5 - Infinity IMM5
+    indeo2 - Intel Indeo 2
+    indeo3 - Intel Indeo 3
+    indeo4 - Intel Indeo Video Interactive 4
+    indeo5 - Intel Indeo Video Interactive 5
+    interplayvideo - Interplay MVE video
+    ipu - IPU Video
+    jpeg2000 - JPEG 2000
+    jpegls - JPEG-LS
+    jv - Bitmap Brothers JV video
+    kgv1 - Kega Game Video
+    kmvc - Karl Morton's video codec
+    lagarith - Lagarith lossless
+    loco - LOCO
+    lscr - LEAD Screen Capture
+    m101 - Matrox Uncompressed SD
+    magicyuv - MagicYUV video
+    mdec - Sony PlayStation MDEC (Motion DECoder)
+    media100 - Media 100
+    mimic - Mimic
+    mjpeg - MJPEG (Motion JPEG)
+    mjpegb - Apple MJPEG-B
+    mmvideo - American Laser Games MM Video
+    mobiclip - MobiClip Video
+    motionpixels - Motion Pixels video
+    mpeg1video - MPEG-1 video
+    mpeg2video - MPEG-2 video
+    mpeg4 - MPEG-4 part 2
+    mpeg4_v4l2m2m (mpeg4) - V4L2 mem2mem MPEG4 decoder wrapper
+    mpegvideo (mpeg2video) - MPEG-1 video
+    mpeg1_v4l2m2m (mpeg1video) - V4L2 mem2mem MPEG1 decoder wrapper
+    mpeg2_v4l2m2m (mpeg2video) - V4L2 mem2mem MPEG2 decoder wrapper
+    mpeg2_qsv (mpeg2video) - MPEG2VIDEO video (Intel Quick Sync Video acceleration)
+    msa1 - MS ATC Screen
+    mscc - Mandsoft Screen Capture Codec
+    msmpeg4v1 - MPEG-4 part 2 Microsoft variant version 1
+    msmpeg4v2 - MPEG-4 part 2 Microsoft variant version 2
+    msmpeg4 (msmpeg4v3) - MPEG-4 part 2 Microsoft variant version 3
+    msp2 - Microsoft Paint (MSP) version 2
+    msrle - Microsoft RLE
+    mss1 - MS Screen 1
+    mss2 - MS Windows Media Video V9 Screen
+    msvideo1 - Microsoft Video 1
+    mszh - LCL (LossLess Codec Library) MSZH
+    mts2 - MS Expression Encoder Screen
+    mv30 - MidiVid 3.0
+    mvc1 - Silicon Graphics Motion Video Compressor 1
+    mvc2 - Silicon Graphics Motion Video Compressor 2
+    mvdv - MidiVid VQ
+    mvha - MidiVid Archive Codec
+    mwsc - MatchWare Screen Capture Codec
+    mxpeg - Mobotix MxPEG video
+    notchlc - NotchLC
+    nuv - NuppelVideo/RTJPEG
+    paf_video - Amazing Studio Packed Animation File Video
+    pam - PAM (Portable AnyMap) image
+    pbm - PBM (Portable BitMap) image
+    pcx - PC Paintbrush PCX image
+    pdv - PDV (PlayDate Video)
+    pfm - PFM (Portable FloatMap) image
+    pgm - PGM (Portable GrayMap) image
+    pgmyuv - PGMYUV (Portable GrayMap YUV) image
+    pgx - PGX (JPEG2000 Test Format)
+    phm - PHM (Portable HalfFloatMap) image
+    photocd - Kodak Photo CD
+    pictor - Pictor/PC Paint
+    pixlet - Apple Pixlet
+    png - PNG (Portable Network Graphics) image
+    ppm - PPM (Portable PixelMap) image
+    prores - Apple ProRes (iCodec Pro)
+    prosumer - Brooktree ProSumer Video
+    psd - Photoshop PSD file
+    ptx - V.Flash PTX image
+    qdraw - Apple QuickDraw
+    qoi - QOI (Quite OK Image format) image
+    qpeg - Q-team QPEG
+    qtrle - QuickTime Animation (RLE) video
+    r10k - AJA Kona 10-bit RGB Codec
+    r210 - Uncompressed RGB 10-bit
+    rasc - RemotelyAnywhere Screen Capture
+    rawvideo - raw video
+    rl2 - RL2 video
+    roqvideo (roq) - id RoQ video
+    rpza - QuickTime video (RPZA)
+    rscc - innoHeim/Rsupport Screen Capture Codec
+    rtv1 - RTV1 (RivaTuner Video)
+    rv10 - RealVideo 1.0
+    rv20 - RealVideo 2.0
+    rv30 - RealVideo 3.0
+    rv40 - RealVideo 4.0
+    sanm - LucasArts SANM/Smush video
+    scpr - ScreenPressor
+    screenpresso - Screenpresso
+    sga - Digital Pictures SGA Video
+    sgi - SGI image
+    sgirle - Silicon Graphics RLE 8-bit video
+    sheervideo - BitJazz SheerVideo
+    simbiosis_imx - Simbiosis Interactive IMX Video
+    smackvid (smackvideo) - Smacker video
+    smc - QuickTime Graphics (SMC)
+    smvjpeg - SMV JPEG
+    snow - Snow
+    sp5x - Sunplus JPEG (SP5X)
+    speedhq - NewTek SpeedHQ
+    srgc - Screen Recorder Gold Codec
+    sunrast - Sun Rasterfile image
+    svq1 - Sorenson Vector Quantizer 1 / Sorenson Video 1 / SVQ1
+    svq3 - Sorenson Vector Quantizer 3 / Sorenson Video 3 / SVQ3
+    targa - Truevision Targa image
+    targa_y216 - Pinnacle TARGA CineWave YUV16
+    tdsc - TDSC
+    theora - Theora
+    thp - Nintendo Gamecube THP video
+    tiertexseqvideo - Tiertex Limited SEQ video
+    tiff - TIFF image
+    tmv - 8088flex TMV
+    truemotion1 - Duck TrueMotion 1.0
+    truemotion2 - Duck TrueMotion 2.0
+    truemotion2rt - Duck TrueMotion 2.0 Real Time
+    camtasia (tscc) - TechSmith Screen Capture Codec
+    tscc2 - TechSmith Screen Codec 2
+    txd - Renderware TXD (TeXture Dictionary) image
+    ultimotion (ulti) - IBM UltiMotion
+    utvideo - Ut Video
+    v210 - Uncompressed 4:2:2 10-bit
+    v210x - Uncompressed 4:2:2 10-bit
+    v308 - Uncompressed packed 4:4:4
+    v408 - Uncompressed packed QT 4:4:4:4
+    v410 - Uncompressed 4:4:4 10-bit
+    vb - Beam Software VB
+    vbn - Vizrt Binary Image
+    vble - VBLE Lossless Codec
+    vc1 - SMPTE VC-1
+    vc1image - Windows Media Video 9 Image v2
+    vc1_qsv (vc1) - VC1 video (Intel Quick Sync Video acceleration)
+    vc1_v4l2m2m (vc1) - V4L2 mem2mem VC1 decoder wrapper
+    vcr1 - ATI VCR1
+    vmdvideo - Sierra VMD video
+    vmix - vMix Video
+    vmnc - VMware Screen Codec / VMware Video
+    vp3 - On2 VP3
+    vp4 - On2 VP4
+    vp5 - On2 VP5
+    vp6 - On2 VP6
+    vp6a - On2 VP6 (Flash version, with alpha channel)
+    vp6f - On2 VP6 (Flash version)
+    vp7 - On2 VP7
+    vp8 - On2 VP8
+    vp8_v4l2m2m (vp8) - V4L2 mem2mem VP8 decoder wrapper
+    vp9 - Google VP9
+    vp9_v4l2m2m (vp9) - V4L2 mem2mem VP9 decoder wrapper
+    vqavideo (ws_vqa) - Westwood Studios VQA (Vector Quantized Animation) video
+    vqc - ViewQuest VQC
+    wbmp - WBMP (Wireless Application Protocol Bitmap) image
+    webp - WebP image
+    wcmv - WinCAM Motion Video
+    wrapped_avframe - AVPacket to AVFrame passthrough
+    wmv1 - Windows Media Video 7
+    wmv2 - Windows Media Video 8
+    wmv3 - Windows Media Video 9
+    wmv3image - Windows Media Video 9 Image
+    wnv1 - Winnov WNV1
+    xan_wc3 - Wing Commander III / Xan
+    xan_wc4 - Wing Commander IV / Xxan
+    xbm - XBM (X BitMap) image
+    xface - X-face image
+    xl (vixl) - Miro VideoXL
+    xpm - XPM (X PixMap) image
+    xwd - XWD (X Window Dump) image
+    y41p - Uncompressed YUV 4:1:1 12-bit
+    ylc - YUY2 Lossless Codec
+    yop - Psygnosis YOP Video
+    yuv4 - Uncompressed packed 4:2:0
+    012v - Uncompressed 4:2:2 10-bit
+    zerocodec - ZeroCodec Lossless Video
+    zlib - LCL (LossLess Codec Library) ZLIB
+    zmbv - Zip Motion Blocks Video
+    hdr - HDR (Radiance RGBE format) image
+    libdav1d (av1) - dav1d AV1 decoder by VideoLAN
+    libjxl (jpegxl) - libjxl JPEG XL
+    librsvg (svg) - Librsvg rasterizer
+    libvpx (vp8) - libvpx VP8
+    libvpx-vp9 (vp9) - libvpx VP9
+    bintext - Binary text
+    xbin - eXtended BINary text
+    idf - iCEDraw text
+    libaom-av1 (av1) - libaom AV1
+    av1 - Alliance for Open Media AV1
+    av1_cuvid (av1) - Nvidia CUVID AV1 decoder
+    av1_qsv (av1) - AV1 video (Intel Quick Sync Video acceleration)
+    h264_cuvid (h264) - Nvidia CUVID H264 decoder
+    hevc_cuvid (hevc) - Nvidia CUVID HEVC decoder
+    mjpeg_cuvid (mjpeg) - Nvidia CUVID MJPEG decoder
+    mjpeg_qsv (mjpeg) - MJPEG video (Intel Quick Sync Video acceleration)
+    mpeg1_cuvid (mpeg1video) - Nvidia CUVID MPEG1VIDEO decoder
+    mpeg2_cuvid (mpeg2video) - Nvidia CUVID MPEG2VIDEO decoder
+    mpeg4_cuvid (mpeg4) - Nvidia CUVID MPEG4 decoder
+    vc1_cuvid (vc1) - Nvidia CUVID VC1 decoder
+    vp8_cuvid (vp8) - Nvidia CUVID VP8 decoder
+    vp8_qsv (vp8) - VP8 video (Intel Quick Sync Video acceleration)
+    vp9_cuvid (vp9) - Nvidia CUVID VP9 decoder
+    vp9_qsv (vp9) - VP9 video (Intel Quick Sync Video acceleration)
+    vnull - null video
