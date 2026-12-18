@@ -35,6 +35,7 @@ import {
   expandOriginFold,
   isOriginCollapsed,
   loadFoldState,
+  foldStateOnOpen,
   loadShowFilterBar,
   saveFoldState,
   saveShowFilterBar,
@@ -218,7 +219,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   }, [filteredSources, filterState, activeInfoHash, expandedTorrentOrigins]);
   const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
-  const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => loadFoldState());
+  const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => foldStateOnOpen(loadFoldState()));
   const updateFoldState = useCallback(
     (updater: (prev: SourceGroupFoldState) => SourceGroupFoldState) => {
       setFoldState((prev) => {
@@ -240,7 +241,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   // toggles made in DetailView's SourcePicker or another player stay aligned.
   useEffect(() => {
     if (!open) return;
-    setFoldState(loadFoldState());
+    setFoldState(foldStateOnOpen(loadFoldState()));
     setShowFilterBar(loadShowFilterBar());
   }, [open]);
 

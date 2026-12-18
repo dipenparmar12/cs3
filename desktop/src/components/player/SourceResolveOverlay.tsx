@@ -4,6 +4,7 @@ import type { TorrentResult } from '../../types/torrent';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { plainMessage } from '../../utils/experienceMode';
 import { Button } from '../ui';
+import { useSettledPhase } from './useSettledPhase';
 import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 
 /**
@@ -90,7 +91,25 @@ function stageLabel(
   return isDeveloper ? 'Searching for sources…' : 'Finding links…';
 }
 
-export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
+/** The failed attempts, one line per distinct reason, with who produced them. */
+function summariseAttempts(attempts: SourceResolveOverlayProps['attempts']) {
+  const byReason = new Map<string, { count: number; who: Set<string> }>();
+  for (const a of attempts) {
+    const reason = plainMessage(a.error).detail.trim();
+    const row = byReason.get(reason) ?? { count: 0, who: new Set<string>() };
+    row.count++;
+    if (a.indexerName) row.who.add(a.indexerName);
+    byReason.set(reason, row);
+  }
+  return [...byReason].map(([reason, row]) => ({ reason, count: row.count, who: [...row.who] }));
+}
+
+export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = (props) => {
+  const shown = useSettledPhase<SourceResolveOverlayProps['phase']>(props.phase, 'starting');
+  return <SourceResolveView {...props} phase={shown} />;
+};
+
+const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   phase,
   sources,
   searched,
@@ -190,22 +209,23 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
   // Developer mode from here on: the stages by name, the failover list, and
   // every action, because the stop is the information.
   if (phase === 'error') {
+    const groups = summariseAttempts(attempts);
+    const total = Math.max(sources.length, attempts.length);
     return (
       <div className="player__overlay">
         <AlertTriangle size={36} />
+        <p>{attempts.length > 0 ? `None of the ${total} source${total === 1 ? '' : 's'} started` : 'Could not start playback'}</p>
         {/* The original, verbatim — `plainMessage` keeps it as `detail`. */}
-        <p>{error ? plainMessage(error).detail : 'Could not start playback.'}</p>
+        {error && attempts.length === 0 && <span className="muted">{plainMessage(error).detail}</span>}
 
-        {/*
-          The failover list is the most useful thing on this screen for whoever
-          is diagnosing a provider: release name, scraper name and HTTP status
-          for each source that was tried.
-        */}
-        {attempts.length > 0 && (
+        {/* One line per distinct reason, not one per attempt: the same refusal
+            repeated four times says it once, with a count. */}
+        {groups.length > 0 && (
           <ul className="player__attempts">
-            {attempts.slice(0, 4).map((attempt, i) => (
-              <li key={`${attempt.title}-${i}`}>
-                <strong>{attempt.title}</strong> ({attempt.indexerName}) — {attempt.error}
+            {groups.slice(0, 4).map((g) => (
+              <li key={g.reason}>
+                {g.count > 1 ? `${g.count}× ` : ''}{g.reason}
+                {g.who.length > 0 && <span className="muted"> — {g.who.slice(0, 3).join(', ')}{g.who.length > 3 ? ` +${g.who.length - 3}` : ''}</span>}
               </li>
             ))}
           </ul>
@@ -216,9 +236,9 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
           {sources.length > 0 && (
             <Button variant="prominent" icon={ListVideo} onClick={onOpenSources}>Choose a source ({sources.length})</Button>
           )}
+          <Button icon={RefreshCw} onClick={onRetry}>Search again</Button>
           {expansion}
           {stop}
-          <Button icon={RefreshCw} onClick={onRetry}>Search again</Button>
           <Button onClick={onBack}>Back</Button>
         </div>
       </div>

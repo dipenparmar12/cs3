@@ -149,3 +149,12 @@ export function collapseAllOrigins(): SourceGroupFoldState {
 export function expandAllOrigins(): SourceGroupFoldState {
   return { defaultCollapsed: false, collapsed: [], expanded: [] };
 }
+
+/**
+ * A picker that opens with every provider folded tells a first-time viewer
+ * nothing. "Collapse all" is a choice for the list in front of you, so it does
+ * not survive the panel closing; folds picked one by one still do.
+ */
+export function foldStateOnOpen(state: SourceGroupFoldState): SourceGroupFoldState {
+  return state.defaultCollapsed ? { ...state, defaultCollapsed: false } : state;
+}

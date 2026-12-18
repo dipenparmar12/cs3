@@ -41,6 +41,7 @@ import {
   expandOriginFold,
   isOriginCollapsed,
   loadFoldState,
+  foldStateOnOpen,
   saveFoldState,
   toggleOriginFold,
   type SourceGroupFoldState,
@@ -92,7 +93,8 @@ interface SourcePickerProps extends SourceExpansionProps {
   error?: string;
   contextLabel: string;
   onClose: () => void;
-  onPlay: (source: TorrentResult) => void;
+  /** `failover`: the app's pick, so a failure moves on to the next source. */
+  onPlay: (source: TorrentResult, options?: { failover?: boolean }) => void;
   onDownload: (source: TorrentResult) => void;
   /** Asks this title's own providers again, ignoring the cache. */
   onRetry: () => void;
@@ -232,7 +234,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
   }, [filteredSources, filterState, expandedTorrentOrigins]);
   const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
-  const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => loadFoldState());
+  const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => foldStateOnOpen(loadFoldState()));
   const updateFoldState = useCallback(
     (updater: (prev: SourceGroupFoldState) => SourceGroupFoldState) => {
       setFoldState((prev) => {
@@ -245,7 +247,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
   );
   useEffect(() => {
     if (!isOpen) return;
-    setFoldState(loadFoldState());
+    setFoldState(foldStateOnOpen(loadFoldState()));
   }, [isOpen]);
 
   const collapsedCount = useMemo(
@@ -615,7 +617,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                 )}
                 {expansion}
                 {best && (
-                  <Button variant="prominent" size="compact" icon={Zap} className="source-picker__play-best" onClick={() => onPlay(best)}>Play best</Button>
+                  <Button variant="prominent" size="compact" icon={Zap} className="source-picker__play-best" onClick={() => onPlay(best, { failover: true })}>Play best</Button>
                 )}
               </>
             )}

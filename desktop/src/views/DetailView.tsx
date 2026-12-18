@@ -1472,7 +1472,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
    * which is better placed to decide what to show over a running video.
    */
   const playEpisodeDirectly = useCallback(
-    async (requested: Episode | null, chosen?: TorrentResult) => {
+    async (requested: Episode | null, chosen?: TorrentResult, options?: { failover?: boolean }) => {
       const sessionId = chosen ? discoveryRef.current : null;
       if (!window.cloudstream || !detail) return;
 
@@ -1517,7 +1517,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       let existing: PlaybackSnapshot | undefined;
       if (chosen) {
         if (!sessionId || discoveryRef.current !== sessionId) return;
-        const answer = await window.cloudstream.playbackSelectSource(sessionId, chosen.infoHash);
+        const answer = await window.cloudstream.playbackSelectSource(sessionId, chosen.infoHash, options);
         if (discoveryRef.current !== sessionId) return;
         if (!answer.ok || !answer.snapshot?.handle || answer.snapshot.phase !== 'playing') {
           setPickerNotice(answer.snapshot?.error ?? answer.error ?? 'Could not start this source.');
@@ -1689,10 +1689,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
     }
   }, [detail?.name, detail?.year, flash]);
 
-  const handlePlaySource = useCallback(async (source: TorrentResult) => {
+  const handlePlaySource = useCallback(async (source: TorrentResult, options?: { failover?: boolean }) => {
     setStartingStream(true);
     try {
-      await playEpisodeDirectly(pendingEpisode, source);
+      await playEpisodeDirectly(pendingEpisode, source, options);
     } finally {
       setStartingStream(false);
     }

@@ -1113,3 +1113,16 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .dt__card { min-height: 0; gap: 0.3rem; }
 .dt__card .dt__item-title { flex: none; min-width: 0; }
 .dt__card .dt__item-meta { flex: none; }
+
+/* Source lists: a sticky provider bar must be opaque and flush with the top of its scroller,
+   or rows show above it and through it on hover. */
+.source-picker__scroll { padding-top: 0; }
+.source-group__bar { top: 0; padding: 0.3rem 0; background: var(--bg-card); z-index: 3; }
+.source-group__head:hover {
+  background: linear-gradient(var(--control-ambient-hover), var(--control-ambient-hover)), var(--bg-card);
+}
+.player-panel__scroll { padding-top: 0; }
+.player-panel--sources .source-group__bar { padding: 0.35rem 0 0.2rem; background: #0b0e16; }
+.player-panel--sources .source-group__head:hover { background: #1a2132; }
+/* The report menu sits at the foot of cards and dialogs: open it upward so nothing clips it. */
+.copy-error__menu { top: auto; bottom: calc(100% + 0.3rem); right: 0; left: auto; z-index: 20; }
