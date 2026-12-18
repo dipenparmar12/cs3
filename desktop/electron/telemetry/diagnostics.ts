@@ -24,6 +24,17 @@ type Config = {
 };
 
 const knownBreadcrumbs = new Set(['session_started', 'startup_complete', 'ready', 'shutdown']);
+/** The same failure is reported this often per app run; Sentry already groups the rest into one issue. */
+export const repeatsPerRun = 3;
+const trackedPerRun = 500;
+
+/**
+ * Each platform's build has its own bundles, and its own source maps in Sentry
+ * (release.yml uploads them under this name). Shared with the upload step.
+ */
+export function sentryDist(build: string, platform: string = process.platform, arch: string = process.arch): string {
+  return `${build}.${platform}-${arch}`;
+}
 
 function safeToken(value: unknown, pattern: RegExp): string | undefined {
   return typeof value === 'string' && pattern.test(value) ? value : undefined;
@@ -50,6 +61,7 @@ export class Diagnostics {
   private sdk?: Promise<Sdk | undefined>;
   private readonly requests = new Set<{ kind: 'errors' | 'performance'; controller: AbortController }>();
   private readonly seen = new Map<string, number>();
+  private readonly runCounts = new Map<string, number>();
   private breadcrumbs: { category: string; message: string; timestamp: number }[] = [];
   private minute = 0;
   private reports = 0;
@@ -117,9 +129,12 @@ export class Diagnostics {
       this.reports = 0;
       this.seen.clear();
     }
-    if (this.seen.has(key) || this.reports >= (level === 'fatal' ? 12 : 8) ||
+    const runCount = this.runCounts.get(key) ?? 0;
+    if (this.seen.has(key) || runCount >= repeatsPerRun || this.reports >= (level === 'fatal' ? 12 : 8) ||
+      (!this.runCounts.has(key) && this.runCounts.size >= trackedPerRun) ||
       (level !== 'fatal' && Math.random() >= this.config.errorSampleRate)) return Promise.resolve(undefined);
     this.seen.set(key, now);
+    this.runCounts.set(key, runCount + 1);
     this.reports++;
     const epoch = this.telemetry.epoch;
     return this.client().then(async (sdk) => {
@@ -168,7 +183,7 @@ export class Diagnostics {
       if (!sdk) return undefined;
       sdk.init({
         dsn: this.config.dsn, release: this.config.release, environment: this.config.environment,
-        dist: this.config.build,
+        dist: sentryDist(this.config.build),
         defaultIntegrations: false, ipcMode: 0 as import('@sentry/electron/main').IPCMode,
         dataCollection: { userInfo: false }, enableOpenTelemetrySetup: false, traceLifecycle: 'static',
         sendClientReports: false, maxBreadcrumbs: 8,

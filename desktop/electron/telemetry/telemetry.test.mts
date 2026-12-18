@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Telemetry, telemetryOperation } from './telemetry.ts';
-import { Diagnostics, appStack } from './diagnostics.ts';
+import { Diagnostics, appStack, repeatsPerRun, sentryDist } from './diagnostics.ts';
 import type { DesktopEvent } from '../../src/types/telemetry.ts';
 
 function fixture() {
@@ -205,4 +205,43 @@ test('diagnostics reports sanitized metadata, logs dependency failures, sends tr
   // Flush forwards timeout to Sentry SDK.
   assert.equal(await diag.flush(750), true);
   assert.equal(flushedWith, 750);
+});
+
+test('diagnostics names source maps per platform build and caps a recurring failure per run', async () => {
+  const { service } = fixture();
+  const captured: unknown[] = [];
+  let initOptions: Record<string, unknown> | undefined;
+  const diag = new Diagnostics(service, {
+    dsn: 'https://abc123@o1.ingest.sentry.io/1', release: 'cs3-desktop@1.0.0',
+    environment: 'production', build: 'abc1234', sampleRate: 1, errorSampleRate: 1,
+    loadSdk: async () => ({
+      init: (options: Record<string, unknown>) => { initOptions = options; },
+      createTransport: () => ({ send: async () => ({}), flush: async () => true }),
+      captureEvent: (event: unknown) => { captured.push(event); return `evt-${captured.length}`; },
+      flush: async () => true,
+    } as unknown as typeof import('@sentry/electron/main')),
+  });
+
+  // Each platform build uploads its own maps under this dist (release.yml).
+  assert.equal(sentryDist('abc1234', 'win32', 'x64'), 'abc1234.win32-x64');
+  await diag.report('ipc_rejected', 'ipc');
+  assert.equal(initOptions?.dist, sentryDist('abc1234'));
+  assert.equal(initOptions?.dist, `abc1234.${process.platform}-${process.arch}`);
+
+  // The per-minute window resets, but one failure is sent at most repeatsPerRun times per run.
+  const realNow = Date.now;
+  let clock = realNow() + 60_000;
+  Date.now = () => clock;
+  try {
+    for (let minute = 0; minute < 10; minute++) {
+      await diag.report('ipc_rejected', 'ipc');
+      clock += 61_000;
+    }
+    assert.equal(captured.length, repeatsPerRun);
+    // A different failure is still reported.
+    assert.ok(await diag.report('renderer_crash', 'renderer', undefined, 'fatal'));
+    assert.equal(captured.length, repeatsPerRun + 1);
+  } finally {
+    Date.now = realNow;
+  }
 });

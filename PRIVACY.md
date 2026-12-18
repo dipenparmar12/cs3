@@ -10,4 +10,6 @@ Reports exclude search words, media names, content links, viewing history, profi
 
 CloudStream also connects to the catalogues, extensions, torrent peers, subtitle sites and other sources involved in your actions. GitHub receives release checks and downloads. You can turn off automatic app and extension updates in Settings. Each service applies its own privacy policy.
 
-See [Sentry privacy](https://sentry.io/privacy/) and [Google privacy](https://policies.google.com/privacy).
+**Community source ratings** (Settings → Sources, off until you turn it on) send the project's Supabase database a random installation identifier, the application version and platform, and per UTC day: provider, extension and repository names, your thumbs up or down with an optional reason (wrong title, advert, wrong language, poor quality, stopped working), and counts of searches, links, plays and downloads that worked, found nothing or failed. Titles, searches, links and viewing history are never sent; the title a rating is about is kept on this computer only, as a salted hash. Turning sharing off discards unsent counts and replaces the identifier. Using other viewers' ratings downloads one summary a day and sends nothing.
+
+See [Supabase privacy](https://supabase.com/privacy), [Sentry privacy](https://sentry.io/privacy/) and [Google privacy](https://policies.google.com/privacy).

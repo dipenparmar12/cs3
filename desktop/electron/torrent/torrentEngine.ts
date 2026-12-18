@@ -26,6 +26,7 @@ import { loadSparseFileStore } from './sparseStore.ts';
 import { isInside } from '../storage/appStorage.ts';
 import { DhtNodeCache, DEFAULT_DHT_PORT, DHT_BOOTSTRAP_NODES } from './dhtNodeCache';
 import { describeError } from '../../src/utils/errors.ts';
+import { VIDEO_CONTAINER_EXTENSIONS } from '../../src/utils/mediaContainers.ts';
 
 /**
  * `webtorrent` is loaded when a torrent is wanted, not when the app starts.
@@ -111,10 +112,8 @@ function utpSupported(): boolean {
  *    part no client-side setting can fix.
  */
 
-const VIDEO_EXTENSIONS = new Set([
-  '.mp4', '.mkv', '.avi', '.mov', '.m4v', '.wmv', '.flv', '.webm',
-  '.mpg', '.mpeg', '.m2ts', '.ts', '.ogv', '.3gp', '.divx', '.vob',
-]);
+/** The shared list (issue #64), with the dot `path.extname` gives. */
+const VIDEO_EXTENSIONS = new Set(VIDEO_CONTAINER_EXTENSIONS.map((extension) => `.${extension}`));
 
 const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx']);
 

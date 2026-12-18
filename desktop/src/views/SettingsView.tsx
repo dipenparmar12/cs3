@@ -25,6 +25,7 @@ import { useFlash } from '../utils/useFlash';
 import { DiagnosticsPanel } from '../components/settings/DiagnosticsPanel';
 import { StartupProfilePanel } from '../components/settings/StartupProfilePanel';
 import { PlaybackTelemetryPanel } from '../components/settings/PlaybackTelemetryPanel';
+import { MediaCompatibilityPanel } from '../components/settings/MediaCompatibilityPanel';
 import { CardStatusLegend } from '../components/settings/CardStatusLegend';
 import { PlayerShortcutsPanel } from '../components/settings/PlayerShortcutsPanel';
 import { ExtensionIssuesPanel } from '../components/settings/ExtensionIssuesPanel';
@@ -809,6 +810,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 label="Live streaming sources"
               />
             </SettingRow>
+          </SettingGroup>
+
+          {/*
+            Folded, so ffmpeg and mpv are only asked when someone opens it.
+            The answer is cached in the main process until either binary
+            changes, so opening it again is instant.
+          */}
+          <SettingGroup
+            title="Media compatibility"
+            description="Which file types, codecs, subtitles and streaming formats CloudStream can play on this computer, and what is missing."
+            keywords="codec codecs format formats container mkv mp4 hevc h265 av1 vvc dolby atmos truehd dts hdr dolby vision subtitles pgs drm widevine protocol rtsp ffmpeg mpv decoder hardware"
+            collapsible
+            defaultCollapsed
+          >
+            <MediaCompatibilityPanel />
           </SettingGroup>
 
           {/*
