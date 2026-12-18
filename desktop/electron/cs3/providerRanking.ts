@@ -9,6 +9,8 @@ import { PRIOR_RATE, PRIOR_WEIGHT, ProviderAnalytics } from './providerAnalytics
 import { languageScore } from './languageMatch.ts';
 import { rightContentRate } from './validationCounts.ts';
 import { orderProviders } from './searchOrder.ts';
+import type { CommunityProviderAggregate } from '../../src/types/community.ts';
+import { communityCriterion, viewerCriterion, type LocalVotes } from './community/communityScore.ts';
 
 /**
  * Turns measured behaviour into an order.
@@ -106,6 +108,18 @@ export interface RankingContext {
    * the viewer, not a measurement of them.
    */
   viewerLanguages?: () => string[] | null;
+  /**
+   * The viewer's own thumbs up/down for a provider (`cs3/community`). A
+   * declaration by the viewer, like their languages, not a measurement.
+   */
+  viewerVotes?: (provider: string) => LocalVotes | undefined;
+  /**
+   * Other viewers' ratings, from the shared service (issue #38). Only answers
+   * while the viewer has chosen to let them count; `undefined` otherwise.
+   */
+  community?: (provider: string, extensionInternalName?: string) => CommunityProviderAggregate | undefined;
+  /** Whether the viewer has turned community ratings on. */
+  communityEnabled?: () => boolean;
 }
 
 
@@ -418,6 +432,47 @@ const CRITERIA: CriterionDefinition[] = [
             samples: 0,
             detail: `The repository publishes an unrecognised status (${status}).`,
           };
+    },
+  },
+  {
+    /**
+     * The viewer's own verdict. Weighted near playback success: it is the one
+     * signal that says whether the source was what they wanted, which no
+     * counter can see (a link that plays an advert counts as a success).
+     */
+    id: 'viewer-rating',
+    label: 'Your ratings',
+    description:
+      'Your own thumbs up or down on sources from this provider. One thumbs-down lowers it ' +
+      'without burying it, so it can climb back if the site improves.',
+    defaultWeight: 1.2,
+    minSamples: 1,
+    available: true,
+    evaluate(record, _analytics, context) {
+      return viewerCriterion(context.viewerVotes?.(record.provider));
+    },
+  },
+  {
+    /**
+     * What other viewers found, from the shared ratings. Off until the viewer
+     * turns it on, and weighted below everything measured here: local evidence
+     * about this viewer's network and region should win when it exists.
+     */
+    id: 'community-approval',
+    label: 'Other viewers’ ratings',
+    description:
+      'How other CloudStream 3 Desktop viewers rated this provider over the last 90 days, ' +
+      'counting each installation once. Used only when you turn on community ratings, and only ' +
+      'once enough installations have rated it.',
+    defaultWeight: 0.6,
+    // The aggregate applies its own thresholds (installations, votes, plays).
+    minSamples: 0,
+    available: true,
+    evaluate(record, _analytics, context) {
+      if (!context.community || !context.communityEnabled?.()) {
+        return { score: null, samples: 0, detail: 'Community ratings are off.' };
+      }
+      return communityCriterion(context.community(record.provider, record.extensionInternalName));
     },
   },
 ];

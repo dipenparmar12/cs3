@@ -114,6 +114,13 @@ import type {
   RankingCriterionInfo,
 } from '../src/types/analytics';
 import type {
+  CommunityContentKind,
+  CommunitySettings,
+  CommunityState,
+  DownReason,
+  RateResult,
+} from '../src/types/community';
+import type {
   AvailableUpdate,
   IgnoredExtensionUpdate,
   UpdateCheckResult,
@@ -165,6 +172,7 @@ import type {
   RendererCapabilities,
   SourceCapabilityModel,
   PlaybackRuntimeReport,
+  FormatSupportReport,
 } from '../src/types/media';
 import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
 import type {
@@ -792,6 +800,11 @@ export interface CloudStreamElectronAPI {
       summary?: TelemetrySummary;
     }
   >;
+  /**
+   * What this machine's ffmpeg and mpv can read, format by format (issue #64).
+   * Remembered per binary; `refresh` asks the tools again.
+   */
+  getFormatSupport: (options?: { refresh?: boolean }) => Promise<Envelope & { report?: FormatSupportReport }>;
   /** Codec strings to hand `canPlayType`, keyed by ffprobe's name for each. */
   getCodecProbes: () => Promise<Record<string, string>>;
   /**
@@ -1145,6 +1158,8 @@ export interface CloudStreamElectronAPI {
         floatWhenAway: boolean;
         /** Mouse wheel scroll action in player: 'volume' (default) or 'seek' (timeline). */
         wheelAction?: 'volume' | 'seek';
+        /** Whether a video starts at the last volume or muted. */
+        startVolume?: 'last' | 'muted';
       };
     }
   >;
@@ -1164,6 +1179,7 @@ export interface CloudStreamElectronAPI {
     alwaysOnTop?: boolean;
     floatWhenAway?: boolean;
     wheelAction?: 'volume' | 'seek';
+    startVolume?: 'last' | 'muted';
   }) => Promise<Envelope>;
   onPlayerPreferencesChanged: (
     callback: (preferences: StoredPlayerPreferences) => void
@@ -1641,6 +1657,32 @@ export interface CloudStreamElectronAPI {
     latencyMs?: number;
     error?: string;
   }) => Promise<Envelope>;
+
+  // Community source ratings (issue #38)
+  getCommunityState: () => Promise<Envelope & { state: CommunityState }>;
+  setCommunitySettings: (
+    next: Partial<CommunitySettings>
+  ) => Promise<Envelope & { settings: CommunitySettings }>;
+  /**
+   * One thumbs vote on a provider for a work. `work` identifies the title on
+   * this machine only (it is stored hashed and never sent). Counts locally at
+   * once; shared only while the viewer shares.
+   */
+  rateSource: (input: {
+    provider: string;
+    work: string;
+    vote: 'up' | 'down';
+    reason?: DownReason;
+    content?: CommunityContentKind;
+  }) => Promise<RateResult>;
+  getSourceRating: (provider: string, work: string) => Promise<Envelope & { vote: 'up' | 'down' | null }>;
+  /** What the player inferred: watched a while, left quickly, or was the wrong media. */
+  observeSourceUse: (
+    provider: string,
+    signal: 'engaged' | 'abandoned' | 'clip',
+    content?: CommunityContentKind
+  ) => Promise<Envelope>;
+  resetCommunity: (kind: 'identity' | 'local') => Promise<Envelope & { state?: CommunityState }>;
 
   // Extensions
   discoverRepositories: () => Promise<{ addresses: string[]; stale: boolean }>;
@@ -2408,6 +2450,7 @@ const api: CloudStreamElectronAPI = {
   reportPlayback: (telemetryId, report) => ipcRenderer.invoke('media:reportPlayback', telemetryId, report),
   getPlaybackDiagnostics: (sessionId) =>
     ipcRenderer.invoke('media:getPlaybackDiagnostics', sessionId),
+  getFormatSupport: (options) => ipcRenderer.invoke('media:getFormatSupport', options),
   getCodecProbes: () => ipcRenderer.invoke('media:getCodecProbes'),
   getProbeConfig: () => ipcRenderer.invoke('media:getProbeConfig'),
   setProbeConfig: (config) => ipcRenderer.invoke('media:setProbeConfig', config),
@@ -2688,6 +2731,14 @@ const api: CloudStreamElectronAPI = {
   resetProviderAnalytics: (provider) => ipcRenderer.invoke('analytics:reset', provider),
   applyProviderAutoEnable: () => ipcRenderer.invoke('analytics:applyAutoEnable'),
   recordProviderOutcome: (input) => ipcRenderer.invoke('analytics:observe', input),
+
+  getCommunityState: () => ipcRenderer.invoke('community:getState'),
+  setCommunitySettings: (next) => ipcRenderer.invoke('community:setSettings', next),
+  rateSource: (input) => ipcRenderer.invoke('community:rate', input),
+  getSourceRating: (provider, work) => ipcRenderer.invoke('community:hasRated', provider, work),
+  observeSourceUse: (provider, signal, content) =>
+    ipcRenderer.invoke('community:observe', provider, signal, content),
+  resetCommunity: (kind) => ipcRenderer.invoke('community:reset', kind),
 
   discoverRepositories: () => ipcRenderer.invoke('extension:discoverRepositories'),
   getOfficialRepositories: () => ipcRenderer.invoke('extension:getOfficialRepositories'),
