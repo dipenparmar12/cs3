@@ -257,7 +257,7 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
             hasString(row, 'query') ? row.query.trim().toLowerCase() : null,
           describe: (row: SearchHistoryEntry) => row.query,
           updatedAt: (row: SearchHistoryEntry) => row.at,
-          same: sameExcept<SearchHistoryEntry>('resultCount'),
+          same: sameExcept<SearchHistoryEntry>('resultCount', 'sources'),
           commit: ({ next }) => deps.searchHistory.replaceAll(next),
         } satisfies BackupPart<SearchHistoryEntry>,
       ],

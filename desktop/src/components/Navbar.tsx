@@ -6,6 +6,8 @@ import { EMERGENCY_BLUR_KEY_LABEL } from '../utils/emergencyBlur';
 import { setAdultVisualBlurred, useAdultMode } from '../utils/useAdultMode';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { SearchScopePicker } from './SearchScopePicker';
+import { useSessionPick } from './search/useSessionPick';
+import { describePick, setSessionPick } from './search/sessionSources';
 import type {
   EntitySuggestion,
   ExactMedia,
@@ -127,6 +129,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [query, setQuery] = useState('');
   const { active: incognito, setActive: setIncognito } = usePrivacy();
   const adult = useAdultMode();
+  const sessionPick = useSessionPick();
   const [showTorrentAttachment, setShowTorrentAttachment] = useState(false);
 
   useEffect(() => {
@@ -658,6 +661,22 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Right-side navigation controls */}
       <div className="navbar__actions">
+        {/* Sources picked with "Search with" for this run of the app only.
+            Shown here so the saved scope's label never hides a narrower search. */}
+        {sessionPick && (
+          <span className="session-pick" title={`Searches use only: ${sessionPick.join(', ')}. Resets when CS3 restarts.`}>
+            <span className="session-pick__label">Searching {describePick(sessionPick)}</span>
+            <button
+              type="button"
+              className="session-pick__clear"
+              aria-label="Stop searching only these sources"
+              onClick={() => setSessionPick(null)}
+            >
+              <X size={12} />
+            </button>
+          </span>
+        )}
+
         {/* Source Scope Selector */}
         <SearchScopePicker onScopeChange={onScopeChange} />
 
