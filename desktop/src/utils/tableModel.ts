@@ -17,8 +17,14 @@ export interface ModelColumn<T> {
   value: (row: T) => CellValue;
   /** Direction of the first heading click; counts read best largest-first. */
   first?: SortOrder;
-  /** `select` offers the distinct values as choices; `text` is a substring box. */
-  filter?: 'text' | 'select';
+  /**
+   * `select` offers the distinct values as choices; `text` is a free-text box
+   * (a substring, or a comparison like `>2` or `1-5` on a number column).
+   * Left out, the table works it out from the rows (`inferFilter`), so every
+   * column with values can be filtered; `false` opts a column out (a column
+   * of buttons).
+   */
+  filter?: 'text' | 'select' | false;
   /**
    * The choices a `select` filter offers and matches, when one cell holds
    * several (an extension in two languages, a provider with four content
@@ -83,7 +89,92 @@ export const CHOICE_SEPARATOR = '\u001f';
 export const splitChoices = (value: string): string[] => value.split(CHOICE_SEPARATOR).filter(Boolean);
 export const joinChoices = (values: readonly string[]): string => values.join(CHOICE_SEPARATOR);
 
-/** Per-column filters: a `select` filter matches any of its chosen values, a `text` one a substring. */
+/** A number comparison typed in a text filter: `>2`, `<= 10`, `=3`, `1-5`, `1..5`. */
+export type NumberQuery = { op: '>' | '>=' | '<' | '<=' | '='; n: number } | { op: 'range'; min: number; max: number };
+
+export function parseNumberQuery(text: string): NumberQuery | null {
+  const t = text.trim().replace(/,/g, '');
+  const num = '(-?\\d+(?:\\.\\d+)?)';
+  const cmp = new RegExp(`^(>=|<=|>|<|=)\\s*${num}$`).exec(t);
+  if (cmp) return { op: cmp[1] as '>' | '>=' | '<' | '<=' | '=', n: Number(cmp[2]) };
+  const range = new RegExp(`^${num}\\s*(?:-|\\.\\.|to)\\s*${num}$`).exec(t);
+  if (range) {
+    const a = Number(range[1]);
+    const b = Number(range[2]);
+    return { op: 'range', min: Math.min(a, b), max: Math.max(a, b) };
+  }
+  return null;
+}
+
+function matchesNumber(value: number, query: NumberQuery): boolean {
+  switch (query.op) {
+    case '>': return value > query.n;
+    case '>=': return value >= query.n;
+    case '<': return value < query.n;
+    case '<=': return value <= query.n;
+    case '=': return value === query.n;
+    case 'range': return value >= query.min && value <= query.max;
+  }
+}
+
+/**
+ * A text filter: on a number cell a comparison (`>2`, `1-5`) compares the
+ * number; anything else, or any other cell, is a case- and accent-blind
+ * substring. An empty cell matches no comparison.
+ */
+export function matchesText(value: CellValue, wanted: string): boolean {
+  if (typeof value === 'number') {
+    const query = parseNumberQuery(wanted);
+    if (query) return matchesNumber(value, query);
+  }
+  return fold(value).includes(fold(wanted.trim()));
+}
+
+/** At most this many distinct values, and a column reads as categories. */
+export const SELECT_LIMIT = 12;
+
+const looksFree = (value: string) =>
+  /^v?\d/i.test(value) || value.includes('://') || value.includes('/') || value.length > 40;
+
+/**
+ * The filter a column gets when its definition does not say: a column of
+ * buttons (no values at all) gets none; several values per cell, or a handful
+ * of short repeated labels (a status, a kind, a language), get a multi-select;
+ * numbers, versions, addresses, long text and anything with many distinct
+ * values (names) get a free-text box. Decided from all rows, not the filtered
+ * ones, so a filter never changes kind while the viewer uses it.
+ */
+export function inferFilter<T>(column: ModelColumn<T>, rows: readonly T[]): 'text' | 'select' | undefined {
+  if (column.filter === false) return undefined;
+  if (column.filter) return column.filter;
+  if (column.values) return 'select';
+  const seen = new Set<string>();
+  let numbers = 0;
+  let free = 0;
+  let any = 0;
+  for (const row of rows) {
+    const value = column.value(row);
+    if (value == null || value === '') continue;
+    any += 1;
+    if (typeof value === 'number') numbers += 1;
+    const text = String(value);
+    if (looksFree(text)) free += 1;
+    seen.add(text);
+  }
+  if (any === 0) return undefined;
+  if (numbers > 0 || free > 0) return 'text';
+  return seen.size <= SELECT_LIMIT ? 'select' : 'text';
+}
+
+/** The columns with every `filter` decided, for matching and for drawing the controls. */
+export function resolveFilters<T, C extends ModelColumn<T>>(columns: readonly C[], rows: readonly T[]): C[] {
+  return columns.map((column) => {
+    const kind = inferFilter(column, rows);
+    return kind === column.filter ? column : { ...column, filter: kind ?? false };
+  });
+}
+
+/** Per-column filters: a `select` filter matches any of its chosen values, a `text` one by `matchesText`. */
 export function matchesColumnFilters<T>(
   row: T,
   columns: readonly ModelColumn<T>[],
@@ -96,7 +187,9 @@ export function matchesColumnFilters<T>(
     if (column.filter === 'select') {
       const cells = choicesOf(row, column).map(fold);
       if (!splitChoices(wanted).some((choice) => cells.includes(fold(choice)))) return false;
-    } else if (!fold(column.value(row)).includes(fold(wanted))) return false;
+    } else if (column.filter === false) {
+      continue;
+    } else if (!matchesText(column.value(row), wanted)) return false;
   }
   return true;
 }

@@ -1249,3 +1249,14 @@ textarea:focus-visible { outline: none; }
     animation-duration: 140ms !important;
   }
 }
+
+/* DataTable: the filter under each heading (table view, Filters on). Same band as the
+   headings so it reads as part of the header; each control fills its column. */
+.dt__table thead tr.dt__filters th {
+  background: linear-gradient(var(--surface-subtle), var(--surface-subtle)), var(--bg-card);
+  padding: 0.3rem 0.5rem 0.45rem;
+}
+.dt__table thead tr.dt__filters th.dt__check { padding: 0; }
+.facet--fill { display: block; min-width: 6.5rem; }
+.facet--fill .facet__trigger { width: 100%; max-width: none; justify-content: space-between; }
+.dt__head-filter { width: 100%; min-width: 6.5rem; }

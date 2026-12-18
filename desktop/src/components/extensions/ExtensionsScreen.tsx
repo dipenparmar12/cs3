@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 import { useExtensionCatalog } from './useExtensionCatalog';
 import { useExtensionFilters } from './useExtensionFilters';
-import { ExtensionFilterMenus } from './ExtensionFilterMenus';
+import { CategoryMenu, ContentMenu, ExtensionFilterMenus, LanguageMenu, StateMenu } from './ExtensionFilterMenus';
 import { browseFilterCount } from './extensionFacets';
 import { ExtensionUpdates } from '../ExtensionUpdates';
 import { Button, Dialog, Menu } from '../ui';
@@ -1005,6 +1005,12 @@ export const ExtensionsScreen: React.FC<{
           filters={filters.state}
           search={{ value: filters.query, onChange: filters.setQuery }}
           filterControls={<ExtensionFilterMenus filters={filters} />}
+          menus={{
+            state: (place) => <StateMenu filters={filters} place={place} />,
+            language: (place) => <LanguageMenu filters={filters} place={place} />,
+            category: (place) => <CategoryMenu filters={filters} place={place} />,
+            content: <ContentMenu filters={filters} />,
+          }}
           filterCount={browseFilterCount(filters)}
           onClearFilters={filters.reset}
           busy={busy}
