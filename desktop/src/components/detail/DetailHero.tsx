@@ -319,23 +319,6 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
               </Button>
             )}
 
-            {/*
-              A series' Download is a labelled button, not one icon among six:
-              it opens the episode panel (every season, every episode), which
-              viewers looked for and did not find behind an unlabelled icon.
-            */}
-            {isSeries && (
-              <Button
-                variant="default"
-                icon={Download}
-                className="detail-cta"
-                onClick={onDownload}
-                title="Pick seasons, episodes, quality and language"
-              >
-                Download episodes
-              </Button>
-            )}
-
             <div className="detail-hero__icons">
               <Button
                 iconOnly
@@ -350,17 +333,17 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
 
               {libraryControl}
 
-              {!isSeries && (
-                <Button
-                  iconOnly
-                  variant="ambient"
-                  icon={Download}
-                  className="detail-icon"
-                  onClick={onDownload}
-                  aria-label="Download"
-                  title="Download"
-                />
-              )}
+              {/* The same icon for a film and a series; a series' opens the
+                  episode panel (every season, every episode). */}
+              <Button
+                iconOnly
+                variant="ambient"
+                icon={Download}
+                className="detail-icon"
+                onClick={onDownload}
+                aria-label={isSeries ? 'Download episodes' : 'Download'}
+                title={isSeries ? 'Download episodes: pick seasons, episodes, quality and language' : 'Download'}
+              />
 
               {shareControl}
 
