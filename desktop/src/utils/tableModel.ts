@@ -63,7 +63,12 @@ export function matchesGlobal<T>(row: T, columns: readonly ModelColumn<T>[], que
   return words.every((word) => haystack.includes(word));
 }
 
-/** Per-column filters: a `select` filter is an exact match, a `text` one a substring. */
+/** A multi-select filter is stored as one string: choices joined by this separator. */
+export const CHOICE_SEPARATOR = '\u001f';
+export const splitChoices = (value: string): string[] => value.split(CHOICE_SEPARATOR).filter(Boolean);
+export const joinChoices = (values: readonly string[]): string => values.join(CHOICE_SEPARATOR);
+
+/** Per-column filters: a `select` filter matches any of its chosen values, a `text` one a substring. */
 export function matchesColumnFilters<T>(
   row: T,
   columns: readonly ModelColumn<T>[],
@@ -74,7 +79,9 @@ export function matchesColumnFilters<T>(
     const column = columns.find((c) => c.id === id);
     if (!column) continue;
     const cell = fold(column.value(row));
-    if (column.filter === 'select' ? cell !== fold(wanted) : !cell.includes(fold(wanted))) return false;
+    if (column.filter === 'select') {
+      if (!splitChoices(wanted).some((choice) => fold(choice) === cell)) return false;
+    } else if (!cell.includes(fold(wanted))) return false;
   }
   return true;
 }

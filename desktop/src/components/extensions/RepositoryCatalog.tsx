@@ -39,7 +39,7 @@ import { planCatalogInstall, pluginMatches, type CatalogInstallPlan } from './ca
 import { CatalogInstallBar } from './CatalogInstallBar';
 import type { OfficialRepository } from './useExtensionCatalog';
 import type { ExtensionJob, RepositoryJobsSummary } from './useExtensionJobs';
-import { Button, DataTable, SearchInput, type DataColumn } from '../ui';
+import { Button, DataTable, SearchInput, ViewSwitch, type DataColumn } from '../ui';
 import { profileStorage } from '../../utils/profileStorage';
 
 type BrowseView = 'cards' | 'list' | 'table';
@@ -509,36 +509,18 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
   return (
     <div className="ext-browse">
     <div className="ext-panel ext-browse__list">
-      <div className="ext-browse__views">
-        <span className="ext-view-switch" role="group" aria-label="Catalogue view">
-          {(['cards', 'list', 'table'] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={view === option}
-              onClick={() => setView(option)}
-              title={
-                option === 'cards'
-                  ? 'Cards: a description for each repository'
-                  : option === 'list'
-                    ? 'List: one line per repository'
-                    : 'Table: sortable columns, filters and bulk selection'
-              }
-            >
-              {option === 'cards' ? 'Cards' : option === 'list' ? 'List' : 'Table'}
-            </button>
-          ))}
-        </span>
+      <div className="ext-browse__head">
+        <button
+          type="button"
+          className="ext-section-toggle"
+          aria-expanded={catalogueOpen}
+          onClick={() => setCatalogueOpen((open) => !open)}
+        >
+          {catalogueOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          Catalogue <span>{visible.length === official.length ? official.length : `${visible.length} of ${official.length}`}</span>
+        </button>
+        <ViewSwitch value={view} onChange={setView} />
       </div>
-      <button
-        type="button"
-        className="ext-section-toggle"
-        aria-expanded={catalogueOpen}
-        onClick={() => setCatalogueOpen((open) => !open)}
-      >
-        {catalogueOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-        Catalogue <span>{visible.length === official.length ? official.length : `${visible.length} of ${official.length}`}</span>
-      </button>
 
       {catalogueOpen && plan && onInstallMatching ? (
         <CatalogInstallBar
@@ -549,61 +531,15 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
         />
       ) : null}
 
-      {catalogueOpen && view === 'list' ? (
-        <ul className="ext-browse-list">
-          {visible.map((repository) => {
-            const here = isInstalled(repository, installed);
-            const addJob = jobFor(`repo-add:${repository.rawRepoUrl}`);
-            const open = expandedUrl === repository.rawRepoUrl;
-            const count = nodeFor(repository.url, repository.rawRepoUrl)?.extensions.length ?? 0;
-            return (
-              <li key={repository.id} className={`ext-browse-list__row${open ? ' ext-browse-list__row--open' : ''}`}>
-                <button
-                  type="button"
-                  className="ext-browse-list__main"
-                  onClick={() => (open ? onCollapse() : onBrowse({ name: repository.name, url: repository.rawRepoUrl }))}
-                >
-                  <span className="ext-browse-list__name">
-                    {repository.name}
-                    {repository.verified ? null : <Badge tone="warning">unverified</Badge>}
-                  </span>
-                  <span className="ext-browse-list__meta">
-                    {[repository.language, repository.category].filter(Boolean).join(' · ')}
-                  </span>
-                </button>
-                {here ? (
-                  <span className="ext-card__state">
-                    <Check size={12} /> {count > 0 ? `${count} installed` : 'In your list'}
-                  </span>
-                ) : addJob?.state === 'done' ? (
-                  <span className="ext-card__state">
-                    <Check size={12} /> Added
-                  </span>
-                ) : (
-                  <Button size="compact" variant="ambient" icon={Plus} loading={working(addJob)} onClick={() => onAdd(repository.rawRepoUrl, repository.name)}>
-                    Add
-                  </Button>
-                )}
-                <Button
-                  size="compact"
-                  variant="ambient"
-                  iconOnly
-                  icon={ChevronRight}
-                  aria-label={`Details for ${repository.name}`}
-                  aria-expanded={open}
-                  onClick={() => (open ? onCollapse() : onBrowse({ name: repository.name, url: repository.rawRepoUrl }))}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-
-      {catalogueOpen && view === 'table' ? (
+      {catalogueOpen && view !== 'cards' ? (
         <div className="ext-browse-table">
           <DataTable
             name="browse-catalogue"
             noun="repositories"
+            view={view}
+            onViewChange={setView}
+            hideViewSwitch
+            hideSearch
             rows={visible}
             rowKey={(repository) => repository.rawRepoUrl}
             columns={catalogueColumns}
@@ -803,7 +739,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
       </ul>
       )}
 
-      {catalogueOpen && visible.length === 0 && view !== 'table' ? (
+      {catalogueOpen && visible.length === 0 && view === 'cards' ? (
         <p className="ext-empty">No repositories match those filters.</p>
       ) : null}
 
@@ -818,10 +754,12 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             {customOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             Added by you <span>{custom.length}</span>
           </button>
-          {customOpen && view === 'table' ? (
+          {customOpen && view !== 'cards' ? (
             <div className="ext-browse-table ext-browse-table--short">
               <DataTable
                 name="browse-added"
+                view={view}
+                hideViewSwitch
                 noun="repositories"
                 rows={custom}
                 rowKey={(url) => url}
@@ -851,7 +789,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
               />
             </div>
           ) : null}
-          {customOpen && view !== 'table' && (
+          {customOpen && view === 'cards' && (
             <ul className="ext-custom-list">
               {custom.map((url) => {
                 const open = expandedUrl === url;

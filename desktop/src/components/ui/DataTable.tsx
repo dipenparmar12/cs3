@@ -12,16 +12,19 @@
  * filter visibility are remembered per `name` for the viewer's profile.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3, ListFilter, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3, LayoutGrid, List as ListIcon, ListFilter, Table2, X } from 'lucide-react';
 import { Button } from './Button';
 import { Checkbox } from './Choice';
-import { SearchInput, Select } from './Field';
+import { SearchInput } from './Field';
+import { FacetMenu } from '../FacetMenu';
 import { Menu, type MenuItem } from './Menu';
 import { profileStorage } from '../../utils/profileStorage';
 import {
   distinctValues,
   filterRows,
   invertSelection,
+  joinChoices,
+  splitChoices,
   nextSort,
   readSort,
   readVisibleColumns,
@@ -43,6 +46,37 @@ export interface DataColumn<T> extends ModelColumn<T> {
   /** Sort by this heading. Defaults to true. */
   sortable?: boolean;
 }
+
+export type TableView = 'table' | 'list' | 'cards';
+const VIEW_LABEL: Record<TableView, { label: string; icon: typeof Table2 }> = {
+  cards: { label: 'Cards', icon: LayoutGrid },
+  list: { label: 'List', icon: ListIcon },
+  table: { label: 'Table', icon: Table2 },
+};
+
+/** Cards / List / Table, one control for every screen that offers the three. */
+export const ViewSwitch: React.FC<{
+  value: TableView;
+  onChange: (view: TableView) => void;
+  views?: readonly TableView[];
+}> = ({ value, onChange, views = ['cards', 'list', 'table'] }) => (
+  <div className="ext-view-switch" role="group" aria-label="View">
+    {views.map((view) => {
+      const { label, icon: Icon } = VIEW_LABEL[view];
+      return (
+        <button
+          key={view}
+          type="button"
+          aria-pressed={value === view}
+          title={`${label} view`}
+          onClick={() => onChange(view)}
+        >
+          <Icon size={13} aria-hidden /> {label}
+        </button>
+      );
+    })}
+  </div>
+);
 
 const PAGE = 200;
 const PREFIX = 'cs3.table.';
@@ -88,6 +122,17 @@ export interface DataTableProps<T> {
   emptyMessage?: React.ReactNode;
   /** Wording for the count, e.g. "extensions". */
   noun?: string;
+  /** Which of the three views to offer. Default: all. */
+  views?: readonly TableView[];
+  /** Controlled view (the screen draws the switch itself). */
+  view?: TableView;
+  onViewChange?: (view: TableView) => void;
+  /** The screen draws the switch elsewhere. */
+  hideViewSwitch?: boolean;
+  /** The screen has its own global search. */
+  hideSearch?: boolean;
+  /** Replaces the generated card. */
+  renderCard?: (row: T) => React.ReactNode;
 }
 
 export function DataTable<T>({
@@ -107,6 +152,12 @@ export function DataTable<T>({
   defaultSort = null,
   emptyMessage,
   noun = 'rows',
+  views = ['cards', 'list', 'table'],
+  view: controlledView,
+  onViewChange,
+  hideViewSwitch,
+  hideSearch,
+  renderCard,
 }: DataTableProps<T>) {
   const ids = useMemo(() => columns.map((c) => c.id), [columns]);
   const locked = useMemo(() => columns.filter((c) => c.locked).map((c) => c.id), [columns]);
@@ -124,6 +175,16 @@ export function DataTable<T>({
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [showFilters, setShowFilters] = useState(() => read(name, 'filters') === '1');
+  const [ownView, setOwnView] = useState<TableView>(() => {
+    const saved = read(name, 'view') as TableView | null;
+    return saved && views.includes(saved) ? saved : 'table';
+  });
+  const view = controlledView ?? ownView;
+  const chooseView = (next: TableView) => {
+    setOwnView(next);
+    write(name, 'view', next);
+    onViewChange?.(next);
+  };
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -232,20 +293,43 @@ export function DataTable<T>({
     ),
   ];
 
+  const setFilter = (id: string, value: string) => setFilters((f) => ({ ...f, [id]: value }));
+  const filterControl = (column: DataColumn<T>) =>
+    column.filter === 'select' ? (
+      <FacetMenu
+        multiple
+        label={column.label}
+        value={splitChoices(filters[column.id] ?? '')}
+        onChange={(values) => setFilter(column.id, joinChoices(values))}
+        options={distinctValues(rows, column).map((value) => ({ value, label: value }))}
+      />
+    ) : column.filter === 'text' ? (
+      <input
+        className="dt__filter"
+        value={filters[column.id] ?? ''}
+        placeholder={`Filter ${column.label.toLowerCase()}`}
+        aria-label={`Filter ${column.label}`}
+        onChange={(event) => setFilter(column.id, event.target.value)}
+      />
+    ) : null;
+  const filterable = shownColumns.filter((c) => c.filter);
+
   const shown = processed.slice(0, limit);
   const colSpan = shownColumns.length + (selectable ? 1 : 0);
 
   return (
     <div className="dt">
       <div className="dt__bar">
-        <SearchInput
-          className="dt__search"
-          value={query}
-          onChange={setQuery}
-          label={searchLabel ?? `Search ${noun}`}
-          variant="compact"
-          meta={query ? `${processed.length} of ${rows.length}` : undefined}
-        />
+        {hideSearch ? null : (
+          <SearchInput
+            className="dt__search"
+            value={query}
+            onChange={setQuery}
+            label={searchLabel ?? `Search ${noun}`}
+            variant="compact"
+            meta={query ? `${processed.length} of ${rows.length}` : undefined}
+          />
+        )}
         <span className="dt__spacer" />
         {toolbar}
         <Button
@@ -263,7 +347,7 @@ export function DataTable<T>({
         >
           Filters{activeFilters > 0 ? ` · ${activeFilters}` : ''}
         </Button>
-        <Menu
+        {view === 'table' ? <Menu
           label="Choose columns"
           items={columnItems}
           trigger={(props) => (
@@ -271,8 +355,20 @@ export function DataTable<T>({
               Columns
             </Button>
           )}
-        />
+        /> : null}
+        {hideViewSwitch || views.length < 2 ? null : <ViewSwitch value={view} onChange={chooseView} views={views} />}
       </div>
+
+      {showFilters && filterable.length > 0 ? (
+        <div className="dt__facets">
+          {filterable.map((column) => (
+            <label key={column.id} className="dt__facet">
+              {column.filter === 'text' ? <span>{column.label}</span> : null}
+              {filterControl(column)}
+            </label>
+          ))}
+        </div>
+      ) : null}
 
       {selectable && selected.size > 0 ? (
         <div className="dt__selection" role="status">
@@ -290,6 +386,7 @@ export function DataTable<T>({
         </div>
       ) : null}
 
+      {view === 'table' ? (
       <div className="dt__scroll" ref={scroller}>
         <table className="dt__table">
           <thead>
@@ -331,35 +428,6 @@ export function DataTable<T>({
                 );
               })}
             </tr>
-            {showFilters ? (
-              <tr className="dt__filters">
-                {selectable ? <th /> : null}
-                {shownColumns.map((column) => (
-                  <th key={column.id}>
-                    {column.filter === 'select' ? (
-                      <Select
-                        size="compact"
-                        aria-label={`Filter ${column.label}`}
-                        value={filters[column.id] ?? ''}
-                        onChange={(event) => setFilters((f) => ({ ...f, [column.id]: event.target.value }))}
-                        options={[
-                          { value: '', label: 'All' },
-                          ...distinctValues(rows, column).map((value) => ({ value, label: value })),
-                        ]}
-                      />
-                    ) : column.filter === 'text' ? (
-                      <input
-                        className="dt__filter"
-                        value={filters[column.id] ?? ''}
-                        placeholder="Filter"
-                        aria-label={`Filter ${column.label}`}
-                        onChange={(event) => setFilters((f) => ({ ...f, [column.id]: event.target.value }))}
-                      />
-                    ) : null}
-                  </th>
-                ))}
-              </tr>
-            ) : null}
           </thead>
           <tbody>
             {shown.map((row) => {
@@ -416,6 +484,61 @@ export function DataTable<T>({
           </tbody>
         </table>
       </div>
+      ) : (
+        <div className="dt__scroll" ref={scroller}>
+          {shown.length === 0 ? (
+            <p className="dt__empty">
+              {rows.length === 0 ? (emptyMessage ?? `No ${noun}.`) : `No ${noun} match. Clear the search or filters.`}
+            </p>
+          ) : (
+            <ul className={view === 'cards' ? 'dt__cards' : 'dt__list'}>
+              {shown.map((row) => {
+                const key = rowKey(row);
+                const disabled = rowDisabled?.(row) ?? false;
+                const [first, ...rest] = shownColumns;
+                const cls = [
+                  view === 'cards' ? 'dt__card' : 'dt__item',
+                  picked.includes(key) ? 'dt__row--picked' : '',
+                  activeKey === key ? 'dt__row--active' : '',
+                  flash === key ? 'dt__row--flash' : '',
+                  rowClassName?.(row) ?? '',
+                ].filter(Boolean).join(' ');
+                const title = first ? (first.render ? first.render(row) : (first.value(row) ?? '—')) : null;
+                return (
+                  <li key={key} data-row-key={key} className={cls}>
+                    {selectable && !disabled ? (
+                      <Checkbox
+                        checked={selected.has(key)}
+                        onChange={(on) => toggleRow(key, on)}
+                        label={<span className="dt__sr">Select row</span>}
+                      />
+                    ) : selectable ? <span className="dt__check-gap" /> : null}
+                    {renderCard && view === 'cards' ? (
+                      renderCard(row)
+                    ) : (
+                      <>
+                        <div className="dt__item-title">
+                          {onRowClick ? (
+                            <button type="button" className="dt__open" onClick={() => onRowClick(row)}>{title}</button>
+                          ) : title}
+                        </div>
+                        <div className="dt__item-meta">
+                          {rest.map((column) => (
+                            <span key={column.id} className="dt__item-field">
+                              {view === 'cards' ? <em>{column.label}</em> : null}
+                              {column.render ? column.render(row) : (column.value(row) ?? '—')}
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="dt__foot">
         <span>

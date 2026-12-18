@@ -6,7 +6,7 @@
  * work the same here as in Browse and Hidden. A row's name opens the details
  * panel; the switch and the bulk bar change state.
  */
-import React from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Download, Info, MoreHorizontal, Plus, Power, PowerOff, Trash2 } from 'lucide-react';
 import { Button, DataTable, Menu, type DataColumn, type MenuItem } from '../ui';
 import { Badge, Toggle } from './primitives';
@@ -49,6 +49,30 @@ function statusOf(line: ExtensionLine): string {
 const sourcesOn = (line: ExtensionLine) =>
   line.entry.providers.filter((p) => p.enabled !== false && p.effectivelyEnabled !== false).length;
 
+/**
+ * A long reason ("Name conflict: …") would stretch the row, so it is clipped to
+ * one line and opens on a click. The table's own switch opens or closes all of
+ * them; a click on one still wins afterwards.
+ */
+const NotesOpen = createContext(false);
+const Note: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const all = useContext(NotesOpen);
+  const [own, setOwn] = useState<boolean | null>(null);
+  useEffect(() => setOwn(null), [all]);
+  const open = own ?? all;
+  return (
+    <button
+      type="button"
+      className={`dt__note${open ? ' dt__note--open' : ''}`}
+      aria-expanded={open}
+      title={open ? 'Click to shorten' : 'Click to read all'}
+      onClick={() => setOwn(!open)}
+    >
+      {children}
+    </button>
+  );
+};
+
 export const ExtensionsTable: React.FC<{
   rows: InventoryRepositoryRow[];
   emptyMessage?: string;
@@ -73,6 +97,8 @@ export const ExtensionsTable: React.FC<{
   toolbar,
 }) => {
   const lines = React.useMemo(() => flattenExtensions(rows), [rows]);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const hasNotes = lines.some((l) => l.entry.providers.length === 0);
 
   const columns = React.useMemo<DataColumn<ExtensionLine>[]>(
     () => [
@@ -88,7 +114,7 @@ export const ExtensionsTable: React.FC<{
           </>
         ),
       },
-      { id: 'repo', label: 'Repository', value: (l) => l.row.name, filter: 'select' },
+      { id: 'repo', label: 'Repository', value: (l) => l.row.name, filter: 'text' },
       {
         id: 'sources',
         label: 'Sources on',
@@ -96,7 +122,7 @@ export const ExtensionsTable: React.FC<{
         value: (l) => sourcesOn(l),
         render: (l) =>
           l.entry.providers.length === 0 ? (
-            <span className="ext-warn">{l.entry.extension.unavailableReason ?? 'None registered'}</span>
+            <Note>{l.entry.extension.unavailableReason ?? 'None registered'}</Note>
           ) : (
             `${sourcesOn(l)} of ${l.entry.providers.length}`
           ),
@@ -174,6 +200,7 @@ export const ExtensionsTable: React.FC<{
       : null;
 
   return (
+    <NotesOpen.Provider value={notesOpen}>
     <DataTable
       name="installed-extensions"
       noun="extensions"
@@ -181,7 +208,23 @@ export const ExtensionsTable: React.FC<{
       rowKey={(l) => l.key}
       columns={columns}
       selectable
-      toolbar={toolbar}
+      toolbar={
+        <>
+          {hasNotes ? (
+            <Button
+              size="compact"
+              variant="ambient"
+              className="dt__notes-switch"
+              aria-pressed={notesOpen}
+              onClick={() => setNotesOpen((on) => !on)}
+              title="Read or shorten every note in Sources on"
+            >
+              {notesOpen ? 'Shorten notes' : 'Read all notes'}
+            </Button>
+          ) : null}
+          {toolbar}
+        </>
+      }
       defaultSort={{ by: 'name', order: 'asc' }}
       emptyMessage={emptyMessage ?? 'No installed extensions.'}
       activeKey={activeKey}
@@ -226,6 +269,7 @@ export const ExtensionsTable: React.FC<{
         );
       }}
     />
+    </NotesOpen.Provider>
   );
 };
 
