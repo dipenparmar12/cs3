@@ -1,4 +1,4 @@
-import { INITIAL_PROVIDER_LIMIT, initialProviderLimit, TvType, type ExactMedia, type ExtractorLink, type SearchExpansion, type SearchOptions, type SearchResponse } from '../src/types/api';
+import { DEFAULT_DISCOVERY_MODE, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, TvType, type ExactMedia, type ExtractorLink, type SearchExpansion, type SearchOptions, type SearchResponse } from '../src/types/api';
 import type {
   IndexerQuery,
   ParsedRelease,
@@ -66,8 +66,6 @@ import { hardRejectReason } from './torrent/ranker.ts';
 import { createHash } from 'node:crypto';
 import { classifyTorrentFailure } from './torrent/torrentFailure.ts';
 
-/** The stored search mode: `ranked` (default) or `all`. In the backup's source preferences. */
-export const DISCOVERY_MODE_KEY = 'cs3_discovery_mode';
 import { canonicalKey } from './cs3/libraryStore.ts';
 import { pickEpisodeHandle } from './cs3/episodeMatch.ts';
 
@@ -2829,7 +2827,7 @@ export class ContentService {
    * A fallback strategy, separate from "Providers searched at once".
    */
   private discoveryMode(): 'ranked' | 'all' {
-    return this.settings.getString(DISCOVERY_MODE_KEY, 'ranked', true) === 'all' ? 'all' : 'ranked';
+    return discoveryModeOf(this.settings.getString(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE, true));
   }
 
   public getProviderAttempts(): ProviderAttemptStore {
