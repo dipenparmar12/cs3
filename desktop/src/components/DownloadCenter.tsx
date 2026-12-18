@@ -12,6 +12,7 @@ import { useFlash } from '../utils/useFlash';
 import type { DownloadTask } from '../types/download';
 import { DownloadState } from '../types/download';
 import { DeleteDownloadDialog, type DeletePreference } from './DeleteDownloadDialog';
+import { BatchPanel } from './downloads/BatchPanel';
 import {
   CheckSquare,
   Play,
@@ -887,6 +888,13 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
           )}
         </SelectionToolbar>
       )}
+
+      {/* Bulk runs: finding sources for many episodes, before they reach the list. */}
+      <BatchPanel
+        hide={(batch) =>
+          !adult.allowed && isAdultMedia({ title: batch.title, apiName: batch.providerName }, adult.adultProviders)
+        }
+      />
 
       {/* Downloads List */}
       {tasks.length === 0 ? (

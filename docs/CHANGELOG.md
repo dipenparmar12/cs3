@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-18
+- `19:35` **feat(downloads)** : Bulk episode downloader (#46): runs are kept and survive a restart, look up two episodes at a time, and get pause, resume, retry failed and cancel on a Downloads card (`downloads/BatchPanel.tsx`); quality policies closest / at most / exactly / at least (`cs3/batchPlan.ts`); a Missing episodes scope; the picker gains Invert, Missing only, ranges (`25-100`, `s1e5-s2e3`, `s2-s4`), each episode's Downloads state and paged long seasons. Not run on a real series.
 - `19:30` **docs(roadmap)** : Handoff for the source-recovery work (root causes, what is built, ordered plan for stale rows in the picker, status lines, reliability ranking, central facade): `docs/roadmap/2026-12-18-source-recovery-handoff.md`.
 - `13:25` **fix(telemetry)** (#36): Sentry source maps upload from every platform build under dist `<commit>.<platform>-<arch>` (`sentryDist`), not linux-x64's alone; one failure is reported at most 3 times per run (quota); published betas report `distribution_channel` `github_release`.
 - `18:20` **fix(player)** : Menus drawn in the body portal no longer count as "outside the panel": in-player dropdowns and the save-page menu work again (pointer, wheel and key guards on `[data-popover]`).
