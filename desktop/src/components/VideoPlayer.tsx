@@ -17,7 +17,7 @@ import { SeekController, type SeekMode, type SeekRequest } from './player/seekCo
 import { shouldSkipStalledTorrent, startOfFilePercent } from './player/torrentStall';
 import { usePlaybackPrivacy } from './player/usePlaybackPrivacy';
 import {
-  Play, Pause, Volume2, VolumeX, Maximize, Minimize, ArrowLeft,
+  Play, Pause, Volume2, VolumeX, Maximize, Minimize,
   ChevronLeft, ChevronRight,
   Loader2, Users, Gauge, Subtitles, CaptionsOff, AlertTriangle, RotateCcw, RotateCw,
   SkipBack, SkipForward, List, Settings2, MonitorPlay, Radio,
@@ -6014,47 +6014,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onMouseEnter={() => setIsHoveringControls(true)}
         onMouseLeave={() => setIsHoveringControls(false)}
       >
-        <Button variant="ambient" iconOnly icon={ArrowLeft} onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Back" />
-        {/*
-          Minimise, next to Back and deliberately not folded into it.
-
-          They are opposite intentions — "I am done with this" and "keep this
-          running while I do something else" — and a viewer who wants the second
-          and gets the first has lost their place and their buffer.
-        */}
-        {onMinimize && (
-          <Button
-            variant="ambient"
-            iconOnly
-            icon={Minimize2}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (floatingMode === 'pip') {
-                void enterWindowsFloating();
-              } else {
-                onMinimize();
-              }
-            }}
-            aria-label="Minimise the player"
-            title={
-              floatingMode === 'pip'
-                ? 'Detach into a floating window (C)'
-                : floatingMode === 'background'
-                  ? 'Keep the sound playing while you browse (C)'
-                  : 'Mini player — keep playing while you browse (C)'
-            }
-          />
-        )}
-        {/*
-          Offered only when it can actually work. `requestPictureInPicture`
-          rejects for a stream routed to mpv — that renders in mpv's own window
-          and has no surface to detach — and a button that is present and
-          refuses is worse than one that is absent, because it reads as the
-          floating player being broken rather than as unavailable here.
-        */}
-        {(floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
-          <Button variant="ambient" iconOnly icon={PictureInPicture2} aria-pressed={floatingWindowOpen || floating.isPip} onClick={(e) => { e.stopPropagation(); void toggleWindowsFloating(); }} aria-label={floatingWindowOpen || floating.isPip ? 'Close the floating window' : 'Open in a floating window'} title={ floating.isPip ? 'Bring playback back into the app' : 'Float above other applications, like a browser' } />
-        )}
         {/*
           The window pin is a *setting*, and it lives in Player Settings.
 
@@ -6299,6 +6258,61 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <span title="Download speed"><Gauge size={14} /> {formatTransferRate(stats.downloadSpeed)}</span>
             </div>
           )}
+          {/* Window actions sit together at the top right, as in the trailer
+              player: the title and what is playing own the left. */}
+          <div className="player__window-actions">
+            {/*
+              Minimise, beside Close and deliberately not folded into it.
+
+              They are opposite intentions — "I am done with this" and "keep this
+              running while I do something else" — and a viewer who wants the second
+              and gets the first has lost their place and their buffer.
+            */}
+            {onMinimize && (
+              <Button
+                variant="ambient"
+                iconOnly
+                icon={Minimize2}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (floatingMode === 'pip') {
+                    void enterWindowsFloating();
+                  } else {
+                    onMinimize();
+                  }
+                }}
+                aria-label="Minimise the player"
+                title={
+                  floatingMode === 'pip'
+                    ? 'Detach into a floating window (C)'
+                    : floatingMode === 'background'
+                      ? 'Keep the sound playing while you browse (C)'
+                      : 'Mini player — keep playing while you browse (C)'
+                }
+              />
+            )}
+            {/*
+              Offered only when it can actually work. `requestPictureInPicture`
+              rejects for a stream routed to mpv — that renders in mpv's own window
+              and has no surface to detach — and a button that is present and
+              refuses is worse than one that is absent, because it reads as the
+              floating player being broken rather than as unavailable here.
+            */}
+            {(floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
+              <Button variant="ambient" iconOnly icon={PictureInPicture2} aria-pressed={floatingWindowOpen || floating.isPip} onClick={(e) => { e.stopPropagation(); void toggleWindowsFloating(); }} aria-label={floatingWindowOpen || floating.isPip ? 'Close the floating window' : 'Open in a floating window'} title={ floating.isPip ? 'Bring playback back into the app' : 'Float above other applications, like a browser' } />
+            )}
+            <Button
+              variant="ambient"
+              iconOnly
+              icon={X}
+              onClick={(e) => {
+                e.stopPropagation();
+                onBack();
+              }}
+              aria-label="Close the player"
+              title="Close (Esc)"
+            />
+          </div>
         </div>
       </header>
 
@@ -6637,9 +6651,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
 
         <div className="player__buttons">
-          {series && (
-            <Button variant="ambient" iconOnly icon={SkipBack} onClick={(e) => { e.stopPropagation(); if (previousEpisode && onSelectEpisode) onSelectEpisode(previousEpisode); revealControls(); }} disabled={!previousEpisode} aria-label="Previous episode" title="Previous episode (P)" />
-          )}
+          {/* Left to right, as in the trailer player: play, the two skips,
+              episode steps, volume, then where you are. */}
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={isPlaying ? Pause : Play}
+            onClick={(e) => {
+              e.stopPropagation();
+              togglePlay();
+              revealControls();
+            }}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+          />
 
           <button
             className="icon-button"
@@ -6656,18 +6681,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             <RotateCcw size={18} />
             <span className="icon-button__badge">{SKIP_SECONDS}</span>
           </button>
-
-          <Button
-            variant="ambient"
-            iconOnly
-            icon={isPlaying ? Pause : Play}
-            onClick={(e) => {
-              e.stopPropagation();
-              togglePlay();
-              revealControls();
-            }}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
-          />
 
           <button
             className="icon-button"
@@ -6686,21 +6699,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           </button>
 
           {series && (
-            <Button variant="ambient" iconOnly icon={SkipForward} onClick={(e) => { e.stopPropagation(); if (nextEpisode && onSelectEpisode) onSelectEpisode(nextEpisode); revealControls(); }} disabled={!nextEpisode} aria-label="Next episode" title="Next episode (N)" />
+            <Button variant="ambient" iconOnly icon={SkipBack} onClick={(e) => { e.stopPropagation(); if (previousEpisode && onSelectEpisode) onSelectEpisode(previousEpisode); revealControls(); }} disabled={!previousEpisode} aria-label="Previous episode" title="Previous episode (P)" />
           )}
 
-          <button
-            type="button"
-            className="player__time player__time-toggle"
-            onClick={toggleTimeMode}
-            title={timeMode === 'total' ? 'Click to show remaining time' : 'Click to show total time'}
-          >
-            {formatTimecode(currentTime)} / {rightHandLabel}
-          </button>
-          {showBufferedTime && bufferAhead && (
-            <span className="player__buffer-ahead" title="Buffered ahead of the playhead">
-              {bufferAhead}
-            </span>
+          {series && (
+            <Button variant="ambient" iconOnly icon={SkipForward} onClick={(e) => { e.stopPropagation(); if (nextEpisode && onSelectEpisode) onSelectEpisode(nextEpisode); revealControls(); }} disabled={!nextEpisode} aria-label="Next episode" title="Next episode (N)" />
           )}
 
           <Button
@@ -6712,7 +6715,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               setIsMuted((v) => !v);
               revealControls();
             }}
-            aria-label="Mute"
+            aria-label={isMuted ? 'Unmute' : 'Mute'}
+            title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
           />
           <input
             className="player__volume"
@@ -6737,6 +6741,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }}
             aria-label="Volume"
           />
+
+          <button
+            type="button"
+            className="player__time player__time-toggle"
+            onClick={toggleTimeMode}
+            title={timeMode === 'total' ? 'Click to show remaining time' : 'Click to show total time'}
+          >
+            {formatTimecode(currentTime)} / {rightHandLabel}
+          </button>
+          {showBufferedTime && bufferAhead && (
+            <span className="player__buffer-ahead" title="Buffered ahead of the playhead">
+              {bufferAhead}
+            </span>
+          )}
 
           <div className="player__spacer" />
 

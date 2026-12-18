@@ -113,7 +113,7 @@ Still to migrate — each is a bounded follow-up, listed so nobody re-audits:
 
 | Where | What | Why it was left |
 |---|---|---|
-| `VideoPlayer`, `MiniPlayerBar`, `PlayerDownloadPanel`, `SubtitlePanel` | player overlay buttons | The player is a deliberate "glass over video" variant; it needs a `player` tone on `Button` designed against video, not a mechanical swap. |
+| `VideoPlayer`, `MiniPlayerBar`, `PlayerDownloadPanel`, `SubtitlePanel` | player overlay buttons | The player is a deliberate "glass over video" variant; it needs a `player` tone on `Button` designed against video, not a mechanical swap. Since 2026-12-18 the main player's top and bottom bars share one look, scoped in `styles/playerChrome.css` after the trailer player; the remaining raw `icon-button`s there still want the `Button` swap. |
 | `SourcePicker`, `BinarySetupModal`, `RegionOnboarding`, `TrailerPopup` | dialog shells | Large custom layouts (and a focus trap in `BinarySetupModal`); move the shell to `Dialog` one at a time, with a look at each. |
 | `ProviderInspector`, `HistoryView` inspector drawer | `position: fixed` side panels | A drawer is a different pattern from a dialog; add `ui/Drawer` first. |
 | `HomeView` (one `marginLeft`), `ProviderInspector` (developer tool) | 1–2 inline-styled buttons each | Small; take them with the next change to each file. `SubtitleSettings` swatches and `StreamingServicePicker` tiles keep an inline *data* colour on purpose. |
