@@ -38,7 +38,7 @@ const hub = (title: string, link = ++serial): TorrentResult =>
     providerName: '4K HDHUB',
   }) as TorrentResult;
 const torrent = (title: string, hash: string): TorrentResult =>
-  ({ title, infoHash: hash, magnetUri: `magnet:?xt=urn:btih:${hash}`, seeders: 40, indexerName: 'Torrentio' }) as TorrentResult;
+  ({ title, infoHash: hash, magnetUri: `magnet:?xt=urn:btih:${hash}`, seeders: 40, indexerName: 'Torrentio' }) as unknown as TorrentResult;
 
 const played = hub('Home Alone 1990 2160p UHD BluRay');
 const others = [

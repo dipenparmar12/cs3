@@ -148,7 +148,7 @@ test('choosing a stale row refreshes only its provider and starts the same relea
   const live = link('Vega', 'Film 720p', 'a');
   const dead = { ...link('Hdhub', 'Film 1080p', 'old'), lifecycle: 'expired' as const };
   const fresh = link('Hdhub', 'Film 1080p', 'new');
-  const other = link('Hdhub', 'Film 480p', 'new', { parsed: { resolution: '480p' } } as Partial<TorrentResult>);
+  const other = link('Hdhub', 'Film 480p', 'new', { parsed: { resolution: '480p' } } as unknown as Partial<TorrentResult>);
   const { content, started, refreshed } = stubContent({
     live: [live],
     stale: [dead],
@@ -213,7 +213,7 @@ for (const slowStart of [false, true]) {
     const { m, latest, phases } = manager(content);
     m.start(request, 'Film', undefined, { persistent: true });
     await until(() => latest().phase === 'playing' || latest().phase === 'error', 'an outcome');
-    assert.equal(latest().phase, 'playing', latest().error);
+    assert.equal(latest().phase, 'playing', latest().error ?? '');
     assert.equal(latest().activeInfoHash, fresh.infoHash);
     assert.ok(refreshed.includes('Hdhub'));
     assert.ok(!phases.includes('error'), `no failure was shown on the way: ${phases.join(' → ')}`);
