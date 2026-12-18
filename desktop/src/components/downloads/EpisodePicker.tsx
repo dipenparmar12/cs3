@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { AlignLeft, ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleDashed } from 'lucide-react';
 import type { Episode } from '../../types/api';
 import type { BatchLanguage } from '../../../electron/cs3/batchPlan';
-import { Button, Checkbox, Input, SearchInput, Select } from '../ui';
+import { Button, Checkbox, Input, SearchInput, Select, SelectionToolbar } from '../ui';
 import {
   episodeKey,
   filterEpisodes,
@@ -23,7 +23,7 @@ import {
  * a range (`25-100`, `s1e5-s2e3`) ticks a run of episodes in one step;
  * Invert, Missing only, Expand all and Collapse all; a quality and a language
  * per episode over the run's defaults, set one row at a time or for every
- * ticked episode at once; each episode's synopsis under its name (the filter
+ * selected episode at once; each episode's synopsis under its name (the filter
  * reads it too); and each episode's state in Downloads beside it.
  *
  * A season renders its first ROWS_PER_PAGE rows and adds more on request, so
@@ -202,75 +202,30 @@ export const EpisodePicker: React.FC<{
 
   return (
     <div className="episode-picker">
-      <div className="episode-picker__toolbar">
-        {total > 12 && (
-          <SearchInput
-            variant="compact"
-            value={query}
-            onChange={setQuery}
-            label="Find an episode"
-            placeholder="Find an episode: 3, s2, s2e3 or a name"
-            meta={query ? `${shown.reduce((n, g) => n + g.episodes.length, 0)} shown` : undefined}
-          />
-        )}
-        <span className="episode-picker__summary" role="status">
-          {selected.size} of {total} ticked
-        </span>
-        <Button size="compact" variant="ambient" disabled={disabled} onClick={() => setAll(true)}>
-          {query ? 'Select all shown' : multiSeason ? 'Select all seasons' : 'Select all'}
-        </Button>
-        <Button size="compact" variant="ambient" disabled={disabled} onClick={() => setAll(false)}>
-          None
-        </Button>
-        <Button
-          size="compact"
-          variant="ambient"
-          disabled={disabled}
-          title="Tick what is unticked and untick the rest"
-          onClick={() => onSelectedChange(invertSelection(shown, selected))}
-        >
-          Invert
-        </Button>
+      <SelectionToolbar
+        count={selected.size}
+        total={total}
+        noun={['episode', 'episodes']}
+        onSelectAll={() => setAll(true)}
+        onInvert={() => onSelectedChange(invertSelection(shown, selected))}
+        onSelectNone={() => setAll(false)}
+        disabled={disabled}
+      >
         {missingCount !== null && (
           <Button
             size="compact"
             variant="ambient"
+            icon={CircleDashed}
             disabled={disabled}
-            title="Only episodes not downloaded and not on their way, failed ones included"
+            title="Select only episodes that are not downloaded and not on their way, failed ones included"
             onClick={selectMissing}
           >
             Missing only ({missingCount})
           </Button>
         )}
-        {multiSeason && (
-          <>
-            <Button size="compact" variant="ambient" onClick={() => setOpen(new Set(groups.map((g) => g.season)))}>
-              Expand all
-            </Button>
-            <Button size="compact" variant="ambient" onClick={() => setOpen(new Set())}>
-              Collapse all
-            </Button>
-          </>
-        )}
-        {hasDescriptions && (
-          <Button
-            size="compact"
-            variant="ambient"
-            aria-pressed={showDetails}
-            onClick={() => setShowDetails(!showDetails)}
-          >
-            {showDetails ? 'Hide descriptions' : 'Show descriptions'}
-          </Button>
-        )}
-      </div>
-
-      <div className="episode-picker__bulk" aria-label="Quality and language for ticked episodes">
-        <span className="episode-picker__bulk-label">
-          For the {selected.size} ticked episode{selected.size === 1 ? '' : 's'}:
-        </span>
         <Select
           size="compact"
-          aria-label="Quality for every ticked episode"
+          aria-label="Quality for the selected episodes"
           value=""
           disabled={disabled || selected.size === 0}
           onChange={(e) => {
@@ -279,14 +234,14 @@ export const EpisodePicker: React.FC<{
             onQualityChange(setForSelected(quality, selected, value === '__reset' ? undefined : Number(value)));
           }}
           options={[
-            { value: '', label: 'Quality…' },
-            { value: '__reset', label: 'Run default' },
+            { value: '', label: 'Set quality…' },
+            { value: '__reset', label: defaultQualityLabel },
             ...QUALITY_OPTIONS.filter((o) => o.value !== ''),
           ]}
         />
         <Select
           size="compact"
-          aria-label="Language for every ticked episode"
+          aria-label="Language for the selected episodes"
           value=""
           disabled={disabled || selected.size === 0}
           onChange={(e) => {
@@ -297,12 +252,55 @@ export const EpisodePicker: React.FC<{
             );
           }}
           options={[
-            { value: '', label: 'Language…' },
-            { value: '__reset', label: 'Run default' },
+            { value: '', label: 'Set language…' },
+            { value: '__reset', label: defaultLanguageLabel },
             ...LANGUAGE_OPTIONS,
           ]}
         />
-      </div>
+      </SelectionToolbar>
+
+      {(total > 12 || multiSeason || hasDescriptions) && (
+        <div className="episode-picker__view">
+          {total > 12 && (
+            <SearchInput
+              variant="compact"
+              value={query}
+              onChange={setQuery}
+              label="Find an episode"
+              placeholder="Find an episode: 3, s2, s2e3 or a name"
+              meta={query ? `${shown.reduce((n, g) => n + g.episodes.length, 0)} shown` : undefined}
+            />
+          )}
+          <div className="episode-picker__view-actions">
+            {multiSeason && (
+              <>
+                <Button
+                  size="compact"
+                  variant="ambient"
+                  icon={ChevronsUpDown}
+                  onClick={() => setOpen(new Set(groups.map((g) => g.season)))}
+                >
+                  Expand all
+                </Button>
+                <Button size="compact" variant="ambient" icon={ChevronsDownUp} onClick={() => setOpen(new Set())}>
+                  Collapse all
+                </Button>
+              </>
+            )}
+            {hasDescriptions && (
+              <Button
+                size="compact"
+                variant="ambient"
+                icon={AlignLeft}
+                aria-pressed={showDetails}
+                onClick={() => setShowDetails(!showDetails)}
+              >
+                {showDetails ? 'Hide descriptions' : 'Show descriptions'}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {total > 24 && (
         <form
@@ -348,7 +346,7 @@ export const EpisodePicker: React.FC<{
               <header className="episode-picker__season-head">
                 <button
                   type="button"
-                  className="episode-picker__fold"
+                  className="setting-group__toggle episode-picker__fold"
                   aria-expanded={expanded}
                   onClick={() => {
                     const next = new Set(open);
@@ -357,7 +355,11 @@ export const EpisodePicker: React.FC<{
                     setOpen(next);
                   }}
                 >
-                  {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <ChevronDown
+                    size={15}
+                    aria-hidden
+                    className={`setting-group__chevron${expanded ? '' : ' setting-group__chevron--collapsed'}`}
+                  />
                   Season {group.season}
                   <span className="episode-picker__count">
                     {picked} of {group.episodes.length}
@@ -411,8 +413,9 @@ export const EpisodePicker: React.FC<{
                             </p>
                           )}
                           {long && (
-                            <button
-                              type="button"
+                            <Button
+                              variant="ambient"
+                              size="compact"
                               className="episode-picker__desc-toggle"
                               aria-expanded={full}
                               onClick={() => {
@@ -423,7 +426,7 @@ export const EpisodePicker: React.FC<{
                               }}
                             >
                               {full ? 'Less' : 'More'}
-                            </button>
+                            </Button>
                           )}
                         </div>
                         <div className="episode-picker__controls">

@@ -18,3 +18,12 @@ export function clampConcurrency(value: unknown): number {
   if (!Number.isFinite(n)) return DEFAULT_DOWNLOAD_CONCURRENCY;
   return Math.min(MAX_DOWNLOAD_CONCURRENCY, Math.max(MIN_DOWNLOAD_CONCURRENCY, Math.round(n)));
 }
+
+/** The choices both the Downloads settings page and the series panel offer. */
+export const DOWNLOAD_CONCURRENCY_OPTIONS: { value: string; label: string }[] = Array.from(
+  { length: MAX_DOWNLOAD_CONCURRENCY - MIN_DOWNLOAD_CONCURRENCY + 1 },
+  (_, i) => {
+    const n = MIN_DOWNLOAD_CONCURRENCY + i;
+    return { value: String(n), label: n === 1 ? '1 (one by one)' : String(n) };
+  }
+);

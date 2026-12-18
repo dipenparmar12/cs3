@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   clampConcurrency,
+  DOWNLOAD_CONCURRENCY_OPTIONS,
   DEFAULT_DOWNLOAD_CONCURRENCY,
   MAX_DOWNLOAD_CONCURRENCY,
   MIN_DOWNLOAD_CONCURRENCY,
@@ -28,4 +29,11 @@ test('more than six is held at six', () => {
 test('a string from a select and a fraction are read as whole numbers', () => {
   assert.equal(clampConcurrency('4'), 4);
   assert.equal(clampConcurrency(2.4), 2);
+});
+
+test('the offered choices are exactly the values the queue accepts', () => {
+  const values = DOWNLOAD_CONCURRENCY_OPTIONS.map((o) => Number(o.value));
+  assert.deepEqual(values, [1, 2, 3, 4, 5, 6]);
+  for (const v of values) assert.equal(clampConcurrency(v), v);
+  assert.equal(DOWNLOAD_CONCURRENCY_OPTIONS[0].label, '1 (one by one)');
 });
