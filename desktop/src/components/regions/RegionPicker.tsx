@@ -1,6 +1,19 @@
 import React from 'react';
+import { Earth, Globe2, type LucideIcon } from 'lucide-react';
 import type { Region, RegionId } from '../../../electron/cs3/regions';
+import { FlagIcon } from '../FlagIcon';
 import './regions.css';
+
+/** Regions that are one country get its flag; wider areas a globe. */
+const REGION_FLAGS: Partial<Record<RegionId, string>> = { IN: 'IN', CN: 'CN', JP: 'JP', KR: 'KR' };
+const REGION_GLYPHS: Partial<Record<RegionId, LucideIcon>> = { GLOBAL: Globe2, ALL: Globe2 };
+
+function regionIcon(id: RegionId): React.ReactNode {
+  const country = REGION_FLAGS[id];
+  if (country) return <FlagIcon country={country} size={16} />;
+  const Glyph = REGION_GLYPHS[id] ?? Earth;
+  return <Glyph size={14} className="region-picker__glyph" aria-hidden />;
+}
 
 /**
  * The region grid shared by first-run and Settings (PRD-54), so the two cannot
@@ -35,6 +48,7 @@ export const RegionPicker: React.FC<{
               disabled={disabled || (all && region.id !== 'ALL')}
               onChange={() => toggle(region.id)}
             />
+            <span className="region-picker__icon">{regionIcon(region.id)}</span>
             <span>{region.label}</span>
           </label>
         );
