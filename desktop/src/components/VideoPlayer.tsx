@@ -4959,7 +4959,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           key: e.key,
           onButton,
           onSlider,
-          inSidePanel: Boolean(target?.closest('.player-panel')),
+          inSidePanel: Boolean(target?.closest('.player-panel, [data-popover]')),
         })
       ) {
         return;
@@ -5168,11 +5168,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       revealControls(e);
       const player = playerElement();
       const focused = player?.ownerDocument.activeElement;
-      if (focused !== player && !focused?.closest('.player-panel')) player?.focus({ preventScroll: true });
+      if (focused !== player && !focused?.closest('.player-panel, [data-popover]')) player?.focus({ preventScroll: true });
       if (!panelOpen && !sourcePanelOpen && !subtitlePanelOpen && !downloadPanelOpen) return;
       const target = e.target as HTMLElement;
-      // If the click is inside a .player-panel element, leave it open.
-      if (target.closest('.player-panel')) return;
+      // If the click is inside a .player-panel element, leave it open. A menu
+      // opened from a panel is drawn in the body (`ui/PopoverPortal`), outside
+      // the panel's DOM but inside its React tree, so its presses arrive here
+      // too and must not read as a click outside.
+      if (target.closest('.player-panel, [data-popover]')) return;
       // Also ignore clicks on the toolbar buttons that toggle the panels.
       if (target.closest('[data-panel-toggle]')) return;
       setPanelOpen(false);
@@ -5191,6 +5194,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const target = e.target as HTMLElement | null;
       if (
         target?.closest('.player-panel') ||
+        target?.closest('[data-popover]') ||
         target?.closest('.ui-menu__list') ||
         target?.closest('.hover-menu') ||
         target?.closest('.player__menu')
@@ -5790,6 +5794,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           widened={sourceSession.widened}
           retryingElsewhere={sourceSession.retryingElsewhere}
           tried={sourceSession.tried}
+          refreshingOrigin={sourceSession.refreshingOrigin}
           onRestart={sourceSession.onRestart}
           onBack={onBack}
         />

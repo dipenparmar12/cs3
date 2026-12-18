@@ -8,6 +8,8 @@ import type { BufferHealthMetrics } from '../src/types/media';
 import { describeError } from '../src/utils/errors.ts';
 import type { SourceVerdict } from '../src/utils/sourceVerdict.ts';
 import { nextCandidateSources, originOf } from '../src/utils/sourceFilter.ts';
+import { pickReplacement } from './cs3/playedSource.ts';
+import type { StoredSource } from '../src/types/library';
 
 /**
  * Owns one "the user pressed play" interaction, from the first click to the
@@ -842,7 +844,11 @@ export class PlaybackSessionManager {
   }
 
   /** Removes a single provider/indexer's results from this session and invalidates its cache rows. */
-  private removeOriginFromSession(session: Session, origin: string): TorrentResult[] {
+  private removeOriginFromSession(
+    session: Session,
+    origin: string,
+    options: { clearCache?: boolean } = { clearCache: true }
+  ): TorrentResult[] {
     const target = origin.toLowerCase();
     const removedHashes = new Set<string>();
     const kept: TorrentResult[] = [];
@@ -858,7 +864,9 @@ export class PlaybackSessionManager {
       session.sourceStates.delete(hash);
     }
     session.sources = kept;
-    this.content.clearCachedOrigin?.(session.request, origin);
+    // A refresh keeps the cached rows until the provider has answered: clearing
+    // first meant a refresh that failed left the provider with nothing.
+    if (options.clearCache) this.content.clearCachedOrigin?.(session.request, origin);
     this.emit(session);
     return kept;
   }
@@ -868,7 +876,8 @@ export class PlaybackSessionManager {
    * disturbing other providers' results or the active stream.
    */
   private async refreshOrigin(session: Session, origin: string): Promise<void> {
-    const kept = this.removeOriginFromSession(session, origin);
+    const before = session.sources;
+    const kept = this.removeOriginFromSession(session, origin, { clearCache: false });
     session.refreshingOrigin = origin;
     this.emit(session);
 
@@ -883,7 +892,12 @@ export class PlaybackSessionManager {
         { bypassCache: true, autoWiden: false }
       );
       if (session.disposed) return;
-      session.sources = this.keepPinned(session, this.mergeSources(response.sources, kept));
+      // Nothing came back: that is not the provider withdrawing its sources, so
+      // the rows it had stay listed (their links already failed or expired).
+      const answer = response.sources.length > 0
+        ? response.sources
+        : before.filter((source) => !kept.includes(source));
+      session.sources = this.keepPinned(session, this.mergeSources(answer, kept));
     } finally {
       if (!session.disposed && session.refreshingOrigin === origin) {
         session.refreshingOrigin = undefined;
@@ -1137,10 +1151,17 @@ export class PlaybackSessionManager {
       const failedDirect = candidates.find((row) =>
         row.directUrl && row.providerName && attemptedHashes.includes(row.infoHash)
       );
+      let equivalent: TorrentResult | null = null;
       if (failedDirect && !options.userChoice && !options.isRecovery && session.searchDone) {
         options.isRecovery = true;
         await this.refreshOrigin(session, failedDirect.providerName!);
         if (session.disposed || generation !== session.generation) return;
+        // The same release from the same provider, freshly signed, goes next:
+        // the viewer's quality and language survive an expired link.
+        equivalent = pickReplacement(
+          failedDirect as unknown as StoredSource,
+          session.sources.filter((source) => source.infoHash !== failedDirect.infoHash)
+        );
       }
       /**
        * A start that failed walks on to the next source. It used to stop here.
@@ -1181,12 +1202,29 @@ export class PlaybackSessionManager {
       for (const attempt of attempted) {
         if (attempt.infoHash) {
           session.sourceStates.set(attempt.infoHash, { state: 'failed', reason: attempt.error });
+          // The cache learns too, so the next open does not lead with a link
+          // that just refused: a refusal counts against it, a 404 retires it.
+          const status = /\b(\d{3})\b/.exec(attempt.error ?? '');
+          this.content.getCache().recordFailure(
+            session.request.mediaUrl,
+            attempt.infoHash,
+            { status: status ? Number(status[1]) : undefined, reason: attempt.error },
+            session.request.season,
+            session.request.episode
+          );
         }
       }
-      const remaining = this.retireAndRemain(
+      let remaining = this.retireAndRemain(
         session,
         attemptedHashes.length > 0 ? attemptedHashes : firstCandidateHashes()
       );
+      if (equivalent) {
+        const next = equivalent;
+        const live = session.sources.find((source) => source.infoHash === next.infoHash);
+        if (live && !session.unplayable.has(live.infoHash)) {
+          remaining = [live, ...remaining.filter((source) => source.infoHash !== live.infoHash)];
+        }
+      }
       if (mayAdvance && remaining.length > 0) {
         const history = [...session.attempts];
         await this.beginStream(session, remaining, {
