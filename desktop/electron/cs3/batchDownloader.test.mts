@@ -294,3 +294,21 @@ test('a download the queue refuses is reported, not counted as queued', async ()
   refusing.dispose();
   h.batcher.dispose();
 });
+
+test("an episode's own language outranks the run's, and a fallback is noted on the run", async () => {
+  const named = (name: string, languages: string[]) =>
+    ({ ...src(name), parsed: { resolution: 1080, languages, audioCodecs: [] } }) as unknown as TorrentResult;
+  const h = harness({ concurrency: 1 });
+  const run = season(2, { language: 'hi', languagePolicy: 'prefer' });
+  run.episodes[1] = { ...run.episodes[1], language: 'en' } as (typeof run.episodes)[number];
+  h.batcher.start(run);
+  await until(() => h.lookups.length === 1);
+  h.lookups[0].answer.resolve({ sources: [named('e1-english', ['en'])] });
+  await until(() => h.lookups.length === 2);
+  h.lookups[1].answer.resolve({ sources: [named('e2-hindi', ['hi']), named('e2-english', ['en'])] });
+  await until(() => h.batcher.getBatches()[0].finished);
+  assert.deepEqual(h.requested.map((t) => JSON.stringify(t).includes('e2-english') || JSON.stringify(t).includes('e1-english')), [true, true], 'episode 2 asked for English and got it over the Hindi copy');
+  const done = h.batcher.getBatches()[0];
+  assert.equal(done.notes.length, 1, 'only episode 1 had no Hindi copy');
+  assert.match(done.notes[0].note, /No Hindi source/);
+});

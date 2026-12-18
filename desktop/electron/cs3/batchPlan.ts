@@ -15,6 +15,7 @@
  * Imports types only, so it runs under Node's type stripping in tests.
  */
 import type { TorrentResult } from '../../src/types/torrent';
+import { matchesLanguage, type LanguageFilterValue } from '../../src/utils/sourceFilter.ts';
 
 /**
  * How strictly the run's quality is applied to each episode.
@@ -32,6 +33,43 @@ import type { TorrentResult } from '../../src/types/torrent';
 export type QualityPolicy = 'preferred' | 'maximum' | 'exact' | 'minimum';
 
 export const QUALITY_POLICIES: readonly QualityPolicy[] = ['preferred', 'maximum', 'exact', 'minimum'];
+
+/**
+ * The audio language an episode is downloaded in, with the Sources panel's
+ * vocabulary (`all` is any). Read from the release name and parsed languages,
+ * the only place a provider states it before the file is fetched.
+ */
+export type BatchLanguage = LanguageFilterValue;
+
+const LANGUAGES: readonly BatchLanguage[] = ['all', 'en', 'dual_multi', 'de', 'fr', 'es', 'ja', 'hi', 'other'];
+
+/**
+ * - `prefer`: a source in the language if one exists, else the best other
+ *   source, with a note saying the language was not found.
+ * - `only`: only a source in the language; otherwise the episode is
+ *   unavailable with the reason, and Retry can look again later.
+ */
+export type LanguagePolicy = 'prefer' | 'only';
+
+export function isBatchLanguage(value: unknown): value is BatchLanguage {
+  return typeof value === 'string' && (LANGUAGES as readonly string[]).includes(value);
+}
+
+const LANGUAGE_NAMES: Record<BatchLanguage, string> = {
+  all: 'any language',
+  en: 'English',
+  dual_multi: 'dual or multi audio',
+  de: 'German',
+  fr: 'French',
+  es: 'Spanish',
+  ja: 'Japanese',
+  hi: 'Hindi',
+  other: 'non-English',
+};
+
+export function languageName(language: BatchLanguage | undefined): string {
+  return LANGUAGE_NAMES[language ?? 'all'] ?? 'any language';
+}
 
 /**
  * Where one episode stands inside a batch.
@@ -59,6 +97,8 @@ export interface EpisodeRef {
   episode?: number;
   /** This episode's own quality, over the run's `maxResolution`. */
   maxResolution?: number;
+  /** This episode's own language, over the run's `language`. */
+  language?: BatchLanguage;
 }
 
 export interface BatchDownloadRequest {
@@ -74,6 +114,10 @@ export interface BatchDownloadRequest {
   maxResolution?: number;
   /** How strictly `maxResolution` applies. Defaults to `preferred`. */
   qualityPolicy?: QualityPolicy;
+  /** Audio language for every episode; `all` or absent is any. */
+  language?: BatchLanguage;
+  /** How strictly `language` applies. Defaults to `prefer`. */
+  languagePolicy?: LanguagePolicy;
   /** Skip episodes already downloaded, downloading or queued. Default true. */
   skipExisting?: boolean;
 }
@@ -90,6 +134,8 @@ export interface BatchItem extends EpisodeRef {
   taskId?: string;
   /** Resolution of the source that was queued, when it stated one. */
   resolution?: number;
+  /** Something the viewer should know about a queued source (another language). */
+  note?: string;
 }
 
 export interface DownloadBatch {
@@ -109,6 +155,9 @@ export interface DownloadBatch {
   year?: number;
   maxResolution?: number;
   qualityPolicy: QualityPolicy;
+  /** Absent on batches saved before languages existed: any language. */
+  language?: BatchLanguage;
+  languagePolicy?: LanguagePolicy;
   skipExisting: boolean;
   items: BatchItem[];
 }
@@ -128,6 +177,8 @@ export interface BatchProgress {
   finishedAt?: number;
   maxResolution?: number;
   qualityPolicy: QualityPolicy;
+  language?: BatchLanguage;
+  languagePolicy?: LanguagePolicy;
   total: number;
   /** Episodes with an outcome (queued, skipped, unavailable, failed, cancelled). */
   resolved: number;
@@ -145,6 +196,8 @@ export interface BatchProgress {
   cancelled: boolean;
   /** Per-episode problems, for a report the viewer can act on. */
   failures: Array<{ episode: string; reason: string; key: string }>;
+  /** Queued episodes that came with a note (the language was not found). */
+  notes: Array<{ episode: string; note: string; key: string }>;
 }
 
 export function itemKey(episode: Pick<EpisodeRef, 'season' | 'episode' | 'url'>): string {
@@ -179,6 +232,7 @@ export function createBatch(
       season: episode.season,
       episode: episode.episode,
       ...(episode.maxResolution !== undefined ? { maxResolution: episode.maxResolution } : {}),
+      ...(isBatchLanguage(episode.language) ? { language: episode.language } : {}),
       state: 'pending',
       attempts: 0,
     });
@@ -201,6 +255,8 @@ export function createBatch(
     qualityPolicy: QUALITY_POLICIES.includes(request.qualityPolicy as QualityPolicy)
       ? (request.qualityPolicy as QualityPolicy)
       : 'preferred',
+    ...(isBatchLanguage(request.language) && request.language !== 'all' ? { language: request.language } : {}),
+    languagePolicy: request.languagePolicy === 'only' ? 'only' : 'prefer',
     skipExisting: request.skipExisting !== false,
     items,
   };
@@ -360,6 +416,8 @@ export interface SourceChoice {
   source: TorrentResult | null;
   /** Set when `source` is null: why nothing was taken. */
   reason?: string;
+  /** Set when a source was taken that is not in the asked-for language. */
+  note?: string;
 }
 
 const resolutionOf = (s: TorrentResult): number => s?.parsed?.resolution ?? 0;
@@ -375,10 +433,35 @@ const label = (r: number) => (r >= 2160 ? '4K' : `${r}p`);
 export function pickSource(
   sources: readonly TorrentResult[] | undefined,
   target: number | undefined,
-  policy: QualityPolicy = 'preferred'
+  policy: QualityPolicy = 'preferred',
+  language: BatchLanguage = 'all',
+  languagePolicy: LanguagePolicy = 'prefer'
 ): SourceChoice {
   const list = (sources ?? []).filter(Boolean);
   if (list.length === 0) return { source: null, reason: 'No source was found for this episode.' };
+  if (!language || language === 'all') return pickByQuality(list, target, policy);
+
+  // Language first, then quality inside it: a 1080p file in the wrong language
+  // is worth less to the viewer than a 720p one they can follow.
+  const inLanguage = list.filter((s) => matchesLanguage(s, language));
+  const name = languageName(language);
+  if (inLanguage.length > 0) {
+    const choice = pickByQuality(inLanguage, target, policy);
+    if (choice.source || languagePolicy === 'only') {
+      return choice.source ? choice : { source: null, reason: choice.reason?.replace(/^No /, `No ${name} `) };
+    }
+    // `prefer`: a strict quality left nothing in the language; the other
+    // languages may still meet it.
+  } else if (languagePolicy === 'only') {
+    return { source: null, reason: `No ${name} source among ${list.length} found.` };
+  }
+  const fallback = pickByQuality(list, target, policy);
+  return fallback.source
+    ? { source: fallback.source, note: inLanguage.length ? `No ${name} source at this quality; took another language.` : `No ${name} source; took another language.` }
+    : fallback;
+}
+
+function pickByQuality(list: readonly TorrentResult[], target: number | undefined, policy: QualityPolicy): SourceChoice {
   if (!target) return { source: list[0] };
 
   const known = list.filter((s) => resolutionOf(s) > 0);
@@ -426,6 +509,7 @@ export function summarise(batch: DownloadBatch): BatchProgress {
   let cancelledCount = 0;
   const resolving: string[] = [];
   const failures: BatchProgress['failures'] = [];
+  const notes: BatchProgress['notes'] = [];
   for (const item of batch.items) {
     switch (item.state) {
       case 'pending':
@@ -436,6 +520,7 @@ export function summarise(batch: DownloadBatch): BatchProgress {
         break;
       case 'queued':
         queued++;
+        if (item.note) notes.push({ episode: episodeLabel(item), note: item.note, key: item.key });
         break;
       case 'skipped':
         skipped++;
@@ -462,6 +547,7 @@ export function summarise(batch: DownloadBatch): BatchProgress {
     finishedAt: batch.finishedAt,
     maxResolution: batch.maxResolution,
     qualityPolicy: batch.qualityPolicy,
+    ...(batch.language ? { language: batch.language, languagePolicy: batch.languagePolicy ?? 'prefer' } : {}),
     total,
     resolved: total - pending - resolving.length,
     pending,
@@ -474,6 +560,7 @@ export function summarise(batch: DownloadBatch): BatchProgress {
     finished: batch.status === 'finished' || batch.status === 'cancelled',
     cancelled: batch.status === 'cancelled',
     failures,
+    notes,
   };
 }
 
