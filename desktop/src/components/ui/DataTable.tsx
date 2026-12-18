@@ -20,7 +20,7 @@ import { FacetMenu } from '../FacetMenu';
 import { Menu, type MenuItem } from './Menu';
 import { profileStorage } from '../../utils/profileStorage';
 import {
-  distinctValues,
+  choiceCounts,
   filterRows,
   invertSelection,
   joinChoices,
@@ -129,8 +129,21 @@ export interface DataTableProps<T> {
   onViewChange?: (view: TableView) => void;
   /** The screen draws the switch elsewhere. */
   hideViewSwitch?: boolean;
-  /** The screen has its own global search. */
-  hideSearch?: boolean;
+  /**
+   * The screen does the searching itself (Browse reaches through a repository
+   * into its extensions and providers). The table draws the same search box,
+   * bound to the screen's text, and does not search its rows a second time —
+   * so every table still shows exactly one search field.
+   */
+  search?: { value: string; onChange: (next: string) => void; label?: string };
+  /** Filters the screen applies itself, drawn first in the Filters row, beside the column filters. */
+  filterControls?: React.ReactNode;
+  /** How many of those are set, so the Filters button counts them too. */
+  filterCount?: number;
+  /** Clears them, from "Clear search and filters". */
+  onClearFilters?: () => void;
+  /** How many rows there were before the screen's own filtering, for "12 of 40". */
+  total?: number;
   /** Replaces the generated card. */
   renderCard?: (row: T) => React.ReactNode;
 }
@@ -156,7 +169,11 @@ export function DataTable<T>({
   view: controlledView,
   onViewChange,
   hideViewSwitch,
-  hideSearch,
+  search,
+  filterControls,
+  filterCount = 0,
+  onClearFilters,
+  total,
   renderCard,
 }: DataTableProps<T>) {
   const ids = useMemo(() => columns.map((c) => c.id), [columns]);
@@ -191,10 +208,14 @@ export function DataTable<T>({
   const [flash, setFlash] = useState<string | null>(null);
 
   const shownColumns = columns.filter((c) => visible.includes(c.id));
+  // A screen that searches for itself hands over its text; the rows are already searched.
+  const searchText = search ? search.value : query;
+  const ownQuery = search ? '' : query;
+  const allRows = total ?? rows.length;
 
   const processed = useMemo(
-    () => sortRows(filterRows(rows, columns, query, filters), columns, sort),
-    [rows, columns, query, filters, sort]
+    () => sortRows(filterRows(rows, columns, ownQuery, filters), columns, sort),
+    [rows, columns, ownQuery, filters, sort]
   );
   const keys = useMemo(() => processed.map(rowKey), [processed, rowKey]);
   const pickable = useMemo(
@@ -203,9 +224,9 @@ export function DataTable<T>({
   );
   const picked = useMemo(() => selectionWithin(selected, pickable), [selected, pickable]);
   const hiddenPicked = selected.size - picked.length;
-  const activeFilters = Object.values(filters).filter(Boolean).length;
+  const activeFilters = Object.values(filters).filter(Boolean).length + filterCount;
 
-  useEffect(() => setLimit(PAGE), [query, filters, sort, rows.length]);
+  useEffect(() => setLimit(PAGE), [searchText, filters, sort, rows.length]);
 
   const toggleSort = useCallback(
     (column: DataColumn<T>) => {
@@ -228,7 +249,8 @@ export function DataTable<T>({
     const index = keys.indexOf(reveal.key);
     if (index < 0) {
       // The row exists but the viewer's search or filters hide it: showing it wins.
-      if (query || activeFilters > 0) {
+      // Only the table's own search and filters: the screen's are the screen's to clear.
+      if (query || Object.values(filters).some(Boolean)) {
         setQuery('');
         setFilters({});
       }
@@ -301,7 +323,7 @@ export function DataTable<T>({
         label={column.label}
         value={splitChoices(filters[column.id] ?? '')}
         onChange={(values) => setFilter(column.id, joinChoices(values))}
-        options={distinctValues(rows, column).map((value) => ({ value, label: value }))}
+        options={choiceCounts(rows, column).map(({ value, count }) => ({ value, label: value, count }))}
       />
     ) : column.filter === 'text' ? (
       <input
@@ -312,7 +334,20 @@ export function DataTable<T>({
         onChange={(event) => setFilter(column.id, event.target.value)}
       />
     ) : null;
-  const filterable = shownColumns.filter((c) => c.filter);
+  /*
+   * Filters are about rows, not columns, so every filterable column offers its
+   * filter whether or not it is shown: Language is there on every tab even
+   * where its column starts hidden.
+   */
+  const filterable = columns.filter((c) => c.filter);
+  const hasFilters = filterable.length > 0 || filterControls != null;
+  const clearAll = () => {
+    setQuery('');
+    setFilters({});
+    search?.onChange('');
+    onClearFilters?.();
+  };
+  const nothingMatches = `No ${noun} match. Clear the search or filters.`;
 
   const shown = processed.slice(0, limit);
   const colSpan = shownColumns.length + (selectable ? 1 : 0);
@@ -320,19 +355,17 @@ export function DataTable<T>({
   return (
     <div className="dt">
       <div className="dt__bar">
-        {hideSearch ? null : (
-          <SearchInput
-            className="dt__search"
-            value={query}
-            onChange={setQuery}
-            label={searchLabel ?? `Search ${noun}`}
-            variant="compact"
-            meta={query ? `${processed.length} of ${rows.length}` : undefined}
-          />
-        )}
+        <SearchInput
+          className="dt__search"
+          value={searchText}
+          onChange={search ? search.onChange : setQuery}
+          label={search?.label ?? searchLabel ?? `Search ${noun}`}
+          variant="compact"
+          meta={searchText ? `${processed.length} of ${allRows}` : undefined}
+        />
         <span className="dt__spacer" />
         {toolbar}
-        <Button
+        {hasFilters ? <Button
           size="compact"
           variant={showFilters || activeFilters > 0 ? 'default' : 'ambient'}
           icon={ListFilter}
@@ -346,7 +379,7 @@ export function DataTable<T>({
           title="Filter by column"
         >
           Filters{activeFilters > 0 ? ` · ${activeFilters}` : ''}
-        </Button>
+        </Button> : null}
         {view === 'table' ? <Menu
           label="Choose columns"
           items={columnItems}
@@ -359,8 +392,9 @@ export function DataTable<T>({
         {hideViewSwitch || views.length < 2 ? null : <ViewSwitch value={view} onChange={chooseView} views={views} />}
       </div>
 
-      {showFilters && filterable.length > 0 ? (
+      {showFilters && hasFilters ? (
         <div className="dt__facets">
+          {filterControls}
           {filterable.map((column) => (
             <label key={column.id} className="dt__facet">
               {column.filter === 'text' ? <span>{column.label}</span> : null}
@@ -475,9 +509,7 @@ export function DataTable<T>({
             {shown.length === 0 ? (
               <tr>
                 <td colSpan={Math.max(colSpan, 1)} className="dt__empty">
-                  {rows.length === 0
-                    ? (emptyMessage ?? `No ${noun}.`)
-                    : `No ${noun} match. Clear the search or filters.`}
+                  {allRows === 0 ? (emptyMessage ?? `No ${noun}.`) : nothingMatches}
                 </td>
               </tr>
             ) : null}
@@ -488,7 +520,7 @@ export function DataTable<T>({
         <div className="dt__scroll" ref={scroller}>
           {shown.length === 0 ? (
             <p className="dt__empty">
-              {rows.length === 0 ? (emptyMessage ?? `No ${noun}.`) : `No ${noun} match. Clear the search or filters.`}
+              {allRows === 0 ? (emptyMessage ?? `No ${noun}.`) : nothingMatches}
             </p>
           ) : (
             <ul className={view === 'cards' ? 'dt__cards' : 'dt__list'}>
@@ -542,24 +574,15 @@ export function DataTable<T>({
 
       <div className="dt__foot">
         <span>
-          {processed.length === rows.length
-            ? `${rows.length} ${noun}`
-            : `${processed.length} of ${rows.length} ${noun}`}
+          {processed.length === allRows ? `${allRows} ${noun}` : `${processed.length} of ${allRows} ${noun}`}
         </span>
         {processed.length > limit ? (
           <Button size="compact" variant="ambient" onClick={() => setLimit((n) => n + PAGE)}>
             Show {Math.min(PAGE, processed.length - limit)} more
           </Button>
         ) : null}
-        {activeFilters > 0 || query ? (
-          <Button
-            size="compact"
-            variant="ambient"
-            onClick={() => {
-              setQuery('');
-              setFilters({});
-            }}
-          >
+        {activeFilters > 0 || searchText ? (
+          <Button size="compact" variant="ambient" onClick={clearAll}>
             Clear search and filters
           </Button>
         ) : null}
