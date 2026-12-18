@@ -43,6 +43,7 @@ import {
   type SourceGroupFoldState,
 } from './sourceGroupFold';
 import { verdictLabel, type SourceVerdict } from '../../utils/sourceVerdict';
+import { StaleSourceList } from '../StaleSourceList';
 
 /**
  * In-player source switcher.
@@ -88,6 +89,8 @@ interface SourcePanelProps extends SourceExpansionProps {
   refreshingOrigin?: string;
   /** The row that is the release that played last time. */
   rememberedHash?: string;
+  /** Rows whose links went stale: listed under the live ones, never played as they are. */
+  staleSources?: TorrentResult[];
   /** Full current media & playback metadata included in comprehensive Markdown exports. */
   mediaContext?: SourceReportMediaContext;
 }
@@ -138,6 +141,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   refreshingOrigin,
   sourceStates,
   rememberedHash,
+  staleSources,
   mediaContext,
 }) => {
   const isDeveloper = useIsDeveloper();
@@ -719,6 +723,13 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 : 'No sources found.'}
           </p>
         )}
+
+        <StaleSourceList
+          className="player-panel__stale"
+          sources={staleSources ?? []}
+          onRefreshOrigin={onRefreshOrigin}
+          refreshingOrigin={refreshingOrigin}
+        />
       </div>
     </aside>
   );

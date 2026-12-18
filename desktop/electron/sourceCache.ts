@@ -1,4 +1,4 @@
-import type { TorrentResult } from '../src/types/torrent';
+import type { SourceLifecycle, TorrentResult } from '../src/types/torrent';
 import type { Datastore } from './datastore';
 import { normaliseReleaseName } from '../src/utils/sourceIdentity.ts';
 
@@ -122,21 +122,8 @@ interface CacheEntry {
   lastUsedAt: number;
 }
 
-/**
- * Where a cached row is in its life. Identity (provider, release, resolution)
- * outlives the link: only the link goes stale.
- *
- * `refreshing` and `removed` are not stored: the first is the content
- * service's in-flight set, the second is a row a successful provider refresh
- * no longer returned, which is simply deleted.
- */
-export type SourceLifecycle =
-  | 'discovered'
-  | 'available'
-  | 'previously-played'
-  | 'expired'
-  | 'temporarily-unavailable'
-  | 'failed';
+/** Where a cached row is in its life; defined beside `TorrentResult`. */
+export type { SourceLifecycle };
 
 export interface CacheReadResult {
   /** Sources still believed good. May be empty even when an entry exists. */
@@ -149,6 +136,15 @@ export interface CacheReadResult {
   lifecycle?: Record<string, SourceLifecycle>;
   /** What played last, so a reopen restores it and refreshes its provider first. */
   lastPlayed?: { hash: string; releaseKey: string; provider: string; at: number };
+  /** What each row has proved, per infohash, for ranking (`cs3/sourceReliability.ts`). */
+  evidence?: Record<string, SourceEvidence>;
+}
+
+/** What one cached row has shown about itself. Absent fields were never observed. */
+export interface SourceEvidence {
+  playedAt?: number;
+  validatedAt?: number;
+  failures?: number;
 }
 
 /**
@@ -167,6 +163,13 @@ export function releaseKeyOf(source: TorrentResult): string {
 
 function providerOf(source: TorrentResult): string {
   return (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
+}
+
+const STALE_LIFECYCLES: ReadonlySet<SourceLifecycle> = new Set(['expired', 'temporarily-unavailable', 'failed']);
+
+function withoutLifecycle(source: TorrentResult): TorrentResult {
+  const { lifecycle: _lifecycle, ...rest } = source;
+  return rest;
 }
 
 /** A source that plays from a magnet or infohash never needs refreshing. */
@@ -368,8 +371,14 @@ export class SourceCache {
     const fresh: TorrentResult[] = [];
     const expired: TorrentResult[] = [];
     const lifecycle: Record<string, SourceLifecycle> = {};
+    const evidence: Record<string, SourceEvidence> = {};
     for (const source of entry.sources) {
       const hash = source.infoHash;
+      const proof: SourceEvidence = {};
+      if (entry.playedAt?.[hash]) proof.playedAt = entry.playedAt[hash];
+      if (entry.validatedAt?.[hash]) proof.validatedAt = entry.validatedAt[hash];
+      if (entry.failures?.[hash]) proof.failures = entry.failures[hash];
+      if (proof.playedAt || proof.validatedAt || proof.failures) evidence[hash] = proof;
       const failures = entry.failures?.[hash] ?? 0;
       const played = Boolean(entry.playedAt?.[hash]);
       if (isPermanent(source)) {
@@ -388,7 +397,7 @@ export class SourceCache {
         lifecycle[hash] = failures >= MAX_VALIDATION_FAILURES ? 'failed' : failures > 0 ? 'temporarily-unavailable' : 'expired';
       }
     }
-    return { fresh, expired, hit: true, lifecycle, lastPlayed: entry.lastPlayed };
+    return { fresh, expired, hit: true, lifecycle, lastPlayed: entry.lastPlayed, evidence };
   }
 
   /**
@@ -428,7 +437,13 @@ export class SourceCache {
     const seen = new Set<string>();
     const merged: TorrentResult[] = [];
 
-    for (const source of sources) {
+    for (const tagged of sources) {
+      // A row the cache itself reported as stale is not a discovery answer:
+      // writing it back would stamp it seen now and give it a fresh deadline,
+      // reviving a dead link as playable. The lifecycle is the cache's to work
+      // out on read, never something stored.
+      if (tagged.lifecycle && STALE_LIFECYCLES.has(tagged.lifecycle)) continue;
+      const source = tagged.lifecycle ? withoutLifecycle(tagged) : tagged;
       if (source.infoHash && seen.has(source.infoHash)) continue;
       if (source.infoHash) seen.add(source.infoHash);
       merged.push(source);

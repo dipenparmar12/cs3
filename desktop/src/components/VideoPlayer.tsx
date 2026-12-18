@@ -254,6 +254,10 @@ interface VideoPlayerProps {
     onRemoveOrigin?: (origin: string) => void;
     /** The provider/indexer currently being refreshed, if any. */
     refreshingOrigin?: string;
+    /** The release that played last time is the one being started. */
+    restoring?: boolean;
+    /** Rows whose links went stale; listed in the panel, never started as they are. */
+    staleSources?: TorrentResult[];
     /**
      * True when the app widened by itself, because the providers this title
      * came from had nothing. Shown, not hidden: it is the reason the search is
@@ -5797,6 +5801,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           retryingElsewhere={sourceSession.retryingElsewhere}
           tried={sourceSession.tried}
           refreshingOrigin={sourceSession.refreshingOrigin}
+          restoring={sourceSession.restoring}
           onRestart={sourceSession.onRestart}
           onBack={onBack}
         />
@@ -6392,6 +6397,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onDownload={sourceSession.onDownloadSource}
           sourceStates={sourceSession.sourceStates}
           rememberedHash={rememberedHash}
+          staleSources={sourceSession.staleSources}
           mediaContext={{
             title,
             originalTitle,

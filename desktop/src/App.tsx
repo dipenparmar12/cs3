@@ -2489,6 +2489,8 @@ export const App: React.FC = () => {
                 onRefreshOrigin: handleRefreshOrigin,
                 onRemoveOrigin: handleRemoveOrigin,
                 refreshingOrigin: session.snapshot.refreshingOrigin,
+                restoring: session.snapshot.restoring,
+                staleSources: session.snapshot.staleSources,
                 onWiden: handleWidenSources,
                 canWiden: session.snapshot.canWiden,
                 walk: session.snapshot.walk,
