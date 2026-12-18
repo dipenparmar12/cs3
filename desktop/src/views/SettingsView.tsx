@@ -36,7 +36,7 @@ import { BackupPanel } from '../components/settings/BackupPanel';
 import { DeveloperPanel, SupportCard, SupportSettings } from '../components/settings/SupportPanels';
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
 import { Button, Input, SearchInput, Select, Switch } from '../components/ui';
-import { DEFAULT_PROVIDER_LIMIT, INITIAL_PROVIDER_LIMIT, initialProviderLimit } from '../types/api';
+import { DEFAULT_DISCOVERY_MODE, DEFAULT_PROVIDER_LIMIT, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, type DiscoveryMode } from '../types/api';
 import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
 
 /**
@@ -122,7 +122,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     def: number;
   } | null>(null);
   const [prefetchSources, setPrefetchSources] = useState(true);
-  const [discoveryMode, setDiscoveryMode] = useState<'ranked' | 'all'>('ranked');
+  const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>(DEFAULT_DISCOVERY_MODE);
   const [providerLimit, setProviderLimit] = useState(String(DEFAULT_PROVIDER_LIMIT));
 
   const saveProviderLimit = (value: string) => {
@@ -135,8 +135,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     void window.cloudstream?.getSetting(INITIAL_PROVIDER_LIMIT, '').then((value) => {
       setProviderLimit(String(initialProviderLimit(value)));
     });
-    void window.cloudstream?.getSetting?.('cs3_discovery_mode', 'ranked').then((value) => {
-      setDiscoveryMode(value === 'all' ? 'all' : 'ranked');
+    void window.cloudstream?.getSetting?.(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE).then((value) => {
+      setDiscoveryMode(discoveryModeOf(value));
     });
   }, []);
 
@@ -676,8 +676,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
               keywords="search mode discovery find more sources fallback sequential all providers"
               hint={
                 <>
-                  Best sources first searches in small groups. You can keep looking when more
-                  providers are available. Every source searches all eligible providers.
+                  Every source (the default) asks all your enabled providers. Best sources first
+                  asks the highest-ranked providers in small groups and stops at the first one
+                  that works; you can keep looking when more providers are available.
                 </>
               }
             >
@@ -686,13 +687,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 aria-label="Find other copies"
                 value={discoveryMode}
                 onChange={(event) => {
-                  const next = event.target.value === 'all' ? 'all' : 'ranked';
+                  const next = discoveryModeOf(event.target.value);
                   setDiscoveryMode(next);
-                  void window.cloudstream?.setSetting?.('cs3_discovery_mode', next);
+                  void window.cloudstream?.setSetting?.(DISCOVERY_MODE_KEY, next);
                 }}
                 options={[
-                  { value: 'ranked', label: 'Best sources first' },
                   { value: 'all', label: 'Every source' },
+                  { value: 'ranked', label: 'Best sources first' },
                 ]}
               />
             </SettingRow>

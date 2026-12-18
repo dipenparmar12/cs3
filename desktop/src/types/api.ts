@@ -218,6 +218,24 @@ export function initialProviderLimit(value: string): number | 'all' {
   return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_PROVIDER_LIMIT;
 }
 
+/**
+ * How a play looks for sources (Settings → Find other copies).
+ *
+ * `all` asks every enabled provider; `ranked` walks them in ranked batches and
+ * stops at the first verified source. Every provider is the default: the
+ * ranked walk is an opt-in, because stopping after the first few providers
+ * left titles with one refused link and 578 providers never asked. Only a
+ * stored `ranked` (a viewer who chose it) keeps the walk; anything else,
+ * including never having touched the setting, searches everything.
+ */
+export const DISCOVERY_MODE_KEY = 'cs3_discovery_mode';
+export type DiscoveryMode = 'ranked' | 'all';
+export const DEFAULT_DISCOVERY_MODE: DiscoveryMode = 'all';
+
+export function discoveryModeOf(value: string | null | undefined): DiscoveryMode {
+  return value === 'ranked' ? 'ranked' : 'all';
+}
+
 export interface SearchOptions {
   exact?: ExactMedia;
   /** Only the main process knows which providers the previous search reached. */
