@@ -1141,8 +1141,10 @@ export interface CloudStreamElectronAPI {
         /** How a cue is separated from the picture behind it. */
         subtitleBackground: 'none' | 'shadow' | 'outline' | 'box';
         subtitleWeight: 'normal' | 'bold';
-        /** Percent of frame height to lift cues by, for hard-subbed releases. */
+        /** How far up the frame cues sit, 0 (bottom) to 100 (top) of the free space. */
         subtitlePosition: number;
+        /** Where across the frame cues sit, 0 (left) to 1 (right); 0.5 is centred. */
+        subtitlePositionX?: number;
         /**
          * What "minimise" does. `pip` is Chromium's native Picture-in-Picture
          * and is only reachable while the `<video>` element is what is playing
@@ -1174,6 +1176,7 @@ export interface CloudStreamElectronAPI {
     subtitleBackground?: 'none' | 'shadow' | 'outline' | 'box';
     subtitleWeight?: 'normal' | 'bold';
     subtitlePosition?: number;
+    subtitlePositionX?: number;
     floatingMode?: 'mini' | 'floating' | 'pip' | 'background';
     backgroundPlayback?: 'continue' | 'audio-only' | 'pause';
     alwaysOnTop?: boolean;

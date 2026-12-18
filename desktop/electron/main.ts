@@ -241,11 +241,8 @@ import { describeError } from '../src/utils/errors.ts';
 import { asSourceVerdict } from '../src/utils/sourceVerdict.ts';
 import type { TitleInteractionQuery } from '../src/types/interactions';
 import { SHARE_SCHEME } from '../src/utils/shareLink.ts';
-import {
-  subtitleMpvProperties,
-  type SubtitleBackground,
-  type SubtitleWeight,
-} from '../src/utils/subtitleStyle.ts';
+import { subtitleMpvProperties, subtitleStyleFromPreferences } from '../src/utils/subtitleStyle.ts';
+import { clampSubtitleLift, clampSubtitleX } from '../src/utils/subtitlePlacement.ts';
 import {
   activeProfileId,
   currentProfileId,
@@ -6250,7 +6247,10 @@ interface StoredPlayerPreferences {
   subtitleColor: string;
   subtitleBackground: 'none' | 'shadow' | 'outline' | 'box';
   subtitleWeight: 'normal' | 'bold';
+  /** How far up the frame cues sit, 0 (bottom) to 100 (top) of the free space. */
   subtitlePosition: number;
+  /** Where across the frame cues sit, 0 (left) to 1 (right); 0.5 is centred. */
+  subtitlePositionX: number;
   /**
    * What "minimise the player" does.
    *
@@ -6313,6 +6313,7 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   subtitleBackground: 'outline',
   subtitleWeight: 'normal',
   subtitlePosition: 0,
+  subtitlePositionX: 0.5,
   // `mini` is the pre-existing behaviour, so an install that upgrades into this
   // setting keeps the player it had rather than acquiring a new one nobody
   // asked for.
@@ -6350,7 +6351,10 @@ function sanitizePlayerPreferences(
   // Same rule as volume, for the same reason: a scale of 0 renders nothing at
   // all and looks exactly like subtitles failing to load.
   preferences.subtitleScale = Math.min(3, Math.max(0.5, Number(preferences.subtitleScale) || 1));
-  preferences.subtitlePosition = Math.min(40, Math.max(0, Number(preferences.subtitlePosition) || 0));
+  // The same ranges the player can draw, so a line dragged to the top or the
+  // side is stored where it was dropped rather than clipped back.
+  preferences.subtitlePosition = clampSubtitleLift(Number(preferences.subtitlePosition));
+  preferences.subtitlePositionX = clampSubtitleX(Number(preferences.subtitlePositionX));
   if (!HEX_COLOR.test(String(preferences.subtitleColor))) {
     preferences.subtitleColor = DEFAULT_PLAYER_PREFERENCES.subtitleColor;
   }
@@ -6380,13 +6384,7 @@ function getStoredMpvSubtitleProperties(): Record<string, unknown> {
     datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, true) ??
     datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, false);
   const prefs = sanitizePlayerPreferences(stored);
-  return subtitleMpvProperties({
-    scale: prefs.subtitleScale,
-    color: prefs.subtitleColor,
-    background: prefs.subtitleBackground as SubtitleBackground,
-    weight: prefs.subtitleWeight as SubtitleWeight,
-    position: prefs.subtitlePosition,
-  });
+  return subtitleMpvProperties(subtitleStyleFromPreferences(prefs));
 }
 
 ipcMain.handle('player:getPreferences', async () => {

@@ -9055,11 +9055,105 @@ video::cue {
   max-height: 100%;
 }
 
+/* No width cap here. Chromium lays each cue's display box out absolutely from
+   `left: 0` across the whole width; a `max-width` below that with
+   `margin: 0 auto` cannot centre an absolutely positioned box, so a cap of 90%
+   drew every centred line 5% left of the middle. `::cue` already limits a
+   line's own width. */
 .player video::-webkit-media-text-track-display {
   overflow: visible !important;
-  max-width: 90% !important;
-  margin: 0 auto;
   line-height: 1.15 !important;
+}
+
+/* --- Subtitles drawn as DOM (`player/SubtitleOverlay`) -----------------------
+   The `<video>` path draws its cues itself so a line can be picked up and
+   placed anywhere. The track still runs the timing; only its own drawing is
+   hidden. Same tokens as `::cue` above, so the appearance settings apply
+   unchanged. */
+.player__video--dom-cues::-webkit-media-text-track-container { display: none !important; }
+
+.player-subs {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Where a line may sit: inset from the frame edges, and above the control bar
+   while it is showing, so a line at rest is never under the seek bar. */
+.player-subs__area {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: 4%;
+  bottom: max(5%, calc(var(--player-cue-clearance, 0px) + 0.75rem));
+}
+
+/* `left`/`top`/`transform` come from `subtitleBoxStyle`: the box is anchored
+   by the same fraction as its position, so 50% is centred to the pixel and a
+   line at either side ends at the margin whatever its width. */
+.player-subs__box {
+  position: absolute;
+  width: max-content;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: var(--cue-box-align, center);
+  gap: 0.1em;
+  text-align: var(--cue-align, center);
+  font-size: calc(1.35rem * var(--cue-scale, 1));
+  line-height: var(--cue-line-height, 1.3);
+  font-weight: var(--cue-weight, 400);
+  color: var(--cue-color, #fff);
+  text-shadow: var(--cue-shadow, none);
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  border-radius: 6px;
+  transition: outline-color 0.15s ease, background-color 0.15s ease;
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+}
+.player-subs__box--movable { cursor: grab; }
+.player-subs__box--holding {
+  cursor: grabbing;
+  outline-color: var(--accent-light, #60a5fa);
+  background-color: rgba(0, 0, 0, 0.28);
+  animation: player-subs-pulse 1.2s ease-in-out infinite;
+}
+.player--idle .player-subs__box--movable { cursor: none; }
+
+.player-subs__line { max-width: 100%; }
+.player-subs__text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  background: var(--cue-bg, transparent);
+  padding: 0.1em 0.35em;
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Shown while a line is held near the centre: it has snapped onto it. */
+.player-subs__guide {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--accent-light, #60a5fa);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.player-subs__osd { z-index: 1; }
+
+.player--mini .player-subs__box { font-size: calc(0.85rem * var(--cue-scale, 1)); }
+
+@keyframes player-subs-pulse {
+  0%, 100% { outline-color: var(--accent-light, #60a5fa); }
+  50% { outline-color: rgba(96, 165, 250, 0.45); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-subs__box--holding { animation: none; }
 }
 
 /* --- Subtitle appearance settings ------------------------------------------ */
