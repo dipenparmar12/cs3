@@ -89,6 +89,8 @@ interface SourcePanelProps extends SourceExpansionProps {
   refreshingOrigin?: string;
   /** The row that is the release that played last time. */
   rememberedHash?: string;
+  /** The provider the title was opened from; its group is listed first. */
+  leadOrigin?: string;
   /** Rows whose links went stale: listed under the live ones, never played as they are. */
   staleSources?: TorrentResult[];
   /** Full current media & playback metadata included in comprehensive Markdown exports. */
@@ -141,6 +143,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   refreshingOrigin,
   sourceStates,
   rememberedHash,
+  leadOrigin,
   staleSources,
   mediaContext,
 }) => {
@@ -208,7 +211,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
       hasDirectOverall && filterState.kind !== 'torrent'
         ? TORRENTS_SHOWN_BESIDE_STREAMS
         : TORRENTS_SHOWN_ALONE;
-    return groupSourcesByOrigin(filteredSources).map((group) => {
+    return groupSourcesByOrigin(filteredSources, leadOrigin).map((group) => {
       if (expandedTorrentOrigins.has(group.origin)) {
         return { origin: group.origin, sources: group.sources, total: group.sources.length, hidden: 0 };
       }
@@ -220,7 +223,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
       );
       return { origin: group.origin, sources: shown, total: group.sources.length, hidden };
     });
-  }, [filteredSources, filterState, activeInfoHash, expandedTorrentOrigins]);
+  }, [filteredSources, filterState, activeInfoHash, expandedTorrentOrigins, leadOrigin]);
   const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
   const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => foldStateOnOpen(loadFoldState()));
