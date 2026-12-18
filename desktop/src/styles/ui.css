@@ -611,6 +611,85 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 }
 .search-toolbar__saved { color: #93c5fd; }
 
+/* "Search with": the one-session provider pick in the result toolbar.
+   Built from the facet menu's parts so it reads as one more filter chip. */
+.search-with__trigger { max-width: 240px; }
+.facet__menu.search-with__menu {
+  width: 300px;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.search-with__note {
+  margin: 0;
+  padding: 0.1rem 0.2rem 0.15rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-subtle);
+}
+.search-with__quick {
+  align-self: flex-start;
+  padding: 0.15rem 0.2rem;
+  border: none;
+  background: none;
+  color: var(--accent-light);
+  font-size: 0.74rem;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.search-with__quick:hover { text-decoration: underline; }
+.search-with__quick:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+.search-with__list {
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0 -0.15rem;
+  padding: 0 0.15rem;
+}
+.search-with__failed { color: var(--text-subtle); font-style: italic; }
+.search-with__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border-color);
+}
+
+/* Navbar reminder that searches are narrowed for this session only. */
+.session-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 0.3rem 0 0.6rem;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--control-selected-bg);
+  color: var(--accent-light);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.session-pick__label { overflow: hidden; text-overflow: ellipsis; }
+.session-pick__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  opacity: 0.75;
+  cursor: pointer;
+}
+.session-pick__clear:hover,
+.session-pick__clear:focus-visible { opacity: 1; background: var(--control-ambient-hover, var(--bg-card-hover)); outline: none; }
+
 /* "View all" collections on the detail page. */
 .collection-dialog__grid { display: grid; gap: 1rem; padding-bottom: 0.5rem; }
 .collection-dialog__grid--posters { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

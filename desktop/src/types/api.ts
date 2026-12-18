@@ -306,6 +306,21 @@ export interface SearchHistoryEntry {
   savedAt?: number;
   /** Result count captured at the time of saving. */
   savedResultCount?: number;
+  /**
+   * How the last run of this query went across sources, filled in when it
+   * finished: how many were asked, how many gave rows, and — when the search
+   * was narrowed — which providers it was narrowed to (at most a dozen named).
+   */
+  sources?: SearchHistorySources;
+}
+
+export interface SearchHistorySources {
+  checked: number;
+  answered: number;
+  /** Present only for a narrowed search. */
+  narrowedTo?: string[];
+  /** How many it was narrowed to, when more than `narrowedTo` names. */
+  narrowedCount?: number;
 }
 
 export interface Episode {
