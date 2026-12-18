@@ -37,6 +37,7 @@ export const ExcludedTab: React.FC<{
         id: 'actions',
         label: '',
         sortable: false,
+        filter: false,
         locked: true,
         align: 'right',
         value: () => null,

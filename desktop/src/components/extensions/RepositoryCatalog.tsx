@@ -39,6 +39,7 @@ import { categoryIcon, IconChips, LanguageFlags, withVerdictUi } from './facetIc
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 import { planCatalogInstall, pluginMatches, type CatalogInstallPlan } from './catalogInstall';
 import { CatalogInstallBar } from './CatalogInstallBar';
+import type { MenuPlace } from './ExtensionFilterMenus';
 import type { OfficialRepository } from './useExtensionCatalog';
 import type { ExtensionJob, RepositoryJobsSummary } from './useExtensionJobs';
 import { Button, DataTable, SearchInput, type DataColumn } from '../ui';
@@ -63,8 +64,18 @@ interface RepositoryCatalogProps {
   filters: FilterState;
   /** The search box's own text, ahead of the debounce. */
   search: { value: string; onChange(next: string): void };
-  /** Browse's filter menus (`ExtensionFilterMenus`), drawn in the table's Filters row. */
+  /** All of Browse's filter menus (`ExtensionFilterMenus`), for the "Added by you" table's Filters row. */
   filterControls: React.ReactNode;
+  /**
+   * The catalogue's menus, one per column it narrows, so each sits under its heading
+   * in the table view; `content` has no column and stays in the Filters row.
+   */
+  menus: {
+    state(place: MenuPlace): React.ReactNode;
+    language(place: MenuPlace): React.ReactNode;
+    category(place: MenuPlace): React.ReactNode;
+    content: React.ReactNode;
+  };
   filterCount: number;
   onClearFilters(): void;
   /** The key of a removal in progress; Add and Install all are queued jobs. */
@@ -201,6 +212,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
   filters,
   search,
   filterControls,
+  menus,
   filterCount,
   onClearFilters,
   busy,
@@ -448,17 +460,19 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
           </span>
         ),
       },
-      // State, Language, Category and Content are Browse's own menus (they also narrow the
-      // details panel and "Install all"), so these columns only show the value.
+      // State, Language and Category filter through Browse's own menus (they also narrow the
+      // details panel and "Install all"), drawn as these columns' filters.
       {
         id: 'language',
         label: 'Language',
+        filterControl: menus.language,
         value: (repository) => languageChoices(repository.language).join(', ') || repository.language,
         render: (repository) => <LanguageFlags labels={languageChoices(repository.language)} />,
       },
       {
         id: 'category',
         label: 'Category',
+        filterControl: menus.category,
         value: (repository) => repository.category,
         render: (repository) => (
           <IconChips values={repository.category ? [repository.category] : []} icon={categoryIcon} max={1} />
@@ -500,13 +514,14 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
         id: 'state',
         label: 'Status',
         locked: true,
+        filterControl: menus.state,
         align: 'right',
         value: (repository) => (isInstalled(repository, installed) ? 'In your list' : 'Not added'),
         render: statusFor,
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [installed, tree, jobFor, onAdd, listings]
+    [installed, tree, jobFor, onAdd, listings, menus]
   );
 
   const plan = useMemo(
@@ -760,6 +775,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
                 id: 'remove',
                 label: '',
                 sortable: false,
+                filter: false,
                 locked: true,
                 align: 'right',
                 value: () => null,
@@ -800,7 +816,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             rows={visible}
             total={offered.length}
             search={tableSearch}
-            filterControls={filterControls}
+            filterControls={menus.content}
             filterCount={filterCount}
             onClearFilters={onClearFilters}
             rowKey={(repository) => repository.rawRepoUrl}

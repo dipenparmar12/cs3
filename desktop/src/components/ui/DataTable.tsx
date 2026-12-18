@@ -24,6 +24,7 @@ import { profileStorage } from '../../utils/profileStorage';
 import {
   choiceCounts,
   filterRows,
+  resolveFilters,
   invertSelection,
   joinChoices,
   splitChoices,
@@ -51,6 +52,13 @@ export interface DataColumn<T> extends ModelColumn<T> {
   choiceIcon?: (value: string) => React.ReactNode;
   /** Track width in the list view (a CSS grid track). Defaults to an equal share. */
   listWidth?: string;
+  /**
+   * The screen's own control for this column, used in place of the table's
+   * filter: Browse filters by language through its own menu, which also
+   * narrows its details panel. `place` says where it is drawn: `chips` (the
+   * Filters row) or `header` (under the column heading in the table view).
+   */
+  filterControl?: (place: 'chips' | 'header') => React.ReactNode;
 }
 
 /** Clicks on a control inside a row or card belong to the control, not the row. */
@@ -64,9 +72,10 @@ const isInteractive = (target: EventTarget | null) =>
  * a second search field — the first thing a viewer asked to be removed — while
  * a chip says what it narrows ("Providers contains…") and stays one row high.
  */
-const TextFacet: React.FC<{ label: string; value: string; onChange: (next: string) => void }> = ({
+const TextFacet: React.FC<{ label: string; value: string; numeric?: boolean; onChange: (next: string) => void }> = ({
   label,
   value,
+  numeric,
   onChange,
 }) => {
   const [open, setOpen] = useState(false);
@@ -118,8 +127,8 @@ const TextFacet: React.FC<{ label: string; value: string; onChange: (next: strin
           <SearchInput
             variant="compact"
             autoFocus
-            label={`${label} contains`}
-            placeholder={`${label} contains…`}
+            label={numeric ? `${label}: a number or a comparison` : `${label} contains`}
+            placeholder={numeric ? `${label}: e.g. >2 or 1-5` : `${label} contains…`}
             value={value}
             onChange={onChange}
             onKeyDown={(event) => {
@@ -302,9 +311,11 @@ export function DataTable<T>({
   const ownQuery = search ? '' : query;
   const allRows = total ?? rows.length;
 
+  // Every column gets a filter: the kind its definition names, or one worked out from its values.
+  const resolved = useMemo(() => resolveFilters<T, DataColumn<T>>(columns, rows), [columns, rows]);
   const processed = useMemo(
-    () => sortRows(filterRows(rows, columns, ownQuery, filters), columns, sort),
-    [rows, columns, ownQuery, filters, sort]
+    () => sortRows(filterRows(rows, resolved, ownQuery, filters), resolved, sort),
+    [rows, resolved, ownQuery, filters, sort]
   );
   const keys = useMemo(() => processed.map(rowKey), [processed, rowKey]);
   const pickable = useMemo(
@@ -405,33 +416,58 @@ export function DataTable<T>({
   ];
 
   const setFilter = (id: string, value: string) => setFilters((f) => ({ ...f, [id]: value }));
-  const filterControl = (column: DataColumn<T>) =>
-    column.filter === 'select' ? (
-      <FacetMenu
-        multiple
-        label={column.label}
-        value={splitChoices(filters[column.id] ?? '')}
-        onChange={(values) => setFilter(column.id, joinChoices(values))}
-        options={choiceCounts(rows, column).map(({ value, count }) => ({
-          value,
-          label: value,
-          count,
-          icon: column.choiceIcon?.(value),
-        }))}
-      />
-    ) : column.filter === 'text' ? (
-      <TextFacet
-        label={column.label}
+  const filterControl = (column: DataColumn<T>, place: 'chips' | 'header' = 'chips') => {
+    if (column.filterControl) return column.filterControl(place);
+    if (column.filter === 'select') {
+      return (
+        <FacetMenu
+          multiple
+          label={column.label}
+          placeholder={place === 'header' ? 'All' : undefined}
+          className={place === 'header' ? 'facet--fill' : undefined}
+          value={splitChoices(filters[column.id] ?? '')}
+          onChange={(values) => setFilter(column.id, joinChoices(values))}
+          options={choiceCounts(rows, column).map(({ value, count }) => ({
+            value,
+            label: value,
+            count,
+            icon: column.choiceIcon?.(value),
+          }))}
+        />
+      );
+    }
+    if (column.filter !== 'text') return null;
+    const numeric = rows.some((row) => typeof column.value(row) === 'number');
+    return place === 'header' ? (
+      <SearchInput
+        variant="compact"
+        className="dt__head-filter"
+        label={`Filter ${column.label}`}
+        placeholder={numeric ? 'e.g. >2 or 1-5' : 'Filter…'}
+        title={numeric ? 'Type a number, or compare: >2, <=10, 1-5' : `Rows whose ${column.label.toLowerCase()} contains this`}
         value={filters[column.id] ?? ''}
         onChange={(next) => setFilter(column.id, next)}
       />
-    ) : null;
+    ) : (
+      <TextFacet
+        label={column.label}
+        numeric={numeric}
+        value={filters[column.id] ?? ''}
+        onChange={(next) => setFilter(column.id, next)}
+      />
+    );
+  };
   /*
    * Filters are about rows, not columns, so every filterable column offers its
    * filter whether or not it is shown: Language is there on every tab even
    * where its column starts hidden.
    */
-  const filterable = columns.filter((c) => c.filter);
+  const filterable = resolved.filter((c) => c.filterControl || c.filter);
+  // In the table view a shown column's filter sits under its heading; the Filters row keeps the rest.
+  const headerFilters =
+    view === 'table' && showFilters && shownColumns.some((c) => filterable.some((f) => f.id === c.id));
+  const chipColumns = headerFilters ? filterable.filter((c) => !visible.includes(c.id)) : filterable;
+  const hasChips = filterControls != null || chipColumns.length > 0;
   const hasFilters = filterable.length > 0 || filterControls != null;
   const clearAll = () => {
     setQuery('');
@@ -502,10 +538,10 @@ export function DataTable<T>({
         {hideViewSwitch || views.length < 2 ? null : <ViewSwitch value={view} onChange={chooseView} views={views} />}
       </div>
 
-      {showFilters && hasFilters ? (
+      {showFilters && hasChips ? (
         <div className="dt__facets">
           {filterControls}
-          {filterable.map((column) => (
+          {chipColumns.map((column) => (
             <React.Fragment key={column.id}>{filterControl(column)}</React.Fragment>
           ))}
         </div>
@@ -569,6 +605,19 @@ export function DataTable<T>({
                 );
               })}
             </tr>
+            {headerFilters ? (
+              <tr className="dt__filters">
+                {selectable ? <th className="dt__check" aria-hidden /> : null}
+                {shownColumns.map((column) => {
+                  const own = filterable.find((f) => f.id === column.id);
+                  return (
+                    <th key={column.id} className={column.align === 'right' ? 'dt__right' : undefined}>
+                      {own ? filterControl(own, 'header') : null}
+                    </th>
+                  );
+                })}
+              </tr>
+            ) : null}
           </thead>
           <tbody>
             {shown.map((row) => {
