@@ -221,11 +221,11 @@ export interface ExactMedia {
   ambiguous?: boolean;
 }
 
-export const PROVIDER_BATCH_OPTIONS = [10, 20, 50] as const;
+export const PROVIDER_BATCH_OPTIONS = [10, 20, 50, 100] as const;
 export type SearchExpansion = (typeof PROVIDER_BATCH_OPTIONS)[number] | 'all' | 'retry';
 export type TitleSearchExpansion = SearchExpansion | 'scroll' | 'resume';
 export const INITIAL_PROVIDER_LIMIT = 'cs3_initial_provider_limit';
-export const DEFAULT_PROVIDER_LIMIT = 90;
+export const DEFAULT_PROVIDER_LIMIT = 80;
 
 export function initialProviderLimit(value: string): number | 'all' {
   if (value === 'all') return value;
@@ -249,6 +249,25 @@ export const DEFAULT_DISCOVERY_MODE: DiscoveryMode = 'all';
 
 export function discoveryModeOf(value: string | null | undefined): DiscoveryMode {
   return value === 'ranked' ? 'ranked' : 'all';
+}
+
+/**
+ * Which providers a search asks first (Settings → Sources → Provider order).
+ *
+ * `shuffle`, the default, deals the providers in a new random order on every
+ * search, so no handful of providers always takes the first lanes. With eight
+ * lanes and hundreds of providers, the configured (install) order put the same
+ * five or six first on every title, and their links led every list whatever
+ * their quality. `configured` keeps the extensions screen's order. Pinned
+ * providers lead and blocked ones trail either way, and scored ranking, when a
+ * viewer turns it on, decides instead of either.
+ */
+export const PROVIDER_ORDER_KEY = 'cs3_provider_order';
+export type ProviderOrder = 'shuffle' | 'configured';
+export const DEFAULT_PROVIDER_ORDER: ProviderOrder = 'shuffle';
+
+export function providerOrderOf(value: string | null | undefined): ProviderOrder {
+  return value === 'configured' ? 'configured' : 'shuffle';
 }
 
 export interface SearchOptions {

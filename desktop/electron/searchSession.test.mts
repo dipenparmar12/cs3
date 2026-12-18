@@ -254,3 +254,31 @@ test('empty automatic searches stay bounded at scale and the user can reach ever
     console.log(`${size} providers: ${maximum} automatic, 0 repeat, ${size - maximum} additional, peak ${state.peak}, ${Math.round(performance.now() - begin)} ms (local stubs)`);
   }
 });
+
+// dpn, Dec 18: more providers can be added while a search is still running,
+// and they join that search instead of restarting it.
+test('widening a running search adds providers to it once, and the search ends after them', async () => {
+  for (const count of [50, 'all'] as const) {
+    const { state, start, manager } = fixture(300);
+    let widened: SearchSnapshot | undefined;
+    state.onUpdate = (snapshot) => {
+      if (widened || snapshot.done || !snapshot.outcomes.some((o) => o.kind === 'provider')) return;
+      widened = manager.start('ABC', { extend: { id: snapshot.id, count } });
+    };
+    const result = await start();
+    assert.ok(widened, 'the running search was widened');
+    assert.equal(widened.id, result.id, 'the same search carries on');
+    assert.equal(new Set(state.calls).size, state.calls.length, 'no provider is asked twice');
+    assert.equal(state.calls.length, count === 'all' ? 300 : DEFAULT_PROVIDER_LIMIT + 50);
+    assert.equal(result.remainingProviders, 300 - state.calls.length);
+    assert.equal(state.peak, 8);
+  }
+});
+
+test('a widening of a finished search still starts a continuation', async () => {
+  const { state, start } = fixture(300);
+  const first = await start();
+  const next = await start({ extend: { id: first.id, count: 100 } });
+  assert.notEqual(next.id, first.id);
+  assert.equal(state.calls.length, DEFAULT_PROVIDER_LIMIT + 100);
+});
