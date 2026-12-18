@@ -1,4 +1,4 @@
-import type { SearchHistoryEntry } from '../src/types/api';
+import type { SearchHistoryEntry, SearchHistorySources } from '../src/types/api';
 import type { DatastoreManager } from './datastore';
 import { isPrivateSession } from './cs3/privacyMode.ts';
 
@@ -18,6 +18,9 @@ const KEY = 'search_history';
 
 /** Long enough to cover "what was I watching last week", short enough to scan. */
 const MAX_ENTRIES = 50;
+
+/** Names kept for a narrowed search; the rest are counted. */
+const NARROWED_NAMES = 12;
 
 export class SearchHistoryStore {
   private datastore: DatastoreManager;
@@ -70,15 +73,31 @@ export class SearchHistoryStore {
    * search was *started*, and a slow search finishing should not jump ahead of
    * a faster one the user ran afterwards.
    */
-  public setResultCount(query: string, resultCount: number): SearchHistoryEntry[] {
+  public setResultCount(query: string, resultCount: number, sources?: SearchHistorySources): SearchHistoryEntry[] {
     if (isPrivateSession()) return this.list();
     const trimmed = query.trim().toLowerCase();
     const entries = this.list(MAX_ENTRIES);
-    const next = entries.map((entry) =>
-      entry.query.toLowerCase() === trimmed ? { ...entry, resultCount } : entry
-    );
+    const next = entries.map((entry) => {
+      if (entry.query.toLowerCase() !== trimmed) return entry;
+      return sources ? { ...entry, resultCount, sources } : { ...entry, resultCount };
+    });
     this.datastore.setObject(KEY, next);
     return next;
+  }
+
+  /** The per-source line for a finished search, in the shape history keeps. */
+  public static summarise(snapshot: {
+    outcomes: Array<{ state: string; count: number }>;
+    scope: { active: boolean; providers: string[]; indexers: string[] };
+  }): SearchHistorySources {
+    const asked = snapshot.outcomes.filter((outcome) => outcome.state !== 'pending');
+    const narrowed = snapshot.scope.active ? [...snapshot.scope.providers, ...snapshot.scope.indexers] : [];
+    return {
+      checked: asked.length,
+      answered: asked.filter((outcome) => outcome.state === 'ok' && outcome.count > 0).length,
+      ...(snapshot.scope.active ? { narrowedTo: narrowed.slice(0, NARROWED_NAMES) } : {}),
+      ...(narrowed.length > NARROWED_NAMES ? { narrowedCount: narrowed.length } : {}),
+    };
   }
 
   public remove(query: string): SearchHistoryEntry[] {
