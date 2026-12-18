@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Episode } from '../../types/api';
+import type { BatchLanguage } from '../../../electron/cs3/batchPlan';
 import { Button, Checkbox, Input, SearchInput, Select } from '../ui';
 import {
   episodeKey,
@@ -9,6 +10,7 @@ import {
   invertSelection,
   rangeKeys,
   seasonState,
+  setForSelected,
   toggleSeason,
   type EpisodeDownloadStatus,
 } from './episodeSelection';
@@ -19,8 +21,10 @@ import {
  * Built for long series: seasons fold (the active one starts open), each with
  * a select-all; a filter takes a number, `s2`, `s2e3` or words of the name;
  * a range (`25-100`, `s1e5-s2e3`) ticks a run of episodes in one step;
- * Invert, Missing only, Expand all and Collapse all; a quality per episode
- * over the run's default; and each episode's state in Downloads beside it.
+ * Invert, Missing only, Expand all and Collapse all; a quality and a language
+ * per episode over the run's defaults, set one row at a time or for every
+ * ticked episode at once; each episode's synopsis under its name (the filter
+ * reads it too); and each episode's state in Downloads beside it.
  *
  * A season renders its first ROWS_PER_PAGE rows and adds more on request, so
  * a 1,000-episode season opened by Expand all does not mount a thousand rows
@@ -34,6 +38,27 @@ const QUALITY_OPTIONS = [
   { value: '480', label: '480p' },
   { value: '0', label: 'Best' },
 ];
+
+/** Shared with the dialog's run-wide choice; `all` is an explicit "any". */
+export const LANGUAGE_OPTIONS: { value: BatchLanguage; label: string }[] = [
+  { value: 'all', label: 'Any language' },
+  { value: 'en', label: 'English' },
+  { value: 'hi', label: 'Hindi' },
+  { value: 'dual_multi', label: 'Dual / multi audio' },
+  { value: 'ja', label: 'Japanese' },
+  { value: 'es', label: 'Spanish' },
+  { value: 'fr', label: 'French' },
+  { value: 'de', label: 'German' },
+  { value: 'other', label: 'Other non-English' },
+];
+
+const ROW_LANGUAGE_OPTIONS = [{ value: '', label: 'Default' }, ...LANGUAGE_OPTIONS];
+
+/** An ISO air date shown as its day; anything else as the provider gave it. */
+const shortDate = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : date);
+
+/** A synopsis longer than this folds to two lines with More. */
+const LONG_DESCRIPTION = 140;
 
 const ROWS_PER_PAGE = 150;
 
@@ -57,11 +82,27 @@ export const EpisodePicker: React.FC<{
   onSelectedChange: (next: Set<string>) => void;
   quality: ReadonlyMap<string, number>;
   onQualityChange: (next: Map<string, number>) => void;
+  language: ReadonlyMap<string, BatchLanguage>;
+  onLanguageChange: (next: Map<string, BatchLanguage>) => void;
   /** Each episode's state in Downloads, by `episodeKey`. */
   statuses?: ReadonlyMap<string, EpisodeDownloadStatus>;
   disabled?: boolean;
-}> = ({ episodes, activeSeason, selected, onSelectedChange, quality, onQualityChange, statuses, disabled }) => {
+}> = ({
+  episodes,
+  activeSeason,
+  selected,
+  onSelectedChange,
+  quality,
+  onQualityChange,
+  language,
+  onLanguageChange,
+  statuses,
+  disabled,
+}) => {
   const [query, setQuery] = useState('');
+  const [showDetails, setShowDetails] = useState(true);
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
+  const hasDescriptions = useMemo(() => episodes.some((e) => Boolean(e.description?.trim())), [episodes]);
   const [range, setRange] = useState('');
   const [rangeNote, setRangeNote] = useState<string | null>(null);
   const [pages, setPages] = useState<Record<number, number>>({});
@@ -165,6 +206,56 @@ export const EpisodePicker: React.FC<{
         <Button size="compact" variant="ambient" onClick={() => setOpen(new Set())}>
           Collapse all
         </Button>
+        {hasDescriptions && (
+          <Button
+            size="compact"
+            variant="ambient"
+            aria-pressed={showDetails}
+            onClick={() => setShowDetails(!showDetails)}
+          >
+            {showDetails ? 'Hide descriptions' : 'Show descriptions'}
+          </Button>
+        )}
+      </div>
+
+      <div className="episode-picker__bulk" aria-label="Quality and language for ticked episodes">
+        <span className="episode-picker__bulk-label">
+          For the {selected.size} ticked episode{selected.size === 1 ? '' : 's'}:
+        </span>
+        <Select
+          size="compact"
+          aria-label="Quality for every ticked episode"
+          value=""
+          disabled={disabled || selected.size === 0}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (!value) return;
+            onQualityChange(setForSelected(quality, selected, value === '__reset' ? undefined : Number(value)));
+          }}
+          options={[
+            { value: '', label: 'Quality…' },
+            { value: '__reset', label: 'Run default' },
+            ...QUALITY_OPTIONS.filter((o) => o.value !== ''),
+          ]}
+        />
+        <Select
+          size="compact"
+          aria-label="Language for every ticked episode"
+          value=""
+          disabled={disabled || selected.size === 0}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (!value) return;
+            onLanguageChange(
+              setForSelected(language, selected, value === '__reset' ? undefined : (value as BatchLanguage))
+            );
+          }}
+          options={[
+            { value: '', label: 'Language…' },
+            { value: '__reset', label: 'Run default' },
+            ...LANGUAGE_OPTIONS,
+          ]}
+        />
       </div>
 
       <form
@@ -237,43 +328,85 @@ export const EpisodePicker: React.FC<{
                   {rows.map((episode) => {
                     const key = episodeKey(episode);
                     const own = quality.get(key);
+                    const ownLanguage = language.get(key);
                     const status = statuses?.get(key);
+                    const description = showDetails ? episode.description?.trim() : undefined;
+                    const long = Boolean(description && description.length > LONG_DESCRIPTION);
+                    const full = unfolded.has(key);
                     return (
                       <li key={key} className="episode-picker__row">
-                        <Checkbox
-                          label={
-                            <>
-                              <span className="episode-picker__num">E{episode.episode ?? '?'}</span>
-                              {episode.name && <span className="episode-picker__name">{episode.name}</span>}
-                            </>
-                          }
-                          checked={selected.has(key)}
-                          disabled={disabled}
-                          onChange={(on) => {
-                            const next = new Set(selected);
-                            if (on) next.add(key);
-                            else next.delete(key);
-                            onSelectedChange(next);
-                          }}
-                        />
-                        {status && (
-                          <span className={`episode-picker__status episode-picker__status--${status}`}>
-                            {STATUS_LABEL[status]}
-                          </span>
-                        )}
-                        <Select
-                          size="compact"
-                          aria-label={`Quality for episode ${episode.episode ?? ''}`}
-                          value={own === undefined ? '' : String(own)}
-                          disabled={disabled || !selected.has(key)}
-                          onChange={(e) => {
-                            const next = new Map(quality);
-                            if (e.target.value === '') next.delete(key);
-                            else next.set(key, Number(e.target.value));
-                            onQualityChange(next);
-                          }}
-                          options={QUALITY_OPTIONS}
-                        />
+                        <div className="episode-picker__main">
+                          <Checkbox
+                            label={
+                              <>
+                                <span className="episode-picker__num">E{episode.episode ?? '?'}</span>
+                                <span className="episode-picker__name">{episode.name || `Episode ${episode.episode ?? ''}`}</span>
+                                {episode.date && <span className="episode-picker__date">{shortDate(episode.date)}</span>}
+                              </>
+                            }
+                            checked={selected.has(key)}
+                            disabled={disabled}
+                            onChange={(on) => {
+                              const next = new Set(selected);
+                              if (on) next.add(key);
+                              else next.delete(key);
+                              onSelectedChange(next);
+                            }}
+                          />
+                          {description && (
+                            <p className={`episode-picker__desc${long && !full ? ' episode-picker__desc--clamped' : ''}`}>
+                              {description}
+                            </p>
+                          )}
+                          {long && (
+                            <button
+                              type="button"
+                              className="episode-picker__desc-toggle"
+                              aria-expanded={full}
+                              onClick={() => {
+                                const next = new Set(unfolded);
+                                if (full) next.delete(key);
+                                else next.add(key);
+                                setUnfolded(next);
+                              }}
+                            >
+                              {full ? 'Less' : 'More'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="episode-picker__controls">
+                          {status && (
+                            <span className={`episode-picker__status episode-picker__status--${status}`}>
+                              {STATUS_LABEL[status]}
+                            </span>
+                          )}
+                          <Select
+                            size="compact"
+                            aria-label={`Quality for episode ${episode.episode ?? ''}`}
+                            value={own === undefined ? '' : String(own)}
+                            disabled={disabled || !selected.has(key)}
+                            onChange={(e) => {
+                              const next = new Map(quality);
+                              if (e.target.value === '') next.delete(key);
+                              else next.set(key, Number(e.target.value));
+                              onQualityChange(next);
+                            }}
+                            options={QUALITY_OPTIONS}
+                          />
+                          <Select
+                            size="compact"
+                            aria-label={`Language for episode ${episode.episode ?? ''}`}
+                            value={ownLanguage ?? ''}
+                            disabled={disabled || !selected.has(key)}
+                            onChange={(e) => {
+                              const next = new Map(language);
+                              if (e.target.value === '') next.delete(key);
+                              else next.set(key, e.target.value as BatchLanguage);
+                              onLanguageChange(next);
+                            }}
+                            options={ROW_LANGUAGE_OPTIONS}
+                          />
+                        </div>
                       </li>
                     );
                   })}

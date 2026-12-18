@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { Episode } from '../types/api';
 import type { BatchProgress, QualityPolicy } from '../../electron/cs3/batchDownloader';
+import type { BatchLanguage, LanguagePolicy } from '../../electron/cs3/batchPlan';
 import { Button, Dialog, DialogActions, Select } from './ui';
-import { EpisodePicker } from './downloads/EpisodePicker';
+import { EpisodePicker, LANGUAGE_OPTIONS } from './downloads/EpisodePicker';
 import {
   batchEpisodes,
   episodeKey,
@@ -16,7 +17,8 @@ import {
  * One decision, then a whole season downloads.
  *
  * Downloading a 100-episode series episode-by-episode means 100 source searches
- * and 100 picks. Here the user chooses a scope and a quality once; resolution
+ * and 100 picks. Here the user chooses a scope, a quality and a language once
+ * (or per episode, under Choose episodes); resolution
  * and queueing happen in the main process, so closing this dialog, leaving
  * the page or restarting the app does not abandon the run: it is kept, and
  * Downloads shows it with pause, resume, retry and cancel.
@@ -67,6 +69,19 @@ const POLICIES: { value: QualityPolicy; label: string; hint: string }[] = [
   },
 ];
 
+const LANGUAGE_POLICIES: { value: LanguagePolicy; label: string; hint: string }[] = [
+  {
+    value: 'prefer',
+    label: 'This language if there is one',
+    hint: 'Episodes with no source in this language download in another one, and Downloads says which.',
+  },
+  {
+    value: 'only',
+    label: 'Only this language',
+    hint: 'Episodes with no source in this language are listed as not found, so you can retry them later.',
+  },
+];
+
 type Scope = 'season' | 'all' | 'missing' | 'pick';
 
 export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
@@ -85,6 +100,9 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
   // "Choose episodes": the picked keys and any per-episode quality.
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [episodeQuality, setEpisodeQuality] = useState<Map<string, number>>(() => new Map());
+  const [episodeLanguage, setEpisodeLanguage] = useState<Map<string, BatchLanguage>>(() => new Map());
+  const [language, setLanguage] = useState<BatchLanguage>('all');
+  const [languagePolicy, setLanguagePolicy] = useState<LanguagePolicy>('prefer');
   const [quality, setQuality] = useState(1080);
   const [policy, setPolicy] = useState<QualityPolicy>('preferred');
   const [skipExisting, setSkipExisting] = useState(true);
@@ -162,7 +180,7 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
       year,
       episodes:
         scope === 'pick'
-          ? batchEpisodes(episodes, picked, episodeQuality)
+          ? batchEpisodes(episodes, picked, episodeQuality, episodeLanguage)
           : selected.map((e) => ({
               url: e.url,
               name: e.name,
@@ -171,6 +189,8 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
             })),
       maxResolution: quality || undefined,
       qualityPolicy: quality ? policy : 'preferred',
+      language,
+      languagePolicy,
       skipExisting,
     }).catch((error: unknown) => ({ ok: false as const, error: String(error), progress: null }));
     setStarting(false);
@@ -305,6 +325,8 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                 onSelectedChange={setPicked}
                 quality={episodeQuality}
                 onQualityChange={setEpisodeQuality}
+                language={episodeLanguage}
+                onLanguageChange={setEpisodeLanguage}
                 statuses={statuses ?? undefined}
                 disabled={running}
               />
@@ -339,6 +361,35 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                   <p className="modal__hint">{POLICIES.find((p) => p.value === policy)?.hint}</p>
                 </>
               )}
+            </div>
+
+            <div className="modal__field">
+              <span className="modal__label">{scope === 'pick' ? 'Default language' : 'Language'}</span>
+              <div className="modal__inline">
+                <Select
+                  size="compact"
+                  aria-label="Audio language"
+                  value={language}
+                  disabled={running}
+                  onChange={(e) => setLanguage(e.target.value as BatchLanguage)}
+                  options={LANGUAGE_OPTIONS}
+                />
+                {language !== 'all' && (
+                  <Select
+                    size="compact"
+                    aria-label="How strict the language is"
+                    value={languagePolicy}
+                    disabled={running}
+                    onChange={(e) => setLanguagePolicy(e.target.value as LanguagePolicy)}
+                    options={LANGUAGE_POLICIES.map((p) => ({ value: p.value, label: p.label }))}
+                  />
+                )}
+              </div>
+              <p className="modal__hint">
+                {language === 'all'
+                  ? 'The best ranked source is taken, whatever its language.'
+                  : `${LANGUAGE_POLICIES.find((p) => p.value === languagePolicy)?.hint} The language is read from each release's name.`}
+              </p>
             </div>
 
             <label className="modal__check">
@@ -383,8 +434,25 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
             </div>
             {!progress.finished && (
               <p className="modal__hint">
-                You can close this. The run carries on, and Downloads shows it with pause, retry and cancel.
+                You can close this. Episodes are looked up two at a time, and each joins Downloads once its source is
+                found. Downloads fetches three at a time, starts the next as one finishes, and shows the run with
+                pause, retry and cancel.
               </p>
+            )}
+
+            {progress.notes.length > 0 && (
+              <details className="modal__failures">
+                <summary>
+                  {progress.notes.length} episode{progress.notes.length === 1 ? '' : 's'} in another language
+                </summary>
+                <ul>
+                  {progress.notes.map((n) => (
+                    <li key={n.key}>
+                      <strong>{n.episode}</strong> — {n.note}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
 
             {progress.failures.length > 0 && (
