@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Loader2, Paperclip, Eye, EyeOff, X, Square, Trash2, VenetianMask, Code2 } from 'lucide-react';
+import { Search, Loader2, Paperclip, Eye, EyeOff, X, Square, Trash2, VenetianMask, Code2, SlidersHorizontal } from 'lucide-react';
 import { usePrivacy } from '../utils/usePrivacy';
 import { isAdultMedia, isSensitiveTitle } from '../utils/adultContent';
 import { EMERGENCY_BLUR_KEY_LABEL } from '../utils/emergencyBlur';
@@ -47,6 +47,8 @@ interface NavbarProps {
   /** Fired when the scope picker closes having changed the scope. */
   onScopeChange?: () => void;
   onOpenInspector?: () => void;
+  /** Opens quick settings over the current screen (Ctrl+Shift+,). */
+  onOpenQuickSettings?: () => void;
   /**
    * The query the app believes is running, when it was not typed here.
    *
@@ -112,6 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isSearching = false,
   onScopeChange,
   onOpenInspector,
+  onOpenQuickSettings,
   externalQuery,
   onOpenSavedSearch,
   contentContext = true,
@@ -711,6 +714,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={onOpenInspector}
             title="Open Developer Inspector Drawer"
             aria-label="Open Developer Inspector"
+          />
+        )}
+
+        {/* Subtitles, playback, appearance and privacy without leaving the screen. */}
+        {onOpenQuickSettings && (
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={SlidersHorizontal}
+            className="navbar-control-btn navbar-quick-settings-btn"
+            onClick={onOpenQuickSettings}
+            title="Quick settings (Ctrl+Shift+,)"
+            aria-label="Quick settings"
           />
         )}
 

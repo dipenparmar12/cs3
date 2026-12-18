@@ -59,6 +59,13 @@ import { canonicalKey, type WatchProgress } from '../electron/cs3/libraryStore';
 import { SCREEN_SEARCH_FOCUS_EVENT, screenSearchAvailable } from './utils/screenSearch';
 import { classifyDroppedPaths, droppedLinkKind, isSupportedDrag } from './utils/dropSupport';
 import { useFlash } from './utils/useFlash';
+import {
+  initialQuickSettingsPage,
+  isQuickSettingsShortcut,
+  QUICK_SETTINGS_LAST_PAGE_KEY,
+  type QuickSettingsPageId,
+} from './components/settings/quickSettings';
+import type { SettingsTabId } from './views/SettingsView';
 import { isWindowFullScreen, setWindowFullScreen, useWindowFullScreen } from './utils/useWindowFullScreen';
 import {
   depthOf,
@@ -124,6 +131,11 @@ const HistoryView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const QuickSettingsDialog = lazy(() =>
+  import('./components/settings/QuickSettingsDialog').then((m) => ({
+    default: m.QuickSettingsDialog,
+  }))
 );
 const ExtensionsScreen = lazy(() =>
   import('./components/extensions/ExtensionsScreen').then((m) => ({
@@ -540,7 +552,14 @@ export const App: React.FC = () => {
   /** The last search was for trailers only (Trailers chip): shown by TrailerResults, not SearchView. */
   const [trailerSearch, setTrailerSearch] = useState<{ query: string; categories: SearchCategory[] } | null>(null);
   /** Which Settings pane to open on, when something deep-links into it. */
-  const [settingsTab, setSettingsTab] = useState<'general' | 'about' | 'help'>('general');
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
+  /**
+   * Bumped to reopen the Settings screen on `settingsTab` when it is already
+   * showing: the screen reads its page once, when it mounts.
+   */
+  const [settingsVisit, setSettingsVisit] = useState(0);
+  /** The quick settings dialog's page while it is open (`quickSettings.ts`). */
+  const [quickSettings, setQuickSettings] = useState<QuickSettingsPageId | null>(null);
   /** Which Extensions tab opens next — Updates when the update notice is followed. */
   const [extensionsTab, setExtensionsTab] = useState<ExtensionsTab | undefined>(undefined);
   useEffect(() => {
@@ -758,6 +777,13 @@ export const App: React.FC = () => {
         // summon is exactly the surprise standard mode exists to prevent.
         if (!isDeveloperRef.current) return;
         setIsInspectorOpen((prev) => !prev);
+        return;
+      }
+
+      // Ctrl+Shift+, opens quick settings over the current screen.
+      if (isQuickSettingsShortcut(e)) {
+        e.preventDefault();
+        openQuickSettingsRef.current();
         return;
       }
 
@@ -2098,6 +2124,48 @@ export const App: React.FC = () => {
    * front — there, Back belongs to the player.
    */
   const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini);
+
+  /**
+   * Quick settings: a few settings pages over whatever is on screen, the
+   * player included, so nothing behind them stops or is lost.
+   *
+   * On the Settings screen itself the same pages are already there, so it
+   * opens that page on the screen instead of stacking a second copy over it
+   * that the screen would not see change.
+   */
+  const openQuickSettings = useCallback(() => {
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(QUICK_SETTINGS_LAST_PAGE_KEY);
+    } catch {
+      // Storage unavailable: open on the default page.
+    }
+    const page = initialQuickSettingsPage({ playerOnScreen: playerInFront, last });
+    if (activeTabRef.current === 'settings' && !openTorrent && !playerInFront) {
+      setSettingsTab(page);
+      setSettingsVisit((visit) => visit + 1);
+      return;
+    }
+    // A trailer in the browser's own fullscreen would hide the dialog.
+    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+    setQuickSettings(page);
+  }, [playerInFront, openTorrent]);
+  const openQuickSettingsRef = useRef(openQuickSettings);
+  openQuickSettingsRef.current = openQuickSettings;
+
+  /** "All settings" in the dialog: the full screen, on the page that was open. */
+  const openAllSettingsFromQuick = (page: QuickSettingsPageId) => {
+    setQuickSettings(null);
+    // The player shrinks rather than closes, as when a title is opened from it.
+    if (playerInFront) {
+      setPlayerMini(true);
+      setPlayerHidden(false);
+    }
+    setOpenTorrent(null);
+    setSettingsTab(page);
+    setSettingsVisit((visit) => visit + 1);
+    switchTab('settings');
+  };
   useEffect(() => {
     const screen = playerInFront ? 'player' : selectedMedia ? 'details' :
       activeTab.startsWith('ott:') ? 'catalogue' : activeTab as Exclude<ActiveTab, `ott:${string}`>;
@@ -2268,6 +2336,7 @@ export const App: React.FC = () => {
           isSearching={Boolean(search && !search.done)}
           onScopeChange={handleScopeChange}
           onOpenInspector={() => setIsInspectorOpen(true)}
+          onOpenQuickSettings={openQuickSettings}
           onOpenEntity={openEntity}
           onSearchPeople={(query, categories) => void handleSearchPeople(query, categories)}
           onSearchTrailers={(query, categories) => void handleSearchTrailers(query, categories)}
@@ -2787,6 +2856,7 @@ export const App: React.FC = () => {
               {!openTorrent && activeTab === 'settings' && (
                 <ErrorBoundary>
                   <SettingsView
+                    key={settingsVisit}
                     hasBinaries={hasBinaries}
                     onOpenBinarySetup={() => setIsBinaryModalOpen(true)}
                     initialTab={settingsTab}
@@ -2801,6 +2871,16 @@ export const App: React.FC = () => {
             nothing to scroll, and the mini window parks in the same corner. */}
         <ScrollToTop target={viewportRef} hidden={!!session && !playerHidden} />
       </div>
+
+      {quickSettings && (
+        <Suspense fallback={null}>
+          <QuickSettingsDialog
+            initialPage={quickSettings}
+            onClose={() => setQuickSettings(null)}
+            onOpenAllSettings={openAllSettingsFromQuick}
+          />
+        </Suspense>
+      )}
 
       {/* Provider Inspector Panel Drawer — developer mode only. */}
       <ProviderInspector
