@@ -1173,3 +1173,8 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .row-picker__text em, .row-picker__group legend, .cat-picker__hint { color: var(--text-subtle); }
 .row-picker__foot { border-top-color: var(--border-color); }
 .row-picker__row input { accent-color: var(--accent-primary); }
+
+/* Streaming pages: pastel status colours were written for a dark ground and vanish on light. */
+[data-appearance="light"] .adult-badge { color: #b91c1c; background: rgba(239, 68, 68, 0.1); }
+[data-appearance="light"] .ott-view__notice { color: #166534; background: rgba(34, 197, 94, 0.1); }
+[data-appearance="light"] .ott-view__row-error { color: #b91c1c; }

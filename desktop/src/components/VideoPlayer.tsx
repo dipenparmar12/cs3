@@ -5687,9 +5687,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   : 'This player cannot be controlled from here — use its own window.'}
               </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary"
+            <Button
               onClick={() => {
                 void window.cloudstream?.externalStop();
                 setExternalControl(null);
@@ -5697,7 +5695,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               }}
             >
               Bring playback back here
-            </button>
+            </Button>
           </div>
         )}
         {/* Silence with no error is the worst possible failure mode: the volume
@@ -5758,11 +5756,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <p>{switchError}</p>
           <div className="player__overlay-actions">
             {series && (
-              <button className="btn btn-primary" onClick={() => setPanelOpen(true)}>
-                <List size={16} /> Pick another episode
-              </button>
+              <Button variant="prominent" icon={List} onClick={() => setPanelOpen(true)}>
+                Pick another episode
+              </Button>
             )}
-            <button className="btn" onClick={onBack}>Back</button>
+            <Button onClick={onBack}>Back</Button>
           </div>
         </div>
       )}
@@ -5923,9 +5921,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 {/* A dead swarm is the case where downloading is *also* the
                     honest suggestion: the same bytes are not arriving either
                     way, and another source is the real fix. */}
-                <button className="btn btn-primary" onClick={() => setSourcePanelOpen(true)}>
-                  <List size={16} /> Choose another source
-                </button>
+                <Button variant="prominent" icon={List} onClick={() => setSourcePanelOpen(true)}>
+                  Choose another source
+                </Button>
               </div>
             </>
           )}
@@ -5975,9 +5973,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         {mismatchWarning && (
           <div className="player__mismatch" role="alert">
             <span>{mismatchWarning}</span>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
+            <Button
+              size="compact"
+              variant="prominent"
               onClick={() => {
                 warningAnswerRef.current = 'chose-another';
                 setMismatchWarning(null);
@@ -5985,17 +5983,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               }}
             >
               Choose another source
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
+            </Button>
+            <Button
+              size="compact"
               onClick={() => {
                 warningAnswerRef.current = 'kept-watching';
                 setMismatchWarning(null);
               }}
             >
               Keep watching
-            </button>
+            </Button>
           </div>
         )}
         {/* Above the controls, clear of the seek bar, gone in four seconds. */}
