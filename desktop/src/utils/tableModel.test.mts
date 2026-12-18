@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  compareValues, distinctValues, filterRows, invertSelection, nextSort, readSort,
+  compareValues, distinctValues, joinChoices, filterRows, invertSelection, nextSort, readSort,
   readVisibleColumns, selectionWithin, sortRows, type ModelColumn,
 } from './tableModel.ts';
 
@@ -42,6 +42,10 @@ assert.equal(filterRows(rows, cols, '', {}).length, 4); // empty query is everyt
 assert.deepEqual(filterRows(rows, cols, '', { lang: 'English' }).map((r) => r.name), ['AnimeX', 'Item 10']);
 assert.deepEqual(filterRows(rows, cols, '', { n: '7' }).map((r) => r.name), ['Item 2']);
 assert.equal(filterRows(rows, cols, '', { lang: 'Engl' }).length, 0); // select is exact, not prefix
+assert.deepEqual(
+  filterRows(rows, cols, '', { lang: joinChoices(['English', 'French']) }).map((r) => r.name).sort(),
+  filterRows(rows, cols, '', {}).filter((r) => r.lang).map((r) => r.name).sort()
+); // several choices match any of them
 assert.equal(filterRows([], cols, 'x', {}).length, 0);
 
 assert.deepEqual(distinctValues(rows, cols[1]), ['English', 'French']);

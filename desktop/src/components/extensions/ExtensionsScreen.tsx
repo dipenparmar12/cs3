@@ -62,6 +62,7 @@ import { JobsTray } from './JobsTray';
 import { useExtensionJobs, useOnJobsSettled } from './useExtensionJobs';
 import type { SitePlugin } from '../../types/plugin';
 import './extensions.css';
+import './extensions-overrides.css';
 import { describeError } from '../../utils/errors';
 import { AdultContentSetting } from '../AdultContentSetting';
 import { RegionSettings } from '../regions/RegionSettings';
@@ -121,7 +122,9 @@ const ALL_INVENTORY_FILTERS = {
 };
 
 function storedView(): Tab {
-  return readStoredExtensionView(typeof window !== 'undefined' ? window.localStorage : null) ?? 'all';
+  const view = readStoredExtensionView(typeof window !== 'undefined' ? window.localStorage : null) ?? 'all';
+  // Built-in sources open a dialog; they are never a place to come back to.
+  return view === 'builtin' ? 'all' : view;
 }
 
 export const ExtensionsScreen: React.FC<{
@@ -138,16 +141,8 @@ export const ExtensionsScreen: React.FC<{
   const jobs = useExtensionJobs();
   // The tree is re-read, never predicted, once background work lands.
   useOnJobsSettled(jobs.snapshot, () => void refresh());
-  const [tab, setTabState] = useState<Tab>(() => initialTab ?? storedView());
+  const [tab, setTabState] = useState<Tab>(() => (initialTab === 'builtin' ? 'all' : initialTab) ?? storedView());
   const [builtInOpen, setBuiltInOpen] = useState(false);
-  // Built-in sources are a short, fixed list: a dialog, not a tab. A stored or
-  // requested 'builtin' view opens it over Installed.
-  useEffect(() => {
-    if (tab === 'builtin') {
-      setTabState('all');
-      setBuiltInOpen(true);
-    }
-  }, [tab]);
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
     storeExtensionView(typeof window !== 'undefined' ? window.localStorage : null, next);
@@ -838,6 +833,19 @@ export const ExtensionsScreen: React.FC<{
             </button>
           );
         })}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          aria-haspopup="dialog"
+          className="ext-tab"
+          onClick={() => setBuiltInOpen(true)}
+          title="Sources that ship inside the app: switch them on or off"
+        >
+          <div className="ext-tab__head">
+            <span className="ext-tab__label">Built-in</span>
+          </div>
+        </button>
       </nav>
 
       {tab === 'repositories' && (

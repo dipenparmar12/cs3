@@ -24,6 +24,8 @@ import {
   Zap,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Layers,
   Copy,
   Check,
@@ -723,6 +725,12 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     return groupList;
   }, [filteredTasks, sortMode]);
 
+  const batchGroupKeys = groups.filter((g) => g.isBatch && g.tasks.length > 1).map((g) => g.key);
+  const allCollapsed = batchGroupKeys.length > 0 && batchGroupKeys.every((key) => collapsedGroups[key]);
+  const setAllGroups = (collapsed: boolean) =>
+    setCollapsedGroups(Object.fromEntries(batchGroupKeys.map((key) => [key, collapsed])));
+
+
   /*
    * The same shape as History and Library: title and one muted status line,
    * then find, the one bulk action that applies now, and a menu for the rest.
@@ -828,6 +836,17 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               )
             )}
           </div>
+          {batchGroupKeys.length > 0 ? (
+            <Button
+              size="compact"
+              variant="ambient"
+              icon={allCollapsed ? ChevronsUpDown : ChevronsDownUp}
+              onClick={() => setAllGroups(!allCollapsed)}
+              title={allCollapsed ? 'Open every season and series' : 'Fold every season and series'}
+            >
+              {allCollapsed ? 'Expand all' : 'Collapse all'}
+            </Button>
+          ) : null}
           <Select
             size="compact"
             aria-label="Sort downloads"
@@ -992,15 +1011,8 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                           onOpenTitle(first);
                         }
                       }}
-                      style={{
-                        width: '48px',
-                        height: '68px',
-                        borderRadius: 'var(--radius-sm)',
-                        overflow: 'hidden',
-                        flexShrink: 0,
-                        backgroundColor: 'var(--bg-input)',
-                        cursor: onOpenTitle ? 'pointer' : 'default',
-                      }}
+                      className="download-group__poster"
+                      style={{ cursor: onOpenTitle ? 'pointer' : 'default' }}
                       title={onOpenTitle ? 'Open media details and episodes' : undefined}
                     >
                       {group.posterUrl ? (
@@ -1130,22 +1142,28 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                       onClick={(e) => e.stopPropagation()}
                     >
                       {isAnyDownloading && (
-                        <button
-                          type="button"
+                        <Button
+                          size="compact"
+                          variant="ambient"
+                          iconOnly
+                          icon={Pause}
+                          aria-label={`Pause all episodes of ${group.title}`}
+                          title="Pause all episodes"
                           onClick={() =>
                             group.tasks.forEach(
                               (t) => t.state === DownloadState.Downloading && onPause(t.id)
                             )
                           }
-                          className="btn btn-secondary btn-icon"
-                          title="Pause all episodes"
-                        >
-                          <Pause size={16} />
-                        </button>
+                        />
                       )}
                       {isResumableGroup && (
-                        <button
-                          type="button"
+                        <Button
+                          size="compact"
+                          variant="ambient"
+                          iconOnly
+                          icon={Play}
+                          aria-label={`Resume all episodes of ${group.title}`}
+                          title="Resume all episodes"
                           onClick={() =>
                             group.tasks.forEach(
                               (t) =>
@@ -1154,20 +1172,17 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                                 onResume(t.id)
                             )
                           }
-                          className="btn btn-secondary btn-icon"
-                          title="Resume all episodes"
-                        >
-                          <Play size={16} />
-                        </button>
+                        />
                       )}
-                      <button
-                        type="button"
-                        onClick={() => requestDelete(group.tasks.map((t) => t.id), group.title)}
-                        className="btn btn-secondary btn-icon"
+                      <Button
+                        size="compact"
+                        variant="ambient"
+                        iconOnly
+                        icon={Trash2}
+                        aria-label={`Remove all episodes of ${group.title}`}
                         title="Cancel and remove all episodes"
-                      >
-                        <Trash2 size={16} style={{ color: 'var(--status-error)' }} />
-                      </button>
+                        onClick={() => requestDelete(group.tasks.map((t) => t.id), group.title)}
+                      />
                     </div>
                   </div>
 
