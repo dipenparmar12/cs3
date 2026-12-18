@@ -5,6 +5,8 @@ import type { BatchProgress, QualityPolicy } from '../../electron/cs3/batchDownl
 import type { BatchLanguage, LanguagePolicy } from '../../electron/cs3/batchPlan';
 import { Button, Checkbox, Dialog, DialogActions, FormField, Select } from './ui';
 import { EpisodePicker, LANGUAGE_OPTIONS } from './downloads/EpisodePicker';
+import { InfoHint } from './settings/InfoHint';
+import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
 import {
   batchEpisodes,
   episodeKey,
@@ -54,11 +56,6 @@ const QUALITIES = [
   { value: 0, label: 'Best available' },
 ];
 
-const CONCURRENCY = [1, 2, 3, 4, 5, 6].map((n) => ({
-  value: String(n),
-  label: n === 1 ? '1 (one by one)' : String(n),
-}));
-
 const POLICIES: { value: QualityPolicy; label: string; hint: string }[] = [
   {
     value: 'preferred',
@@ -85,7 +82,7 @@ const POLICIES: { value: QualityPolicy; label: string; hint: string }[] = [
 const LANGUAGE_POLICIES: { value: LanguagePolicy; label: string; hint: string }[] = [
   {
     value: 'prefer',
-    label: 'This language if there is one',
+    label: 'Prefer this language',
     hint: 'Episodes with no source in this language download in another one, and Downloads says which.',
   },
   {
@@ -235,14 +232,28 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
 
   return (
     <Dialog
-      title={`Download episodes of ${title}`}
+      title="Download episodes"
+      description={`${title} · ${seasonCount === 1 ? '1 season' : `${seasonCount} seasons`} · ${
+        episodes.length === 1 ? '1 episode' : `${episodes.length} episodes`
+      }`}
       icon={<Download size={18} />}
       size="xl"
       className="bulk-download"
       onClose={onClose}
       dismissable={!starting}
       footer={
-        <DialogActions>
+        <DialogActions
+          start={
+            !progress ? (
+              <Checkbox
+                label="Skip episodes already downloaded or in Downloads"
+                checked={skipExisting}
+                onChange={setSkipExisting}
+                disabled={running}
+              />
+            ) : null
+          }
+        >
           {progress && !progress.finished ? (
             <>
               <Button variant="ambient" onClick={cancel}>
@@ -273,7 +284,7 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
               {running
                 ? 'Queueing…'
                 : picked.size === 0
-                  ? 'Tick an episode'
+                  ? 'Select an episode'
                   : `Download ${picked.size} selected`}
             </Button>
           )}
@@ -283,7 +294,19 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
         {!progress && (
           <>
             <section className="bulk-download__defaults" aria-label="Defaults for every episode">
-              <p className="bulk-download__heading">Defaults for every episode</p>
+              <div className="bulk-download__head">
+                <h3 className="bulk-download__heading">Defaults for every episode</h3>
+                <InfoHint label="About these defaults">
+                  {quality === 0
+                    ? 'Best available takes the best ranked source of the highest quality there is.'
+                    : POLICIES.find((p) => p.value === policy)?.hint}{' '}
+                  {language === 'all'
+                    ? 'Any language takes the best source whatever its language.'
+                    : `${LANGUAGE_POLICIES.find((p) => p.value === languagePolicy)?.hint} The language is read from each release's name.`}{' '}
+                  An episode's own quality or language, set in its row, wins over these. Downloads at once is the
+                  same setting as in Settings, Downloads, and applies to everything in Downloads.
+                </InfoHint>
+              </div>
               <div className="bulk-download__grid">
                 <FormField label="Resolution">
                   {(control) => (
@@ -297,22 +320,20 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                     />
                   )}
                 </FormField>
-                <FormField label="Quality rule">
-                  {(control) => (
-                    <Select
-                      {...control}
-                      size="compact"
-                      value={quality === 0 ? 'best' : policy}
-                      disabled={running || quality === 0}
-                      onChange={(e) => setPolicy(e.target.value as QualityPolicy)}
-                      options={
-                        quality === 0
-                          ? [{ value: 'best', label: 'Highest there is' }]
-                          : POLICIES.map((p) => ({ value: p.value, label: p.label }))
-                      }
-                    />
-                  )}
-                </FormField>
+                {quality !== 0 && (
+                  <FormField label="Quality rule">
+                    {(control) => (
+                      <Select
+                        {...control}
+                        size="compact"
+                        value={policy}
+                        disabled={running}
+                        onChange={(e) => setPolicy(e.target.value as QualityPolicy)}
+                        options={POLICIES.map((p) => ({ value: p.value, label: p.label }))}
+                      />
+                    )}
+                  </FormField>
+                )}
                 <FormField label="Language">
                   {(control) => (
                     <Select
@@ -325,22 +346,20 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                     />
                   )}
                 </FormField>
-                <FormField label="Language rule">
-                  {(control) => (
-                    <Select
-                      {...control}
-                      size="compact"
-                      value={language === 'all' ? 'any' : languagePolicy}
-                      disabled={running || language === 'all'}
-                      onChange={(e) => setLanguagePolicy(e.target.value as LanguagePolicy)}
-                      options={
-                        language === 'all'
-                          ? [{ value: 'any', label: 'Whatever is best' }]
-                          : LANGUAGE_POLICIES.map((p) => ({ value: p.value, label: p.label }))
-                      }
-                    />
-                  )}
-                </FormField>
+                {language !== 'all' && (
+                  <FormField label="Language rule">
+                    {(control) => (
+                      <Select
+                        {...control}
+                        size="compact"
+                        value={languagePolicy}
+                        disabled={running}
+                        onChange={(e) => setLanguagePolicy(e.target.value as LanguagePolicy)}
+                        options={LANGUAGE_POLICIES.map((p) => ({ value: p.value, label: p.label }))}
+                      />
+                    )}
+                  </FormField>
+                )}
                 <FormField label="Downloads at once">
                   {(control) => (
                     <Select
@@ -349,20 +368,11 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
                       value={concurrency === null ? '' : String(concurrency)}
                       disabled={concurrency === null}
                       onChange={(e) => void changeConcurrency(Number(e.target.value))}
-                      options={concurrency === null ? [{ value: '', label: '…' }] : CONCURRENCY}
+                      options={concurrency === null ? [{ value: '', label: '…' }] : DOWNLOAD_CONCURRENCY_OPTIONS}
                     />
                   )}
                 </FormField>
               </div>
-              <p className="modal__hint">
-                {quality === 0
-                  ? 'The best ranked source of the highest quality is taken.'
-                  : POLICIES.find((p) => p.value === policy)?.hint}{' '}
-                {language === 'all'
-                  ? 'Any language.'
-                  : `${LANGUAGE_POLICIES.find((p) => p.value === languagePolicy)?.hint} The language is read from each release's name.`}{' '}
-                Downloads at once applies to everything in Downloads.
-              </p>
             </section>
 
             <EpisodePicker
@@ -380,14 +390,8 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
               disabled={running}
             />
 
-            <Checkbox
-              label="Skip episodes already downloaded or in Downloads"
-              checked={skipExisting}
-              onChange={setSkipExisting}
-              disabled={running}
-            />
             {startError && (
-              <p className="modal__hint" role="alert" style={{ color: 'var(--status-error)' }}>
+              <p className="ui-field__error" role="alert">
                 {startError}
               </p>
             )}
@@ -419,9 +423,8 @@ export const SeasonDownloadDialog: React.FC<SeasonDownloadDialogProps> = ({
             </div>
             {!progress.finished && (
               <p className="modal__hint">
-                You can close this. Episodes are looked up two at a time, and each joins Downloads once its source is
-                found. Downloads fetches {concurrency ?? 3} at a time, starts the next as one finishes, and shows the
-                run with pause, retry and cancel.
+                You can close this. Each episode joins Downloads once its source is found, {concurrency ?? 3} at a
+                time.
               </p>
             )}
 
