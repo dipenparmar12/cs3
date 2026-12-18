@@ -13,6 +13,7 @@ import { Download, Info, MoreHorizontal, Plus, Power, PowerOff, Trash2 } from 'l
 import { Button, DataTable, Menu, type DataColumn, type MenuItem } from '../ui';
 import { Badge, Toggle } from './primitives';
 import { categoryColumn, contentColumn, languageColumn, repositoryColumn } from './extensionFacets';
+import { withCategoryUi, withContentUi, withLanguageUi } from './facetIcons';
 import type { InventoryExtensionRow, InventoryRepositoryRow } from './inventoryView';
 import {
   extensionTarget,
@@ -130,22 +131,8 @@ export const ExtensionsTable: React.FC<{
             `${sourcesOn(l)} of ${l.entry.providers.length}`
           ),
       },
-      {
-        id: 'status',
-        label: 'Status',
-        filter: 'select',
-        value: statusOf,
-        render: (l) => {
-          const s = statusOf(l);
-          return s === 'On' ? (
-            <span className="dt__muted">On</span>
-          ) : (
-            <Badge tone={s === 'Off' ? 'neutral' : 'warning'}>{s}</Badge>
-          );
-        },
-      },
-      languageColumn<ExtensionLine>((l) => l.entry.extension.language, { defaultVisible: false }),
-      contentColumn<ExtensionLine>((l) => l.entry.extension.tvTypes, { defaultVisible: false }),
+      withLanguageUi(languageColumn<ExtensionLine>((l) => l.entry.extension.language, { defaultVisible: false })),
+      withContentUi(contentColumn<ExtensionLine>((l) => l.entry.extension.tvTypes, { defaultVisible: false })),
       {
         id: 'version',
         label: 'Version',
@@ -156,28 +143,40 @@ export const ExtensionsTable: React.FC<{
       {
         id: 'providers',
         label: 'Providers',
+        filter: 'text',
         value: (l) => l.entry.providers.map((p) => p.name).join(', '),
         defaultVisible: false,
         render: (l) => <span className="dt__clip">{l.entry.providers.map((p) => p.name).join(', ')}</span>,
       },
+      /*
+       * One status, in one place: the switch says on or off, and a badge
+       * beside it only when that is not the whole story (its repository is
+       * off, none of its sources are on, it cannot load). A separate "On"
+       * label column beside an "On" switch read as two different states.
+       */
       {
-        id: 'on',
-        label: 'On',
-        first: 'desc',
+        id: 'status',
+        label: 'Status',
+        filter: 'select',
         align: 'right',
-        value: (l) => (l.entry.extension.enabled !== false ? 1 : 0),
+        first: 'desc',
+        value: statusOf,
         render: (l) => {
           const { extension } = l.entry;
           const on = extension.enabled !== false;
           const repoOn = l.row.installedRepository?.enabled !== false;
+          const status = statusOf(l);
           return (
-            <Toggle
-              on={on}
-              suppressedReason={!repoOn ? `${l.row.name} is off` : undefined}
-              label={`Turn ${extension.name} ${on ? 'off' : 'on'}`}
-              disabled={busy === `ext:${extension.internalName}`}
-              onChange={(next) => onToggleExtension(extension.internalName, next)}
-            />
+            <span className="ext-status">
+              {status === 'On' || status === 'Off' ? null : <Badge tone="warning">{status}</Badge>}
+              <Toggle
+                on={on}
+                suppressedReason={!repoOn ? `${l.row.name} is off` : undefined}
+                label={`Turn ${extension.name} ${on ? 'off' : 'on'}`}
+                disabled={busy === `ext:${extension.internalName}`}
+                onChange={(next) => onToggleExtension(extension.internalName, next)}
+              />
+            </span>
           );
         },
       },
@@ -223,28 +222,35 @@ export const ExtensionsTable: React.FC<{
       onRowClick={(l) => onInspect(extensionTarget(l.row.key, l.entry.extension.internalName))}
       bulkActions={(picked, clear) => {
         const names = picked.map((l) => l.entry.extension.internalName);
+        // Each switch action names how many it changes and only shows when it would change some.
+        const off = picked.filter((l) => l.entry.extension.enabled === false).map((l) => l.entry.extension.internalName);
+        const on = picked.filter((l) => l.entry.extension.enabled !== false).map((l) => l.entry.extension.internalName);
         return (
           <>
-            <Button
-              size="compact"
-              icon={Power}
-              onClick={() => {
-                onSetEnabled(names, true);
-                clear();
-              }}
-            >
-              Turn on
-            </Button>
-            <Button
-              size="compact"
-              icon={PowerOff}
-              onClick={() => {
-                onSetEnabled(names, false);
-                clear();
-              }}
-            >
-              Turn off
-            </Button>
+            {off.length > 0 ? (
+              <Button
+                size="compact"
+                icon={Power}
+                onClick={() => {
+                  onSetEnabled(off, true);
+                  clear();
+                }}
+              >
+                Turn on {off.length}
+              </Button>
+            ) : null}
+            {on.length > 0 ? (
+              <Button
+                size="compact"
+                icon={PowerOff}
+                onClick={() => {
+                  onSetEnabled(on, false);
+                  clear();
+                }}
+              >
+                Turn off {on.length}
+              </Button>
+            ) : null}
             <Button
               size="compact"
               variant="destructive"
@@ -254,7 +260,7 @@ export const ExtensionsTable: React.FC<{
                 clear();
               }}
             >
-              Uninstall
+              Uninstall {names.length}
             </Button>
           </>
         );
@@ -307,16 +313,6 @@ export const RepositoriesTable: React.FC<{
         ),
       },
       {
-        id: 'state',
-        label: 'State',
-        filter: 'select',
-        value: (r) => repositoryState(r).label,
-        render: (r) => {
-          const s = repositoryState(r);
-          return <Badge tone={s.tone}>{s.label}</Badge>;
-        },
-      },
-      {
         id: 'installed',
         label: 'Installed',
         first: 'desc',
@@ -335,8 +331,8 @@ export const RepositoriesTable: React.FC<{
         value: (r) => (r.installed ? r.enabledProviderCount : null),
         render: (r) => (r.installed && r.providerCount > 0 ? `${r.enabledProviderCount} of ${r.providerCount}` : '—'),
       },
-      languageColumn<InventoryRepositoryRow>((r) => r.language),
-      categoryColumn<InventoryRepositoryRow>((r) => r.category, { defaultVisible: false }),
+      withLanguageUi(languageColumn<InventoryRepositoryRow>((r) => r.language)),
+      withCategoryUi(categoryColumn<InventoryRepositoryRow>((r) => r.category, { defaultVisible: false })),
       {
         id: 'origin',
         label: 'Origin',
@@ -344,25 +340,31 @@ export const RepositoriesTable: React.FC<{
         value: (r) => (r.userAdded ? 'Added by you' : r.bundled ? 'First run' : r.officialEntry ? 'Catalogue' : 'Other'),
         defaultVisible: false,
       },
+      // State and switch together, as on the extensions table.
       {
-        id: 'on',
-        label: 'On',
-        first: 'desc',
+        id: 'state',
+        label: 'Status',
+        filter: 'select',
         align: 'right',
-        value: (r) => (r.installed ? (r.installedRepository?.enabled !== false ? 1 : 0) : null),
-        render: (r) =>
-          r.installed ? (
-            <Toggle
-              on={r.installedRepository?.enabled !== false}
-              label={`Ask ${r.name} providers when searching`}
-              disabled={busy === `repo:${r.installedRepository?.id ?? r.installedRepository?.url}`}
-              onChange={(next) => onToggleRepository(r, next)}
-            />
+        value: (r) => repositoryState(r).label,
+        render: (r) => {
+          const s = repositoryState(r);
+          return r.installed ? (
+            <span className="ext-status">
+              {s.tone === 'warning' ? <Badge tone="warning">{s.label}</Badge> : null}
+              <Toggle
+                on={r.installedRepository?.enabled !== false}
+                label={`Ask ${r.name} providers when searching`}
+                disabled={busy === `repo:${r.installedRepository?.id ?? r.installedRepository?.url}`}
+                onChange={(next) => onToggleRepository(r, next)}
+              />
+            </span>
           ) : (
             <Button size="compact" variant="ambient" icon={Plus} onClick={() => onAddRepository(r)}>
               Add
             </Button>
-          ),
+          );
+        },
       },
       {
         id: 'actions',
@@ -463,26 +465,30 @@ export const RepositoriesTable: React.FC<{
             ) : null}
             {installed.length > 0 ? (
               <>
-                <Button
-                  size="compact"
-                  icon={Power}
-                  onClick={() => {
-                    installed.forEach((r) => onToggleRepository(r, true));
-                    clear();
-                  }}
-                >
-                  Turn on
-                </Button>
-                <Button
-                  size="compact"
-                  icon={PowerOff}
-                  onClick={() => {
-                    installed.forEach((r) => onToggleRepository(r, false));
-                    clear();
-                  }}
-                >
-                  Turn off
-                </Button>
+                {installed.some((r) => r.installedRepository?.enabled === false) ? (
+                  <Button
+                    size="compact"
+                    icon={Power}
+                    onClick={() => {
+                      installed.filter((r) => r.installedRepository?.enabled === false).forEach((r) => onToggleRepository(r, true));
+                      clear();
+                    }}
+                  >
+                    Turn on {installed.filter((r) => r.installedRepository?.enabled === false).length}
+                  </Button>
+                ) : null}
+                {installed.some((r) => r.installedRepository?.enabled !== false) ? (
+                  <Button
+                    size="compact"
+                    icon={PowerOff}
+                    onClick={() => {
+                      installed.filter((r) => r.installedRepository?.enabled !== false).forEach((r) => onToggleRepository(r, false));
+                      clear();
+                    }}
+                  >
+                    Turn off {installed.filter((r) => r.installedRepository?.enabled !== false).length}
+                  </Button>
+                ) : null}
                 <Button
                   size="compact"
                   variant="destructive"

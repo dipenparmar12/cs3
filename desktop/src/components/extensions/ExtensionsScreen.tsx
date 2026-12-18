@@ -205,20 +205,17 @@ export const ExtensionsScreen: React.FC<{
     adult.allowed
   );
 
-  /**
-   * The stored plugin lists, read once a Browse search or filter narrows
-   * something — so the search reaches extensions nobody has installed, and
-   * "Install all" can act on them (`catalogInstall.ts`).
-   */
-  const browseNarrowed =
-    filters.state.query !== '' ||
-    filters.state.categories.size > 0 ||
-    filters.state.languages.size > 0 ||
-    filters.state.tags.size > 0;
   const [reviewingBulkInstall, setReviewingBulkInstall] = useState(false);
+  /**
+   * The stored plugin lists, so a Browse search reaches extensions nobody has
+   * installed, "Install all" can act on them (`catalogInstall.ts`), and a card
+   * can say how many extensions its repository lists.
+   */
   const catalogListings = useCatalogListings(
     state.official,
-    tab === 'all' || tab === 'excluded' || (tab === 'repositories' && browseNarrowed),
+    // Browse reads them always: a card says how many extensions a repository
+    // lists. Reading is a peek at what the main process already holds, no fetch.
+    tab === 'all' || tab === 'excluded' || tab === 'repositories',
     adult.allowed
   );
   const activeTargets = useMemo(
