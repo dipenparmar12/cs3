@@ -5,7 +5,7 @@ import type { PluginManager, ProviderSearchOutcome } from './pluginManager';
 import type { IndexerRegistry } from './torrent/indexerRegistry';
 import type { NativeProviderRegistry } from './cs3/nativeProviderRegistry.ts';
 import { looksLikeWebPage } from './ytdlpSources.ts';
-import { matchesExact, mergeSearchResults, restrictToExact } from './searchMerge.ts';
+import { matchesExact, mergeSearchResults, restrictToExact, withAmbiguity } from './searchMerge.ts';
 import { isRelevant } from '../src/utils/resultGroups.ts';
 import { currentProfileId } from './profiles/profileContext.ts';
 import { isPrivateSession } from './cs3/privacyMode.ts';
@@ -601,7 +601,10 @@ export class SearchSession {
     this.collected.push(...answer.rows);
     // A catalogue suggestion is never evidence that a provider carries it.
     if (answer.outcome.kind !== 'provider' || answer.outcome.state !== 'ok' || this.exactFound) return;
-    const exact = this.options.exact ?? { title: this.query };
+    // Only a confirmed row ends the walk. For a title several works share, a
+    // provider row with no year is a maybe; stopping on it is how a 2008 pick
+    // asked 32 providers, every one reused, and none of them for the 2008 film.
+    const exact = this.options.exact ? withAmbiguity(this.options.exact, this.collected) : { title: this.query };
     if (answer.rows.some((row) => matchesExact(row, exact))) this.exactFound = true;
     else if (!this.options.exact && answer.rows.some((row) => isRelevant(row, this.query))) {
       this.matchingProviders++;

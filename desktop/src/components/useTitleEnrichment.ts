@@ -37,6 +37,24 @@ import { tidyReleaseName } from '../utils/releaseName';
  */
 const cache = new Map<string, SearchResponse | null>();
 
+/**
+ * Name *and* year. Keyed on the name alone, one answer for "Dashavatar"
+ * repainted every row called that, the 2008 catalogue row included, with the
+ * 2025 film's poster and year.
+ */
+function keyOf(item: SearchResponse): string {
+  return `${item.name}|${item.year ?? ''}`;
+}
+
+/**
+ * Rows whose identity is not the enricher's to decide. A catalogue row is
+ * already canonical, and a row that may or may not be the picked work must not
+ * be given a year that settles the question by guesswork.
+ */
+function settled(item: SearchResponse): boolean {
+  return item.apiName === 'Catalogue' || Boolean(item.isPossibleMatch);
+}
+
 /** How many rows are enriched. Beyond this the user is scrolling, not reading. */
 const ENRICH_LIMIT = 100;
 
@@ -55,14 +73,14 @@ export function useTitleEnrichment(results: SearchResponse[], enabled = true): S
       .slice(0, ENRICH_LIMIT)
       .filter(
         (item) =>
-          item.apiName !== 'Catalogue' &&
-          !cache.has(item.name) &&
-          !pending.current.has(item.name)
+          !settled(item) &&
+          !cache.has(keyOf(item)) &&
+          !pending.current.has(keyOf(item))
       );
     if (unknown.length === 0) return;
 
     let cancelled = false;
-    for (const item of unknown) pending.current.add(item.name);
+    for (const item of unknown) pending.current.add(keyOf(item));
 
     void (async () => {
       try {
@@ -80,14 +98,14 @@ export function useTitleEnrichment(results: SearchResponse[], enabled = true): S
               enriched.posterUrl !== asked.posterUrl)
               ? enriched
               : null;
-          cache.set(asked.name, matched);
+          cache.set(keyOf(asked), matched);
         }
         // One re-render for the batch rather than one per row.
         bump((value) => value + 1);
       } catch {
         // Enrichment is an improvement, never a requirement.
       } finally {
-        for (const item of unknown) pending.current.delete(item.name);
+        for (const item of unknown) pending.current.delete(keyOf(item));
       }
     })();
 
@@ -99,7 +117,8 @@ export function useTitleEnrichment(results: SearchResponse[], enabled = true): S
   if (!enabled) return results;
 
   return results.map((item) => {
-    const enriched = cache.get(item.name);
+    if (item.apiName === 'Catalogue') return item;
+    const enriched = settled(item) ? undefined : cache.get(keyOf(item));
     if (!enriched) {
       /*
        * Not placed (or not yet): the file name, tidied, rather than shown
@@ -107,7 +126,6 @@ export function useTitleEnrichment(results: SearchResponse[], enabled = true): S
        * as `originalTitle`, where the detail page and the developer views
        * still read it.
        */
-      if (item.apiName === 'Catalogue') return item;
       const tidied = tidyReleaseName(item.name);
       if (!tidied.changed) return item;
       return {

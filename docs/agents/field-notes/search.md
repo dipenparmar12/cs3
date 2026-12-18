@@ -477,3 +477,51 @@ and a refusal is a state, not an empty answer. `entitySearch.ts` waits for a
 300 ms pause, shares and caches answers, and stops asking for 30 s after a
 429; the push carries `entitiesFailed`, so the screen keeps what it showed
 and says Wikidata did not answer rather than "nobody found".
+
+---
+
+### A picked year was lost to a namesake: Dashavatar 2008 vs 2025 (2026-12-18)
+
+Picking *Dashavatar* (2008, animated) from a dropdown that also listed 1977 and
+2025 gave seven "Best match" cards, all showing the 2025 film. Four separate
+faults stacked:
+
+1. **A year-less provider row counted as the pick.** `matchesExact` let a
+   missing year pass ("cannot contradict"), so every provider row named
+   *Dashavatar* was marked `isExactMatch`.
+2. **The renderer's enrichment cache was keyed on the name alone.**
+   `TitleEnricher` resolved a year-less "Dashavatar" to the most popular
+   namesake (2025), and `useTitleEnrichment` painted that poster and year onto
+   every row of that name, the genuine 2008 catalogue row included.
+3. **Those rows ended the walk.** `exactFound` was set by them, all from 32
+   reused answers, so `enough()` was true at once: "32 of 1036 checked · 32
+   reused", and no provider was asked for the 2008 film.
+4. **The box dropped the year.** `pickSuggestion` searched and displayed the
+   bare title, so "Dashavatar 2008" became "Dashavatar".
+
+Rules now:
+
+- `classifyExact` returns confirmed, possible, other-work or unrelated. A row
+  with no year is only *possible* when the pick is `ambiguous`; only confirmed
+  rows end the walk. `ambiguous` comes from the dropdown (`utils/pickedTitle.ts`,
+  any suggestion with the same name and a year more than one apart, or another
+  IMDb id) or from this search's own catalogue rows (`withAmbiguity`).
+- A year in the row's name counts (`Dashavatar (2008)` via `parseReleaseTitle`);
+  a title's own number does not (`Blade Runner 2049`).
+- Namesakes are kept, marked `isOtherWork`, in a folded "Same title, other
+  years" group; maybes show in "Same title, no year given" with a "Year not
+  given" badge. When nothing confirms the pick, the catalogue row stands in and
+  says that opening it looks for sources by title and year.
+- `TitleEnricher` returns nothing for a year-less title the catalogue gives
+  several years (`namesakeYears`); the renderer keys enrichment on name and
+  year, and never enriches a catalogue or "possible" row.
+- The box keeps "Title YYYY" after a pick (`pickedQueryText`); providers are
+  still asked for the title alone.
+
+Not changed: Cinemeta's "Animation" genre still makes a suggestion AnimeMovie,
+which mislabels non-Japanese animation; global search already asks every
+enabled provider, anime ones included, whatever the type. Pinned by
+`searchMerge.test.mts`, `searchSession.test.mts` (shared-title walk),
+`resultGroups.test.mts`, `pickedTitle.test.mts` and
+`cs3/titleEnricherNamesakes.test.mts`; the first two fail with the old
+missing-year rule restored.
