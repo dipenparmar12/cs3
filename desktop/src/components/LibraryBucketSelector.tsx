@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bookmark, BookmarkCheck, Check, ChevronDown, ListChecks, ListPlus, Trash2 } from 'lucide-react';
+import { PopoverPortal } from './ui/PopoverPortal';
 import { isPlaceholderOrigin } from '../utils/originName';
 import { BUCKET_LABELS, BUCKET_ORDER, WatchStatus, type SearchResponse } from '../types/api';
 import type { TorrentResult } from '../types/torrent';
@@ -61,6 +62,7 @@ export const LibraryBucketSelector: React.FC<LibraryBucketSelectorProps> = ({
   const [currentStatus, setCurrentStatus] = useState<WatchStatus | null>(known?.status ?? null);
   const [entryKey, setEntryKey] = useState<string | null>(known?.key ?? null);
   const [loading, setLoading] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleMouseEnter = useCallback(() => {
@@ -206,6 +208,7 @@ export const LibraryBucketSelector: React.FC<LibraryBucketSelectorProps> = ({
   return (
     <div
       className={isPoster ? `poster-bucket${currentStatus ? ' poster-bucket--on' : ''}${open ? ' poster-bucket--open' : ''}` : undefined}
+      ref={wrapRef}
       style={isPoster ? undefined : { position: 'relative', display: isDetailAction || isIcon ? 'inline-flex' : 'inline-block' }}
       onMouseEnter={openOnHover ? handleMouseEnter : undefined}
       onMouseLeave={openOnHover ? handleMouseLeave : undefined}
@@ -282,7 +285,9 @@ export const LibraryBucketSelector: React.FC<LibraryBucketSelectorProps> = ({
 
       {open && (
         menuLikeDetail ? (
-          <div
+          <PopoverPortal
+            anchor={wrapRef}
+            align="start"
             className={`detail-menu detail-menu--bucket${isPoster ? ' poster-bucket__menu' : ''}`}
             role="menu"
             onClick={(e) => e.stopPropagation()}
@@ -320,11 +325,11 @@ export const LibraryBucketSelector: React.FC<LibraryBucketSelectorProps> = ({
                 </button>
               </>
             )}
-          </div>
+          </PopoverPortal>
         ) : (
           // The shared menu's look (`ui.css`), so this one popup no longer carries
           // its own hand-typed colours and spacing.
-          <div className="ui-menu__list ui-menu__list--start" role="menu" onClick={(e) => e.stopPropagation()}>
+          <PopoverPortal anchor={wrapRef} align="start" className="ui-menu__list ui-menu__list--start" role="menu" onClick={(e) => e.stopPropagation()}>
             <div className="ui-menu__header ui-menu__header--label">Library</div>
             {BUCKETS.map((b) => {
               const isSelected = currentStatus === b.status;
@@ -359,7 +364,7 @@ export const LibraryBucketSelector: React.FC<LibraryBucketSelectorProps> = ({
                 </button>
               </>
             )}
-          </div>
+          </PopoverPortal>
         )
       )}
     </div>

@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useDismissable } from '../../utils/useDismissable';
+import { PopoverPortal } from './PopoverPortal';
 
 export interface MenuItem {
   label: React.ReactNode;
@@ -64,7 +65,7 @@ export const Menu: React.FC<{
     if (refocus) triggerRef.current?.focus();
   }, []);
   const dismiss = useCallback(() => close(false), [close]);
-  useDismissable(open, wrapper, dismiss);
+  useDismissable(open, wrapper, dismiss, [list]);
 
   const entries = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)') ?? [])];
   const focusAt = (index: number) => {
@@ -120,8 +121,11 @@ export const Menu: React.FC<{
         ref: triggerRef,
       })}
       {open && (
-        <div
+        <PopoverPortal
           ref={list}
+          anchor={triggerRef}
+          align={align}
+          placement={placement}
           className={`ui-menu__list ui-menu__list--${align}${placement === 'above' ? ' ui-menu__list--above' : ''}`}
           role="menu"
           aria-label={label}
@@ -168,7 +172,7 @@ export const Menu: React.FC<{
               </React.Fragment>
             );
           })}
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { ChevronDown, Layers, Play } from 'lucide-react';
 import type { SearchResponse } from '../../types/api';
 import { releaseNameOf, type VariantInfo } from '../../utils/variantGroups';
+import { PopoverPortal } from '../ui/PopoverPortal';
 import { useDismissable } from '../../utils/useDismissable';
 import { Button } from '../ui';
 
@@ -23,7 +24,8 @@ export const VariantChip: React.FC<{
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement | null>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismissable(open, wrapper, close);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  useDismissable(open, wrapper, close, [menuRef]);
 
   const label = identical ? `${variants.length} copies` : `${variants.length} variants`;
 
@@ -48,7 +50,7 @@ export const VariantChip: React.FC<{
       </Button>
 
       {open && (
-        <div className="variant-chip__menu" role="menu" onClick={(event) => event.stopPropagation()}>
+        <PopoverPortal ref={menuRef} anchor={wrapper} align="start" className="variant-chip__menu" role="menu" onClick={(event) => event.stopPropagation()}>
           {variants.map((variant, index) => (
             <div key={`${variant.item.url}-${index}`} className="variant-chip__row" role="none">
               <button
@@ -80,7 +82,7 @@ export const VariantChip: React.FC<{
               )}
             </div>
           ))}
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );
