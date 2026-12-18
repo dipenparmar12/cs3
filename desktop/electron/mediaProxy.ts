@@ -10,6 +10,7 @@ import { classifyNetworkError } from './networkResilience.ts'
 import type { DiagnosticsSink } from './pluginManager.ts'
 import type { SourceLease } from './media/sourceLease.ts'
 import { unexpectedResponse, type ResponseEvidence } from './media/responseEvidence.ts'
+import { describeError } from '../src/utils/errors.ts'
 
 /**
  * Serves a provider's stream with the headers that provider requires.
@@ -69,6 +70,21 @@ const MAX_RESUME_ATTEMPTS = 4
 
 /** Pause before a resume, so a CDN having a moment is not hammered. */
 const RESUME_DELAY_MS = 400
+
+/**
+ * How long a bounded-range window may go without a byte before it is asked
+ * again. Generous, because a slow link is not a dead one; finite, because a
+ * connection that has silently stopped never errors on its own.
+ */
+const WINDOW_STALL_MS = 15_000
+
+/** Refusals worth asking again: the origin is busy or briefly unwell. */
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500
+}
+
+const CHROME_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
 
 /** LRU cache limits to prevent memory accumulation in long-running sessions. */
 /**
@@ -251,6 +267,18 @@ function offsetFromContentRange(value: string | null): number | null {
 function offsetFromRange(value: string | undefined): number | null {
   const match = value?.match(/bytes=(\d+)-/i)
   return match ? Number(match[1]) : null
+}
+
+/**
+ * The headers a route is fetched with: its own, a browser User-Agent where it
+ * named none, and a `Referer` the origin will not throw away.
+ */
+function upstreamHeaders(route: { url: string; headers: Record<string, string> }): Record<string, string> {
+  const hasUserAgent = Object.keys(route.headers).some((k) => k.toLowerCase() === 'user-agent')
+  return alignRefererScheme(route.url, {
+    ...(hasUserAgent ? {} : { 'User-Agent': CHROME_USER_AGENT }),
+    ...route.headers,
+  })
 }
 
 function delay(ms: number): Promise<void> {
@@ -527,8 +555,14 @@ export class MediaProxy {
   private fetchImpl: FetchLike
   private diagnostics: DiagnosticsSink | null = null
 
-  constructor(fetchImpl: FetchLike) {
+  /** See {@link RESUME_DELAY_MS} and {@link WINDOW_STALL_MS}; overridable so tests need not wait. */
+  private readonly resumeDelayMs: number
+  private readonly windowStallMs: number
+
+  constructor(fetchImpl: FetchLike, timing: { resumeDelayMs?: number; windowStallMs?: number } = {}) {
     this.fetchImpl = fetchImpl
+    this.resumeDelayMs = timing.resumeDelayMs ?? RESUME_DELAY_MS
+    this.windowStallMs = timing.windowStallMs ?? WINDOW_STALL_MS
     // No default folders: `process.cwd()` was one, which for a packaged app is
     // wherever it was launched from. See `security/localFiles.ts` (SEC-05).
   }
@@ -1136,9 +1170,6 @@ export class MediaProxy {
       return
     }
 
-    const CHROME_USER_AGENT =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-
     const hasUserAgent = Object.keys(route.headers).some((k) => k.toLowerCase() === 'user-agent')
 
     const requestHeaders: Record<string, string> = alignRefererScheme(route.url, {
@@ -1171,7 +1202,7 @@ export class MediaProxy {
      * stitching windows, so nothing downstream learns it is unusual.
      */
     if (route.boundedRanges && req.method !== 'HEAD') {
-      await this.serveWindowed(route, req, res, requestHeaders, abort)
+      await this.serveWindowed(route, req, res, requestHeaders, abort, direct ? this.leases.get(direct) : undefined)
       return
     }
 
@@ -1734,8 +1765,6 @@ export class MediaProxy {
    * `bytes=N-` — and gets one continuous response. Upstream is asked in
    * {@link WINDOW_BYTES} windows and the pieces are written out back to back.
    *
-   * Three things about it are load-bearing:
-   *
    * **The total length comes from the first window's `Content-Range`.** That
    * header is the only place the full size appears, since every reply is a 206
    * for a slice. Without it the response has no `Content-Length` and a media
@@ -1746,10 +1775,31 @@ export class MediaProxy {
    * client 206 when it asked for the whole file would tell a player it received
    * a partial response and leave it waiting for the rest.
    *
-   * **A window that does not answer ends the response rather than retrying
-   * forever.** The bytes already written are a valid prefix of a media file; a
-   * loop that kept asking would hold the socket open on a link that has expired
-   * — which for a signed URL is a matter of hours, not of a bad moment.
+   * ## A window that fails midway is asked again, from the byte it stopped at
+   *
+   * This is what made trailers stop a minute in. The response promises the
+   * whole file in its `Content-Length`, so once the head is written every
+   * window has to arrive. The old loop gave up on the first window that threw,
+   * was cut short or was refused, and *ended* the response — short of the
+   * length it had promised. Measured against a stub origin whose third window
+   * dies mid-body: the client received nothing more and waited **six seconds**,
+   * until Node's keep-alive timer closed the socket, before it even learned the
+   * stream was short. For a trailer that is ffmpeg blocked on one of its two
+   * inputs: the picture freezes while the other input carries on, and whatever
+   * the element makes of the stall is reported as a broken trailer.
+   *
+   * So a failed window — a thrown fetch, a body that errors or stops early, a
+   * body that goes silent for {@link WINDOW_STALL_MS}, or a refusal — is asked
+   * again from the exact byte reached, after a short pause, up to
+   * {@link MAX_RESUME_ATTEMPTS} times without progress. A 401 or 403 first asks
+   * the route's lease, where there is one, for a fresh link. Only when that is
+   * spent does it give up, and it gives up by **destroying** the socket rather
+   * than ending the response, so the client learns at once and its own
+   * reconnect (ffmpeg's `-reconnect`) asks again from where it got to instead
+   * of sitting out a keep-alive timeout.
+   *
+   * Before anything is written, a refusal is still answered straight away with
+   * upstream's status: a dead link should fail in one round trip, not five.
    */
   private async serveWindowed(
     route: Route,
@@ -1757,6 +1807,7 @@ export class MediaProxy {
     res: http.ServerResponse,
     baseHeaders: Record<string, string>,
     abort: AbortController,
+    lease?: SourceLease,
   ): Promise<void> {
     /**
      * How much is asked for at once.
@@ -1775,9 +1826,7 @@ export class MediaProxy {
      * and until the first reply arrives the total length is unknown. Measured
      * on YouTube: asking `bytes=0-4194303` of a 2,742,140-byte audio rung
      * answers **403**, not a clamped 206, so a full-size opening window fails
-     * on every file smaller than the window. The video rung beside it is 61 MB
-     * and succeeded, which is exactly the kind of difference that looks like
-     * "audio is broken" rather than "the first range was too long".
+     * on every file smaller than the window.
      *
      * 64 KB is comfortably smaller than any media file worth streaming, and the
      * reply carries `Content-Range: … /<total>` — so one small request buys the
@@ -1790,30 +1839,47 @@ export class MediaProxy {
     const start = bounds ? Number.parseInt(bounds[1], 10) : 0
     const explicitEnd = bounds?.[2] ? Number.parseInt(bounds[2], 10) : undefined
 
+    let headers = baseHeaders
     let offset = start
     let total: number | undefined
     let wroteHead = false
+    /** Failed windows since the last byte was delivered. */
+    let failures = 0
+    let lastProblem = ''
 
-    try {
-      for (;;) {
-        if (abort.signal.aborted || res.writableEnded) return
-        if (total !== undefined && offset >= total) break
-        if (explicitEnd !== undefined && offset > explicitEnd) break
+    const giveUp = (status: number | undefined, reason: string) => {
+      if (!wroteHead) {
+        res.writeHead(status ?? 502, { 'Access-Control-Allow-Origin': '*' })
+        res.end()
+        return
+      }
+      this.recordFailure(
+        route.url,
+        new Error(reason),
+        `windowed stream gave up at byte ${offset} of ${total ?? 'unknown'}`,
+        { offset, total, failures },
+      )
+      // Never `end()` here: the head promised `Content-Length` bytes, and an
+      // ended response short of it leaves the client waiting for the rest.
+      res.destroy()
+    }
 
+    while (!abort.signal.aborted && !res.writableEnded && !res.destroyed) {
+      if (total !== undefined && offset >= total) break
+      if (explicitEnd !== undefined && offset > explicitEnd) break
+
+      let upstream: Response | null = null
+      let refusal: number | undefined
+      let last = offset
+      try {
         /**
-         * A refused window is halved and asked again before giving up.
-         *
-         * Two different causes produce the same 403 and this covers both. A
-         * window can simply be too long for the file — measured, a 2 MB request
-         * against a 2.7 MB rung was refused while 512 KB of it was served — and
-         * an origin can refuse a window for a moment under load. Halving costs
-         * one extra request in the rare case and nothing in the ordinary one,
-         * and it stops at 64 KB because below that the failure is about the URL
-         * rather than the size.
+         * A refused window is halved and asked again before it counts as a
+         * failure: a window can simply be too long for the file — measured, a
+         * 2 MB request against a 2.7 MB rung was refused while 512 KB of it was
+         * served. It stops at 64 KB, because below that the refusal is about
+         * the URL rather than the size.
          */
-        let upstream: Response | null = null
         let window = total === undefined ? FIRST_WINDOW_BYTES : WINDOW_BYTES
-        let last = offset
         for (;;) {
           last = Math.min(
             offset + window - 1,
@@ -1822,7 +1888,7 @@ export class MediaProxy {
           )
           const attempt = await this.fetchImpl(route.url, {
             method: 'GET',
-            headers: { ...baseHeaders, Range: `bytes=${offset}-${last}` },
+            headers: { ...headers, Range: `bytes=${offset}-${last}` },
             redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
             signal: abort.signal,
           })
@@ -1832,42 +1898,83 @@ export class MediaProxy {
           }
           await attempt.body?.cancel().catch(() => undefined)
           if (window <= FIRST_WINDOW_BYTES) {
-            if (!wroteHead) {
-              res.writeHead(attempt.status, { 'Access-Control-Allow-Origin': '*' })
-            }
-            res.end()
-            return
+            refusal = attempt.status
+            break
           }
           window = Math.max(FIRST_WINDOW_BYTES, Math.floor(window / 2))
         }
+      } catch (error) {
+        if (abort.signal.aborted) return
+        lastProblem = describeError(error)
+      }
 
-        if (total === undefined) {
-          const range = upstream.headers.get('content-range')
-          const parsed = range?.match(/\/(\d+)\s*$/)
-          total = parsed ? Number.parseInt(parsed[1], 10) : undefined
+      if (!upstream) {
+        if (refusal !== undefined) lastProblem = `HTTP ${refusal}`
+
+        // A signed link that stopped working is renewed, not retried as is.
+        if (
+          (refusal === 401 || refusal === 403) &&
+          lease?.shouldTriggerRefresh(refusal)
+        ) {
+          try {
+            const fresh = await lease.refreshSource()
+            route.url = fresh.url
+            route.headers = this.clean(fresh.headers)
+            route.rangeSupport = undefined
+            headers = upstreamHeaders(route)
+            continue
+          } catch (refreshError) {
+            this.recordFailure(route.url, refreshError, 'lease refresh failed on a windowed stream')
+          }
         }
 
-        if (!wroteHead) {
-          const end = explicitEnd ?? (total !== undefined ? total - 1 : undefined)
-          const headers: Record<string, string> = {
-            'Content-Type': upstream.headers.get('content-type') ?? 'video/mp4',
-            'Accept-Ranges': 'bytes',
-            'Cache-Control': 'no-store',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Headers': '*',
-            'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-          }
-          if (total !== undefined && end !== undefined) {
-            headers['Content-Length'] = String(end - start + 1)
-            // A client that asked for a range gets a range; one that asked for
-            // the file gets the file, whatever shape upstream answered in.
-            if (bounds) headers['Content-Range'] = `bytes ${start}-${end}/${total}`
-          }
-          res.writeHead(bounds ? 206 : 200, headers)
-          wroteHead = true
+        // Nothing sent yet and upstream said no: that is the answer.
+        if (!wroteHead && refusal !== undefined && !isRetryableStatus(refusal)) {
+          giveUp(refusal, lastProblem)
+          return
         }
+        failures += 1
+        if (failures > MAX_RESUME_ATTEMPTS) {
+          giveUp(refusal, lastProblem)
+          return
+        }
+        await delay(this.resumeDelayMs * failures)
+        continue
+      }
 
-        let written = 0
+      if (total === undefined) {
+        const range = upstream.headers.get('content-range')
+        const parsed = range?.match(/\/(\d+)\s*$/)
+        total = parsed ? Number.parseInt(parsed[1], 10) : undefined
+      }
+
+      if (!wroteHead) {
+        const end = explicitEnd ?? (total !== undefined ? total - 1 : undefined)
+        const head: Record<string, string> = {
+          'Content-Type': upstream.headers.get('content-type') ?? 'video/mp4',
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': '*',
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        }
+        if (total !== undefined && end !== undefined) {
+          head['Content-Length'] = String(end - start + 1)
+          // A client that asked for a range gets a range; one that asked for
+          // the file gets the file, whatever shape upstream answered in.
+          if (bounds) head['Content-Range'] = `bytes ${start}-${end}/${total}`
+        }
+        res.writeHead(bounds ? 206 : 200, head)
+        wroteHead = true
+      }
+
+      // An origin that ignored the range sent the whole file from byte zero;
+      // there is nothing to stitch, and asking again would send it twice.
+      const wholeFile = upstream.status === 200
+      const expected = last - offset + 1
+      let written = 0
+      let broken = false
+      try {
         await this.pump(
           upstream,
           res,
@@ -1875,16 +1982,35 @@ export class MediaProxy {
           (count) => {
             written += count
           },
+          this.windowStallMs,
         )
-        if (written === 0) break
-        offset += written
+      } catch (error) {
+        if (abort.signal.aborted) return
+        broken = true
+        lastProblem = describeError(error)
       }
-    } catch (error) {
-      this.recordFailure(route.url, error, 'windowed range fetch failed')
-      if (!wroteHead) res.writeHead(502, { 'Access-Control-Allow-Origin': '*' })
-    } finally {
-      if (!res.writableEnded) res.end()
+      if (abort.signal.aborted || res.writableEnded || res.destroyed) return
+      offset += written
+      if (written > 0) {
+        failures = 0
+        lease?.markStreamSuccess()
+      }
+      if (wholeFile) break
+
+      if (!broken && written >= expected) continue
+      // Without a known length, a short window is the end of the file.
+      if (!broken && total === undefined) break
+
+      if (!broken) lastProblem = `window cut short at ${written} of ${expected} bytes`
+      failures += 1
+      if (failures > MAX_RESUME_ATTEMPTS) {
+        giveUp(undefined, lastProblem)
+        return
+      }
+      await delay(this.resumeDelayMs * failures)
     }
+
+    if (!res.writableEnded && !res.destroyed) res.end()
   }
 
   private async pump(
@@ -1892,13 +2018,30 @@ export class MediaProxy {
     res: http.ServerResponse,
     cancelled: () => boolean,
     onBytes: (count: number) => void,
+    /**
+     * Fail when upstream sends nothing for this long. Only the read is timed,
+     * never the wait for the client to drain: a paused player is not a stall.
+     */
+    stallMs?: number,
   ): Promise<void> {
     if (!response.body) return
     const reader = response.body.getReader()
 
+    const read = (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+      if (!stallMs) return reader.read()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const stalled = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`upstream sent nothing for ${Math.round(stallMs / 1000)}s`)),
+          stallMs,
+        )
+      })
+      return Promise.race([reader.read(), stalled]).finally(() => clearTimeout(timer))
+    }
+
     try {
       for (;;) {
-        const { done, value } = await reader.read()
+        const { done, value } = await read()
         if (done) return
         if (cancelled() || res.writableEnded) return
         if (!value) continue
