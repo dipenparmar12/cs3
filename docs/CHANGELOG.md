@@ -5,6 +5,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-18
+- `10:20` **feat(extensions)** : Installed (extensions, repositories), Browse (cards/list/table), Added by you and Hidden are now one shared `DataTable` (search, per-column filters, sorting, column choice, select all/invert); Built-in sources open from the ⋯ menu as a dialog; Show in inventory reveals the row; drawer text no longer squeezed.
+
 ## 2026-12-17
 - `19:35` **feat(extensions)** : Repository drawer picker: one header that changes with the selection (Install/Uninstall/Invert/Clear), no avatars, one-line descriptions, row buttons on the shared Button.
 - `19:31` **feat(extensions)** : Browse cards cut to name, two-line summary, language and one action; project/community links and first-run note moved into the repository drawer.

@@ -17,3 +17,4 @@ export { SelectionToolbar } from './SelectionToolbar';
 export { SelectMark } from './SelectMark';
 export { Chip, type ChipProps, type ChipSize } from './Chip';
 export { ChoiceCards, type ChoiceCardOption } from './ChoiceCards';
+export { DataTable, type DataColumn, type DataTableProps } from './DataTable';
