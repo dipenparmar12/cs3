@@ -105,6 +105,20 @@ test('a picked suggestion and unrelated rows cannot stop the walk, a matching pr
   assert.equal(state.peak, 8);
 });
 
+test('a shared title is not settled by a provider row with no year, only by one that names the picked year', async () => {
+  const { state, start } = fixture(1000);
+  state.matches.set('P970', 'ABC');
+  state.matches.set('P950', 'ABC (2008)');
+  const result = await start({ exact: { title: 'ABC', year: 2008, url: 'catalogue', ambiguous: true } });
+  // The year-less P970 answered in the first batch and did not end the walk.
+  assert.ok(state.calls.includes('P950'));
+  assert.ok(state.calls.length > 40);
+  assert.ok(state.calls.length < 90);
+  assert.equal(result.results[0].apiName, 'P950');
+  assert.equal(result.results[0].isExactMatch, true);
+  assert.equal(result.results.find((r) => r.apiName === 'P970')?.isPossibleMatch, true);
+});
+
 test('a repeat reuses completed results, but a changed revision, scope or adult gate invalidates them', async () => {
   const { state, start } = fixture(20);
   state.scoped = ['P1', 'P2'];

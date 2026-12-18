@@ -22,13 +22,13 @@ import type { SearchResponse } from '../types/api';
  *     would lose real results to protect against noise.
  */
 
-export type ResultGroupId = 'chosen' | 'matches' | 'other';
+export type ResultGroupId = 'chosen' | 'possible' | 'matches' | 'otherWorks' | 'other';
 
 export interface ResultGroup {
   id: ResultGroupId;
   label: string;
   items: SearchResponse[];
-  /** Whether the group starts open. Only `other` does not. */
+  /** Whether the group starts open. Only `otherWorks` and `other` do not. */
   defaultOpen: boolean;
 }
 
@@ -123,32 +123,53 @@ export function isRelevant(item: SearchResponse, query: string): boolean {
 
 export function groupResults(items: SearchResponse[], query: string): ResultGroup[] {
   const chosen: SearchResponse[] = [];
+  const possible: SearchResponse[] = [];
   const matches: SearchResponse[] = [];
+  const otherWorks: SearchResponse[] = [];
   const other: SearchResponse[] = [];
 
   for (const item of items) {
     // `isExactMatch` is set by the main process when the row is the work the
     // viewer selected from suggestions. That is a statement about identity, not
-    // about the text, so it outranks any title comparison.
+    // about the text, so it outranks any title comparison. The other two marks
+    // are the same kind of statement: "may be it" and "a namesake, not it".
     if (item?.isExactMatch) chosen.push(item);
+    else if (item?.isPossibleMatch) possible.push(item);
+    else if (item?.isOtherWork) otherWorks.push(item);
     else if (isRelevant(item, query)) matches.push(item);
     else other.push(item);
   }
 
   return [
     { id: 'chosen', label: 'Your selection', items: chosen, defaultOpen: true },
+    { id: 'possible', label: 'Same title, no year given', items: possible, defaultOpen: true },
     { id: 'matches', label: 'Matching results', items: matches, defaultOpen: true },
+    { id: 'otherWorks', label: 'Same title, other years', items: otherWorks, defaultOpen: false },
     { id: 'other', label: 'Also returned by these sources', items: other, defaultOpen: false },
   ].filter((group) => group.items.length > 0) as ResultGroup[];
+}
+
+/** Groups that start folded, behind a preview and a "Show all". */
+export function isFoldedGroup(id: ResultGroupId): boolean {
+  return id === 'other' || id === 'otherWorks';
+}
+
+/**
+ * Whether the selection holds only the catalogue's own row for the pick: no
+ * provider confirmed it. Opening that row still looks for sources by title
+ * and year, so the page says so rather than looking like a dead end.
+ */
+export function onlyCatalogueRow(group: ResultGroup): boolean {
+  return group.id === 'chosen' && group.items.every((item) => item.apiName === 'Catalogue');
 }
 
 /**
  * Whether a single group can be drawn as a bare grid without a section header.
  *
- * Non-matching results (`other`) must never bypass their collapsed disclosure,
+ * Non-matching results (`other`, `otherWorks`) must never bypass their collapsed disclosure,
  * even when they are the only group left (e.g. after filtering by a source
  * that returned only unrelated catalogue items).
  */
 export function isBareGroup(groups: readonly ResultGroup[]): boolean {
-  return groups.length === 1 && groups[0].id !== 'other';
+  return groups.length === 1 && !isFoldedGroup(groups[0].id);
 }

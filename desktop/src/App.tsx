@@ -8,6 +8,7 @@ import { Navbar } from './components/Navbar';
 import { MiniPlayerBar } from './components/player/MiniPlayerBar';
 import { ResumeLastMediaToast } from './components/player/ResumeLastMediaToast';
 import { pickStartupResumeCandidate } from './components/player/resumePrompt';
+import { pickedQueryText } from './utils/pickedTitle';
 import { useAdultMode } from './utils/useAdultMode';
 import type { OttCategoryState, OttPlatformSummary } from './views/OttPlatformView';
 import type { TorrentPlayRequest } from './views/TorrentView';
@@ -1196,7 +1197,9 @@ export const App: React.FC = () => {
     setPeopleSearch(null);
     setTrailerSearch(null);
     setSavedView(null);
-    setSearchQuery(query);
+    // A picked suggestion is searched by title but shown with its year, so the
+    // box keeps saying which work was asked for ("Dashavatar 2008").
+    setSearchQuery(options?.exact ? pickedQueryText(query, options.exact.year) : query);
     setSearch(null); // Instantly clear old search results
     // A new query is a new question, so the previous answer's filters,
     // disclosure state and opened pages say nothing about it.
