@@ -110,3 +110,46 @@ test('a restore keeps the newer copy of a search that exists on both sides', () 
   assert.equal(store.importAll([older, { nonsense: true }]), 0);
   assert.equal(store.get(kept.id)?.results.length, 2);
 });
+
+test('a saved search keeps which sources answered and how many rows each gave', () => {
+  const store = new SavedSearchStore(tempDir(), tick);
+  const summary = store.save({
+    query: 'green book',
+    results: [row('Green Book')],
+    providers: ['UHDMovies', 'MoviesBazaar'],
+    checked: 40,
+    picked: true,
+    sources: [
+      { name: 'UHDMovies', kind: 'provider', count: 4, state: 'ok' },
+      { name: 'MoviesBazaar', kind: 'provider', count: 0, state: 'ok' },
+      { name: 'Castle', kind: 'provider', count: 7, state: 'failed' },
+      { name: 'UHDMovies', kind: 'provider', count: 4, state: 'ok' },
+      { name: '', kind: 'provider', count: 1, state: 'ok' },
+      null,
+    ] as never,
+  })!;
+
+  const saved = store.get(summary.id)!;
+  // Zero-row answers are counted in `checked`, not listed; a failure has no rows.
+  assert.deepEqual(saved.sources, [
+    { name: 'UHDMovies', kind: 'provider', count: 4, state: 'ok' },
+    { name: 'Castle', kind: 'provider', count: 0, state: 'failed' },
+  ]);
+  assert.equal(saved.checked, 40);
+  assert.equal(saved.picked, true);
+  assert.equal(summary.sourceCount, 1);
+});
+
+test('a search saved before sources were kept reads back without them', () => {
+  const dir = tempDir();
+  fs.writeFileSync(
+    path.join(dir, 'saved-searches.json'),
+    JSON.stringify({ version: 1, searches: [{ id: 'old', query: 'dune', savedAt: 5, results: [row('Dune')], sources: 'junk', checked: -3 }] })
+  );
+  const store = new SavedSearchStore(dir, tick);
+  const saved = store.get('old')!;
+  assert.equal(saved.checked, undefined);
+  assert.equal(saved.picked, undefined);
+  assert.deepEqual(saved.providers, []);
+  assert.equal(store.list()[0].sourceCount, undefined);
+});
