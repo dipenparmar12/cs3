@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { Episode } from '../../types/api';
 import type { BatchLanguage } from '../../../electron/cs3/batchPlan';
@@ -52,8 +52,6 @@ export const LANGUAGE_OPTIONS: { value: BatchLanguage; label: string }[] = [
   { value: 'other', label: 'Other non-English' },
 ];
 
-const ROW_LANGUAGE_OPTIONS = [{ value: '', label: 'Default' }, ...LANGUAGE_OPTIONS];
-
 /** An ISO air date shown as its day; anything else as the provider gave it. */
 const shortDate = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : date);
 
@@ -86,6 +84,10 @@ export const EpisodePicker: React.FC<{
   onLanguageChange: (next: Map<string, BatchLanguage>) => void;
   /** Each episode's state in Downloads, by `episodeKey`. */
   statuses?: ReadonlyMap<string, EpisodeDownloadStatus>;
+  /** The panel's defaults, named in each row's "Default" so it says what it means. */
+  defaults?: { quality: number; language: BatchLanguage };
+  /** Opened from one episode's button: that row is shown and scrolled into view. */
+  focusKey?: string;
   disabled?: boolean;
 }> = ({
   episodes,
@@ -97,20 +99,55 @@ export const EpisodePicker: React.FC<{
   language,
   onLanguageChange,
   statuses,
+  defaults,
+  focusKey,
   disabled,
 }) => {
   const [query, setQuery] = useState('');
+  const listRef = useRef<HTMLDivElement | null>(null);
   const [showDetails, setShowDetails] = useState(true);
   const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const hasDescriptions = useMemo(() => episodes.some((e) => Boolean(e.description?.trim())), [episodes]);
   const [range, setRange] = useState('');
   const [rangeNote, setRangeNote] = useState<string | null>(null);
-  const [pages, setPages] = useState<Record<number, number>>({});
   const groups = useMemo(() => groupBySeason(episodes), [episodes]);
+  // A focused episode past the first page opens enough pages to show it.
+  const [pages, setPages] = useState<Record<number, number>>(() => {
+    for (const group of groups) {
+      const index = group.episodes.findIndex((e) => episodeKey(e) === focusKey);
+      if (index >= ROWS_PER_PAGE) return { [group.season]: Math.ceil((index + 1) / ROWS_PER_PAGE) };
+    }
+    return {};
+  });
+  const total = episodes.length;
+  const multiSeason = groups.length > 1;
   const shown = useMemo(() => filterEpisodes(groups, query), [groups, query]);
   const [open, setOpen] = useState<Set<number>>(() => new Set([activeSeason]));
   // A filter opens what it found; clearing it restores the folds.
   const isOpen = (season: number) => Boolean(query.trim()) || open.has(season);
+
+  useEffect(() => {
+    if (!focusKey) return;
+    // Scrolls the list alone: scrollIntoView would also scroll the dialog and
+    // push the defaults above out of sight.
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>(`[data-episode-key="${CSS.escape(focusKey)}"]`);
+    if (list && row) {
+      const offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      list.scrollTop += offset - list.clientHeight / 3;
+    }
+    // Once, on opening: later ticks must not pull the list back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const defaultQualityLabel = defaults
+    ? `Default (${QUALITY_OPTIONS.find((o) => o.value === String(defaults.quality))?.label ?? 'Best'})`
+    : 'Default';
+  const defaultLanguageLabel = defaults
+    ? `Default (${LANGUAGE_OPTIONS.find((o) => o.value === defaults.language)?.label ?? 'Any language'})`
+    : 'Default';
+  const rowQualityOptions = [{ value: '', label: defaultQualityLabel }, ...QUALITY_OPTIONS.slice(1)];
+  const rowLanguageOptions = [{ value: '', label: defaultLanguageLabel }, ...LANGUAGE_OPTIONS];
 
   const setAll = (on: boolean) => {
     const next = new Set(selected);
@@ -166,16 +203,21 @@ export const EpisodePicker: React.FC<{
   return (
     <div className="episode-picker">
       <div className="episode-picker__toolbar">
-        <SearchInput
-          variant="compact"
-          value={query}
-          onChange={setQuery}
-          label="Find an episode"
-          placeholder="Find an episode: 3, s2, s2e3 or a name"
-          meta={query ? `${shown.reduce((n, g) => n + g.episodes.length, 0)} shown` : undefined}
-        />
+        {total > 12 && (
+          <SearchInput
+            variant="compact"
+            value={query}
+            onChange={setQuery}
+            label="Find an episode"
+            placeholder="Find an episode: 3, s2, s2e3 or a name"
+            meta={query ? `${shown.reduce((n, g) => n + g.episodes.length, 0)} shown` : undefined}
+          />
+        )}
+        <span className="episode-picker__summary" role="status">
+          {selected.size} of {total} ticked
+        </span>
         <Button size="compact" variant="ambient" disabled={disabled} onClick={() => setAll(true)}>
-          Select all{query ? ' shown' : ''}
+          {query ? 'Select all shown' : multiSeason ? 'Select all seasons' : 'Select all'}
         </Button>
         <Button size="compact" variant="ambient" disabled={disabled} onClick={() => setAll(false)}>
           None
@@ -200,12 +242,16 @@ export const EpisodePicker: React.FC<{
             Missing only ({missingCount})
           </Button>
         )}
-        <Button size="compact" variant="ambient" onClick={() => setOpen(new Set(groups.map((g) => g.season)))}>
-          Expand all
-        </Button>
-        <Button size="compact" variant="ambient" onClick={() => setOpen(new Set())}>
-          Collapse all
-        </Button>
+        {multiSeason && (
+          <>
+            <Button size="compact" variant="ambient" onClick={() => setOpen(new Set(groups.map((g) => g.season)))}>
+              Expand all
+            </Button>
+            <Button size="compact" variant="ambient" onClick={() => setOpen(new Set())}>
+              Collapse all
+            </Button>
+          </>
+        )}
         {hasDescriptions && (
           <Button
             size="compact"
@@ -258,35 +304,37 @@ export const EpisodePicker: React.FC<{
         />
       </div>
 
-      <form
-        className="episode-picker__range"
-        onSubmit={(event) => {
-          event.preventDefault();
-          applyRange();
-        }}
-      >
-        <Input
-          size="compact"
-          value={range}
-          onChange={(e) => {
-            setRange(e.target.value);
-            setRangeNote(null);
+      {total > 24 && (
+        <form
+          className="episode-picker__range"
+          onSubmit={(event) => {
+            event.preventDefault();
+            applyRange();
           }}
-          aria-label="Add a range of episodes"
-          placeholder={`Add a range: 25-100 (season ${activeSeason}), s1e5-s2e3 or s2-s4`}
-          disabled={disabled}
-        />
-        <Button size="compact" type="submit" disabled={disabled || !range.trim()}>
-          Add range
-        </Button>
-        {rangeNote && (
-          <span className="episode-picker__range-note" role="status">
-            {rangeNote}
-          </span>
-        )}
-      </form>
+        >
+          <Input
+            size="compact"
+            value={range}
+            onChange={(e) => {
+              setRange(e.target.value);
+              setRangeNote(null);
+            }}
+            aria-label="Add a range of episodes"
+            placeholder={`Add a range: 25-100 (season ${activeSeason}), s1e5-s2e3 or s2-s4`}
+            disabled={disabled}
+          />
+          <Button size="compact" type="submit" disabled={disabled || !range.trim()}>
+            Add range
+          </Button>
+          {rangeNote && (
+            <span className="episode-picker__range-note" role="status">
+              {rangeNote}
+            </span>
+          )}
+        </form>
+      )}
 
-      <div className="episode-picker__list">
+      <div className="episode-picker__list" ref={listRef}>
         {shown.length === 0 && <p className="settings-note">No episode matches “{query}”.</p>}
         {shown.map((group) => {
           const state = seasonState(group, selected);
@@ -334,7 +382,11 @@ export const EpisodePicker: React.FC<{
                     const long = Boolean(description && description.length > LONG_DESCRIPTION);
                     const full = unfolded.has(key);
                     return (
-                      <li key={key} className="episode-picker__row">
+                      <li
+                        key={key}
+                        data-episode-key={key}
+                        className={`episode-picker__row${key === focusKey ? ' episode-picker__row--focus' : ''}`}
+                      >
                         <div className="episode-picker__main">
                           <Checkbox
                             label={
@@ -391,7 +443,7 @@ export const EpisodePicker: React.FC<{
                               else next.set(key, Number(e.target.value));
                               onQualityChange(next);
                             }}
-                            options={QUALITY_OPTIONS}
+                            options={rowQualityOptions}
                           />
                           <Select
                             size="compact"
@@ -404,7 +456,7 @@ export const EpisodePicker: React.FC<{
                               else next.set(key, e.target.value as BatchLanguage);
                               onLanguageChange(next);
                             }}
-                            options={ROW_LANGUAGE_OPTIONS}
+                            options={rowLanguageOptions}
                           />
                         </div>
                       </li>

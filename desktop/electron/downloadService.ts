@@ -14,6 +14,11 @@ import {
 import { formatInfoFileSize } from '../src/utils/format.ts';
 import { historyEventForTask } from '../src/utils/historyEvent.ts';
 import type { DatastoreManager } from './datastore';
+import {
+  clampConcurrency,
+  DEFAULT_DOWNLOAD_CONCURRENCY,
+  DOWNLOAD_CONCURRENCY_KEY,
+} from './download/concurrency.ts';
 import type { Aria2Engine } from './aria2Engine';
 import { MediaDownloadResolver } from './mediaDownloadResolver';
 import { YtDlpEngine } from './ytdlpEngine';
@@ -56,12 +61,6 @@ const log = scopedLogger('download');
  * and reports progress the same way.
  */
 
-/**
- * Transfers running at once. A season batch queues dozens of episodes; starting
- * them all would open dozens of swarms and split the bandwidth so finely that
- * nothing finishes.
- */
-const MAX_CONCURRENT_DOWNLOADS = 3;
 
 /**
  * Progress alone is written to disk at most this often (AUDIT-0020). Every
@@ -137,7 +136,33 @@ export class DownloadService {
     this.datastore = datastore;
     this.aria2 = aria2;
     this.resolver = new MediaDownloadResolver(aria2);
+    this.maxConcurrent = clampConcurrency(
+      datastore.getInt(DOWNLOAD_CONCURRENCY_KEY, DEFAULT_DOWNLOAD_CONCURRENCY, true)
+    );
     this.loadQueueFromStorage();
+  }
+
+  /**
+   * Transfers running at once (Downloads at once, 1 to 6, default 3). A season
+   * batch queues dozens of episodes; starting them all would open dozens of
+   * swarms and split the bandwidth so finely that nothing finishes.
+   */
+  private maxConcurrent: number;
+
+  public getMaxConcurrent(): number {
+    return this.maxConcurrent;
+  }
+
+  /**
+   * Raising the limit starts waiting tasks at once. Lowering it stops nothing:
+   * transfers already running finish, and no new one starts until the count
+   * is under the new limit.
+   */
+  public setMaxConcurrent(value: number): number {
+    this.maxConcurrent = clampConcurrency(value);
+    this.datastore.setInt(DOWNLOAD_CONCURRENCY_KEY, this.maxConcurrent, true);
+    this.pump();
+    return this.maxConcurrent;
   }
 
   public setContentService(contentService: ContentService): void {
@@ -372,7 +397,7 @@ export class DownloadService {
 
   /** Promotes queued tasks into running ones while there is capacity. */
   private pump(): void {
-    let free = MAX_CONCURRENT_DOWNLOADS - this.activeCount();
+    let free = this.maxConcurrent - this.activeCount();
     if (free <= 0) return;
 
     for (const task of this.queue.values()) {

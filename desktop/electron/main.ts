@@ -6430,6 +6430,17 @@ ipcMain.handle('download:setDeletePreference', async (_, preference: DeletePrefe
   return { ok: true, preference };
 });
 
+// Downloads at once (1 to 6). The bulk episode panel shows and sets it.
+ipcMain.handle('download:getConcurrency', async () => ({
+  ok: true,
+  concurrency: downloadService.getMaxConcurrent(),
+}));
+
+ipcMain.handle('download:setConcurrency', async (_, value: number) => ({
+  ok: true,
+  concurrency: downloadService.setMaxConcurrent(value),
+}));
+
 ipcMain.handle('download:getConfirmPreference', async () => {
   const stored = datastore.getString(DOWNLOAD_CONFIRM_KEY, 'immediate', true);
   const preference: DownloadConfirmPreference = stored === 'ask' ? 'ask' : 'immediate';
