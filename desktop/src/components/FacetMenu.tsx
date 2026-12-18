@@ -32,6 +32,12 @@ export interface FacetOption {
   label: string;
   /** How many rows this option would leave. Hidden when undefined. */
   count?: number;
+  /**
+   * A flag or a small icon drawn before the label, so a long list (forty
+   * languages, a dozen content types) is scanned by shape before it is read.
+   * The trigger shows it too when this is the one value chosen.
+   */
+  icon?: React.ReactNode;
 }
 
 interface CommonProps {
@@ -104,6 +110,12 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
     close(true);
   };
 
+  const triggerIcon = (() => {
+    if (!active) return icon;
+    const only = props.multiple ? (props.value.length === 1 ? props.value[0] : null) : props.value;
+    return (only !== null && options.find((option) => option.value === only)?.icon) || icon;
+  })();
+
   const triggerText = (() => {
     if (!active) return label;
     if (props.multiple) {
@@ -138,7 +150,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
     }
   };
 
-  const row = (value: string | null, text: string, count?: number) => {
+  const row = (value: string | null, text: string, count?: number, optionIcon?: React.ReactNode) => {
     const on = value === null ? !active : selected.has(value);
     return (
       <button
@@ -150,7 +162,10 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
         className={`facet__option${on ? ' facet__option--on' : ''}`}
         onClick={() => choose(value)}
       >
-        <span className="facet__tick">{on && <Check size={11} strokeWidth={3} />}</span>
+        <span className={`facet__tick${props.multiple ? ' facet__tick--box' : ''}`}>
+          {on && <Check size={props.multiple ? 10 : 11} strokeWidth={3} />}
+        </span>
+        {optionIcon ? <span className="facet__icon">{optionIcon}</span> : null}
         <span className="facet__label">{text}</span>
         {count !== undefined && <span className="facet__count">{count}</span>}
       </button>
@@ -180,7 +195,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
         aria-haspopup="listbox"
         title={title ?? label}
       >
-        {icon}
+        {triggerIcon ? <span className="facet__icon">{triggerIcon}</span> : null}
         <span className="facet__value">{triggerText}</span>
         {active ? (
           // Clearing is the most likely next action once a facet is set, so it
@@ -241,7 +256,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
           ) : (
             <>
               {row(null, allLabel ?? `All ${label.toLowerCase()}`)}
-              {shown.map((option) => row(option.value, option.label, option.count))}
+              {shown.map((option) => row(option.value, option.label, option.count, option.icon))}
               {shown.length === 0 && <p className="facet__empty">Nothing matches.</p>}
             </>
           )}

@@ -15,6 +15,7 @@
 import React from 'react';
 import { FacetMenu } from '../FacetMenu';
 import { BROWSE_STATE_OPTIONS } from './extensionFacets';
+import { categoryIcon, contentIcon, languageIcon } from './facetIcons';
 import type { useExtensionFilters } from './useExtensionFilters';
 
 type Filters = ReturnType<typeof useExtensionFilters>;
@@ -33,21 +34,21 @@ export const ExtensionFilterMenus: React.FC<{ filters: Filters }> = ({ filters }
       label="Language"
       value={[...filters.languages]}
       onChange={(values) => filters.setLanguages(new Set(values))}
-      options={filters.facets.languages}
+      options={filters.facets.languages.map((option) => ({ ...option, icon: languageIcon(option.value, 15) }))}
     />
     <FacetMenu
       multiple
       label="Category"
       value={[...filters.categories]}
       onChange={(values) => filters.setCategories(new Set(values))}
-      options={filters.facets.categories}
+      options={filters.facets.categories.map((option) => ({ ...option, icon: categoryIcon(option.value) }))}
     />
     <FacetMenu
       multiple
       label="Content"
       value={[...filters.tags]}
       onChange={(values) => filters.setTags(new Set(values))}
-      options={filters.facets.tags}
+      options={filters.facets.tags.map((option) => ({ ...option, icon: contentIcon(option.value) }))}
     />
   </>
 );
