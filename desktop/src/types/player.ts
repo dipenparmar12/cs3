@@ -80,6 +80,8 @@ export interface StoredPlayerPreferences {
   subtitleBackground: 'none' | 'shadow' | 'outline' | 'box';
   subtitleWeight: 'normal' | 'bold';
   subtitlePosition: number;
+  /** Where across the frame cues sit, 0 (left) to 1 (right); 0.5 is centred. */
+  subtitlePositionX?: number;
   floatingMode: 'mini' | 'floating' | 'pip' | 'background';
   backgroundPlayback: 'continue' | 'audio-only' | 'pause';
   alwaysOnTop: boolean;
