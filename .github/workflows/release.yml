@@ -168,6 +168,10 @@ jobs:
       # A variable by design (docs/release/distribution.md); the secret of the
       # same name is read too, since it was set as one on 2026-12-12.
       CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL || secrets.CS3_ANALYTICS_URL }}
+      # Community source ratings (tools/community/README.md): both variables,
+      # since the publishable key only allows the two schema.sql functions.
+      CS3_COMMUNITY_URL: ${{ vars.CS3_COMMUNITY_URL }}
+      CS3_COMMUNITY_KEY: ${{ vars.CS3_COMMUNITY_KEY }}
       CS3_BUILD_ID: ${{ github.sha }}
       # A tag push, or a beta that release.yml publishes (beta.yml calls it with publish).
       CS3_DISTRIBUTION_CHANNEL: ${{ (github.ref_type == 'tag' || inputs.publish) && 'github_release' || '' }}

@@ -114,6 +114,13 @@ import type {
   RankingCriterionInfo,
 } from '../src/types/analytics';
 import type {
+  CommunityContentKind,
+  CommunitySettings,
+  CommunityState,
+  DownReason,
+  RateResult,
+} from '../src/types/community';
+import type {
   AvailableUpdate,
   IgnoredExtensionUpdate,
   UpdateCheckResult,
@@ -1651,6 +1658,32 @@ export interface CloudStreamElectronAPI {
     error?: string;
   }) => Promise<Envelope>;
 
+  // Community source ratings (issue #38)
+  getCommunityState: () => Promise<Envelope & { state: CommunityState }>;
+  setCommunitySettings: (
+    next: Partial<CommunitySettings>
+  ) => Promise<Envelope & { settings: CommunitySettings }>;
+  /**
+   * One thumbs vote on a provider for a work. `work` identifies the title on
+   * this machine only (it is stored hashed and never sent). Counts locally at
+   * once; shared only while the viewer shares.
+   */
+  rateSource: (input: {
+    provider: string;
+    work: string;
+    vote: 'up' | 'down';
+    reason?: DownReason;
+    content?: CommunityContentKind;
+  }) => Promise<RateResult>;
+  getSourceRating: (provider: string, work: string) => Promise<Envelope & { vote: 'up' | 'down' | null }>;
+  /** What the player inferred: watched a while, left quickly, or was the wrong media. */
+  observeSourceUse: (
+    provider: string,
+    signal: 'engaged' | 'abandoned' | 'clip',
+    content?: CommunityContentKind
+  ) => Promise<Envelope>;
+  resetCommunity: (kind: 'identity' | 'local') => Promise<Envelope & { state?: CommunityState }>;
+
   // Extensions
   discoverRepositories: () => Promise<{ addresses: string[]; stale: boolean }>;
   getOfficialRepositories: () => Promise<OfficialRepository[]>;
@@ -2698,6 +2731,14 @@ const api: CloudStreamElectronAPI = {
   resetProviderAnalytics: (provider) => ipcRenderer.invoke('analytics:reset', provider),
   applyProviderAutoEnable: () => ipcRenderer.invoke('analytics:applyAutoEnable'),
   recordProviderOutcome: (input) => ipcRenderer.invoke('analytics:observe', input),
+
+  getCommunityState: () => ipcRenderer.invoke('community:getState'),
+  setCommunitySettings: (next) => ipcRenderer.invoke('community:setSettings', next),
+  rateSource: (input) => ipcRenderer.invoke('community:rate', input),
+  getSourceRating: (provider, work) => ipcRenderer.invoke('community:hasRated', provider, work),
+  observeSourceUse: (provider, signal, content) =>
+    ipcRenderer.invoke('community:observe', provider, signal, content),
+  resetCommunity: (kind) => ipcRenderer.invoke('community:reset', kind),
 
   discoverRepositories: () => ipcRenderer.invoke('extension:discoverRepositories'),
   getOfficialRepositories: () => ipcRenderer.invoke('extension:getOfficialRepositories'),
