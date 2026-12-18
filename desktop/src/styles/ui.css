@@ -1093,6 +1093,9 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .dt__card .dt__item-meta { flex-direction: column; align-items: flex-start; gap: 0.15rem; }
 .dt__card .dt__item-field em { font-style: normal; color: var(--text-subtle); margin-right: 0.4rem; }
 .dt__item.dt__row--picked, .dt__card.dt__row--picked { background: var(--accent-bg); }
+/* The open row (its details are showing), as the table marks it. */
+.dt__card.dt__row--active { border-color: var(--accent-primary); box-shadow: inset 0 0 0 1px var(--accent-primary); }
+.dt__item.dt__row--active { box-shadow: inset 3px 0 0 var(--accent-primary); }
 .dt__empty { padding: 1.5rem; text-align: center; color: var(--text-subtle); margin: 0; }
 .dt__note { display: block; max-width: 11rem; padding: 0; border: 0; background: none; font: inherit; font-size: 0.76rem; color: var(--text-subtle); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dt__note:hover { color: var(--text-muted); }

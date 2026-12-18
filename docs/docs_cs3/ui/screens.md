@@ -56,9 +56,9 @@ Show in Folder/Play here/open media details/copy debug info; batch rows with Can
 Dialogs: `DownloadConfirmDialog`, `DeleteDownloadDialog`.
 
 ## Extensions (`components/extensions/ExtensionsScreen.tsx`)
-`JobsTray` always on top. Tabs: **Installed** (`SourceTree` of repository ▸ extension ▸ provider with enable switches,
-`FilterBar`, `BulkActionBar`, provenance and compatibility panels), **Browse** (`RepositoryCatalog` with a full-width listing panel;
-`ExtensionCatalog`), **Built-in Sources** (`BuiltInSources`: native providers, Stremio addons, Jellyfin/Emby), **Updates**
+`JobsTray` always on top. Tabs: **Installed** (Extensions | Repositories `DataTable`s with the docked `EntityInspector`),
+**Browse** (`RepositoryCatalog`: Catalogue | Added by you switch, one `DataTable` whose Filters row holds `ExtensionFilterMenus`;
+details drawer with `ExtensionCatalog`; every tab's filters share `extensionFacets.ts`), **Built-in Sources** (`BuiltInSources`: native providers, Stremio addons, Jellyfin/Emby), **Updates**
 (`ExtensionUpdates`: check, update one/all, policy). Search reaches through a repository to its extensions/providers.
 
 ## Streaming service page (`OttPlatformView.tsx`)

@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, ExternalLink, Toggle } from './primitives';
-import { Button } from '../ui';
+import { Button, SearchInput } from '../ui';
 import { ExtensionCatalog } from './ExtensionCatalog';
 import {
   extensionTarget,
@@ -286,13 +286,14 @@ export const EntityInspector: React.FC<{
             ))}
           </div>
           {plugins.length > 6 ? (
-            <input
-              className="ui-input ui-input--compact ext-inspector__search"
-              type="search"
-              aria-label="Search this repository"
-              placeholder="Search…"
+            // The design system's search field, scoped to this repository's list.
+            <SearchInput
+              className="ext-inspector__search"
+              variant="compact"
+              label="Search this repository"
+              placeholder="Search this repository"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={setSearch}
             />
           ) : null}
         </div>
