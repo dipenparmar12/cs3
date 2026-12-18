@@ -11,6 +11,7 @@ import {
   rangeKeys,
   setForSelected,
   groupBySeason,
+  initialSelection,
   seasonState,
   toggleSeason,
 } from './episodeSelection.ts';
@@ -144,4 +145,22 @@ test('a filter also finds an episode by words of its description', () => {
   ] as Episode[];
   const found = filterEpisodes(groupBySeason(withDesc), 'lake house');
   assert.deepEqual(found.flatMap((g) => g.episodes.map((e) => e.episode)), [1]);
+});
+
+test('the panel opens on the season on screen, or on one episode from its own button', () => {
+  // Campus Drivers: six episodes in season 1, one in season 2.
+  const campus = [1, 2, 3, 4, 5, 6].map((n) => ep(1, n)).concat(ep(2, 1));
+  assert.deepEqual([...initialSelection(campus, { season: 1 })].sort(), ['1:1', '1:2', '1:3', '1:4', '1:5', '1:6']);
+  assert.deepEqual([...initialSelection(campus, { season: 2 })], ['2:1']);
+  assert.deepEqual([...initialSelection(campus, { season: 1, episodeKey: '1:4' })], ['1:4']);
+});
+
+test('the panel never opens with nothing ticked', () => {
+  const campus = [ep(1, 1), ep(1, 2), ep(2, 1)];
+  // A season tab that lists nothing ticks every episode instead.
+  assert.equal(initialSelection(campus, { season: 9 }).size, 3);
+  // An episode key the list no longer has falls back to the season.
+  assert.deepEqual([...initialSelection(campus, { season: 2, episodeKey: '3:7' })], ['2:1']);
+  // An empty title is the only empty answer.
+  assert.equal(initialSelection([], { season: 1 }).size, 0);
 });

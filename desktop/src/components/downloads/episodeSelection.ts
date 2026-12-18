@@ -246,3 +246,21 @@ export function missingEpisodes(episodes: Episode[], statuses: ReadonlyMap<strin
     return status === undefined || status === 'failed' || status === 'missing';
   });
 }
+
+/**
+ * What the download panel opens with ticked. From an episode's own download
+ * button: that episode alone. From the title's Download button: the season on
+ * screen, or, when that season lists nothing (a stale tab, a provider that
+ * numbers seasons from 0), every episode, so the panel never opens on an
+ * empty selection with a disabled Download.
+ */
+export function initialSelection(
+  episodes: Episode[],
+  options: { season: number; episodeKey?: string }
+): Set<string> {
+  if (options.episodeKey && episodes.some((e) => episodeKey(e) === options.episodeKey)) {
+    return new Set([options.episodeKey]);
+  }
+  const season = episodes.filter((e) => (e.season ?? 1) === options.season);
+  return new Set((season.length > 0 ? season : episodes).map((e) => episodeKey(e)));
+}
