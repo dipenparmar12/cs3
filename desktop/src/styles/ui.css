@@ -1135,3 +1135,26 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ext-browse-table { display: flex; flex-direction: column; min-height: 22rem; max-height: 70vh; }
 .ext-browse-table--short { min-height: 12rem; max-height: 40vh; }
 .ext-excluded--table { display: flex; flex-direction: column; height: calc(100vh - 15rem); min-height: 22rem; }
+
+/* Inspector: two-line identity (chips), tighter rhythm, visible About toggle */
+.ext-inspector__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-width: 0; }
+.ext-chip {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 0.12rem 0.5rem;
+  border: 1px solid var(--control-border); border-radius: 999px; background: var(--control-bg);
+  color: var(--text-muted); font: inherit; font-size: 0.72rem; line-height: 1.4; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.ext-chip--link { cursor: pointer; color: var(--accent-light); border-color: var(--accent-bg, var(--control-border)); }
+.ext-chip--link:hover { text-decoration: underline; }
+.ext-chip--link:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.ext-chip--quiet { background: transparent; border-style: dashed; color: var(--text-subtle); }
+.ext-chip--warn { color: var(--status-warning, #b45309); border-color: currentColor; background: transparent; }
+.ext-inspector__about { padding-top: 0.15rem; }
+.ext-inspector__about .ext-section-toggle {
+  display: flex; width: 100%; margin: 0; padding: 0.4rem 0.45rem; gap: 0.35rem;
+  border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text-main);
+}
+.ext-inspector__about .ext-section-toggle:hover { background: var(--control-bg); }
+.ext-inspector__about .ext-drawer__facts { margin-top: 0.5rem; }
+.ext-workspace.ext-workspace--inspecting { grid-template-columns: minmax(0, 1fr) minmax(19rem, 25rem); }
+.ext-workspace__main .dt__table td:nth-child(3), .ext-workspace__main .dt__table th:nth-child(3) { min-width: 8rem; }
