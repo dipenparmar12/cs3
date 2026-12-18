@@ -20,6 +20,8 @@ import {
   isBitmapSubtitleTrack,
   subtitleCssVariables,
   subtitleMpvProperties,
+  subtitlePreferencesFromStyle,
+  subtitleStyleFromPreferences,
   type SubtitleStyle,
 } from './subtitleStyle.ts';
 
@@ -133,9 +135,13 @@ test('boxOpacity scales both CSS rgba alpha and mpv hex alpha', () => {
   assert.equal(mpv['sub-back-color'], '#80000000');
 });
 
-test('horizontalAlign reaches both CSS and mpv', () => {
-  assert.equal(subtitleCssVariables(style({ horizontalAlign: 'left' }))['--cue-align'], 'left');
-  assert.equal(subtitleMpvProperties(style({ horizontalAlign: 'left' }))['sub-align-x'], 'left');
+test('the horizontal placement reaches both CSS and mpv', () => {
+  assert.equal(subtitleCssVariables(style({ positionX: 0 }))['--cue-align'], 'left');
+  assert.equal(subtitleMpvProperties(style({ positionX: 0 }))['sub-align-x'], 'left');
+  assert.equal(subtitleCssVariables(style({ positionX: 1 }))['--cue-align'], 'right');
+  assert.equal(subtitleMpvProperties(style({ positionX: 1 }))['sub-align-x'], 'right');
+  assert.equal(subtitleCssVariables(style())['--cue-align'], 'center');
+  assert.equal(subtitleMpvProperties(style())['sub-align-x'], 'center');
 });
 
 test('all 4 subtitle presets produce distinct styles', () => {
@@ -150,4 +156,16 @@ test('bitmap and ASS subtitle track detection identifies constrained formats', (
   assert.equal(isBitmapSubtitleTrack('English (SRT)'), false);
   assert.equal(isAssSubtitleTrack('Japanese [ASS]'), true);
   assert.equal(isAssSubtitleTrack('English.vtt'), false);
+});
+
+test('a stored style reads back with its placement, both axes', () => {
+  // The horizontal placement used to be dropped by every reader, so saving any
+  // other setting sent a left-placed line back to the centre.
+  const stored = subtitlePreferencesFromStyle(style({ position: 40, positionX: 0.2, color: '#f2e14c' }));
+  const read = subtitleStyleFromPreferences(stored);
+  assert.equal(read.positionX, 0.2);
+  assert.equal(read.position, 40);
+  assert.equal(read.color, '#f2e14c');
+  assert.equal(subtitleStyleFromPreferences({}).positionX, 0.5);
+  assert.equal(subtitleStyleFromPreferences(null).position, 0);
 });
