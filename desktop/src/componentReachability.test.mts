@@ -53,6 +53,11 @@ const ALLOWED_ORPHANS = new Map<string, string>([
     'Superseded by SearchScopePicker, which is the one that enforces `effectivelyEnabled` rather ' +
       'than the provider’s own switch — see the extensions-screen notes in AGENTS.md.',
   ],
+  [
+    'components/feedback/SourceRating.tsx',
+    'Thumbs control for community source ratings (#38). It goes into the player once the source ' +
+      'recovery work (PR 72) lands, because both change the same source rows. Remove this entry then.',
+  ],
 ]);
 
 /** Every `.tsx` under `src`, relative to `src`. */
