@@ -50,6 +50,8 @@
  * away hours of a download and reads as the app being unable to resume at all.
  */
 
+import { videoContainerOf } from '../../src/utils/mediaContainers.ts';
+
 export interface ResumeEvidence {
   /** Bytes already written to the `.part` file. */
   partialBytes: number;
@@ -260,12 +262,7 @@ export function planResume(evidence: ResumeEvidence): ResumeDecision {
  * links, which is the failure mode that makes a safety check get switched off.
  */
 export function containerFromUrl(url: string): string | null {
-  const withoutQuery = url.split(/[?#]/)[0];
-  const match = /\.([a-z0-9]{2,5})$/i.exec(withoutQuery);
-  if (!match) return null;
-  const extension = match[1].toLowerCase();
-  const known = ['mkv', 'mp4', 'avi', 'mov', 'webm', 'ts', 'm4v', 'flv', 'wmv', 'mpg', 'mpeg'];
-  return known.includes(extension) ? extension : null;
+  return videoContainerOf(url);
 }
 
 /**
