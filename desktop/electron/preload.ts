@@ -1145,6 +1145,8 @@ export interface CloudStreamElectronAPI {
         floatWhenAway: boolean;
         /** Mouse wheel scroll action in player: 'volume' (default) or 'seek' (timeline). */
         wheelAction?: 'volume' | 'seek';
+        /** Whether a video starts at the last volume or muted. */
+        startVolume?: 'last' | 'muted';
       };
     }
   >;
@@ -1164,6 +1166,7 @@ export interface CloudStreamElectronAPI {
     alwaysOnTop?: boolean;
     floatWhenAway?: boolean;
     wheelAction?: 'volume' | 'seek';
+    startVolume?: 'last' | 'muted';
   }) => Promise<Envelope>;
   onPlayerPreferencesChanged: (
     callback: (preferences: StoredPlayerPreferences) => void
