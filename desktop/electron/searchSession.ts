@@ -178,6 +178,18 @@ export class SearchSession {
   private emptyReason: string | undefined;
   private emitTimer: NodeJS.Timeout | null = null;
   private emittedCollectedCount = 0;
+  /** Providers this search may ask, in the order the walk asks them. */
+  private walkOrder: string[] = [];
+  /** Providers handed to a batch, by the main walk or a widening. */
+  private scheduled = new Set<string>();
+  /** Widenings asked for while the search runs; the search ends after them. */
+  private extraWalks: Promise<void>[] = [];
+  private walkInitial = 0;
+  /** How many providers the walk may ask; a widening raises it mid-walk. */
+  private walkLimit = 0;
+  private mainWalking = false;
+  /** The viewer asked for more: nothing automatic cuts this search short now. */
+  private widened = false;
 
   constructor(id: string, query: string, options: SearchOptions, deps: SessionDependencies, previous?: SearchSession) {
     this.id = id;
@@ -307,6 +319,9 @@ export class SearchSession {
         this.runIndexers(plan.indexers.filter((id) => !this.answers.has(`indexer:${id}`))),
         this.runCatalogues(plan.catalogues),
       ]);
+      // A widening asked for mid-search is part of this search: it finishes
+      // when they do. Checked again after each, since one may start another.
+      while (this.extraWalks.length) await this.extraWalks.shift();
     } catch (error) {
       // A failure here is the orchestration failing, not a source: it still has
       // to reach the user as a terminal snapshot rather than a silent stall.
@@ -429,21 +444,95 @@ export class SearchSession {
       if (order.length % initial === initial - 1 && native < natives.length) order.push(natives[native++]);
     }
     order.push(...natives.slice(native));
-    let first = true;
-    await walkDiscovery({
-      batches: planDiscoveryWalk({ ranked: order, preferred: [], firstBatch: initial }),
-      maximum: limit,
-      budgetMs: automatic || requested === 'scroll' ? AUTOMATIC_SEARCH_MS : Infinity,
+    this.walkOrder = order;
+    this.walkInitial = initial;
+    this.walkLimit = limit;
+    this.mainWalking = true;
+    const session = this;
+    let walked: Awaited<ReturnType<typeof walkDiscovery>> | undefined;
+    try {
+      walked = await walkDiscovery({
+        batches: planDiscoveryWalk({ ranked: order, preferred: [], firstBatch: initial }),
+        // Read before every batch, so a widening mid-search moves them.
+        get maximum() { return session.walkLimit; },
+        get budgetMs() { return session.widened || !(automatic || requested === 'scroll') ? Infinity : AUTOMATIC_SEARCH_MS; },
+        now: Date.now,
+        verifiedFound: () => !this.widened && enough(),
+        signal: this.controller.signal,
+        runBatch: (batch) => this.runBatch(batch),
+      });
+    } finally {
+      this.mainWalking = false;
+    }
+    // A widening that landed as the walk was ending still gets its providers.
+    const owed = this.walkLimit - walked.asked.length;
+    if (this.widened && owed > 0) this.startExtraWalk(owed);
+  }
+
+  private firstBatch = true;
+
+  private async runBatch(batch: string[]): Promise<void> {
+    // A widening may already have taken some of these.
+    const fresh = batch.filter((name) => !this.scheduled.has(name));
+    if (!fresh.length) return;
+    for (const name of fresh) {
+      this.scheduled.add(name);
+      this.outcomes.set(`provider:${name}`, pending(name, name, 'provider'));
+    }
+    this.emit(this.firstBatch);
+    this.firstBatch = false;
+    await this.runProviders(fresh);
+  }
+
+  /**
+   * Asks more providers while this search is still running (dpn, Dec 18).
+   *
+   * Before, "Search more providers" waited for the search to end, then started
+   * a new one. Now the extra providers join the same search, in the order the
+   * walk would have reached them, sharing the same lanes. Nothing already
+   * asked or in flight is asked again, and once the viewer asks for more, the
+   * early stop and time budget of an automatic search no longer cut it short.
+   */
+  public widen(count: number | 'all' | 'scroll'): SearchSnapshot {
+    if (this.finished || !this.walkOrder.length) return this.snapshot();
+    const unasked = this.unasked().length;
+    const take = Math.min(unasked, count === 'all' ? unasked : count === 'scroll' ? this.walkInitial * 2 : count);
+    if (take <= 0) return this.snapshot();
+    this.widened = true;
+    this.targetCount += take;
+    if (this.mainWalking) this.walkLimit += take;
+    else this.startExtraWalk(take);
+    return this.snapshot();
+  }
+
+  private unasked(): string[] {
+    return this.walkOrder.filter((name) => !this.scheduled.has(name) && !this.answers.has(`provider:${name}`));
+  }
+
+  private startExtraWalk(count: number): void {
+    const chosen = this.unasked().slice(0, count);
+    if (!chosen.length) return;
+    // Claimed now, so a second widening before this one starts picks others.
+    for (const name of chosen) this.scheduled.add(name);
+    // Started on the next tick: the first batch emits, and a listener that
+    // widens from inside that emit must not re-enter this call.
+    const walk = Promise.resolve().then(() => walkDiscovery({
+      batches: planDiscoveryWalk({ ranked: chosen, preferred: [], firstBatch: this.walkInitial }),
+      maximum: chosen.length,
+      budgetMs: Infinity,
       now: Date.now,
-      verifiedFound: enough,
+      verifiedFound: () => false,
       signal: this.controller.signal,
       runBatch: async (batch) => {
-        for (const name of batch) this.outcomes.set(`provider:${name}`, pending(name, name, 'provider'));
-        this.emit(first);
-        first = false;
-        await this.runProviders(batch);
+        for (const name of batch) this.scheduled.delete(name);
+        await this.runBatch(batch);
       },
-    });
+    })).then(() => undefined, () => undefined);
+    this.extraWalks.push(walk);
+  }
+
+  public get isRunning(): boolean {
+    return !this.finished && this.walkOrder.length > 0;
   }
 
   private async runProviders(names: string[]): Promise<void> {
@@ -787,6 +876,14 @@ export class SearchSessionManager {
 
   public start(query: string, options: SearchOptions = {}): SearchSnapshot {
     query = query.trim();
+    // More providers for a search still running join that search (same id)
+    // instead of cancelling it and starting over.
+    const running = options.extend ? this.sessions.get(options.extend.id) : undefined;
+    const count = options.extend?.count;
+    if (running?.isRunning && running === this.current && running.query === query && running.belongsToViewer &&
+      (count === 'all' || count === 'scroll' || (typeof count === 'number' && (PROVIDER_BATCH_OPTIONS as readonly number[]).includes(count)))) {
+      return running.widen(count);
+    }
     const previous = options.extend ? this.sessions.get(options.extend.id)
       : options.refresh ? undefined : [...this.sessions.values()].reverse().find((s) => s.canReuse(query, false));
     if (options.extend && (!previous?.canReuse(query, true)

@@ -36,7 +36,7 @@ import { BackupPanel } from '../components/settings/BackupPanel';
 import { DeveloperPanel, SupportCard, SupportSettings } from '../components/settings/SupportPanels';
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
 import { Button, Input, SearchInput, Select, Switch } from '../components/ui';
-import { DEFAULT_DISCOVERY_MODE, DEFAULT_PROVIDER_LIMIT, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, type DiscoveryMode } from '../types/api';
+import { DEFAULT_DISCOVERY_MODE, DEFAULT_PROVIDER_LIMIT, DEFAULT_PROVIDER_ORDER, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, PROVIDER_ORDER_KEY, providerOrderOf, type DiscoveryMode, type ProviderOrder } from '../types/api';
 import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
 
 /**
@@ -124,6 +124,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   const [prefetchSources, setPrefetchSources] = useState(true);
   const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>(DEFAULT_DISCOVERY_MODE);
   const [providerLimit, setProviderLimit] = useState(String(DEFAULT_PROVIDER_LIMIT));
+  const [providerOrder, setProviderOrder] = useState<ProviderOrder>(DEFAULT_PROVIDER_ORDER);
 
   const saveProviderLimit = (value: string) => {
     const next = String(initialProviderLimit(value));
@@ -137,6 +138,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     });
     void window.cloudstream?.getSetting?.(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE).then((value) => {
       setDiscoveryMode(discoveryModeOf(value));
+    });
+    void window.cloudstream?.getSetting?.(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER).then((value) => {
+      setProviderOrder(providerOrderOf(value));
     });
   }, []);
 
@@ -677,7 +681,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
               hint={
                 <>
                   Every source (the default) asks all your enabled providers. Best sources first
-                  asks the highest-ranked providers in small groups and stops at the first one
+                  asks providers in small groups, following Provider order, and stops at the first one
                   that works; you can keep looking when more providers are available.
                 </>
               }
@@ -694,6 +698,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 options={[
                   { value: 'all', label: 'Every source' },
                   { value: 'ranked', label: 'Best sources first' },
+                ]}
+              />
+            </SettingRow>
+
+            <SettingRow
+              label="Provider order"
+              description="Which providers get asked first when CloudStream looks for a title or its sources."
+              keywords="shuffle random order providers first same providers rotate"
+              hint={
+                <>
+                  Shuffle (the default) mixes the order on every search, so the same few providers
+                  don’t always answer first. Your order keeps the order of your extensions. Providers
+                  you chose to always prefer still go first, and never-use ones last. When “Put
+                  the best sources first” is on, the scores decide instead.
+                </>
+              }
+            >
+              <Select
+                size="compact"
+                aria-label="Provider order"
+                value={providerOrder}
+                onChange={(event) => {
+                  const next = providerOrderOf(event.target.value);
+                  setProviderOrder(next);
+                  void window.cloudstream?.setSetting?.(PROVIDER_ORDER_KEY, next);
+                }}
+                options={[
+                  { value: 'shuffle', label: 'Shuffle every search' },
+                  { value: 'configured', label: 'Your order' },
                 ]}
               />
             </SettingRow>
