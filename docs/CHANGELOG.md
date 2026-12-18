@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-18
+- `15:40` **fix(ui)** : Floating lists (action menus, filter dropdowns, copy-error menu, catalogue/row pickers, library bucket, variant chip, ⓘ hints) now draw in a body portal (`ui/PopoverPortal`): fixed-positioned from the trigger, flipped/clamped to the window, never clipped by cards, tables, drawers or dialogs.
 - `14:30` **fix(player)** : "Play best" starts with automatic failover (`playback:selectSource` takes `{failover}`); recoveries 2→4; error overlays wait 1.4–1.6 s so a handover to the next source no longer flashes "not responding"; developer error screen groups attempts by reason; wrong-media check also skips a ~22 min stream against a feature film; source panel opens with a provider group open, sticky provider bars flush and opaque, Copy-error menu opens upward.
 - `13:10` **feat(extensions)** : Cards/List/Table on every table (Installed, Browse, Updates, Hidden); multi-select dropdown and text filters; opaque sticky header; Built-in is a tab that opens its dialog; Sources-on notes clip and expand; Extensions overrides moved after the lazy extensions.css (fixes the squeezed drawer); Downloads get Expand/Collapse all and a compact theme-safe group card.
 - `11:40` **fix(ui)** : Player dialog actions (bring playback back, pick episode/source, mismatch warning) on the shared Button; streaming-page 18+ badge, notice and row error get dark light-theme colours (pastel-on-light).

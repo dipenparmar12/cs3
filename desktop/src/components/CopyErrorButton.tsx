@@ -4,6 +4,7 @@ import { Check, ChevronDown, ClipboardCopy, FileText } from 'lucide-react';
 import { useDismissable } from '../utils/useDismissable';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { Button } from './ui';
+import { PopoverPortal } from './ui/PopoverPortal';
 
 /**
  * Copies a failure in a form someone else can act on — at one of two sizes.
@@ -55,9 +56,11 @@ export const CopyErrorButton: React.FC<{
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLButtonElement | null>(null);
 
   const closeMenu = useCallback(() => setMenuOpen(false), []);
-  useDismissable(menuOpen, wrapper, closeMenu);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  useDismissable(menuOpen, wrapper, closeMenu, [menuRef]);
 
   const copy = useCallback(
     async (mode: 'current' | 'full') => {
@@ -99,10 +102,10 @@ export const CopyErrorButton: React.FC<{
         <span>{copied === 'current' ? 'Copied' : copied === 'full' ? 'Copied full' : label}</span>
       </button>
 
-      <Button variant="ambient" iconOnly icon={ChevronDown} className={`copy-error copy-error--more${compact ? ' copy-error--compact' : ''}`} onClick={() => setMenuOpen((open) => !open)} disabled={busy} aria-haspopup="menu" aria-expanded={menuOpen} aria-label="Other report options" title="Other report options" />
+      <Button ref={moreRef} variant="ambient" iconOnly icon={ChevronDown} className={`copy-error copy-error--more${compact ? ' copy-error--compact' : ''}`} onClick={() => setMenuOpen((open) => !open)} disabled={busy} aria-haspopup="menu" aria-expanded={menuOpen} aria-label="Other report options" title="Other report options" />
 
       {menuOpen && (
-        <div className="copy-error__menu" role="menu">
+        <PopoverPortal ref={menuRef} anchor={moreRef} align="end" className="copy-error__menu" role="menu">
           <button role="menuitem" onClick={() => void copy('current')}>
             <ClipboardCopy size={13} />
             <span>
@@ -117,7 +120,7 @@ export const CopyErrorButton: React.FC<{
               <em>Everything logged, deduplicated with occurrence counts.</em>
             </span>
           </button>
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );

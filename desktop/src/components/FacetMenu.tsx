@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { useDismissable } from '../utils/useDismissable';
+import { PopoverPortal } from './ui/PopoverPortal';
 
 /**
  * One filter, as a single button.
@@ -74,7 +75,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
     if (refocus) trigger.current?.focus();
   }, []);
   const dismiss = useCallback(() => close(false), [close]);
-  useDismissable(open, wrapper, dismiss);
+  useDismissable(open, wrapper, dismiss, [list]);
 
   useEffect(() => {
     if (!open) setQuery('');
@@ -203,7 +204,9 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
       </button>
 
       {open && (
-        <div
+        <PopoverPortal
+          anchor={trigger}
+          align="start"
           className="facet__menu"
           role="listbox"
           aria-label={label}
@@ -242,7 +245,7 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
               {shown.length === 0 && <p className="facet__empty">Nothing matches.</p>}
             </>
           )}
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );
