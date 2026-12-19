@@ -11,6 +11,7 @@ import { currentProfileId } from './profiles/profileContext.ts';
 import { isPrivateSession } from './cs3/privacyMode.ts';
 import { discoveryBudget, planDiscoveryWalk, walkDiscovery } from './cs3/discoveryWalk.ts';
 import { applySearchOrder } from './cs3/searchOrder.ts';
+import { orderByViewerTier, type TierInput } from './cs3/community/viewerStanding.ts';
 import {
   GLOBAL_SCOPE_REPORT,
   SearchScopeStore,
@@ -131,6 +132,12 @@ interface SessionDependencies {
    * running in the Searches window.
    */
   isForeground?: (id: string) => boolean;
+  /**
+   * The viewer's thumbs tier for a provider (`cs3/community/viewerStanding.ts`).
+   * Extensions get it through `rankForSearch`; the built-in providers, which
+   * the walk interleaves on their own, get it here.
+   */
+  viewerTier?: (provider: string) => TierInput | undefined;
 }
 
 interface SearchAnswer {
@@ -461,15 +468,19 @@ export class SearchSession {
 
     const extensions = candidates.filter((name) => !this.natives.has(name));
     const ranked = applySearchOrder(extensions, (list) => plugins.rankForSearch(list));
-    // Reserve room for built-in and personal servers even on a large install.
-    const natives = candidates.filter((name) => this.natives.has(name));
+    // Reserve room for built-in and personal servers even on a large install,
+    // but not for one the viewer's thumbs penalised: it waits at the end.
+    const tierOf = (name: string) => this.deps.viewerTier?.(name);
+    const byTier = orderByViewerTier(candidates.filter((name) => this.natives.has(name)), tierOf);
+    const natives = byTier.filter((name) => tierOf(name)?.tier !== 'penalised');
+    const penalisedNatives = byTier.filter((name) => tierOf(name)?.tier === 'penalised');
     const order: string[] = [];
     let native = 0;
     for (const name of ranked) {
       order.push(name);
       if (order.length % initial === initial - 1 && native < natives.length) order.push(natives[native++]);
     }
-    order.push(...natives.slice(native));
+    order.push(...natives.slice(native), ...penalisedNatives);
     this.walkOrder = order;
     this.walkInitial = initial;
     this.walkLimit = limit;

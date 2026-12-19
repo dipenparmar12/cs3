@@ -85,6 +85,7 @@ import { applyReliability, type ProviderStanding, type ReliabilityInput } from '
 import { staleRowsForPicker } from './cs3/staleRows.ts';
 import { cacheReadiness, servableRows, type CacheServeContext } from './cs3/cacheServe.ts';
 import { extractSizeBytes } from '../src/utils/format.ts';
+import type { TierInput } from './cs3/community/viewerStanding.ts';
 
 /** The catalogue's answer to "what is this title", as `TitleEnricher` gives it. */
 export interface CanonicalTitle {
@@ -424,6 +425,12 @@ export class ContentService {
    * on this title's own history alone.
    */
   private providerStanding: ((provider: string) => ProviderStanding | null) | null = null;
+  /** The viewer's thumbs tier, for the built-in providers a search interleaves. */
+  private viewerTier: ((provider: string) => TierInput | undefined) | null = null;
+
+  public setViewerTier(lookup: (provider: string) => TierInput | undefined): void {
+    this.viewerTier = lookup;
+  }
 
   public setProviderStanding(lookup: (provider: string) => ProviderStanding | null): void {
     this.providerStanding = lookup;
@@ -547,6 +554,7 @@ export class ContentService {
       natives: this.natives,
       onResults: (results) => this.rememberRoutes(results),
       initialLimit: () => initialProviderLimit(datastore.getString(INITIAL_PROVIDER_LIMIT, '', true)),
+      viewerTier: (provider) => this.viewerTier?.(provider),
     });
   }
 

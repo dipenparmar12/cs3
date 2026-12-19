@@ -22,6 +22,8 @@ import { Badge, Toggle } from './primitives';
 import { categoryColumn, contentColumn, languageColumn, repositoryColumn } from './extensionFacets';
 import { withCategoryUi, withContentUi, withLanguageUi } from './facetIcons';
 import type { InventoryRepositoryRow } from './inventoryView';
+import { ViewerRatingBadge, viewerRatingColumn } from './viewerRating';
+import { useViewerStandings } from '../feedback/viewerStandings';
 import {
   extensionTarget,
   providerTarget,
@@ -192,6 +194,8 @@ export const ExtensionsTable: React.FC<{
     [rows, listing, installedNames, leftOut, adultAllowed]
   );
   const [notesOpen, setNotesOpen] = useState(false);
+  // The viewer's thumbs from the player: a badge only where they move a source.
+  const standings = useViewerStandings();
   const hasNotes = lines.some((l) => l.entry !== null && l.entry.providers.length === 0);
 
   const columns = useMemo<DataColumn<ExtensionLine>[]>(
@@ -207,11 +211,13 @@ export const ExtensionsTable: React.FC<{
             <>
               {facts.name}
               {facts.version ? <span className="dt__ver">v{facts.version}</span> : null}
+              {l.entry ? <ViewerRatingBadge providers={l.entry.providers.map((p) => p.name)} standings={standings} /> : null}
             </>
           );
         },
       },
       { ...repositoryColumn<ExtensionLine>((l) => l.row.name), defaultVisible: !scoped },
+      viewerRatingColumn<ExtensionLine>((l) => (l.entry ? l.entry.providers.map((p) => p.name) : []), standings),
       {
         id: 'sources',
         label: 'Sources on',
@@ -285,7 +291,7 @@ export const ExtensionsTable: React.FC<{
         },
       },
     ],
-    [busy, scoped, adultAllowed, actions]
+    [busy, scoped, adultAllowed, actions, standings]
   );
 
   const activeKey =
@@ -453,6 +459,7 @@ export const ProvidersTable: React.FC<{
   const actions = useTableActions();
   const { busy, selectedTarget, adultAllowed } = actions;
   const lines = useMemo(() => providerLinesFor(rows, extension), [rows, extension]);
+  const standings = useViewerStandings();
 
   const columns = useMemo<DataColumn<ProviderLine>[]>(
     () => [
@@ -465,6 +472,7 @@ export const ProvidersTable: React.FC<{
           <>
             {l.provider.name}
             {l.provider.adult ? <Badge tone="warning">18+</Badge> : null}
+            <ViewerRatingBadge providers={[l.provider.name]} standings={standings} />
           </>
         ),
       },
@@ -476,6 +484,7 @@ export const ProvidersTable: React.FC<{
         defaultVisible: !extension,
       },
       { ...repositoryColumn<ProviderLine>((l) => l.row.name), defaultVisible: !scoped && !extension },
+      viewerRatingColumn<ProviderLine>((l) => [l.provider.name], standings),
       withLanguageUi(languageColumn<ProviderLine>((l) => l.provider.lang ?? l.entry.extension.language)),
       withContentUi(contentColumn<ProviderLine>((l) => l.provider.supportedTypes, { adultAllowed })),
       {
@@ -509,7 +518,7 @@ export const ProvidersTable: React.FC<{
         },
       },
     ],
-    [busy, extension, scoped, adultAllowed, actions]
+    [busy, extension, scoped, adultAllowed, actions, standings]
   );
 
   const activeKey =

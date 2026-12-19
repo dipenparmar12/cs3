@@ -14,6 +14,8 @@ import type {
   FeedbackRow,
   ImplicitSignal,
   RateResult,
+  ViewerStanding,
+  VoteResult,
 } from '../../../src/types/community.ts';
 import {
   addRow,
@@ -29,6 +31,7 @@ import {
   validRow,
 } from './feedbackModel.ts';
 import { findAggregate, type LocalVotes } from './communityScore.ts';
+import { MAX_VOTES_PER_PROVIDER, standingOf } from './viewerStanding.ts';
 import type { CommunityTransport } from './communityTransport.ts';
 
 /**
@@ -72,7 +75,10 @@ interface StoredState {
   salt: string;
   /** work-hash → provider key → vote. */
   rated: Array<[string, 'up' | 'down', number]>;
+  /** Kept for builds before `log`; derived from it now. */
   votes: Record<string, LocalVotes>;
+  /** provider → [work-hash, vote, at], so thumbs can fade and be taken back. */
+  log?: Record<string, Array<[string, 'up' | 'down', number]>>;
   pending: FeedbackRow[];
   inflight?: FeedbackBatch;
   lastSentAt?: number;
@@ -114,7 +120,11 @@ export class CommunityFeedback {
   private install: string;
   private salt: string;
   private rated = new Map<string, { vote: 'up' | 'down'; at: number }>();
-  private votes = new Map<string, LocalVotes>();
+  /**
+   * provider → its thumbs, one per title (`key` is the salted work hash), with
+   * when each was cast. The source of the counts, the fading and the tier.
+   */
+  private log = new Map<string, Array<{ key: string; vote: 'up' | 'down'; at: number }>>();
   private pending = new Map<string, FeedbackRow>();
   private inflight: FeedbackBatch | undefined;
   private lastSentAt: number | undefined;
@@ -160,10 +170,22 @@ export class CommunityFeedback {
         this.rated.set(entry[0], { vote: entry[1], at: Number(entry[2]) || 0 });
       }
     }
-    for (const [key, value] of Object.entries(parsed.votes ?? {})) {
-      if (value && Number.isInteger(value.up) && Number.isInteger(value.down)) {
-        this.votes.set(key, { up: value.up, down: value.down });
-      }
+    for (const [provider, entries] of Object.entries(parsed.log ?? {})) {
+      const kept = (Array.isArray(entries) ? entries : [])
+        .filter((e) => Array.isArray(e) && typeof e[0] === 'string' && (e[1] === 'up' || e[1] === 'down'))
+        .map((e) => ({ key: e[0], vote: e[1], at: Number(e[2]) || 0 }));
+      if (kept.length) this.log.set(provider, kept.slice(-MAX_VOTES_PER_PROVIDER));
+    }
+    // A file from before `log` has counts only. Each becomes a thumb cast now:
+    // it has not faded yet, and cannot be taken back per title.
+    for (const [provider, value] of Object.entries(parsed.votes ?? {})) {
+      if (this.log.has(provider) || !value || !Number.isInteger(value.up) || !Number.isInteger(value.down)) continue;
+      const at = this.now();
+      const entries = [
+        ...Array.from({ length: Math.max(0, value.up) }, () => ({ key: '', vote: 'up' as const, at })),
+        ...Array.from({ length: Math.max(0, value.down) }, () => ({ key: '', vote: 'down' as const, at })),
+      ];
+      if (entries.length) this.log.set(provider, entries.slice(-MAX_VOTES_PER_PROVIDER));
     }
     // Rows another build wrote are checked again: they are about to be sent.
     if (this.settings.share) {
@@ -197,7 +219,13 @@ export class CommunityFeedback {
       install: this.install,
       salt: this.salt,
       rated: [...this.rated.entries()].map(([key, value]) => [key, value.vote, value.at]),
-      votes: Object.fromEntries(this.votes),
+      votes: Object.fromEntries([...this.log.keys()].map((provider) => [provider, this.viewerVotes(provider)!])),
+      log: Object.fromEntries(
+        [...this.log.entries()].map(([provider, entries]) => [
+          provider,
+          entries.map((e) => [e.key, e.vote, e.at] as [string, 'up' | 'down', number]),
+        ])
+      ),
       pending: [...this.pending.values()],
       inflight: this.inflight,
       lastSentAt: this.lastSentAt,
@@ -243,7 +271,7 @@ export class CommunityFeedback {
       lastError: this.lastError,
       ratingsFetchedAt: this.ratingsFetchedAt,
       ratingsProviders: this.ratings?.providers.length ?? 0,
-      localVotes: [...this.votes.values()].reduce((sum, v) => sum + v.up + v.down, 0),
+      localVotes: [...this.log.values()].reduce((sum, entries) => sum + entries.length, 0),
     };
   }
 
@@ -259,7 +287,21 @@ export class CommunityFeedback {
 
   /** This viewer's thumbs for a provider, for the local ranking criterion. */
   public viewerVotes(provider: string): LocalVotes | undefined {
-    return this.votes.get(provider);
+    const entries = this.log.get(provider);
+    if (!entries?.length) return undefined;
+    let up = 0;
+    for (const entry of entries) if (entry.vote === 'up') up++;
+    return { up, down: entries.length - up };
+  }
+
+  /** Where this viewer's thumbs put a provider today (`viewerStanding.ts`). */
+  public standing(provider: string): ViewerStanding {
+    return standingOf(provider, this.log.get(provider) ?? [], this.now());
+  }
+
+  /** Every provider this viewer has rated, for the extension screens. */
+  public standings(): ViewerStanding[] {
+    return [...this.log.keys()].map((provider) => this.standing(provider));
   }
 
   /**
@@ -297,9 +339,7 @@ export class CommunityFeedback {
       const oldest = [...this.rated.entries()].sort((a, b) => a[1].at - b[1].at);
       for (const [stale] of oldest.slice(0, this.rated.size - MAX_RATED)) this.rated.delete(stale);
     }
-    const votes = this.votes.get(provider) ?? { up: 0, down: 0 };
-    votes[input.vote]++;
-    this.votes.set(provider, votes);
+    this.appendVote(provider, key, input.vote);
 
     const queued = this.queue(provider, input.vote, provenance, {
       reason: input.vote === 'down' && isDownReason(input.reason) ? input.reason : undefined,
@@ -307,6 +347,62 @@ export class CommunityFeedback {
     });
     this.scheduleWrite();
     return { ok: true, recorded: queued ? 'local-and-queued' : 'local' };
+  }
+
+  /**
+   * The player's thumbs: set, change or take back this title's vote.
+   *
+   * A first vote goes through {@link rate}, so it is shared exactly as before.
+   * Changing or taking one back is local only: the community already counted
+   * the first, and a second row would count one viewer twice.
+   */
+  public setVote(
+    input: { provider: string; work: string; vote: 'up' | 'down' | null; reason?: DownReason; content?: CommunityContentKind },
+    provenance: Provenance = {}
+  ): VoteResult {
+    if (this.options.isPrivate()) return { ok: false, reason: 'private' };
+    const provider = typeof input.provider === 'string' ? input.provider.trim() : '';
+    const vote = input.vote;
+    if (!provider || typeof input.work !== 'string' || !input.work || (vote !== 'up' && vote !== 'down' && vote !== null)) {
+      return { ok: false, reason: 'invalid' };
+    }
+    const key = this.workKey(provider, input.work);
+    const existing = this.rated.get(key);
+    if (!existing) {
+      if (vote === null) return { ok: true, vote: null, standing: this.standing(provider) };
+      const result = this.rate({ provider, work: input.work, vote, reason: input.reason, content: input.content }, provenance);
+      if (!result.ok) return { ok: false, reason: result.reason === 'private' ? 'private' : 'invalid' };
+      return { ok: true, vote, standing: this.standing(provider) };
+    }
+    const entries = this.log.get(provider) ?? [];
+    const index = entries.findIndex((entry) => entry.key === key);
+    if (vote === null) {
+      this.rated.delete(key);
+      if (index >= 0) entries.splice(index, 1);
+      if (!entries.length) this.log.delete(provider);
+    } else if (existing.vote !== vote) {
+      const at = this.now();
+      this.rated.set(key, { vote, at });
+      if (index >= 0) entries.splice(index, 1);
+      this.appendVote(provider, key, vote, at);
+    }
+    this.scheduleWrite();
+    return { ok: true, vote, standing: this.standing(provider) };
+  }
+
+  /** Forgets every thumb on one provider: its tier is neutral again. */
+  public clearProvider(provider: string): ViewerStanding {
+    for (const entry of this.log.get(provider) ?? []) if (entry.key) this.rated.delete(entry.key);
+    this.log.delete(provider);
+    this.scheduleWrite();
+    return this.standing(provider);
+  }
+
+  private appendVote(provider: string, key: string, vote: 'up' | 'down', at = this.now()): void {
+    const entries = this.log.get(provider) ?? [];
+    entries.push({ key, vote, at });
+    if (entries.length > MAX_VOTES_PER_PROVIDER) entries.splice(0, entries.length - MAX_VOTES_PER_PROVIDER);
+    this.log.set(provider, entries);
   }
 
   /** An inferred signal from the player (`engaged`, `abandoned`, `clip`). */
@@ -383,7 +479,7 @@ export class CommunityFeedback {
   /** Forgets the viewer's own votes and everything queued. Settings survive. */
   public resetLocal(): void {
     this.rated.clear();
-    this.votes.clear();
+    this.log.clear();
     this.pending.clear();
     this.inflight = undefined;
     this.flushToDisk();
