@@ -522,12 +522,8 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Use the high-performance player"
-          description={
-            nativeAvailable === false
-              ? 'Available once it is installed.'
-              : 'Which videos it takes over from the built-in player.'
-          }
-          note={engineStatus}
+          description="Which videos it takes over from the built-in player."
+          note={nativeAvailable === false ? 'Available once it is installed.' : engineStatus}
           keywords="native engine policy automatic always never"
           hint={
             <>
@@ -651,11 +647,8 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
     >
       <SettingRow
         label="Players on this computer"
-        description={
-          players.length === 0
-            ? 'None found yet. Add one by hand if it is installed somewhere unusual.'
-            : 'These appear when you choose another player.'
-        }
+        description="These appear when you choose another player."
+        note={players.length === 0 ? 'None found yet. Add one by hand if it is installed somewhere unusual.' : undefined}
         keywords="players found detected installed rescan add custom"
         stacked={players.length > 0}
       >

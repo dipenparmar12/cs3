@@ -434,20 +434,17 @@ export const SourceSettings: React.FC = () => {
       >
         <SettingRow
           label="Sites searched"
-          description={
-            configs.length === 0
-              ? 'Reading the list…'
-              : noneEnabled
-                ? 'None are switched on, so only your extensions are searched.'
-                : `${enabledCount} of ${shownConfigs.length} switched on.`
-          }
           note={
             testingAll && testingProgress ? (
               <span className="indexer-toolbar__progress" aria-live="polite">
                 <Loader2 className="spin" size={13} />
                 Testing {testingProgress.done} of {testingProgress.total}…
               </span>
-            ) : undefined
+            ) : configs.length === 0
+              ? 'Reading the list…'
+              : noneEnabled
+                ? 'None are switched on, so only your extensions are searched.'
+                : `${enabledCount} of ${shownConfigs.length} switched on.`
           }
           keywords="indexers list test check working blocked"
         >
