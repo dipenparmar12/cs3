@@ -1041,14 +1041,91 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
    so the settings page no longer draws a second one. The pills wrap onto as
    many rows as the width needs, so every label is visible with no scrolling. */
 .settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+/*
+ * The header (title, search, page strip) stays on top while the page scrolls.
+ *
+ * Three faults made it see-through (dpn, 2026-12-19): (1) it had no z-index,
+ * so anything positioned later on the page — the All settings section titles
+ * (sticky, z-index 2), cards with their own layer — painted over it; (2) the
+ * view scrolls inside `.view-viewport`, whose 1.5rem top padding a sticky box
+ * respects, so content scrolled through a gap above the header; (3) its fill
+ * was `--bg-main`, a token no theme defines. It now sticks to the viewport's
+ * real top edge (negative top and margin, padding put back inside), sits above
+ * the page on its own layer, and paints a full-width band behind itself: solid
+ * canvas in Classic, the shell's frosted tint in Modern, like the navbar.
+ */
+.settings { --settings-viewport-pad: 1.5rem; --settings-nav-h: 0px; }
 .settings__nav {
+  position: sticky;
+  top: calc(-1 * var(--settings-viewport-pad));
+  z-index: 20;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(200px, 260px);
   align-items: center;
-  gap: 0.6rem 1rem;
-  padding: 0.75rem 0 0.6rem;
-  background: var(--bg-main, var(--surface-base));
-  border-bottom: 1px solid var(--border-color);
+  gap: 0.55rem 1rem;
+  margin-top: calc(-1 * var(--settings-viewport-pad));
+  padding: calc(var(--settings-viewport-pad) + 0.4rem) 0 0.6rem;
+  background: none;
+  border-bottom: none;
+}
+/* The band: a box-shadow spread is clipped to the scroller and never adds
+   sideways scrolling, where a wider box would. */
+.settings__nav::before,
+.settings__nav::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  pointer-events: none;
+  clip-path: inset(0 -100vmax);
+}
+.settings__nav::before {
+  top: 0;
+  bottom: 0;
+  background: var(--bg-dark);
+  box-shadow: 0 0 0 100vmax var(--bg-dark);
+}
+.settings__nav::after {
+  bottom: 0;
+  height: 1px;
+  background: var(--border-color);
+  box-shadow: 0 0 0 100vmax var(--border-color);
+}
+:root[data-style="glass"] .settings__nav::before {
+  background: var(--shell-solid);
+  box-shadow: 0 0 0 100vmax var(--shell-solid);
+}
+@supports (backdrop-filter: blur(1px)) {
+  :root[data-style="glass"][data-material="full"] .settings__nav::before,
+  :root[data-style="glass"][data-material="reduced"] .settings__nav::before {
+    background: var(--shell-tint);
+    box-shadow: 0 0 0 100vmax var(--shell-tint);
+    backdrop-filter: blur(var(--shell-blur)) saturate(1.08);
+  }
+}
+@media (forced-colors: active) {
+  .settings__nav::before { background: Canvas; box-shadow: 0 0 0 100vmax Canvas; backdrop-filter: none; }
+}
+
+/* All settings on one page: each page's title sticks just under the header,
+   never under it (it stuck at the same top and covered the header's text). */
+.settings__section {
+  top: calc(var(--settings-nav-h) - var(--settings-viewport-pad));
+  z-index: 10;
+}
+:root[data-style="glass"] .settings__section { background: var(--shell-solid); }
+@supports (backdrop-filter: blur(1px)) {
+  :root[data-style="glass"][data-material="full"] .settings__section,
+  :root[data-style="glass"][data-material="reduced"] .settings__section {
+    background: var(--shell-tint);
+    backdrop-filter: blur(var(--shell-blur)) saturate(1.08);
+  }
+}
+/* Jumping to a page or a search result lands below the header, not under it. */
+.settings__content :is(.settings__page, .settings__section, .setting-group) {
+  scroll-margin-top: calc(var(--settings-nav-h) + 0.75rem);
 }
 .settings__head { padding: 0; display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
 .settings__head h2 { font-size: 1.25rem; margin: 0; }
@@ -1071,8 +1148,8 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   gap: 0.4rem;
   white-space: nowrap;
   border-radius: var(--radius-full);
-  padding: 0.38rem 0.8rem;
-  font-size: 0.85rem;
+  padding: 0.32rem 0.75rem;
+  font-size: 0.83rem;
   color: var(--text-muted);
   border: 1px solid transparent;
   background: transparent;
@@ -1089,6 +1166,44 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .settings__content { max-width: 960px; }
 .settings__page { gap: 1.5rem; }
 .settings__page-head p { display: none; }
+
+/* A narrow view keeps the page strip to one scrolling line, so the header
+   that stays on top never grows to three rows of pills. */
+@container settings (max-width: 760px) {
+  .settings__nav { grid-template-columns: minmax(0, 1fr); }
+  .settings__find { justify-self: stretch; }
+  .settings__nav-list { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.2rem; }
+}
+
+/* ---- Settings rows: compact, one control language -------------------------
+   Two or three choices in a row are one segmented control, the same height as
+   a menu or a switch beside them. Icon cards stacked icon-over-label made each
+   row twice as tall as its neighbours (Appearance, Playback). */
+.setting-row__control .choice-cards { gap: 0; flex-wrap: nowrap; }
+.setting-row__control .choice-card {
+  position: relative;
+  min-width: 0;
+  flex-direction: row;
+  gap: 0.35rem;
+  padding: 0.32rem 0.7rem;
+  border-radius: 0;
+  margin-left: -1.5px;
+}
+.setting-row__control .choice-card:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); margin-left: 0; }
+.setting-row__control .choice-card:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.setting-row__control .choice-card:only-child { border-radius: var(--radius-md); }
+.setting-row__control .choice-card--on { z-index: 1; }
+.setting-row__control .choice-card__label { font-size: 0.78rem; }
+.setting-row__control .choice-card__icon svg { width: 15px; height: 15px; }
+@container settings-content (max-width: 540px) {
+  .setting-row__control .choice-cards { flex-wrap: wrap; }
+}
+
+/* What the ⓘ holds: what the setting does, then the long version. */
+.hint__bubble .hint__lead { display: block; color: var(--text-main); }
+.hint__bubble .hint__more { display: block; color: var(--text-muted); }
+.hint__bubble .hint__lead + .hint__more { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--border-subtle); }
+.hint__button--pinned { color: var(--accent-light); }
 
 /* Support strip: one line of copy beside its actions. */
 .support-strip__text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

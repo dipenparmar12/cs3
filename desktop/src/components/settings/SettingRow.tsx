@@ -51,16 +51,17 @@ const GroupMatchContext = createContext(false);
  * setting its own card, its own heading weight and its own paragraph, so six
  * settings read as six unrelated features rather than one list you can scan.
  *
- * `hint` carries the long explanation, behind the ⓘ. `note` is for the short
+ * `description` and `hint` sit behind the ⓘ. `note` is for the short
  * piece of state that has to stay visible — a file path, "engines ready" —
  * which is different from prose about what the setting means.
  */
 interface SettingRowProps {
   label: string;
   /**
-   * One plain sentence under the label saying what the setting does, always
-   * visible. For a viewer who has never met the setting, this line is the
-   * difference between deciding and guessing; the ⓘ holds the long version.
+   * One plain sentence saying what the setting does. Shown first in the ⓘ
+   * beside the label, above `hint`; inline only in search results. The label
+   * has to stand on its own, so write it as the thing being chosen. Live state
+   * that must stay visible (why a control is off right now) is a `note`.
    */
   description?: React.ReactNode;
   hint?: React.ReactNode;
@@ -127,6 +128,24 @@ const MarkedLabel: React.FC<{ text: string; query: string }> = ({ text, query })
   return <span>{parts}</span>;
 };
 
+/**
+ * What the ⓘ holds: the one-line description first, then the long version.
+ *
+ * Both used to sit on the screen, the description under every label; a page of
+ * eight settings carried eight sentences nobody needs once they know the app
+ * (dpn, 2026-12-19: "lots of paragraphs … supposed to go into the info pop
+ * up"). The label says what the setting is; this says what it does.
+ */
+export const HintContent: React.FC<{ description?: React.ReactNode; hint?: React.ReactNode }> = ({
+  description,
+  hint,
+}) => (
+  <>
+    {description ? <span className="hint__lead">{description}</span> : null}
+    {hint ? <span className="hint__more">{hint}</span> : null}
+  </>
+);
+
 export const SettingRow: React.FC<SettingRowProps> = (props) => {
   const { label, description, hint, note, children, stacked = false, level = 'basic' } = props;
   const query = useSettingsQuery();
@@ -138,14 +157,22 @@ export const SettingRow: React.FC<SettingRowProps> = (props) => {
     moreOpen,
   });
   if (!visible) return null;
+  // A search result is read rather than scanned: there the description stays
+  // in view, because it is often why the row matched.
+  const searching = query !== '';
+  const explains = Boolean(hint || (description && !searching));
   return (
     <div className={`setting-row${stacked ? ' setting-row--stacked' : ''}`}>
       <div className="setting-row__label">
         <span className="setting-row__title">
           <MarkedLabel text={label} query={query} />
-          {hint && <InfoHint label={`About ${label}`}>{hint}</InfoHint>}
+          {explains && (
+            <InfoHint label={`About ${label}`}>
+              <HintContent description={searching ? undefined : description} hint={hint} />
+            </InfoHint>
+          )}
         </span>
-        {description && <span className="setting-row__description">{description}</span>}
+        {description && searching && <span className="setting-row__description">{description}</span>}
         {note && <span className="setting-row__note">{note}</span>}
       </div>
       <div className="setting-row__control">{children}</div>
@@ -186,7 +213,7 @@ export const SettingGroup: React.FC<{
   children: React.ReactNode;
   /** An explanation for the whole group, behind the ⓘ beside its title. */
   hint?: React.ReactNode;
-  /** One plain line under the title saying what the group is for. */
+  /** One plain line saying what the group is for: first in the title's ⓘ. */
   description?: React.ReactNode;
   /** Other words someone might search for this group by. */
   keywords?: string;
@@ -257,11 +284,12 @@ export const SettingGroup: React.FC<{
           ) : (
             title
           )}
-          {hint ? <InfoHint label={`About ${title}`}>{hint}</InfoHint> : null}
+          {hint || description ? (
+            <InfoHint label={`About ${title}`}>
+              <HintContent description={description} hint={hint} />
+            </InfoHint>
+          ) : null}
         </h3>
-        {description && !effectiveCollapsed ? (
-          <p className="setting-group__description">{description}</p>
-        ) : null}
       </header>
       {!effectiveCollapsed && (
         <GroupMatchContext.Provider value={groupMatched}>

@@ -71,11 +71,8 @@ export const AdultContentSetting: React.FC = () => {
 
       <SettingRow
         label="Blur adult artwork"
-        description={
-          allowed
-            ? 'Blurs sensitive posters, banners and backgrounds. Turns back on every time the app starts.'
-            : 'Always on while adult content is off.'
-        }
+        description="Blurs sensitive posters, banners and backgrounds. Turns back on every time the app starts."
+        note={allowed ? undefined : 'Always on while adult content is off.'}
         keywords="visual protection blur privacy"
       >
         <Switch
