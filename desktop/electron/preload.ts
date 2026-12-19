@@ -441,7 +441,7 @@ export interface CloudStreamElectronAPI {
   setTelemetryConsent: (key: keyof TelemetryConsent, enabled: boolean) => Promise<TelemetrySettings>;
   resetTelemetryIdentity: () => Promise<TelemetrySettings>;
   recordTelemetryScreen: (screen: TelemetryScreen) => Promise<void>;
-  reportRendererError: (failure: RendererFailure, stack?: string) => Promise<void>;
+  reportRendererError: (failure: RendererFailure, stack?: string, errorName?: string) => Promise<void>;
   /** Saves a subtitle to the subtitle folder; reuses an existing copy unless `refresh`. */
   downloadSubtitle: (request: SubtitleDownloadRequest) => Promise<Envelope & { entry: SavedSubtitle | null; reused: boolean }>;
   /** Subtitles saved for one title (and episode). */
@@ -2389,7 +2389,8 @@ const api: CloudStreamElectronAPI = {
   setTelemetryConsent: (key, enabled) => ipcRenderer.invoke('telemetry:setConsent', key, enabled),
   resetTelemetryIdentity: () => ipcRenderer.invoke('telemetry:resetIdentity'),
   recordTelemetryScreen: (screen) => ipcRenderer.invoke('telemetry:screen', screen),
-  reportRendererError: (failure, stack) => ipcRenderer.invoke('telemetry:rendererError', failure, stack),
+  reportRendererError: (failure, stack, errorName) =>
+    ipcRenderer.invoke('telemetry:rendererError', failure, stack, errorName),
   skipPlaybackSource: (sessionId, reason, verdict, failedHash) =>
     ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict, failedHash),
   playbackSelectSource: (sessionId, infoHash, options) =>
