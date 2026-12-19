@@ -226,6 +226,11 @@ export interface CloudStreamElectronAPI {
     options?: SearchOptions
   ) => Promise<Envelope & { snapshot: SearchSnapshot | null }>;
   cancelSearch: (id: string) => Promise<Envelope & { snapshot: SearchSnapshot | null }>;
+  /**
+   * The search now on screen, when several run at once (null: none of them).
+   * Its provider requests go ahead of the others'; nothing else changes.
+   */
+  focusSearch: (id: string | null) => Promise<Envelope>;
   /** Returns an unsubscribe function. */
   onSearchUpdate: (callback: (snapshot: SearchSnapshot) => void) => () => void;
   /**
@@ -2324,6 +2329,7 @@ const api: CloudStreamElectronAPI = {
   searchAll: (query, options) => ipcRenderer.invoke('api:searchAll', query, options),
   startSearch: (query, options) => ipcRenderer.invoke('search:start', query, options),
   cancelSearch: (id) => ipcRenderer.invoke('search:cancel', id),
+  focusSearch: (id) => ipcRenderer.invoke('search:focus', id),
   onSearchUpdate: (callback) => subscribe('search:update', callback),
   browse: (query, provider) => ipcRenderer.invoke('api:browse', query, provider),
   getTitleOutcomes: () => ipcRenderer.invoke('api:getTitleOutcomes'),
