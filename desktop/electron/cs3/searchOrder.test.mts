@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applySearchOrder, shuffleProviders } from './searchOrder.ts';
+import { applySearchOrder, orderProviders, shuffleProviders, type ProviderOrderInput } from './searchOrder.ts';
 
 test('applySearchOrder uses the ranking when it answers with the same set', () => {
   const targets = ['Slow', 'Fast', 'Middling'];
@@ -93,4 +93,44 @@ test('shuffleProviders does not put the same providers first on every search', (
 test('shuffleProviders handles the empty list and survives a generator that returns 1', () => {
   assert.deepEqual(shuffleProviders([], () => undefined), []);
   assert.deepEqual(shuffleProviders(['a', 'b', 'c'], () => undefined, () => 1).sort(), ['a', 'b', 'c']);
+});
+
+/*
+ * The viewer's thumbs (dpn, Dec 19): a tier inside the pins and blocks, in
+ * every mode. Scores off is the default, so this is the case that matters.
+ */
+const rated: Record<string, ProviderOrderInput> = {
+  Pinned: { preference: 'preferred', score: 10, confidence: 1, tier: 'penalised', tierPoints: 3 },
+  Blocked: { preference: 'blocked', score: 99, confidence: 1, tier: 'liked', tierPoints: -3 },
+  Liked: { score: 20, confidence: 1, tier: 'liked', tierPoints: -2 },
+  Noisy: { score: 95, confidence: 1, tier: 'penalised', tierPoints: 2 },
+  Noisier: { score: 99, confidence: 1, tier: 'penalised', tierPoints: 5 },
+  A: { score: 50, confidence: 1 },
+  B: { score: 70, confidence: 1, tier: null, tierPoints: 1 },
+};
+const all = ['Noisier', 'A', 'Blocked', 'Noisy', 'B', 'Liked', 'Pinned'];
+
+test('thumbs tiers order searches with scores off, inside pins and blocks', () => {
+  assert.deepEqual(orderProviders(all, false, (p) => rated[p]), [
+    'Pinned', 'Liked', 'A', 'B', 'Noisy', 'Noisier', 'Blocked',
+  ]);
+});
+
+test('thumbs tiers outrank a measured score when scores are on', () => {
+  assert.deepEqual(orderProviders(all, true, (p) => rated[p]), [
+    'Pinned', 'Liked', 'B', 'A', 'Noisy', 'Noisier', 'Blocked',
+  ]);
+});
+
+test('shuffle deals only the neutral middle; rated providers keep their tier', () => {
+  const pref = (n: string) => rated[n].preference;
+  const tier = (n: string) => ({ tier: rated[n].tier ?? null, points: rated[n].tierPoints ?? 0 });
+  for (let seed = 1; seed < 20; seed++) {
+    const order = shuffleProviders(all, pref, seeded(seed), tier);
+    assert.deepEqual(order.slice(0, 2), ['Pinned', 'Liked']);
+    assert.deepEqual(order.slice(-3), ['Noisy', 'Noisier', 'Blocked']);
+    assert.deepEqual([...order].sort(), [...all].sort());
+  }
+  // Without a standing lookup it behaves exactly as before.
+  assert.deepEqual(shuffleProviders(all, pref, seeded(3)), shuffleProviders(all, pref, seeded(3), () => undefined));
 });
