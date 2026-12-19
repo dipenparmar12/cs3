@@ -10,9 +10,20 @@
  * The table scrolls inside itself with a sticky header, so a long list never
  * depends on the page around it having a scrollbar. Column choice, sort and
  * filter visibility are remembered per `name` for the viewer's profile.
+ *
+ * In the table view the viewer arranges the columns (`useColumnLayout`): drag
+ * a heading (or press and hold it) to move its column anywhere, drag a
+ * heading's edge to resize it, double-click the edge to fit the contents,
+ * and collapse a column to a narrow strip from its menu (⋯ beside the heading,
+ * or a right-click on it). Order, widths and collapsed columns are remembered
+ * per `name` too; Columns › Reset columns puts them back.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, Columns3, Eye, LayoutGrid, List as ListIcon, ListFilter, Table2, TextSearch, X } from 'lucide-react';
+import {
+  ArrowDown, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, ChevronDown, ChevronsUpDown, Columns3, Eye,
+  EyeOff, FoldHorizontal, GripVertical, LayoutGrid, List as ListIcon, ListFilter, MoreHorizontal, MoveHorizontal, RotateCcw,
+  Table2, TextSearch, UnfoldHorizontal, X,
+} from 'lucide-react';
 import { Button } from './Button';
 import { Checkbox } from './Choice';
 import { SearchInput } from './Field';
@@ -20,6 +31,7 @@ import { FacetMenu } from '../FacetMenu';
 import { Menu, type MenuItem } from './Menu';
 import { PopoverPortal } from './PopoverPortal';
 import { useDismissable } from '../../utils/useDismissable';
+import { CHECK_COLUMN_PX, useColumnLayout } from './useColumnLayout';
 import { profileStorage } from '../../utils/profileStorage';
 import {
   choiceCounts,
@@ -302,6 +314,12 @@ export function DataTable<T>({
   const [visible, setVisible] = useState<string[]>(() =>
     readVisibleColumns(read(name, 'cols'), ids, locked, defaults)
   );
+  const readPart = useCallback((part: string) => read(name, part), [name]);
+  const writePart = useCallback((part: string, value: string | null) => write(name, part, value), [name]);
+  const labelOf = useCallback(
+    (id: string) => columns.find((c) => c.id === id)?.label || 'Actions',
+    [columns]
+  );
   const [sort, setSort] = useState<Sort | null>(() =>
     readSort(read(name, 'sort'), ids, defaultSort)
   );
@@ -322,8 +340,15 @@ export function DataTable<T>({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const scroller = useRef<HTMLDivElement | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const layout = useColumnLayout({ ids, shown: visible, labelOf, read: readPart, write: writePart, scroller });
 
   const shownColumns = columns.filter((c) => visible.includes(c.id));
+  // The table view draws the columns in the viewer's order; list and cards keep the screen's own.
+  const tableColumns = layout.order
+    .map((id) => columns.find((c) => c.id === id))
+    .filter((c): c is DataColumn<T> => c !== undefined && visible.includes(c.id));
+  // The name cell opens the row wherever its column has been moved to.
+  const titleId = shownColumns[0]?.id;
   // A screen that searches for itself hands over its text; the rows are already searched.
   const searchText = search ? search.value : query;
   const ownQuery = search ? '' : query;
@@ -416,7 +441,7 @@ export function DataTable<T>({
         write(name, 'cols', null);
       },
     },
-    ...columns.map(
+    ...layout.order.map((id) => columns.find((c) => c.id === id)).filter((c): c is DataColumn<T> => c !== undefined).map(
       (column, index): MenuItem => ({
         label: column.label,
         checked: visible.includes(column.id),
@@ -431,7 +456,65 @@ export function DataTable<T>({
           ),
       })
     ),
+    {
+      label: 'Fit columns to contents',
+      icon: MoveHorizontal,
+      separatorBefore: true,
+      onSelect: layout.fitAll,
+    },
+    {
+      label: 'Reset columns',
+      description: 'Original order and widths',
+      icon: RotateCcw,
+      disabled: !layout.customised,
+      onSelect: layout.reset,
+    },
   ];
+
+  /** The ⋯ beside a heading (a right-click on the heading opens it too). */
+  const columnMenu = (column: DataColumn<T>, index: number) => {
+    const label = labelOf(column.id);
+    const first = index === 0;
+    const last = index === tableColumns.length - 1;
+    const folded = layout.isCollapsed(column.id);
+    const items: MenuItem[] = [
+      { heading: label, label: 'Move left', icon: ArrowLeft, disabled: first, trailing: 'Alt+Shift+←', onSelect: () => layout.move(column.id, -1, true) },
+      { label: 'Move right', icon: ArrowRight, disabled: last, trailing: 'Alt+Shift+→', onSelect: () => layout.move(column.id, 1, true) },
+      { label: 'Move to start', icon: ArrowLeftToLine, disabled: first, onSelect: () => layout.move(column.id, 'start', true) },
+      { label: 'Move to end', icon: ArrowRightToLine, disabled: last, onSelect: () => layout.move(column.id, 'end', true) },
+      { label: 'Fit to contents', icon: MoveHorizontal, separatorBefore: true, disabled: folded, onSelect: () => layout.fit(column.id) },
+      folded
+        ? { label: 'Expand column', icon: UnfoldHorizontal, onSelect: () => layout.expand(column.id) }
+        : { label: 'Collapse column', icon: FoldHorizontal, onSelect: () => layout.collapse(column.id) },
+      {
+        label: 'Hide column',
+        icon: EyeOff,
+        disabled: column.locked,
+        onSelect: () => chooseColumns(visible.filter((id) => id !== column.id)),
+      },
+      { label: 'Reset columns', icon: RotateCcw, separatorBefore: true, disabled: !layout.customised, onSelect: layout.reset },
+    ];
+    return (
+      <span className="dt__colmenu">
+        <Menu
+          label={`${label} column`}
+          align="start"
+          items={items}
+          trigger={(props) => (
+            <button
+              {...props}
+              type="button"
+              className="dt__colmenu-trigger"
+              aria-label={`${label} column options`}
+              title="Move, resize or hide this column (or right-click the heading)"
+            >
+              <MoreHorizontal size={13} aria-hidden />
+            </button>
+          )}
+        />
+      </span>
+    );
+  };
 
   const setFilter = (id: string, value: string) => setFilters((f) => ({ ...f, [id]: value }));
   const filterControl = (column: DataColumn<T>, place: 'chips' | 'header' = 'chips') => {
@@ -503,10 +586,12 @@ export function DataTable<T>({
   ]
     .filter(Boolean)
     .join(' ');
-  const colSpan = shownColumns.length + (selectable ? 1 : 0);
+  const colSpan = tableColumns.length + (selectable ? 1 : 0) + (layout.sized ? 1 : 0);
 
   return (
     <div className="dt">
+      <span className="dt__sr" role="status" aria-live="polite">{layout.announcement}</span>
+      {layout.overlay}
       <div className="dt__bar">
         <SearchInput
           className="dt__search"
@@ -572,7 +657,20 @@ export function DataTable<T>({
 
       {view === 'table' ? (
       <div className="dt__scroll" ref={scroller}>
-        <table className="dt__table">
+        <table
+          ref={layout.table}
+          className={`dt__table${layout.sized ? ' dt__table--sized' : ''}${layout.dragging ? ' dt__table--dragging' : ''}`}
+          style={layout.sized ? { minWidth: layout.minWidth(Boolean(selectable)) } : undefined}
+        >
+          {layout.sized ? (
+            <colgroup>
+              {selectable ? <col className="dt__col-check" style={{ width: CHECK_COLUMN_PX }} /> : null}
+              {tableColumns.map((column) => (
+                <col key={column.id} data-col={column.id} style={{ width: layout.widthOf(column.id) }} />
+              ))}
+              <col className="dt__col-fill" />
+            </colgroup>
+          ) : null}
           <thead>
             <tr>
               {selectable ? (
@@ -586,35 +684,68 @@ export function DataTable<T>({
                   />
                 </th>
               ) : null}
-              {shownColumns.map((column) => {
+              {tableColumns.map((column, index) => {
                 const active = sort?.by === column.id;
                 const sortable = column.sortable !== false;
                 const own = filterable.find((f) => f.id === column.id);
+                const folded = layout.isCollapsed(column.id);
+                const label = labelOf(column.id);
+                const cls = [
+                  'dt__col',
+                  column.align === 'right' ? 'dt__right' : '',
+                  layout.dragging === column.id ? 'dt__col--dragging' : '',
+                  layout.moved === column.id ? 'dt__col--moved' : '',
+                  folded ? 'dt__col--collapsed' : '',
+                ].filter(Boolean).join(' ');
                 return (
                   <th
                     key={column.id}
-                    style={column.width ? { width: column.width } : undefined}
-                    className={column.align === 'right' ? 'dt__right' : undefined}
+                    {...layout.headProps(column.id)}
+                    style={!layout.sized && column.width ? { width: column.width } : undefined}
+                    className={cls}
                     aria-sort={active ? (sort?.order === 'asc' ? 'ascending' : 'descending') : undefined}
                   >
-                    <span className="dt__th">
-                      {sortable ? (
-                        <button type="button" className="dt__head" onClick={() => toggleSort(column)}>
-                          {column.label}
-                          {active ? (
-                            sort?.order === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />
-                          ) : (
-                            <ChevronsUpDown size={12} className="dt__idle" aria-hidden />
-                          )}
-                        </button>
-                      ) : (
-                        column.label
-                      )}
-                      {own ? filterControl(own, 'header') : null}
-                    </span>
+                    {folded ? (
+                      <button
+                        type="button"
+                        className="dt__expand"
+                        aria-label={`Expand ${label} column`}
+                        title={`${label}: click to expand, drag to move`}
+                        onClick={() => layout.expand(column.id)}
+                      >
+                        <UnfoldHorizontal size={13} aria-hidden />
+                      </button>
+                    ) : (
+                      <span className="dt__th">
+                        <span className="dt__grip" aria-hidden="true" title="Drag to move this column">
+                          <GripVertical size={12} />
+                        </span>
+                        {sortable ? (
+                          <button
+                            type="button"
+                            className="dt__head"
+                            onClick={() => toggleSort(column)}
+                            title={`Sort by ${label}. Drag to move the column.`}
+                          >
+                            <span className="dt__label">{column.label}</span>
+                            {active ? (
+                              sort?.order === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />
+                            ) : (
+                              <ChevronsUpDown size={12} className="dt__idle" aria-hidden />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="dt__label">{column.label}</span>
+                        )}
+                        {own ? filterControl(own, 'header') : null}
+                        {columnMenu(column, index)}
+                      </span>
+                    )}
+                    {folded ? null : <div {...layout.resizeProps(column.id)} />}
                   </th>
                 );
               })}
+              {layout.sized ? <th className="dt__fill" aria-hidden="true" /> : null}
             </tr>
           </thead>
           <tbody>
@@ -643,11 +774,17 @@ export function DataTable<T>({
                       )}
                     </td>
                   ) : null}
-                  {shownColumns.map((column, index) => {
-                    const content = column.render ? column.render(row) : (column.value(row) ?? '—');
+                  {tableColumns.map((column) => {
+                    const folded = layout.isCollapsed(column.id);
+                    const content = folded ? null : column.render ? column.render(row) : (column.value(row) ?? '—');
+                    const cellClass = [
+                      column.align === 'right' ? 'dt__right' : '',
+                      layout.dragging === column.id ? 'dt__cell--dragging' : '',
+                      folded ? 'dt__cell--collapsed' : '',
+                    ].filter(Boolean).join(' ');
                     return (
-                      <td key={column.id} className={column.align === 'right' ? 'dt__right' : undefined}>
-                        {index === 0 && onRowClick ? (
+                      <td key={column.id} className={cellClass || undefined}>
+                        {column.id === titleId && onRowClick && !folded ? (
                           <button type="button" className="dt__open" onClick={() => onRowClick(row)}>
                             {content}
                           </button>
@@ -657,6 +794,7 @@ export function DataTable<T>({
                       </td>
                     );
                   })}
+                  {layout.sized ? <td className="dt__fill" /> : null}
                 </tr>
               );
             })}

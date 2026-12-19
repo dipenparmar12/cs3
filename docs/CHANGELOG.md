@@ -5,6 +5,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-19
+- `09:30` **feat(ui)** : Every table's columns can be rearranged: drag (or press and hold) a heading to move its column anywhere, drag a heading's edge to resize, double-click it to fit the contents, and collapse or expand a column from the ⋯ beside its heading (or a right-click). Keyboard: Alt+Shift+arrows move, arrows on an edge resize. Order and widths are kept per table and profile; Columns › Reset columns restores them (`ui/useColumnLayout.tsx`, `utils/columnLayout.ts`).
+
 ## 2026-12-18
 - `20:45` **feat(sources)** : Providers are asked in a new random order on every search (Settings → Sources → Provider order, Shuffle by default; pins first, never-use last; score ranking still wins when on), so the same install-order few no longer answer first. A title opened from one provider then asks the other providers the search screen showed it from, in screen order, before the rest; each provider's film links are cached under its own row (`cs3/searchSiblings.ts`, `searchOrder.shuffleProviders`).
 - `20:45` **feat(search)** : "Search more providers" (Add 10/20/50/100 or all) works while a search runs and joins it; search starts at 80 providers; the next group is asked when about a quarter of the list is left, also mid-search (`SearchSession.widen`, `SearchTail`).
