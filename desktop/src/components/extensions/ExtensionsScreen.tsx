@@ -28,11 +28,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Boxes,
+  Check,
   Download,
   Eye,
   EyeOff,
   FileDown,
   Globe,
+  Info,
   Server,
   Loader2,
   MoreHorizontal,
@@ -80,7 +82,25 @@ import {
   storeExtensionView,
   type InventoryRepositoryRow,
 } from './inventoryView';
-import { ExtensionsTable, RepositoriesTable, extensionKey } from './InstalledTables';
+import {
+  ExtensionTablesProvider,
+  ExtensionsTable,
+  RepositoriesTable,
+  extensionKey,
+  type ExtensionTableActions,
+} from './InstalledTables';
+import { RepositoryDrilldown } from './RepositoryDrilldown';
+import {
+  DETAILS_PLACEMENT_KEY,
+  INSTALLED_VIEW_KEY,
+  listingForRow,
+  readDetailsPlacement,
+  readInstalledView,
+  type DetailsPlacement,
+  type DrilldownView,
+  type InstalledListView,
+} from './drilldownModel';
+import { profileStorage } from '../../utils/profileStorage';
 import { NO_UPDATE_COUNTS, settleUpdateCounts, type UpdateCounts } from './updateCounts';
 import { EntityInspector } from './EntityInspector';
 import {
@@ -213,6 +233,11 @@ export const ExtensionsScreen: React.FC<{
    * installed, "Install all" can act on them (`catalogInstall.ts`), and a card
    * can say how many extensions its repository lists.
    */
+  /*
+   * One module-level map the hook fills in place, so its identity never
+   * changes: what reads it also keys on `listingsSize`, or a list that lands
+   * after the tree left Installed saying "2" where it now knows "2 of 4".
+   */
   const catalogListings = useCatalogListings(
     state.official,
     // Browse reads them always: a card says how many extensions a repository
@@ -220,6 +245,7 @@ export const ExtensionsScreen: React.FC<{
     tab === 'all' || tab === 'excluded' || tab === 'repositories',
     adult.allowed
   );
+  const listingsSize = catalogListings.size;
   const activeTargets = useMemo(
     () =>
       new Set(
@@ -267,7 +293,8 @@ export const ExtensionsScreen: React.FC<{
         catalogListings,
         repositoryNames,
       }),
-    [state.tree, state.uninstalledExtensions, state.bulkExcludedExtensions, catalogListings, repositoryNames]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.tree, state.uninstalledExtensions, state.bulkExcludedExtensions, catalogListings, listingsSize, repositoryNames]
   );
   const installMatching = useCallback(
     (plan: CatalogInstallPlan, excludedExtensionNames?: string[]) => {
@@ -331,7 +358,8 @@ export const ExtensionsScreen: React.FC<{
         adultAllowed: adult.allowed,
         filters: ALL_INVENTORY_FILTERS,
       }),
-    [state.tree, state.official, state.installedRepositories, installedNames, catalogListings, adult.allowed]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.tree, state.official, state.installedRepositories, installedNames, catalogListings, listingsSize, adult.allowed]
   );
   const inventoryRef = useRef(inventoryAll);
   inventoryRef.current = inventoryAll;
@@ -407,7 +435,41 @@ export const ExtensionsScreen: React.FC<{
 
   const [tableReveal, setTableReveal] = useState<{ key: string; token: number } | null>(null);
   const revealToken = useRef(0);
-  const [listView, setListView] = useState<'extensions' | 'repositories'>('extensions');
+  // Installed opens on repositories (their counts open everything else); the choice is remembered.
+  const [listView, setListViewState] = useState<InstalledListView>(() => {
+    try {
+      return readInstalledView(profileStorage.getItem(INSTALLED_VIEW_KEY));
+    } catch {
+      return 'repositories';
+    }
+  });
+  const setListView = useCallback((next: InstalledListView) => {
+    setListViewState(next);
+    try {
+      profileStorage.setItem(INSTALLED_VIEW_KEY, next);
+    } catch {
+      // The choice lasts until the screen is left.
+    }
+  }, []);
+  // Where a row's ⓘ opens its details: beside the table (default) or in a dialog.
+  const [detailsPlacement, setDetailsPlacementState] = useState<DetailsPlacement>(() => {
+    try {
+      return readDetailsPlacement(profileStorage.getItem(DETAILS_PLACEMENT_KEY));
+    } catch {
+      return 'panel';
+    }
+  });
+  const setDetailsPlacement = useCallback((next: DetailsPlacement) => {
+    setDetailsPlacementState(next);
+    try {
+      profileStorage.setItem(DETAILS_PLACEMENT_KEY, next);
+    } catch {
+      // The choice lasts until the screen is left.
+    }
+  }, []);
+  /** The repository whose counts were opened, by key, so it redraws as its switches change. */
+  const [drill, setDrill] = useState<{ key: string; view: DrilldownView } | null>(null);
+  const closeDrill = useCallback(() => setDrill(null), []);
 
   const toggleInventoryRepository = useCallback(
     (row: InventoryRepositoryRow, enabled: boolean) => {
@@ -471,6 +533,7 @@ export const ExtensionsScreen: React.FC<{
    * filters if they hide the row.
    */
   const showInInventory = useCallback((target: InspectorTarget) => {
+    setDrill(null);
     setTab('all');
     setListView(target.kind === 'repository' ? 'repositories' : 'extensions');
     setTableReveal({
@@ -480,7 +543,9 @@ export const ExtensionsScreen: React.FC<{
           : extensionKey(target.repoKey, target.extensionInternalName),
       token: ++revealToken.current,
     });
-  }, []);
+    // A dialog would cover the row it just found.
+    if (detailsPlacement === 'dialog') closeInspector();
+  }, [detailsPlacement, closeInspector, setListView, setTab]);
 
   const displayedRepositories = inventoryAll.repositories;
 
@@ -572,7 +637,8 @@ export const ExtensionsScreen: React.FC<{
   const [namedUninstall, setNamedUninstall] = useState<string[] | null>(null);
 
   useEffect(() => {
-    if (!inspectedTarget || addingRepository || adultOpen || regionsOpen || reviewingBulkInstall || namedUninstall) return;
+    // Inside a dialog (the drill-down, or details shown as a dialog) the dialog owns Escape.
+    if (!inspectedTarget || addingRepository || adultOpen || regionsOpen || reviewingBulkInstall || namedUninstall || drill || detailsPlacement === 'dialog') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         closeInspector();
@@ -580,7 +646,7 @@ export const ExtensionsScreen: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedTarget, addingRepository, adultOpen, regionsOpen, reviewingBulkInstall, namedUninstall, closeInspector]);
+  }, [inspectedTarget, addingRepository, adultOpen, regionsOpen, reviewingBulkInstall, namedUninstall, drill, detailsPlacement, closeInspector]);
   const namedPlan = useMemo(
     () =>
       namedUninstall
@@ -664,6 +730,109 @@ export const ExtensionsScreen: React.FC<{
     },
     [jobs, browsing]
   );
+
+  /*
+   * What every Installed table can ask of the screen, at every level of nesting
+   * (repository rows, the drill-down dialog, an extension's sources). The
+   * handlers are read through a ref so the object only changes with the data a
+   * row draws from; a new object on every render would rebuild every table's
+   * columns, and each table re-finds its revealed row when its columns change.
+   */
+  const tableHandlers = {
+    jobFor: (target: string) => jobs.jobFor(target),
+    listingFor: (row: InventoryRepositoryRow) => listingForRow(row, catalogListings),
+    inspect: openInspector,
+    openDrilldown: (row: InventoryRepositoryRow, view: DrilldownView) => setDrill({ key: row.key, view }),
+    toggleExtension: toggleInventoryExtension,
+    setExtensionsEnabled: (names: string[], enabled: boolean) => void setExtensionsOnOff(names, enabled),
+    uninstall: requestUninstall,
+    install: installFrom,
+    retryJob: (id: string) => void jobs.retry(id),
+    cancelJob: (id: string) => void jobs.cancel(id),
+    setLeftOut: (names: string[], leftOut: boolean) =>
+      void (leftOut ? actions.addBulkExcluded(names) : actions.removeBulkExcluded(names)),
+    toggleProvider: (name: string, enabled: boolean) => void actions.setProviderEnabled(name, enabled),
+    setProvidersEnabled: (names: string[], enabled: boolean) => void actions.setProvidersEnabled(names, enabled),
+    toggleRepository: toggleInventoryRepository,
+    addRepository: addInventoryRepository,
+    installMissing: installMissingFromRow,
+    removeRepository: removeInventoryRepository,
+  };
+  const handlersRef = useRef(tableHandlers);
+  handlersRef.current = tableHandlers;
+  const tableActions = useMemo<ExtensionTableActions>(
+    () => ({
+      busy,
+      installedNames,
+      leftOut: bulkExcludedSet,
+      adultAllowed: adult.allowed,
+      selectedTarget: inspectedTarget,
+      jobFor: (target) => handlersRef.current.jobFor(target),
+      listingFor: (row) => handlersRef.current.listingFor(row),
+      inspect: (target) => handlersRef.current.inspect(target),
+      openDrilldown: (row, view) => handlersRef.current.openDrilldown(row, view),
+      toggleExtension: (name, enabled) => handlersRef.current.toggleExtension(name, enabled),
+      setExtensionsEnabled: (names, enabled) => handlersRef.current.setExtensionsEnabled(names, enabled),
+      uninstall: (names) => handlersRef.current.uninstall(names),
+      install: (plugins, url) => handlersRef.current.install(plugins, url),
+      retryJob: (id) => handlersRef.current.retryJob(id),
+      cancelJob: (id) => handlersRef.current.cancelJob(id),
+      setLeftOut: (names, leftOut) => handlersRef.current.setLeftOut(names, leftOut),
+      toggleProvider: (name, enabled) => handlersRef.current.toggleProvider(name, enabled),
+      setProvidersEnabled: (names, enabled) => handlersRef.current.setProvidersEnabled(names, enabled),
+      toggleRepository: (row, enabled) => handlersRef.current.toggleRepository(row, enabled),
+      addRepository: (row) => handlersRef.current.addRepository(row),
+      installMissing: (row) => handlersRef.current.installMissing(row),
+      removeRepository: (row) => handlersRef.current.removeRepository(row),
+    }),
+    // `catalogListings` is one map filled in place; `listingsSize` changes when a listing lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busy, installedNames, bulkExcludedSet, adult.allowed, inspectedTarget, listingsSize]
+  );
+
+  const drillRow = drill ? inventoryAll.repositories.find((row) => row.key === drill.key) ?? null : null;
+  // A repository removed while its drill-down is open closes it.
+  useEffect(() => {
+    if (drill && !drillRow && !state.loading) setDrill(null);
+  }, [drill, drillRow, state.loading]);
+
+  const inspector =
+    resolution && inspectedTarget ? (
+      <EntityInspector
+        placement={drillRow ? 'pane' : detailsPlacement === 'dialog' ? 'dialog' : 'panel'}
+        resolution={resolution}
+        plugins={inspectPlugins}
+        loading={inspectLoading}
+        error={inspectError}
+        warnings={inspectWarnings}
+        installedNames={installedNames}
+        busy={busy}
+        jobFor={jobs.jobFor}
+        canBack={historyHasPrevious(history)}
+        canForward={historyHasNext(history)}
+        onBack={() => stepInspector(-1)}
+        onForward={() => stepInspector(1)}
+        onNavigate={openInspector}
+        onShowInInventory={showInInventory}
+        onClose={closeInspector}
+        onAdd={(row) => void jobs.enqueue([{ kind: 'addRepository', url: row.fetchUrl, name: row.name }])}
+        onInstall={installFrom}
+        onUninstall={requestUninstall}
+        onCancelJob={(id) => void jobs.cancel(id)}
+        onRetryJob={(id) => void jobs.retry(id)}
+        onRemoveRepository={(row) => {
+          closeInspector();
+          void actions.removeRepository(row.installedRepository?.url ?? row.fetchUrl);
+        }}
+        onToggleRepository={(row, enabled) =>
+          void actions.setRepositoryEnabled(row.installedRepository?.id ?? row.installedRepository?.url ?? row.key, enabled)
+        }
+        onToggleExtension={(name, enabled) => void actions.setExtensionEnabled(name, enabled)}
+        onToggleProvider={(name, enabled) => void actions.setProviderEnabled(name, enabled)}
+      />
+    ) : null;
+  const inspectorKind =
+    inspectedTarget?.kind === 'provider' ? 'Source' : inspectedTarget?.kind === 'extension' ? 'Extension' : 'Repository';
 
   const exportExtensionsConfig = useCallback(async () => {
     const api = window.cloudstream;
@@ -762,6 +931,21 @@ export const ExtensionsScreen: React.FC<{
               icon: Server,
               onSelect: () => setBuiltInOpen(true),
             },
+            // Ticked like the Update settings menu's choices: the chosen one carries the check.
+            {
+              heading: 'Open details in',
+              label: 'Side panel',
+              description: 'Beside the table, which stays in view',
+              icon: detailsPlacement === 'panel' ? Check : undefined,
+              separatorBefore: true,
+              onSelect: () => setDetailsPlacement('panel'),
+            },
+            {
+              label: 'Dialog',
+              description: 'Over the table, with more room',
+              icon: detailsPlacement === 'dialog' ? Check : undefined,
+              onSelect: () => setDetailsPlacement('dialog'),
+            },
             {
               label: 'Export configuration',
               icon: FileDown,
@@ -824,9 +1008,17 @@ export const ExtensionsScreen: React.FC<{
       </nav>
 
       {tab === 'all' ? (
-        <>
+        <ExtensionTablesProvider value={tableActions}>
           <div className="ext-installed-bar">
             <span className="ext-view-switch" role="group" aria-label="List view">
+              <button
+                type="button"
+                aria-pressed={listView === 'repositories'}
+                onClick={() => setListView('repositories')}
+                title="Every repository, installed or not. Open a row, or click a count, to see what it holds."
+              >
+                Repositories
+              </button>
               <button
                 type="button"
                 aria-pressed={listView === 'extensions'}
@@ -834,14 +1026,6 @@ export const ExtensionsScreen: React.FC<{
                 title="Every installed extension in one table"
               >
                 Extensions
-              </button>
-              <button
-                type="button"
-                aria-pressed={listView === 'repositories'}
-                onClick={() => setListView('repositories')}
-                title="Every repository, installed or not"
-              >
-                Repositories
               </button>
             </span>
             <span className="ext-installed-bar__count">
@@ -875,7 +1059,9 @@ export const ExtensionsScreen: React.FC<{
               </Button>
             ) : null}
           </div>
-          <div className={`ext-workspace${resolution ? ' ext-workspace--inspecting' : ''}`}>
+          <div
+            className={`ext-workspace${inspector && !drillRow && detailsPlacement === 'panel' ? ' ext-workspace--inspecting' : ''}`}
+          >
             <div className="ext-workspace__main">
               {state.loading && inventoryAll.repositoryCount === 0 ? (
                 <p className="ext-empty">
@@ -889,69 +1075,44 @@ export const ExtensionsScreen: React.FC<{
                       ? 'No repositories yet. Add one, or open Browse to choose from the catalogue.'
                       : 'Nothing installed yet. Open Browse to add extensions.'
                   }
-                  selectedTarget={inspectedTarget}
                   reveal={tableReveal}
-                  onInspect={openInspector}
-                  onToggleExtension={toggleInventoryExtension}
-                  onSetEnabled={(names, enabled) => void setExtensionsOnOff(names, enabled)}
-                  onUninstall={requestUninstall}
-                  busy={busy}
                 />
               ) : (
                 <RepositoriesTable
                   rows={displayedRepositories}
                   emptyMessage="No repositories yet. Add one, or open Browse to choose from the catalogue."
-                  selectedTarget={inspectedTarget}
                   reveal={tableReveal}
-                  onInspect={openInspector}
-                  onToggleRepository={toggleInventoryRepository}
-                  onAddRepository={addInventoryRepository}
-                  onInstallMissing={installMissingFromRow}
-                  onRemoveRepository={removeInventoryRepository}
-                  busy={busy}
                 />
               )}
             </div>
-            {resolution && inspectedTarget ? (
-              <EntityInspector
-                resolution={resolution}
-                plugins={inspectPlugins}
-                loading={inspectLoading}
-                error={inspectError}
-                warnings={inspectWarnings}
-                installedNames={installedNames}
-                busy={busy}
-                jobFor={jobs.jobFor}
-                canBack={historyHasPrevious(history)}
-                canForward={historyHasNext(history)}
-                onBack={() => stepInspector(-1)}
-                onForward={() => stepInspector(1)}
-                onNavigate={openInspector}
-                onShowInInventory={showInInventory}
-                onClose={closeInspector}
-                onAdd={(row) =>
-                  void jobs.enqueue([{ kind: 'addRepository', url: row.fetchUrl, name: row.name }])
-                }
-                onInstall={installFrom}
-                onUninstall={requestUninstall}
-                onCancelJob={(id) => void jobs.cancel(id)}
-                onRetryJob={(id) => void jobs.retry(id)}
-                onRemoveRepository={(row) => {
-                  closeInspector();
-                  void actions.removeRepository(row.installedRepository?.url ?? row.fetchUrl);
-                }}
-                onToggleRepository={(row, enabled) =>
-                  void actions.setRepositoryEnabled(
-                    row.installedRepository?.id ?? row.installedRepository?.url ?? row.key,
-                    enabled
-                  )
-                }
-                onToggleExtension={(name, enabled) => void actions.setExtensionEnabled(name, enabled)}
-                onToggleProvider={(name, enabled) => void actions.setProviderEnabled(name, enabled)}
-              />
-            ) : null}
+            {inspector && !drillRow && detailsPlacement === 'panel' ? inspector : null}
           </div>
-        </>
+          {inspector && !drillRow && detailsPlacement === 'dialog' ? (
+            <Dialog
+              size="lg"
+              className="ext-details-dialog"
+              icon={<Info size={18} />}
+              title={`${inspectorKind} details`}
+              onClose={closeInspector}
+            >
+              {inspector}
+            </Dialog>
+          ) : null}
+          {drillRow && drill ? (
+            <RepositoryDrilldown
+              row={drillRow}
+              view={drill.view}
+              onViewChange={(view) => setDrill({ key: drillRow.key, view })}
+              onClose={() => {
+                closeDrill();
+                // Details opened from inside it belong to it.
+                closeInspector();
+              }}
+              details={inspector}
+              onCloseDetails={closeInspector}
+            />
+          ) : null}
+        </ExtensionTablesProvider>
       ) : null}
 
       {tab === 'excluded' ? (

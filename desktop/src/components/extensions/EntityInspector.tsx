@@ -111,6 +111,13 @@ export const EntityInspector: React.FC<{
   onToggleRepository(row: InventoryRepositoryRow, enabled: boolean): void;
   onToggleExtension(internalName: string, enabled: boolean): void;
   onToggleProvider(name: string, enabled: boolean): void;
+  /**
+   * Where it is drawn. `panel` (default): beside the table, closed by its own
+   * button or Escape. `pane`: beside a table inside a dialog, whose Escape
+   * closes it. `dialog`: the whole of a dialog, whose heading and close button
+   * stand in for its own.
+   */
+  placement?: 'panel' | 'pane' | 'dialog';
 }> = ({
   resolution,
   plugins,
@@ -136,6 +143,7 @@ export const EntityInspector: React.FC<{
   onToggleRepository,
   onToggleExtension,
   onToggleProvider,
+  placement = 'panel',
 }) => {
   const [aboutOpen, setAboutOpen] = useState(true);
   const [search, setSearch] = useState('');
@@ -150,6 +158,8 @@ export const EntityInspector: React.FC<{
   }, [targetKey(target)]);
 
   useEffect(() => {
+    // Inside a dialog, the dialog owns Escape (it closes this pane first, then itself).
+    if (placement !== 'panel') return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.stopPropagation();
@@ -158,7 +168,7 @@ export const EntityInspector: React.FC<{
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, placement]);
 
   const kindLabel = provider ? 'Provider' : extension ? 'Extension' : 'Repository';
   const title = provider
@@ -695,7 +705,7 @@ export const EntityInspector: React.FC<{
 
   return (
     <aside
-      className="ext-inspector"
+      className={`ext-inspector${placement === 'panel' ? '' : ` ext-inspector--${placement}`}`}
       aria-label={`${title} details`}
       tabIndex={-1}
     >
@@ -735,15 +745,17 @@ export const EntityInspector: React.FC<{
           title="Show this in the list"
           onClick={() => onShowInInventory(showTarget)}
         />
-        <Button
-          size="compact"
-          variant="ambient"
-          iconOnly
-          icon={X}
-          aria-label="Close details"
-          title="Close details (Esc)"
-          onClick={onClose}
-        />
+        {placement === 'dialog' ? null : (
+          <Button
+            size="compact"
+            variant="ambient"
+            iconOnly
+            icon={X}
+            aria-label="Close details"
+            title="Close details (Esc)"
+            onClick={onClose}
+          />
+        )}
       </div>
 
       {resolution.trail.length > 1 ? (
