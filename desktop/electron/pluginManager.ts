@@ -30,6 +30,7 @@ import { PluginCompatibilityAnalyzer } from './pluginAnalyzer';
 import { fetchBuffer, fetchJson } from './torrent/http';
 import type { DatastoreManager } from './datastore';
 import { DisabledSet } from './util/disabledSet';
+import { DefaultOffAllowance } from './cs3/defaultOffAllowance.ts';
 import { SidecarSupervisor } from './cs3/sidecarSupervisor';
 import type { SandboxStatus } from './cs3/extensionSandbox.ts';
 import { isTransportFailure, providerLatencyMs, type RpcResult } from './cs3/rpcResult.ts';
@@ -99,6 +100,15 @@ import {
   type RecoveryPlan,
 } from './cs3/providerRecovery.js';
 import { describeError } from '../src/utils/errors.ts';
+import {
+  allowedExtensionKey,
+  allowedProviderKey,
+  defaultOffPlatform,
+  defaultOffReason,
+  extensionHeldOff,
+  isDefaultOffExtension,
+  providerHeldOffIn,
+} from '../src/utils/defaultOff.ts';
 import {
   isAdultMedia,
   isSensitiveRow,
@@ -242,6 +252,11 @@ export interface ProviderTreeProvider {
   repositoryName: string;
   /** Whether the provider declares upstream's NSFW `TvType`. */
   adult: boolean;
+  /**
+   * Set while it is a video platform the viewer has not turned on
+   * (`src/utils/defaultOff.ts`): why its switch is off though nobody turned it off.
+   */
+  defaultOff?: string;
 }
 
 export interface ProviderTreeExtension {
@@ -254,6 +269,8 @@ export interface ProviderTreeExtension {
   enabled: boolean;
   /** False when its repository is switched off, whatever its own state. */
   effectivelyEnabled: boolean;
+  /** Set while it is a video platform the viewer has not turned on; the reason, for the switch. */
+  defaultOff?: string;
   /** Provenance — who wrote it, what version is on disk, where it came from. */
   version?: number;
   authors?: string[];
@@ -906,6 +923,8 @@ export class PluginManager {
   private readonly disabledExtensions: DisabledSet;
   private readonly uninstalledExtensions: DisabledSet;
   private readonly bulkExcludedExtensions: DisabledSet;
+  /** Video platforms the viewer turned on; everything else of that kind is off (`defaultOff.ts`). */
+  private readonly defaultOffAllowed: DefaultOffAllowance;
 
   private providers = new Map<string, ExtensionProvider>();
   /** Names an extension tried to register that another extension already held. */
@@ -997,6 +1016,7 @@ export class PluginManager {
     this.disabledExtensions = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_EXTENSIONS);
     this.uninstalledExtensions = new DisabledSet(datastore, SETTINGS_KEY_UNINSTALLED_EXTENSIONS);
     this.bulkExcludedExtensions = new DisabledSet(datastore, SETTINGS_KEY_BULK_EXCLUDED_EXTENSIONS);
+    this.defaultOffAllowed = new DefaultOffAllowance(datastore);
     this.sidecar = sidecar ?? new SidecarSupervisor();
     this.pluginsDir = app
       ? path.join(app.getPath('userData'), 'extensions')
@@ -1475,6 +1495,8 @@ export class PluginManager {
     skipped: number;
     alreadyInstalled: number;
     userExcluded: number;
+    /** Video platforms left out because the viewer has not turned them on (`defaultOff.ts`). */
+    defaultOff: number;
   }> {
     let result: RepositoryFetchResult;
     try {
@@ -1489,6 +1511,7 @@ export class PluginManager {
         skipped: 0,
         alreadyInstalled: 0,
         userExcluded: 0,
+        defaultOff: 0,
       };
     }
 
@@ -1502,6 +1525,7 @@ export class PluginManager {
         skipped: 0,
         alreadyInstalled: 0,
         userExcluded: result.plugins.length,
+        defaultOff: 0,
       };
     }
 
@@ -1525,6 +1549,9 @@ export class PluginManager {
         !this.bulkExcludedExtensions.has(plugin.internalName)
     );
     const userExcluded = notInstalled.length - plugins.length;
+    // Video platforms are left out of every bulk install until turned on.
+    const wantedPlugins = plugins.filter((plugin) => !extensionHeldOff(plugin, this.defaultOffAllowed));
+    const defaultOff = plugins.length - wantedPlugins.length;
 
     this.installedRepoUrls.add(result.repositoryUrl);
     clearRemovedRepository(this.datastore, result.repositoryUrl);
@@ -1532,13 +1559,14 @@ export class PluginManager {
 
     return {
       ok: true,
-      message: `${result.name}: ${plugins.length} to install`,
+      message: `${result.name}: ${wantedPlugins.length} to install`,
       name: result.name,
       repositoryUrl: result.repositoryUrl,
-      plugins,
+      plugins: wantedPlugins,
       skipped,
       alreadyInstalled,
       userExcluded,
+      defaultOff,
     };
   }
 
@@ -2444,6 +2472,7 @@ export class PluginManager {
     const disabledExtensions = new Set(this.getDisabledExtensions());
     const disabledRepositories = new Set(this.getDisabledRepositories());
     const allowAdult = this.adultAllowed();
+    const allowedByViewer = this.defaultOffAllowed.snapshot();
 
     const byExtension = new Map<string, ExtensionProvider[]>();
     for (const provider of this.providers.values()) {
@@ -2486,12 +2515,15 @@ export class PluginManager {
         byRepo.set(repoId, repo);
       }
 
-      const extensionEnabled = !disabledExtensions.has(record.internalName);
+      const extensionIdentity = { internalName: record.internalName, name: record.meta?.name };
+      const extensionHeld = extensionHeldOff(extensionIdentity, allowedByViewer);
+      const extensionEnabled = !disabledExtensions.has(record.internalName) && !extensionHeld;
       const extensionEffective = extensionEnabled && repo.enabled;
 
       const providers: ProviderTreeProvider[] = (byExtension.get(record.internalName) ?? []).map(
         (provider) => {
-          const ownEnabled = !disabled.has(provider.name);
+          const held = providerHeldOffIn(extensionIdentity, provider.name, allowedByViewer);
+          const ownEnabled = !disabled.has(provider.name) && !held;
           const adult = isAdultProvider(provider);
           return {
             id: provider.name,
@@ -2510,6 +2542,13 @@ export class PluginManager {
             repositoryId: repoId,
             repositoryName: repo.name,
             adult,
+            ...(held
+              ? {
+                  defaultOff: defaultOffReason(
+                    defaultOffPlatform(record.internalName, record.meta?.name, provider.name)
+                  ),
+                }
+              : {}),
           };
         }
       );
@@ -2527,6 +2566,9 @@ export class PluginManager {
         providers,
         enabled: extensionEnabled,
         effectivelyEnabled: extensionEffective,
+        ...(extensionHeld
+          ? { defaultOff: defaultOffReason(defaultOffPlatform(record.internalName, record.meta?.name)) }
+          : {}),
         version: record.version ?? record.meta?.version,
         authors: record.meta?.authors,
         description: record.meta?.description,
@@ -3697,18 +3739,85 @@ export class PluginManager {
     return this.disabledRepositories.set(repositoryIds, enabled);
   }
 
+  /**
+   * One extension's own switch. Turning a video platform on here is the
+   * viewer's allowance for it (`defaultOff.ts`): it sticks, and nothing that
+   * works on many items at once can give or take it.
+   */
   public setExtensionEnabled(internalName: string, enabled: boolean): string[] {
+    if (enabled) {
+      const record = this.installedPlugins.get(internalName);
+      if (isDefaultOffExtension({ internalName, name: record?.meta?.name })) {
+        this.defaultOffAllowed.set([allowedExtensionKey(internalName)], true);
+      }
+    }
     return this.disabledExtensions.set([internalName], enabled);
   }
 
+  /**
+   * Many at once — Enable all, a region reset. Never turns a video platform
+   * on: those stay off until switched on one by one (`defaultOff.ts`).
+   */
   public setExtensionsEnabled(internalNames: string[], enabled: boolean): string[] {
     return this.disabledExtensions.set(internalNames, enabled);
+  }
+
+  /**
+   * Video platforms the viewer has turned on, as `ext:` / `provider:` /
+   * `native:` keys (`src/utils/defaultOff.ts`).
+   */
+  public getDefaultOffAllowed(): string[] {
+    return this.defaultOffAllowed.list();
+  }
+
+  /**
+   * Turns video platforms on or back to their default, by key. For an explicit
+   * choice on those items alone (the Excluded tab's Restore, onboarding's
+   * review); also lifts the viewer's own off switch for an allowed item, since
+   * "turn this on" means on.
+   */
+  public setDefaultOffAllowed(keys: string[], allowed: boolean): string[] {
+    const stored = this.defaultOffAllowed.set(keys, allowed);
+    if (allowed) {
+      const extensions = keys.filter((key) => key.startsWith('ext:')).map((key) => key.slice(4));
+      const providers = keys.filter((key) => key.startsWith('provider:')).map((key) => key.slice(9));
+      if (extensions.length > 0) this.disabledExtensions.set(extensions, true);
+      if (providers.length > 0) this.disabledProviders.set(providers, true);
+    }
+    return stored;
+  }
+
+  /** Whether `provider` is a video platform the viewer has not turned on. */
+  private heldOffByDefault(provider: ExtensionProvider): boolean {
+    return providerHeldOffIn(
+      { internalName: provider.pluginInternalName, name: provider.pluginName },
+      provider.name,
+      this.defaultOffAllowed
+    );
+  }
+
+  /**
+   * Whether the viewer has kept an extension out of installs — switched off,
+   * uninstalled, or left out of a bulk install. Read by "download everything".
+   */
+  public isExcludedByViewer(internalName: string): boolean {
+    return (
+      this.disabledExtensions.has(internalName) ||
+      this.uninstalledExtensions.has(internalName) ||
+      this.bulkExcludedExtensions.has(internalName)
+    );
+  }
+
+  /** Remembers extensions the viewer chose to leave out of installs (onboarding's review). */
+  public addBulkExcluded(internalNames: string[]): void {
+    if (internalNames.length > 0) this.bulkExcludedExtensions.set(internalNames, false);
   }
 
   public isProviderEnabled(name: string): boolean {
     const provider = this.providers.get(name);
     if (!provider || this.disabledProviders.has(name)) return false;
     if (this.disabledExtensions.has(provider.pluginInternalName)) return false;
+    if (this.heldOffByDefault(provider)) return false;
     if (this.disabledRepositories.has(this.repositoryIdOf(provider.pluginInternalName))) return false;
     if (isAdultOnlyProvider(provider) && !this.adultAllowed()) return false;
     // Off anywhere is off everywhere, including a shared built-in service.
@@ -3721,6 +3830,13 @@ export class PluginManager {
     if (enabled) {
       const provider = this.providers.get(name);
       if (provider) {
+        // Turning one on by hand is the viewer's allowance for it, and for its
+        // extension when that is a video platform (`defaultOff.ts`).
+        const allow = [allowedProviderKey(name)];
+        if (isDefaultOffExtension({ internalName: provider.pluginInternalName, name: provider.pluginName })) {
+          allow.push(allowedExtensionKey(provider.pluginInternalName));
+        }
+        this.defaultOffAllowed.set(allow, true);
         // Also unblock parent extension and repository if they were disabled
         this.disabledExtensions.set([provider.pluginInternalName], true);
         const repoId = this.repositoryIdOf(provider.pluginInternalName);
@@ -3732,7 +3848,10 @@ export class PluginManager {
     return this.disabledProviders.set([name], enabled);
   }
 
-  /** Bulk toggle, so enabling a whole repository is one write not twenty. */
+  /**
+   * Bulk toggle, so enabling a whole repository is one write not twenty. Like
+   * `setExtensionsEnabled`, never turns a video platform on.
+   */
   public setProvidersEnabled(names: string[], enabled: boolean): string[] {
     return this.disabledProviders.set(names, enabled);
   }

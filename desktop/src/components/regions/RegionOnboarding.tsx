@@ -7,7 +7,11 @@ import { describeError } from '../../utils/errors';
 import { setAdultMode, useAdultState } from '../../utils/useAdultMode';
 import { isDependencyBusy, useDependencies } from '../../utils/useDependencies';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
-import { Button } from '../ui';
+import { RegionExtensionReview } from './RegionExtensionReview';
+import { reviewChanges } from './regionReviewModel';
+import type { RegionalPreview } from '../../../electron/cs3/bootstrap';
+import { InfoHint } from '../settings/InfoHint';
+import { Button, Checkbox } from '../ui';
 
 /**
  * Asked once, before anything is installed (PRD-54 §6): where the viewer's
@@ -17,6 +21,11 @@ import { Button } from '../ui';
  *
  * Adult content sits under "Optional content", collapsed and off: it is
  * findable by anyone who looks, and asked of nobody who does not.
+ *
+ * What the regions will install is one line under them, opened on demand
+ * (`RegionExtensionReview`): every extension by language, ticked as planned,
+ * with video platforms listed last and unticked. "Download every repository"
+ * is offered beside it for viewers who would rather fetch everything once.
  */
 export const RegionOnboarding: React.FC = () => {
   const [state, setState] = useState<RegionState | null>(null);
@@ -26,6 +35,9 @@ export const RegionOnboarding: React.FC = () => {
   const [adultChoice, setAdultChoice] = useState<boolean | null>(null);
   const adult = adultChoice ?? adultState.mode === 'on';
   const [crossRegion, setCrossRegion] = useState(true);
+  const [overrides, setOverrides] = useState<Map<string, boolean>>(new Map());
+  const [preview, setPreview] = useState<RegionalPreview | null>(null);
+  const [downloadAll, setDownloadAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { items: depItems, install: installDeps } = useDependencies();
@@ -89,7 +101,11 @@ export const RegionOnboarding: React.FC = () => {
 
   if (!state?.needsSelection) return null;
 
-  const save = async (choice: RegionId[], depsToInstall: OptionalDependencyId[]) => {
+  const save = async (
+    choice: RegionId[],
+    depsToInstall: OptionalDependencyId[],
+    review?: { include: string[]; exclude: string[]; downloadAll: boolean }
+  ) => {
     const api = window.cloudstream;
     if (!api) return;
     setBusy(true);
@@ -99,7 +115,12 @@ export const RegionOnboarding: React.FC = () => {
       if (adultChoice !== null && adultChoice !== (adultState.mode === 'on')) {
         await setAdultMode(adultChoice ? 'on' : 'off');
       }
-      const result = await api.setRegions(choice, { crossRegion });
+      const result = await api.setRegions(choice, {
+        crossRegion,
+        include: review?.include,
+        exclude: review?.exclude,
+        downloadAll: review?.downloadAll,
+      });
       if (!result.ok) throw new Error(result.error);
       // Mark onboarding completed and kick off any user-selected optional tools
       // asynchronously in the background without holding this dialog open.
@@ -128,9 +149,8 @@ export const RegionOnboarding: React.FC = () => {
         </header>
 
         <p className="region-onboarding__lead">
-          Pick one or more regions. CloudStream sets up the repositories, extensions and providers for
-          them — in their languages — and leaves the rest of the world one click away in Extensions. You
-          can change this any time in Settings.
+          Pick one or more regions. CloudStream installs their extensions, in their languages, and adds
+          every other repository so it is one click away. You can change this any time in Settings.
         </p>
 
         <RegionPicker
@@ -153,6 +173,31 @@ export const RegionOnboarding: React.FC = () => {
           }}
           disabled={busy}
         />
+
+        <RegionExtensionReview
+          selected={selected}
+          crossRegion={crossRegion}
+          overrides={overrides}
+          onOverridesChange={setOverrides}
+          onPreview={setPreview}
+          disabled={busy}
+        />
+
+        <div className="region-onboarding__download-all">
+          <Checkbox
+            checked={downloadAll}
+            disabled={busy}
+            onChange={setDownloadAll}
+            label="Also download every repository now"
+            description="Everything else installs in the background, switched off, so later you only turn things on."
+          />
+          <InfoHint label="What downloading every repository does">
+            Reads every repository in the catalogue and queues each extension that is not marked down,
+            adult, a video platform or one you left out. Those in your languages are turned on; the rest
+            are installed switched off. It runs on the Extensions queue, so you can keep using the app,
+            and it can take a while and a few hundred megabytes on a slow connection.
+          </InfoHint>
+        </div>
 
         {optionalMissing.length > 0 && (
           <section className="region-onboarding__deps" aria-label="Optional download and playback tools">
@@ -199,9 +244,18 @@ export const RegionOnboarding: React.FC = () => {
 
         <footer className="modal__foot">
           <Button disabled={busy} onClick={() => void save(state.suggested, [])}>Not now</Button>
-          <Button variant="prominent" disabled={busy || selected.length === 0} onClick={() => void save(selected, effectiveSelectedDeps)}>{busy
+          <Button
+            variant="prominent"
+            disabled={busy || selected.length === 0}
+            onClick={() =>
+              void save(selected, effectiveSelectedDeps, {
+                ...reviewChanges(preview?.extensions ?? [], overrides),
+                downloadAll,
+              })
+            }
+          >{busy
               ? 'Saving…'
-              : effectiveSelectedDeps.length > 0
+              : effectiveSelectedDeps.length > 0 || downloadAll
                 ? 'Download in background & continue'
                 : 'Continue'}</Button>
         </footer>
