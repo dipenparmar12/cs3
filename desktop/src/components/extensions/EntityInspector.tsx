@@ -32,6 +32,8 @@ import type { ExtensionJob } from './useExtensionJobs';
 import type { SitePlugin } from '../../types/plugin';
 import { languageLabel, tagLabel } from './useExtensionFilters';
 import { categoryIcon, contentIcon, languageIcon } from './facetIcons';
+import { ViewerRatingBadge, ViewerRatingSection } from './viewerRating';
+import { useViewerStandings } from '../feedback/viewerStandings';
 
 const CATALOG_FILTERS = {
   query: '',
@@ -148,6 +150,7 @@ export const EntityInspector: React.FC<{
   const [aboutOpen, setAboutOpen] = useState(true);
   const [search, setSearch] = useState('');
   const [repoTab, setRepoTab] = useState<'all' | 'installed' | 'available'>('all');
+  const standings = useViewerStandings();
   const { repository: row, extension, provider } = resolution;
   const target = resolution.target;
 
@@ -500,6 +503,7 @@ export const EntityInspector: React.FC<{
                       >
                         <strong>
                           <Radio size={11} /> {entry.name}
+                          <ViewerRatingBadge providers={[entry.name]} standings={standings} />
                         </strong>
                         <span>
                           {label}
@@ -588,6 +592,8 @@ export const EntityInspector: React.FC<{
             Turn on the parent source first, or open it above to review what else it restores.
           </p>
         ) : null}
+
+        <ViewerRatingSection provider={provider.name} />
 
         {extension.providers.length > 1 ? (
           <section className="ext-inspector__section">

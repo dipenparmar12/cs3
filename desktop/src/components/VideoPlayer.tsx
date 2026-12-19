@@ -128,6 +128,7 @@ import { findResolutionVariants, findLanguageVariants, extractResolution, format
 import { isWindowFullScreen, setWindowFullScreen, toggleWindowFullScreen, useWindowFullScreen } from '../utils/useWindowFullScreen';
 import { recordedAudioChoice, wantedAudioLanguage as pickAudioLanguage } from '../utils/audioPreference';
 import { Button } from './ui';
+import { SourceVote } from './feedback/SourceVote';
 import { startingAudio } from './player/startVolume';
 
 interface VideoPlayerProps {
@@ -716,6 +717,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     activeSource?.providerName ||
     activeSource?.indexerName ||
     (isPlaceholderOrigin(providerProvenance?.provider) ? undefined : providerProvenance?.provider);
+
+  /*
+   * The provider the viewer can rate: an extension's or a built-in source's,
+   * named by the source itself. A torrent indexer is not ranked by the thumbs,
+   * so it gets none.
+   */
+  const ratedProvider =
+    activeSource?.providerName ||
+    (!activeSource && !isPlaceholderOrigin(providerProvenance?.provider) ? providerProvenance?.provider : undefined);
+  /** The title, for "one vote per provider and title": IMDb id, else its page. */
+  const ratedWork = subtitleContext?.imdbId || progress?.mediaUrl || title;
 
   useEffect(() => {
     let active = true;
@@ -6243,6 +6255,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               title={activeSource?.title ? `Release: ${activeSource.title}` : undefined}
             >
               {effectiveProvider && <span className="player__provenance-provider">{effectiveProvider}</span>}
+              {ratedProvider && ratedProvider === effectiveProvider && ratedWork ? (
+                <SourceVote
+                  provider={ratedProvider}
+                  work={ratedWork}
+                  content={series ? 'series' : 'movie'}
+                  onVoted={(message) => notify(message)}
+                />
+              ) : null}
               {(resolvedProvenance?.extensionName ?? providerProvenance?.extensionName) &&
                 (resolvedProvenance?.extensionName ?? providerProvenance?.extensionName) !==
                   effectiveProvider && (

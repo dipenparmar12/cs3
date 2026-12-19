@@ -1,4 +1,4 @@
-import type { CommunityProviderAggregate } from '../../../src/types/community.ts';
+import type { CommunityProviderAggregate, ViewerStanding } from '../../../src/types/community.ts';
 
 /**
  * Turns votes and outcomes into a score that respects how much evidence there
@@ -111,12 +111,19 @@ export interface LocalVotes {
  * Local, so no confidence bound: the viewer is the only audience and their
  * word is the evidence. Smoothed with two neutral votes so one thumbs-down
  * lowers a provider without burying it (0.33 rather than 0), and a provider
- * whose sites change can climb back on the next good night.
+ * whose sites change can climb back on the next good night. With `faded`, the
+ * score uses thumbs after fading (`viewerStanding.ts`), so old ones count less;
+ * the wording and the sample count still use the thumbs as cast.
  */
-export function viewerCriterion(votes: LocalVotes | undefined): CriterionOutcome {
+export function viewerCriterion(
+  votes: LocalVotes | undefined,
+  faded?: Pick<ViewerStanding, 'fadedUp' | 'fadedDown'>
+): CriterionOutcome {
   const total = (votes?.up ?? 0) + (votes?.down ?? 0);
   if (!votes || total === 0) return { score: null, samples: 0, detail: 'You have not rated this source.' };
-  const score = (votes.up + 1) / (total + 2);
+  const up = faded ? faded.fadedUp : votes.up;
+  const down = faded ? faded.fadedDown : votes.down;
+  const score = (up + 1) / (up + down + 2);
   return {
     score,
     samples: total,
