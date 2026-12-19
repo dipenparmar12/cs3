@@ -17,6 +17,7 @@ import type {
   ProviderScore,
   RankingCriterionInfo,
 } from '../../types/analytics';
+import { InfoHint } from './InfoHint';
 import { SettingGroup, SettingMore, SettingRow } from './SettingRow';
 import { ConfirmButton } from './ConfirmButton';
 import { CommunityRatingsGroup } from './CommunityRatingsGroup';
@@ -136,11 +137,8 @@ export const ProviderRankingPanel: React.FC = () => {
         </SettingRow>
         <SettingRow
           label="Put the best sources first"
-          description={
-            settings?.enabled === false
-              ? 'Needs “Keep score of sources” on.'
-              : 'Uses the scores to order results and choose what plays.'
-          }
+          description="Uses the scores to order results and choose what plays."
+          note={settings?.enabled === false ? 'Needs “Keep score of sources” on.' : undefined}
           hint="Off means the scores are still shown here but nothing acts on them."
         >
           <Switch
@@ -368,12 +366,14 @@ export const ProviderRankingPanel: React.FC = () => {
         */}
         <SettingMore keywords="criteria weights how score worked out ranking formula">
           <div className="ranking__workings">
-            <h4 className="ranking__workings-title">How the score is worked out</h4>
-            <p className="ranking__note">
-              Each criterion contributes in proportion to its weight. A criterion with no data is
-              left out of the average rather than counted as zero — a provider you have never
-              downloaded from is not ranked below one whose downloads always fail.
-            </p>
+            <h4 className="ranking__workings-title">
+              How the score is worked out
+              <InfoHint label="About how the score is worked out">
+                Each criterion contributes in proportion to its weight. A criterion with no data is
+                left out of the average rather than counted as zero — a provider you have never
+                downloaded from is not ranked below one whose downloads always fail.
+              </InfoHint>
+            </h4>
             <ul className="ranking__criteria">
               {criteria.map((criterion) => (
                 <li key={criterion.id} className={criterion.available ? '' : 'ranking__criterion--soon'}>
