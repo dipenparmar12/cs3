@@ -21,7 +21,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, Columns3,
-  EyeOff, Info, FoldHorizontal, GripVertical, LayoutGrid, List as ListIcon, ListFilter, MoreHorizontal, MoveHorizontal, RotateCcw,
+  EyeOff, Info, FoldHorizontal, GripVertical, LayoutGrid, ListFilter, MoreHorizontal, MoveHorizontal, RotateCcw,
   Table2, TextSearch, UnfoldHorizontal, X,
 } from 'lucide-react';
 import { Button } from './Button';
@@ -62,8 +62,6 @@ export interface DataColumn<T> extends ModelColumn<T> {
   sortable?: boolean;
   /** A flag or icon for each choice of a `select` filter, drawn in its menu. */
   choiceIcon?: (value: string) => React.ReactNode;
-  /** Track width in the list view (a CSS grid track). Defaults to an equal share. */
-  listWidth?: string;
   /**
    * The screen's own control for this column, used in place of the table's
    * filter: Browse filters by language through its own menu, which also
@@ -175,19 +173,18 @@ const TextFacet: React.FC<{
   );
 };
 
-export type TableView = 'table' | 'list' | 'cards';
+export type TableView = 'table' | 'cards';
 const VIEW_LABEL: Record<TableView, { label: string; icon: typeof Table2 }> = {
   cards: { label: 'Cards', icon: LayoutGrid },
-  list: { label: 'List', icon: ListIcon },
   table: { label: 'Table', icon: Table2 },
 };
 
-/** Cards / List / Table, one control for every screen that offers the three. */
+/** Cards / Table, one control for every screen that offers both. */
 export const ViewSwitch: React.FC<{
   value: TableView;
   onChange: (view: TableView) => void;
   views?: readonly TableView[];
-}> = ({ value, onChange, views = ['cards', 'list', 'table'] }) => (
+}> = ({ value, onChange, views = ['cards', 'table'] }) => (
   <div className="ext-view-switch" role="group" aria-label="View">
     {views.map((view) => {
       const { label, icon: Icon } = VIEW_LABEL[view];
@@ -250,7 +247,7 @@ export interface DataTableProps<T> {
   emptyMessage?: React.ReactNode;
   /** Wording for the count, e.g. "extensions". */
   noun?: string;
-  /** Which of the three views to offer. Default: all. */
+  /** Which views to offer. Default: both. */
   views?: readonly TableView[];
   /** Controlled view (the screen draws the switch itself). */
   view?: TableView;
@@ -275,9 +272,9 @@ export interface DataTableProps<T> {
   /** Replaces the generated card. */
   renderCard?: (row: T) => React.ReactNode;
   /**
-   * What a row holds, drawn under it when the viewer opens it (table and list
-   * views): a disclosure arrow sits before the row's name. A repository opens
-   * onto its extensions, an extension onto its sources.
+   * What a row holds, drawn under it when the viewer opens it (table view):
+   * a disclosure arrow sits before the row's name. A repository opens onto its
+   * extensions, an extension onto its sources.
    */
   renderExpanded?: (row: T) => React.ReactNode;
   /** Whether a row has anything to open. Defaults to every row. */
@@ -305,7 +302,7 @@ export function DataTable<T>({
   defaultSort = null,
   emptyMessage,
   noun = 'rows',
-  views = ['cards', 'list', 'table'],
+  views = ['cards', 'table'],
   view: controlledView,
   onViewChange,
   hideViewSwitch,
@@ -360,7 +357,7 @@ export function DataTable<T>({
   const layout = useColumnLayout({ ids, shown: visible, labelOf, read: readPart, write: writePart, scroller });
 
   const shownColumns = columns.filter((c) => visible.includes(c.id));
-  // The table view draws the columns in the viewer's order; list and cards keep the screen's own.
+  // The table view draws the columns in the viewer's order; cards keep the screen's own.
   const tableColumns = layout.order
     .map((id) => columns.find((c) => c.id === id))
     .filter((c): c is DataColumn<T> => c !== undefined && visible.includes(c.id));
@@ -628,23 +625,12 @@ export function DataTable<T>({
 
   const shown = processed.slice(0, limit);
   /*
-   * List and card views: the first column is the title, right-aligned columns
-   * (switches, actions) sit at the trailing edge, everything else between.
-   * The list is one grid whose rows share its tracks (subgrid), so a switch is
-   * in the same place on every row however long the name before it is.
+   * Card view: the first column is the title, right-aligned columns (switches,
+   * actions) sit at the trailing edge, everything else between.
    */
   const [titleColumn, ...restColumns] = shownColumns;
-  const listMiddle = restColumns.filter((column) => column.align !== 'right');
-  const listTrailing = restColumns.filter((column) => column.align === 'right');
-  const listTemplate = [
-    selectable ? 'auto' : null,
-    'minmax(10rem, 1.6fr)',
-    ...listMiddle.map((column) => column.listWidth ?? 'minmax(0, 1fr)'),
-    onRowClick ? 'auto' : null,
-    ...listTrailing.map(() => 'auto'),
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const cardFacts = restColumns.filter((column) => column.align !== 'right');
+  const cardTrailing = restColumns.filter((column) => column.align === 'right');
   const colSpan = tableColumns.length + (selectable ? 1 : 0) + (layout.sized ? 1 : 0);
 
   return (
@@ -892,16 +878,13 @@ export function DataTable<T>({
               {allRows === 0 ? (emptyMessage ?? `No ${noun}.`) : nothingMatches}
             </p>
           ) : (
-            <ul
-              className={view === 'cards' ? 'dt__cards' : 'dt__list'}
-              style={view === 'list' ? { gridTemplateColumns: listTemplate } : undefined}
-            >
+            <ul className="dt__cards">
               {shown.map((row) => {
                 const key = rowKey(row);
                 const disabled = rowDisabled?.(row) ?? false;
                 const cls = [
-                  view === 'cards' ? 'dt__card' : 'dt__item',
-                  view === 'cards' && renderCard ? 'dt__card--custom' : '',
+                  'dt__card',
+                  renderCard ? 'dt__card--custom' : '',
                   onRowClick ? 'dt__clickable' : '',
                   picked.includes(key) ? 'dt__row--picked' : '',
                   activeKey === key ? 'dt__row--active' : '',
@@ -922,60 +905,23 @@ export function DataTable<T>({
                     />
                   )
                 ) : null;
-                const details = onRowClick ? (
-                  <Button
-                    size="compact"
-                    variant="ambient"
-                    iconOnly
-                    icon={Info}
-                    className="dt__peek"
-                    aria-label={detailsLabel}
-                    title={detailsLabel}
-                    onClick={() => onRowClick(row)}
-                  />
-                ) : null;
-                const open = view === 'list' && expanded.has(key) && expandable(row);
                 return (
                   <li
                     key={key}
                     data-row-key={key}
                     className={cls}
-                    // The whole row or card opens it; its own controls keep their clicks.
-                    // Clicks inside a portal (a menu or dialog opened from the row) bubble
-                    // here through React too, so only clicks inside the row's own DOM count.
+                    // The whole card opens it; its own controls keep their clicks.
+                    // Clicks inside a portal (a menu or dialog opened from the card) bubble
+                    // here through React too, so only clicks inside the card's own DOM count.
                     onClick={onRowClick ? (event) => {
                       if (!event.currentTarget.contains(event.target as Node) || isInteractive(event.target)) return;
-                      // What the row holds is its own table, not part of the row's face.
-                      if (event.target instanceof Element && event.target.closest('.dt__item-expansion')) return;
                       onRowClick(row);
                     } : undefined}
                   >
-                    {renderCard && view === 'cards' ? (
+                    {renderCard ? (
                       <>
                         {check}
                         {renderCard(row)}
-                      </>
-                    ) : view === 'list' ? (
-                      <>
-                        {selectable ? <span className="dt__item-cell dt__item-cell--check">{check}</span> : null}
-                        <span className="dt__item-title">
-                          {disclosure(row, key)}
-                          {onRowClick ? (
-                            <button type="button" className="dt__open" onClick={() => onRowClick(row)}>{title}</button>
-                          ) : title}
-                        </span>
-                        {listMiddle.map((column) => (
-                          <span key={column.id} className="dt__item-cell" title={column.label}>
-                            {cell(column)}
-                          </span>
-                        ))}
-                        {onRowClick ? <span className="dt__item-cell dt__item-cell--end">{details}</span> : null}
-                        {listTrailing.map((column) => (
-                          <span key={column.id} className="dt__item-cell dt__item-cell--end">
-                            {cell(column)}
-                          </span>
-                        ))}
-                        {open ? <div className="dt__item-expansion">{renderExpanded?.(row)}</div> : null}
                       </>
                     ) : (
                       <>
@@ -986,12 +932,12 @@ export function DataTable<T>({
                               <button type="button" className="dt__open" onClick={() => onRowClick(row)}>{title}</button>
                             ) : title}
                           </div>
-                          {listTrailing.map((column) => (
+                          {cardTrailing.map((column) => (
                             <span key={column.id} className="dt__card-end">{cell(column)}</span>
                           ))}
                         </div>
                         <dl className="dt__card-facts">
-                          {listMiddle.map((column) => (
+                          {cardFacts.map((column) => (
                             <React.Fragment key={column.id}>
                               <dt>{column.label}</dt>
                               <dd>{cell(column)}</dd>

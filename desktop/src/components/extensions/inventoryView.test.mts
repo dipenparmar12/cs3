@@ -547,6 +547,6 @@ test('Browse opens on the table unless the viewer picked a view, cards included'
   assert.equal(readBrowseView(''), 'table');
   assert.equal(readBrowseView('grid'), 'table', 'a value this build does not know');
   assert.equal(readBrowseView('cards'), 'cards', 'a saved choice of cards is kept');
-  assert.equal(readBrowseView('list'), 'list');
+  assert.equal(readBrowseView('list'), 'table', 'retired list view falls back to table');
   assert.equal(readBrowseView('table'), 'table');
 });
