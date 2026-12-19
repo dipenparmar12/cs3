@@ -273,11 +273,8 @@ export const NetworkSettings: React.FC = () => {
       <SettingRow
         label="Never fall back to my computer’s settings"
         level="advanced"
-        description={
-          usingPrivate
-            ? 'Gets past a block completely, but if the service above stops answering, nothing will load.'
-            : 'Needs an encrypted lookup service chosen above.'
-        }
+        description="Gets past a block completely, but if the service above stops answering, nothing will load."
+        note={usingPrivate ? undefined : 'Needs an encrypted lookup service chosen above.'}
         keywords="strict secure mode fallback plain dns"
       >
         <Switch

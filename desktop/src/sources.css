@@ -8359,34 +8359,10 @@
 }
 
 /* --- Home catalogue picker -------------------------------------------------
-   Radio rows rather than a `<select>`, because the choice is not just a name:
-   which catalogues a provider publishes and whether it is answering are what
-   the decision actually turns on, and neither fits in an option label. */
-.home-settings__groups {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  margin: 0.5rem 0 1rem;
-}
-.home-settings__group-title {
-  margin: 0 0 0.45rem;
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-subtle);
-  opacity: 0.85;
-}
-.home-settings__providers {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.home-settings__provider-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
+   "What Home shows" is one menu. Compare catalogues (under More options) shows
+   one catalogue at a time, picked from a menu, with what it publishes and
+   whether it is answering. Theme tokens only: the old cards were white-on-white
+   in the light palette. */
 .home-settings__accent-dot {
   width: 7px;
   height: 7px;
@@ -8394,61 +8370,84 @@
   display: inline-block;
   flex-shrink: 0;
 }
-.home-settings__provider {
+.catalogue-compare {
   display: flex;
-  align-items: flex-start;
-  gap: 0.65rem;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.02);
-  cursor: pointer;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem 0;
+  border-top: 1px solid var(--border-subtle);
 }
-.home-settings__provider:hover { background: rgba(255, 255, 255, 0.05); }
-.home-settings__provider--selected { border-color: rgba(96, 165, 250, 0.5); }
-/* Unselectable, and visibly so — but still listed with its reason, because
-   "unavailable" and "does not exist" are different facts. */
-.home-settings__provider--unavailable { opacity: 0.62; cursor: not-allowed; }
-.home-settings__provider input { margin-top: 0.25rem; flex-shrink: 0; }
-.home-settings__provider-body { min-width: 0; flex: 1; }
-.home-settings__provider-head {
+.catalogue-compare + .setting-row { border-top: 1px solid var(--border-subtle); }
+.catalogue-compare__bar { display: flex; align-items: center; gap: 0.6rem 1rem; flex-wrap: wrap; }
+.catalogue-compare__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-main);
+}
+.catalogue-compare__count { font-size: var(--text-xs, 0.72rem); color: var(--text-subtle); }
+.catalogue-compare__bar .ui-select { margin-left: auto; min-width: 13rem; }
+.catalogue-compare__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 10px);
+  background: var(--surface-subtle, transparent);
+}
+.catalogue-compare__card--in-use { border-color: var(--accent-primary); }
+.catalogue-compare__card--unavailable .catalogue-compare__desc,
+.catalogue-compare__card--unavailable .catalogue-compare__rows { opacity: 0.7; }
+.catalogue-compare__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
 }
-.home-settings__provider-body p { margin: 0.15rem 0 0; font-size: 0.76rem; line-height: 1.4; }
+.catalogue-compare__name { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--text-main); }
+.catalogue-compare__card p { margin: 0; font-size: 0.78rem; line-height: 1.45; }
+.catalogue-compare__desc { color: var(--text-muted); }
+.catalogue-compare__reason { color: var(--status-warning); }
+.catalogue-compare__rows { color: var(--text-subtle); font-size: 0.72rem !important; }
+.catalogue-compare__actions { display: flex; justify-content: flex-end; margin-top: 0.2rem; }
+.catalogue-compare__loading {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.8rem 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+@container settings-content (max-width: 540px) {
+  .catalogue-compare__bar .ui-select { margin-left: 0; width: 100%; }
+}
 
 .home-settings__status { font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
-.home-settings__status--healthy { color: #5fc28c; }
-.home-settings__status--degraded { color: #e0b341; }
-.home-settings__status--unavailable { color: #e58f86; }
+.home-settings__status--healthy { color: var(--status-success); }
+.home-settings__status--degraded { color: var(--status-warning); }
+.home-settings__status--unavailable { color: var(--status-error); }
 .home-settings__status--unchecked { color: var(--text-subtle); }
 
-.home-settings__reason { color: #e0b341 !important; }
-.home-settings__catalogs { color: var(--text-subtle) !important; font-size: 0.7rem !important; }
-
 .home-settings__field { display: flex; gap: 0.4rem; align-items: center; min-width: 0; }
-.home-settings__field input {
-  flex: 1 1 180px;
-  min-width: 0;
-  padding: 0.35rem 0.5rem;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text);
-  font-size: 0.8rem;
-}
+/* The field is the shared Input; it only needs room. Its own colours used to be
+   overridden with white-on-transparent, which vanished in the light palette. */
+.home-settings__field .ui-input,
+.home-settings__field input { flex: 1 1 180px; min-width: 0; }
 .home-settings__message {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  margin: 0 0 0.5rem;
+  margin: 0;
+  padding: 0 0 0.7rem;
   font-size: 0.76rem;
-  color: #5fc28c;
+  color: var(--status-success);
 }
-.home-settings__message--bad { color: #e58f86; }
+.home-settings__message--bad { color: var(--status-error); }
 
 /* --- Playback failure: one surface, every way out --------------------------
    The panel is a bounded card inside the overlay rather than free-floating
@@ -14848,7 +14847,7 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   padding: 0.9rem 0;
   border-top: 1px solid var(--border-subtle);
 }
-.ranking__workings-title { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--text-main); }
+.ranking__workings-title { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--text-main); }
 .ranking__workings .ranking__note { margin: 0; }
 .ranking__workings .btn { align-self: flex-start; }
 

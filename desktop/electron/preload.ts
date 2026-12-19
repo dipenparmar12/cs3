@@ -119,6 +119,8 @@ import type {
   CommunityState,
   DownReason,
   RateResult,
+  ViewerStanding,
+  VoteResult,
 } from '../src/types/community';
 import type {
   AvailableUpdate,
@@ -1701,6 +1703,21 @@ export interface CloudStreamElectronAPI {
     content?: CommunityContentKind;
   }) => Promise<RateResult>;
   getSourceRating: (provider: string, work: string) => Promise<Envelope & { vote: 'up' | 'down' | null }>;
+  /**
+   * The player's thumbs: set, change or take back (`vote: null`) this title's
+   * vote on a provider. Answers with where the provider now stands.
+   */
+  setSourceVote: (input: {
+    provider: string;
+    work: string;
+    vote: 'up' | 'down' | null;
+    reason?: DownReason;
+    content?: CommunityContentKind;
+  }) => Promise<VoteResult>;
+  /** Every provider the viewer has rated, with the tier its thumbs put it in. */
+  getViewerStandings: () => Promise<Envelope & { standings: ViewerStanding[] }>;
+  /** Forgets the viewer's thumbs on one provider. */
+  clearProviderVotes: (provider: string) => Promise<Envelope & { standing?: ViewerStanding }>;
   /** What the player inferred: watched a while, left quickly, or was the wrong media. */
   observeSourceUse: (
     provider: string,
@@ -2768,6 +2785,9 @@ const api: CloudStreamElectronAPI = {
   setCommunitySettings: (next) => ipcRenderer.invoke('community:setSettings', next),
   rateSource: (input) => ipcRenderer.invoke('community:rate', input),
   getSourceRating: (provider, work) => ipcRenderer.invoke('community:hasRated', provider, work),
+  setSourceVote: (input) => ipcRenderer.invoke('community:setVote', input),
+  getViewerStandings: () => ipcRenderer.invoke('community:standings'),
+  clearProviderVotes: (provider) => ipcRenderer.invoke('community:clearProviderVotes', provider),
   observeSourceUse: (provider, signal, content) =>
     ipcRenderer.invoke('community:observe', provider, signal, content),
   resetCommunity: (kind) => ipcRenderer.invoke('community:reset', kind),

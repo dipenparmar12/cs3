@@ -15,6 +15,8 @@ import { Badge, Toggle } from './primitives';
 import { categoryColumn, contentColumn, languageColumn, repositoryColumn } from './extensionFacets';
 import { withCategoryUi, withContentUi, withLanguageUi } from './facetIcons';
 import type { InventoryExtensionRow, InventoryRepositoryRow } from './inventoryView';
+import { ViewerRatingBadge, viewerRatingColumn } from './viewerRating';
+import { useViewerStandings } from '../feedback/viewerStandings';
 import {
   extensionTarget,
   repositoryState,
@@ -102,6 +104,8 @@ export const ExtensionsTable: React.FC<{
 }) => {
   const lines = React.useMemo(() => flattenExtensions(rows), [rows]);
   const [notesOpen, setNotesOpen] = useState(false);
+  // The viewer's thumbs from the player: a badge only where they move a source.
+  const standings = useViewerStandings();
   const hasNotes = lines.some((l) => l.entry.providers.length === 0);
 
   const columns = React.useMemo<DataColumn<ExtensionLine>[]>(
@@ -115,10 +119,12 @@ export const ExtensionsTable: React.FC<{
           <>
             {l.entry.extension.name}
             {l.entry.extension.version ? <span className="dt__ver">v{l.entry.extension.version}</span> : null}
+            <ViewerRatingBadge providers={l.entry.providers.map((p) => p.name)} standings={standings} />
           </>
         ),
       },
       repositoryColumn<ExtensionLine>((l) => l.row.name),
+      viewerRatingColumn<ExtensionLine>((l) => l.entry.providers.map((p) => p.name), standings),
       {
         id: 'sources',
         label: 'Sources on',
@@ -181,7 +187,7 @@ export const ExtensionsTable: React.FC<{
         },
       },
     ],
-    [busy, onToggleExtension]
+    [busy, onToggleExtension, standings]
   );
 
   const activeKey =

@@ -16,6 +16,7 @@ function fixture(size: number) {
     providers, natives: [] as string[], limit: '' as string, adult: false, scoped: [] as string[],
     indexers: [] as string[], calls: [] as string[], catalogueCalls: 0, peak: 0,
     revisions: new Map<string, string>(),
+    tiers: new Map<string, { tier: 'liked' | 'penalised'; points: number }>(),
     matches: new Map<string, string>(),
     failures: new Map<string, string>(),
     snapshots: [] as SearchSnapshot[],
@@ -68,6 +69,7 @@ function fixture(size: number) {
       searchRevision: 'native:1',
     },
     initialLimit: () => initialProviderLimit(state.limit),
+    viewerTier: (name: string) => state.tiers.get(name),
     onResults: () => {},
   } as unknown as ConstructorParameters<typeof SearchSessionManager>[0]);
   const start = (options?: SearchOptions) => new Promise<SearchSnapshot>((resolve) => {
@@ -369,4 +371,17 @@ test('clearing the session stops every running search', async () => {
   manager.clearSession();
   assert.equal(manager.running().length, 0);
   gate.open();
+});
+
+test('a built-in provider the viewer penalised is asked after every extension, not interleaved', async () => {
+  const { state, start } = fixture(30);
+  state.natives = ['N0', 'N1', 'N2'];
+  state.tiers.set('N0', { tier: 'penalised', points: 2 });
+  state.limit = 'all';
+  await start();
+  const n0 = state.calls.indexOf('N0');
+  const lastExtension = Math.max(...state.providers.map((p) => state.calls.indexOf(p)));
+  assert.ok(n0 > lastExtension, `N0 at ${n0}, last extension at ${lastExtension}`);
+  assert.ok(state.calls.indexOf('N1') < lastExtension, 'a neutral built-in keeps its reserved lane');
+  assert.equal(new Set(state.calls).size, 33, 'nothing is dropped');
 });
