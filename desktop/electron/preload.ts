@@ -132,6 +132,7 @@ import type {
   AdultStateSnapshot,
   BootstrapProgress,
   RegionAffectedRepository,
+  RegionalPreview,
   RegionState,
 } from './cs3/bootstrap';
 import type { TitleOutcome, TitleOutcomeKind } from './cs3/titleOutcomes';
@@ -606,8 +607,19 @@ export interface CloudStreamElectronAPI {
    */
   setRegions: (
     selection: string[],
-    options?: { crossRegion?: boolean }
+    options?: {
+      crossRegion?: boolean;
+      /** Onboarding's review: extensions added to, or left out of, the plan. */
+      include?: string[];
+      exclude?: string[];
+      /** Then read every repository and queue every eligible extension. */
+      downloadAll?: boolean;
+    }
   ) => Promise<Envelope & { state: RegionState; affected: RegionAffectedRepository[] }>;
+  /** What a selection would install, for onboarding's review. Adds nothing. */
+  previewRegions: (selection: string[], options?: { crossRegion?: boolean }) => Promise<Envelope & RegionalPreview>;
+  /** Reads every repository and queues every eligible extension; progress on bootstrap progress. */
+  downloadAllRepositories: () => Promise<Envelope>;
   setAdultMode: (
     mode: 'off' | 'ask' | 'on',
     options?: { blurred?: boolean; doNotAskAgain?: boolean }
@@ -661,6 +673,8 @@ export interface CloudStreamElectronAPI {
   setRepositoriesEnabled: (repositoryIds: string[], enabled: boolean) => Promise<string[]>;
   setExtensionEnabled: (internalName: string, enabled: boolean) => Promise<string[]>;
   setExtensionsEnabled: (internalNames: string[], enabled: boolean) => Promise<string[]>;
+  /** Turns video platforms on, or back to off by default, by `ext:`/`provider:` key. */
+  setDefaultOffAllowed: (keys: string[], allowed: boolean) => Promise<string[]>;
 
   /** The repository → extension → provider tree, plus the current narrowing. */
   /** DNS configuration, and a reachability check against real indexer hosts. */
@@ -2425,6 +2439,8 @@ const api: CloudStreamElectronAPI = {
   getAdultMode: () => ipcRenderer.invoke('extension:getAdultMode'),
   getRegions: () => ipcRenderer.invoke('regions:get'),
   setRegions: (selection, options) => ipcRenderer.invoke('regions:set', selection, options),
+  previewRegions: (selection, options) => ipcRenderer.invoke('regions:preview', selection, options),
+  downloadAllRepositories: () => ipcRenderer.invoke('regions:downloadAll'),
   setAdultMode: (mode, options) => ipcRenderer.invoke('extension:setAdultMode', mode, options),
   unlockAdultForSession: (options) =>
     ipcRenderer.invoke('extension:unlockAdultForSession', options),
@@ -2444,6 +2460,7 @@ const api: CloudStreamElectronAPI = {
     ipcRenderer.invoke('extension:setExtensionEnabled', internalName, enabled),
   setExtensionsEnabled: (internalNames, enabled) =>
     ipcRenderer.invoke('extension:setExtensionsEnabled', internalNames, enabled),
+  setDefaultOffAllowed: (keys, allowed) => ipcRenderer.invoke('extension:setDefaultOffAllowed', keys, allowed),
   getNetworkSettings: () => ipcRenderer.invoke('network:get'),
   setNetworkSettings: (settings) => ipcRenderer.invoke('network:set', settings),
   resetNetworkSettings: () => ipcRenderer.invoke('network:reset'),

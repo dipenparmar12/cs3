@@ -83,6 +83,7 @@ import {
 import { ExtensionsTable, RepositoriesTable, extensionKey } from './InstalledTables';
 import { NO_UPDATE_COUNTS, settleUpdateCounts, type UpdateCounts } from './updateCounts';
 import { EntityInspector } from './EntityInspector';
+import { allowedExtensionKey, allowedProviderKey } from '../../utils/defaultOff';
 import {
   currentInspectorTarget,
   EMPTY_INSPECTOR_HISTORY,
@@ -237,11 +238,19 @@ export const ExtensionsScreen: React.FC<{
     () => new Set(state.bulkExcludedExtensions),
     [state.bulkExcludedExtensions]
   );
+  const defaultOffAllowedSet = useMemo(
+    () => new Set(state.defaultOffAllowed),
+    [state.defaultOffAllowed]
+  );
+  // The viewer's own off switches. A video platform held off by default is not
+  // one (`utils/defaultOff.ts`): it is counted as that, not as "excluded by you".
   const disabledExtensionsSet = useMemo(
     () =>
       new Set(
         state.tree.flatMap((repo) =>
-          repo.extensions.filter((ext) => ext.enabled === false).map((ext) => ext.internalName)
+          repo.extensions
+            .filter((ext) => ext.enabled === false && !ext.defaultOff)
+            .map((ext) => ext.internalName)
         )
       ),
     [state.tree]
@@ -299,8 +308,13 @@ export const ExtensionsScreen: React.FC<{
       const provIds: string[] = [];
       const uninstalledIds: string[] = [];
       const bulkIds: string[] = [];
+      const defaultOffKeys: string[] = [];
       for (const entry of entries) {
-        if (entry.reason === 'disabled') {
+        if (entry.reason === 'default-off') {
+          defaultOffKeys.push(
+            entry.entityKind === 'provider' ? allowedProviderKey(entry.id) : allowedExtensionKey(entry.id)
+          );
+        } else if (entry.reason === 'disabled') {
           if (entry.entityKind === 'repository') repoIds.push(entry.id);
           else if (entry.entityKind === 'extension') extIds.push(entry.id);
           else provIds.push(entry.id);
@@ -315,7 +329,11 @@ export const ExtensionsScreen: React.FC<{
       if (provIds.length > 0) await api.setProvidersEnabled(provIds, true);
       if (uninstalledIds.length > 0) await actions.removeUninstalledExclusion(uninstalledIds);
       if (bulkIds.length > 0) await actions.removeBulkExcluded(bulkIds);
-      if (repoIds.length > 0 || extIds.length > 0 || provIds.length > 0) await refresh();
+      // Restoring a video platform is the viewer turning that one on.
+      if (defaultOffKeys.length > 0) await api.setDefaultOffAllowed?.(defaultOffKeys, true);
+      if (repoIds.length > 0 || extIds.length > 0 || provIds.length > 0 || defaultOffKeys.length > 0) {
+        await refresh();
+      }
     },
     [actions, refresh]
   );
@@ -526,6 +544,7 @@ export const ExtensionsScreen: React.FC<{
       disabledExtensions: disabledExtensionsSet,
       uninstalledExtensions: uninstalledSet,
       bulkExcludedExtensions: bulkExcludedSet,
+      defaultOffAllowed: defaultOffAllowedSet,
     });
   }, [
     displayedRepositories,
@@ -536,6 +555,7 @@ export const ExtensionsScreen: React.FC<{
     disabledExtensionsSet,
     uninstalledSet,
     bulkExcludedSet,
+    defaultOffAllowedSet,
   ]);
 
   const installFrom = useCallback(
@@ -999,6 +1019,7 @@ export const ExtensionsScreen: React.FC<{
           activeTargets={activeTargets}
           uninstalledExtensions={uninstalledSet}
           bulkExcludedExtensions={bulkExcludedSet}
+          defaultOffAllowed={defaultOffAllowedSet}
           onInstallMatching={installMatching}
           onRetryJobs={(ids) => ids.forEach((id) => void jobs.retry(id))}
           official={state.official}
