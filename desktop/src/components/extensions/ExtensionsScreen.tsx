@@ -81,6 +81,7 @@ import {
   type InventoryRepositoryRow,
 } from './inventoryView';
 import { ExtensionsTable, RepositoriesTable, extensionKey } from './InstalledTables';
+import { NO_UPDATE_COUNTS, settleUpdateCounts, type UpdateCounts } from './updateCounts';
 import { EntityInspector } from './EntityInspector';
 import {
   currentInspectorTarget,
@@ -149,11 +150,12 @@ export const ExtensionsScreen: React.FC<{
   }, []);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
-  const [updateCounts, setUpdateCounts] = useState<{ pending: number; ignored: number; failed: number }>({
-    pending: 0,
-    ignored: 0,
-    failed: 0,
-  });
+  const [updateCounts, setUpdateCounts] = useState<UpdateCounts>(NO_UPDATE_COUNTS);
+  // Stable, and a no-op when the numbers match: the Updates tab reports from an effect (updateCounts.ts).
+  const reportUpdateCounts = useCallback(
+    (counts: UpdateCounts) => setUpdateCounts((prev) => settleUpdateCounts(prev, counts)),
+    []
+  );
 
   useEffect(() => {
     const api = window.cloudstream;
@@ -169,7 +171,7 @@ export const ExtensionsScreen: React.FC<{
         const ignoredMap: Record<string, unknown> = (ignored as Record<string, unknown>) ?? {};
         const pending = safeCached.filter((u) => !u.ignored && !ignoredMap[u.internalName]).length;
         const ignoredCount = Object.keys(ignoredMap).length;
-        setUpdateCounts((prev) => ({ ...prev, pending, ignored: ignoredCount }));
+        setUpdateCounts((prev) => settleUpdateCounts(prev, { pending, ignored: ignoredCount }));
       } catch {
         // Ignore background tally error
       }
@@ -1061,7 +1063,7 @@ export const ExtensionsScreen: React.FC<{
       {tab === 'updates' ? (
         <ExtensionUpdates
           onUpdated={() => void refresh()}
-          onCountsChange={(counts) => setUpdateCounts(counts)}
+          onCountsChange={reportUpdateCounts}
         />
       ) : null}
 
