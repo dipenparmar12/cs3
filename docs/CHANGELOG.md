@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-19
+- `10:55` **fix(search)** : The progress line under a search shows two numbers, "291 of 766 sources checked". Answered from memory, the last to answer and the ones not reached moved behind an ⓘ beside it (`SearchView` `SourceProgress`, shared `InfoHint`); "Retry failed sources" stays in the options menu.
 - `10:50` **fix(search,sources)** : Ready means the source list opens on these rows: the card and discovery share one rule (`cs3/cacheServe.ts`), cached rows show at once while the opened provider is asked, and Ready opens the sources in place (`search/QuickSources.tsx`). Every Play, developer mode included, asks other providers when its sources die (was: stopped at 1 of 766).
 - `10:50` **feat(ui)** : Calmer search cards: play on hover or focus only, Best match a small glyph, brighter Ready, glyph-only "links expired" state, attempt marks as shapes not coloured dots, hairline edge on Modern cards; badge text readable in light theme.
 - `10:50` **fix(extensions)** : Opening the Updates tab threw "Maximum update depth exceeded": the tab reported its counts from an effect keyed on the screen's inline callback, which stored a new object each time. The tab now calls the newest callback through a ref and reports only when a number changes; the screen keeps equal counts (`extensions/updateCounts.ts`, regression test beside it).
