@@ -231,6 +231,13 @@ export interface SearchProgress {
    * `ContentService.escalateToAllSources`.
    */
   widened?: boolean;
+  /**
+   * Rows shown while the provider the title was opened from is still being
+   * asked (`ContentService.discover`, cached rows from other providers). A
+   * session lists them at once and never starts one by itself: issue #80 says
+   * the opened provider gets the first attempt.
+   */
+  provisional?: boolean;
 }
 
 export class IndexerRegistry {
