@@ -785,6 +785,7 @@ export const ExtensionsScreen: React.FC<{
       busy,
       installedNames,
       leftOut: bulkExcludedSet,
+      defaultOffAllowed: defaultOffAllowedSet,
       adultAllowed: adult.allowed,
       selectedTarget: inspectedTarget,
       jobFor: (target) => handlersRef.current.jobFor(target),
@@ -807,7 +808,7 @@ export const ExtensionsScreen: React.FC<{
     }),
     // `catalogListings` is one map filled in place; `listingsSize` changes when a listing lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [busy, installedNames, bulkExcludedSet, adult.allowed, inspectedTarget, listingsSize]
+    [busy, installedNames, bulkExcludedSet, defaultOffAllowedSet, adult.allowed, inspectedTarget, listingsSize]
   );
 
   const drillRow = drill ? inventoryAll.repositories.find((row) => row.key === drill.key) ?? null : null;
