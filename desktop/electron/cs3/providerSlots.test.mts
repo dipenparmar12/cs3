@@ -71,3 +71,21 @@ test('the first call to a provider runs at once', async () => {
   const slots = new ProviderSlots(1);
   assert.equal(await slots.run('A', async () => 7), 7);
 });
+
+test('the search on screen waits ahead of the others, in its own order', async () => {
+  const slots = new ProviderSlots(1);
+  const first = gate();
+  const started: string[] = [];
+  const runs = [
+    slots.run('search', () => (started.push('held'), first.work())),
+    slots.run('search', () => (started.push('back1'), Promise.resolve())),
+    slots.run('search', () => (started.push('back2'), Promise.resolve())),
+    slots.run('search', () => (started.push('front1'), Promise.resolve()), { front: true }),
+    slots.run('search', () => (started.push('front2'), Promise.resolve()), { front: true }),
+  ];
+  await tick();
+  assert.deepEqual(started, ['held']);
+  first.open();
+  await Promise.all(runs);
+  assert.deepEqual(started, ['held', 'front1', 'front2', 'back1', 'back2']);
+});
