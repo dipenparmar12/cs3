@@ -920,6 +920,7 @@ const titleInteractions = new TitleInteractionStore({
   library: libraryStore,
   outcomes: titleOutcomes,
   sourceReadiness: (url) => contentService.peekSourceReadiness(url),
+  sourceReadinessBatch: () => contentService.readinessPeeker(),
   downloadTasks: () => downloadService.getTasks(),
   providerAttempts: () => contentService.getProviderAttempts().lookup(),
 });
