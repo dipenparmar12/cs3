@@ -550,7 +550,9 @@ export class PlaybackSessionManager {
             session.retryingElsewhere = false;
           }
           this.emit(session);
-          if (options.autoStartWhenDone && !session.started) {
+          // Cached rows listed while the opened provider is asked are offered,
+          // not started: that provider gets the first attempt (#80).
+          if (options.autoStartWhenDone && !session.started && !progress.provisional) {
             if (this.startResumedRelease(session)) return;
             // Start playback as soon as the first usable candidates arrive
             // instead of waiting for every slower provider to finish; discovery

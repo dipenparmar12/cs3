@@ -47,6 +47,7 @@ import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
 import type { DownloadRequestResult, DownloadTask } from './types/download';
 import { buildDownloadTask } from './utils/downloadIdentity';
+import { QuickSourcesProvider } from './components/search/QuickSources';
 import type { TorrentResult } from './types/torrent';
 import type { ResumeTarget } from './types/player';
 import type { TitleVideo } from './types/metadata';
@@ -1731,9 +1732,14 @@ export const App: React.FC = () => {
       context.request,
       context.title,
       context.episodeTitle,
-      // Standard mode can resume bounded discovery after playback failures.
+      // Every Play recovers on its own: when the sources found so far all
+      // fail, the session asks the providers it has not asked yet instead of
+      // stopping. Developer mode used to stop there "for someone to look at",
+      // which left a dead link on screen with 765 of 766 providers unasked
+      // (dpn, The Odyssey, Dec 19). What failed is still in the source panel
+      // and the attempt list; nobody has to stop to read it.
       {
-        persistent: !isDeveloper,
+        persistent: true,
         // Every Play asks for the source that played last time, not only a
         // resume with a position: gating this on `resumeAt > 0` is what made a
         // second Play of a short watch, a finished film or the next episode
@@ -1754,7 +1760,7 @@ export const App: React.FC = () => {
     }
     const id = response.snapshot.sessionId;
     setSession({ id, context, snapshot: pending.get(id) ?? response.snapshot });
-  }, [isDeveloper]);
+  }, []);
 
   /**
    * Switches episode from inside the player.
@@ -2566,6 +2572,8 @@ export const App: React.FC = () => {
           live while a chunk loads — navigation that blanks itself on the way to
           the next screen is the failure this split would otherwise introduce.
         */}
+        {/* A card's Ready mark opens its sources over whichever screen it is on. */}
+        <QuickSourcesProvider onStartSession={startSession} onEnqueueDownload={handleEnqueueDownload}>
         <main className="view-viewport" ref={viewportRef}>
           {/*
             The player's own boundary, never the routes'.
@@ -3034,6 +3042,7 @@ export const App: React.FC = () => {
           )}
           </Suspense>
         </main>
+        </QuickSourcesProvider>
         {/* Hidden while the player is on screen in any form: full-screen it has
             nothing to scroll, and the mini window parks in the same corner. */}
         <ScrollToTop target={viewportRef} hidden={!!session && !playerHidden} />

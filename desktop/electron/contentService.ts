@@ -83,6 +83,7 @@ import { tidyReleaseName } from '../src/utils/releaseName.ts';
 import { originOf } from '../src/utils/sourceFilter.ts';
 import { applyReliability, type ProviderStanding, type ReliabilityInput } from './cs3/sourceReliability.ts';
 import { staleRowsForPicker } from './cs3/staleRows.ts';
+import { cacheReadiness, servableRows, type CacheServeContext } from './cs3/cacheServe.ts';
 import { extractSizeBytes } from '../src/utils/format.ts';
 
 /** The catalogue's answer to "what is this title", as `TitleEnricher` gives it. */
@@ -1086,22 +1087,40 @@ export class ContentService {
   public peekSourceReadiness(
     mediaUrl: string
   ): { ready: number; expired: boolean } | undefined {
-    if (!mediaUrl || mediaUrl.startsWith('magnet:')) return undefined;
-    const fromUrl = parseEpisodeParams(mediaUrl);
-    const base = stripQuery(mediaUrl);
-    // Both scopes, because a widened run is stored beside the scoped one and a
-    // title whose sources were found by widening is just as ready.
-    for (const scope of ['origin', 'all'] as const) {
-      const hit = this.cache.peek(
-        this.cacheUrlFor(base, scope),
-        fromUrl.season,
-        fromUrl.episode
-      );
-      if (!hit.hit) continue;
-      if (hit.fresh.length > 0) return { ready: hit.fresh.length, expired: false };
-      if (hit.expired.length > 0) return { ready: 0, expired: true };
-    }
-    return undefined;
+    return this.readinessPeeker()(mediaUrl);
+  }
+
+  /**
+   * Readiness for a screen of cards at once.
+   *
+   * Answers with the rule discovery serves the cache by (`cs3/cacheServe.ts`):
+   * a card says Ready only for rows that opening the title will list without
+   * asking anyone. The provider list and preferences are read once per batch,
+   * not once per card. Before extensions have loaded nobody can say which
+   * rows are usable, so no card claims anything.
+   */
+  public readinessPeeker(): (mediaUrl: string) => { ready: number; expired: boolean } | undefined {
+    const enabled = this.plugins.enabledProvidersIfLoaded();
+    if (!enabled) return () => undefined;
+    const providers = this.scope.resolveProviders(enabled).allowed;
+    const indexers = new Set(
+      this.scope.resolveIndexers(this.registry.getConfigs().filter((c) => c.enabled).map((c) => c.id)).allowed
+    );
+    const preferences = this.getPreferences();
+    const now = Date.now();
+    const permitted = (source: TorrentResult) =>
+      (!source.directUrl || (deadlineFromUrl(source.directUrl) ?? Infinity) > now)
+      && !hardRejectReason(source, { preferences });
+    return (mediaUrl) => {
+      if (!mediaUrl || mediaUrl.startsWith('magnet:')) return undefined;
+      const fromUrl = parseEpisodeParams(mediaUrl);
+      const base = stripQuery(mediaUrl);
+      // Both scopes, because a widened run is stored beside the scoped one and a
+      // title whose sources were found by widening is just as ready.
+      const buckets = (['origin', 'all'] as const).map((scope) =>
+        this.cache.peek(this.cacheUrlFor(base, scope), fromUrl.season, fromUrl.episode));
+      return cacheReadiness(buckets, this.cacheServeContext(base, providers, indexers, permitted));
+    };
   }
 
   /**
@@ -1240,6 +1259,29 @@ export class ContentService {
    */
   private cacheUrlFor(base: string, scope: SourceScope): string {
     return scope === 'all' ? `${base}#all` : base;
+  }
+
+  /**
+   * What a cached row needs to be served as it is (`cs3/cacheServe.ts`): the
+   * providers and indexers in scope now, and the rules a run applies to
+   * every row. Shared by discovery and by the card's Ready mark.
+   */
+  private cacheServeContext(
+    base: string,
+    providers: readonly string[],
+    indexers: ReadonlySet<string>,
+    permitted: (source: TorrentResult) => boolean
+  ): CacheServeContext {
+    const handlesNative = this.natives.handles(base);
+    return {
+      providers: new Set(providers),
+      revision: (name) => this.plugins.providerRevision(name),
+      indexers,
+      nativeAllowed: (name) =>
+        handlesNative && (!this.scope.isActive() || this.scope.get().providers.includes(name ?? '')),
+      webPage: looksLikeWebPage(base),
+      permitted,
+    };
   }
 
   /** Last background refresh per cache entry; one per entry per 10 minutes. */
@@ -1564,18 +1606,10 @@ export class ContentService {
       if (cached.length) {
         const eligible = standalone && !cached.some((s) => s.indexerId === 'extension') ? [] : await providers();
         const names = new Set(eligible);
-        const usable = (source: TorrentResult) => {
-          if (source.indexerId === 'extension') {
-            const name = source.providerName;
-            return name && names.has(name) && source.providerRevision === revision(name);
-          }
-          if (source.indexerId.startsWith('native:')) {
-            return this.natives.handles(base) && (!this.scope.isActive() || this.scope.get().providers.includes(source.providerName ?? ''));
-          }
-          return (standalone && looksLikeWebPage(base)) || eligibleIndexers.has(source.indexerId);
-        };
-        const seen = new Set<string>();
-        const sources = cached.filter((s) => usable(s) && permitted(s) && !seen.has(s.infoHash) && seen.add(s.infoHash));
+        // The same rule the card's Ready mark uses (`cs3/cacheServe.ts`), so a
+        // title marked Ready opens on these rows rather than on a search.
+        const sources = servableRows(buckets, this.cacheServeContext(base, eligible, eligibleIndexers, permitted));
+        const seen = new Set(sources.map((source) => source.infoHash));
         const fromSelected = (source: TorrentResult) =>
           source.indexerId === 'extension' && source.providerName === selectedProvider;
         /*
@@ -1601,6 +1635,21 @@ export class ContentService {
           .map((source) => (proven(source) > 0 ? { ...source, lifecycle: 'previously-played' as const } : source));
         sources.splice(0, sources.length, ...judged);
         sources.sort((a, b) => lead(b) - lead(a));
+        if (sources.length && askSelectedFirst) {
+          // The rows are listed now and the opened provider is asked behind
+          // them: a source list that opens empty and spinning while usable
+          // links sit in the cache is what made a Ready title look like it was
+          // searching from scratch. Provisional, so nothing starts from them
+          // before that provider has had its turn (#80).
+          onProgress?.({
+            results: sources,
+            settled: 0,
+            totalRelevant: 1,
+            lastIndexerName: `Asking ${selectedProvider}`,
+            done: false,
+            provisional: true,
+          });
+        }
         if (sources.length && !askSelectedFirst) {
           const hasBroad = broad.fresh.some((s) => seen.has(s.infoHash));
           const coverage = providerCoverage(eligible, answers);
