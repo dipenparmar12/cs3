@@ -55,6 +55,26 @@ export function appStack(raw: unknown) {
   }).slice(0, 16).reverse();
 }
 
+/**
+ * Where a stack with no app frames came from, as one word and never a path.
+ *
+ * Without it, every renderer failure whose top frame is outside the app's own
+ * bundles (Chromium, Electron, a page, a worker) lands in one issue with no
+ * stack and nothing to go on.
+ */
+export type StackOrigin = 'app' | 'none' | 'native' | 'node' | 'extension' | 'web' | 'other';
+export function stackOrigin(raw: unknown): StackOrigin {
+  if (typeof raw !== 'string') return 'none';
+  const top = raw.slice(0, 12_000).split('\n').find((line) => /^\s*at /.test(line));
+  if (!top) return 'none';
+  if (appStack(raw).length) return 'app';
+  if (/\bnode:|electron\/js2c/.test(top)) return 'node';
+  if (/\b(?:chrome-extension|devtools|chrome):\/\//.test(top)) return 'extension';
+  if (/\b(?:https?:\/\/|blob:)/.test(top)) return 'web';
+  if (!/:\d{1,8}:\d{1,8}\)?\s*$/.test(top)) return 'native';
+  return 'other';
+}
+
 export class Diagnostics {
   private readonly telemetry: Telemetry;
   private readonly config: Config;
@@ -122,7 +142,11 @@ export class Diagnostics {
     const errorName = safeToken(meta?.errorName, /^[A-Za-z][A-Za-z0-9_]{0,47}$/) ?? 'CS3Error';
     const errorCode = safeToken(meta?.errorCode, /^[A-Z][A-Z0-9_]{1,31}$/);
     const channel = safeToken(meta?.channel, /^[a-zA-Z0-9]+:[a-zA-Z0-9_-]{1,48}$/);
-    const key = `${operation}:${channel ?? ''}:${site?.filename}:${site?.lineno}:${site?.colno}`;
+    const origin = stackOrigin(stack);
+    // With no app frame to group on, the error's class and where it came from tell failures apart.
+    const key = site
+      ? `${operation}:${channel ?? ''}:${site.filename}:${site.lineno}:${site.colno}`
+      : `${operation}:${channel ?? ''}:${errorName}:${origin}`;
     const now = Date.now();
     if (now - this.minute >= 60_000) {
       this.minute = now;
@@ -149,7 +173,7 @@ export class Diagnostics {
         }] },
         fingerprint: [key], breadcrumbs: [...this.breadcrumbs],
         tags: { module, operation, platform: process.platform, architecture: process.arch,
-          build: this.config.build,
+          build: this.config.build, stack_origin: origin,
           ...(channel ? { ipc_channel: channel } : {}),
           ...(errorCode ? { error_code: errorCode } : {}),
         },
