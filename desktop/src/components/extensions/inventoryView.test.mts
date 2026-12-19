@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildInventory,
   EXTENSION_VIEW_STORAGE_KEY,
+  readBrowseView,
   readStoredExtensionView,
   storeExtensionView,
 } from './inventoryView.ts';
@@ -538,4 +539,14 @@ test('mixed repositories stay visible when adult is off, hiding only adult-only 
   });
   assert.equal(revealed.repositories.length, 1);
   assert.equal(revealed.repositories[0].listedCount, 3);
+});
+
+test('Browse opens on the table unless the viewer picked a view, cards included', () => {
+  assert.equal(readBrowseView(null), 'table', 'never chose');
+  assert.equal(readBrowseView(undefined), 'table');
+  assert.equal(readBrowseView(''), 'table');
+  assert.equal(readBrowseView('grid'), 'table', 'a value this build does not know');
+  assert.equal(readBrowseView('cards'), 'cards', 'a saved choice of cards is kept');
+  assert.equal(readBrowseView('list'), 'list');
+  assert.equal(readBrowseView('table'), 'table');
 });

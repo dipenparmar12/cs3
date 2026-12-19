@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-19
+- `10:40` **fix(extensions)** : Opening the Updates tab threw "Maximum update depth exceeded": the tab reported its counts from an effect keyed on the screen's inline callback, which stored a new object each time. The tab now calls the newest callback through a ref and reports only when a number changes; the screen keeps equal counts (`extensions/updateCounts.ts`, regression test beside it).
+- `10:40` **fix(extensions)** : Browse opens on the table like the other tabs (a saved Cards or List choice is kept). "N at a time" left the Updates bar for the ⚙ Update settings menu ("Updates at the same time": 1, 3, 5, 10, 20 plus any other set count); Settings → Sources → Extensions is unchanged.
 - `09:30` **feat(ui)** : Every table's columns can be rearranged: drag (or press and hold) a heading to move its column anywhere, drag a heading's edge to resize, double-click it to fit the contents, and collapse or expand a column from the ⋯ beside its heading (or a right-click). Keyboard: Alt+Shift+arrows move, arrows on an edge resize. Order and widths are kept per table and profile; Columns › Reset columns restores them (`ui/useColumnLayout.tsx`, `utils/columnLayout.ts`).
 
 ## 2026-12-18
