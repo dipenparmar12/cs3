@@ -1,5 +1,6 @@
 import type { SitePlugin } from '../../types/plugin';
 import { matchesQuery } from './bulkSelection.ts';
+import { extensionHeldOff, type AllowedKeys } from '../../utils/defaultOff.ts';
 
 /**
  * What "Install all" on a Browse search installs, and what it leaves out.
@@ -18,7 +19,8 @@ import { matchesQuery } from './bulkSelection.ts';
  *   matched itself it is queued as a repository install, which reads it first.
  *
  * Never blindly everything: an extension already installed, already queued,
- * marked down by its own maintainer, adult-only while adult content is off, or
+ * marked down by its own maintainer, adult-only while adult content is off, a
+ * video platform the viewer has not turned on (`utils/defaultOff.ts`), or
  * listed by a second repository is left out — and counted, so the bar can say
  * what it skipped. Pure, so those rules are tested (`catalogInstall.test.mts`).
  */
@@ -52,6 +54,8 @@ export interface CatalogInstallPlan {
     adult: number;
     duplicate: number;
     userExcluded: number;
+    /** Video platforms (YouTube, Dailymotion…) the viewer has not turned on. */
+    defaultOff: number;
   };
   /** How many repositories contribute something. */
   repositories: number;
@@ -83,11 +87,14 @@ export function planCatalogInstall(input: {
   disabledExtensions?: ReadonlySet<string>;
   uninstalledExtensions?: ReadonlySet<string>;
   bulkExcludedExtensions?: ReadonlySet<string>;
+  /** Video platforms the viewer turned on (`cs3_default_off_allowed`); the rest are left out. */
+  defaultOffAllowed?: AllowedKeys;
 }): CatalogInstallPlan {
+  const allowed = input.defaultOffAllowed ?? new Set<string>();
   const plan: CatalogInstallPlan = {
     items: [],
     unread: [],
-    excluded: { installed: 0, queued: 0, down: 0, adult: 0, duplicate: 0, userExcluded: 0 },
+    excluded: { installed: 0, queued: 0, down: 0, adult: 0, duplicate: 0, userExcluded: 0, defaultOff: 0 },
     repositories: 0,
   };
   const seen = new Set<string>();
@@ -129,6 +136,7 @@ export function planCatalogInstall(input: {
         plan.excluded.userExcluded++;
       } else if (plugin.status === 0) plan.excluded.down++;
       else if (!input.adultAllowed && isAdultOnlyPlugin(plugin)) plan.excluded.adult++;
+      else if (extensionHeldOff(plugin, allowed)) plan.excluded.defaultOff++;
       else {
         plan.items.push({ plugin, repositoryUrl: repository.url, repositoryName: repository.name });
         contributed = true;
@@ -147,6 +155,9 @@ export function describeExclusions(excluded: CatalogInstallPlan['excluded']): st
   if (excluded.userExcluded) parts.push(`${excluded.userExcluded} excluded by you`);
   if (excluded.down) parts.push(`${excluded.down} marked down`);
   if (excluded.adult) parts.push(`${excluded.adult} adult`);
+  if (excluded.defaultOff) {
+    parts.push(`${excluded.defaultOff} video platform${excluded.defaultOff === 1 ? '' : 's'} off by default`);
+  }
   if (excluded.duplicate) parts.push(`${excluded.duplicate} listed twice`);
   return parts.join(' · ');
 }

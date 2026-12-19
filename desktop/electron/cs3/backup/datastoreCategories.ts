@@ -74,6 +74,7 @@ const OWNED_KEYS = new Set([
   'cs3_disabled_repositories', // extensionSwitches
   'cs3_uninstalled_extensions', // extensionSwitches
   'cs3_bulk_excluded_extensions', // extensionSwitches
+  'cs3_default_off_allowed', // extensionSwitches
   'torrent_indexer_configs', // indexers
   'torrent_indexer_configs_version', // indexers
 ]);
