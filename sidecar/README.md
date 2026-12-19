@@ -97,6 +97,8 @@ The last two are reported by `status` as `sandboxGaps` and surfaced to the UI. A
 gap that is named is a gap that can be closed; a gap that is implied to be
 covered is one that never gets fixed.
 
+On Windows the desktop app starts the sidecar through the AppContainer launcher `sidecar/sandbox/Cs3Sandbox.cs` (see `electron/cs3/extensionSandbox.ts`), which is what closes the two rows above on that platform. `SANDBOX_GAPS` is a fixed list inside the sidecar and does not change with the launcher, so `status` still reports both. macOS and Linux have no launcher yet.
+
 Note that Java's `SecurityManager` is not an option — it is deprecated and being
 removed (JEP 411/486), and DROP-25 forbids designs that assume it. The remaining
 controls have to come from a Windows job object with a restricted token, applied

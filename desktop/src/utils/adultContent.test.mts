@@ -10,10 +10,12 @@
  */
 import assert from 'node:assert/strict';
 import {
+  classifyAdultMedia,
   evaluateAdultSessionState,
   filterAdultItems,
   isAdultGenreOrTag,
   isAdultMedia,
+  isUncertainAdultMedia,
   isSensitiveDescription,
   isSensitiveRow,
   isSensitiveRowLabel,
@@ -74,9 +76,80 @@ test('explicit titles are recognised; ordinary titles with loaded words are not'
   assert.equal(isSensitiveTitle('18+ Isla 2026 Tagalog VMAX WEB-DL'), true);
   assert.equal(isSensitiveTitle('(18＋) Sabado (2019) UNRATED Filipino Movie'), true);
   assert.equal(isSensitiveTitle('Graduate (2026) Season 1 Part 3 Hindi ULLU Web Series'), true);
-  for (const title of ['Hot Fuzz', 'Adult Swim', 'Sardar 2 2026 Hindi', 'Hotstar Specials', 'Top 18 Picks', 'Ocean 18']) {
+  assert.equal(isSensitiveTitle('Explicit XXX Compilation'), true);
+  for (const title of [
+    'Hot Fuzz',
+    'Adult Swim',
+    'Sardar 2 2026 Hindi',
+    'Hotstar Specials',
+    'Top 18 Picks',
+    'Ocean 18',
+    'Episode (18)',
+    'Naruto (18)',
+    '18+ Years Later',
+    '18+ Hours of Adventure',
+  ]) {
     assert.equal(isSensitiveTitle(title), false, title);
   }
+});
+
+test('uncertain text-only matches are kept visible (blurred) rather than omitted, with no hardcoded titles', () => {
+  assert.equal(isAdultGenreOrTag('Uncensored'), false);
+  assert.equal(
+    classifyAdultMedia({ name: 'Young Adult', url: 'https://site.example/movie/young-adult/' }),
+    'none'
+  );
+  assert.equal(
+    classifyAdultMedia({ name: 'Adult World', url: 'https://site.example/movie/adult-world/' }),
+    'none'
+  );
+  assert.equal(
+    classifyAdultMedia({
+      name: 'The Long Wait',
+      plot: 'After 18+ years in prison, Alex (18) and his family reunite.',
+    }),
+    'none'
+  );
+  assert.equal(
+    classifyAdultMedia({
+      name: 'Office Chaos',
+      description: 'A workplace comedy about an NSFW meme going viral.',
+    }),
+    'none'
+  );
+
+  // Any current or future title merely containing words like 18+/xxx/nsfw/porn
+  // without authoritative adult signals is classified 'uncertain' — NOT omitted
+  // by filterAdultItems, so users can still view/stream it with click-to-unblur.
+  const ambiguous = [
+    { name: 'xXx: Return of Xander Cage', url: 'https://site.example/movie/xxx-return-of-xander-cage/' },
+    { name: '18+ Future Drama (2028)', apiName: 'Cinemeta' },
+    { name: 'Future Comedy About Porno (2029)', apiName: 'Cinemeta' },
+  ];
+  for (const item of ambiguous) {
+    assert.equal(classifyAdultMedia(item), 'uncertain', item.name);
+    assert.equal(isUncertainAdultMedia(item), true, item.name);
+    assert.equal(isAdultMedia(item), false, item.name);
+  }
+  assert.equal(filterAdultItems(ambiguous, false).length, ambiguous.length);
+
+  // Authoritative `adult: false` clears even uncertain text heuristics.
+  assert.equal(classifyAdultMedia({ name: '18+ Future Drama', adult: false }), 'none');
+
+  // Definitive adult items (adult: true, adult-only provider, adult platform,
+  // explicit adult URL segment, explicit adult tag) are still omitted when off.
+  assert.equal(
+    classifyAdultMedia({ name: 'Graduate (2026) Hindi ULLU Web Series' }),
+    'adult'
+  );
+  assert.equal(
+    classifyAdultMedia({ name: 'Sample Clip', url: 'https://site.example/adult/clip-1' }),
+    'adult'
+  );
+  assert.equal(
+    classifyAdultMedia({ name: 'Sample Clip', adult: false, apiName: 'KanAV' }, new Set(['KanAV'])),
+    'adult'
+  );
 });
 
 test('a row of mostly explicit titles is adult; one stray title is not', () => {
@@ -162,14 +235,15 @@ assert.equal(isAdultMedia({ name: 'Hot 100', url: 'https://example.com/hot-100-s
 
   const sample = [
     { name: 'Dune: Part Two', apiName: 'Cinemeta' },
-    { name: '18+ Isla 2026', apiName: '9kMovies' },
+    { name: 'Graduate (2026) Hindi ULLU Web Series', apiName: '9kMovies' },
     { name: 'Sample Clip', apiName: 'KanAV' },
+    { name: '18+ Future Drama', apiName: 'Cinemeta' },
   ];
   assert.deepEqual(
     filterAdultItems(sample, false, adultProviders).map((i) => i.name),
-    ['Dune: Part Two']
+    ['Dune: Part Two', '18+ Future Drama']
   );
-  assert.equal(filterAdultItems(sample, true, adultProviders).length, 3);
+  assert.equal(filterAdultItems(sample, true, adultProviders).length, 4);
 });
 
 test('PRD Update: saved preference enabled, startup prompt not suppressed asks Blur vs Unblur', () => {

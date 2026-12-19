@@ -62,7 +62,7 @@ test('installed, queued, maintainer-down and adult-only extensions are left out 
     ],
   });
   assert.deepEqual(plan.items.map((item) => item.plugin.internalName), ['Mixed18', 'Fresh']);
-  assert.deepEqual(plan.excluded, { installed: 1, queued: 1, down: 1, adult: 1, duplicate: 0 });
+  assert.deepEqual(plan.excluded, { installed: 1, queued: 1, down: 1, adult: 1, duplicate: 0, userExcluded: 0 });
   assert.equal(describeExclusions(plan.excluded), '1 installed · 1 already queued · 1 marked down · 1 adult');
 });
 
@@ -106,4 +106,37 @@ test('adult-only means NSFW with nothing general beside it', () => {
   assert.equal(isAdultOnlyPlugin(plugin('a', { tvTypes: ['NSFW', 'Others'] as never })), true);
   assert.equal(isAdultOnlyPlugin(plugin('b', { tvTypes: ['Movie', 'NSFW'] as never })), false);
   assert.equal(isAdultOnlyPlugin(plugin('c')), false);
+});
+
+test('disabled repositories, disabled extensions, uninstalled extensions and bulk-excluded items are skipped', () => {
+  const disabledRepo = repo('DisabledRepo', [plugin('FromDisabledRepo')], true);
+  const activeRepo = repo(
+    'ActiveRepo',
+    [plugin('UserDisabled'), plugin('UserUninstalled'), plugin('BulkExcluded'), plugin('Eligible')],
+    true
+  );
+  const plan = planCatalogInstall({
+    ...base,
+    query: '',
+    repositories: [disabledRepo, activeRepo],
+    disabledRepositories: new Set([disabledRepo.url]),
+    disabledExtensions: new Set(['UserDisabled']),
+    uninstalledExtensions: new Set(['UserUninstalled']),
+    bulkExcludedExtensions: new Set(['BulkExcluded']),
+  });
+  assert.deepEqual(plan.items.map((item) => item.plugin.internalName), ['Eligible']);
+  assert.equal(plan.excluded.userExcluded, 4);
+  assert.equal(describeExclusions(plan.excluded), '4 excluded by you');
+});
+
+test('already-queued unread repositories are skipped instead of queued twice', () => {
+  const unreadRepo = repo('UnreadRepo', null, true);
+  const plan = planCatalogInstall({
+    ...base,
+    active: new Set([`repo:${unreadRepo.url}`]),
+    query: '',
+    repositories: [unreadRepo],
+  });
+  assert.equal(plan.unread.length, 0);
+  assert.equal(plan.excluded.queued, 1);
 });

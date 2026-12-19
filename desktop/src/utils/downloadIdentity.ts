@@ -334,6 +334,7 @@ export function buildDownloadTask(
       isM3u8: source?.isM3u8,
       isDash: source?.isDash,
     },
+    ...(source?.drm || source?.playlist?.length ? { skipMediaRecovery: true } : {}),
     headers: source?.directHeaders || {},
     bytesDownloaded: 0,
     totalBytes: source?.sizeBytes || 0,

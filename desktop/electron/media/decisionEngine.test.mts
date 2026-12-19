@@ -960,6 +960,15 @@ test('DASH routes only when the browser path would have re-encoded it', () => {
     'dash'
   );
   assert.equal(hevc.strategy, 'NATIVE_MPV');
+
+  // Under the default `auto` policy too: HEVC DASH would otherwise require a
+  // video transcode in FFmpeg, which is exactly what the native engine avoids.
+  const hevcAuto = decideNative(
+    media({ formatName: 'dash', video: video({ codec: 'hevc' }) }),
+    MPV_AUTO,
+    'dash'
+  );
+  assert.equal(hevcAuto.strategy, 'NATIVE_MPV');
 });
 
 test('an encrypted DASH stream is never handed to mpv, which holds no CDM', () => {

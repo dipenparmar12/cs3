@@ -1,5 +1,7 @@
 # Codebase audit — security, reliability, engineering (PRD §125)
 
+> **Status 2026-12-17 (Dated audit record).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `preload.cjs`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Date:** 2026-10-14 · **Branch:** `feat/2026-10-improments-ux-ui` · **Scope:** the whole repository except the vendored extension corpus (`repositories/`, git submodules).
 
 This is an engineering audit, not a certification. "Fixed" below means changed, with the evidence named in the same row; it does not mean the application is free of other defects. Nothing here was tested on macOS or Linux, and no artifact was installed on a clean machine.

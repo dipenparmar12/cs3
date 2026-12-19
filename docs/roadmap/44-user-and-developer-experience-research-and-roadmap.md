@@ -2,6 +2,8 @@
 
 # 44 — User and developer experience: research, and the roadmap it implies
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `plugins.json`, `index.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status: research + proposal. Most of §6–§8 is not built.**
 **Written 2026-09-01. Progress noted inline as items land.**
 

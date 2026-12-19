@@ -101,7 +101,42 @@ export interface ExtensionJobQueueOptions {
 /** Finished jobs kept so the tray can say what happened, oldest dropped first. */
 const MAX_FINISHED = 60;
 
-export const DEFAULT_JOB_CONCURRENCY = 3;
+/**
+ * How many installs and updates run side by side, chosen on the Updates tab or
+ * in Settings → Sources (one stored value, `UpdateSettings.concurrency`).
+ *
+ * Twenty at most, on purpose. Every job downloads one archive, nearly always
+ * from the same few hosts (GitHub raw files and releases), and the runtime then
+ * translates the archives one after another (`DexTranslator` serializes them).
+ * Past twenty, extra jobs only wait on that runtime and those hosts, and a
+ * burst of a hundred requests from one address is what gets it refused, which
+ * turns a slow run into a list of failed updates.
+ */
+export const MIN_JOB_CONCURRENCY = 1;
+export const DEFAULT_JOB_CONCURRENCY = 5;
+export const MAX_JOB_CONCURRENCY = 20;
+
+/** Every count that can be chosen, smallest first. */
+export const JOB_CONCURRENCY_CHOICES: readonly number[] = Array.from(
+  { length: MAX_JOB_CONCURRENCY - MIN_JOB_CONCURRENCY + 1 },
+  (_, i) => MIN_JOB_CONCURRENCY + i
+);
+
+/**
+ * The short list the Updates tab's settings menu offers (it shares that menu,
+ * so five rows), with the current count added when it was set to something
+ * else in Settings, so the menu always shows the pick. Settings offers 1–20.
+ */
+export function quickConcurrencyChoices(current: number): number[] {
+  const picks = new Set([1, 3, DEFAULT_JOB_CONCURRENCY, 10, MAX_JOB_CONCURRENCY]);
+  picks.add(clampJobConcurrency(current));
+  return [...picks].sort((a, b) => a - b);
+}
+
+export function clampJobConcurrency(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_JOB_CONCURRENCY;
+  return Math.max(MIN_JOB_CONCURRENCY, Math.min(MAX_JOB_CONCURRENCY, Math.round(value)));
+}
 
 export function targetOf(request: ExtensionJobRequest): string {
   switch (request.kind) {
@@ -165,7 +200,7 @@ export interface RefusedRequest {
 
 export class ExtensionJobQueue {
   private readonly run: JobRunner;
-  private readonly concurrency: number;
+  private concurrency: number;
   private readonly notify?: (snapshot: ExtensionJobsSnapshot) => void;
   private readonly now: () => number;
 
@@ -184,9 +219,21 @@ export class ExtensionJobQueue {
 
   constructor(options: ExtensionJobQueueOptions) {
     this.run = options.run;
-    this.concurrency = Math.max(1, options.concurrency ?? DEFAULT_JOB_CONCURRENCY);
+    this.concurrency = clampJobConcurrency(options.concurrency);
     this.notify = options.notify;
     this.now = options.now ?? Date.now;
+  }
+
+  public getConcurrency(): number {
+    return this.concurrency;
+  }
+
+  /** Updates the parallel job limit and immediately pumps waiting work if raised. */
+  public setConcurrency(limit: number): void {
+    const next = clampJobConcurrency(limit);
+    if (next === this.concurrency) return;
+    this.concurrency = next;
+    this.pump();
   }
 
   /**

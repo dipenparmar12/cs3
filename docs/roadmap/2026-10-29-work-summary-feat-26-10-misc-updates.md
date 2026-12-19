@@ -1,5 +1,7 @@
 # Work summary: branch `feat/26-10-misc-updates` (2026-10-20 → 2026-10-29)
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `causes.json`, `extractors.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **What this is.** One record of everything built, fixed, measured and documented on this branch, grouped by topic. Each item names its commit, the files that matter, how it was checked, and what was *not* checked. Status of each PRD still lives in `ROADMAP.md` (AGENTS §13); this file is the history behind those rows.
 
 **Scale.** 107 commits since `master` at `cecd99f`; 220 files changed, +18,521 / −1,153 lines:

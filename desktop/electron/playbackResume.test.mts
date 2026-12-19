@@ -96,15 +96,16 @@ test('a search that widened by itself still starts the saved release, and only t
   assert.deepEqual(offered, [[saved.infoHash]], 'title matches from the wider search are offered, never started');
 });
 
-test("a neighbouring episode's choice only orders the list; it waits for the walk", async () => {
+test("a neighbouring episode's choice starts immediately on first batch and puts its match first", async () => {
   const { content, offered, settle } = walkingContent();
   const manager = new PlaybackSessionManager(content);
   resume(manager, { match: sameRelease });
   await tick();
-  assert.equal(offered.length, 0, 'not a strict release match, so nothing starts early');
+  assert.equal(offered.length, 1, 'starts from the first discovered batch without waiting for every provider');
+  assert.equal(offered[0]?.[0], saved.infoHash, 'the preferred release goes first');
   settle();
   await tick();
-  assert.equal(offered[0]?.[0], saved.infoHash, 'it still goes first once the walk ends');
+  assert.equal(offered.length, 1, 'settling does not restart an already-started stream');
 });
 
 test('a saved link that turns out dead waits for the search, then starts the same release fresh', async () => {
@@ -157,15 +158,17 @@ test('when the list already holds the same release, a dead saved link moves to i
   assert.deepEqual(offered.at(-1), [saved.infoHash]);
 });
 
-test('without a resume nothing starts before the walk ends', async () => {
+test('without a resume, playback starts automatically as soon as the first batch arrives while discovery continues', async () => {
   const { content, offered, settle } = walkingContent();
   const manager = new PlaybackSessionManager(content);
-  resume(manager, undefined);
+  const id = resume(manager, undefined);
   await tick();
-  assert.equal(offered.length, 0);
+  assert.equal(offered.length, 1, 'auto-starts on first progress batch without waiting for the walk to finish');
+  assert.equal(manager.get(id)?.searchDone, false, 'background discovery keeps running while playing');
   settle();
   await tick();
-  assert.equal(offered.length, 1, 'the ordinary start after discovery');
+  assert.equal(offered.length, 1, 'settling does not restart an already-started stream');
+  assert.equal(manager.get(id)?.searchDone, true);
 });
 
 let failed = 0;

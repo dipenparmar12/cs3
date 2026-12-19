@@ -1,38 +1,32 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import {
   AlertTriangle,
-  Captions,
   ChevronRight,
-  Download,
-  HardDrive,
-  Info,
-  Keyboard,
-  Layers,
-  LifeBuoy,
   List,
   Crosshair,
-  Play,
   SearchX,
-  Shield,
-  Sliders,
 } from 'lucide-react';
 import { UnifiedComponentManager } from '../components/UnifiedComponentManager';
 import { SourceSettings } from '../components/SourceSettings';
+import { ExtensionUpdateSettings } from '../components/settings/ExtensionUpdateSettings';
 import { HomeSettings } from '../components/settings/HomeSettings';
-import { SubtitleSettings } from '../components/settings/SubtitleSettings';
-import { PrivacySettings } from '../components/settings/PrivacySettings';
-import { PlayerSettings } from '../components/PlayerSettings';
 import { ProviderRankingPanel } from '../components/settings/ProviderRankingPanel';
 import { NetworkSettings } from '../components/NetworkSettings';
-import { AdultContentSetting } from '../components/AdultContentSetting';
 import { RegionSettings } from '../components/regions/RegionSettings';
 import { SettingGroup, SettingRow, SettingsSection } from '../components/settings/SettingRow';
+import {
+  QuickSettingsPageContent,
+  SETTINGS_PAGES,
+  type SettingsPageId,
+  type SettingsPageInfo,
+} from '../components/settings/settingsPages';
 import { useExperienceMode, useSetExperienceMode } from '../utils/ExperienceModeContext';
 import { SettingsQueryProvider } from '../components/settings/SettingsLevelContext';
 import { useFlash } from '../utils/useFlash';
 import { DiagnosticsPanel } from '../components/settings/DiagnosticsPanel';
 import { StartupProfilePanel } from '../components/settings/StartupProfilePanel';
 import { PlaybackTelemetryPanel } from '../components/settings/PlaybackTelemetryPanel';
+import { MediaCompatibilityPanel } from '../components/settings/MediaCompatibilityPanel';
 import { CardStatusLegend } from '../components/settings/CardStatusLegend';
 import { PlayerShortcutsPanel } from '../components/settings/PlayerShortcutsPanel';
 import { ExtensionIssuesPanel } from '../components/settings/ExtensionIssuesPanel';
@@ -42,7 +36,9 @@ import { StoragePanel } from '../components/settings/StoragePanel';
 import { BackupPanel } from '../components/settings/BackupPanel';
 import { DeveloperPanel, SupportCard, SupportSettings } from '../components/settings/SupportPanels';
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
-import { Button, SearchInput, Select, Switch } from '../components/ui';
+import { Button, Input, SearchInput, Select, Switch } from '../components/ui';
+import { DEFAULT_DISCOVERY_MODE, DEFAULT_PROVIDER_LIMIT, DEFAULT_PROVIDER_ORDER, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, PROVIDER_ORDER_KEY, providerOrderOf, type DiscoveryMode, type ProviderOrder } from '../types/api';
+import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
 
 /**
  * The settings pages, in the order a viewer reaches for them.
@@ -57,18 +53,8 @@ import { Button, SearchInput, Select, Switch } from '../components/ui';
  * `all` is a view, not a page: every page's groups, in order, with a heading
  * before each — no second copy of any control, so the two cannot disagree.
  */
-type TabId =
-  | 'all'
-  | 'general'
-  | 'player'
-  | 'subtitles'
-  | 'downloads'
-  | 'sources'
-  | 'privacy'
-  | 'storage'
-  | 'help'
-  | 'shortcuts'
-  | 'about';
+export type SettingsTabId = 'all' | SettingsPageId;
+type TabId = SettingsTabId;
 
 interface SettingsViewProps {
   hasBinaries?: boolean;
@@ -77,14 +63,9 @@ interface SettingsViewProps {
   initialTab?: TabId;
 }
 
-interface Page {
-  id: Exclude<TabId, 'all'>;
-  label: string;
-  description: string;
-  icon: React.ReactNode;
+/** A page's name and purpose (`settingsPages.tsx`), plus anything live it shows. */
+interface Page extends SettingsPageInfo {
   badge?: React.ReactNode;
-  /** Draws a rule above this entry in the side list. */
-  divider?: boolean;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
@@ -131,6 +112,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
    * become visible before the bytes start.
    */
   const [confirmDownloads, setConfirmDownloads] = useState<'ask' | 'immediate'>('immediate');
+  const [downloadsAtOnce, setDownloadsAtOnce] = useState<number | null>(null);
   const [useLiveStreams, setUseLiveStreams] = useState(true);
   const { message: statusMessage, flash } = useFlash<string>(3000);
   const [missingComponentCount, setMissingComponentCount] = useState<number>(0);
@@ -141,11 +123,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     def: number;
   } | null>(null);
   const [prefetchSources, setPrefetchSources] = useState(true);
-  const [discoveryMode, setDiscoveryMode] = useState<'ranked' | 'all'>('all');
+  const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>(DEFAULT_DISCOVERY_MODE);
+  const [providerLimit, setProviderLimit] = useState(String(DEFAULT_PROVIDER_LIMIT));
+  const [providerOrder, setProviderOrder] = useState<ProviderOrder>(DEFAULT_PROVIDER_ORDER);
+
+  const saveProviderLimit = (value: string) => {
+    const next = String(initialProviderLimit(value));
+    setProviderLimit(next);
+    void window.cloudstream?.setSetting(INITIAL_PROVIDER_LIMIT, next);
+  };
 
   useEffect(() => {
-    void window.cloudstream?.getSetting?.('cs3_discovery_mode', 'all').then((value) => {
-      setDiscoveryMode(value === 'ranked' ? 'ranked' : 'all');
+    void window.cloudstream?.getSetting(INITIAL_PROVIDER_LIMIT, '').then((value) => {
+      setProviderLimit(String(initialProviderLimit(value)));
+    });
+    void window.cloudstream?.getSetting?.(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE).then((value) => {
+      setDiscoveryMode(discoveryModeOf(value));
+    });
+    void window.cloudstream?.getSetting?.(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER).then((value) => {
+      setProviderOrder(providerOrderOf(value));
     });
   }, []);
 
@@ -181,7 +177,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     void window.cloudstream?.getDownloadConfirmPreference?.().then((response) => {
       if (response?.ok) setConfirmDownloads(response.preference);
     });
+    void window.cloudstream?.getDownloadConcurrency?.().then((response) => {
+      if (response?.ok) setDownloadsAtOnce(response.concurrency);
+    });
   }, []);
+
+  // The series download panel sets the same value; the main process clamps it.
+  const handleChangeDownloadsAtOnce = async (value: number) => {
+    setDownloadsAtOnce(value);
+    const reply = await window.cloudstream?.setDownloadConcurrency?.(value);
+    if (reply?.ok) setDownloadsAtOnce(reply.concurrency);
+  };
 
   /*
    * Changes save as they are made, and the control shows its new state, so a
@@ -291,79 +297,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   /** True on that page, on the one-page view, and for every page while searching. */
   const shows = (id: TabId) => searching || tab === id || tab === 'all';
 
-  const pages: Page[] = [
-    {
-      id: 'general',
-      label: 'General',
-      description: 'What the home screen shows and the regions you watch from.',
-      icon: <Sliders size={16} />,
-    },
-    {
-      id: 'player',
-      label: 'Playback',
-      description: 'How videos start, which buttons the player shows, and what it does while you do other things.',
-      icon: <Play size={16} />,
-    },
-    {
-      id: 'subtitles',
-      label: 'Subtitles',
-      description: 'How subtitles look while you watch.',
-      icon: <Captions size={16} />,
-    },
-    {
-      id: 'downloads',
-      label: 'Downloads',
-      description: 'Where downloads are saved and what happens when you start or remove one.',
-      icon: <Download size={16} />,
-    },
-    {
-      id: 'sources',
-      label: 'Sources',
-      description: 'Where videos are found, and which copies you are offered first.',
-      icon: <Layers size={16} />,
-    },
-    {
-      id: 'privacy',
-      label: 'Privacy & safety',
-      description: 'Incognito, adult content, and what the app keeps about you.',
-      icon: <Shield size={16} />,
-    },
-    {
-      id: 'storage',
-      label: 'Storage & backup',
-      description: 'Disk space the app uses, and a copy of your data to keep or move.',
-      icon: <HardDrive size={16} />,
-    },
-    {
-      id: 'help',
-      label: 'Help & repair',
-      description: 'When something will not play, download or load: check what is missing, test the connection, and gather details for a report.',
-      icon: <LifeBuoy size={16} />,
-      divider: true,
-      badge:
-        missingComponentCount > 0 ? (
-          <span
-            className="settings__nav-badge"
-            title={`${missingComponentCount} part${missingComponentCount === 1 ? '' : 's'} missing`}
-          >
-            <AlertTriangle size={10} aria-hidden /> {missingComponentCount}
-            <span className="sr-only"> missing</span>
-          </span>
-        ) : undefined,
-    },
-    {
-      id: 'shortcuts',
-      label: 'Keyboard shortcuts',
-      description: 'Keys you can press while a video is playing.',
-      icon: <Keyboard size={16} />,
-    },
-    {
-      id: 'about',
-      label: 'About',
-      description: 'Version, updates, the people behind the app and how to support it.',
-      icon: <Info size={16} />,
-    },
-  ];
+  const pages: Page[] = SETTINGS_PAGES.map((entry) =>
+    entry.id === 'help' && missingComponentCount > 0
+      ? {
+          ...entry,
+          badge: (
+            <span
+              className="settings__nav-badge"
+              title={`${missingComponentCount} part${missingComponentCount === 1 ? '' : 's'} missing`}
+            >
+              <AlertTriangle size={10} aria-hidden /> {missingComponentCount}
+              <span className="sr-only"> missing</span>
+            </span>
+          ),
+        }
+      : entry
+  );
   const pageFor = (id: TabId) => pages.find((page) => page.id === id);
 
   const open = (id: TabId) => {
@@ -512,14 +461,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         <>
           <SettingGroup
             title="Home screen"
-            keywords="home catalogue catalog rows trending cinemeta anime anilist continue watching"
+            keywords="home catalogue catalog rows trending banner surprise random cinemeta anime anilist continue watching"
           >
             <HomeSettings />
           </SettingGroup>
 
           <SettingGroup
             title="Regions"
-            description="Where your films and shows come from. CloudStream sets up matching sources for each region you pick."
+            description="Where your films and shows come from."
             hint="Adding a region sets up its repositories, extensions and providers in the background. Removing one never deletes anything, and anything you switched on or off yourself keeps your choice."
             keywords="region country language india global asia europe repositories extensions providers onboarding"
           >
@@ -543,9 +492,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         </>
       )}
 
-      {page('player', <PlayerSettings />)}
+      {page('appearance', <QuickSettingsPageContent id="appearance" />)}
 
-      {page('subtitles', <SubtitleSettings />)}
+      {page('player', <QuickSettingsPageContent id="player" />)}
+
+      {page('subtitles', <QuickSettingsPageContent id="subtitles" />)}
 
       {page(
         'downloads',
@@ -590,6 +541,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 { value: 'immediate', label: 'Start straight away' },
                 { value: 'ask', label: 'Show me the details first' },
               ]}
+            />
+          </SettingRow>
+
+          <SettingRow
+            label="Downloads at once"
+            description="How many files download at the same time. The rest wait their turn."
+            keywords="parallel concurrent simultaneous queue one by one series episodes"
+            hint="Also set from a series' Download episodes panel. One at a time finishes each episode sooner; more at once can be faster overall on a quick connection."
+          >
+            <Select
+              size="compact"
+              value={downloadsAtOnce === null ? '' : String(downloadsAtOnce)}
+              disabled={downloadsAtOnce === null}
+              onChange={(e) => void handleChangeDownloadsAtOnce(Number(e.target.value))}
+              aria-label="Downloads at once"
+              options={
+                downloadsAtOnce === null
+                  ? [{ value: '', label: '…' }]
+                  : DOWNLOAD_CONCURRENCY_OPTIONS
+              }
             />
           </SettingRow>
 
@@ -676,14 +647,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
             </SettingRow>
 
             <SettingRow
+              label="Initial provider limit"
+              description="How many providers to check before you scroll for more."
+              keywords="search providers limit infinite scrolling first batch"
+            >
+              <div className="settings__slider">
+                <Select
+                  size="compact"
+                  aria-label="Initial provider limit"
+                  value={providerLimit === 'all' ? 'all' : 'limited'}
+                  options={[
+                    { value: 'limited', label: 'Up to' },
+                    { value: 'all', label: 'All enabled providers' },
+                  ]}
+                  onChange={(event) => saveProviderLimit(event.target.value === 'all' ? 'all' : String(DEFAULT_PROVIDER_LIMIT))}
+                />
+                {providerLimit !== 'all' && (
+                  <Input
+                    type="number" size="compact" min={1} step={1}
+                    aria-label="Maximum providers per initial search"
+                    value={providerLimit}
+                    onChange={(event) => setProviderLimit(event.target.value)}
+                    onBlur={(event) => saveProviderLimit(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                  />
+                )}
+              </div>
+            </SettingRow>
+
+            <SettingRow
               label="Find other copies"
-              description="When something will not play, CloudStream looks for the same title on other sources."
+              description="Choose how CloudStream looks for alternative playback sources."
               keywords="search mode discovery find more sources fallback sequential all providers"
               hint={
                 <>
-                  Best sources first asks them in ranked batches and stops once a verified copy is
-                  found, which is usually much faster. Every source asks all of them, every time.
-                  Nothing found this way starts playing by itself either way.
+                  Every source (the default) asks all your enabled providers. Best sources first
+                  asks providers in small groups, following Provider order, and stops at the first one
+                  that works; you can keep looking when more providers are available.
                 </>
               }
             >
@@ -692,13 +692,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 aria-label="Find other copies"
                 value={discoveryMode}
                 onChange={(event) => {
-                  const next = event.target.value === 'all' ? 'all' : 'ranked';
+                  const next = discoveryModeOf(event.target.value);
                   setDiscoveryMode(next);
-                  void window.cloudstream?.setSetting?.('cs3_discovery_mode', next);
+                  void window.cloudstream?.setSetting?.(DISCOVERY_MODE_KEY, next);
                 }}
                 options={[
-                  { value: 'ranked', label: 'Best sources first' },
                   { value: 'all', label: 'Every source' },
+                  { value: 'ranked', label: 'Best sources first' },
+                ]}
+              />
+            </SettingRow>
+
+            <SettingRow
+              label="Provider order"
+              description="Which providers get asked first when CloudStream looks for a title or its sources."
+              keywords="shuffle random order providers first same providers rotate"
+              hint={
+                <>
+                  Shuffle (the default) mixes the order on every search, so the same few providers
+                  don’t always answer first. Your order keeps the order of your extensions. Providers
+                  you chose to always prefer still go first, and never-use ones last. When “Put
+                  the best sources first” is on, the scores decide instead.
+                </>
+              }
+            >
+              <Select
+                size="compact"
+                aria-label="Provider order"
+                value={providerOrder}
+                onChange={(event) => {
+                  const next = providerOrderOf(event.target.value);
+                  setProviderOrder(next);
+                  void window.cloudstream?.setSetting?.(PROVIDER_ORDER_KEY, next);
+                }}
+                options={[
+                  { value: 'shuffle', label: 'Shuffle every search' },
+                  { value: 'configured', label: 'Your order' },
                 ]}
               />
             </SettingRow>
@@ -706,7 +735,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
             <SettingRow
               label="Sources searched at once"
               level="advanced"
-              description="How many sources one search asks at the same time."
+              description="How many provider searches can run at the same time across the app."
               keywords="providers concurrency parallel"
               hint={
                 <>
@@ -733,6 +762,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
             </SettingRow>
           </SettingGroup>
 
+          <ExtensionUpdateSettings />
+
           <SourceSettings />
 
           {/* Which providers are worth asking, measured rather than assumed. */}
@@ -740,20 +771,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         </>
       )}
 
-      {page(
-        'privacy',
-        <PrivacySettings
-          adultContent={
-            <SettingGroup
-              title="Adult content"
-              description="Whether 18+ titles and extensions are offered, and how their artwork is shown."
-              keywords="adult nsfw 18 content mature hide show blur parental"
-            >
-              <AdultContentSetting />
-            </SettingGroup>
-          }
-        />
-      )}
+      {page('privacy', <QuickSettingsPageContent id="privacy" />)}
 
       {page(
         'storage',
@@ -864,6 +882,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           </SettingGroup>
 
           {/*
+            Folded, so ffmpeg and mpv are only asked when someone opens it.
+            The answer is cached in the main process until either binary
+            changes, so opening it again is instant.
+          */}
+          <SettingGroup
+            title="Media compatibility"
+            description="Which file types, codecs, subtitles and streaming formats CloudStream can play on this computer, and what is missing."
+            keywords="codec codecs format formats container mkv mp4 hevc h265 av1 vvc dolby atmos truehd dts hdr dolby vision subtitles pgs drm widevine protocol rtsp ffmpeg mpv decoder hardware"
+            collapsible
+            defaultCollapsed
+          >
+            <MediaCompatibilityPanel />
+          </SettingGroup>
+
+          {/*
             The tally first, then the transcript: one says how many distinct
             things are wrong, the other what happened most recently. Folded:
             they are the first thing to ask for when something goes wrong and
@@ -921,6 +954,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           >
             <div id="settings-about">
               <AboutPanel />
+            </div>
+          </SettingGroup>
+          <SettingGroup
+            title="Disclaimer"
+            description="Use at your own risk. Read this before you use the app."
+            keywords="disclaimer terms liability responsibility risk warranty piracy legal sources content"
+          >
+            <div className="settings-disclaimer">
+              <p>CloudStream 3 Desktop is provided “as is”, without warranty of any kind.</p>
+              <ul>
+                <li>It is a player and an engine. It hosts, stores and distributes no films, series or other content. Sources you add or enable are run by independent third parties, and this project does not vet or endorse them.</li>
+                <li>Do not use it to access, copy or share content you have no legal right to. You are responsible for the sources you add and for the laws where you live.</li>
+                <li>The developers and contributors are not liable for any loss, damage, claim or consequence of using the app or any source it connects to. You use it entirely at your own risk.</li>
+                <li>This is an independent community project, not affiliated with CloudStream, Android, Google, Microsoft or any content provider named in the app.</li>
+              </ul>
+              <p>If you do not accept these terms, do not use, build or distribute this software.</p>
             </div>
           </SettingGroup>
         </>

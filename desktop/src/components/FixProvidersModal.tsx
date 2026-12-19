@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Download, Loader2, Power, X } from 'lucide-react';
+import { Button } from './ui';
 
 /**
  * "These sources are not working — here is a checklist, fix them."
@@ -192,9 +193,7 @@ export const FixProvidersModal: React.FC<{
       <div className="fix-modal">
         <header className="fix-modal__head">
           <h3>Turn these sources back on</h3>
-          <button type="button" onClick={onClose} disabled={running} aria-label="Close">
-            <X size={16} />
-          </button>
+          <Button variant="ambient" iconOnly icon={X} onClick={onClose} disabled={running} aria-label="Close" />
         </header>
 
         {plans === null ? (
@@ -254,9 +253,7 @@ export const FixProvidersModal: React.FC<{
                     }.`}
               </p>
               <div className="fix-modal__actions">
-                <button type="button" className="btn btn-ghost" onClick={onClose} disabled={running}>
-                  Close
-                </button>
+                <Button variant="ambient" onClick={onClose} disabled={running}>Close</Button>
                 <button
                   type="button"
                   className="btn btn-primary"

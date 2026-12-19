@@ -1,26 +1,49 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
+import { Button, Chip } from '../ui';
 import { CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   X, Play, RefreshCw, Loader2, Users, HardDrive, Check, AlertTriangle, Download, Filter,
-  Square, Globe, Link2,
+  Square, Link2, Search,
 } from 'lucide-react';
 import type { TorrentResult } from '../../types/torrent';
 import { SourceFilterBar } from '../SourceFilterBar';
+import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 import { SourceExportButton } from '../SourceExportButton';
 import { useSourceProvenance } from '../useSourceProvenance';
-import { providerLabel, provenanceChain, sourceAddress, sourceHost } from '../../utils/sourceExport';
+import {
+  providerLabel,
+  provenanceChain,
+  sourceAddress,
+  sourceHost,
+  type SourceReportMediaContext,
+} from '../../utils/sourceExport';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import {
   DEFAULT_FILTER_STATE,
+  TORRENTS_SHOWN_ALONE,
+  TORRENTS_SHOWN_BESIDE_STREAMS,
   filterAndSortSources,
   foldTorrents,
   groupSourcesByOrigin,
   originSlug,
   type SourceFilterState,
 } from '../../utils/sourceFilter';
-import { formatReleaseSize } from '../../utils/format';
-import { foldNewGroups } from './sourceGroupFold';
+import { formatReleaseSize, resolveSourceSize } from '../../utils/format';
+import {
+  collapseAllOrigins,
+  expandAllOrigins,
+  expandOriginFold,
+  isOriginCollapsed,
+  loadFoldState,
+  foldStateOnOpen,
+  loadShowFilterBar,
+  saveFoldState,
+  saveShowFilterBar,
+  toggleOriginFold,
+  type SourceGroupFoldState,
+} from './sourceGroupFold';
 import { verdictLabel, type SourceVerdict } from '../../utils/sourceVerdict';
+import { StaleSourceList } from '../StaleSourceList';
 
 /**
  * In-player source switcher.
@@ -36,7 +59,7 @@ import { verdictLabel, type SourceVerdict } from '../../utils/sourceVerdict';
  * is still stale.
  */
 
-interface SourcePanelProps {
+interface SourcePanelProps extends SourceExpansionProps {
   open: boolean;
   sources: TorrentResult[];
   activeInfoHash?: string;
@@ -52,30 +75,26 @@ interface SourcePanelProps {
   onClose: () => void;
   onSelect: (source: TorrentResult) => void;
   onRefresh: () => void;
-  /**
-   * Look beyond the providers this title was found on.
-   *
-   * Absent, or present with `canWiden` false, when there is nothing wider to
-   * ask — a title opened from the home screen was never bound to a provider, so
-   * its first search already looked everywhere.
-   */
-  onWiden?: () => void;
-  /** True when widening would reach providers and indexers not yet asked. */
-  canWiden?: boolean;
-  /**
-   * The app widened on its own, because the providers this title came from had
-   * nothing. Stated on the list too, not only while searching: it is why these
-   * rows are from extensions the viewer never saw in the search result.
-   */
-  widened?: boolean;
   /** Stops waiting for the rest; the sources already found stay on the list. */
   onCancelSearch?: () => void;
   /** Offered per source, so a viewer can grab the release they are watching. */
   onDownload?: (source: TorrentResult) => void;
   /** Played / failed per source in this session. */
   sourceStates?: Record<string, { state: 'played' | 'failed'; reason?: string; verdict?: SourceVerdict }>;
+  /** Invalidates and re-fetches sources for a single provider/indexer. */
+  onRefreshOrigin?: (origin: string) => void;
+  /** Removes a single provider/indexer's results from the list and cache. */
+  onRemoveOrigin?: (origin: string) => void;
+  /** The provider/indexer currently being refreshed, if any. */
+  refreshingOrigin?: string;
   /** The row that is the release that played last time. */
   rememberedHash?: string;
+  /** The provider the title was opened from; its group is listed first. */
+  leadOrigin?: string;
+  /** Rows whose links went stale: listed under the live ones, never played as they are. */
+  staleSources?: TorrentResult[];
+  /** Full current media & playback metadata included in comprehensive Markdown exports. */
+  mediaContext?: SourceReportMediaContext;
 }
 
 /**
@@ -90,7 +109,6 @@ interface SourcePanelProps {
 function describe(source: TorrentResult, technical: boolean): string {
   const p = source.parsed;
   const parts: string[] = [];
-  if (p.resolution) parts.push(`${p.resolution}p`);
   if (p.source && p.source !== 'Unknown') parts.push(p.source);
   if (technical && p.videoCodec && p.videoCodec !== 'Unknown') parts.push(p.videoCodec);
   if (p.hdr.length > 0) parts.push(p.hdr.join('/'));
@@ -117,15 +135,28 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   onRefresh,
   onWiden,
   canWiden,
-  widened,
+  walk,
   onCancelSearch,
   onDownload,
+  onRefreshOrigin,
+  onRemoveOrigin,
+  refreshingOrigin,
   sourceStates,
   rememberedHash,
+  leadOrigin,
+  staleSources,
+  mediaContext,
 }) => {
   const isDeveloper = useIsDeveloper();
   const [filterState, setFilterState] = useState<SourceFilterState>(DEFAULT_FILTER_STATE);
-  const [showFilterBar, setShowFilterBar] = useState(true);
+  const [showFilterBar, setShowFilterBar] = useState<boolean>(() => loadShowFilterBar());
+  const toggleFilterBar = useCallback(() => {
+    setShowFilterBar((prev) => {
+      const next = !prev;
+      saveShowFilterBar(next);
+      return next;
+    });
+  }, []);
   const { message: copiedLink, flash: setCopiedLink } = useFlash<string>(1800);
   const { provenanceFor } = useSourceProvenance(sources);
 
@@ -148,13 +179,11 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     }
   }, [setCopiedLink]);
 
-  const [showAllTorrents, setShowAllTorrents] = useState(false);
-  const { shown: displayedSources, hidden: foldedTorrents } = useMemo(() => {
-    const filtered = filterAndSortSources(sources, filterState);
-    return showAllTorrents
-      ? { shown: filtered, hidden: 0 }
-      : foldTorrents(filtered, filterState, (source) => source.infoHash === activeInfoHash);
-  }, [sources, filterState, showAllTorrents, activeInfoHash]);
+  const [expandedTorrentOrigins, setExpandedTorrentOrigins] = useState<Set<string>>(() => new Set());
+  const filteredSources = useMemo(
+    () => filterAndSortSources(sources, filterState),
+    [sources, filterState]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -172,32 +201,56 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
 
   /**
    * The same provider groups as the detail page's picker (`groupSourcesByOrigin`):
-   * foldable, with jump chips. With more than 30 rows only the best group and
-   * the one playing start open.
+   * foldable, with jump chips. Extra torrents fold per group so "Show N more
+   * torrents" lives inside the expanded group it belongs to rather than floating
+   * at the bottom of the panel while groups are collapsed.
    */
-  const groups = useMemo(() => groupSourcesByOrigin(displayedSources), [displayedSources]);
+  const groups = useMemo(() => {
+    const hasDirectOverall = filteredSources.some((source) => Boolean(source.directUrl));
+    const perGroupLimit =
+      hasDirectOverall && filterState.kind !== 'torrent'
+        ? TORRENTS_SHOWN_BESIDE_STREAMS
+        : TORRENTS_SHOWN_ALONE;
+    return groupSourcesByOrigin(filteredSources, leadOrigin).map((group) => {
+      if (expandedTorrentOrigins.has(group.origin)) {
+        return { origin: group.origin, sources: group.sources, total: group.sources.length, hidden: 0 };
+      }
+      const { shown, hidden } = foldTorrents(
+        group.sources,
+        filterState,
+        (source) => source.infoHash === activeInfoHash,
+        perGroupLimit
+      );
+      return { origin: group.origin, sources: shown, total: group.sources.length, hidden };
+    });
+  }, [filteredSources, filterState, activeInfoHash, expandedTorrentOrigins, leadOrigin]);
+  const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
-  const [collapsedOrigins, setCollapsedOrigins] = useState<Set<string>>(() => new Set());
+  const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => foldStateOnOpen(loadFoldState()));
+  const updateFoldState = useCallback(
+    (updater: (prev: SourceGroupFoldState) => SourceGroupFoldState) => {
+      setFoldState((prev) => {
+        const next = updater(prev);
+        if (next !== prev) saveFoldState(next);
+        return next;
+      });
+    },
+    []
+  );
   const [scrollRequest, setScrollRequest] = useState<
     { kind: 'playing'; seq: number } | { kind: 'group'; origin: string; seq: number } | null
   >(null);
   const playingOrigin = activeInfoHash
     ? groups.find((g) => g.sources.some((s) => s.infoHash === activeInfoHash))?.origin
     : undefined;
-  const seenOrigins = React.useRef<Set<string>>(new Set());
+
+  // Re-sync fold & filter preferences whenever the panel is reopened, so
+  // toggles made in DetailView's SourcePicker or another player stay aligned.
   useEffect(() => {
-    if (sources.length === 0) {
-      seenOrigins.current.clear();
-      setCollapsedOrigins(new Set());
-      return;
-    }
-    const origins = groups.map((g) => g.origin);
-    if (origins.every((origin) => seenOrigins.current.has(origin))) return;
-    setCollapsedOrigins((now) =>
-      foldNewGroups(now, seenOrigins.current, origins, displayedSources.length, playingOrigin)
-    );
-    origins.forEach((origin) => seenOrigins.current.add(origin));
-  }, [sources.length, groups, displayedSources.length, playingOrigin]);
+    if (!open) return;
+    setFoldState(foldStateOnOpen(loadFoldState()));
+    setShowFilterBar(loadShowFilterBar());
+  }, [open]);
 
   useEffect(() => {
     if (!scrollRequest) return;
@@ -216,39 +269,32 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   /** Opens the playing source's group and brings its row into view, wherever the panel was scrolled. */
   const jumpToPlaying = () => {
     if (playingOrigin) {
-      setCollapsedOrigins((now) => {
-        if (!now.has(playingOrigin)) return now;
-        const next = new Set(now);
-        next.delete(playingOrigin);
-        return next;
-      });
+      updateFoldState((now) => expandOriginFold(now, playingOrigin));
     }
     setScrollRequest((prev) => ({ kind: 'playing', seq: (prev?.seq ?? 0) + 1 }));
   };
 
   /** Opens a source group (if folded) and scrolls its header to the top of the list. */
   const jumpToGroup = (origin: string) => {
-    setCollapsedOrigins((now) => {
-      if (!now.has(origin)) return now;
-      const next = new Set(now);
-      next.delete(origin);
-      return next;
-    });
+    updateFoldState((now) => expandOriginFold(now, origin));
     setScrollRequest((prev) => ({ kind: 'group', origin, seq: (prev?.seq ?? 0) + 1 }));
   };
 
-  const toggleGroup = (origin: string) => {
-    setCollapsedOrigins((now) => {
-      const next = new Set(now);
-      if (next.has(origin)) next.delete(origin);
-      else next.add(origin);
-      return next;
-    });
+  const toggleGroup = (origin: string, currentlyCollapsed: boolean) => {
+    updateFoldState((now) => toggleOriginFold(now, origin, currentlyCollapsed));
   };
 
   const collapsedCount = useMemo(
-    () => groups.reduce((count, g) => count + (collapsedOrigins.has(g.origin) ? 1 : 0), 0),
-    [groups, collapsedOrigins]
+    () =>
+      groups.reduce(
+        (count, g, index) =>
+          count +
+          (isOriginCollapsed(foldState, g.origin, index, displayedSources.length, playingOrigin)
+            ? 1
+            : 0),
+        0
+      ),
+    [groups, foldState, displayedSources.length, playingOrigin]
   );
 
   const renderSourceRow = (source: TorrentResult, rowIndex: number) => {
@@ -286,8 +332,10 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     const playedBefore = !outcome && rememberedHash !== undefined && source.infoHash === rememberedHash;
 
     const isTorrent = !source.directUrl && Boolean(source.magnet);
+    const resolutionText = source.parsed.resolution ? `${source.parsed.resolution}p` : '';
     const metaDesc = describe(source, isDeveloper);
-    const sizeText = source.sizeBytes > 0 ? formatReleaseSize(source.sizeBytes) : '';
+    const effectiveSize = resolveSourceSize(source);
+    const sizeText = effectiveSize > 0 ? formatReleaseSize(effectiveSize) : '';
     const hostLabel = host ?? source.indexerName;
     const showOrigin = Boolean(chain && chain !== hostLabel);
 
@@ -321,7 +369,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
           className="player-panel__source-body"
           onClick={() => onSelect(source)}
           disabled={isSwitching}
-          title={showOrigin ? `${source.title}\n${chain}` : source.title}
+          title={[source.title, metaDesc, hostLabel, showOrigin ? chain : null].filter(Boolean).join('\n')}
         >
           <div className="player-panel__source-head">
             {outcome?.state === 'failed' && (
@@ -342,14 +390,18 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 <title>{playedBefore ? 'Played last time' : 'Played in this session'}</title>
               </CheckCircle2>
             )}
-            <strong>{source.title}</strong>
+            <strong className="player-panel__source-title">{source.title}</strong>
             {isActive && <span className="player-panel__now">Playing</span>}
           </div>
 
           <div className="player-panel__source-meta">
-            {metaDesc && <span>{metaDesc}</span>}
+            {resolutionText && (
+              <span className="player-panel__source-highlight" title="Quality">
+                {resolutionText}
+              </span>
+            )}
             {sizeText && (
-              <span title="Size">
+              <span className="player-panel__source-highlight" title="Size">
                 <HardDrive size={10} /> {sizeText}
               </span>
             )}
@@ -358,7 +410,6 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 <Users size={10} /> {source.seeders}
               </span>
             )}
-            {hostLabel && <span title="Host or extractor">{hostLabel}</span>}
             {isDeveloper && showOrigin && (
               <span className="player-panel__source-chain" title={chain}>
                 {chain}
@@ -383,14 +434,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
           )}
 
           {onDownload && (
-            <button
-              className="player-panel__source-download"
-              onClick={() => onDownload(source)}
-              title="Download this release"
-              aria-label={`Download ${source.title}`}
-            >
-              <Download size={13} />
-            </button>
+            <Button variant="ambient" iconOnly icon={Download} className="player-panel__source-download" onClick={() => onDownload(source)} title="Download this release" aria-label={`Download ${source.title}`} />
           )}
         </div>
       </li>
@@ -400,6 +444,17 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   if (!open) return null;
 
   const allCollapsed = groups.length > 0 && collapsedCount >= groups.length;
+
+  // A mouse wheel over the provider chips scrolls them sideways; the strip has no
+  // visible scrollbar on most systems, so the wheel is the only mouse way along it.
+  const scrollChipsWithWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    const strip = event.currentTarget;
+    if (strip.scrollWidth <= strip.clientWidth) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (delta === 0) return;
+    strip.scrollLeft += delta;
+    event.preventDefault();
+  };
 
   return (
     <aside ref={panelRef} className="player-panel player-panel--sources" aria-label="Stream sources">
@@ -419,22 +474,24 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
         <div className="player-panel__head-actions">
           <SourceExportButton
             sources={displayedSources}
+            allSources={sources}
+            sourceStates={sourceStates}
             provenanceFor={provenanceFor}
-            heading={`Sources (${displayedSources.length})`}
+            mediaContext={mediaContext}
+            heading={mediaContext?.title || 'Sources'}
             compact
           />
-          <button
-            className={`icon-button${showFilterBar ? ' active' : ''}`}
-            onClick={() => setShowFilterBar((v) => !v)}
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={Filter}
+            className={showFilterBar ? 'is-active' : undefined}
+            onClick={toggleFilterBar}
             title="Filter and sort sources"
             aria-label="Filter sources"
             aria-pressed={showFilterBar}
-          >
-            <Filter size={16} />
-          </button>
-          <button className="icon-button" onClick={onClose} aria-label="Close source list">
-            <X size={16} />
-          </button>
+          />
+          <Button variant="ambient" iconOnly icon={X} onClick={onClose} aria-label="Close source list" />
         </div>
       </header>
 
@@ -452,22 +509,22 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             </button>
           )}
           {groups.length > 1 && (
-            <div className="player-panel__group-chips">
+            <div className="player-panel__group-chips" onWheel={scrollChipsWithWheel}>
               {groups.map((group) => {
                 const isPlayingGroup = group.origin === playingOrigin;
                 return (
-                  <button
+                  <Chip
                     key={group.origin}
-                    type="button"
-                    className={`chip source-picker__group-chip player-panel__group-chip${
+                    size="compact"
+                    className={`source-picker__group-chip player-panel__group-chip${
                       isPlayingGroup ? ' player-panel__group-chip--playing' : ''
                     }`}
                     onClick={() => jumpToGroup(group.origin)}
                     title={`Jump to ${group.origin} (${group.sources.length})`}
                   >
                     {isPlayingGroup && <span className="player-panel__group-dot" aria-hidden="true" />}
-                    {group.origin} <span>{group.sources.length}</span>
-                  </button>
+                    {group.origin} <span>{group.total}</span>
+                  </Chip>
                 );
               })}
             </div>
@@ -477,7 +534,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
               type="button"
               className="icon-button player-panel__fold-toggle"
               onClick={() =>
-                setCollapsedOrigins(allCollapsed ? new Set() : new Set(groups.map((g) => g.origin)))
+                updateFoldState(() => (allCollapsed ? expandAllOrigins() : collapseAllOrigins()))
               }
               title={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
               aria-label={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
@@ -501,14 +558,14 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 </span>
                 <strong>{sources.length} found</strong>
                 {onCancelSearch && (
-                  <button
-                    type="button"
-                    className="player-panel__search-pill"
+                  <Button
+                    size="compact"
+                    icon={Square}
                     onClick={onCancelSearch}
                     title="Stop searching and keep sources already found"
                   >
-                    <Square size={10} fill="currentColor" /> Stop
-                  </button>
+                    Stop
+                  </Button>
                 )}
               </div>
               {totalIndexers > 0 && (
@@ -531,33 +588,20 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             </>
           ) : (
             <div className="player-panel__search-row">
-              <button
-                type="button"
-                className="player-panel__search-pill"
+              <Button
+                size="compact"
+                icon={cancelled ? Search : RefreshCw}
                 onClick={onRefresh}
-                title="Re-check this title's providers (keeps existing sources)"
+                title={
+                  cancelled
+                    ? 'Search the providers again from where it stopped (keeps the sources found)'
+                    : "Re-check this title's providers (keeps existing sources)"
+                }
               >
-                <RefreshCw size={12} /> Refresh
-              </button>
-              {onWiden && canWiden && (
-                <button
-                  type="button"
-                  className="player-panel__search-pill"
-                  onClick={onWiden}
-                  title={
-                    isDeveloper
-                      ? 'Search every installed provider and torrent indexer (keeps existing sources)'
-                      : 'Look across all sources (keeps existing sources)'
-                  }
-                >
-                  <Globe size={12} /> All sources
-                </button>
-              )}
-              {widened && (
-                <span className="player-panel__search-badge" title="Searched across all providers">
-                  <Globe size={11} /> Widened
-                </span>
-              )}
+                {cancelled ? 'Resume search' : 'Refresh'}
+              </Button>
+              <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
+              {walk && <span className="player-panel__search-badge">{providerCoverage(walk)}</span>}
             </div>
           )}
         </div>
@@ -589,41 +633,88 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
         */}
         {groups.length > 0 && (
           <div className="player-panel__group-list">
-            {groups.map((group) => {
-              const folded = collapsedOrigins.has(group.origin);
+            {groups.map((group, groupIndex) => {
+              const folded = isOriginCollapsed(
+                foldState,
+                group.origin,
+                groupIndex,
+                displayedSources.length,
+                playingOrigin
+              );
               const isPlayingGroup = group.origin === playingOrigin;
+              const isRefreshing =
+                Boolean(refreshingOrigin) &&
+                refreshingOrigin!.toLowerCase() === group.origin.toLowerCase();
               return (
                 <section
                   key={group.origin}
                   id={`panel-group-${originSlug(group.origin)}`}
                   className={`source-group${isPlayingGroup ? ' source-group--playing' : ''}`}
                 >
-                  <button
-                    type="button"
-                    className={`source-group__head${isPlayingGroup ? ' source-group__head--playing' : ''}`}
-                    aria-expanded={!folded}
-                    onClick={() => toggleGroup(group.origin)}
-                  >
-                    {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                    <span className="source-group__name">{group.origin}</span>
-                    {isPlayingGroup && <span className="player-panel__now">Playing</span>}
-                    <span className="source-group__count">{group.sources.length}</span>
-                  </button>
+                  <div className="source-group__bar">
+                    <button
+                      type="button"
+                      className={`source-group__head${isPlayingGroup ? ' source-group__head--playing' : ''}`}
+                      aria-expanded={!folded}
+                      onClick={() => toggleGroup(group.origin, folded)}
+                    >
+                      {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                      <span className="source-group__name">{group.origin}</span>
+                      {isPlayingGroup && <span className="player-panel__now">Playing</span>}
+                      <span className="source-group__count">{group.total}</span>
+                    </button>
+                    {onRefreshOrigin && (
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={RefreshCw}
+                        className={isRefreshing ? 'spin' : undefined}
+                        onClick={() => onRefreshOrigin(group.origin)}
+                        disabled={Boolean(refreshingOrigin)}
+                        title={`Refresh ${group.origin} sources (clears cached links)`}
+                        aria-label={`Refresh ${group.origin} sources`}
+                      />
+                    )}
+                    {onRemoveOrigin && (
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={X}
+                        onClick={() => onRemoveOrigin(group.origin)}
+                        disabled={Boolean(refreshingOrigin)}
+                        title={`Remove ${group.origin} results`}
+                        aria-label={`Remove ${group.origin} results`}
+                      />
+                    )}
+                  </div>
                   {!folded && (
-                    <ul className="player-panel__sources">
-                      {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
-                    </ul>
+                    <>
+                      <ul className="player-panel__sources">
+                        {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
+                      </ul>
+                      {group.hidden > 0 && (
+                        <button
+                          type="button"
+                          className="link-button player-panel__more"
+                          onClick={() =>
+                            setExpandedTorrentOrigins((prev) => {
+                              const next = new Set(prev);
+                              next.add(group.origin);
+                              return next;
+                            })
+                          }
+                        >
+                          Show {group.hidden} more torrent{group.hidden === 1 ? '' : 's'}
+                        </button>
+                      )}
+                    </>
                   )}
                 </section>
               );
             })}
           </div>
-        )}
-
-        {foldedTorrents > 0 && (
-          <button type="button" className="link-button player-panel__more" onClick={() => setShowAllTorrents(true)}>
-            Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
-          </button>
         )}
 
         {sources.length === 0 && (
@@ -635,6 +726,13 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 : 'No sources found.'}
           </p>
         )}
+
+        <StaleSourceList
+          className="player-panel__stale"
+          sources={staleSources ?? []}
+          onRefreshOrigin={onRefreshOrigin}
+          refreshingOrigin={refreshingOrigin}
+        />
       </div>
     </aside>
   );

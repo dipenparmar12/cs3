@@ -60,12 +60,13 @@ test('working before beta before slow, and never what its maintainer marked down
   assert.deepEqual(picked.map((p) => p.internalName), ['Working', 'Beta', 'Slow']);
 });
 
-test('adult providers are not installed unless adult content is on', () => {
+test('adult-only providers are not installed unless adult content is on, while mixed providers stay', () => {
   const nsfw = plugin('Adult', { tvTypes: ['NSFW'] as never });
-  const off = pickStarterPlugins([nsfw, plugin('Film')], { languages: ['en'], allowAdult: false, limit: 10 });
-  assert.deepEqual(off.map((p) => p.internalName), ['Film']);
-  const on = pickStarterPlugins([nsfw, plugin('Film')], { languages: ['en'], allowAdult: true, limit: 10 });
-  assert.equal(on.length, 2);
+  const mixed = plugin('Mixed', { tvTypes: ['Movie', 'TvSeries', 'NSFW'] as never });
+  const off = pickStarterPlugins([nsfw, mixed, plugin('Film')], { languages: ['en'], allowAdult: false, limit: 10 });
+  assert.deepEqual(off.map((p) => p.internalName), ['Mixed', 'Film']);
+  const on = pickStarterPlugins([nsfw, mixed, plugin('Film')], { languages: ['en'], allowAdult: true, limit: 10 });
+  assert.equal(on.length, 3);
 });
 
 test('the limit keeps the best, and the index order breaks ties', () => {

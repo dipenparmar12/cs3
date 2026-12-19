@@ -4,6 +4,8 @@ import { AlertTriangle, Check, Loader2, RefreshCw } from 'lucide-react';
 import { SettingMore, SettingRow } from './SettingRow';
 import { useReveal } from '../../utils/ExperienceModeContext';
 import { Button, Input, Select, Switch } from '../ui';
+import { profileStorage } from '../../utils/profileStorage';
+import { HERO_CHANGED_EVENT, readHeroHidden, writeHeroHidden } from '../../utils/homeHero';
 
 /**
  * Where the home screen's catalogue comes from, and whether it works.
@@ -66,6 +68,14 @@ export const HomeSettings: React.FC = () => {
   const [customUrl, setCustomUrl] = useState('');
 
   const [continueWatching, setContinueWatching] = useState(true);
+  // Per person, like the hidden rows: read through the active profile.
+  const [heroShown, setHeroShown] = useState(() => !readHeroHidden(profileStorage));
+  useEffect(() => {
+    // Closing the banner on Home, with quick settings open over it, flips this.
+    const onChanged = () => setHeroShown(!readHeroHidden(profileStorage));
+    window.addEventListener(HERO_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(HERO_CHANGED_EVENT, onChanged);
+  }, []);
 
   const load = useCallback(async (force = false) => {
     setChecking(force);
@@ -118,17 +128,10 @@ export const HomeSettings: React.FC = () => {
     <>
       <SettingRow
         label="Continue watching"
-        description="Shows what you were in the middle of at the top of Home."
+        description="Top of Home: what you were watching."
         keywords="show continue watching row resume"
         hint={
-          <>
-            Turning it off hides the row on the home screen. Nothing is deleted — every watch position
-            is kept, so anything you open still resumes where you left off, and turning
-            this back on restores the row exactly as it was.
-            <br />
-            Off means the rows are never assembled at all, not merely hidden: on a shared
-            machine that is the point of the setting.
-          </>
+          <>Off hides the row and stops building it. Nothing is deleted, and turning it back on restores it.</>
         }
       >
         <Switch
@@ -143,6 +146,25 @@ export const HomeSettings: React.FC = () => {
         />
       </SettingRow>
 
+      <SettingRow
+        label="Trending banner"
+        description="Top of Home: popular titles in turn, with Surprise me."
+        keywords="home banner hero trending now featured carousel surprise random dismiss hide"
+        hint={
+          <>Closing the banner on Home turns this off. Surprise me stays in the Home toolbar either way.</>
+        }
+      >
+        <Switch
+          checked={heroShown}
+          onChange={(checked) => {
+            setHeroShown(checked);
+            writeHeroHidden(profileStorage, !checked);
+            window.dispatchEvent(new Event(HERO_CHANGED_EVENT));
+          }}
+          label="Trending banner"
+        />
+      </SettingRow>
+
       {/*
         One menu for one choice. The cards that compare every catalogue are
         still here, under More options; most people pick once and never
@@ -150,7 +172,7 @@ export const HomeSettings: React.FC = () => {
       */}
       <SettingRow
         label="What Home shows"
-        description={current?.description ?? 'The service whose lists fill the home screen.'}
+        description={current?.description ?? 'Which service fills Home.'}
         note={
           providers === null ? (
             <>
@@ -168,11 +190,7 @@ export const HomeSettings: React.FC = () => {
         }
         keywords="home catalogue catalog provider source cinemeta tmdb anilist rows trending"
         hint={
-          <>
-            The rows adapt to what the chosen service publishes: one that only ranks anime gives
-            an anime home screen rather than five empty headings. A service that is not answering
-            cannot be chosen; it stays listed, marked unavailable.
-          </>
+          <>Rows follow what the service publishes. A service that is not answering stays listed but cannot be chosen.</>
         }
       >
         <Select

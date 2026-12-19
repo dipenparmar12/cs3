@@ -6,6 +6,7 @@ import {
   matchRepository,
   normaliseSelection,
   planRegionalSetup,
+  planRegionReset,
   repositoryRegions,
   suggestRegions,
   wantedLanguages,
@@ -127,4 +128,72 @@ test('cross-region searches other regions’ repositories for the selection’s 
   assert.ok(!planRegionalSetup([german], ['ALL'], { adultAllowed: false, crossRegion: true }).some(
     (c) => c.reason === 'language'
   ));
+});
+
+test('multi-region repo only installs and enables selected region languages (e.g. Hindi/English, not Spanish)', () => {
+  const abcRepo = repo('abc-multi', {
+    regions: ['IN', 'GLOBAL', 'LATAM'],
+    language: 'Hindi / English / Spanish',
+    bundled: true,
+  });
+  const setupPlan = planRegionalSetup([abcRepo], ['IN', 'GLOBAL'], { adultAllowed: false });
+  assert.equal(setupPlan.length, 1);
+  assert.ok(setupPlan[0].languages?.includes('hi'));
+  assert.ok(setupPlan[0].languages?.includes('en'));
+  assert.ok(!setupPlan[0].languages?.includes('es'));
+
+  const reset = planRegionReset(
+    [
+      {
+        id: 'abc-repo',
+        url: 'https://example.test/abc/repo.json',
+        language: 'Hindi / English / Spanish',
+        extensions: [
+          {
+            internalName: 'hi_ext',
+            language: 'hi',
+            providers: [{ name: 'HindiFlix', lang: 'hi' }],
+          },
+          {
+            internalName: 'en_ext',
+            language: 'en',
+            providers: [{ name: 'EnglishBox', lang: 'en' }],
+          },
+          {
+            internalName: 'es_ext',
+            language: 'es',
+            providers: [{ name: 'PelisPlus', lang: 'es' }],
+          },
+          {
+            internalName: 'mixed_ext',
+            providers: [
+              { name: 'MixedHindi', lang: 'hi' },
+              { name: 'MixedSpanish', lang: 'es' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'es-only-repo',
+        url: 'https://example.test/es/repo.json',
+        language: 'Spanish',
+        extensions: [
+          {
+            internalName: 'latino_ext',
+            language: 'es',
+            providers: [{ name: 'LatinoTV', lang: 'es' }],
+          },
+        ],
+      },
+    ],
+    ['IN', 'GLOBAL'],
+    true
+  );
+
+  assert.deepEqual(reset.enableRepositories, ['abc-repo']);
+  assert.deepEqual(reset.disableRepositories, ['es-only-repo']);
+  assert.deepEqual(reset.enableExtensions, ['hi_ext', 'en_ext', 'mixed_ext']);
+  assert.deepEqual(reset.disableExtensions, ['es_ext', 'latino_ext']);
+  assert.deepEqual(reset.enableProviders, ['HindiFlix', 'EnglishBox', 'MixedHindi']);
+  assert.deepEqual(reset.disableProviders, ['PelisPlus', 'MixedSpanish', 'LatinoTV']);
 });

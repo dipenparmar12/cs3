@@ -2,7 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  clampJobConcurrency,
+  DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
+  JOB_CONCURRENCY_CHOICES,
+  MAX_JOB_CONCURRENCY,
+  MIN_JOB_CONCURRENCY,
+  quickConcurrencyChoices,
   targetOf,
   type ExtensionJobRequest,
   type JobOutcome,
@@ -352,4 +358,61 @@ test('whenSettled on work already finished answers at once', async () => {
   await gate.finish('ext:a');
   const jobs = await queue.whenSettled(ids);
   assert.equal(jobs[0].state, 'done');
+});
+
+test('default concurrency is 5 and setConcurrency clamps and pumps waiting jobs immediately', async () => {
+  assert.equal(DEFAULT_JOB_CONCURRENCY, 5);
+  assert.equal(clampJobConcurrency(undefined), 5);
+  assert.equal(clampJobConcurrency(0), MIN_JOB_CONCURRENCY);
+  assert.equal(clampJobConcurrency(99), MAX_JOB_CONCURRENCY);
+  assert.equal(clampJobConcurrency(10), 10);
+
+  const gate = gatedRunner();
+  const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 2 });
+  queue.enqueue([install('a'), install('b'), install('c'), install('d')]);
+  assert.equal(queue.snapshot().running, 2);
+  assert.equal(queue.snapshot().queued, 2);
+
+  queue.setConcurrency(10);
+  assert.equal(queue.getConcurrency(), 10);
+  assert.equal(queue.snapshot().running, 4);
+  assert.equal(queue.snapshot().queued, 0);
+
+  await Promise.all([
+    gate.finish('ext:a'),
+    gate.finish('ext:b'),
+    gate.finish('ext:c'),
+    gate.finish('ext:d'),
+  ]);
+  assert.equal(queue.snapshot().running, 0);
+});
+
+test('lowering the count mid-run lets running updates finish and starts nothing until under it', async () => {
+  const gate = gatedRunner();
+  const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 4 });
+  queue.enqueue(['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ kind: 'update' as const, internalName: name })));
+  assert.equal(queue.snapshot().running, 4);
+
+  queue.setConcurrency(2);
+  assert.equal(queue.snapshot().running, 4, 'nothing already running is stopped');
+  assert.equal(queue.snapshot().queued, 2);
+
+  await gate.finish('ext:a');
+  await gate.finish('ext:b');
+  assert.equal(queue.snapshot().running, 2, 'two freed slots, but four were over the new count');
+  assert.deepEqual(gate.started, ['ext:a', 'ext:b', 'ext:c', 'ext:d']);
+
+  await gate.finish('ext:c');
+  assert.deepEqual(gate.started, ['ext:a', 'ext:b', 'ext:c', 'ext:d', 'ext:e']);
+  assert.equal(queue.snapshot().running, 2);
+});
+
+test('every count from 1 to the limit can be chosen, and the quick list always holds the pick', () => {
+  assert.equal(JOB_CONCURRENCY_CHOICES[0], MIN_JOB_CONCURRENCY);
+  assert.equal(JOB_CONCURRENCY_CHOICES.at(-1), MAX_JOB_CONCURRENCY);
+  assert.equal(JOB_CONCURRENCY_CHOICES.length, MAX_JOB_CONCURRENCY - MIN_JOB_CONCURRENCY + 1);
+
+  assert.deepEqual(quickConcurrencyChoices(DEFAULT_JOB_CONCURRENCY), [1, 3, 5, 10, 20]);
+  assert.deepEqual(quickConcurrencyChoices(7), [1, 3, 5, 7, 10, 20], 'a count set in Settings shows as the pick');
+  assert.deepEqual(quickConcurrencyChoices(100), [1, 3, 5, 10, 20], 'out of range is clamped, never added');
 });

@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
-import { Download, ExternalLink, Plus, RefreshCw, X } from 'lucide-react';
+import { Ban, Download, ExternalLink, Headphones, Layers, Minimize2, Pause, PictureInPicture2, Play, Plus, RefreshCw, Rows3, SkipForward, Volume2, VolumeX, Wand2, Zap, X } from 'lucide-react';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import { SettingGroup, SettingRow } from './settings/SettingRow';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
-import { Button, Select, Switch } from './ui';
+import { Button, ChoiceCards, Select, Switch } from './ui';
+import type { ChoiceCardOption } from './ui';
 
 /**
  * Settings ▸ Player.
@@ -19,6 +20,7 @@ type NativePolicy = 'off' | 'auto' | 'aggressive';
 type FloatingMode = 'mini' | 'floating' | 'pip' | 'background';
 type BackgroundPlayback = 'continue' | 'audio-only' | 'pause';
 type WheelAction = 'volume' | 'seek';
+type StartVolume = 'last' | 'muted';
 
 /**
  * Plain-language names for the stored values.
@@ -27,12 +29,12 @@ type WheelAction = 'volume' | 'seek';
  * are what the code branches on; nothing a viewer reads should be one of them.
  * The menu is built from this table, so the two cannot drift apart.
  */
-const FLOATING_LABELS: Record<FloatingMode, string> = {
-  mini: 'Small window in the app',
-  floating: 'Floating above other apps',
-  pip: 'Picture-in-Picture window',
-  background: 'Audio only',
-};
+const FLOATING_OPTIONS: ReadonlyArray<ChoiceCardOption<FloatingMode>> = [
+  { value: 'mini', label: 'In the app', icon: <Minimize2 size={18} /> },
+  { value: 'floating', label: 'Above other apps', icon: <Layers size={18} /> },
+  { value: 'pip', label: 'Picture-in-picture', icon: <PictureInPicture2 size={18} /> },
+  { value: 'background', label: 'Audio only', icon: <Headphones size={18} /> },
+];
 
 export const PlayerSettings: React.FC = () => {
   const technical = useReveal('technical');
@@ -49,6 +51,7 @@ export const PlayerSettings: React.FC = () => {
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [floatWhenAway, setFloatWhenAway] = useState(true);
   const [wheelAction, setWheelAction] = useState<WheelAction>('volume');
+  const [startVolume, setStartVolume] = useState<StartVolume>('last');
 
   useEffect(() => {
     void window.cloudstream?.getPlayerPreferences().then((stored) => {
@@ -58,6 +61,7 @@ export const PlayerSettings: React.FC = () => {
       setAlwaysOnTop(stored.preferences.alwaysOnTop === true);
       setFloatWhenAway(stored.preferences.floatWhenAway !== false);
       setWheelAction(stored.preferences.wheelAction ?? 'volume');
+      setStartVolume(stored.preferences.startVolume === 'muted' ? 'muted' : 'last');
     });
   }, []);
 
@@ -72,12 +76,14 @@ export const PlayerSettings: React.FC = () => {
     alwaysOnTop?: boolean;
     floatWhenAway?: boolean;
     wheelAction?: WheelAction;
+    startVolume?: StartVolume;
   }) => {
     if (patch.floatingMode !== undefined) setFloatingMode(patch.floatingMode);
     if (patch.backgroundPlayback !== undefined) setBackgroundPlayback(patch.backgroundPlayback);
     if (patch.alwaysOnTop !== undefined) setAlwaysOnTop(patch.alwaysOnTop);
     if (patch.floatWhenAway !== undefined) setFloatWhenAway(patch.floatWhenAway);
     if (patch.wheelAction !== undefined) setWheelAction(patch.wheelAction);
+    if (patch.startVolume !== undefined) setStartVolume(patch.startVolume);
     await window.cloudstream?.setPlayerPreferences(patch);
   };
 
@@ -270,14 +276,14 @@ export const PlayerSettings: React.FC = () => {
           description="The speed every video starts at."
           keywords="default playback speed"
         >
-          <Select
-            size="compact"
+          <ChoiceCards<string>
+            compact
+            label="Playback speed"
             value={defaultSpeed}
-            onChange={(e) => handleChangeDefaultSpeed(e.target.value)}
-            aria-label="Playback speed"
+            onChange={(value) => handleChangeDefaultSpeed(value)}
             options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((speed) => ({
               value: String(speed),
-              label: speed === 1 ? 'Normal (1×)' : `${speed}×`,
+              label: speed === 1 ? '1×' : `${speed}×`,
             }))}
           />
         </SettingRow>
@@ -287,18 +293,17 @@ export const PlayerSettings: React.FC = () => {
           description="Over the picture, or in their own bars above and below it."
           keywords="player control layout overlay dedicated"
         >
-          <Select
-            size="compact"
-            aria-label="Controls"
+          <ChoiceCards<string>
+            label="Controls"
             value={controlLayout}
-            onChange={(event) => {
-              const layout = event.target.value === 'dedicated' ? 'dedicated' : 'overlay';
+            onChange={(value) => {
+              const layout = value === 'dedicated' ? 'dedicated' : 'overlay';
               setControlLayout(layout);
               void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
             }}
             options={[
-              { value: 'overlay', label: 'Over the picture' },
-              { value: 'dedicated', label: 'In their own bars' },
+              { value: 'overlay', label: 'Over the picture', icon: <Layers size={18} /> },
+              { value: 'dedicated', label: 'In their own bars', icon: <Rows3 size={18} /> },
             ]}
           />
         </SettingRow>
@@ -309,14 +314,30 @@ export const PlayerSettings: React.FC = () => {
           keywords="mouse wheel scroll action volume seek"
           hint="Scrolling changes the volume by 5% a step, or skips back and forward through the video."
         >
-          <Select
-            size="compact"
+          <ChoiceCards<WheelAction>
+            label="Scrolling over the video"
             value={wheelAction}
-            onChange={(e) => void saveFloating({ wheelAction: e.target.value as WheelAction })}
-            aria-label="Scrolling over the video"
+            onChange={(value) => void saveFloating({ wheelAction: value })}
             options={[
-              { value: 'volume', label: 'Changes the volume' },
-              { value: 'seek', label: 'Skips back and forward' },
+              { value: 'volume', label: 'Volume', icon: <Volume2 size={18} /> },
+              { value: 'seek', label: 'Skip', icon: <SkipForward size={18} /> },
+            ]}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Volume when a video starts"
+          description="Start at the volume you left the last video on, or start every video muted."
+          keywords="volume start startup muted mute remember last level sound"
+          hint="Muted keeps your last volume, so unmuting brings it back."
+        >
+          <ChoiceCards<StartVolume>
+            label="Volume when a video starts"
+            value={startVolume}
+            onChange={(value) => void saveFloating({ startVolume: value })}
+            options={[
+              { value: 'last', label: 'Last volume', icon: <Volume2 size={18} /> },
+              { value: 'muted', label: 'Muted', icon: <VolumeX size={18} /> },
             ]}
           />
         </SettingRow>
@@ -385,15 +406,11 @@ export const PlayerSettings: React.FC = () => {
             </>
           }
         >
-          <Select
-            size="compact"
+          <ChoiceCards<FloatingMode>
+            label="When you minimise the player"
             value={floatingMode}
-            onChange={(e) => void saveFloating({ floatingMode: e.target.value as FloatingMode })}
-            aria-label="When you minimise the player"
-            options={(Object.keys(FLOATING_LABELS) as FloatingMode[]).map((value) => ({
-              value,
-              label: FLOATING_LABELS[value],
-            }))}
+            onChange={(value) => void saveFloating({ floatingMode: value })}
+            options={FLOATING_OPTIONS}
           />
         </SettingRow>
 
@@ -443,17 +460,14 @@ export const PlayerSettings: React.FC = () => {
             </>
           }
         >
-          <Select
-            size="compact"
+          <ChoiceCards<BackgroundPlayback>
+            label="When the picture is hidden"
             value={backgroundPlayback}
-            onChange={(e) =>
-              void saveFloating({ backgroundPlayback: e.target.value as BackgroundPlayback })
-            }
-            aria-label="When the picture is hidden"
+            onChange={(value) => void saveFloating({ backgroundPlayback: value })}
             options={[
-              { value: 'continue', label: 'Keep playing' },
-              { value: 'audio-only', label: 'Sound only' },
-              { value: 'pause', label: 'Pause until I come back' },
+              { value: 'continue', label: 'Keep playing', icon: <Play size={18} /> },
+              { value: 'audio-only', label: 'Sound only', icon: <Headphones size={18} /> },
+              { value: 'pause', label: 'Pause', icon: <Pause size={18} /> },
             ]}
           />
         </SettingRow>
@@ -477,7 +491,7 @@ export const PlayerSettings: React.FC = () => {
        */}
       <SettingGroup
         title="4K, HDR and surround sound"
-        description="Some videos are too demanding for the built-in player. A free high-performance player shows them at full quality, in its own window."
+        description="Some videos need a faster player. It opens them in its own window."
         keywords="native engine mpv hevc 10-bit hdr dts truehd surround 5.1 4k high performance gpu hardware decoding"
         storageKey="high-performance-engine"
       >
@@ -529,16 +543,15 @@ export const PlayerSettings: React.FC = () => {
             </>
           }
         >
-          <Select
-            size="compact"
+          <ChoiceCards<NativePolicy>
+            label="Use the high-performance player"
             value={nativePolicy}
-            onChange={(event) => handleChangeNativePolicy(event.target.value as NativePolicy)}
-            aria-label="Use the high-performance player"
+            onChange={(value) => handleChangeNativePolicy(value)}
             disabled={nativeAvailable === false}
             options={[
-              { value: 'auto', label: 'Automatic (recommended)' },
-              { value: 'aggressive', label: 'Whenever it can' },
-              { value: 'off', label: 'Never' },
+              { value: 'auto', label: 'Automatic', hint: 'Recommended', icon: <Wand2 size={18} /> },
+              { value: 'aggressive', label: 'Whenever it can', icon: <Zap size={18} /> },
+              { value: 'off', label: 'Never', icon: <Ban size={18} /> },
             ]}
           />
         </SettingRow>
@@ -568,11 +581,11 @@ export const PlayerSettings: React.FC = () => {
  * are listed under "Other players".
  */
 const OpenElsewhereButtonRow: React.FC = () => {
-  const [showNativeButton, setShowNativeButton] = useState(true);
+  const [showNativeButton, setShowNativeButton] = useState(false);
   useEffect(() => {
     void window.cloudstream
-      ?.getSetting('player_show_native_player_btn', 'true')
-      .then((value) => setShowNativeButton(value !== 'false'));
+      ?.getSetting('player_show_native_player_btn', 'false')
+      .then((value) => setShowNativeButton(value === 'true'));
   }, []);
   return (
     <SettingRow

@@ -178,7 +178,14 @@ export function planRegionalSetup<R extends RegionalRepository>(
     const match = matchRepository(repo, selection);
     if (match) {
       const install = !repo.adult && (match === 'regional' || repo.bundled === true);
-      plan.push({ repo, reason: match, install, languages: match === 'regional' ? null : languages });
+      const repoRegions = repositoryRegions(repo);
+      const isMultiRegion = repoRegions.filter((r) => r !== GLOBAL_MARK).length > 1;
+      plan.push({
+        repo,
+        reason: match,
+        install,
+        languages: match === 'regional' && !isMultiRegion ? null : languages,
+      });
     } else if (options.crossRegion && !repo.adult && languages && languages.length > 0) {
       plan.push({ repo, reason: 'language', install: true, languages });
     }
@@ -223,4 +230,153 @@ export function suggestRegions(locale: string | undefined): RegionId[] {
   }
   // North America's content is the global English catalogue; Global covers it.
   return region && region !== 'NA' ? [region, 'GLOBAL'] : ['GLOBAL'];
+}
+
+export interface RegionTreeProvider {
+  name: string;
+  lang?: string;
+}
+
+export interface RegionTreeExtension {
+  internalName: string;
+  language?: string;
+  providers: readonly RegionTreeProvider[];
+}
+
+export interface RegionTreeRepository {
+  id?: string;
+  url: string;
+  language?: string;
+  regions?: string[];
+  extensions: readonly RegionTreeExtension[];
+}
+
+export interface RegionResetPlan {
+  enableRepositories: string[];
+  disableRepositories: string[];
+  enableExtensions: string[];
+  disableExtensions: string[];
+  enableProviders: string[];
+  disableProviders: string[];
+}
+
+const REGION_LANG_ALIASES: Record<string, string> = {
+  en: 'en', eng: 'en', english: 'en',
+  hi: 'hi', hin: 'hi', hindi: 'hi', hidhi: 'hi',
+  ta: 'ta', tamil: 'ta', te: 'te', telugu: 'te',
+  ml: 'ml', malayalam: 'ml', mr: 'mr', marathi: 'mr',
+  kn: 'kn', kannada: 'kn', bn: 'bn', bengali: 'bn',
+  es: 'es', spa: 'es', spanish: 'es', latino: 'es',
+  pt: 'pt', por: 'pt', portuguese: 'pt',
+  de: 'de', ger: 'de', german: 'de',
+  fr: 'fr', fre: 'fr', french: 'fr',
+  it: 'it', ita: 'it', italian: 'it',
+  pl: 'pl', polish: 'pl', nl: 'nl', dutch: 'nl',
+  ro: 'ro', romanian: 'ro', cs: 'cs', czech: 'cs',
+  el: 'el', greek: 'el', ru: 'ru', russian: 'ru', uk: 'uk', ukrainian: 'uk',
+  ar: 'ar', arabic: 'ar', fa: 'fa', persian: 'fa', tr: 'tr', turkish: 'tr', he: 'he', hebrew: 'he',
+  id: 'id', indonesian: 'id', vi: 'vi', vietnamese: 'vi', th: 'th', thai: 'th', tl: 'tl', fil: 'tl',
+  ja: 'ja', jp: 'ja', japanese: 'ja', ko: 'ko', korean: 'ko', zh: 'zh', chinese: 'zh',
+};
+
+const UNIVERSAL_LANGS = new Set(['', 'multi', 'multilingual', 'multi-language', 'universal', 'global', 'all', 'none']);
+
+function languageMatchesWanted(raw: string | undefined, wantedSet: ReadonlySet<string>): boolean {
+  if (!raw || !raw.trim()) return true;
+  const parts = raw.split(/[\/,|&+]+/);
+  let sawSpecific = false;
+  for (const part of parts) {
+    const cleaned = part.trim().toLowerCase().replace(/\([^)]*\)/g, '').trim();
+    if (!cleaned || UNIVERSAL_LANGS.has(cleaned)) continue;
+    sawSpecific = true;
+    const base = cleaned.split(/[-_]/)[0];
+    const code = REGION_LANG_ALIASES[cleaned] ?? REGION_LANG_ALIASES[base] ?? base;
+    if (wantedSet.has(code)) return true;
+  }
+  return !sawSpecific;
+}
+
+/**
+ * Computes which repositories, extensions and providers should be enabled or
+ * disabled for a region selection. Multi-region/multilingual repositories stay
+ * enabled if they carry any matching extension, while their non-matching
+ * extensions and providers (e.g. Spanish when Hindi + English are selected)
+ * are turned off.
+ */
+export function planRegionReset(
+  tree: readonly RegionTreeRepository[],
+  selection: readonly RegionId[],
+  crossRegion: boolean
+): RegionResetPlan {
+  const enableRepositories: string[] = [];
+  const disableRepositories: string[] = [];
+  const enableExtensions: string[] = [];
+  const disableExtensions: string[] = [];
+  const enableProviders: string[] = [];
+  const disableProviders: string[] = [];
+
+  const wanted = wantedLanguages(selection);
+  const wantedSet = wanted ? new Set(wanted.map((l) => l.toLowerCase())) : null;
+  const effectiveSelection: RegionId[] =
+    crossRegion && !selection.includes('ALL') && !selection.includes('GLOBAL')
+      ? [...selection, 'GLOBAL']
+      : [...selection];
+
+  for (const repo of tree) {
+    const repoKey = repo.id || repo.url;
+    if (!repoKey) continue;
+
+    if (wantedSet === null) {
+      enableRepositories.push(repoKey);
+      for (const ext of repo.extensions) {
+        enableExtensions.push(ext.internalName);
+        for (const prov of ext.providers) enableProviders.push(prov.name);
+      }
+      continue;
+    }
+
+    let matchingExtensions = 0;
+    for (const ext of repo.extensions) {
+      if (ext.providers.length > 0) {
+        let matchingProviders = 0;
+        for (const prov of ext.providers) {
+          const lang = prov.lang || ext.language || repo.language;
+          if (languageMatchesWanted(lang, wantedSet)) {
+            enableProviders.push(prov.name);
+            matchingProviders++;
+          } else {
+            disableProviders.push(prov.name);
+          }
+        }
+        if (matchingProviders > 0) {
+          enableExtensions.push(ext.internalName);
+          matchingExtensions++;
+        } else {
+          disableExtensions.push(ext.internalName);
+        }
+      } else if (languageMatchesWanted(ext.language || repo.language, wantedSet)) {
+        enableExtensions.push(ext.internalName);
+        matchingExtensions++;
+      } else {
+        disableExtensions.push(ext.internalName);
+      }
+    }
+
+    const repoMatchesItself =
+      matchRepository({ language: repo.language ?? '', regions: repo.regions }, effectiveSelection) !== null;
+    if (matchingExtensions > 0 || (repo.extensions.length === 0 && repoMatchesItself)) {
+      enableRepositories.push(repoKey);
+    } else {
+      disableRepositories.push(repoKey);
+    }
+  }
+
+  return {
+    enableRepositories,
+    disableRepositories,
+    enableExtensions,
+    disableExtensions,
+    enableProviders,
+    disableProviders,
+  };
 }

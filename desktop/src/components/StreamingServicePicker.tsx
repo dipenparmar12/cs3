@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, X } from 'lucide-react';
 import './StreamingServicePicker.css';
 import { SearchInput } from './ui/Field';
+import { Button, Chip } from './ui';
 
 /**
  * Which streaming services appear in the sidebar — Android's home-screen
@@ -252,9 +253,7 @@ export const StreamingServicePicker: React.FC<Props> = ({ onClose, onChanged }) 
             <span className="ssp__count">
               {enabled.size} shown in sidebar
             </span>
-            <button className="ssp__icon-btn" onClick={onClose} aria-label="Close">
-              <X size={18} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} onClick={onClose} aria-label="Close" />
           </div>
 
           <SearchInput
@@ -298,47 +297,39 @@ export const StreamingServicePicker: React.FC<Props> = ({ onClose, onChanged }) 
                   ['only', `18+ only (${adultCount})`],
                 ] as const
               ).map(([value, label]) => (
-                <button
+                <Chip
                   key={value}
-                  type="button"
+                  size="compact"
                   role="radio"
                   aria-checked={adultFilter === value}
-                  aria-pressed={adultFilter === value}
-                  className={`ssp__chip${value === 'only' ? ' ssp__chip--adult' : ''}`}
+                  selected={adultFilter === value}
+                  className={value === 'only' ? 'ssp__chip--adult' : undefined}
                   onClick={() => setAdultFilter(value)}
                 >
                   {label}
-                </button>
+                </Chip>
               ))}
             </div>
           )}
 
           <div className="ssp__toolbar">
-            <button
-              className="ssp__btn"
+            <Button
+              size="compact"
               disabled={visible.length === 0 || visibleOn === visible.length}
               onClick={() => setAll(visible, true)}
             >
               {filtered ? `Select these (${visible.length})` : `Select all (${visible.length})`}
-            </button>
-            <button
-              className="ssp__btn"
-              disabled={visibleOn === 0}
-              onClick={() => setAll(visible, false)}
-            >
+            </Button>
+            <Button size="compact" disabled={visibleOn === 0} onClick={() => setAll(visible, false)}>
               {filtered ? 'Clear these' : 'Select none'}
-            </button>
-            <button
-              className="ssp__chip"
-              aria-pressed={selectedOnly}
-              onClick={() => setSelectedOnly((on) => !on)}
-            >
+            </Button>
+            <Chip size="compact" selected={selectedOnly} onClick={() => setSelectedOnly((on) => !on)}>
               Selected only
-            </button>
+            </Chip>
             <span className="ssp__toolbar-spacer" />
             {filtered && (
-              <button
-                className="ssp__btn"
+              <Button
+                size="compact"
                 onClick={() => {
                   setQuery('');
                   setTypes(new Set());
@@ -348,7 +339,7 @@ export const StreamingServicePicker: React.FC<Props> = ({ onClose, onChanged }) 
                 }}
               >
                 Reset filters
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -441,9 +432,9 @@ export const StreamingServicePicker: React.FC<Props> = ({ onClose, onChanged }) 
             </span>
           )}
           <span className="ssp__toolbar-spacer" />
-          <button className="ssp__btn ssp__btn--primary" onClick={onClose}>
+          <Button variant="prominent" size="compact" onClick={onClose}>
             Done
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -480,25 +471,19 @@ function FacetRow({
     <div className={`ssp__chips ssp__facet${open ? ' ssp__facet--open' : ''}`} role="group" aria-label={label}>
       <span className="ssp__facet-label">{label}</span>
       {shown.map(([value, count]) => (
-        <button
-          key={value}
-          type="button"
-          className="ssp__chip"
-          aria-pressed={selected.has(value)}
-          onClick={() => onToggle(value)}
-        >
-          {format(value)} <span className="ssp__chip-count">{count}</span>
-        </button>
+        <Chip key={value} size="compact" selected={selected.has(value)} onClick={() => onToggle(value)} count={count}>
+          {format(value)}
+        </Chip>
       ))}
       {(hidden > 0 || open) && entries.length > TOP && (
-        <button type="button" className="ssp__chip ssp__chip--more" onClick={() => setOpen((v) => !v)}>
+        <Chip size="compact" onClick={() => setOpen((v) => !v)}>
           {open ? 'Less' : `+${hidden} more`}
-        </button>
+        </Chip>
       )}
       {selected.size > 0 && (
-        <button type="button" className="ssp__chip ssp__chip--more" onClick={onClear}>
+        <Chip size="compact" onClick={onClear}>
           Clear
-        </button>
+        </Chip>
       )}
     </div>
   );

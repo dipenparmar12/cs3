@@ -32,6 +32,10 @@ export interface CatalogState {
   installedRepositories: string[];
   installedPlugins: SitePlugin[];
   official: OfficialRepository[];
+  /** Extensions explicitly uninstalled by the user (skipped by bulk install). */
+  uninstalledExtensions: string[];
+  /** Extensions explicitly unchecked/excluded from bulk install. */
+  bulkExcludedExtensions: string[];
   loading: boolean;
   error: string | null;
 }
@@ -41,9 +45,14 @@ const EMPTY: CatalogState = {
   installedRepositories: [],
   installedPlugins: [],
   official: [],
+  uninstalledExtensions: [],
+  bulkExcludedExtensions: [],
   loading: true,
   error: null,
 };
+
+const KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
+const KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
 
 export function useExtensionCatalog() {
   const [state, setState] = useState<CatalogState>(EMPTY);
@@ -68,11 +77,13 @@ export function useExtensionCatalog() {
     }
 
     try {
-      const [treeResponse, repositories, plugins, official] = await Promise.all([
+      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded] = await Promise.all([
         api.getProviderTree(),
         api.getInstalledRepositories(),
         api.getInstalledPlugins(),
         api.getOfficialRepositories(),
+        api.getObject<string[]>(KEY_UNINSTALLED_EXTENSIONS, []),
+        api.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, []),
       ]);
 
       if (!alive.current || revision.current !== request) return;
@@ -81,6 +92,8 @@ export function useExtensionCatalog() {
         installedRepositories: repositories ?? [],
         installedPlugins: plugins ?? [],
         official: official ?? [],
+        uninstalledExtensions: Array.isArray(uninstalled) ? uninstalled : [],
+        bulkExcludedExtensions: Array.isArray(bulkExcluded) ? bulkExcluded : [],
         loading: false,
         error: treeResponse?.ok === false ? (treeResponse.error ?? null) : null,
       });
@@ -100,6 +113,36 @@ export function useExtensionCatalog() {
   useEffect(() => {
     void refresh();
   }, [refresh, adultAllowed]);
+
+  // First-run bootstrap and background provider loads add repositories and
+  // extensions outside the manual job queue; refresh live so the Extensions
+  // screen populates immediately without leaving the tab or restarting.
+  useEffect(() => {
+    const api = window.cloudstream;
+    if (!api) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastInstalled = -1;
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void refresh();
+      }, 300);
+    };
+    const disposeBootstrap = api.onBootstrapProgress?.((progress) => {
+      if (progress.phase === 'done' || (progress.phase === 'running' && progress.installed !== lastInstalled)) {
+        lastInstalled = progress.installed;
+        schedule();
+      }
+    });
+    const disposeProviderLoad = api.onProviderLoadProgress?.((progress) => {
+      if (!progress.running) schedule();
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      disposeBootstrap?.();
+      disposeProviderLoad?.();
+    };
+  }, [refresh]);
 
   /**
    * Runs one quick mutation, then re-reads. See the note at the top of this file.
@@ -141,6 +184,33 @@ export function useExtensionCatalog() {
       run('providers:bulk', () => window.cloudstream!.setProvidersEnabled(names, enabled)),
     uninstallPlugin: (internalName: string) =>
       run(`uninstall:${internalName}`, () => window.cloudstream!.uninstallPlugin(internalName)),
+    addBulkExcluded: (names: string[]) =>
+      run('bulk-exclude:add', async () => {
+        if (names.length === 0) return;
+        const current = (await window.cloudstream!.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, [])) ?? [];
+        const next = [...new Set([...current, ...names])];
+        await window.cloudstream!.setObject(KEY_BULK_EXCLUDED_EXTENSIONS, next);
+      }),
+    removeBulkExcluded: (names: string[]) =>
+      run('bulk-exclude:remove', async () => {
+        if (names.length === 0) return;
+        const drop = new Set(names);
+        const current = (await window.cloudstream!.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, [])) ?? [];
+        await window.cloudstream!.setObject(
+          KEY_BULK_EXCLUDED_EXTENSIONS,
+          current.filter((id) => !drop.has(id))
+        );
+      }),
+    removeUninstalledExclusion: (names: string[]) =>
+      run('uninstalled:remove', async () => {
+        if (names.length === 0) return;
+        const drop = new Set(names);
+        const current = (await window.cloudstream!.getObject<string[]>(KEY_UNINSTALLED_EXTENSIONS, [])) ?? [];
+        await window.cloudstream!.setObject(
+          KEY_UNINSTALLED_EXTENSIONS,
+          current.filter((id) => !drop.has(id))
+        );
+      }),
     /**
      * Removing a repository uninstalls what it installed.
      *

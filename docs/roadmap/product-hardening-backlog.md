@@ -1,5 +1,7 @@
 # Product Hardening Backlog — CloudStream 3 Desktop
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 6 file name(s) here that no longer exist in the code, e.g. `src/components/Modal.tsx`, `src/utils/useWindowedRows.ts`, `src/i18n/en.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Written:** 2026-08-26 · **Branch analysed:** `dev/feature-6` @ `2ff6ef2`
 **Audience:** autonomous coding agents and maintainers.
 **Purpose:** one prioritised, evidence-backed list of everything between "this app runs the

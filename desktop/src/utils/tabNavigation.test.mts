@@ -4,7 +4,17 @@
  *   node --experimental-strip-types src/utils/tabNavigation.test.mts
  */
 import assert from 'node:assert/strict';
-import { depthOf, emptyNavigation, pop, push, reset, scrollKey, topOf } from './tabNavigation.ts';
+import {
+  depthOf,
+  emptyNavigation,
+  isSameNavigationItem,
+  pop,
+  push,
+  reset,
+  scrollKey,
+  topOf,
+  type NavigationItem,
+} from './tabNavigation.ts';
 
 const tests: Array<[string, () => void]> = [];
 const test = (name: string, fn: () => void) => tests.push([name, fn]);
@@ -48,6 +58,65 @@ test('history is bounded, dropping the oldest', () => {
 test('scroll keys separate screens and depths', () => {
   assert.notEqual(scrollKey('search', 0), scrollKey('search', 1));
   assert.notEqual(scrollKey('search', 0), scrollKey('library', 0));
+});
+
+test('pushing the same item consecutively is a no-op so Back does not show it again', () => {
+  let state = emptyNavigation<NavigationItem>();
+  const a1: NavigationItem = { name: 'The Matrix', url: 'https://a.test/matrix', year: 1999, imdbId: 'tt0133093' };
+  const a2: NavigationItem = { name: 'The Matrix', url: 'https://a.test/matrix', year: 1999, imdbId: 'tt0133093' };
+  state = push(state, 'search', a1, 30, isSameNavigationItem);
+  const afterDup = push(state, 'search', a2, 30, isSameNavigationItem);
+  assert.equal(afterDup, state);
+  assert.equal(depthOf(afterDup, 'search'), 1);
+  assert.equal(topOf(pop(afterDup, 'search'), 'search'), null);
+});
+
+test('revisiting an earlier item collapses the duplicate so Back never lands on it twice', () => {
+  let state = emptyNavigation<NavigationItem>();
+  const a: NavigationItem = { name: 'The Matrix', url: 'https://a.test/matrix', year: 1999, imdbId: 'tt0133093' };
+  const b: NavigationItem = { name: 'The Matrix Reloaded', url: 'https://a.test/reloaded', year: 2003, imdbId: 'tt0234215' };
+  const aFromCatalogue: NavigationItem = { name: 'The Matrix', url: 'cs3meta://cinemeta/movie/tt0133093', year: 1999 };
+  state = push(state, 'search', a, 30, isSameNavigationItem);
+  state = push(state, 'search', b, 30, isSameNavigationItem);
+  state = push(state, 'search', aFromCatalogue, 30, isSameNavigationItem);
+  assert.equal(depthOf(state, 'search'), 2);
+  assert.equal(topOf(state, 'search'), aFromCatalogue);
+  state = pop(state, 'search');
+  assert.equal(topOf(state, 'search'), b);
+  state = pop(state, 'search');
+  assert.equal(topOf(state, 'search'), null);
+});
+
+test('isSameNavigationItem matches alternates, IMDb ids, and title+year, while keeping distinct works separate', () => {
+  assert.equal(
+    isSameNavigationItem(
+      { name: 'Dune', url: 'cs3meta://cinemeta/movie/tt1160419', alternates: [{ url: 'https://p.test/dune' }] },
+      { name: 'Dune', url: 'https://p.test/dune' }
+    ),
+    true
+  );
+  assert.equal(
+    isSameNavigationItem(
+      { name: 'The Matrix', url: 'https://p1.test/m1', year: 1999, type: 'Movie' },
+      { name: 'The Matrix', url: 'https://p2.test/m2', year: 1999, type: 'Movie' }
+    ),
+    true
+  );
+  assert.equal(
+    isSameNavigationItem(
+      { name: 'Dune', url: 'https://p.test/dune-1984', year: 1984, type: 'Movie' },
+      { name: 'Dune', url: 'https://p.test/dune-2021', year: 2021, type: 'Movie' }
+    ),
+    false
+  );
+  assert.equal(
+    isSameNavigationItem(
+      { name: 'Fargo', url: 'https://p.test/fargo-movie', year: 1996, type: 'Movie' },
+      { name: 'Fargo', url: 'https://p.test/fargo-show', year: 1996, type: 'TvSeries' }
+    ),
+    false
+  );
+  assert.equal(isSameNavigationItem({}, {}), false);
 });
 
 let failed = 0;

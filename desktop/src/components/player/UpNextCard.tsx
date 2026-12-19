@@ -1,5 +1,6 @@
 import React from 'react';
-import { Play, X, Loader2 } from 'lucide-react';
+import { Button } from '../ui';
+import { Play, X } from 'lucide-react';
 import type { Episode } from '../../types/api';
 
 /**
@@ -63,13 +64,12 @@ export const UpNextCard: React.FC<UpNextCardProps> = ({
         {episode.description && <p className="up-next__desc">{episode.description}</p>}
 
         <div className="up-next__actions">
-          <button className="btn btn-primary btn-sm" onClick={onPlayNow} disabled={isLoading}>
-            {isLoading ? <Loader2 className="spin" size={14} /> : <Play size={14} />}
+          <Button variant="prominent" size="compact" icon={Play} loading={isLoading} onClick={onPlayNow} disabled={isLoading}>
             {isLoading ? 'Loading' : 'Play now'}
-          </button>
-          <button className="btn btn-sm" onClick={onDismiss}>
-            <X size={14} /> Dismiss
-          </button>
+          </Button>
+          <Button size="compact" icon={X} onClick={onDismiss}>
+            Dismiss
+          </Button>
         </div>
       </div>
 
