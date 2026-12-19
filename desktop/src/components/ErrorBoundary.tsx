@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Button } from './ui';
+import { rendererFailure } from '../utils/rendererFailure';
 
 interface Props {
   children: ReactNode;
@@ -26,7 +27,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error('Unhandled UI Error caught by ErrorBoundary:', error, errorInfo);
-    void window.cloudstream?.reportRendererError('react_boundary', error.stack?.slice(0, 12_000)).catch(() => undefined);
+    const { stack, errorName } = rendererFailure(error);
+    void window.cloudstream?.reportRendererError('react_boundary', stack, errorName).catch(() => undefined);
     this.setState({ errorInfo });
   }
 
