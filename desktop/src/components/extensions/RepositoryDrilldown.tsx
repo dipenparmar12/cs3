@@ -18,6 +18,7 @@ import { drilldownCounts, type DrilldownView } from './drilldownModel';
 import type { InventoryRepositoryRow } from './inventoryView';
 import type { SitePlugin } from '../../types/plugin';
 import { isAdultOnlyPlugin } from './catalogInstall';
+import { extensionHeldOff } from '../../utils/defaultOff';
 
 /**
  * The repository's stored list, read without fetching (`peekRepository`) when
@@ -60,7 +61,8 @@ export const RepositoryDrilldown: React.FC<{
   const actions = useTableActions();
   const listing = usePeekedListing(row, actions.listingFor(row));
   const counts = drilldownCounts(row, listing);
-  // What "Install the rest" would fetch: listed, not installed, not left out (the main process skips those too).
+  // What "Install the rest" would fetch: listed, not installed, not left out, not a video platform
+  // off by default (the main process skips all of those too).
   const missing = !row.installed
     ? 0
     : listing
@@ -68,6 +70,7 @@ export const RepositoryDrilldown: React.FC<{
           (plugin) =>
             !actions.installedNames.has(plugin.internalName) &&
             !actions.leftOut.has(plugin.internalName) &&
+            !extensionHeldOff(plugin, actions.defaultOffAllowed) &&
             (actions.adultAllowed || !isAdultOnlyPlugin(plugin))
         ).length
       : counts.listed !== null
@@ -129,7 +132,7 @@ export const RepositoryDrilldown: React.FC<{
                 variant="ambient"
                 icon={Download}
                 loading={working(installJob)}
-                title="Installs what this repository lists and you do not have. What you left out or uninstalled stays out."
+                title="Installs what this repository lists and you do not have. What you left out or uninstalled, and video platforms off by default, stay out."
                 onClick={() => actions.installMissing(row)}
               >
                 Install {missing} more

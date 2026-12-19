@@ -8,7 +8,10 @@ import {
   extensionFacts,
   extensionLinesFor,
   extensionStatus,
+  heldOffNote,
   listingForRow,
+  planExtensionBulk,
+  planProviderBulk,
   providerLinesFor,
   providerStatus,
   readDetailsPlacement,
@@ -146,6 +149,49 @@ test('the drill-down repeats the counts of the cell that opened it', () => {
   assert.equal(listingForRow(row, new Map([[REPO_URL, listing]])), listing, 'found under the address it is fetched from');
   assert.equal(listingForRow(row, new Map()), undefined, 'never read is not the same as empty');
   assert.equal(listingForRow(row, new Map([[REPO_URL, null]])), null);
+});
+
+test('video platforms off by default: bulk Install and Turn on pass them by, their own row does not', () => {
+  const youtube = {
+    internalName: 'YoutubeProvider',
+    name: 'YouTube',
+    enabled: false,
+    defaultOff: 'Off by default (YouTube). Turn it on to include it in search.',
+    providers: [
+      { name: 'YouTube', supportedTypes: [], enabled: false, effectivelyEnabled: false, defaultOff: 'Off by default (YouTube).' },
+    ],
+  };
+  const [row] = rowsFor(tree({ extensions: [...tree()[0].extensions, youtube] } as Partial<ProviderTreeRepository>));
+  const listing = [plugin('NewExt'), plugin('DailymotionProvider', { name: 'Dailymotion' }), plugin('PeerTube')];
+
+  const none = extensionLinesFor([row], { listing });
+  const byName = new Map(none.map((l) => [extensionFacts(l).internalName, l]));
+  assert.equal(extensionStatus(byName.get('YoutubeProvider')!), 'Off by default', 'installed: the tree says so');
+  assert.equal(extensionStatus(byName.get('DailymotionProvider')!), 'Off by default', 'listed: decided by name');
+  assert.equal(extensionStatus(byName.get('PeerTube')!), 'Off by default');
+  assert.equal(extensionStatus(byName.get('NewExt')!), 'Not installed');
+
+  const plan = planExtensionBulk(none);
+  assert.deepEqual(plan.install.map((l) => extensionFacts(l).internalName), ['NewExt'], 'bulk Install leaves the platforms out');
+  assert.deepEqual(plan.turnOn, ['OffExt'], 'bulk Turn on passes YouTube by; the viewer\'s own off extension still comes on');
+  assert.equal(plan.heldOff, 3);
+  assert.match(heldOffNote(plan.heldOff), /3 video platforms stay off/);
+  assert.match(heldOffNote(1), /^1 video platform stays off/);
+
+  const allowed = extensionLinesFor([row], { listing, defaultOffAllowed: new Set(['ext:PeerTube']) });
+  assert.equal(
+    extensionStatus(allowed.find((l) => extensionFacts(l).internalName === 'PeerTube')!),
+    'Not installed',
+    'one the viewer turned on is an ordinary row again'
+  );
+  assert.deepEqual(planExtensionBulk([]), { install: [], turnOn: [], turnOff: [], heldOff: 0 }, 'vacuous');
+
+  const sources = providerLinesFor([row]);
+  const yt = sources.find((l) => l.provider.name === 'YouTube')!;
+  assert.equal(providerStatus(yt), 'Off by default');
+  const sourcePlan = planProviderBulk(sources);
+  assert.deepEqual(sourcePlan.turnOn, ['Zoro'], 'bulk Turn on passes the platform\'s source by');
+  assert.equal(sourcePlan.heldOff, 1);
 });
 
 /*

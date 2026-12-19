@@ -34,6 +34,9 @@ import {
 import {
   canOpenRepository,
   extensionFacts,
+  heldOffNote,
+  planExtensionBulk,
+  planProviderBulk,
   extensionKey,
   extensionLinesFor,
   extensionStatus,
@@ -46,6 +49,7 @@ import {
   type ProviderLine,
 } from './drilldownModel';
 import type { SitePlugin } from '../../types/plugin';
+import type { AllowedKeys } from '../../utils/defaultOff';
 import type { ExtensionJob } from './useExtensionJobs';
 
 export { extensionKey, type ExtensionLine, type ProviderLine };
@@ -57,6 +61,8 @@ export interface ExtensionTableActions {
   installedNames: ReadonlySet<string>;
   /** Extensions the viewer left out of bulk installs. */
   leftOut: ReadonlySet<string>;
+  /** Video platforms the viewer turned on (`utils/defaultOff.ts`); the rest are off by default. */
+  defaultOffAllowed: AllowedKeys;
   adultAllowed: boolean;
   /** What the details panel shows, so its row is marked in every table that holds it. */
   selectedTarget: InspectorTarget | null;
@@ -188,10 +194,10 @@ export const ExtensionsTable: React.FC<{
   toolbar?: React.ReactNode;
 }> = ({ rows, listing, name = 'installed-extensions', scoped, nested, emptyMessage, reveal = null, toolbar }) => {
   const actions = useTableActions();
-  const { busy, installedNames, leftOut, adultAllowed, selectedTarget } = actions;
+  const { busy, installedNames, leftOut, adultAllowed, selectedTarget, defaultOffAllowed } = actions;
   const lines = useMemo(
-    () => extensionLinesFor(rows, { listing, installedNames, leftOut, adultAllowed }),
-    [rows, listing, installedNames, leftOut, adultAllowed]
+    () => extensionLinesFor(rows, { listing, installedNames, leftOut, adultAllowed, defaultOffAllowed }),
+    [rows, listing, installedNames, leftOut, adultAllowed, defaultOffAllowed]
   );
   const [notesOpen, setNotesOpen] = useState(false);
   // The viewer's thumbs from the player: a badge only where they move a source.
@@ -268,7 +274,11 @@ export const ExtensionsTable: React.FC<{
           if (!l.entry) {
             return (
               <span className="ext-status">
-                {l.leftOut ? <Badge title="Bulk installs skip it; Install still works">Left out</Badge> : null}
+                {l.leftOut ? (
+                  <Badge title="Bulk installs skip it; Install still works">Left out</Badge>
+                ) : l.heldOff ? (
+                  <Badge title="A video platform: bulk installs skip it until you install or turn it on yourself">Off by default</Badge>
+                ) : null}
                 <InstallCell line={l} />
               </span>
             );
@@ -278,7 +288,11 @@ export const ExtensionsTable: React.FC<{
           const repoOn = l.row.installedRepository?.enabled !== false;
           return (
             <span className="ext-status">
-              {status === 'On' || status === 'Off' ? null : <Badge tone="warning">{status}</Badge>}
+              {status === 'Off by default' ? (
+                <Badge title={extension.defaultOff}>Off by default</Badge>
+              ) : status === 'On' || status === 'Off' ? null : (
+                <Badge tone="warning">{status}</Badge>
+              )}
               <Toggle
                 on={on}
                 suppressedReason={!repoOn ? `${l.row.name} is off` : undefined}
@@ -346,20 +360,23 @@ export const ExtensionsTable: React.FC<{
           const installed = picked.filter((l) => l.entry !== null);
           const listed = picked.filter((l) => l.entry === null);
           // Each action names how many it changes and only shows when it would change some.
-          const off = installed.filter((l) => l.entry!.extension.enabled === false).map((l) => l.entry!.extension.internalName);
-          const on = installed.filter((l) => l.entry!.extension.enabled !== false).map((l) => l.entry!.extension.internalName);
+          // A video platform off by default is passed by: it comes on from its own row (`utils/defaultOff.ts`).
+          const plan = planExtensionBulk(picked);
+          const off = plan.turnOn;
+          const on = plan.turnOff;
           const toLeaveOut = listed.filter((l) => !l.leftOut).map((l) => l.plugin!.internalName);
           const toInclude = listed.filter((l) => l.leftOut).map((l) => l.plugin!.internalName);
           return (
             <>
-              {listed.length > 0 ? (
+              {plan.heldOff > 0 ? <span className="dt__muted">{heldOffNote(plan.heldOff)}</span> : null}
+              {plan.install.length > 0 ? (
                 <Button
                   size="compact"
                   variant="prominent"
                   icon={Download}
                   onClick={() => {
                     const byRepository = new Map<string, SitePlugin[]>();
-                    for (const l of listed) {
+                    for (const l of plan.install) {
                       const url = l.row.fetchUrl || l.row.url;
                       byRepository.set(url, [...(byRepository.get(url) ?? []), l.plugin!]);
                     }
@@ -367,7 +384,7 @@ export const ExtensionsTable: React.FC<{
                     clear();
                   }}
                 >
-                  Install {listed.length}
+                  Install {plan.install.length}
                 </Button>
               ) : null}
               {toLeaveOut.length > 0 ? (
@@ -505,7 +522,11 @@ export const ProvidersTable: React.FC<{
                 : undefined;
           return (
             <span className="ext-status">
-              {status === 'On' || status === 'Off' ? null : <Badge tone="warning">{status}</Badge>}
+              {status === 'Off by default' ? (
+                <Badge title={l.provider.defaultOff}>Off by default</Badge>
+              ) : status === 'On' || status === 'Off' ? null : (
+                <Badge tone="warning">{status}</Badge>
+              )}
               <Toggle
                 on={on}
                 suppressedReason={reason}
@@ -540,10 +561,13 @@ export const ProvidersTable: React.FC<{
       activeKey={activeKey}
       onRowClick={(l) => actions.inspect(providerTarget(l.row.key, l.entry.extension.internalName, l.provider.name))}
       bulkActions={(picked, clear) => {
-        const off = picked.filter((l) => l.provider.enabled === false).map((l) => l.provider.name);
-        const on = picked.filter((l) => l.provider.enabled !== false).map((l) => l.provider.name);
+        // Turn on passes a video platform's sources by; each comes on from its own switch.
+        const plan = planProviderBulk(picked);
+        const off = plan.turnOn;
+        const on = plan.turnOff;
         return (
           <>
+            {plan.heldOff > 0 ? <span className="dt__muted">{heldOffNote(plan.heldOff)}</span> : null}
             {off.length > 0 ? (
               <Button
                 size="compact"

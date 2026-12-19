@@ -10,6 +10,7 @@
 import type { ProviderTreeProvider, SitePlugin } from '../../types/plugin.ts';
 import type { InventoryExtensionRow, InventoryRepositoryRow } from './inventoryView.ts';
 import { isAdultOnlyPlugin } from './catalogInstall.ts';
+import { extensionHeldOff, type AllowedKeys } from '../../utils/defaultOff.ts';
 
 /** One extension in a table: installed (its place in the tree) or only listed by its repository. */
 export interface ExtensionLine {
@@ -21,6 +22,12 @@ export interface ExtensionLine {
   plugin: SitePlugin | null;
   /** Left out of bulk installs by the viewer (`bulkExcludedExtensions`). */
   leftOut: boolean;
+  /**
+   * A video platform (YouTube, Dailymotion…) the viewer has not turned on
+   * (`utils/defaultOff.ts`): bulk installs and bulk "Turn on" pass it by; its
+   * own Install or switch is how it comes on.
+   */
+  heldOff: boolean;
 }
 
 /** One source (provider) in a table, with the extension and repository it came through. */
@@ -76,6 +83,8 @@ export interface ExtensionLineOptions {
   installedNames?: ReadonlySet<string>;
   leftOut?: ReadonlySet<string>;
   adultAllowed?: boolean;
+  /** Video platforms the viewer turned on (`cs3_default_off_allowed`). */
+  defaultOffAllowed?: AllowedKeys;
 }
 
 /**
@@ -87,13 +96,22 @@ export function extensionLinesFor(
   options: ExtensionLineOptions = {}
 ): ExtensionLine[] {
   const { listing, installedNames, leftOut, adultAllowed = true } = options;
+  const allowed = options.defaultOffAllowed ?? new Set<string>();
   const out: ExtensionLine[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
     for (const entry of row.extensions) {
       const name = entry.extension.internalName;
       seen.add(name);
-      out.push({ key: extensionKey(row.key, name), row, entry, plugin: null, leftOut: leftOut?.has(name) ?? false });
+      out.push({
+        key: extensionKey(row.key, name),
+        row,
+        entry,
+        plugin: null,
+        leftOut: leftOut?.has(name) ?? false,
+        // The main process says so on the tree; the renderer never re-decides an installed one.
+        heldOff: Boolean(entry.extension.defaultOff),
+      });
     }
   }
   if (rows.length === 1 && listing) {
@@ -104,7 +122,14 @@ export function extensionLinesFor(
       if (installedNames?.has(name)) continue;
       if (!adultAllowed && isAdultOnlyPlugin(plugin)) continue;
       seen.add(name);
-      out.push({ key: extensionKey(row.key, name), row, entry: null, plugin, leftOut: leftOut?.has(name) ?? false });
+      out.push({
+        key: extensionKey(row.key, name),
+        row,
+        entry: null,
+        plugin,
+        leftOut: leftOut?.has(name) ?? false,
+        heldOff: extensionHeldOff(plugin, allowed),
+      });
     }
   }
   return out;
@@ -170,12 +195,14 @@ export type ExtensionStatus =
   | 'Nothing on'
   | 'Unavailable'
   | 'Not installed'
-  | 'Left out';
+  | 'Left out'
+  | 'Off by default';
 
 export function extensionStatus(line: ExtensionLine): ExtensionStatus {
-  if (!line.entry) return line.leftOut ? 'Left out' : 'Not installed';
+  if (!line.entry) return line.leftOut ? 'Left out' : line.heldOff ? 'Off by default' : 'Not installed';
   const { extension, providers } = line.entry;
   if (extension.unavailableReason) return 'Unavailable';
+  if (line.heldOff) return 'Off by default';
   if (line.row.installedRepository?.enabled === false) return 'Repository off';
   if (extension.enabled === false) return 'Off';
   if (providers.length > 0 && sourcesOnFor(line.entry) === 0) return 'Nothing on';
@@ -183,9 +210,11 @@ export function extensionStatus(line: ExtensionLine): ExtensionStatus {
 }
 
 /** The same for a source: its own switch, or the switch above it that silences it. */
-export type ProviderStatus = 'On' | 'Off' | 'Extension off' | 'Repository off';
+export type ProviderStatus = 'On' | 'Off' | 'Off by default' | 'Extension off' | 'Repository off';
 
 export function providerStatus(line: ProviderLine): ProviderStatus {
+  // A video platform's sources are off because nobody turned them on, not because someone turned them off.
+  if (line.provider.defaultOff) return 'Off by default';
   if (line.provider.enabled === false) return 'Off';
   if (line.row.installedRepository?.enabled === false) return 'Repository off';
   if (line.entry.extension.enabled === false) return 'Extension off';
@@ -209,4 +238,54 @@ export function drilldownCounts(
 /** Whether a repository row has anything to open in place. */
 export function canOpenRepository(row: InventoryRepositoryRow, listing?: readonly SitePlugin[] | null): boolean {
   return row.extensions.length > 0 || (listing?.length ?? 0) > 0;
+}
+
+/**
+ * What a bulk action on these lines does, with what it passes by. Bulk Install
+ * and bulk Turn on never bring a video platform in (`utils/defaultOff.ts`):
+ * those come on one at a time, from their own row, and stay the viewer's.
+ */
+export function planExtensionBulk(lines: readonly ExtensionLine[]): {
+  install: ExtensionLine[];
+  turnOn: string[];
+  turnOff: string[];
+  /** Picked rows a bulk Install or Turn on passes by because they are off by default. */
+  heldOff: number;
+} {
+  const install: ExtensionLine[] = [];
+  const turnOn: string[] = [];
+  const turnOff: string[] = [];
+  let heldOff = 0;
+  for (const line of lines) {
+    if (!line.entry) {
+      if (line.heldOff) heldOff++;
+      else install.push(line);
+      continue;
+    }
+    const name = line.entry.extension.internalName;
+    if (line.heldOff) heldOff++;
+    else if (line.entry.extension.enabled === false) turnOn.push(name);
+    else turnOff.push(name);
+  }
+  return { install, turnOn, turnOff, heldOff };
+}
+
+/** The same for sources: Turn on passes by a video platform's sources. */
+export function planProviderBulk(lines: readonly ProviderLine[]): { turnOn: string[]; turnOff: string[]; heldOff: number } {
+  const turnOn: string[] = [];
+  const turnOff: string[] = [];
+  let heldOff = 0;
+  for (const line of lines) {
+    if (line.provider.defaultOff) heldOff++;
+    else if (line.provider.enabled === false) turnOn.push(line.provider.name);
+    else turnOff.push(line.provider.name);
+  }
+  return { turnOn, turnOff, heldOff };
+}
+
+/** "1 video platform stays off: turn it on from its own row." */
+export function heldOffNote(count: number): string {
+  return count === 1
+    ? '1 video platform stays off by default: turn it on from its own row.'
+    : `${count} video platforms stay off by default: turn one on from its own row.`;
 }
