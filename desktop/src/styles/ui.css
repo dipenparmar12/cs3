@@ -1347,6 +1347,102 @@ textarea:focus-visible { outline: none; }
 .facet__icon-count { font-size: 0.66rem; font-weight: 600; line-height: 1; }
 @media (prefers-reduced-motion: reduce) { .facet__icon-trigger { transition: none; } }
 
+/* DataTable: arranging columns (ui/useColumnLayout.tsx). Drag a heading to move its column,
+   drag its right edge to resize, double-click the edge to fit. The grip, the ⋯ menu and the
+   column separators show on hover or focus only, like the filter button, so a table at rest
+   looks as it always did. */
+.dt__th { position: relative; max-width: 100%; min-width: 0; }
+.dt__head { min-width: 0; max-width: 100%; }
+.dt__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt__table thead th.dt__col { cursor: grab; user-select: none; }
+.dt__grip {
+  position: absolute; left: -0.7rem; top: 50%; transform: translateY(-50%);
+  display: inline-flex; color: var(--text-subtle); opacity: 0; cursor: grab; transition: opacity 120ms ease;
+}
+.dt__table thead th:hover .dt__grip, .dt__table thead th:focus-within .dt__grip { opacity: 0.85; }
+.dt__colmenu { display: inline-flex; }
+.dt__colmenu-trigger, .dt__expand {
+  display: inline-flex; align-items: center; justify-content: center; height: 1.3rem; min-width: 1.3rem; padding: 0 0.2rem;
+  border: none; border-radius: var(--control-radius-compact, 6px); background: none; color: var(--text-muted);
+  font: inherit; cursor: pointer;
+}
+.dt__colmenu-trigger { opacity: 0; transition: opacity 120ms ease, background-color 120ms ease; }
+.dt__table th:hover .dt__colmenu-trigger,
+.dt__table th:focus-within .dt__colmenu-trigger,
+.dt__colmenu-trigger[aria-expanded="true"] { opacity: 1; }
+.dt__colmenu-trigger:hover, .dt__expand:hover { color: var(--text-main); background: var(--control-ambient-hover, var(--bg-card-hover)); }
+.dt__colmenu-trigger:focus-visible, .dt__expand:focus-visible, .facet__icon-trigger:focus-visible {
+  outline: none; box-shadow: var(--control-focus-ring);
+}
+.dt__expand { width: 1.6rem; }
+
+/* The resize handle sits on the heading's right edge; the faint separators appear when the
+   pointer is over the header row, and the handle under the pointer turns into an accent bar. */
+.dt__resize { position: absolute; top: 0; right: 0; bottom: 0; width: 9px; z-index: 1; cursor: col-resize; touch-action: none; }
+.dt__resize::after {
+  content: ''; position: absolute; top: 25%; bottom: 25%; right: 0; width: 1px; border-radius: 1px;
+  background: var(--border-color); opacity: 0; transition: opacity 120ms ease;
+}
+.dt__table thead:hover .dt__resize::after { opacity: 1; }
+.dt__resize:hover::after, .dt__resize:focus-visible::after, .dt__resize--active::after {
+  opacity: 1; top: 0; bottom: 0; width: 2px; background: var(--accent-primary);
+}
+.dt__resize:focus-visible { outline: none; }
+html.dt-resizing, html.dt-resizing * { cursor: col-resize !important; user-select: none !important; }
+
+/* Sized: once a column is resized, fitted or collapsed, every shown column has a width of its own.
+   The empty last column takes what is left, so the header and rows still reach the right edge. */
+.dt__table--sized { table-layout: fixed; }
+.dt__table--sized th, .dt__table--sized td { overflow: hidden; text-overflow: ellipsis; min-width: 0 !important; }
+.dt__table--sized .dt__clip { max-width: 100%; }
+.dt__table--sized .dt__open { overflow: hidden; text-overflow: ellipsis; }
+.dt__fill { padding: 0 !important; }
+
+/* Collapsed: a narrow strip with the button that opens it again. */
+.dt__table th.dt__col--collapsed, .dt__table td.dt__cell--collapsed { padding-left: 0; padding-right: 0; text-align: center !important; }
+.dt__table td.dt__cell--collapsed { background: var(--surface-subtle); }
+
+/* Dragging: the column's own slot is tinted, its cells fade, a copy of the heading follows the
+   pointer and an accent line shows where the column will land. */
+.dt__table thead th.dt__col--dragging { box-shadow: inset 0 0 0 999px var(--accent-bg); color: var(--accent-primary); }
+.dt__table td.dt__cell--dragging { opacity: 0.4; }
+.dt__table thead th.dt__col--moved { animation: dt-col-moved 900ms ease-out; }
+@keyframes dt-col-moved {
+  0%, 35% { box-shadow: inset 0 0 0 999px var(--accent-bg), inset 0 -2px 0 var(--accent-primary); }
+  100% { box-shadow: inset 0 0 0 999px transparent, inset 0 -2px 0 transparent; }
+}
+html.dt-dragging, html.dt-dragging * { cursor: grabbing !important; user-select: none !important; }
+.dt__ghost {
+  position: fixed; top: 0; left: 0; z-index: 1000; pointer-events: none;
+  display: flex; align-items: center; gap: 0.35rem; min-width: 4rem; padding: 0.45rem 0.7rem;
+  border: 1px solid var(--accent-primary); border-radius: var(--radius-sm, 6px);
+  background: var(--bg-card); color: var(--text-main); font-size: 0.76rem; font-weight: 600;
+  box-shadow: var(--shadow-lg); white-space: nowrap; overflow: hidden; will-change: transform;
+}
+.dt__ghost span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dt__ghost svg { flex: none; color: var(--accent-primary); }
+.dt__drop-line {
+  position: fixed; top: 0; left: 0; z-index: 999; width: 3px; border-radius: 2px; pointer-events: none;
+  background: var(--accent-primary); box-shadow: 0 0 0 1px var(--bg-card); opacity: 0;
+  transition: transform 80ms ease-out, opacity 100ms ease;
+}
+.dt__drop-line::before {
+  content: ''; position: absolute; top: -3px; left: -3px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--accent-primary);
+}
+
+/* Fit to contents: for one synchronous measurement the table lays out at its natural widths. */
+.dt__table--measuring { table-layout: auto !important; width: max-content !important; min-width: 0 !important; }
+.dt__table--measuring col { width: auto !important; }
+.dt__table--measuring th, .dt__table--measuring td { white-space: nowrap !important; overflow: visible !important; }
+.dt__table--measuring .dt__clip { max-width: 22rem; }
+.dt__table--measuring .dt__fill { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dt__grip, .dt__colmenu-trigger, .dt__resize::after, .dt__drop-line { transition: none; }
+  .dt__table thead th.dt__col--moved { animation: none; }
+}
+
 /* ===========================================================================
    FloatingTray — the background-activity window (extension jobs, bulk
    downloads). Global, because a window that outlives the screen that started
