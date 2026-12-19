@@ -20,8 +20,8 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, ChevronDown, ChevronsUpDown, Columns3, Eye,
-  EyeOff, FoldHorizontal, GripVertical, LayoutGrid, List as ListIcon, ListFilter, MoreHorizontal, MoveHorizontal, RotateCcw,
+  ArrowDown, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, Columns3,
+  EyeOff, Info, FoldHorizontal, GripVertical, LayoutGrid, List as ListIcon, ListFilter, MoreHorizontal, MoveHorizontal, RotateCcw,
   Table2, TextSearch, UnfoldHorizontal, X,
 } from 'lucide-react';
 import { Button } from './Button';
@@ -274,6 +274,18 @@ export interface DataTableProps<T> {
   total?: number;
   /** Replaces the generated card. */
   renderCard?: (row: T) => React.ReactNode;
+  /**
+   * What a row holds, drawn under it when the viewer opens it (table and list
+   * views): a disclosure arrow sits before the row's name. A repository opens
+   * onto its extensions, an extension onto its sources.
+   */
+  renderExpanded?: (row: T) => React.ReactNode;
+  /** Whether a row has anything to open. Defaults to every row. */
+  canExpand?: (row: T) => boolean;
+  /** The disclosure's words for one row, e.g. "Show the extensions in Hexated". */
+  expandLabel?: (row: T, open: boolean) => string;
+  /** Words on the ⓘ button that opens a row's details. Defaults to "View details". */
+  detailsLabel?: string;
 }
 
 export function DataTable<T>({
@@ -303,6 +315,10 @@ export function DataTable<T>({
   onClearFilters,
   total,
   renderCard,
+  renderExpanded,
+  canExpand,
+  expandLabel,
+  detailsLabel = 'View details',
 }: DataTableProps<T>) {
   const ids = useMemo(() => columns.map((c) => c.id), [columns]);
   const locked = useMemo(() => columns.filter((c) => c.locked).map((c) => c.id), [columns]);
@@ -338,6 +354,7 @@ export function DataTable<T>({
   };
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const scroller = useRef<HTMLDivElement | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const layout = useColumnLayout({ ids, shown: visible, labelOf, read: readPart, write: writePart, scroller });
@@ -431,6 +448,48 @@ export function DataTable<T>({
     const set = new Set(picked);
     return processed.filter((row) => set.has(rowKey(row)));
   }, [processed, picked, rowKey]);
+
+  const toggleExpanded = useCallback((key: string) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+  const expandable = (row: T) => Boolean(renderExpanded) && (canExpand ? canExpand(row) : true);
+  /** The arrow before a row's name; an empty slot of the same width keeps names aligned. */
+  const disclosure = (row: T, key: string) => {
+    if (!renderExpanded) return null;
+    if (!expandable(row)) return <span className="dt__disclose dt__disclose--none" aria-hidden="true" />;
+    const open = expanded.has(key);
+    const words = expandLabel?.(row, open) ?? (open ? 'Hide what this holds' : 'Show what this holds');
+    return (
+      <button
+        type="button"
+        className={`dt__disclose${open ? ' dt__disclose--open' : ''}`}
+        aria-expanded={open}
+        aria-label={words}
+        title={words}
+        onClick={() => toggleExpanded(key)}
+      >
+        <ChevronRight size={14} aria-hidden />
+      </button>
+    );
+  };
+  /** The ⓘ after a row's name: the same details the name opens, found without guessing the name is a link. */
+  const infoButton = (row: T) =>
+    onRowClick ? (
+      <button
+        type="button"
+        className="dt__info"
+        aria-label={detailsLabel}
+        title={detailsLabel}
+        onClick={() => onRowClick(row)}
+      >
+        <Info size={13} aria-hidden />
+      </button>
+    ) : null;
 
   const columnItems: MenuItem[] = [
     {
@@ -761,8 +820,10 @@ export function DataTable<T>({
               ]
                 .filter(Boolean)
                 .join(' ');
+              const open = expanded.has(key) && expandable(row);
               return (
-                <tr key={key} data-row-key={key} className={cls}>
+                <React.Fragment key={key}>
+                <tr data-row-key={key} className={`${cls}${open ? ' dt__row--expanded' : ''}`}>
                   {selectable ? (
                     <td className="dt__check">
                       {disabled ? null : (
@@ -784,10 +845,18 @@ export function DataTable<T>({
                     ].filter(Boolean).join(' ');
                     return (
                       <td key={column.id} className={cellClass || undefined}>
-                        {column.id === titleId && onRowClick && !folded ? (
-                          <button type="button" className="dt__open" onClick={() => onRowClick(row)}>
-                            {content}
-                          </button>
+                        {column.id === titleId && !folded && (onRowClick || renderExpanded) ? (
+                          <span className="dt__title-cell">
+                            {disclosure(row, key)}
+                            {onRowClick ? (
+                              <button type="button" className="dt__open" onClick={() => onRowClick(row)}>
+                                {content}
+                              </button>
+                            ) : (
+                              <span className="dt__title-text">{content}</span>
+                            )}
+                            {infoButton(row)}
+                          </span>
                         ) : (
                           content
                         )}
@@ -796,6 +865,14 @@ export function DataTable<T>({
                   })}
                   {layout.sized ? <td className="dt__fill" /> : null}
                 </tr>
+                {open ? (
+                  <tr className="dt__expansion">
+                    <td colSpan={Math.max(colSpan, 1)}>
+                      <div className="dt__expansion-body">{renderExpanded?.(row)}</div>
+                    </td>
+                  </tr>
+                ) : null}
+                </React.Fragment>
               );
             })}
             {shown.length === 0 ? (
@@ -850,13 +927,14 @@ export function DataTable<T>({
                     size="compact"
                     variant="ambient"
                     iconOnly
-                    icon={Eye}
+                    icon={Info}
                     className="dt__peek"
-                    aria-label="View details"
-                    title="View details"
+                    aria-label={detailsLabel}
+                    title={detailsLabel}
                     onClick={() => onRowClick(row)}
                   />
                 ) : null;
+                const open = view === 'list' && expanded.has(key) && expandable(row);
                 return (
                   <li
                     key={key}
@@ -867,6 +945,8 @@ export function DataTable<T>({
                     // here through React too, so only clicks inside the row's own DOM count.
                     onClick={onRowClick ? (event) => {
                       if (!event.currentTarget.contains(event.target as Node) || isInteractive(event.target)) return;
+                      // What the row holds is its own table, not part of the row's face.
+                      if (event.target instanceof Element && event.target.closest('.dt__item-expansion')) return;
                       onRowClick(row);
                     } : undefined}
                   >
@@ -879,6 +959,7 @@ export function DataTable<T>({
                       <>
                         {selectable ? <span className="dt__item-cell dt__item-cell--check">{check}</span> : null}
                         <span className="dt__item-title">
+                          {disclosure(row, key)}
                           {onRowClick ? (
                             <button type="button" className="dt__open" onClick={() => onRowClick(row)}>{title}</button>
                           ) : title}
@@ -894,6 +975,7 @@ export function DataTable<T>({
                             {cell(column)}
                           </span>
                         ))}
+                        {open ? <div className="dt__item-expansion">{renderExpanded?.(row)}</div> : null}
                       </>
                     ) : (
                       <>
