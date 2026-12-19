@@ -24,6 +24,7 @@
  * the second would pass every case here except the last one.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { PlaybackSessionManager } from './playbackSession.ts';
 import type { ContentService, SourceQuery } from './contentService.ts';
 import type { TorrentResult } from '../src/types/torrent';
@@ -296,7 +297,7 @@ test('looking everywhere happens once, and running out after it is still reporte
   assert.equal(after?.phase, 'error');
 });
 
-test('developer mode stops where the title came from, for someone to look at', async () => {
+test('a session started without persistence stops where the title came from', async () => {
   const here = Array.from({ length: 3 }, (_, i) => source(i));
   const { content, scopes } = wideningContent(new Set(['hash9']), [...here, source(9)]);
   const manager = new PlaybackSessionManager(content);
@@ -305,7 +306,29 @@ test('developer mode stops where the title came from, for someone to look at', a
   const after = await manager.skipCurrentSource(id, 'the swarm looks dead');
 
   assert.equal(after?.phase, 'error');
-  assert.deepEqual(scopes, [], 'nothing wider is asked without standard mode');
+  assert.deepEqual(scopes, [], 'nothing wider is asked without persistence');
+});
+
+test('the one link the opened provider had dies: the other providers are asked, not an error shown', async () => {
+  // dpn, Dec 19: The Odyssey from Vidlink, one source, "That source is gone",
+  // 1 of 766 providers checked and nothing else tried.
+  const only = [source(0)];
+  const { content, scopes } = wideningContent(new Set(['hash7']), [source(0), source(7)]);
+  const manager = new PlaybackSessionManager(content);
+  const id = persistentSessionWith(manager, only);
+
+  const after = await manager.skipCurrentSource(id, "This source's server can't be found any more");
+
+  assert.deepEqual(scopes, ['all']);
+  assert.equal(after?.phase, 'playing');
+  assert.equal(after?.activeInfoHash, 'hash7');
+});
+
+test('every Play from the app recovers by itself, developer mode included', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const start = app.slice(app.indexOf('window.cloudstream.startPlayback('), app.indexOf('window.cloudstream.startPlayback(') + 1200);
+  assert.match(start, /persistent: true,/);
+  assert.doesNotMatch(start, /persistent: !isDeveloper/);
 });
 
 test('a source the viewer picked stays the only one tried, even in standard mode', async () => {

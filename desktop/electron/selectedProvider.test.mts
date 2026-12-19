@@ -32,6 +32,16 @@ const tests: Array<[string, () => void]> = [
     assert.match(content, /sources\.sort\(\(a, b\) => lead\(b\) - lead\(a\)\);/);
     assert.match(content, /proven\(source\) > 0 \? \{ \.\.\.source, lifecycle: 'previously-played'/);
   }],
+  ['cached rows are listed while the opened provider is asked, and never started from', () => {
+    // dpn, Dec 19: a Ready title's source list opened empty and searching.
+    assert.match(content, /if \(sources\.length && askSelectedFirst\) \{[\s\S]{0,600}?results: sources,[\s\S]{0,200}?provisional: true,/);
+    assert.match(session, /if \(options\.autoStartWhenDone && !session\.started && !progress\.provisional\) \{/);
+  }],
+  ['the card\'s Ready mark and the cache answer use one rule', () => {
+    assert.match(content, /const sources = servableRows\(buckets, this\.cacheServeContext\(base, eligible, eligibleIndexers, permitted\)\);/);
+    assert.match(content, /return cacheReadiness\(buckets, this\.cacheServeContext\(base, providers, indexers, permitted\)\);/);
+    assert.match(main, /sourceReadinessBatch: \(\) => contentService\.readinessPeeker\(\),/);
+  }],
   ['expired links are refreshed from the opened provider first', () => {
     assert.match(content, /orderStaleProviders\(\[\.\.\.names\], lastPlayed\?\.provider, selectedProvider\)/);
   }],

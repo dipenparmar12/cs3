@@ -451,7 +451,7 @@ body {
 }
 
 .poster-card:hover .poster-overlay,
-.poster-card:focus-visible .poster-overlay {
+.poster-card:focus-within .poster-overlay {
   opacity: 1;
 }
 
@@ -645,14 +645,23 @@ select option:checked {
 /* The "best match" badge. Was an emoji plus six inline declarations: emoji
    render differently on every platform, do not inherit colour, and sat oddly
    beside a consistent lucide icon set everywhere else in the app. */
+/* Now a single glyph in a small dark disc: it keeps the fact without being
+   the loudest thing on a grid where most rows are the title searched for. The
+   shape is the signal (a target), the accent tint only supports it. */
 .poster-badge--match {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  background: var(--accent-primary);
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.4);
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border-color: rgba(255, 255, 255, 0.16);
+  /* The disc is dark glass over artwork in every theme, so the glyph is the
+     light accent in every theme too (light mode's accent read as dark-on-dark). */
+  color: #8fb8ff;
+  cursor: help;
 }
 
 /*

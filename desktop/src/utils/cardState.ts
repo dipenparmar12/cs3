@@ -32,8 +32,10 @@
  * 2. `failed` / `no-sources` — the one mark that stops a wasted click.
  * 3. `downloaded` — a copy is on disk, which changes which card they pick.
  * 4. `continue` — where they left off, which is why they came back.
- * 5. `ready` — this will start immediately.
- * 6. `watched` — finished; the quietest of the six.
+ * 5. `ready` — opening it lists sources at once; the mark itself opens them.
+ * 6. `refresh` — sources were found, but every link has to be fetched again,
+ *    so opening it takes a moment. A glyph, no word: it explains a wait.
+ * 7. `watched` — finished; the quietest of them.
  *
  * `visited` is deliberately *not* in that list. It is not a badge at all: it is
  * a dimming of the artwork, so it can be true at the same time as any of the
@@ -50,6 +52,7 @@ export const CardBadge = {
   NoSources: 'no-sources',
   Continue: 'continue',
   Ready: 'ready',
+  Refresh: 'refresh',
   Watched: 'watched',
 } as const;
 export type CardBadge = (typeof CardBadge)[keyof typeof CardBadge];
@@ -145,6 +148,10 @@ export function cardStateFor(
     !interaction.sources?.expired
   ) {
     badges.push(CardBadge.Ready);
+  } else if (badges.length === 0 && interaction.sources?.expired) {
+    // Never Ready: the links have to be fetched again first. Said quietly,
+    // because it explains a short wait rather than asking for anything.
+    badges.push(CardBadge.Refresh);
   }
 
   if (watch?.completed) badges.push(CardBadge.Watched);
@@ -197,8 +204,14 @@ export function badgeTooltip(
         ? `Continue watching — ${Math.round(percent)}% in`
         : 'Continue watching';
     }
-    case CardBadge.Ready:
-      return 'Ready to play';
+    case CardBadge.Ready: {
+      const count = interaction?.sources?.ready ?? 0;
+      return count > 0
+        ? `Ready to play: ${count} source${count === 1 ? '' : 's'} found. Select to see them.`
+        : 'Ready to play';
+    }
+    case CardBadge.Refresh:
+      return 'Sources were found before, but their links have expired. Opening it fetches fresh ones.';
     case CardBadge.Watched:
       return 'Watched';
     default:
@@ -221,6 +234,8 @@ export function badgeLabel(badge: CardBadge): string {
       return 'Continue';
     case CardBadge.Ready:
       return 'Ready';
+    case CardBadge.Refresh:
+      return 'Links expired';
     case CardBadge.Watched:
       return 'Watched';
     default:

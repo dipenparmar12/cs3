@@ -907,13 +907,19 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .view-tab--on { color: var(--text-main); border-bottom-color: var(--accent-primary); }
 .view-tab__count { font-size: 0.75rem; font-weight: 500; color: var(--text-subtle); }
 
-/* Poster play button: always visible, solid enough to read on any artwork.
-   The ghost variant made it transparent with muted text, so it vanished on
-   light cards and on posters at rest. The gradient still appears on hover. */
-.poster-overlay { opacity: 1; background: transparent; transition: background 0.2s ease; }
+/* Poster play button: shown on hover or keyboard focus, never at rest. A play
+   button on every poster of a full grid was the most repeated thing on the
+   search screen (dpn, Dec 19). Solid enough to read on any artwork once shown;
+   the ghost variant vanished on light posters. Touch screens cannot hover,
+   so there it stays. */
+.poster-overlay { opacity: 0; background: transparent; transition: opacity 0.16s ease, background 0.2s ease; }
 .poster-card:hover .poster-overlay,
 .poster-card:focus-within .poster-overlay {
+  opacity: 1;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0) 45%);
+}
+@media (hover: none) {
+  .poster-overlay { opacity: 1; }
 }
 .btn.play-button-overlay,
 .btn.play-button-overlay:hover:not(:disabled),

@@ -136,6 +136,11 @@ export interface TitleInteractionDeps {
    * differently.
    */
   sourceReadiness: (url: string) => SourceReadiness | undefined;
+  /**
+   * The same answer for a whole batch, set up once (`ContentService.readinessPeeker`):
+   * which providers are in scope is read once per screen, not once per card.
+   */
+  sourceReadinessBatch?: () => (url: string) => SourceReadiness | undefined;
   /** A thunk rather than the queue, because it changes under this file. */
   downloadTasks: () => DownloadTask[];
   /** One lookup per batch over what each provider answered (`cs3/providerAttempts.ts`). */
@@ -273,6 +278,7 @@ export class TitleInteractionStore {
     }
 
     const attemptFor = this.deps.providerAttempts?.();
+    const readinessFor = this.deps.sourceReadinessBatch?.() ?? this.deps.sourceReadiness;
     const out: Record<string, TitleInteraction> = {};
     for (const query of queries) {
       if (!query?.url) continue;
@@ -297,7 +303,7 @@ export class TitleInteractionStore {
           ? { kind: outcome.kind, reason: outcome.reason, at: outcome.at }
           : undefined,
         download: summariseDownloads(downloadsByKey.get(key) ?? []),
-        sources: query.url ? this.deps.sourceReadiness(query.url) : undefined,
+        sources: query.url ? readinessFor(query.url) : undefined,
         lastProvider: (watchSummary || entryMatches) ? (played?.source?.providerName ?? undefined) : undefined,
         library: entryMatches && entry ? { key: entry.key, status: entry.status } : undefined,
         attempt: attemptSummary(attemptFor?.(key, query.apiName)),

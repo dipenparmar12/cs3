@@ -3542,6 +3542,16 @@ export class PluginManager {
     return this.enabledProviderNames();
   }
 
+  /**
+   * The same list without waiting: `undefined` until providers have loaded.
+   *
+   * For answers that must not block, such as a card's Ready mark; an empty
+   * list before loading would read as "every provider is off".
+   */
+  public enabledProvidersIfLoaded(): string[] | undefined {
+    return this.providersLoaded ? this.enabledProviderNames() : undefined;
+  }
+
   private adultGate: (() => boolean) | null = null;
   /** Per-launch backoff for providers that keep answering "not now". */
   private readonly cooldown = new ProviderCooldown(Date.now, localOutage);
