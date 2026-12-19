@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-19
+- `10:40` **feat(search)** : Several searches run at once. A new search leaves the one on screen running in a Searches window (any screen; docked rows or up to 3 popped-out, resizable windows; minimise to a count), and opening one brings back its results, filters and progress. Max 4 running, sharing the one provider pool, the one on screen asked first (`search:focus`, `SearchSessionsTray`, `searchSessions.ts`).
 - `09:30` **feat(ui)** : Every table's columns can be rearranged: drag (or press and hold) a heading to move its column anywhere, drag a heading's edge to resize, double-click it to fit the contents, and collapse or expand a column from the ⋯ beside its heading (or a right-click). Keyboard: Alt+Shift+arrows move, arrows on an edge resize. Order and widths are kept per table and profile; Columns › Reset columns restores them (`ui/useColumnLayout.tsx`, `utils/columnLayout.ts`).
 
 ## 2026-12-18

@@ -3798,7 +3798,7 @@ export class PluginManager {
     only: string[] | undefined,
     onProvider: (outcome: ProviderSearchOutcome) => void | Promise<void>,
     signal?: AbortSignal,
-    options: { ignoreCooldown?: boolean; ranked?: boolean } = {}
+    options: { ignoreCooldown?: boolean; ranked?: boolean; front?: () => boolean } = {}
   ): Promise<void> {
     await this.ensureProvidersLoaded();
     if (signal?.aborted) return;
@@ -3839,6 +3839,7 @@ export class PluginManager {
           adult: this.adultAllowed(),
           revision: (name) => this.providerRevision(name),
           enabled: (name) => this.isProviderEnabled(name),
+          front: options.front,
         },
         async (name, sharedSignal) => {
           const outcome = await this.searchOne(query, name);

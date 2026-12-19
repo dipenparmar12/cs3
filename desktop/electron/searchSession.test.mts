@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
-import { SearchSessionManager, type SearchSnapshot } from './searchSession.ts';
+import { MAX_RUNNING_SEARCHES, SearchSessionManager, type SearchSnapshot } from './searchSession.ts';
 import { SearchScopeStore } from './searchScope.ts';
 import { DEFAULT_PROVIDER_LIMIT, initialProviderLimit } from '../src/types/api.ts';
 import { PrivacyMode } from './cs3/privacyMode.ts';
@@ -20,12 +20,15 @@ function fixture(size: number) {
     failures: new Map<string, string>(),
     snapshots: [] as SearchSnapshot[],
     onUpdate: (_snapshot: SearchSnapshot) => {},
+    /** While set, every provider waits for it: searches stay running. */
+    gate: null as Promise<void> | null,
   };
   let active = 0;
   const search = async (provider: string) => {
     state.calls.push(provider);
     state.peak = Math.max(++active, state.peak);
     await tick();
+    if (state.gate) await state.gate;
     active--;
     const name = state.matches.get(provider);
     return {
@@ -281,4 +284,89 @@ test('a widening of a finished search still starts a continuation', async () => 
   const next = await start({ extend: { id: first.id, count: 100 } });
   assert.notEqual(next.id, first.id);
   assert.equal(state.calls.length, DEFAULT_PROVIDER_LIMIT + 100);
+});
+
+// Concurrent search sessions (dpn, Dec 19): a new search from the search
+// screen leaves the earlier ones running in the Searches window.
+function held() {
+  let open!: () => void;
+  return { promise: new Promise<void>((resolve) => (open = resolve)), open: () => open() };
+}
+
+test('a concurrent search leaves the running one alone; an ordinary one still replaces it', async () => {
+  const { state, manager } = fixture(20);
+  const gate = held();
+  state.gate = gate.promise;
+  const seen: SearchSnapshot[] = [];
+  manager.setNotifier((snapshot) => seen.push(snapshot));
+  const first = manager.start('Dune');
+  const second = manager.start('Dark', { concurrent: true });
+  await tick();
+  assert.deepEqual(manager.running().map((s) => s.id), [first.id, second.id]);
+  const third = manager.start('Lost');
+  await tick();
+  assert.deepEqual(manager.running().map((s) => s.id), [first.id, third.id], 'only the newest was replaced');
+  gate.open();
+  state.gate = null;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const firstDone = seen.filter((s) => s.id === first.id).at(-1);
+  assert.equal(firstDone?.done, true);
+  assert.equal(firstDone?.cancelled, false, 'the first search ran to its end');
+});
+
+test('one search too many stops the oldest one off screen, which can resume', async () => {
+  const { state, manager } = fixture(20);
+  const gate = held();
+  state.gate = gate.promise;
+  const seen: SearchSnapshot[] = [];
+  manager.setNotifier((snapshot) => seen.push(snapshot));
+  const queries = ['A1', 'A2', 'A3', 'A4', 'A5'];
+  const ids = queries.slice(0, MAX_RUNNING_SEARCHES).map((q) => manager.start(q, { concurrent: true }).id);
+  await tick();
+  // The viewer brought the oldest into view: it must not be the one stopped.
+  manager.focus(ids[0]);
+  manager.start(queries[MAX_RUNNING_SEARCHES], { concurrent: true });
+  await tick();
+  const running = manager.running().map((s) => s.id);
+  assert.equal(running.length, MAX_RUNNING_SEARCHES);
+  assert.ok(running.includes(ids[0]), 'the search on screen keeps running');
+  assert.ok(!running.includes(ids[1]), 'the oldest one off screen was stopped');
+  const stopped = seen.filter((s) => s.id === ids[1]).at(-1);
+  assert.equal(stopped?.cancelled, true);
+  assert.equal(stopped?.stoppedForRoom, true);
+  gate.open();
+  state.gate = null;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const resumed = manager.start('A2', { extend: { id: ids[1], count: 'resume' }, concurrent: true });
+  assert.notEqual(resumed.id, ids[1]);
+  assert.equal(resumed.stoppedForRoom, undefined);
+});
+
+test('a running search that is not the newest can still take more providers', async () => {
+  const { state, manager } = fixture(300);
+  const gate = held();
+  state.gate = gate.promise;
+  manager.setNotifier(() => {});
+  const first = manager.start('Dune', { concurrent: true });
+  manager.start('Dark', { concurrent: true });
+  await tick();
+  await tick();
+  const widened = manager.start('Dune', { extend: { id: first.id, count: 50 }, concurrent: true });
+  assert.equal(widened.id, first.id, 'joined the running search');
+  assert.equal(manager.running().length, 2, 'nothing was stopped');
+  gate.open();
+  state.gate = null;
+});
+
+test('clearing the session stops every running search', async () => {
+  const { state, manager } = fixture(20);
+  const gate = held();
+  state.gate = gate.promise;
+  manager.setNotifier(() => {});
+  manager.start('Dune', { concurrent: true });
+  manager.start('Dark', { concurrent: true });
+  await tick();
+  manager.clearSession();
+  assert.equal(manager.running().length, 0);
+  gate.open();
 });

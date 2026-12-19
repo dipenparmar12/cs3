@@ -289,6 +289,15 @@ export interface SearchOptions {
    * means "use the stored scope".
    */
   providers?: string[];
+  /**
+   * Keep every other search running (concurrent search sessions, Dec 19).
+   *
+   * Without it a new search stops the one before, which is right for a caller
+   * that owns one search box (a platform page). The main search screen sends
+   * it: an earlier search the viewer moved past keeps going in the Searches
+   * window, and the renderer stops one itself when it means to.
+   */
+  concurrent?: boolean;
 }
 
 /** One past search, newest first. */
