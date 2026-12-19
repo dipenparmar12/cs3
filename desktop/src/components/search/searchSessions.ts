@@ -165,6 +165,17 @@ export function sessionLine(snapshot: SearchSnapshot): string {
   return `${found} · finished`;
 }
 
+/**
+ * The short notice shown when a new search sets this one aside, so the
+ * Searches window appearing in the corner explains itself.
+ */
+export function keptNotice(snapshot: SearchSnapshot, query: string): string {
+  const name = `“${query.trim() || snapshot.query}”`;
+  return snapshot.done
+    ? `${name} is kept in the Searches window`
+    : `Still searching ${name} in the Searches window`;
+}
+
 /** 0–100 while running, for the row's bar. */
 export function sessionPercent(snapshot: SearchSnapshot): number {
   return snapshot.total > 0 ? Math.round((snapshot.settled / snapshot.total) * 100) : 0;

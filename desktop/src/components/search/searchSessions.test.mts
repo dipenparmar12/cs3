@@ -4,6 +4,7 @@ import type { SearchSnapshot } from '../../../electron/searchSession.ts';
 import {
   CORRECTION_MS,
   findSameSearch,
+  keptNotice,
   keepSearch,
   nextSlot,
   previewResults,
@@ -125,4 +126,9 @@ test('a preview leaves out hidden providers and puts artwork first', () => {
   ];
   assert.deepEqual(previewResults(items, ['Hidden'], 2).map((i) => i.name), ['c', 'b']);
   assert.deepEqual(previewResults([], [], 5), []);
+});
+
+test('the notice says which search moved to the Searches window, and whether it is still going', () => {
+  assert.equal(keptNotice(snap('a', 'Dune'), 'Dune 2021'), 'Still searching “Dune 2021” in the Searches window');
+  assert.equal(keptNotice(snap('a', 'Dune', { done: true }), '  '), '“Dune” is kept in the Searches window');
 });
