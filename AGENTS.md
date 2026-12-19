@@ -144,7 +144,7 @@ Working directory is `desktop/` unless noted.
 ```
 RENDERER (React 19, src/)   App.tsx · views/{Home,Search,Detail,Library,Settings} · components/VideoPlayer …
         │ contextBridge, allow-listed, typed (electron/preload.ts)
-MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 420 ipcMain.handle calls (2026-12-19, `grep -c "ipcMain.handle("`; 419 on 2026-12-18, 404 on 2026-12-17)
+MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 423 ipcMain.handle calls (2026-12-19, `grep -c "ipcMain.handle("`; 420 earlier that day, 419 on 2026-12-18, 404 on 2026-12-17)
   ├─ Datastore           cs3_datastore.json in app.getPath('userData')
   ├─ ContentService      search → MetadataProvider → getSources → IndexerRegistry → startStream → TorrentEngine
   ├─ PluginManager       Sidecar Supervisor ──► JVM process (JSON-RPC over stdio) · WebView host
@@ -164,7 +164,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 
 ### 4.2 IPC surface
 
-`electron/preload.ts` is the only bridge. `contextIsolation: true`, `nodeIntegration: false`. **420 invoke channels** (2026-12-19, distinct `ipcRenderer.invoke('…')` names in `preload.ts`; 419 on 2026-12-18, 404 on 2026-12-17, 384 on 2026-12-09, 373 on 2026-10-30) across the namespaces: `api: torrent: playback: search: indexer: sources: download: extension: library: datastore: binary: dialog: pages: natives: ott: issues: profiles: media: mpv: external: player: analytics: bookmarks: discover: subtitles: log: runtime: history: home: backup: network: ratings: metadata: regions: privacy: interactions: diagnostics: components: videos: window: app: shell: storage: userData: dev: userProfiles: appUpdate:`. `subscribe()` unifies 14 listener/teardown pairs; teardown prevents accumulation across React remounts.
+`electron/preload.ts` is the only bridge. `contextIsolation: true`, `nodeIntegration: false`. **423 invoke channels** (2026-12-19, distinct `ipcRenderer.invoke('…')` names in `preload.ts`; 420 earlier that day, 419 on 2026-12-18, 404 on 2026-12-17, 384 on 2026-12-09, 373 on 2026-10-30) across the namespaces: `api: torrent: playback: search: indexer: sources: download: extension: library: datastore: binary: dialog: pages: natives: ott: issues: profiles: media: mpv: external: player: analytics: bookmarks: discover: subtitles: log: runtime: history: home: backup: network: ratings: metadata: regions: privacy: interactions: diagnostics: components: videos: window: app: shell: storage: userData: dev: userProfiles: appUpdate:`. `subscribe()` unifies 14 listener/teardown pairs; teardown prevents accumulation across React remounts.
 
 | Channel group | Shape and rules |
 |---|---|
@@ -522,6 +522,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 - **A stream never selects its whole file** (`piecePlan.ts`): WebTorrent 3 merges overlapping non-stream selections into one at the highest priority, and a whole-file selection then outranks every player read. **Piece files are sparse** (`sparseStore.ts`). **A kept store is re-added with its saved bitfield**, or WebTorrent re-hashes it (~2.5 s/GB) inside the 25 s metadata timeout. A stream release never deletes outside the streaming cache, and cache cleanup skips any path a listed download holds (`DownloadService.holdsPath`). Measured in `torrents-and-search.md` §7.1a.
 - **All sources is a mode, not an erasure.** It must never throw away a saved selection.
 - **Zero-pad episode terms** (`S01E02`). `S1E2` matches nothing and reads as "the indexer has nothing".
+- **The viewer's thumbs are a tier, not only a criterion** (`cs3/community/viewerStanding.ts`, 2026-12-19): net faded thumbs ≥ 1.5 down → `penalised` (asked after every neutral provider), ≥ 1.5 up → `liked`; pins and blocks still win; applies with scores off, on and shuffled, and to built-ins (`SearchSession` puts a penalised one after every extension). One vote per provider and title; half-life 90 days; never hides or disables. Cast in the player (`feedback/SourceVote.tsx`), cleared in the extension details.
 - **Ranking on a maintainer's `status`:** weight **0.4**, `minSamples` **0** (a declaration is not a sample). It loses to the counters as soon as they have anything to say.
 - `sharedDiscovery.ts`: cancel by consensus (stop only when every caller has withdrawn). An aborted run is never joined. The prefetcher is the only caller passing `autoWiden: false`. The fan-out's `load(base)` may fail when `titleOverride` is known (enrichment only).
 - `SourceCache`: removing the last source removes the entry (`hit: true` with nothing in it skips discovery). A 403 is never definitive (expiry or hotlink); 404 and 410 drop at once; three other failures drop.

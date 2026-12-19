@@ -225,3 +225,81 @@ test('pending rows read back from disk are re-validated and stripped', () => {
   service.flushToDisk();
   assert.equal(fs.readFileSync(path.join(dir, 'cs3-community.json'), 'utf8').includes('Dune'), false);
 });
+
+/* The player's thumbs (dpn, Dec 19): set, change, take back, fade, clear. */
+
+test('setVote sets, changes and takes back one title, sharing only the first vote', () => {
+  const { service } = setup();
+  service.setSettings({ share: true });
+  const first = service.setVote({ provider: 'P', work: 'tt1', vote: 'down' });
+  assert.equal(first.ok && first.vote, 'down');
+  assert.equal(service.state().pendingRows, 1, 'the first vote is shared as before');
+
+  const changed = service.setVote({ provider: 'P', work: 'tt1', vote: 'up' });
+  assert.equal(changed.ok && changed.vote, 'up');
+  assert.deepEqual(service.viewerVotes('P'), { up: 1, down: 0 });
+  assert.equal(service.hasRated('P', 'tt1'), 'up');
+  assert.equal(service.state().pendingRows, 1, 'a change is local: the community counted the first');
+
+  const same = service.setVote({ provider: 'P', work: 'tt1', vote: 'up' });
+  assert.ok(same.ok);
+  assert.deepEqual(service.viewerVotes('P'), { up: 1, down: 0 }, 'pressing the same vote twice counts once');
+
+  const cleared = service.setVote({ provider: 'P', work: 'tt1', vote: null });
+  assert.equal(cleared.ok && cleared.vote, null);
+  assert.equal(service.viewerVotes('P'), undefined);
+  assert.equal(service.hasRated('P', 'tt1'), null);
+  // Taking back a vote that was never cast is fine and changes nothing.
+  assert.equal(service.setVote({ provider: 'P', work: 'tt2', vote: null }).ok, true);
+});
+
+test('two titles rated down lower a provider; one does not; clearProvider resets it', () => {
+  const { service } = setup();
+  service.setVote({ provider: 'Noisy', work: 'tt1', vote: 'down' });
+  assert.equal(service.standing('Noisy').tier, null);
+  // The same title twice is still one vote.
+  service.setVote({ provider: 'Noisy', work: 'tt1', vote: 'down' });
+  assert.equal(service.standing('Noisy').tier, null);
+  service.setVote({ provider: 'Noisy', work: 'tt2', vote: 'down' });
+  assert.equal(service.standing('Noisy').tier, 'penalised');
+  assert.deepEqual(service.standings().map((s) => s.provider), ['Noisy']);
+
+  const after = service.clearProvider('Noisy');
+  assert.equal(after.tier, null);
+  assert.equal(after.up + after.down, 0);
+  assert.equal(service.hasRated('Noisy', 'tt1'), null, 'its titles can be rated again');
+  assert.deepEqual(service.standings(), []);
+});
+
+test('thumbs fade with time and survive a restart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs3-community-'));
+  const first = setup({ dir });
+  first.service.setVote({ provider: 'Noisy', work: 'tt1', vote: 'down' });
+  first.service.setVote({ provider: 'Noisy', work: 'tt2', vote: 'down' });
+  first.service.flushToDisk();
+
+  const again = setup({ dir });
+  assert.equal(again.service.standing('Noisy').tier, 'penalised');
+  assert.equal(again.service.hasRated('Noisy', 'tt2'), 'down');
+  again.advance(60 * 24 * 60 * 60 * 1000);
+  assert.equal(again.service.standing('Noisy').tier, null, 'two thumbs-down lapse within a few months');
+  assert.deepEqual(again.service.viewerVotes('Noisy'), { up: 0, down: 2 }, 'the thumbs themselves are kept');
+});
+
+test('a file from before the vote log keeps its counts', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs3-community-'));
+  fs.writeFileSync(
+    path.join(dir, 'cs3-community.json'),
+    JSON.stringify({ version: 1, settings: { share: false, useCommunity: false, asked: true }, rated: [], votes: { Old: { up: 0, down: 3 } }, pending: [] })
+  );
+  const { service } = setup({ dir });
+  assert.deepEqual(service.viewerVotes('Old'), { up: 0, down: 3 });
+  assert.equal(service.standing('Old').tier, 'penalised');
+  assert.equal(service.state().localVotes, 3);
+});
+
+test('private sessions cannot vote from the player either', () => {
+  const { service } = setup({ private: true });
+  assert.deepEqual(service.setVote({ provider: 'P', work: 'w', vote: 'down' }), { ok: false, reason: 'private' });
+  assert.equal(service.standing('P').tier, null);
+});

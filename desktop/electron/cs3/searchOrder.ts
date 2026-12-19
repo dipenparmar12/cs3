@@ -1,3 +1,5 @@
+import { orderByViewerTier, type TierInput } from './community/viewerStanding.ts';
+
 /**
  * Which provider a search asks *first*.
  *
@@ -65,6 +67,23 @@ export interface ProviderOrderInput {
   preference?: 'preferred' | 'blocked';
   score: number;
   confidence: number;
+  /**
+   * The viewer's own thumbs, as a tier (`cs3/community/viewerStanding.ts`).
+   * Between pins and the neutral middle (`liked`), or between the middle and
+   * blocks (`penalised`), in both modes. A pin or block outranks it.
+   */
+  tier?: 'liked' | 'penalised' | null;
+  /** Net faded thumbs-down; orders providers within one tier. */
+  tierPoints?: number;
+}
+
+/** Pins, liked, neutral, penalised, blocks. */
+function orderRank(input: Pick<ProviderOrderInput, 'preference' | 'tier'>): number {
+  if (input.preference === 'preferred') return 0;
+  if (input.preference === 'blocked') return 4;
+  if (input.tier === 'liked') return 1;
+  if (input.tier === 'penalised') return 3;
+  return 2;
 }
 
 /** Give providers with no observations one in ten neutral slots. Never move a
@@ -95,7 +114,7 @@ export function exploreProviders(ranked: string[], state: (name: string) => 'fix
  *
  * When `applyScores` is false (the default), caller order is preserved for
  * neutral providers while explicit user pin (`preferred`) and block (`blocked`)
- * preferences still take effect. When `applyScores` is true, neutral providers
+ * preferences, and the viewer's thumbs tiers, still take effect. When `applyScores` is true, neutral providers
  * are sorted by score descending, then confidence, then name.
  */
 export function orderProviders(
@@ -103,26 +122,31 @@ export function orderProviders(
   applyScores: boolean,
   describe: (provider: string) => ProviderOrderInput,
 ): string[] {
-  const prefRank = (pref?: 'preferred' | 'blocked') =>
-    pref === 'preferred' ? 0 : pref === 'blocked' ? 2 : 1;
+  const info = new Map(providers.map((p) => [p, describe(p)]));
+  const tierPoints = (input: ProviderOrderInput) =>
+    input.tier === 'liked' || input.tier === 'penalised' ? input.tierPoints ?? 0 : 0;
 
   if (!applyScores) {
     const indexOf = new Map(providers.map((p, i) => [p, i]));
     return [...providers].sort((a, b) => {
-      const pa = prefRank(describe(a).preference);
-      const pb = prefRank(describe(b).preference);
+      const sa = info.get(a)!;
+      const sb = info.get(b)!;
+      const pa = orderRank(sa);
+      const pb = orderRank(sb);
       if (pa !== pb) return pa - pb;
+      // Within a tier, the lighter verdict first: most liked, least penalised.
+      if (tierPoints(sa) !== tierPoints(sb)) return tierPoints(sa) - tierPoints(sb);
       return (indexOf.get(a) ?? 0) - (indexOf.get(b) ?? 0);
     });
   }
 
-  const info = new Map(providers.map((p) => [p, describe(p)]));
   return [...providers].sort((a, b) => {
     const sa = info.get(a)!;
     const sb = info.get(b)!;
-    const pa = prefRank(sa.preference);
-    const pb = prefRank(sb.preference);
+    const pa = orderRank(sa);
+    const pb = orderRank(sb);
     if (pa !== pb) return pa - pb;
+    if (tierPoints(sa) !== tierPoints(sb)) return tierPoints(sa) - tierPoints(sb);
     if (sb.score !== sa.score) return sb.score - sa.score;
     if (sb.confidence !== sa.confidence) return sb.confidence - sa.confidence;
     return a.localeCompare(b);
@@ -133,7 +157,9 @@ export function orderProviders(
  * A new random order for every search (Settings → Provider order: Shuffle).
  *
  * Pinned providers still lead and blocked ones still trail, each group in the
- * order it came; only the neutral middle is dealt afresh. The same set always
+ * order it came; only the neutral middle is dealt afresh. Providers the
+ * viewer's thumbs liked or penalised (`standing`) are not dealt either: they
+ * sit just after the pins and just before the blocks. The same set always
  * comes back, so `applySearchOrder` accepts it. `random` is injectable for
  * tests and must return a number in [0, 1).
  */
@@ -141,18 +167,25 @@ export function shuffleProviders(
   providers: string[],
   preference: (provider: string) => 'preferred' | 'blocked' | undefined,
   random: () => number = Math.random,
+  standing?: (provider: string) => TierInput | undefined,
 ): string[] {
   const pinned: string[] = [];
   const neutral: string[] = [];
+  const rated: string[] = [];
   const blocked: string[] = [];
   for (const name of providers) {
     const pref = preference(name);
-    (pref === 'preferred' ? pinned : pref === 'blocked' ? blocked : neutral).push(name);
+    if (pref === 'preferred') pinned.push(name);
+    else if (pref === 'blocked') blocked.push(name);
+    else if (standing?.(name)?.tier) rated.push(name);
+    else neutral.push(name);
   }
   // Fisher–Yates: every order equally likely.
   for (let i = neutral.length - 1; i > 0; i--) {
     const j = Math.min(i, Math.floor(random() * (i + 1)));
     [neutral[i], neutral[j]] = [neutral[j], neutral[i]];
   }
-  return [...pinned, ...neutral, ...blocked];
+  // The viewer's thumbs are not dealt: liked lead the deck, penalised trail it.
+  const tiered = orderByViewerTier([...rated, ...neutral], (name) => standing?.(name));
+  return [...pinned, ...tiered, ...blocked];
 }
