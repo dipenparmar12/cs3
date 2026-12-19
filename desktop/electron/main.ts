@@ -996,9 +996,13 @@ providerRanking.setContext({
   // The first-run region choice orders providers too, not only what is installed.
   viewerLanguages: () => wantedLanguages(bootstrap.getRegionState().selected),
   viewerVotes: (provider) => communityFeedback.viewerVotes(provider),
+  viewerStanding: (provider) => communityFeedback.standing(provider),
   community: (provider, extension) => communityFeedback.community(provider, extension),
   communityEnabled: () => communityFeedback.getSettings().useCommunity,
 });
+// Built-in providers (PeerTube, Internet Archive …) are interleaved by the
+// search walk itself, so they get the viewer's thumbs tier here.
+contentService.setViewerTier((provider) => communityFeedback.standing(provider));
 contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap.getRegionState().selected));
 
 /**
@@ -1017,12 +1021,18 @@ pluginManager.setSearchOrder((names) => {
   // took the first lanes of every search. Shuffle (the default) deals a new
   // order each time; pins and blocks keep their places either way.
   if (!scored && providerOrderOf(datastore.getString(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER, true)) === 'shuffle') {
-    return shuffleProviders(names, (name) => providerAnalytics.getPreference(name));
+    return shuffleProviders(
+      names,
+      (name) => providerAnalytics.getPreference(name),
+      Math.random,
+      (name) => communityFeedback.standing(name),
+    );
   }
   const ranked = providerRanking.rank(names);
   if (!scored) return ranked;
   return exploreProviders(ranked, (name) => {
-    if (providerAnalytics.getPreference(name)) return 'fixed';
+    // The viewer's thumbs place a provider as firmly as a pin or block does.
+    if (providerAnalytics.getPreference(name) || communityFeedback.standing(name).tier) return 'fixed';
     const record = providerAnalytics.get(name);
     return record && providerAnalytics.totalSamples(record) > 0 ? 'known' : 'new';
   });
@@ -4096,6 +4106,36 @@ ipcMain.handle('community:rate', async (_, input: unknown) => {
     },
     { extension: record?.extensionInternalName, repository: record?.repositoryId }
   );
+});
+
+/**
+ * The player's thumbs (dpn, Dec 19): set, change or take back this title's
+ * vote on the provider that is playing. `vote: null` takes it back. Answers
+ * with the provider's standing, so the player can say what the vote did.
+ */
+ipcMain.handle('community:setVote', async (_, input: unknown) => {
+  const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const provider = typeof value.provider === 'string' ? value.provider : '';
+  const record = provider ? providerAnalytics.get(provider) : undefined;
+  return communityFeedback.setVote(
+    {
+      provider,
+      work: typeof value.work === 'string' ? value.work : '',
+      vote: value.vote === 'up' || value.vote === 'down' || value.vote === null ? value.vote : (undefined as never),
+      reason: value.reason as never,
+      content: value.content as never,
+    },
+    { extension: record?.extensionInternalName, repository: record?.repositoryId }
+  );
+});
+
+/** Every provider the viewer has rated, with its tier, for the extension screens. */
+ipcMain.handle('community:standings', async () => ({ ok: true, standings: communityFeedback.standings() }));
+
+/** Forgets the viewer's thumbs on one provider; it is neutral again at once. */
+ipcMain.handle('community:clearProviderVotes', async (_, provider: unknown) => {
+  if (typeof provider !== 'string' || !provider.trim()) return { ok: false };
+  return { ok: true, standing: communityFeedback.clearProvider(provider.trim()) };
 });
 
 ipcMain.handle('community:hasRated', async (_, provider: unknown, work: unknown) => ({
