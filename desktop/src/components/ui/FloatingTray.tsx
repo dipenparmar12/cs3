@@ -17,7 +17,16 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, GripVertical, Loader2, Minus, Pause, X } from 'lucide-react';
 import { Button } from './Button';
-import { clampTrayOffset, DEFAULT_TRAY_OFFSET, dragTrayOffset, parseTrayOffset, type TrayOffset } from './trayPosition';
+import {
+  clampTrayOffset,
+  DEFAULT_TRAY_OFFSET,
+  dragTrayOffset,
+  parseTrayOffset,
+  parseTraySize,
+  resizeTray,
+  type TrayOffset,
+  type TraySize,
+} from './trayPosition';
 
 export type FloatingTrayView = 'collapsed' | 'open' | 'minimized';
 
@@ -44,6 +53,14 @@ interface FloatingTrayProps {
   children?: React.ReactNode;
   /** Shown under the body while expanded. */
   footer?: React.ReactNode;
+  /** Extra title-bar buttons, before expand, minimise and close. */
+  tools?: React.ReactNode;
+  /**
+   * Lets the viewer resize the open window from its top-left corner (it is
+   * anchored bottom-right, so that is the corner that moves). The size is
+   * remembered beside the position; double-click the corner to undo it.
+   */
+  resizable?: boolean;
   className?: string;
 }
 
@@ -52,6 +69,23 @@ function readPosition(key: string, fallback: TrayOffset): TrayOffset {
     return parseTrayOffset(localStorage.getItem(key)) ?? fallback;
   } catch {
     return fallback;
+  }
+}
+
+function readSize(key: string): TraySize | null {
+  try {
+    return parseTraySize(localStorage.getItem(`${key}.size`));
+  } catch {
+    return null;
+  }
+}
+
+function saveSize(key: string, size: TraySize | null): void {
+  try {
+    if (size) localStorage.setItem(`${key}.size`, JSON.stringify(size));
+    else localStorage.removeItem(`${key}.size`);
+  } catch {
+    // Storage full or blocked: the size holds until the window closes.
   }
 }
 
@@ -76,11 +110,41 @@ export const FloatingTray: React.FC<FloatingTrayProps> = ({
   defaultOffset = DEFAULT_TRAY_OFFSET,
   children,
   footer,
+  tools,
+  resizable = false,
   className,
 }) => {
   const [offset, setOffset] = useState<TrayOffset>(() => readPosition(positionKey, defaultOffset));
+  const [size, setSize] = useState<TraySize | null>(() => (resizable ? readSize(positionKey) : null));
   const tray = useRef<HTMLElement | null>(null);
+  const body = useRef<HTMLDivElement | null>(null);
   const drag = useRef<{ x: number; y: number; start: TrayOffset; moved: boolean } | null>(null);
+  const resize = useRef<{ x: number; y: number; start: TraySize; chrome: number; latest: TraySize } | null>(null);
+
+  const onResizeDown = (event: React.PointerEvent<HTMLElement>) => {
+    const node = tray.current;
+    if (event.button !== 0 || !node) return;
+    event.preventDefault();
+    const rect = node.getBoundingClientRect();
+    const bodyHeight = body.current?.getBoundingClientRect().height ?? 0;
+    const start = size ?? { width: rect.width, height: bodyHeight };
+    resize.current = { x: event.clientX, y: event.clientY, start, chrome: rect.height - bodyHeight, latest: start };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onResizeMove = (event: React.PointerEvent<HTMLElement>) => {
+    const state = resize.current;
+    if (!state) return;
+    const next = resizeTray(state.start, event.clientX - state.x, event.clientY - state.y,
+      { width: window.innerWidth, height: window.innerHeight }, state.chrome);
+    state.latest = next;
+    setSize(next);
+  };
+  const onResizeUp = (event: React.PointerEvent<HTMLElement>) => {
+    const state = resize.current;
+    resize.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (state) saveSize(positionKey, state.latest);
+  };
 
   // Keep the whole window on screen when it grows (list opened, rows arrive)
   // or the app window shrinks.
@@ -157,14 +221,30 @@ export const FloatingTray: React.FC<FloatingTrayProps> = ({
   }
 
   const open = view === 'open';
+  const sized = open && resizable && size;
   return (
     <aside
       ref={(node) => { tray.current = node; }}
-      className={`ui-tray ui-tray--${tone}${open ? ' ui-tray--open' : ''}${className ? ` ${className}` : ''}`}
-      style={position}
+      className={`ui-tray ui-tray--${tone}${open ? ' ui-tray--open' : ''}${sized ? ' ui-tray--sized' : ''}${className ? ` ${className}` : ''}`}
+      style={sized ? { ...position, width: size.width, maxWidth: 'none' } : position}
       aria-live="polite"
       aria-label={label}
     >
+      {open && resizable ? (
+        <span
+          className="ui-tray__resize"
+          aria-hidden
+          title="Drag to resize. Double-click for the usual size."
+          onPointerDown={onResizeDown}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeUp}
+          onPointerCancel={onResizeUp}
+          onDoubleClick={() => {
+            setSize(null);
+            saveSize(positionKey, null);
+          }}
+        />
+      ) : null}
       <div
         className="ui-tray__head"
         onPointerDown={onPointerDown}
@@ -178,6 +258,7 @@ export const FloatingTray: React.FC<FloatingTrayProps> = ({
         <span className="ui-tray__status" aria-hidden>{status}</span>
         <span className="ui-tray__summary">{summary}</span>
         <span className="ui-tray__tools">
+          {tools}
           <Button
             variant="ambient"
             iconOnly
@@ -194,7 +275,13 @@ export const FloatingTray: React.FC<FloatingTrayProps> = ({
       </div>
       {open ? (
         <>
-          <div className="ui-tray__body">{children}</div>
+          <div
+            ref={body}
+            className="ui-tray__body"
+            style={sized ? { height: size.height, maxHeight: 'none' } : undefined}
+          >
+            {children}
+          </div>
           {footer ? <div className="ui-tray__foot">{footer}</div> : null}
         </>
       ) : null}
