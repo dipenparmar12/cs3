@@ -501,3 +501,14 @@ export function storeExtensionView(
     // A view preference is not worth an error banner.
   }
 }
+
+export type BrowseView = 'cards' | 'list' | 'table';
+
+/**
+ * Browse opens on the table, like every other tab on the Extensions screen. A
+ * view the viewer picked is kept, cards included; only "never chose" (or a
+ * value this build does not know) reads as table.
+ */
+export function readBrowseView(saved: string | null | undefined): BrowseView {
+  return saved === 'cards' || saved === 'list' || saved === 'table' ? saved : 'table';
+}

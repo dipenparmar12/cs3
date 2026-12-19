@@ -412,7 +412,7 @@ test('every count from 1 to the limit can be chosen, and the quick list always h
   assert.equal(JOB_CONCURRENCY_CHOICES.at(-1), MAX_JOB_CONCURRENCY);
   assert.equal(JOB_CONCURRENCY_CHOICES.length, MAX_JOB_CONCURRENCY - MIN_JOB_CONCURRENCY + 1);
 
-  assert.deepEqual(quickConcurrencyChoices(DEFAULT_JOB_CONCURRENCY), [1, 2, 3, 5, 10, 15, 20]);
-  assert.deepEqual(quickConcurrencyChoices(7), [1, 2, 3, 5, 7, 10, 15, 20], 'a count set in Settings shows as the pick');
-  assert.deepEqual(quickConcurrencyChoices(100), [1, 2, 3, 5, 10, 15, 20], 'out of range is clamped, never added');
+  assert.deepEqual(quickConcurrencyChoices(DEFAULT_JOB_CONCURRENCY), [1, 3, 5, 10, 20]);
+  assert.deepEqual(quickConcurrencyChoices(7), [1, 3, 5, 7, 10, 20], 'a count set in Settings shows as the pick');
+  assert.deepEqual(quickConcurrencyChoices(100), [1, 3, 5, 10, 20], 'out of range is clamped, never added');
 });
