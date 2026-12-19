@@ -413,18 +413,22 @@
   }
 }
 
-/* Glass poster-first media cards: borderless, no double hover container */
+/* Glass poster-first media cards: no fill, no double hover container, and a
+   hairline at the edge. Without any edge, neighbouring cards ran together into
+   one sheet of posters and captions (dpn, Dec 19); the line sits at the
+   theme's quietest border so it separates cards without drawing a grid. */
 :root[data-style="glass"] .poster-card {
   background: transparent;
-  border-color: transparent;
+  border-color: var(--border-subtle);
   box-shadow: none;
 }
 
 :root[data-style="glass"] .poster-card:hover,
 :root[data-style="glass"] .poster-card:focus-visible,
+:root[data-style="glass"] .poster-card:focus-within,
 :root[data-style="glass"] .poster-card--active-hover {
   background: transparent;
-  border-color: transparent;
+  border-color: var(--border-color);
   box-shadow: none;
   transform: translateY(-2px);
 }
