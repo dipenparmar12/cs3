@@ -68,6 +68,15 @@ interface Page extends SettingsPageInfo {
   badge?: React.ReactNode;
 }
 
+/** The nearest ancestor that scrolls: the app's viewport, or a dialog body. */
+function scrollerOf(node: HTMLElement | null): HTMLElement | null {
+  for (let at = node?.parentElement ?? null; at; at = at.parentElement) {
+    const overflow = getComputedStyle(at).overflowY;
+    if ((overflow === 'auto' || overflow === 'scroll') && at.scrollHeight > at.clientHeight) return at;
+  }
+  return null;
+}
+
 export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'general');
   const supportCard = useSupportCardDismissed();
@@ -319,8 +328,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     setQuery('');
     setTab(id);
     if (id === 'help') void checkComponentStatus();
-    content.current?.scrollTo?.({ top: 0 });
+    // The view scrolls inside the app's viewport, not inside this content
+    // column: `content.scrollTo` did nothing, so a page picked from the header
+    // while far down the last one opened scrolled to the same depth.
+    scrollerOf(content.current)?.scrollTo?.({ top: 0 });
   };
+
+  // A new search starts at the top of its results, for the same reason.
+  useEffect(() => {
+    if (searching) scrollerOf(content.current)?.scrollTo?.({ top: 0 });
+  }, [searching]);
+
+  /**
+   * The header's height, as a CSS variable, so the All settings section titles
+   * stick just below it and a jump to a heading is not hidden under it.
+   */
+  const root = useRef<HTMLDivElement | null>(null);
+  const nav = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const header = nav.current;
+    const host = root.current;
+    if (!header || !host) return undefined;
+    const apply = () => host.style.setProperty('--settings-nav-h', `${header.offsetHeight}px`);
+    apply();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(apply);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
 
   /**
    * The heading over a page. On the one-page view it is a section heading;
@@ -366,7 +401,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
 
   return (
     <SettingsQueryProvider query={query.trim()}>
-    <div className={`settings${searching ? ' settings--searching' : ''}`}>
+    <div ref={root} className={`settings${searching ? ' settings--searching' : ''}`}>
       <div className="settings__layout">
         {/*
           A column rather than a strip of tabs: a list down the side is the
@@ -374,7 +409,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
           so it is there however far down a page goes. On a narrow window it
           becomes a scrolling strip above the page (container query).
         */}
-        <nav className="settings__nav" aria-label="Settings pages">
+        <nav ref={nav} className="settings__nav" aria-label="Settings pages">
           <header className="settings__head">
             <h2>Settings</h2>
             <p>Changes save automatically.</p>
