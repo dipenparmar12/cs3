@@ -4,11 +4,14 @@ import { Poster } from './Poster';
 import {
   AlertTriangle,
   Check,
+  CircleSlash,
   Download,
   DownloadCloud,
   Play,
+  RefreshCw,
   RotateCcw,
   Target,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import type { SearchResponse } from '../types/api';
@@ -23,6 +26,7 @@ import { VariantChip } from './search/VariantChip';
 import { classifyAdultMedia } from '../utils/adultContent';
 import { isAdultItemBlurred, useAdultState } from '../utils/useAdultMode';
 import { Button } from './ui';
+import { useQuickSources } from './search/QuickSources';
 
 /** When this window loaded: a "sources found" mark is only for answers since. */
 const LAUNCHED_AT = Date.now() - performance.now();
@@ -76,8 +80,21 @@ const BADGE_ICONS: Record<CardBadge, React.ReactNode> = {
   [CardBadge.Failed]: <AlertTriangle size={11} aria-hidden />,
   [CardBadge.NoSources]: <AlertTriangle size={11} aria-hidden />,
   [CardBadge.Continue]: <RotateCcw size={11} aria-hidden />,
-  [CardBadge.Ready]: <Zap size={11} aria-hidden />,
+  [CardBadge.Ready]: <Zap size={11} aria-hidden fill="currentColor" />,
+  [CardBadge.Refresh]: <RefreshCw size={11} aria-hidden />,
   [CardBadge.Watched]: <Check size={11} aria-hidden />,
+};
+
+/**
+ * The provider's answer beside its name, as a glyph rather than a coloured dot:
+ * two dots that differed only in red and amber said nothing to anyone who
+ * cannot tell those apart (PRD "Search Catalogue Reliability" §2).
+ */
+const ATTEMPT_ICONS: Record<'found' | 'empty' | 'wrong' | 'error', React.ReactNode> = {
+  found: <Check size={11} aria-hidden />,
+  empty: <CircleSlash size={11} aria-hidden />,
+  wrong: <AlertTriangle size={11} aria-hidden />,
+  error: <XCircle size={11} aria-hidden />,
 };
 
 /** Feature flag to control hover preview popups on cards. Set to true to enable. */
@@ -183,7 +200,18 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
   const bar = progressPercent ?? state.progressPercent;
 
   // What this card's provider answered last time; never a mark on the work.
-  const mark = item?.apiName ? attemptMark(interaction?.attempt, item.apiName, LAUNCHED_AT) : null;
+  // "Found" says nothing the Ready mark does not already say, so it gives way.
+  const answered = item?.apiName ? attemptMark(interaction?.attempt, item.apiName, LAUNCHED_AT) : null;
+  const mark = answered?.kind === 'found' && badge === CardBadge.Ready ? null : answered;
+
+  /** The Ready mark lists the sources in place, where the app can show them. */
+  const openSources = useQuickSources();
+  const readyOpens = badge === CardBadge.Ready && Boolean(openSources) && Boolean(item?.url) && !isRedacted;
+  const handleReadyClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    releaseCardFocus(e);
+    if (item) openSources?.(item);
+  };
 
   return (
     <div
@@ -225,9 +253,20 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
             {matchReason.label}
           </span>
         )}
+        {/*
+          Best match is a quiet mark, not a label. On a screen where twenty
+          rows are the title searched for, twenty blue "Best match" pills were
+          the loudest thing on it and told nobody anything (dpn, Dec 19). The
+          glyph keeps the fact, the tooltip and the accessible name say it.
+        */}
         {item?.isExactMatch ? (
-          <span className="poster-badge poster-badge--match">
-            <Target size={11} aria-hidden /> Best match
+          <span
+            className="poster-badge poster-badge--match"
+            role="img"
+            aria-label="Best match for your search"
+            title="Best match for your search"
+          >
+            <Target size={12} aria-hidden />
           </span>
         ) : item?.isPossibleMatch ? (
           <span
@@ -255,15 +294,29 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
           the viewer would do about each, and the tooltip carries the detail so
           nothing is lost to the shortening.
         */}
-        {badge && (
+        {badge && readyOpens ? (
+          <button
+            type="button"
+            className={`poster-state poster-state--${badge} poster-state--action`}
+            title={badgeTooltip(badge, interaction)}
+            aria-label={`${badgeTooltip(badge, interaction)} Show sources for ${titleText}.`}
+            onClick={handleReadyClick}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            {BADGE_ICONS[badge]}
+            <span className="poster-state__label">{badgeLabel(badge)}</span>
+          </button>
+        ) : badge ? (
           <span
             className={`poster-state poster-state--${badge}`}
             title={badgeTooltip(badge, interaction)}
+            role="img"
+            aria-label={badgeTooltip(badge, interaction)}
           >
             {BADGE_ICONS[badge]}
             <span className="poster-state__label">{badgeLabel(badge)}</span>
           </span>
-        )}
+        ) : null}
 
         {/* Two intents on one card: the poster opens details, this opens the
             player. Without it, watching something meant four clicks through
@@ -315,7 +368,9 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
               role="img"
               aria-label={mark.label}
               title={mark.tooltip}
-            />
+            >
+              {ATTEMPT_ICONS[mark.kind]}
+            </span>
           )}
           {sources.length > 0 && (
             <span

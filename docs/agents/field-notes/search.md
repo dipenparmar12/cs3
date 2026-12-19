@@ -525,3 +525,30 @@ enabled provider, anime ones included, whatever the type. Pinned by
 `resultGroups.test.mts`, `pickedTitle.test.mts` and
 `cs3/titleEnricherNamesakes.test.mts`; the first two fail with the old
 missing-year rule restored.
+
+## Ready that searched, and a dead link that stopped the walk (2026-12-19)
+
+dpn opened The Odyssey (resumed on Vidlink, PlavioHD) and got "That source is
+gone" with 1 of 766 providers checked; Ready cards opened on a spinning
+source list. Two causes, neither assumed:
+
+1. **Developer mode never recovered.** `App.startSession` passed
+   `persistent: !isDeveloper`, and a non-persistent session neither walks the
+   whole list nor widens (`widenAndContinue`). One dead source ended the play.
+   Every Play is persistent now; the manager still supports non-persistent
+   sessions (the details page's list) and its test says so.
+2. **Ready and discovery disagreed.** The card counted every fresh cache row;
+   discovery dropped rows of providers switched off or updated since, links
+   past their own deadline and rows the preferences refuse, and with none of
+   the opened provider's rows it asked that provider before showing anything.
+   Now `cs3/cacheServe.ts` is the one rule (`servableRows` in discovery,
+   `cacheReadiness` for cards via `ContentService.readinessPeeker`), and the
+   cached rows are emitted `provisional` while the opened provider is asked:
+   listed at once, never auto-started (#80 still holds).
+
+Cards: play button on hover or focus only, Best match a glyph, Ready a button
+that opens the sources over the current screen (`search/QuickSources.tsx`),
+`refresh` a glyph-only state, attempt marks are glyphs, Modern cards have a
+hairline. Pinned by `cs3/cacheServe.test.mts`, `selectedProvider.test.mts`,
+`playbackFailover.test.mts`, `cardState.test.mts`.
+

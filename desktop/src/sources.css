@@ -4041,7 +4041,10 @@
    when its centre was tapped instead of opening details. Gate on hover. */
 .poster-overlay { pointer-events: none; }
 .poster-card:hover .poster-overlay,
-.poster-card:focus-visible .poster-overlay { pointer-events: auto; }
+.poster-card:focus-within .poster-overlay { pointer-events: auto; }
+@media (hover: none) {
+  .poster-overlay { pointer-events: auto; }
+}
 .play-button-overlay:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
@@ -4696,7 +4699,9 @@
      reads against light artwork rather than vanishing into it. */
   background: rgba(0, 0, 0, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  color: var(--text-muted);
+  /* Always on artwork, so always light text: the theme's muted grey is dark
+     in light mode and made "No sources" unreadable on its dark pill. */
+  color: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(6px);
 }
 .poster-state__label {
@@ -4727,7 +4732,7 @@
 .poster-state--no-sources {
   background: rgba(0, 0, 0, 0.72);
   border-color: rgba(255, 255, 255, 0.22);
-  color: var(--text-muted);
+  color: rgba(255, 255, 255, 0.82);
 }
 .poster-state--failed {
   background: rgba(245, 158, 11, 0.2);
@@ -4740,12 +4745,48 @@
   border-color: rgba(139, 92, 246, 0.45);
   color: #ddd6fe;
 }
-/* Sources already resolved. The quietest of the coloured states on purpose:
-   it is a convenience, not a promise, and links expire. */
+/* Sources the cache will list at once (`electron/cs3/cacheServe.ts`). Easy to
+   find at a glance and still calm: a dark emerald glass with a filled bolt,
+   not a saturated fill. The faint version sat at 35% border on near-black and
+   could not be found on a busy poster (dpn, Dec 19). */
 .poster-state--ready {
-  background: rgba(0, 0, 0, 0.66);
-  border-color: rgba(16, 185, 129, 0.35);
-  color: #a7f3d0;
+  background: rgba(6, 58, 44, 0.82);
+  border-color: rgba(52, 211, 153, 0.6);
+  color: #d1fae5;
+}
+.poster-state--ready svg { color: #6ee7b7; }
+/* The Ready mark is a control: it lists the sources without leaving the grid. */
+.poster-state--action {
+  margin: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.6rem;
+  font-weight: 600;
+  line-height: inherit;
+  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
+}
+.poster-state--action:hover {
+  background: rgba(6, 78, 59, 0.92);
+  border-color: rgba(110, 231, 183, 0.85);
+}
+.poster-state--action:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+/* Links found before, all expired: explains a short wait, so a glyph only. */
+.poster-state--refresh {
+  padding: 0.18rem;
+  background: rgba(0, 0, 0, 0.6);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.72);
+}
+.poster-state--refresh .poster-state__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 /* Finished. No fill at all — it is the least actionable thing a card can say. */
 .poster-state--watched {
@@ -14543,12 +14584,14 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .search-other__thumb img { width: 100%; height: 100%; object-fit: cover; }
 .search-other__thumb:hover, .search-other__thumb:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: 1px; }
 /* What a card's provider answered last time (attemptMark.ts): a dot, never a badge. */
-.poster-attempt { flex: 0 0 auto; width: 0.55rem; height: 0.55rem; margin-left: auto; margin-right: 0.3rem; border-radius: 50%; cursor: help; }
+/* What the card's provider answered: a small glyph, each with its own shape,
+   so nothing depends on telling red from amber from green. */
+.poster-attempt { flex: 0 0 auto; display: inline-flex; align-items: center; margin-left: auto; margin-right: 0.3rem; cursor: help; color: var(--text-subtle); }
 .poster-attempt + .poster-source { margin-left: 0; }
-.poster-attempt--found { background: rgba(74, 222, 128, 0.55); }
-.poster-attempt--empty { background: transparent; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.45); }
-.poster-attempt--wrong { background: #f59e0b; }
-.poster-attempt--error { background: #f87171; }
+.poster-attempt--found { color: var(--status-success); }
+.poster-attempt--empty { color: var(--text-subtle); }
+.poster-attempt--wrong { color: var(--status-warning); }
+.poster-attempt--error { color: var(--status-error); }
 /* Batch download: choose episodes across seasons (EpisodePicker). */
 .episode-picker { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
 .episode-picker__view { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }

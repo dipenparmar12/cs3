@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { Button } from '../ui';
-import { AlertTriangle, Check, Download, DownloadCloud, RotateCcw, Zap } from 'lucide-react';
+import { AlertTriangle, Check, Download, DownloadCloud, RefreshCw, RotateCcw, Zap } from 'lucide-react';
 
 import { CardBadge, badgeLabel } from '../../utils/cardState';
 import { useFlash } from '../../utils/useFlash';
@@ -58,7 +58,12 @@ const ROWS: Array<{ badge: CardBadge; icon: React.ReactNode; meaning: string }> 
   {
     badge: CardBadge.Ready,
     icon: <Zap size={13} aria-hidden />,
-    meaning: 'Sources have already been found, so this should start straight away.',
+    meaning: 'Sources have already been found and will be listed at once. Select the mark to see them.',
+  },
+  {
+    badge: CardBadge.Refresh,
+    icon: <RefreshCw size={13} aria-hidden />,
+    meaning: 'Sources were found before, but their links have expired. Opening it fetches fresh ones first.',
   },
   {
     badge: CardBadge.Watched,
