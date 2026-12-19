@@ -31,6 +31,7 @@ import {
   type SearchUiState,
 } from './searchUiState';
 import { Button, Menu } from '../components/ui';
+import { InfoHint } from '../components/settings/InfoHint';
 import { filterAdultItems, isSensitiveTitle } from '../utils/adultContent';
 import { useAdultMode } from '../utils/useAdultMode';
 import { useCreditsForQuery } from '../components/search/useCreditsForQuery';
@@ -303,24 +304,44 @@ const SourceProgress: React.FC<Pick<SearchViewProps, 'onCancel' | 'onExtend' | '
 
       <div className="search-progress__line">
         {!snapshot.done && <Loader2 size={12} className="spin" />}
+        {/*
+          Two numbers, and only two: how many sources have been checked out of
+          how many. The rest (answered from memory, the last to answer, the
+          ones that could not be reached) was four figures on one line that
+          even a developer did not read (dpn, Dec 19), so it waits behind the
+          ⓘ. Failures are not lost: the ⓘ lists them and "Retry failed sources"
+          stays in the options menu once the search is done.
+        */}
         <span>
           {snapshot.settled} of {snapshot.total} source{snapshot.total === 1 ? '' : 's'} checked
-          {reused > 0 && ` · ${reused} reused`}
         </span>
-        {technical && snapshot.lastSource && !snapshot.done && (
-          <span className="search-progress__last">· {snapshot.lastSource} answered</span>
-        )}
-        {failed.length > 0 && (
-          <span
-            className="search-progress__failed"
-            title={
-              technical
-                ? failed.map((outcome) => `${outcome.name}: ${outcome.error ?? 'failed'}`).join('\n')
-                : `${failed.length} of the places searched could not be reached. The rest still answered.`
-            }
-          >
-            <AlertTriangle size={11} /> {failed.length} failed
-          </span>
+        {(reused > 0 || failed.length > 0 || (technical && snapshot.lastSource)) && (
+          <InfoHint label="Search details">
+            <dl className="search-progress__details">
+              {reused > 0 && (
+                <>
+                  <dt>From memory</dt>
+                  <dd>{reused} source{reused === 1 ? '' : 's'} answered from an earlier search</dd>
+                </>
+              )}
+              {technical && snapshot.lastSource && !snapshot.done && (
+                <>
+                  <dt>Last to answer</dt>
+                  <dd>{snapshot.lastSource}</dd>
+                </>
+              )}
+              {failed.length > 0 && (
+                <>
+                  <dt>Not reached</dt>
+                  <dd>
+                    {technical
+                      ? failed.map((outcome) => `${outcome.name}: ${outcome.error ?? 'failed'}`).join('\n')
+                      : `${failed.length} could not be reached. The rest still answered.`}
+                  </dd>
+                </>
+              )}
+            </dl>
+          </InfoHint>
         )}
         {snapshot.cancelled && <span className="search-progress__last">· stopped</span>}
         {snapshot.cancelled && onExtend && (remaining > 0 || !snapshot.total) && (
