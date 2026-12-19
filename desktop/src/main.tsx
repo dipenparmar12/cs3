@@ -11,6 +11,7 @@ import { ExperienceModeProvider } from './utils/ExperienceModeContext'
 import { AppearanceProvider, initAppearanceBeforePaint } from './theme/AppearanceContext'
 import { ProfileRoot } from './components/profiles/ProfileRoot'
 import { FloatingPlayerWindow } from './components/player/FloatingPlayerWindow'
+import { rendererFailure } from './utils/rendererFailure'
 
 initAppearanceBeforePaint();
 
@@ -19,16 +20,13 @@ const isFloatingPlayerWindow =
   new URLSearchParams(window.location.search).get('floatingPlayer') === '1';
 
 window.addEventListener('error', (event) => {
-  const stack = event.error instanceof Error
-    ? event.error.stack
-    : event.filename ? `    at ${event.filename}:${event.lineno}:${event.colno}` : undefined;
-  if (event.error instanceof Error || event.filename) {
-    void window.cloudstream?.reportRendererError('renderer_exception', stack?.slice(0, 12_000)).catch(() => undefined);
-  }
+  if (event.error == null && !event.filename) return;
+  const { stack, errorName } = rendererFailure(event.error, event);
+  void window.cloudstream?.reportRendererError('renderer_exception', stack, errorName).catch(() => undefined);
 });
 window.addEventListener('unhandledrejection', (event) => {
-  const stack = event.reason instanceof Error ? event.reason.stack : undefined;
-  void window.cloudstream?.reportRendererError('renderer_rejection', stack?.slice(0, 12_000)).catch(() => undefined);
+  const { stack, errorName } = rendererFailure(event.reason);
+  void window.cloudstream?.reportRendererError('renderer_rejection', stack, errorName).catch(() => undefined);
 });
 
 /**
