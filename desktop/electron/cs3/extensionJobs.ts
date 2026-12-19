@@ -123,11 +123,12 @@ export const JOB_CONCURRENCY_CHOICES: readonly number[] = Array.from(
 );
 
 /**
- * The short list the Updates tab offers, with the current count added when it
- * was set to something else in Settings, so the menu always shows the pick.
+ * The short list the Updates tab's settings menu offers (it shares that menu,
+ * so five rows), with the current count added when it was set to something
+ * else in Settings, so the menu always shows the pick. Settings offers 1–20.
  */
 export function quickConcurrencyChoices(current: number): number[] {
-  const picks = new Set([1, 2, 3, DEFAULT_JOB_CONCURRENCY, 10, 15, MAX_JOB_CONCURRENCY]);
+  const picks = new Set([1, 3, DEFAULT_JOB_CONCURRENCY, 10, MAX_JOB_CONCURRENCY]);
   picks.add(clampJobConcurrency(current));
   return [...picks].sort((a, b) => a - b);
 }

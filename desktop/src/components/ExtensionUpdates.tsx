@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronUp,
   Check,
-  ChevronsUpDown,
   EyeOff,
   RotateCcw,
   Settings2,
@@ -21,9 +20,10 @@ import type {
 } from '../../electron/cs3/extensionUpdater';
 import { describeError } from '../utils/errors';
 import { useAdultState } from '../utils/useAdultMode';
-import { clampJobConcurrency, quickConcurrencyChoices } from '../../electron/cs3/extensionJobs';
+import { DEFAULT_JOB_CONCURRENCY, clampJobConcurrency, quickConcurrencyChoices } from '../../electron/cs3/extensionJobs';
 import { JobRow } from './extensions/JobsTray';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
+import type { UpdateCounts } from './extensions/updateCounts';
 import { ProgressBar } from './extensions/primitives';
 import { Button, DataTable, Menu, Switch } from './ui';
 
@@ -65,7 +65,7 @@ const MODE_LABEL: Record<UpdateMode, string> = {
   manual: 'Only when I check',
 };
 
-/** "1 at a time", "5 at a time": the trigger's label and each menu row's. */
+/** "1 at a time", "5 at a time": each row of the Update settings menu. */
 function atATime(count: number): string {
   return `${count} at a time`;
 }
@@ -77,10 +77,19 @@ export interface StatusMessage {
 
 export interface ExtensionUpdatesProps {
   onUpdated?: () => void;
-  onCountsChange?: (counts: { pending: number; ignored: number; failed: number }) => void;
+  onCountsChange?: (counts: UpdateCounts) => void;
 }
 
 export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, onCountsChange }) => {
+  /*
+   * The screen may hand over new callbacks on every render (inline arrows).
+   * Effects here call the newest one through a ref and never re-run because
+   * its identity changed: a report that re-ran on every render, and set the
+   * screen's state, looped until React stopped it (updateCounts.ts).
+   */
+  const callbacks = useRef({ onUpdated, onCountsChange });
+  callbacks.current = { onUpdated, onCountsChange };
+  const updated = useCallback(() => callbacks.current.onUpdated?.(), []);
   const [updates, setUpdates] = useState<AvailableUpdate[]>([]);
   const [ignoredUpdates, setIgnoredUpdates] = useState<Record<string, IgnoredExtensionUpdate>>({});
   const [notices, setNotices] = useState<ExtensionNotice[]>([]);
@@ -192,7 +201,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             .catch(() => {});
           fetchIgnored();
           fetchSettings();
-          onUpdated?.();
+          updated();
           break;
         }
         case 'extension:repositoriesSynced': {
@@ -204,14 +213,14 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               isError: false,
             });
           }
-          onUpdated?.();
+          updated();
           break;
         }
         default:
           break;
       }
     });
-  }, [api, onUpdated, fetchIgnored, fetchSettings]);
+  }, [api, updated, fetchIgnored, fetchSettings]);
 
   const check = useCallback(async () => {
     if (!api) return;
@@ -236,7 +245,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         addedRepoCount > 0
           ? ` · ${addedRepoCount} new ${addedRepoCount === 1 ? 'repository' : 'repositories'} added`
           : '';
-      if (addedRepoCount > 0) onUpdated?.();
+      if (addedRepoCount > 0) updated();
       setMessage(
         response.result.warnings?.length
           ? { text: `The check was incomplete. ${nonIgnoredCount} updates found${addedSuffix}. Try checking again.`, isError: true }
@@ -254,7 +263,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       setChecking(false);
       setMessage({ text: `Check failed: ${describeError(err)}`, isError: true });
     }
-  }, [api, fetchIgnored, onUpdated]);
+  }, [api, fetchIgnored, updated]);
 
   const updateJobs = useMemo(
     () => jobs.snapshot.jobs.filter((job) => job.kind === 'update'),
@@ -278,15 +287,17 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     for (const job of settled) seenJobs.current.add(job.id);
     if (settled.some(job => job.state === 'done')) {
       void api?.getCachedExtensionUpdates().then(setUpdates).catch(() => {});
-      onUpdated?.();
+      updated();
     }
     fetchIgnored();
-  }, [api, updateJobs, onUpdated, fetchIgnored]);
+  }, [api, updateJobs, updated, fetchIgnored]);
 
   const isUpdating = (internalName: string) => updating.some(job => job.target === 'ext:' + internalName);
+  // Reported when a number changes; never because the screen's callback is a new function.
+  const pendingCount = waiting.length + updating.length;
   useEffect(() => {
-    onCountsChange?.({ pending: waiting.length + updating.length, ignored: ignoredList.length, failed: failed.length });
-  }, [waiting.length, updating.length, ignoredList.length, failed.length, onCountsChange]);
+    callbacks.current.onCountsChange?.({ pending: pendingCount, ignored: ignoredList.length, failed: failed.length });
+  }, [pendingCount, ignoredList.length, failed.length]);
   const enqueueUpdates = useCallback(
     (targets: Array<{ internalName: string; name?: string }>) =>
       jobs.enqueue(
@@ -368,13 +379,13 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       try {
         setSettings(await api.saveUpdateSettings(patch));
         if ('syncCommunityDirectory' in patch || 'autoAddRepositories' in patch) {
-          onUpdated?.();
+          updated();
         }
       } catch (err) {
         setMessage({ text: `Could not save settings: ${describeError(err)}`, isError: true });
       }
     },
-    [api, onUpdated]
+    [api, updated]
   );
 
   /*
@@ -443,7 +454,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               <Menu
                 label="Update settings"
                 trigger={(props) => (
-                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" title="Update mode and automation" />
+                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" title="Update mode, how many at once, and automation" />
                 )}
                 items={[
                   ...(['automatic', 'notify', 'manual'] as const).map((choice) => ({
@@ -478,45 +489,24 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                         autoAddRepositories: settings.autoAddRepositories === false,
                       }),
                   },
+                  /*
+                   * How many update side by side. Most people never change it,
+                   * so it waits in this menu rather than on the bar; one stored
+                   * value with Settings → Sources → Extensions, and the queue
+                   * takes a change at once, mid-run too.
+                   */
+                  ...quickConcurrencyChoices(concurrency).map((count, index) => ({
+                    heading: index === 0 ? 'Updates at the same time' : undefined,
+                    separatorBefore: index === 0,
+                    label: atATime(count),
+                    description:
+                      count === 1 ? 'One by one' : count === DEFAULT_JOB_CONCURRENCY ? 'Default' : undefined,
+                    icon: count === concurrency ? Check : undefined,
+                    onSelect: () => void changeSettings({ concurrency: count }),
+                  })),
                 ]}
               />
             </>
-          )}
-          {settings && (
-            /*
-             * How many update side by side: a quiet text button just before
-             * Update all, so the two read together ("5 at a time · Update
-             * all"), since most people never change it. One stored value with
-             * Settings → Sources; the queue takes a change at once, mid-run too.
-             */
-            <Menu
-              label="Updates at the same time"
-              header={
-                <span className="ext-updates__parallel-head">
-                  <strong>Updates at the same time</strong>
-                  <span>Lowering it lets the ones already running finish. Also in Settings → Sources.</span>
-                </span>
-              }
-              trigger={(props) => (
-                <Button
-                  {...props}
-                  size="compact"
-                  variant="ambient"
-                  className="ext-updates__parallel"
-                  aria-label={`Updates at the same time: ${concurrency}`}
-                  title="How many extensions update at the same time"
-                >
-                  {atATime(concurrency)}
-                  <ChevronsUpDown size={12} aria-hidden />
-                </Button>
-              )}
-              items={quickConcurrencyChoices(concurrency).map((count) => ({
-                label: count === 1 ? `${atATime(1)} (one by one)` : atATime(count),
-                // A trailing tick, so the counts stay in one column.
-                trailing: count === concurrency ? <Check size={14} aria-label="Current" /> : undefined,
-                onSelect: () => void changeSettings({ concurrency: count }),
-              }))}
-            />
           )}
           {queued.length > 0 && (
             <Button size="compact" variant="ambient" onClick={() => void jobs.cancelQueued('updates')}>
