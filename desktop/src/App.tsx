@@ -34,6 +34,9 @@ import { RegionOnboarding } from './components/regions/RegionOnboarding';
 import { AdultSessionPrompt } from './components/AdultSessionPrompt';
 import { ExtensionUpdateNotice } from './components/extensions/ExtensionUpdateNotice';
 import { BatchTray } from './components/downloads/BatchTray';
+import { SearchSessionsTray } from './components/search/SearchSessionsTray';
+import { useSearchSessions } from './components/search/useSearchSessions';
+import { findSameSearch, sameQuery, shouldKeep } from './components/search/searchSessions';
 import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
@@ -253,6 +256,18 @@ export const App: React.FC = () => {
    * same scroll container.
    */
   const [searchUi, setSearchUi] = useState<SearchUiState>(EMPTY_SEARCH_UI);
+  /**
+   * Searches the viewer moved past, still running in the Searches window
+   * (concurrent search sessions, Dec 19). The search screen shows one search,
+   * the one in `search`; starting another sets that one aside here rather than
+   * stopping it, and opening one from the window swaps the two.
+   */
+  const sessions = useSearchSessions();
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  /** The search on the full screen as last drawn, read when it is set aside. */
+  const onScreenSearch = useRef({ search, searchQuery, searchUi, searchError, startedAt: 0 });
+  onScreenSearch.current = { ...onScreenSearch.current, search, searchQuery, searchUi, searchError };
   // The home row opened with "Show all" — held here for `searchUi`'s reason.
   const [homeCategory, setHomeCategory] = useState<HomeCategoryState | null>(null);
   /** The main scroller, so returning from a title lands where you left. */
@@ -761,6 +776,8 @@ export const App: React.FC = () => {
     // id: a cancelled provider can still answer after the user has moved on, and
     // its results belong to a query that is no longer on screen.
     const disposeSearch = window.cloudstream?.onSearchUpdate((snapshot) => {
+      // A search set aside in the Searches window takes its own snapshots.
+      if (sessionsRef.current.route(snapshot)) return;
       setSearch((current) => (current && current.id === snapshot.id ? snapshot : current));
     });
 
@@ -1179,6 +1196,62 @@ export const App: React.FC = () => {
   }, [handleOpenLocalFile, handleOpenTorrentFiles, handleOpenMagnet]);
 
   /**
+   * Takes the search off the full screen before something else goes there.
+   *
+   * Kept running in the Searches window when it is worth coming back to
+   * (`shouldKeep`), stopped otherwise: the main process no longer stops the
+   * previous search by itself, so a search that is not kept must be stopped
+   * here. `nextQuery` is what replaces it; null for a swap the viewer asked
+   * for, which keeps anything with results or still running.
+   */
+  const setAsideSearch = useCallback((nextQuery: string | null) => {
+    const current = onScreenSearch.current;
+    const snapshot = current.search;
+    if (!snapshot) return;
+    const keep = nextQuery === null
+      ? shouldKeep({ snapshot, startedAt: 0 }, '\u0000', Number.POSITIVE_INFINITY)
+      : shouldKeep({ snapshot, startedAt: current.startedAt }, nextQuery, Date.now());
+    if (keep) {
+      sessionsRef.current.keep({
+        key: snapshot.id,
+        snapshot,
+        query: current.searchQuery || snapshot.query,
+        options: lastQuery.current?.options,
+        ui: current.searchUi,
+        error: current.searchError,
+        startedAt: current.startedAt,
+      });
+    } else if (!snapshot.done && !snapshot.id.startsWith('saved:')) {
+      void window.cloudstream?.cancelSearch(snapshot.id);
+    }
+    // Set aside: a snapshot arriving before the next search's must not land on screen.
+    onScreenSearch.current = { ...current, search: null };
+  }, []);
+
+  /**
+   * Brings a search from the Searches window to the full screen, with its
+   * results, filters and progress as it had them. The search that was there
+   * takes its place in the window.
+   */
+  const openKeptSearch = useCallback((key: string) => {
+    const entry = sessionsRef.current.take(key);
+    if (!entry) return;
+    setAsideSearch(null);
+    lastQuery.current = { query: entry.snapshot.query, options: entry.options };
+    onScreenSearch.current.startedAt = entry.startedAt;
+    setPeopleSearch(null);
+    setTrailerSearch(null);
+    setSavedView(null);
+    setSearchQuery(entry.query);
+    setSearch(entry.snapshot);
+    setSearchUi(entry.ui);
+    setSearchError(entry.error);
+    resetScreen('search');
+    switchTab('search');
+    scrollAfterPaint(0);
+  }, [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]);
+
+  /**
    * Opens a search. Returns as soon as it has started, not when it has finished.
    *
    * The awaited call only carries the opening snapshot — which sources are being
@@ -1196,6 +1269,18 @@ export const App: React.FC = () => {
     }
     // Providers picked with "Search with" ride on the request, never on the saved scope.
     options = withSessionPick(options, getSessionPick());
+    // The same question as a search still running in the Searches window:
+    // bring that one back rather than asking every source twice.
+    const onScreen = onScreenSearch.current.search;
+    const same = findSameSearch(sessionsRef.current.kept, query, options);
+    if (same && !(onScreen && sameQuery(onScreen.query, query))) {
+      openKeptSearch(same.key);
+      return;
+    }
+    // The search on screen keeps running in the Searches window, unless it is
+    // this one asked again, found nothing, or was corrected before it found anything.
+    setAsideSearch(query);
+    onScreenSearch.current.startedAt = Date.now();
     lastQuery.current = { query, options };
     setPeopleSearch(null);
     setTrailerSearch(null);
@@ -1214,7 +1299,9 @@ export const App: React.FC = () => {
 
     if (!window.cloudstream) return;
     try {
-      const response = await window.cloudstream.startSearch(query, options);
+      // `concurrent`: the search set aside above keeps running; one that was
+      // not kept was stopped there.
+      const response = await window.cloudstream.startSearch(query, { ...options, concurrent: true });
       if (response.snapshot) {
         setSearch(response.snapshot);
         // An IMDb link comes back searched as the title it names; say so.
@@ -1224,7 +1311,7 @@ export const App: React.FC = () => {
     } catch (err) {
       setSearchError(describeError(err));
     }
-  }, [handleShareLink, resetScreen, switchTab, scrollAfterPaint]);
+  }, [handleShareLink, resetScreen, switchTab, scrollAfterPaint, setAsideSearch, openKeptSearch]);
   handleSearchRef.current = (query) => void handleSearch(query);
 
   /**
@@ -1253,6 +1340,7 @@ export const App: React.FC = () => {
     try {
       const { snapshot, error } = await window.cloudstream.startSearch(search.query, {
         extend: { id: search.id, count },
+        concurrent: true,
       });
       if (snapshot?.id === search.id) {
         // Joined the running search: only the counts move.
@@ -1295,7 +1383,7 @@ export const App: React.FC = () => {
   /** Enter with only people or studio chips: no provider search runs, only the lookup. */
   const handleSearchPeople = useCallback(
     async (query: string, categories: SearchCategory[]) => {
-      if (search && !search.done) await window.cloudstream?.cancelSearch(search.id);
+      setAsideSearch(query);
       setSearch(null);
       setSavedView(null);
       setSearchError(null);
@@ -1306,13 +1394,13 @@ export const App: React.FC = () => {
       switchTab('search');
       scrollAfterPaint(0);
     },
-    [search, resetScreen, switchTab, scrollAfterPaint]
+    [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]
   );
 
   /** Enter with only the Trailers chip: no provider search runs, only trailer discovery across public platforms. */
   const handleSearchTrailers = useCallback(
     async (query: string, categories: SearchCategory[]) => {
-      if (search && !search.done) await window.cloudstream?.cancelSearch(search.id);
+      setAsideSearch(query);
       setSearch(null);
       setSavedView(null);
       setSearchError(null);
@@ -1323,7 +1411,7 @@ export const App: React.FC = () => {
       switchTab('search');
       scrollAfterPaint(0);
     },
-    [search, resetScreen, switchTab, scrollAfterPaint]
+    [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]
   );
 
   const hasSearchResults = Boolean(
@@ -1342,6 +1430,7 @@ export const App: React.FC = () => {
   const handleOpenSavedSearch = useCallback(async (id: string) => {
     const saved = await window.cloudstream?.getSavedSearch?.(id);
     if (!saved) return;
+    setAsideSearch(saved.query);
     lastQuery.current = {
       query: saved.query,
       options: saved.providers.length > 0 ? { providers: saved.providers } : undefined,
@@ -1379,7 +1468,24 @@ export const App: React.FC = () => {
     setSavedView({ id: saved.id, savedAt: saved.savedAt });
     switchTab('search');
     scrollAfterPaint(0);
-  }, [resetScreen, switchTab, scrollAfterPaint]);
+  }, [resetScreen, switchTab, scrollAfterPaint, setAsideSearch]);
+
+  /**
+   * The search on screen asks its sources first while others run in the
+   * Searches window. Only while it is on screen: off it, they share alike.
+   */
+  const focusedSearch = activeTab === 'search' && search && !search.done && !search.id.startsWith('saved:') ? search.id : null;
+  useEffect(() => {
+    void window.cloudstream?.focusSearch?.(focusedSearch);
+  }, [focusedSearch]);
+
+  // Searches set aside under one privacy mode do not carry into the other.
+  const privacyAtMount = useRef(incognito);
+  useEffect(() => {
+    if (privacyAtMount.current === incognito) return;
+    privacyAtMount.current = incognito;
+    sessionsRef.current.clear();
+  }, [incognito]);
 
   /** Keeps the live search's results to reopen later. */
   const handleSaveSearch = useCallback(async (): Promise<boolean> => {
@@ -2992,6 +3098,18 @@ export const App: React.FC = () => {
         held={playerInFront || activeTab === 'downloads'}
         hide={hideAdultBatch}
         onOpenDownloads={() => switchTab('downloads')}
+      />
+
+      {/* Searches set aside keep running here, on every screen; the one on the
+          search screen joins the list while another screen is showing. */}
+      <SearchSessionsTray
+        sessions={sessions}
+        onScreen={activeTab !== 'search' && search && !savedView ? { snapshot: search, query: searchQuery || search.query } : null}
+        held={playerInFront}
+        onOpen={openKeptSearch}
+        onOpenOnScreen={() => switchTab('search')}
+        onStopOnScreen={() => void handleCancelSearch()}
+        onSelectMedia={handleSelectMedia}
       />
 
       {/* Dismissed by clicking it, because it reports something the viewer

@@ -47,3 +47,41 @@ export function parseTrayOffset(raw: string | null | undefined): TrayOffset | nu
   }
   return null;
 }
+
+/** A window the viewer resized: its width and its body's height, in pixels. */
+export interface TraySize {
+  width: number;
+  height: number;
+}
+
+export const TRAY_SIZE_LIMITS = { minWidth: 300, maxWidth: 760, minHeight: 140, maxHeight: 720 } as const;
+
+/**
+ * The size after dragging the top-left grip by (dx, dy) from where the drag
+ * started. The window is anchored to the bottom-right, so moving the grip
+ * left or up makes it larger. Kept within the limits and within `viewport`
+ * (less a margin), so a window can never be dragged larger than the app.
+ */
+export function resizeTray(start: TraySize, dx: number, dy: number, viewport: Size, chrome = 0): TraySize {
+  const { minWidth, maxWidth, minHeight, maxHeight } = TRAY_SIZE_LIMITS;
+  const widest = Math.max(minWidth, Math.min(maxWidth, viewport.width - 2 * TRAY_MARGIN));
+  const tallest = Math.max(minHeight, Math.min(maxHeight, viewport.height - 2 * TRAY_MARGIN - chrome));
+  const clamp = (value: number, min: number, max: number) =>
+    Math.round(Math.min(Math.max(Number.isFinite(value) ? value : min, min), max));
+  return { width: clamp(start.width - dx, minWidth, widest), height: clamp(start.height - dy, minHeight, tallest) };
+}
+
+/** A saved size, or null when nothing usable was saved. */
+export function parseTraySize(raw: string | null | undefined): TraySize | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<TraySize>;
+    if (typeof value?.width === 'number' && typeof value?.height === 'number'
+      && Number.isFinite(value.width) && Number.isFinite(value.height)) {
+      return { width: value.width, height: value.height };
+    }
+  } catch {
+    // An old or hand-edited value: the window opens at its usual size.
+  }
+  return null;
+}

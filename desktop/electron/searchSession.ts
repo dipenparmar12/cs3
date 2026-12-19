@@ -86,6 +86,11 @@ export interface SearchSnapshot {
   cancelled: boolean;
   /** Present once done with nothing to show; explains why. */
   emptyReason?: string;
+  /**
+   * Stopped by the app, not the viewer: newer searches needed the room
+   * (`MAX_RUNNING_SEARCHES`). Resume carries on from where it stopped.
+   */
+  stoppedForRoom?: boolean;
 }
 
 interface SessionDependencies {
@@ -120,6 +125,12 @@ interface SessionDependencies {
    * JVM round trip. Per launch, never persisted: an update may add search.
    */
   searchUnsupported?: Map<string, string>;
+  /**
+   * True while this search is the one the viewer is looking at. Its provider
+   * requests go to the front of the shared queue, ahead of searches still
+   * running in the Searches window.
+   */
+  isForeground?: (id: string) => boolean;
 }
 
 interface SearchAnswer {
@@ -139,8 +150,21 @@ function fresh(answer: SearchAnswer): boolean {
 /** Free-text title search against indexers caps out well below source discovery. */
 const INDEXER_TITLE_LIMIT = 40;
 
-/** Finished sessions kept around so a late `cancel` is a no-op, not an error. */
-const RETAINED_SESSIONS = 8;
+/**
+ * Finished sessions kept around so a late `cancel` is a no-op, not an error,
+ * and so a search waiting in the Searches window can still be continued.
+ */
+const RETAINED_SESSIONS = 16;
+
+/**
+ * How many searches run at once (concurrent search sessions, Dec 19).
+ *
+ * They share one pool of provider requests (`ProviderSearchQueue`, sized by
+ * the provider concurrency setting), so this bounds the work queued behind
+ * it rather than the load on any site. Starting one more stops the oldest
+ * running search that is not on screen; it keeps its results and can resume.
+ */
+export const MAX_RUNNING_SEARCHES = 4;
 const AUTOMATIC_SEARCH_MS = 45_000;
 
 /**
@@ -175,6 +199,7 @@ export class SearchSession {
   private scopeReport: SearchScopeReport = GLOBAL_SCOPE_REPORT;
   private finished = false;
   private cancelled = false;
+  private stoppedForRoom = false;
   private emptyReason: string | undefined;
   private emitTimer: NodeJS.Timeout | null = null;
   private emittedCollectedCount = 0;
@@ -230,9 +255,10 @@ export class SearchSession {
     return this.snapshot();
   }
 
-  public cancel(): SearchSnapshot {
+  public cancel(reason?: 'room'): SearchSnapshot {
     if (!this.finished) {
       this.cancelled = true;
+      this.stoppedForRoom = reason === 'room';
       this.finished = true;
       this.controller.abort();
       // Sources still in flight stay `pending`: they were neither asked to stop
@@ -545,12 +571,14 @@ export class SearchSession {
       if (this.revision(outcome.provider) !== revisions.get(outcome.provider) || !this.belongsToViewer) return;
       this.record(outcome.provider, outcome.provider, 'provider', outcome.results, outcome);
     };
+    // Read at every request, so a search brought into view moves up at once.
+    const front = () => this.deps.isForeground?.(this.id) ?? false;
     await Promise.all([
-      extensions.length && plugins.searchEach(this.query, extensions, record, signal, { ranked: true }),
+      extensions.length && plugins.searchEach(this.query, extensions, record, signal, { ranked: true, front }),
       natives.length && plugins.searchQueue.each(
         this.query, natives,
         { adult: this.adult, revision: () => this.deps.natives.searchRevision,
-          enabled: (name) => this.deps.natives.enabledProviderNames().includes(name) },
+          enabled: (name) => this.deps.natives.enabledProviderNames().includes(name), front },
         (name, sharedSignal) => this.runNativeProvider(name, sharedSignal), record, signal,
       ),
     ]);
@@ -733,6 +761,7 @@ export class SearchSession {
       done: this.finished,
       cancelled: this.cancelled,
       ...(this.emptyReason ? { emptyReason: this.emptyReason } : {}),
+      ...(this.stoppedForRoom ? { stoppedForRoom: true } : {}),
     };
   }
 
@@ -861,13 +890,28 @@ function webPageRow(pageUrl: string): SearchResponse[] {
 export class SearchSessionManager {
   private sessions = new Map<string, SearchSession>();
   private current: SearchSession | null = null;
+  /** The search on the viewer's screen; its requests go first. */
+  private foregroundId: string | null = null;
   private notifier: ((snapshot: SearchSnapshot) => void) | null = null;
   private nextId = 1;
 
   private deps: Omit<SessionDependencies, 'notify'>;
 
   constructor(deps: Omit<SessionDependencies, 'notify'>) {
-    this.deps = { ...deps, searchUnsupported: deps.searchUnsupported ?? new Map<string, string>() };
+    this.deps = {
+      ...deps,
+      searchUnsupported: deps.searchUnsupported ?? new Map<string, string>(),
+      isForeground: (id) => id === this.foregroundId,
+    };
+  }
+
+  /**
+   * The viewer brought this search into view (from the Searches window), so
+   * its remaining provider requests go ahead of the others'. An unknown id
+   * clears it: nothing on screen is running.
+   */
+  public focus(id: string | null): void {
+    this.foregroundId = id && this.sessions.has(id) ? id : null;
   }
 
   public setNotifier(notifier: (snapshot: SearchSnapshot) => void): void {
@@ -880,7 +924,9 @@ export class SearchSessionManager {
     // instead of cancelling it and starting over.
     const running = options.extend ? this.sessions.get(options.extend.id) : undefined;
     const count = options.extend?.count;
-    if (running?.isRunning && running === this.current && running.query === query && running.belongsToViewer &&
+    // Any running search, not only the newest: with several running, the one
+    // on screen may have been started before the ones in the Searches window.
+    if (running?.isRunning && running.query === query && running.belongsToViewer &&
       (count === 'all' || count === 'scroll' || (typeof count === 'number' && (PROVIDER_BATCH_OPTIONS as readonly number[]).includes(count)))) {
       return running.widen(count);
     }
@@ -890,7 +936,14 @@ export class SearchSessionManager {
       || ![...PROVIDER_BATCH_OPTIONS, 'all', 'retry', 'scroll', 'resume'].includes(options.extend.count))) {
       throw new Error('That search is no longer available. Run it again to use the current sources.');
     }
-    this.current?.cancel();
+    // A continuation replaces only the search it continues; a concurrent
+    // search replaces nothing. Anything else is the old single search box.
+    if (options.extend && previous !== this.current) {
+      // Left alone: another search is on screen.
+    } else if (!options.concurrent) {
+      this.current?.cancel();
+    }
+    if (options.concurrent || options.extend) this.makeRoom(previous);
 
     const id = `search-${this.nextId++}`;
     const session = new SearchSession(id, query, options, {
@@ -900,8 +953,31 @@ export class SearchSessionManager {
 
     this.sessions.set(id, session);
     this.current = session;
+    // A new search, or a continuation of the one on screen, is what the viewer is looking at.
+    if (!options.extend || this.foregroundId === previous?.id || this.foregroundId === null) this.foregroundId = id;
     this.sweep();
     return session.begin();
+  }
+
+  /** Running searches, oldest first. */
+  public running(): SearchSession[] {
+    return [...this.sessions.values()].filter((session) => !session.isFinished && session.belongsToViewer);
+  }
+
+  /**
+   * Stops the oldest running searches until one more fits under
+   * `MAX_RUNNING_SEARCHES`. Never the one on screen, never the one being
+   * continued; each keeps its results and says it was stopped for room.
+   */
+  private makeRoom(keep?: SearchSession): void {
+    const running = this.running();
+    let excess = running.length - (MAX_RUNNING_SEARCHES - 1);
+    for (const session of running) {
+      if (excess <= 0) break;
+      if (session === keep || session.id === this.foregroundId) continue;
+      session.cancel('room');
+      excess--;
+    }
   }
 
   public cancel(id: string): SearchSnapshot | null {
@@ -912,8 +988,10 @@ export class SearchSessionManager {
   }
 
   public clearSession(): void {
-    this.current?.cancel();
+    // Every running search, not only the newest: they all belong to the viewer leaving.
+    for (const session of this.sessions.values()) session.cancel();
     this.current = null;
+    this.foregroundId = null;
     this.sessions.clear();
   }
 
@@ -944,7 +1022,7 @@ export class SearchSessionManager {
   private sweep(): void {
     if (this.sessions.size <= RETAINED_SESSIONS) return;
     for (const [id, session] of this.sessions) {
-      if (session.isFinished && id !== this.current?.id) this.sessions.delete(id);
+      if (session.isFinished && id !== this.current?.id && id !== this.foregroundId) this.sessions.delete(id);
       if (this.sessions.size <= RETAINED_SESSIONS) break;
     }
   }

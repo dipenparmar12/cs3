@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { clampTrayOffset, DEFAULT_TRAY_OFFSET, dragTrayOffset, parseTrayOffset } from './trayPosition.ts';
+import { clampTrayOffset, DEFAULT_TRAY_OFFSET, dragTrayOffset, parseTrayOffset, parseTraySize, resizeTray, TRAY_SIZE_LIMITS } from './trayPosition.ts';
 
 const viewport = { width: 1200, height: 800 };
 const tray = { width: 400, height: 300 };
@@ -38,4 +38,21 @@ test('only a usable saved offset is read back', () => {
   assert.equal(parseTrayOffset('not json'), null);
   assert.equal(parseTrayOffset('{"right":"40"}'), null);
   assert.deepEqual(clampTrayOffset(DEFAULT_TRAY_OFFSET, tray, viewport), DEFAULT_TRAY_OFFSET);
+});
+
+test('a resized window grows when its top-left grip moves out, within limits and the app', () => {
+  const viewport = { width: 1280, height: 800 };
+  assert.deepEqual(resizeTray({ width: 400, height: 300 }, -100, -50, viewport), { width: 500, height: 350 });
+  assert.deepEqual(resizeTray({ width: 400, height: 300 }, 300, 400, viewport), { width: TRAY_SIZE_LIMITS.minWidth, height: TRAY_SIZE_LIMITS.minHeight });
+  assert.deepEqual(resizeTray({ width: 400, height: 300 }, -2000, -2000, viewport), { width: TRAY_SIZE_LIMITS.maxWidth, height: TRAY_SIZE_LIMITS.maxHeight });
+  // A small app window caps it at the window, less the margin and the title bar.
+  assert.deepEqual(resizeTray({ width: 400, height: 300 }, -2000, -2000, { width: 600, height: 500 }, 40), { width: 584, height: 444 });
+  assert.deepEqual(resizeTray({ width: Number.NaN, height: 300 }, 0, 0, viewport), { width: TRAY_SIZE_LIMITS.minWidth, height: 300 });
+});
+
+test('a saved size is read back only when it is two numbers', () => {
+  assert.deepEqual(parseTraySize('{"width":420,"height":260}'), { width: 420, height: 260 });
+  assert.equal(parseTraySize(null), null);
+  assert.equal(parseTraySize('{"width":"420"}'), null);
+  assert.equal(parseTraySize('not json'), null);
 });
