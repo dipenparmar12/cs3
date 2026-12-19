@@ -167,3 +167,35 @@ export interface CommunityState {
 export type RateResult =
   | { ok: true; recorded: 'local' | 'local-and-queued' }
   | { ok: false; reason: 'already-rated' | 'invalid' | 'private' };
+
+/**
+ * Where the viewer's own thumbs put a provider (dpn, Dec 19).
+ *
+ * `penalised` is asked after every neutral provider and `liked` before them,
+ * in every search order (scored, unscored and shuffled), behind the viewer's
+ * pins and ahead of their blocks. `null` is neutral: one thumbs-down on its
+ * own is a warning, not a demotion. See `cs3/community/viewerStanding.ts`.
+ */
+export type ViewerTier = 'liked' | 'penalised';
+
+/** One provider's standing from this viewer's thumbs, after fading. */
+export interface ViewerStanding {
+  provider: string;
+  tier: ViewerTier | null;
+  /** Faded thumbs-down minus faded thumbs-up. Positive is a penalty. */
+  points: number;
+  /** Faded counts, as the ranking criterion scores them. */
+  fadedUp: number;
+  fadedDown: number;
+  /** Thumbs still remembered, unfaded, for wording ("down on 3 titles"). */
+  up: number;
+  down: number;
+  lastVoteAt?: number;
+  /** With no new thumbs, when the tier lapses back to neutral. */
+  lapsesAt?: number;
+}
+
+/** The answer to setting, changing or clearing one title's thumbs. */
+export type VoteResult =
+  | { ok: true; vote: 'up' | 'down' | null; standing: ViewerStanding }
+  | { ok: false; reason: 'invalid' | 'private' };
