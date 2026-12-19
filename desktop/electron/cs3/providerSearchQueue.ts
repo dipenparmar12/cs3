@@ -22,7 +22,13 @@ export class ProviderSearchQueue {
   async each(
     query: string,
     names: string[],
-    context: { adult: boolean; revision: (name: string) => string; enabled?: (name: string) => boolean },
+    context: {
+      adult: boolean;
+      revision: (name: string) => string;
+      enabled?: (name: string) => boolean;
+      /** True while the caller is the search on screen; read at every request. */
+      front?: () => boolean;
+    },
     search: (name: string, signal: AbortSignal) => Promise<ProviderSearchOutcome | null>,
     onProvider: (answer: ProviderSearchOutcome) => void | Promise<void>,
     signal?: AbortSignal,
@@ -38,8 +44,8 @@ export class ProviderSearchQueue {
         const answer = await this.shared.run(
           key, '', () => true,
           (_, sharedSignal) => this.slots.run('search', async () =>
-            sharedSignal.aborted || !current() ? null : search(name, sharedSignal)
-          ),
+            sharedSignal.aborted || !current() ? null : search(name, sharedSignal),
+          { front: context.front?.() ?? false }),
           { signal },
         );
         if (answer && !signal?.aborted && current()) await onProvider(answer);

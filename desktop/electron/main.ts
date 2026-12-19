@@ -2956,6 +2956,16 @@ ipcMain.handle('search:cancel', async (_, id: string) => {
 });
 
 /**
+ * The search the viewer is looking at, when several run at once: its provider
+ * requests go ahead of those of searches waiting in the Searches window. Null
+ * when the screen shows none of them.
+ */
+ipcMain.handle('search:focus', async (_, id: unknown) => {
+  contentService.getSearches().focus(typeof id === 'string' ? id : null);
+  return { ok: true };
+});
+
+/**
  * The fan-out behind the search box, so a superseded one can be dropped.
  *
  * One controller, not a map: a search box has exactly one current query, and
