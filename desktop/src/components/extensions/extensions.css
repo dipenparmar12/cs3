@@ -786,12 +786,6 @@
 .ext-updates__meta { font-size: 0.72rem; color: var(--text-subtle); }
 .ext-updates__actions, .ext-updates__row-actions { display: inline-flex; align-items: center; gap: 0.35rem; }
 .ext-updates__auto { display: inline-flex; align-items: center; padding: 0 0.35rem; font-size: 0.78rem; color: var(--text-muted); }
-/* How many update at once: an ambient button, muted until pointed at, like the schedule beside it. */
-.ext-updates__parallel.btn { gap: 0.3rem; font-size: 0.78rem; font-weight: 500; font-variant-numeric: tabular-nums; }
-.ext-updates__parallel.btn[aria-expanded='true'] { background: var(--control-ambient-hover); color: var(--text-main); }
-.ext-updates__parallel svg { color: var(--text-subtle); }
-.ext-updates__parallel-head { display: flex; flex-direction: column; gap: 0.15rem; max-width: 15rem; font-size: 0.72rem; color: var(--text-subtle); }
-.ext-updates__parallel-head strong { font-size: 0.78rem; font-weight: 600; color: var(--text-main); }
 .ext-updates__prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 0.5rem 0.9rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .ext-updates__pref { display: inline-flex; align-items: center; font-size: 0.76rem; color: var(--text-muted); }
 .ext-updates__message, .ext-updates__notice { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.78rem; color: var(--text-muted); }
