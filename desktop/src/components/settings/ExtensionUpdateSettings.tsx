@@ -19,7 +19,7 @@ const OPTIONS = JOB_CONCURRENCY_CHOICES.map((count) => ({
 
 /**
  * Settings → Sources → Extensions: how many extensions install or update side
- * by side. The same stored value as the Updates tab's "5 at a time" button,
+ * by side. The same stored value as the Updates tab's Update settings menu,
  * so changing either changes both; the queue takes a change at once.
  */
 export const ExtensionUpdateSettings: React.FC = () => {

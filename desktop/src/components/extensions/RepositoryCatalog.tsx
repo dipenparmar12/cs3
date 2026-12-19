@@ -44,15 +44,14 @@ import type { OfficialRepository } from './useExtensionCatalog';
 import type { ExtensionJob, RepositoryJobsSummary } from './useExtensionJobs';
 import { Button, DataTable, SearchInput, type DataColumn } from '../ui';
 import { profileStorage } from '../../utils/profileStorage';
+import { readBrowseView, type BrowseView } from './inventoryView';
 
-type BrowseView = 'cards' | 'list' | 'table';
 const VIEW_KEY = 'cs3.browse.view';
 const readView = (): BrowseView => {
   try {
-    const saved = profileStorage.getItem(VIEW_KEY);
-    return saved === 'list' || saved === 'table' ? saved : 'cards';
+    return readBrowseView(profileStorage.getItem(VIEW_KEY));
   } catch {
-    return 'cards';
+    return 'table';
   }
 };
 
