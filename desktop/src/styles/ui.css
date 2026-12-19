@@ -1497,6 +1497,41 @@ textarea:focus-visible { outline: none; }
 }
 .dt__expand { width: 1.6rem; }
 
+/* The title cell: an arrow that opens what the row holds, the name, and an ⓘ for its details.
+   The ⓘ is quiet until the row is under the pointer or focused, like the heading's ⋯. */
+.dt__title-cell { display: inline-flex; align-items: center; gap: 0.25rem; max-width: 100%; min-width: 0; vertical-align: middle; }
+.dt__title-cell .dt__open, .dt__title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt__title-text { font-weight: 600; }
+.dt__disclose, .dt__info {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; height: 1.4rem; min-width: 1.4rem; padding: 0;
+  border: none; border-radius: var(--control-radius-compact, 6px); background: none; color: var(--text-subtle);
+  font: inherit; cursor: pointer; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.dt__disclose--none { cursor: default; }
+.dt__disclose svg { transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.dt__disclose--open svg { transform: rotate(90deg); }
+.dt__disclose--open { color: var(--text-main); }
+.dt__info { opacity: 0.45; }
+.dt__row:hover .dt__info, .dt__item:hover .dt__info, .dt__info:focus-visible, .dt__row--active .dt__info { opacity: 1; }
+.dt__disclose:not(.dt__disclose--none):hover, .dt__info:hover { color: var(--text-main); background: var(--control-ambient-hover, var(--bg-card-hover)); }
+.dt__disclose:focus-visible, .dt__info:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+
+/* An opened row: its contents sit under it on a recessed band, inset past the tick column,
+   with a hairline on the left that ties them to the row above. */
+.dt__row--expanded td { border-bottom-color: transparent; }
+.dt__expansion > td { padding: 0 0.75rem 0.75rem 2.6rem !important; background: var(--surface-subtle); border-bottom: 1px solid var(--border-color); }
+.dt__expansion-body, .dt__item-expansion {
+  display: flex; flex-direction: column; min-width: 0; max-height: 26rem; padding: 0.5rem 0 0 0.75rem;
+  border-left: 2px solid var(--accent-primary); animation: dt-expand-in 160ms ease-out;
+}
+.dt__item-expansion { grid-column: 1 / -1; padding-bottom: 0.5rem; margin-top: 0.35rem; cursor: default; }
+/* A table inside a row stays a table: its own bar, its own scroll, no second card around it. */
+.dt__expansion-body .dt, .dt__item-expansion .dt { flex: 1; min-height: 0; }
+.dt__expansion-body .dt__scroll, .dt__item-expansion .dt__scroll { max-height: 18rem; }
+@keyframes dt-expand-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+:root[data-motion="reduced"] .dt__expansion-body, :root[data-motion="reduced"] .dt__item-expansion { animation-name: ui-fade-in !important; animation-duration: 140ms !important; }
+:root[data-motion="reduced"] .dt__disclose svg { transition: none; }
+
 /* The resize handle sits on the heading's right edge; the faint separators appear when the
    pointer is over the header row, and the handle under the pointer turns into an accent bar. */
 .dt__resize { position: absolute; top: 0; right: 0; bottom: 0; width: 9px; z-index: 1; cursor: col-resize; touch-action: none; }
