@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Telemetry, telemetryOperation } from './telemetry.ts';
-import { Diagnostics, appStack } from './diagnostics.ts';
+import { Diagnostics, appStack, repeatsPerRun, sentryDist, stackOrigin } from './diagnostics.ts';
+import { rendererFailure } from '../../src/utils/rendererFailure.ts';
 import type { DesktopEvent } from '../../src/types/telemetry.ts';
 
 function fixture() {
@@ -22,8 +23,20 @@ function fixture() {
     respond(code: number) { status = code; } };
 }
 
+test('consent is on by default and an unavailable service stays off', () => {
+  const defaults = fixture();
+  assert.deepEqual(defaults.service.settings().consent, { errors: true, usage: true, performance: true });
+  const unconfigured = new Telemetry({
+    version: '1.0.0', channel: 'stable', platform: 'win32', diagnosticsConfigured: false,
+    isPrivate: () => false,
+    store: { getString: () => '', setString: () => undefined },
+  });
+  assert.deepEqual(unconfigured.settings().consent, { errors: false, usage: false, performance: false });
+});
+
 test('consent is independent and private transitions discard unsent activity', async () => {
   const { service, bodies, hide } = fixture();
+  for (const key of ['errors', 'usage', 'performance'] as const) service.updateConsent(key, false);
   service.updateConsent('errors', true);
   assert.equal(service.permits('performance'), false);
   service.screenViewed('settings', true);
@@ -110,6 +123,8 @@ test('stacks drop messages, URLs and local roots while preserving spaced install
 
 test('diagnostics reports sanitized metadata, logs dependency failures, sends transactions, and flushes cleanly', async () => {
   const { service, hide } = fixture();
+  service.updateConsent('errors', false);
+  service.updateConsent('performance', false);
   const captured: Record<string, unknown>[] = [];
   let flushedWith: number | undefined;
   let loadCalls = 0;
@@ -191,4 +206,89 @@ test('diagnostics reports sanitized metadata, logs dependency failures, sends tr
   // Flush forwards timeout to Sentry SDK.
   assert.equal(await diag.flush(750), true);
   assert.equal(flushedWith, 750);
+});
+
+test('diagnostics names source maps per platform build and caps a recurring failure per run', async () => {
+  const { service } = fixture();
+  const captured: unknown[] = [];
+  let initOptions: Record<string, unknown> | undefined;
+  const diag = new Diagnostics(service, {
+    dsn: 'https://abc123@o1.ingest.sentry.io/1', release: 'cs3-desktop@1.0.0',
+    environment: 'production', build: 'abc1234', sampleRate: 1, errorSampleRate: 1,
+    loadSdk: async () => ({
+      init: (options: Record<string, unknown>) => { initOptions = options; },
+      createTransport: () => ({ send: async () => ({}), flush: async () => true }),
+      captureEvent: (event: unknown) => { captured.push(event); return `evt-${captured.length}`; },
+      flush: async () => true,
+    } as unknown as typeof import('@sentry/electron/main')),
+  });
+
+  // Each platform build uploads its own maps under this dist (release.yml).
+  assert.equal(sentryDist('abc1234', 'win32', 'x64'), 'abc1234.win32-x64');
+  await diag.report('ipc_rejected', 'ipc');
+  assert.equal(initOptions?.dist, sentryDist('abc1234'));
+  assert.equal(initOptions?.dist, `abc1234.${process.platform}-${process.arch}`);
+
+  // The per-minute window resets, but one failure is sent at most repeatsPerRun times per run.
+  const realNow = Date.now;
+  let clock = realNow() + 60_000;
+  Date.now = () => clock;
+  try {
+    for (let minute = 0; minute < 10; minute++) {
+      await diag.report('ipc_rejected', 'ipc');
+      clock += 61_000;
+    }
+    assert.equal(captured.length, repeatsPerRun);
+    // A different failure is still reported.
+    assert.ok(await diag.report('renderer_crash', 'renderer', undefined, 'fatal'));
+    assert.equal(captured.length, repeatsPerRun + 1);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('renderer failures with no app frame keep a site, a class name and an origin, never a message', async () => {
+  const { service } = fixture();
+  const captured: Record<string, any>[] = [];
+  const diag = new Diagnostics(service, {
+    dsn: 'https://abc123@o1.ingest.sentry.io/1', release: 'cs3-desktop@1.0.0',
+    environment: 'beta', build: 'abc1234', sampleRate: 1, errorSampleRate: 1,
+    loadSdk: async () => ({
+      init: () => undefined,
+      createTransport: () => ({ send: async () => ({}), flush: async () => true }),
+      captureEvent: (event: Record<string, any>) => { captured.push(event); return `evt-${captured.length}`; },
+      flush: async () => true,
+    } as unknown as typeof import('@sentry/electron/main')),
+  });
+
+  // An Error raised by Chromium with no app frame, thrown where the error event points into a bundle.
+  const asset = 'file:///C:/Users/Jo Doe/AppData/Local/Programs/cs3/resources/app.asar/dist/assets/index-Ab_1.js';
+  const native = Object.assign(new Error('private detail'), { name: 'TypeError', stack: 'TypeError: private detail\n    at Array.forEach (<anonymous>)' });
+  const located = rendererFailure(native, { filename: asset, lineno: 12, colno: 34 });
+  assert.equal(located.errorName, 'TypeError');
+  assert.deepEqual(appStack(located.stack), [{ filename: 'app:///dist/assets/index-Ab_1.js', lineno: 12, colno: 34, in_app: true }]);
+
+  // Without a location the class and origin still tell failures apart.
+  const bare = rendererFailure(native);
+  assert.equal(stackOrigin(bare.stack), 'native');
+  assert.equal(stackOrigin('Error: x'), 'none');
+  assert.equal(stackOrigin('Error: x\n    at node:electron/js2c/renderer_init:2:1'), 'node');
+  assert.equal(stackOrigin(located.stack), 'app');
+  assert.equal(rendererFailure('a string').errorName, 'ThrownString');
+  assert.equal(rendererFailure(Object.assign(new Error('x'), { name: 'Jo Doe' })).errorName, 'Error');
+
+  await diag.report('renderer_exception', 'renderer', bare.stack, 'error', { errorName: bare.errorName });
+  const range = rendererFailure(Object.assign(new RangeError('y'), { stack: 'RangeError: y' }));
+  await diag.report('renderer_exception', 'renderer', range.stack, 'error', { errorName: range.errorName });
+  await diag.report('renderer_exception', 'renderer', located.stack, 'error', { errorName: located.errorName });
+  assert.equal(captured.length, 3);
+  const [first, second, third] = captured;
+  assert.equal(first.exception.values[0].type, 'TypeError');
+  assert.equal(first.tags.stack_origin, 'native');
+  assert.equal(second.exception.values[0].type, 'RangeError');
+  assert.equal(second.tags.stack_origin, 'none');
+  assert.notDeepEqual(first.fingerprint, second.fingerprint);
+  assert.deepEqual(third.exception.values[0].stacktrace.frames.at(-1).filename, 'app:///dist/assets/index-Ab_1.js');
+  assert.ok(!JSON.stringify(captured).includes('private detail'));
+  assert.ok(!JSON.stringify(captured).includes('Jo Doe'));
 });

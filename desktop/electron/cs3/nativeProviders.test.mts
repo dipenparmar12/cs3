@@ -65,6 +65,7 @@ const test = (name: string, fn: () => void | Promise<void>) => tests.push([name,
 function fakeDatastore(initial: Record<string, unknown> = {}) {
   const store = new Map<string, unknown>(Object.entries(initial));
   return {
+    getString: (key: string) => JSON.stringify(store.get(key) ?? []),
     getBool: (key: string, dflt = false) => (store.has(key) ? Boolean(store.get(key)) : dflt),
     getObject: <T,>(key: string, dflt: T | null = null) =>
       (store.has(key) ? (store.get(key) as T) : dflt),

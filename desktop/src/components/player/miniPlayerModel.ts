@@ -81,6 +81,48 @@ export interface MiniKeydownGuardInput {
  * (and not inside an editable text field), while yielding keys typed into app
  * search boxes or library filters outside the mini window.
  */
+export interface KeyControlYieldInput {
+  key: string;
+  onButton: boolean;
+  onSlider: boolean;
+  inSidePanel?: boolean;
+}
+
+/**
+ * Decides whether a keydown event should stay with a focused native control
+ * instead of firing a player shortcut.
+ *
+ * Buttons keep Enter/Space for Tab accessibility and side-panel sliders keep
+ * arrows, but player transport/volume range sliders must never hijack
+ * ArrowLeft/ArrowRight (±10s seek) or ArrowUp/ArrowDown (volume) after a click.
+ */
+export function shouldYieldKeyToControl(input: KeyControlYieldInput): boolean {
+  if (input.key === 'Tab') return true;
+  if (input.onButton && (input.key === 'Enter' || input.key === ' ')) return true;
+  if (input.onSlider && input.inSidePanel && input.key.startsWith('Arrow')) return true;
+  return false;
+}
+
+/**
+ * True only for controls where the viewer is typing or choosing text options
+ * (`<textarea>`, `<select>`, `contentEditable`, or text-like `<input>`).
+ * Range sliders, checkboxes and buttons are NOT text entry targets.
+ */
+export function isTextEntryTarget(target: {
+  tagName?: string;
+  type?: string;
+  isContentEditable?: boolean;
+} | null): boolean {
+  if (!target) return false;
+  const tag = (target.tagName ?? '').toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (target.type ?? '').toLowerCase();
+    return type !== 'range' && type !== 'checkbox' && type !== 'button' && type !== 'submit' && type !== 'reset' && type !== 'radio';
+  }
+  return Boolean(target.isContentEditable);
+}
+
 export function shouldHandlePlayerKeydown(input: MiniKeydownGuardInput): boolean {
   if (input.hidden || input.isModalBlocking || input.isTextEntryTarget) {
     return false;

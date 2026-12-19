@@ -155,6 +155,8 @@ export interface TorrentResult {
    * nothing about which of their sources to keep.
    */
   providerName?: string;
+  /** Invalidates cached extension links after an update or repository/domain change. */
+  providerRevision?: string;
   publishedAt?: number;
   category?: string;
   /**
@@ -170,7 +172,30 @@ export interface TorrentResult {
   score: number;
   /** Human-readable reasons behind the score, surfaced in the source picker. */
   scoreReasons: string[];
+  /**
+   * Where a cached row is in its life, when the source cache knows
+   * (`electron/sourceCache.ts`). `expired`, `temporarily-unavailable` and
+   * `failed` rows are listed for the viewer but never started as they are:
+   * their provider is asked again first (`isPlayableAsIs`).
+   */
+  lifecycle?: SourceLifecycle;
 }
+
+/**
+ * Where a cached source is in its life. Identity (provider, release,
+ * resolution) outlives the link: only the link goes stale.
+ *
+ * `refreshing` and `removed` are not stored: the first is the content
+ * service's in-flight set, the second is a row a successful provider refresh
+ * no longer returned, which is simply deleted.
+ */
+export type SourceLifecycle =
+  | 'discovered'
+  | 'available'
+  | 'previously-played'
+  | 'expired'
+  | 'temporarily-unavailable'
+  | 'failed';
 
 export interface IndexerQuery {
   query: string;

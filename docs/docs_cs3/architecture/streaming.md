@@ -1,5 +1,7 @@
 # Streaming Architecture (end to end)
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `cs3-provider-registry.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 Authoritative description of how a title becomes pixels. The stages below are the ones that exist in code;
 file names are in `desktop/electron/` unless noted.
 

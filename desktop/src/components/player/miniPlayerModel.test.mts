@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   computeFloatingWindowBounds,
   isPointerTap,
+  isTextEntryTarget,
   resolveFloatingPresentation,
   shouldFloatWhileAway,
   shouldHandlePlayerKeydown,
+  shouldYieldKeyToControl,
 } from './miniPlayerModel.ts';
 
 test('windows-level floating player suppresses the app-level mini player even when mini=true', () => {
@@ -178,4 +180,36 @@ test('the small player floats while the viewer is in another app, and only then'
   assert.equal(shouldFloatWhileAway({ ...playing, isNativeEngine: true }), false, 'mpv has no stream to hand over');
   assert.equal(shouldFloatWhileAway({ ...playing, protectedVideo: true }), false, 'privacy covers the video');
   assert.equal(shouldFloatWhileAway({ ...playing, alreadyFloating: true }), false, 'one floating window');
+});
+
+test('transport and volume range sliders never hijack arrow-key seeking after a click', () => {
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+    assert.equal(
+      shouldYieldKeyToControl({ key, onButton: false, onSlider: true, inSidePanel: false }),
+      false,
+      `${key} on player timeline/volume slider must run player shortcut`
+    );
+    assert.equal(
+      shouldYieldKeyToControl({ key, onButton: false, onSlider: true, inSidePanel: true }),
+      true,
+      `${key} on a side-panel slider stays with the slider`
+    );
+  }
+  assert.equal(shouldYieldKeyToControl({ key: 'Tab', onButton: false, onSlider: false }), true);
+  assert.equal(shouldYieldKeyToControl({ key: ' ', onButton: true, onSlider: false }), true);
+  assert.equal(shouldYieldKeyToControl({ key: 'Enter', onButton: true, onSlider: false }), true);
+  assert.equal(shouldYieldKeyToControl({ key: 'ArrowRight', onButton: true, onSlider: false }), false);
+});
+
+test('isTextEntryTarget excludes range sliders, checkboxes and buttons while keeping text inputs', () => {
+  assert.equal(isTextEntryTarget(null), false);
+  assert.equal(isTextEntryTarget({ tagName: 'INPUT', type: 'range' }), false);
+  assert.equal(isTextEntryTarget({ tagName: 'INPUT', type: 'checkbox' }), false);
+  assert.equal(isTextEntryTarget({ tagName: 'INPUT', type: 'button' }), false);
+  assert.equal(isTextEntryTarget({ tagName: 'BUTTON' }), false);
+  assert.equal(isTextEntryTarget({ tagName: 'INPUT', type: 'text' }), true);
+  assert.equal(isTextEntryTarget({ tagName: 'INPUT', type: 'search' }), true);
+  assert.equal(isTextEntryTarget({ tagName: 'TEXTAREA' }), true);
+  assert.equal(isTextEntryTarget({ tagName: 'SELECT' }), true);
+  assert.equal(isTextEntryTarget({ tagName: 'DIV', isContentEditable: true }), true);
 });

@@ -1,6 +1,11 @@
 import { useMemo, useState, useEffect } from 'react';
 import type { SitePlugin, ProviderTreeRepository } from '../../types/plugin';
 import type { OfficialRepository } from '../../../electron/officialRepositories';
+import { extractLanguageCodes } from './bulkSelection';
+import { isAdultTag, languageLabel, tagLabel } from './extensionFacets';
+
+// Labels live with the shared filter definitions; re-exported for the views.
+export { isAdultTag, languageLabel, tagLabel } from './extensionFacets';
 
 /**
  * Filtering for the extensions screen.
@@ -47,86 +52,6 @@ export interface FacetOption {
   count: number;
 }
 
-/**
- * Display names for upstream's `TvType` values.
- *
- * Only a relabelling — an unlisted type still appears, spelled as the provider
- * declared it, because a tag the user can see in a row must be selectable.
- */
-const TAG_LABELS: Record<string, string> = {
-  MOVIE: 'Movies',
-  TVSERIES: 'TV Series',
-  ANIME: 'Anime',
-  ANIMEMOVIE: 'Anime Films',
-  ONA: 'ONA',
-  OVA: 'OVA',
-  CARTOON: 'Cartoons',
-  DOCUMENTARY: 'Documentary',
-  ASIANDRAMA: 'Asian Drama',
-  LIVE: 'Live TV',
-  TORRENT: 'Torrent',
-  OTHERS: 'Other',
-  NSFW: '18+ Adult',
-  AUDIOBOOK: 'Audiobooks',
-  AUDIO: 'Audio',
-  PODCAST: 'Podcasts',
-  MUSIC: 'Music',
-  CUSTOMMEDIA: 'Custom Media',
-};
-
-export function tagLabel(tag: string): string {
-  return TAG_LABELS[tag.toUpperCase()] ?? tag;
-}
-
-export function isAdultTag(tag: string): boolean {
-  return tag.toUpperCase() === 'NSFW';
-}
-
-/** Language codes seen in the corpus, mapped to something readable. */
-const LANGUAGE_LABELS: Record<string, string> = {
-  en: 'English',
-  de: 'German',
-  fr: 'French',
-  es: 'Spanish',
-  it: 'Italian',
-  pt: 'Portuguese',
-  nl: 'Dutch',
-  ar: 'Arabic',
-  hi: 'Hindi',
-  ta: 'Tamil',
-  te: 'Telugu',
-  tr: 'Turkish',
-  ru: 'Russian',
-  pl: 'Polish',
-  sv: 'Swedish',
-  no: 'Norwegian',
-  da: 'Danish',
-  fi: 'Finnish',
-  id: 'Indonesian',
-  vi: 'Vietnamese',
-  th: 'Thai',
-  ko: 'Korean',
-  ja: 'Japanese',
-  zh: 'Chinese',
-  uk: 'Ukrainian',
-  fa: 'Persian',
-  he: 'Hebrew',
-  ro: 'Romanian',
-  cs: 'Czech',
-  el: 'Greek',
-  bn: 'Bengali',
-  ml: 'Malayalam',
-  mr: 'Marathi',
-  kn: 'Kannada',
-  universal: 'Universal',
-  multi: 'Multi-language',
-};
-
-export function languageLabel(code: string): string {
-  if (!code) return 'Unknown';
-  return LANGUAGE_LABELS[code.toLowerCase()] ?? code.toUpperCase();
-}
-
 function bump(counts: Map<string, number>, key: string | undefined | null): void {
   if (!key) return;
   counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -145,7 +70,8 @@ export function useExtensionFilters(
   tree: ProviderTreeRepository[],
   plugins: SitePlugin[],
   officialRepos: OfficialRepository[],
-  installedPluginNames: Set<string>
+  installedPluginNames: Set<string>,
+  adultAllowed = true
 ) {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -153,6 +79,19 @@ export function useExtensionFilters(
   const [languages, setLanguages] = useState<Set<string>>(new Set());
   const [categories, setCategories] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<StatusFilter>('all');
+
+  // Drop the 18+ tag chip if adult content is turned off while it is selected.
+  useEffect(() => {
+    if (adultAllowed) return;
+    setTags((current) => {
+      if (![...current].some(isAdultTag)) return current;
+      const next = new Set(current);
+      for (const value of current) {
+        if (isAdultTag(value)) next.delete(value);
+      }
+      return next;
+    });
+  }, [adultAllowed]);
 
   // Typing must not re-filter hundreds of rows on every keystroke.
   useEffect(() => {
@@ -172,20 +111,28 @@ export function useExtensionFilters(
 
     for (const repo of tree) {
       if (repo.category) bump(categoryCounts, repo.category);
-      if (repo.language) bump(languageCounts, repo.language.toLowerCase());
+      for (const code of extractLanguageCodes(repo.language)) bump(languageCounts, code);
       for (const extension of repo.extensions) {
-        for (const tag of extension.tvTypes ?? []) bump(tagCounts, tag.toUpperCase());
-        bump(languageCounts, extension.language?.toLowerCase());
+        for (const tag of extension.tvTypes ?? []) {
+          const upper = tag.toUpperCase();
+          if (!adultAllowed && isAdultTag(upper)) continue;
+          bump(tagCounts, upper);
+        }
+        for (const code of extractLanguageCodes(extension.language)) bump(languageCounts, code);
       }
     }
     for (const plugin of plugins) {
       if (installedPluginNames.has(plugin.internalName)) continue;
-      for (const tag of plugin.tvTypes ?? []) bump(tagCounts, String(tag).toUpperCase());
-      bump(languageCounts, plugin.language?.toLowerCase());
+      for (const tag of plugin.tvTypes ?? []) {
+        const upper = String(tag).toUpperCase();
+        if (!adultAllowed && isAdultTag(upper)) continue;
+        bump(tagCounts, upper);
+      }
+      for (const code of extractLanguageCodes(plugin.language)) bump(languageCounts, code);
     }
     for (const repo of officialRepos) {
       if (repo.category) bump(categoryCounts, repo.category);
-      if (repo.language) bump(languageCounts, repo.language.toLowerCase());
+      for (const code of extractLanguageCodes(repo.language)) bump(languageCounts, code);
     }
 
     return {
@@ -193,7 +140,7 @@ export function useExtensionFilters(
       languages: toOptions(languageCounts, languageLabel),
       categories: toOptions(categoryCounts, (value) => value),
     };
-  }, [tree, plugins, officialRepos, installedPluginNames]);
+  }, [tree, plugins, officialRepos, installedPluginNames, adultAllowed]);
 
   const activeCount =
     tags.size +
@@ -204,6 +151,7 @@ export function useExtensionFilters(
 
   const reset = () => {
     setQuery('');
+    setDebouncedQuery('');
     setTags(new Set());
     setLanguages(new Set());
     setCategories(new Set());
@@ -241,8 +189,10 @@ export function useExtensionFilters(
     status,
     setStatus,
     tags,
+    setTags,
     toggleTag: (value: string) => toggleIn(tags, setTags, value),
     languages,
+    setLanguages,
     toggleLanguage: (value: string) => toggleIn(languages, setLanguages, value),
     categories,
     setCategories,

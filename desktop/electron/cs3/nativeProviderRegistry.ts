@@ -104,6 +104,12 @@ export class NativeProviderRegistry {
   private readonly datastore: DatastoreManager;
   private readonly disabled: DisabledSet;
   private readonly providers = new Map<string, NativeProvider>();
+  private generation = 0;
+
+  /** A server with the same name may have been re-added under a different account. */
+  get searchRevision(): string {
+    return `native:${this.generation}`;
+  }
 
   constructor(datastore: DatastoreManager) {
     this.datastore = datastore;
@@ -119,6 +125,7 @@ export class NativeProviderRegistry {
    * once at construction would not notice an addon being added until a restart.
    */
   private rebuild(): void {
+    this.generation++;
     this.providers.clear();
     const adultAllowed = () => this.adultAllowed();
 

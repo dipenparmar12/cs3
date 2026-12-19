@@ -1,5 +1,7 @@
 # Core Concepts and Patterns
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `repo.json`, `plugins.json`, `repos.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Glossary (one meaning per term)
 
 | Term | Meaning in this codebase |

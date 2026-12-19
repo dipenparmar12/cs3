@@ -31,10 +31,12 @@ import {
 import { Badge, ProgressBar, TriStateCheckbox } from './primitives';
 import { Button } from '../ui/Button';
 import { CompatibilityReport } from './CompatibilityReport';
-import { matchesQuery, matchesTags, tagLabel, type FilterState } from './useExtensionFilters';
+import { matchesLanguages, matchesQuery, matchesTags, tagLabel, type FilterState } from './useExtensionFilters';
 import type { PluginCompatibilityReport, SitePlugin } from '../../types/plugin';
 import type { ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
+import { useAdultState } from '../../utils/useAdultMode';
+import { isAdultOnlyPlugin } from './catalogInstall';
 
 interface ExtensionCatalogProps {
   repository: { name: string; url: string } | null;
@@ -56,6 +58,8 @@ interface ExtensionCatalogProps {
    * read as a second screen crammed into the first.
    */
   embedded?: boolean;
+  /** Open this extension in the relationship inspector. */
+  onInspectPlugin?(plugin: SitePlugin): void;
   onInstall(plugins: SitePlugin[]): void;
   /** Opens the uninstall confirmation for these; the screen runs it through the queue. */
   onUninstall(internalNames: string[]): void;
@@ -91,53 +95,50 @@ const RowAction: React.FC<{
 }> = ({ plugin, installed, job, uninstalling, onInstall, onUninstall, onCancel, onRetry }) => {
   if (job?.state === 'queued') {
     return (
-      <button
-        type="button"
-        className="btn btn-secondary btn-sm ext-item__action"
+      <Button
+        size="compact"
+        icon={Clock}
+        className="ext-item__action"
         title="Waiting for a free slot — click to cancel"
         onClick={() => onCancel(job.id)}
       >
-        <Clock size={13} /> Waiting <X size={11} />
-      </button>
+        Waiting · Cancel
+      </Button>
     );
   }
   if (job?.state === 'running') {
     return (
-      <button type="button" className="btn btn-secondary btn-sm ext-item__action" disabled>
-        <Loader2 size={13} className="spin" />
+      <Button size="compact" className="ext-item__action" loading disabled>
         {job.kind === 'update' ? 'Updating' : 'Installing'}
         {job.percent ? ` ${Math.round(job.percent)}%` : '…'}
-      </button>
+      </Button>
     );
   }
   if (job?.state === 'failed' && !installed) {
     return (
-      <button type="button" className="btn btn-secondary btn-sm ext-item__action" onClick={() => onRetry(job.id)}>
-        <RotateCcw size={13} /> Retry
-      </button>
+      <Button size="compact" icon={RotateCcw} className="ext-item__action" onClick={() => onRetry(job.id)}>Retry</Button>
     );
   }
-  if (installed || job?.state === 'done') {
+  if (installed || (job?.state === 'done' && (job.kind === 'install' || job.kind === 'update'))) {
     return (
       <span className="ext-item__installed">
         <Check size={13} /> Installed
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm btn-icon btn--danger-text"
+        <Button
+          size="compact"
+          variant="ambient"
+          iconOnly
+          icon={Trash2}
+          loading={uninstalling}
           title={`Uninstall ${plugin.name}`}
           aria-label={`Uninstall ${plugin.name}`}
           disabled={uninstalling || !installed}
           onClick={onUninstall}
-        >
-          {uninstalling ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
-        </button>
+        />
       </span>
     );
   }
   return (
-    <button type="button" className="btn btn-primary btn-sm ext-item__action" onClick={onInstall}>
-      <Download size={13} /> Install
-    </button>
+    <Button variant="prominent" size="compact" icon={Download} className="ext-item__action" onClick={onInstall}>Install</Button>
   );
 };
 
@@ -152,12 +153,14 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   busy,
   jobFor,
   embedded,
+  onInspectPlugin,
   onInstall,
   onUninstall,
   onCancelJob,
   onRetryJob,
 }) => {
   const technical = useReveal('technical');
+  const adultAllowed = useAdultState().allowed;
   const [reports, setReports] = useState<Record<string, PluginCompatibilityReport | 'loading'>>({});
   const [picked, setPicked] = useState<Set<string>>(new Set());
 
@@ -178,20 +181,17 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   const visible = useMemo(
     () =>
       plugins.filter((plugin) => {
+        if (!adultAllowed && isAdultOnlyPlugin(plugin)) return false;
         if (!matchesTags(plugin.tvTypes, filters.tags)) return false;
-        if (
-          filters.languages.size > 0 &&
-          !(plugin.language && filters.languages.has(plugin.language.toLowerCase()))
-        ) {
-          return false;
-        }
+        // Canonical codes, as every other language filter: "English" and "en" are one choice.
+        if (!matchesLanguages(plugin.language, filters.languages)) return false;
         const here = installedNames.has(plugin.internalName);
         if (filters.status === 'installed' && !here) return false;
         if (filters.status === 'available' && here) return false;
         if (filters.status === 'problems' && plugin.status !== 0) return false;
         return matchesQuery(filters.query, plugin.name, plugin.description);
       }),
-    [plugins, filters, installedNames]
+    [plugins, filters, installedNames, adultAllowed]
   );
 
   /**
@@ -270,23 +270,29 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
             }
           />
           <span className="ext-list__count">
-            {pickedShown.length > 0 ? `${pickedShown.length} selected · ` : ''}
-            {visible.length} of {plugins.length} shown · {installedHere} installed
-            {pickedHidden > 0 ? ` · ${pickedHidden} selected but hidden (not included)` : ''}
+            {pickedShown.length > 0
+              ? `${pickedShown.length} selected`
+              : `${visible.length === plugins.length ? plugins.length : `${visible.length} of ${plugins.length}`} extensions · ${installedHere} installed`}
+            {pickedHidden > 0 ? ` · ${pickedHidden} hidden by filters, not included` : ''}
           </span>
-          <Button size="compact" variant="ambient" onClick={() => setPicked(new Set(selectable.map((p) => p.internalName)))}
-            disabled={selectable.length === 0} title="Select every row the search and filters show">
-            Select all shown ({selectable.length})
-          </Button>
-          <Button size="compact" variant="ambient"
-            onClick={() => setPicked(new Set(selectable.filter((p) => !picked.has(p.internalName)).map((p) => p.internalName)))}
-            disabled={selectable.length === 0}>
-            Invert
-          </Button>
-          <Button size="compact" variant="ambient" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>
-            None
-          </Button>
           <span className="ext-bulk__spacer" />
+          {pickedShown.length > 0 ? (
+            <>
+              <Button
+                size="compact"
+                variant="ambient"
+                onClick={() =>
+                  setPicked(new Set(selectable.filter((p) => !picked.has(p.internalName)).map((p) => p.internalName)))
+                }
+                title="Select what is not selected, and clear what is"
+              >
+                Invert
+              </Button>
+              <Button size="compact" variant="ambient" icon={X} onClick={() => setPicked(new Set())}>
+                Clear
+              </Button>
+            </>
+          ) : null}
           {pickedInstalled.length > 0 ? (
             <Button size="compact" variant="destructive" icon={Trash2}
               onClick={() => onUninstall(pickedInstalled.map((plugin) => plugin.internalName))}>
@@ -301,9 +307,9 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
               }}>
               Install {pickedInstallable.length}
             </Button>
-          ) : pickedShown.length === 0 && installable.length > 1 ? (
-            <Button size="compact" icon={Download} onClick={() => onInstall(installable)}>
-              Install all {installable.length} shown
+          ) : pickedShown.length === 0 && installable.length > 0 ? (
+            <Button size="compact" variant="prominent" icon={Download} onClick={() => onInstall(installable)}>
+              {installable.length === 1 ? 'Install' : `Install all ${installable.length}`}
             </Button>
           ) : null}
         </div>
@@ -339,13 +345,20 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
                   ) : null}
                 </span>
 
-                <span className="ext-item__avatar" aria-hidden>
-                  {(plugin.name || '?').slice(0, 1).toUpperCase()}
-                </span>
-
                 <div className="ext-item__body">
                   <div className="ext-item__title">
-                    <span className="ext-item__name">{plugin.name}</span>
+                    {onInspectPlugin ? (
+                      <button
+                        type="button"
+                        className="ext-item__name ext-item__name--link"
+                        title={`Inspect ${plugin.name}`}
+                        onClick={() => onInspectPlugin(plugin)}
+                      >
+                        {plugin.name}
+                      </button>
+                    ) : (
+                      <span className="ext-item__name">{plugin.name}</span>
+                    )}
                     {status && plugin.status !== 1 ? (
                       <Badge tone={status.tone} title={status.hint}>
                         {status.label}
@@ -382,19 +395,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
 
                 <div className="ext-item__actions">
                   {!installed && !report ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm btn-icon"
-                      title={
-                        technical
-                          ? 'Check what this archive needs before installing it'
-                          : 'Check whether this works on this computer'
-                      }
-                      aria-label={`Check ${plugin.name}`}
-                      onClick={() => void analyse(plugin)}
-                    >
-                      <ShieldQuestion size={13} />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={ShieldQuestion}  size="compact" title={ technical ? 'Check what this archive needs before installing it' : 'Check whether this works on this computer' } aria-label={`Check ${plugin.name}`} onClick={() => void analyse(plugin)} />
                   ) : null}
                   {report === 'loading' ? <Loader2 size={13} className="spin" aria-label="Checking" /> : null}
                   <RowAction

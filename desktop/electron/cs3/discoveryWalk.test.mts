@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { planDiscoveryWalk, planExhaustiveWalk, walkDiscovery } from './discoveryWalk.ts';
+import { planDiscoveryWalk, planExhaustiveWalk, planSourceDiscovery, walkDiscovery } from './discoveryWalk.ts';
 
 const ranked = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
@@ -102,4 +102,56 @@ test('an exhaustive search asks the providers that played this work first, on th
   assert.deepEqual(planExhaustiveWalk(['A'], ['A']), [['A']]);
   // Everyone is asked exactly once.
   assert.deepEqual(planExhaustiveWalk(['A', 'B', 'A'], ['B', 'B']).flat().sort(), ['A', 'B']);
+});
+
+// Issue #80: the provider the viewer opened the title from is asked first.
+const attempt = (outcome: 'sources' | 'no-sources' | 'error') =>
+  ({ provider: 'x', work: 'w', identity: 'i', revision: '1', matched: true, outcome, at: 0 }) as never;
+
+test('the provider the viewer opened the title from leads, ahead of played and cached providers', () => {
+  const routes = new Map([['XYZ', 'cs3ext://XYZ/a'], ['ABC', 'cs3ext://ABC/a']]);
+  const answers = new Map([['XYZ', attempt('sources')]]);
+  const plan = planSourceDiscovery({
+    ranked: ['XYZ', 'DEF', 'ABC', 'GHI'], played: ['XYZ'], routes, answers, selected: 'ABC', concurrency: 4,
+  });
+  assert.equal(plan.batches[0][0], 'ABC');
+  // Everyone is still asked exactly once.
+  assert.deepEqual(plan.batches.flat().sort(), ['ABC', 'DEF', 'GHI', 'XYZ']);
+});
+
+test('once the selected provider has nothing, the widening asks the rest and not it again', () => {
+  const routes = new Map([['ABC', 'cs3ext://ABC/a']]);
+  const answers = new Map([['ABC', attempt('no-sources')]]);
+  const plan = planSourceDiscovery({
+    ranked: ['XYZ', 'ABC', 'DEF'], played: ['XYZ'], routes, answers, selected: 'ABC',
+    continuation: 'all', concurrency: 4,
+  });
+  assert.deepEqual(plan.batches.flat(), ['XYZ', 'DEF']);
+});
+
+test('with no selected provider the plan is unchanged', () => {
+  const routes = new Map([['B', 'cs3ext://B/a']]);
+  const input = { ranked: ['A', 'B', 'C'], played: ['C'], routes, answers: new Map(), concurrency: 4 };
+  assert.deepEqual(planSourceDiscovery(input).batches, planSourceDiscovery({ ...input, selected: undefined }).batches);
+  assert.equal(planSourceDiscovery(input).batches[0][0], 'B');
+});
+
+test('a selected provider outside the eligible list is not added', () => {
+  const plan = planSourceDiscovery({
+    ranked: ['A', 'B'], played: [], routes: new Map(), answers: new Map(), selected: 'Disabled', concurrency: 4,
+  });
+  assert.deepEqual(plan.batches.flat().sort(), ['A', 'B']);
+});
+
+// dpn, Dec 18: after the opened provider, the other providers the search
+// screen showed the title from are asked in the screen's order, whatever the
+// (shuffled) ranking says.
+test('known pages are asked in the order they were found, not the ranking order', () => {
+  const routes = new Map([['HDMovies4', 'cs3ext://HDMovies4/a'], ['UHDMovies', 'cs3ext://UHDMovies/a'], ['Castle', 'cs3ext://Castle/a']]);
+  const plan = planSourceDiscovery({
+    ranked: ['Castle', 'Other', 'UHDMovies', 'HDMovies4', 'More'], played: [], routes, answers: new Map(),
+    selected: 'HDMovies4', concurrency: 8,
+  });
+  assert.deepEqual(plan.batches.flat().slice(0, 3), ['HDMovies4', 'UHDMovies', 'Castle']);
+  assert.deepEqual(plan.batches.flat().sort(), ['Castle', 'HDMovies4', 'More', 'Other', 'UHDMovies']);
 });

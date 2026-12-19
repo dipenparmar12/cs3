@@ -128,7 +128,7 @@ test('store-owned keys and caches never travel as settings, and unknown keys sti
   for (const key of ['library_entries', 'watch_progress', 'media_history_events_v1', 'cs3_disabled_providers']) {
     assert.equal(classifyKey(key), 'owned', key);
   }
-  for (const key of ['source_cache_v1', 'window_bounds', 'media_inspection_v1']) assert.equal(classifyKey(key), 'excluded', key);
+  for (const key of ['source_cache_v1', 'window_bounds', 'media_inspection_v1', 'media_recovery_v1']) assert.equal(classifyKey(key), 'excluded', key);
   assert.equal(classifyKey('ott_pinned_platforms'), 'streaming');
   assert.equal(classifyKey('incognito_allow_downloads'), 'privacy');
   assert.equal(classifyKey('home_tmdb_api_key'), 'home');

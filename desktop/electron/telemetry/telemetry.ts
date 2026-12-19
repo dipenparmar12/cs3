@@ -64,10 +64,17 @@ export class Telemetry {
       usage: Boolean(options.analyticsUrl),
     };
     try {
-      const saved = JSON.parse(options.store.getString(consentKey) || '{}');
+      const raw = options.store.getString(consentKey);
+      if (!raw) {
+        // No saved preference: share every service this build has configured.
+        for (const key of telemetryConsentKeys) this.consent[key] = this.available[key];
+        return;
+      }
+      const saved = JSON.parse(raw);
       for (const key of telemetryConsentKeys) this.consent[key] = saved?.[key] === true;
     } catch {
-      // Missing or damaged preferences start with all collection disabled.
+      // Damaged preferences fall back to the same defaults as a fresh install.
+      for (const key of telemetryConsentKeys) this.consent[key] = this.available[key];
     }
   }
 

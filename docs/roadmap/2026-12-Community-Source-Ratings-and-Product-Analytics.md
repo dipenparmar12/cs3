@@ -1,6 +1,10 @@
 # PRD: Community Source Ratings and Product Analytics, Without a Server
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `provider-ratings.json`, `.github/workflows/ratings.yml`, `data/provider-ratings.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 Filed 2026-12-12. Status: **Proposed**; nothing in §5–§8 is built. Owner decisions open: §10.
+
+> **Update 2026-12-18: D-2 decided as Supabase, client built.** See §11. The Apps Script + Sheet + GitHub Action design in §5 and §7 step 2 is superseded for ratings; GA4 product analytics (§6, §7 step 1) is unchanged.
 
 Extends [Playback Source Resolution v2](./2026-10-Playback-Source-Resolution-Priority-Match-Verification-and-Viewer-Feedback-2.md) Part E (§9), which designs the local thumbs control and ranking rows and defers community-wide aggregation "without a separate privacy and abuse review" (§9.6). This document is that review and that design.
 
@@ -184,11 +188,41 @@ Secrets are pasted by the owner into Script Properties and GitHub; they never pa
 ## 10. Open decisions (owner)
 
 - **D-1** Keep GA4 (built) or move product analytics to PostHog. Recommended: GA4 now.
-- **D-2** Ratings store: Apps Script + private Sheet (recommended) or Supabase.
+- **D-2** Ratings store: ~~Apps Script + private Sheet (recommended) or Supabase.~~ **Supabase** (2026-12-18, §11).
 - **D-3** Consent wording and whether the first rating offers sharing inline (recommended) or only Settings.
 - **D-4** Implicit-signal thresholds (5 min engaged, 60 s abandoned) after a month of local data.
 - **D-5** Thumbs only, or a 5-star variant later.
 - **D-6** Public or private ranking file: the aggregate holds only provider names and rates; publishing it lets maintainers see their own scores. Recommended: public.
+
+## 11. Decision and build, 2026-12-18 (issue #38)
+
+### Why Supabase over the Sheet
+
+- **Counters stay correct under concurrent writes.** The issue requires that simultaneous submissions never corrupt counts. Postgres does this with a unique key and `on conflict … do update`; a Sheet appended from Apps Script has no atomic increment and needed a daily GitHub Action to aggregate.
+- **No pipeline to run.** Reads come from a function (`get_provider_ratings`) over a daily materialized view refreshed by `pg_cron`; no Action, read key, jsDelivr file or Apps Script quota.
+- **Locked down by construction.** The app's publishable key can call exactly two `security definer` functions; the tables live in a schema the API does not expose, so the key cannot read, change or delete a row.
+- **Free tier fits.** 500 MB database, 5 GB egress, unlimited API requests; a project pauses after a week with no activity (API calls count), and the owner already has two paused projects, so a new active one is within the two-active-project limit (pricing page, 2026-12-18). Cloudflare Workers + D1 remains the fallback if the project outgrows it (100,000 requests a day free), at the cost of code to deploy.
+
+### What is built
+
+| Part | Where |
+|---|---|
+| Data shape (batch of day-bucketed rows, schema 1) | `src/types/community.ts`, `electron/cs3/community/feedbackModel.ts` |
+| Local store, queue, consent, retries (1 min → 12 h backoff, idempotent batch id), daily ratings cache | `electron/cs3/community/communityFeedback.ts` |
+| Supabase client (two RPCs, 10 s timeout, no cookies, no redirects) | `electron/cs3/community/communityTransport.ts` |
+| Scoring: Wilson lower bound, thresholds (5 installs, 5 votes, 10 plays) | `electron/cs3/community/communityScore.ts` |
+| Ranking criteria `viewer-rating` (1.2) and `community-approval` (0.6, only when the viewer turns it on) | `electron/cs3/providerRanking.ts` |
+| Measured outcomes shared from the same filtered funnel as local scores | `ProviderAnalytics.onObserve` |
+| IPC `community:*`, Settings group, thumbs control (`SourceRating`, not mounted yet) | `main.ts`, `preload.ts`, `src/components/settings/CommunityRatingsGroup.tsx`, `src/components/feedback/` |
+| Database: tables, validation, caps, aggregate, cron | `tools/community/supabase/schema.sql`, checked by `verify.sh` (local Postgres 16) |
+
+Abuse limits: one vote per install per provider per day counted; implicit counts capped at 200 per row per day; 48 batches per install per day; 20,000 batches an hour across the service; up/down in the aggregate are distinct installs' net verdicts. A determined attacker can still mint installation ids; that is why community data is off by default, weighted below local evidence, and never disables a provider.
+
+Still to do: mount `SourceRating` in the player/source picker once those branches land; send `engaged`/`abandoned` from the player (`observeSourceUse`); developer view of `community.provider_report`.
+
+### Owner setup
+
+See `tools/community/README.md`. In short: create a Supabase project, run `schema.sql` in its SQL editor, then build with `CS3_COMMUNITY_URL` and `CS3_COMMUNITY_KEY` (the publishable key). Keys are pasted by the owner; they never pass through an agent.
 
 ## Sources (2026-12-12)
 

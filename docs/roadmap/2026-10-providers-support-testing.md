@@ -2,6 +2,8 @@
 
 # PRD: Provider Compatibility Audit — a repeatable, evidence-based validation of every community provider
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 10 file name(s) here that no longer exist in the code, e.g. `cs3-extension-issues.json`, `cs3-provider-analytics.json`, `cs3-provider-registry.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 | | |
 |---|---|
 | **Status** | Partial (2026-10-28): see the note above. |

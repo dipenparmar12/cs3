@@ -1,24 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Download, Loader2, RotateCcw } from 'lucide-react';
-import { Button, Dialog, DialogActions } from '../ui';
+import { Button } from '../ui';
 import { describeExclusions, type CatalogInstallPlan } from './catalogInstall';
+import { BulkInstallDialog } from './BulkInstallDialog';
 import type { ExtensionJob } from './useExtensionJobs';
 
 /**
  * "Install all" for a Browse search: one line saying what matched and what it
  * leaves out, one button, and — once pressed — how that batch is getting on,
- * with a retry for whatever failed. A large batch is confirmed first, because
- * a search for a language can match a hundred extensions.
+ * with a retry for whatever failed. Opens the bulk install review dialog so the
+ * user can uncheck items before confirming.
  */
-
-const CONFIRM_ABOVE = 10;
 
 const active = (job: ExtensionJob | null) => job !== null && (job.state === 'queued' || job.state === 'running');
 
 export const CatalogInstallBar: React.FC<{
   plan: CatalogInstallPlan;
   jobFor(target: string): ExtensionJob | null;
-  onInstall(plan: CatalogInstallPlan): void;
+  onInstall(plan: CatalogInstallPlan, excludedExtensionNames?: string[]): void;
   onRetry(ids: string[]): void;
 }> = ({ plan, jobFor, onInstall, onRetry }) => {
   const [confirming, setConfirming] = useState(false);
@@ -39,16 +38,14 @@ export const CatalogInstallBar: React.FC<{
   const unread = plan.unread.length;
   const exclusions = describeExclusions(plan.excluded);
   const working = progress.running > 0;
-  // A whole unread repository is an unknown number of extensions, so it is confirmed too.
-  const needsConfirm = count > CONFIRM_ABOVE || unread > 0;
 
-  const start = () => {
+  const start = (chosen: CatalogInstallPlan, excludedNames: string[] = []) => {
     setConfirming(false);
     setBatch([
-      ...plan.items.map((item) => `ext:${item.plugin.internalName}`),
-      ...plan.unread.map((repository) => `repo:${repository.url}`),
+      ...chosen.items.map((item) => `ext:${item.plugin.internalName}`),
+      ...chosen.unread.map((repository) => `repo:${repository.url}`),
     ]);
-    onInstall(plan);
+    onInstall(chosen, excludedNames);
   };
 
   if (count === 0 && unread === 0 && progress.total === 0) return null;
@@ -103,7 +100,7 @@ export const CatalogInstallBar: React.FC<{
             variant="prominent"
             icon={Download}
             disabled={working}
-            onClick={() => (needsConfirm ? setConfirming(true) : start())}
+            onClick={() => setConfirming(true)}
           >
             Install all{count > 0 ? ` ${count}` : ''}
           </Button>
@@ -111,40 +108,12 @@ export const CatalogInstallBar: React.FC<{
       </span>
 
       {confirming && (
-        <Dialog
-          size="sm"
-          icon={<Download size={18} />}
-          title={`Install ${what}?`}
-          description="They download in the background — you can keep browsing."
-          onClose={() => setConfirming(false)}
-          footer={
-            <DialogActions>
-              <Button onClick={() => setConfirming(false)}>Cancel</Button>
-              <Button variant="prominent" onClick={start}>
-                Install
-              </Button>
-            </DialogActions>
-          }
-        >
-          <ul className="ext-install-bar__summary">
-            {summarise(plan).map(([name, n]) => (
-              <li key={name}>
-                <span>{name}</span>
-                <span>{n === null ? 'all' : n}</span>
-              </li>
-            ))}
-          </ul>
-          {exclusions ? <p className="ext-install-bar__meta">Left out: {exclusions}.</p> : null}
-        </Dialog>
+        <BulkInstallDialog
+          plan={plan}
+          onCancel={() => setConfirming(false)}
+          onConfirm={start}
+        />
       )}
     </div>
   );
 };
-
-/** Per repository, how many it contributes (`null`: the whole repository, not yet read). */
-function summarise(plan: CatalogInstallPlan): Array<[string, number | null]> {
-  const counts = new Map<string, number | null>();
-  for (const item of plan.items) counts.set(item.repositoryName, ((counts.get(item.repositoryName) as number) ?? 0) + 1);
-  for (const repository of plan.unread) counts.set(repository.name, null);
-  return [...counts.entries()];
-}

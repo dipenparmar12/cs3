@@ -19,8 +19,9 @@ export interface ToolResult {
  * diagnostics report containing zero records. The tool had said exactly what was
  * wrong and it was thrown away.
  */
-export function runTool(command: string, args: string[], timeoutMs: number): Promise<ToolResult> {
+export function runTool(command: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<ToolResult> {
   return new Promise((resolve) => {
+    signal?.throwIfAborted();
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -34,6 +35,7 @@ export function runTool(command: string, args: string[], timeoutMs: number): Pro
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
       resolve({
         ok: result.ok,
         stdout,
@@ -44,6 +46,12 @@ export function runTool(command: string, args: string[], timeoutMs: number): Pro
     };
 
     const proc = spawn(command, args, { windowsHide: true });
+    const cancel = () => {
+      try { proc.kill('SIGKILL'); } catch { /* already exited */ }
+      // Wait for close to release the worker slot. The inspector checks the
+      // signal before interpreting output or attempting another probe.
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => {
       try {
         proc.kill('SIGKILL');

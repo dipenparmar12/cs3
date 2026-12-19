@@ -376,7 +376,6 @@ export class DiscoveryService {
         rows.push({
           id: `genre:${genre}`,
           title: `Popular in ${genre}`,
-          subtitle: 'Because of what you have been watching',
           group: 'For you',
           key: key(`popular-movies:${genre}`),
           pageable: capabilities.paging,

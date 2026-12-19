@@ -155,13 +155,24 @@ test('ready is shown only when nothing more specific is true', () => {
   );
 });
 
-test('an entry whose links have all expired is not ready', () => {
+test('an entry whose links have all expired is not ready, and says a refresh comes first', () => {
   const state = cardStateFor(interaction({ sources: { ready: 0, expired: true } }));
-  assert.deepEqual(
-    state.badges,
-    [],
+  assert.equal(
+    state.badges.includes(CardBadge.Ready),
+    false,
     'badging this ready is how a readiness claim comes to mean nothing'
   );
+  assert.deepEqual(state.badges, [CardBadge.Refresh]);
+  // Anything more specific outranks the explanation of a wait.
+  const failed = cardStateFor(
+    interaction({ sources: { ready: 0, expired: true }, outcome: { kind: 'no-sources', at: NOW } })
+  );
+  assert.equal(failed.badges.includes(CardBadge.Refresh), false);
+});
+
+test('the Ready tooltip says how many sources it will list', () => {
+  const record = interaction({ sources: { ready: 3, expired: false } });
+  assert.equal(badgeTooltip(CardBadge.Ready, record), 'Ready to play: 3 sources found. Select to see them.');
 });
 
 test('tooltips say a whole sentence and never an internal word', () => {

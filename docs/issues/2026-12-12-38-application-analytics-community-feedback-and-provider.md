@@ -1,0 +1,39 @@
+---
+issue: 38
+url: https://github.com/dipenparmar12/cs3/issues/38
+created: 2026-12-12
+github_state: open
+status: to-do
+tags: [to-do, enhancement, prd]
+---
+
+# #38 Application Analytics, Community Feedback, and Provider Quality Ranking
+
+- **Issue:** [#38](https://github.com/dipenparmar12/cs3/issues/38)
+- **GitHub state:** open
+- **Created:** 2026-12-12
+- **Tags:** `to-do` `enhancement` `prd`
+
+## Summary
+
+Application analytics plus community feedback (thumbs up/down on providers) so provider ranking learns from aggregated real-world results.
+
+## Details
+
+- Analytics: screen use, feature adoption, performance, GA configuration.
+- Explicit feedback (positive and negative) and implicit signals (plays, abandons, failed sources).
+- Community ranking merges local scores with aggregated feedback.
+- Serverless storage option: Google Sheets with Apps Script, with alternatives compared.
+- Privacy: no personal data, no per-user tracking.
+
+## Current state in the repo
+
+- Local ranking exists: `cs3/providerRanking.ts`, `cs3/providerAnalytics.ts` (aggregates only, not ranking by default since #34).
+
+## Open questions / next steps
+
+- Pick the collection backend (Sheets vs own endpoint) and the privacy wording.
+
+> 1 GitHub comment(s) not reproduced here; see the issue.
+
+> Source: GitHub issue body and title as of 2026-12-16. Repo notes come from a quick search, not a full investigation.

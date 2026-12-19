@@ -178,7 +178,7 @@ export function torrentResultToStoredSource(res: TorrentResult): StoredSource {
  * with the bulky derived fields dropped is a few kilobytes a title, and the
  * newest discoveries are the ones worth keeping.
  */
-export const MAX_STORED_SOURCES = 30;
+export const MAX_STORED_SOURCES = 120;
 
 /** Episode addresses remembered per title; the newest win. */
 const MAX_SOURCE_ADDRESSES = 40;

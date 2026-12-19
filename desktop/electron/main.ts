@@ -43,12 +43,19 @@ import { appMayUse } from './security/permissions.ts';
 import { BackupService } from './cs3/backupService.ts';
 import { runReset, summarise, type ResetAreaDefinition } from './cs3/userDataReset.ts';
 import type { UserDataResetRequest } from '../src/types/userData';
+import { providerAdultKind } from '../src/utils/adultContent.ts';
 import type {
   FloatingPlayerAction,
   FloatingPlayerPayload,
   FloatingPlayerStateSnapshot,
 } from '../src/types/player';
 import { computeFloatingWindowBounds } from '../src/components/player/miniPlayerModel.ts';
+import {
+  DEFAULT_START_VOLUME,
+  sanitizeStartVolume,
+  sanitizeStoredVolume,
+  type StartVolume,
+} from '../src/components/player/startVolume.ts';
 import { createBackupSections } from './cs3/backupSections.ts';
 import type { RestorePlan } from '../src/types/backup.ts';
 import fs from 'fs';
@@ -98,7 +105,7 @@ import { attachMpvOverlay, mpvOverlayOptions } from './media/mpvOverlayWindow';
 import { MpvEngine } from './media/mpvEngine';
 import { TorrentEngine } from './torrent/torrentEngine';
 import { ContentService, type SourceQuery } from './contentService';
-import { PlaybackSessionManager, type ResumePreference } from './playbackSession';
+import { PlaybackSessionManager, type ResumePreference, type SourceExpansion } from './playbackSession';
 import { SearchSuggestionService } from './searchSuggestions';
 import { categoryScope } from '../src/utils/searchCategories';
 import { SearchHistoryStore } from './searchHistory';
@@ -114,6 +121,8 @@ import { SubtitleLibrary, type SaveRequest as SubtitleSaveRequest } from './subt
 import { MediaTranscoder, VIDEO_CODEC_PROBES } from './mediaTranscoder';
 import { PlaybackEngine } from './media/playbackEngine';
 import { InspectionStore } from './media/inspectionStore';
+import { probeDeadline, readPrefix } from './media/probeInput.ts';
+import { FormatSupportService } from './media/formatSupportService.ts';
 import {
   answered,
   fingerprintOf,
@@ -181,6 +190,10 @@ import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
 import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
+import { CommunityFeedback } from './cs3/community/communityFeedback.ts';
+import { parseEndpoint, SupabaseTransport } from './cs3/community/communityTransport.ts';
+import { exploreProviders, shuffleProviders } from './cs3/searchOrder.ts';
+import { DEFAULT_PROVIDER_ORDER, PROVIDER_ORDER_KEY, providerOrderOf } from '../src/types/api';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
 import {
@@ -229,11 +242,8 @@ import { describeError } from '../src/utils/errors.ts';
 import { asSourceVerdict } from '../src/utils/sourceVerdict.ts';
 import type { TitleInteractionQuery } from '../src/types/interactions';
 import { SHARE_SCHEME } from '../src/utils/shareLink.ts';
-import {
-  subtitleMpvProperties,
-  type SubtitleBackground,
-  type SubtitleWeight,
-} from '../src/utils/subtitleStyle.ts';
+import { subtitleMpvProperties, subtitleStyleFromPreferences } from '../src/utils/subtitleStyle.ts';
+import { clampSubtitleLift, clampSubtitleX } from '../src/utils/subtitlePlacement.ts';
 import {
   activeProfileId,
   currentProfileId,
@@ -676,7 +686,9 @@ const repositoryListings = new RepositoryListingCache(
 const ottService = new OttService(pluginManager, datastore, catalogueCache);
 /** Metadata catalogues for the platforms no installed provider can describe. */
 const ottCatalog = new OttCatalogService();
-const batchDownloader = new BatchDownloader(contentService, downloadService);
+// Kept in the datastore (shared, like the download queue), so a season still
+// being looked up carries on after a restart (issue #46).
+const batchDownloader = new BatchDownloader(contentService, downloadService, datastore);
 /**
  * The stores that hold a viewer's data in memory, one instance per profile.
  *
@@ -840,7 +852,7 @@ const JOB_STEP_LABEL: Record<string, string | undefined> = {
   complete: 'Finishing',
 };
 const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
-  concurrency: DEFAULT_JOB_CONCURRENCY,
+  concurrency: extensionUpdater.getSettings().concurrency ?? DEFAULT_JOB_CONCURRENCY,
   notify: () => {
     if (jobsPushTimer) return;
     jobsPushTimer = setTimeout(() => {
@@ -883,6 +895,7 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
             : 'Nothing new to install',
         ];
         if (plan.alreadyInstalled > 0) parts.push(`${plan.alreadyInstalled} already installed`);
+        if (plan.userExcluded > 0) parts.push(`${plan.userExcluded} excluded by your preferences`);
         if (plan.skipped > 0) parts.push(`${plan.skipped} adult skipped`);
         return { ok: true, message: `${plan.name}: ${parts.join(', ')}` };
       }
@@ -907,6 +920,7 @@ const titleInteractions = new TitleInteractionStore({
   library: libraryStore,
   outcomes: titleOutcomes,
   sourceReadiness: (url) => contentService.peekSourceReadiness(url),
+  sourceReadinessBatch: () => contentService.readinessPeeker(),
   downloadTasks: () => downloadService.getTasks(),
   providerAttempts: () => contentService.getProviderAttempts().lookup(),
 });
@@ -926,6 +940,38 @@ pluginManager.setDiagnostics(diagnostics);
  */
 const providerAnalytics = new ProviderAnalytics();
 const providerRanking = new ProviderRanking(providerAnalytics);
+
+/**
+ * Community source ratings (issue #38): the viewer's thumbs, and, only when
+ * they choose, counts shared with and read from the project's Supabase. A
+ * build without `CS3_COMMUNITY_URL`/`CS3_COMMUNITY_KEY` keeps every vote local.
+ */
+declare const __CS3_COMMUNITY__: { url: string; key: string };
+const communityEndpoint = smokeTestRequested ? null : parseEndpoint(__CS3_COMMUNITY__.url, __CS3_COMMUNITY__.key);
+const communityFeedback = new CommunityFeedback({
+  directory: app.getPath('userData'),
+  transport: communityEndpoint ? new SupabaseTransport(communityEndpoint) : null,
+  // The same gate as telemetry: incognito, or the adult-content setting.
+  isPrivate: () => isPrivateSession() || runAsProfile(activeProfileId(), () =>
+    isPrivateSession() || bootstrap.isAdultAllowed()),
+  appVersion: app.getVersion(),
+  platform: ['win32', 'darwin', 'linux'].includes(process.platform)
+    ? process.platform as 'win32' | 'darwin' | 'linux' : 'other',
+});
+// Only what the local ranking already trusts is shared (see `onObserve`).
+providerAnalytics.onObserve((record, stage, outcome) =>
+  communityFeedback.observeOutcome(record.provider, stage, outcome, {
+    extension: record.extensionInternalName,
+    repository: record.repositoryId,
+  }));
+if (communityEndpoint) {
+  const tick = () => {
+    void communityFeedback.send().catch(() => undefined);
+    void communityFeedback.refreshRatings().catch(() => undefined);
+  };
+  setTimeout(tick, 60_000).unref();
+  setInterval(tick, 30 * 60_000).unref();
+}
 
 /**
  * The maintainer's own health flag, quoted into the ranking.
@@ -949,6 +995,9 @@ providerRanking.setContext({
       ?.language,
   // The first-run region choice orders providers too, not only what is installed.
   viewerLanguages: () => wantedLanguages(bootstrap.getRegionState().selected),
+  viewerVotes: (provider) => communityFeedback.viewerVotes(provider),
+  community: (provider, extension) => communityFeedback.community(provider, extension),
+  communityEnabled: () => communityFeedback.getSettings().useCommunity,
 });
 contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap.getRegionState().selected));
 
@@ -961,7 +1010,27 @@ contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap
  * refuses any answer that is not the same set of providers, so a scoring bug
  * can cost a little latency and can never quietly shrink a search.
  */
-pluginManager.setSearchOrder((names) => providerRanking.rank(names));
+pluginManager.setSearchOrder((names) => {
+  const settings = providerAnalytics.getSettings();
+  const scored = settings.enabled && settings.applyToRanking;
+  // Unscored, the configured order is install order: the same few providers
+  // took the first lanes of every search. Shuffle (the default) deals a new
+  // order each time; pins and blocks keep their places either way.
+  if (!scored && providerOrderOf(datastore.getString(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER, true)) === 'shuffle') {
+    return shuffleProviders(names, (name) => providerAnalytics.getPreference(name));
+  }
+  const ranked = providerRanking.rank(names);
+  if (!scored) return ranked;
+  return exploreProviders(ranked, (name) => {
+    if (providerAnalytics.getPreference(name)) return 'fixed';
+    const record = providerAnalytics.get(name);
+    return record && providerAnalytics.totalSamples(record) > 0 ? 'known' : 'new';
+  });
+});
+pluginManager.setSearchOrderScored(() => {
+  const settings = providerAnalytics.getSettings();
+  return settings.enabled && settings.applyToRanking;
+});
 const providerRecommender = new ProviderRecommender(
   providerAnalytics,
   providerRanking,
@@ -969,6 +1038,14 @@ const providerRecommender = new ProviderRecommender(
 );
 pluginManager.setAnalytics(providerAnalytics);
 contentService.setAnalytics(providerAnalytics);
+// The reliability nudge on each source row uses the provider's standing only
+// when the viewer lets analytics shape ranking, the same switch as above.
+contentService.setProviderStanding((name) => {
+  const settings = providerAnalytics.getSettings();
+  if (!settings.enabled || !settings.applyToRanking) return null;
+  const { score, confidence } = providerRanking.score(name);
+  return { score, confidence };
+});
 downloadService.setAnalytics(providerAnalytics);
 // Stream failures are otherwise invisible: the request succeeded, and the break
 // happens minutes later with nothing watching.
@@ -984,7 +1061,8 @@ try {
 } catch {}
 // A private session discovers into memory only; leaving it drops what was found.
 contentService.getCache().setVolatileMode(privacyMode.isActive());
-privacyMode.onChange((state) => contentService.getCache().setVolatileMode(state.active));
+privacyMode.onChange((state) => contentService.setPrivateDiscovery(state.active));
+privacyMode.onClearSession(() => contentService.getSearches().clearSession());
 privacyMode.onClearSession(() => pageSnapshots.discardPrivate());
 /*
  * Chromium's HTTP cache keeps the posters and pages a private session fetched
@@ -1230,25 +1308,28 @@ setChallengeSolver(async (url, { stale }) => {
  * reliable classifier is the first few bytes of the body.
  */
 const inspectionStore = new InspectionStore(datastore);
+privacyMode.onChange(() => inspectionStore.recoveries.discardPending());
+onActiveProfileChange(() => inspectionStore.recoveries.discardPending());
 privacyMode.onClearSession(() => inspectionStore.clearVolatile());
 
 const playbackEngine = new PlaybackEngine({
+  providerRevision: name => pluginManager.providerRevision(name),
+  completedDownload: source => downloadService.completedMedia.find(source),
   appVersion: app.getVersion(),
   refreshResolver: (url) => contentService.linkResolver(url),
   proxy: contentService.getProxy(),
   transcoder: mediaTranscoder,
   nativeEngine: () => ({ available: mpvEngine.isAvailable(), policy: nativeEnginePolicy() }),
   inspections: inspectionStore,
-  fetchText: async (url, bytes) => {
+  fetchText: async (url, bytes, signal) => {
     try {
       const response = await resilientFetch.fetch(
         url,
-        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: AbortSignal.timeout(12_000) },
+        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: probeDeadline(12_000, signal) },
         { operation: 'manifest-sniff' }
       );
-      if (!response.ok && response.status !== 206) return null;
-      const text = await response.text();
-      return text.slice(0, bytes);
+      if (!response.ok) { await response.body?.cancel(); return null; }
+      return (await readPrefix(response, bytes)).toString('utf8');
     } catch {
       // A manifest that cannot be read is classified by its URL instead, which
       // is what happened before this existed and is still a usable answer.
@@ -1260,20 +1341,20 @@ const playbackEngine = new PlaybackEngine({
   // and a failed read is retried once by the inspector. Castle TV's whole
   // inspection measured 11–14 s through the loopback proxy while hls.js was
   // already loading segments, so 4 s dropped reads that a curl finishes in <1 s.
-  fetchBytes: async (url, bytes) => {
+  fetchBytes: async (url, bytes, signal) => {
     try {
       const response = await resilientFetch.fetch(
         url,
-        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: AbortSignal.timeout(8_000) },
+        { headers: { Range: `bytes=0-${bytes - 1}` }, signal: probeDeadline(8_000, signal) },
         { operation: 'segment-sniff' }
       );
-      if (!response.ok && response.status !== 206) return null;
-      return new Uint8Array(await response.arrayBuffer()).subarray(0, bytes);
+      if (!response.ok) { await response.body?.cancel(); return null; }
+      return await readPrefix(response, bytes);
     } catch {
       return null;
     }
   },
-  describeUnreadable: (url) => describeUnreadableSource(url),
+  describeUnreadable: describeUnreadableSource,
   diagnostics,
 });
 
@@ -1288,6 +1369,7 @@ const dependencyManager = new DependencyManager({
     if (id === 'aria2c') {
       await aria2.start().catch(() => {});
     } else if (id === 'ffmpeg') {
+      mediaTranscoder.invalidateEncoderCache();
       await refreshFfmpegOptionSupport().catch(() => {});
       playbackEngine.invalidateCapabilityCache();
     } else if (id === 'mpv') {
@@ -2282,6 +2364,9 @@ app.whenReady().then(async () => {
     appMayUse(permission, requestingOrigin || contents?.getURL() || '', devServerUrl)
   );
 
+  // Make the system locale available before the window opens so first-run
+  // region onboarding never sees an uninitialised fallback on its first IPC.
+  bootstrap.setLocale(app.getLocale());
   startup.stage('createWindow', () => createWindow());
 
   if (smokeTestRequested) {
@@ -2315,12 +2400,19 @@ app.whenReady().then(async () => {
     }
   });
 
-  void downloadService.start().catch((e) => {
-    console.warn('DownloadService lazy-start warning:', e);
-  });
+  void downloadService
+    .start()
+    .catch((e) => {
+      console.warn('DownloadService lazy-start warning:', e);
+    })
+    // After the queue, so a resumed batch's skip checks see its tasks.
+    .finally(() => batchDownloader.load());
 
   // Extension updates flow from the original Android maintainers straight to the
   // user's install, so a provider fix never waits on an app release.
+  extensionUpdater.setOnConcurrencyChange((limit) => {
+    extensionJobs.setConcurrency(limit);
+  });
   extensionUpdater.setNotifier((event, payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('extension:updateEvent', event, payload);
@@ -2383,7 +2475,12 @@ app.whenReady().then(async () => {
 
   // The player renders from these snapshots, so they must keep flowing for the
   // whole life of a session — source discovery, failover and switching alike.
-  playbackSessions.onVerdict((provider, verdict) => providerAnalytics.observeValidation(provider, verdict));
+  playbackSessions.onVerdict((provider, verdict) => {
+    providerAnalytics.observeValidation(provider, verdict);
+    // Confirmed "not this title" is the one verdict about what played, not
+    // whether it played: shared as the community's wrong-media signal.
+    if (verdict === 'confirmed-mismatch') communityFeedback.observeImplicit(provider, 'clip');
+  });
   playbackSessions.setNotifier((snapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('playback:update', snapshot);
@@ -2594,7 +2691,7 @@ app.whenReady().then(async () => {
     // many results it turned out to have. A cancelled search never reached a
     // meaningful count, so its entry keeps the one it already had.
     if (snapshot.done && !snapshot.cancelled && snapshot.query) {
-      searchHistory.setResultCount(snapshot.query, snapshot.results.length);
+      searchHistory.setResultCount(snapshot.query, snapshot.results.length, SearchHistoryStore.summarise(snapshot));
     }
   });
 
@@ -2632,6 +2729,8 @@ async function shutdownServices(): Promise<void> {
   // Started now, awaited below with the other child processes: the flushes in
   // between must not wait on it.
   const downloadsStopped = downloadService.stop();
+  // Lookups in flight are written back as pending and run again next launch.
+  batchDownloader.dispose();
   extensionUpdater.stop();
   // Installs already running finish or die with the sidecar; nothing new starts.
   extensionJobs.cancelQueued();
@@ -2645,6 +2744,7 @@ async function shutdownServices(): Promise<void> {
   datastore.flushSync();
   diagnostics.flush();
   providerAnalytics.flush();
+  communityFeedback.flushToDisk();
   // The pages opened in the last few seconds of a session are the ones most
   // likely to be reopened in the first few of the next.
   pageSnapshots.flush();
@@ -2854,6 +2954,16 @@ ipcMain.handle('search:cancel', async (_, id: string) => {
   } catch (error) {
     return { ...fail(error), snapshot: null };
   }
+});
+
+/**
+ * The search the viewer is looking at, when several run at once: its provider
+ * requests go ahead of those of searches waiting in the Searches window. Null
+ * when the screen shows none of them.
+ */
+ipcMain.handle('search:focus', async (_, id: unknown) => {
+  contentService.getSearches().focus(typeof id === 'string' ? id : null);
+  return { ok: true };
 });
 
 /**
@@ -3080,9 +3190,9 @@ ipcMain.handle('telemetry:screen', (event, screen: unknown) => {
     telemetry.screenViewed(screen, telemetryWindowActive());
   }
 });
-ipcMain.handle('telemetry:rendererError', (_, failure: unknown, stack: unknown) => {
+ipcMain.handle('telemetry:rendererError', (_, failure: unknown, stack: unknown, errorName: unknown) => {
   const operation = rendererFailures.find((candidate) => candidate === failure);
-  if (operation) void remoteDiagnostics.report(operation, 'renderer', stack);
+  if (operation) void remoteDiagnostics.report(operation, 'renderer', stack, 'error', { errorName });
 });
 
 // --- diagnostics ----------------------------------------------------------
@@ -3955,6 +4065,66 @@ ipcMain.handle('analytics:reset', async (_, provider?: string) => {
   return { ok: true };
 });
 
+/**
+ * Community source ratings (issue #38). Every channel answers even when the
+ * build has no community service: votes still count locally.
+ */
+ipcMain.handle('community:getState', async () => ({ ok: true, state: communityFeedback.state() }));
+
+ipcMain.handle('community:setSettings', async (_, next: unknown) => {
+  const input = next && typeof next === 'object' ? (next as Record<string, unknown>) : {};
+  const settings = communityFeedback.setSettings({
+    share: typeof input.share === 'boolean' ? input.share : undefined,
+    useCommunity: typeof input.useCommunity === 'boolean' ? input.useCommunity : undefined,
+    asked: typeof input.asked === 'boolean' ? input.asked : undefined,
+  });
+  if (settings.useCommunity) void communityFeedback.refreshRatings().catch(() => undefined);
+  return { ok: true, settings };
+});
+
+ipcMain.handle('community:rate', async (_, input: unknown) => {
+  const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const provider = typeof value.provider === 'string' ? value.provider : '';
+  const record = provider ? providerAnalytics.get(provider) : undefined;
+  return communityFeedback.rate(
+    {
+      provider,
+      work: typeof value.work === 'string' ? value.work : '',
+      vote: value.vote === 'up' || value.vote === 'down' ? value.vote : (undefined as never),
+      reason: value.reason as never,
+      content: value.content as never,
+    },
+    { extension: record?.extensionInternalName, repository: record?.repositoryId }
+  );
+});
+
+ipcMain.handle('community:hasRated', async (_, provider: unknown, work: unknown) => ({
+  ok: true,
+  vote: typeof provider === 'string' && typeof work === 'string' ? communityFeedback.hasRated(provider, work) : null,
+}));
+
+ipcMain.handle('community:observe', async (_, provider: unknown, signal: unknown, content: unknown) => {
+  if (typeof provider !== 'string' || (signal !== 'engaged' && signal !== 'abandoned' && signal !== 'clip')) {
+    return { ok: false };
+  }
+  const record = providerAnalytics.get(provider);
+  communityFeedback.observeImplicit(
+    provider,
+    signal,
+    { extension: record?.extensionInternalName, repository: record?.repositoryId },
+    content as never
+  );
+  return { ok: true };
+});
+
+/** `identity`: a new random installation id. `local`: forget own votes and the queue. */
+ipcMain.handle('community:reset', async (_, kind: unknown) => {
+  if (kind === 'identity') communityFeedback.resetIdentity();
+  else if (kind === 'local') communityFeedback.resetLocal();
+  else return { ok: false };
+  return { ok: true, state: communityFeedback.state() };
+});
+
 ipcMain.handle('analytics:applyAutoEnable', async () => {
   try {
     return { ok: true, enabled: providerRecommender.applyAutoEnable() };
@@ -4016,6 +4186,9 @@ ipcMain.handle('runtime:setPreference', async (_, preferBundled: boolean) => {
     const next = Boolean(preferBundled);
     datastore.setBool(PREFER_BUNDLED_RUNTIMES_KEY, next, true);
     pluginManager.getSidecar().getProvisioner().invalidateCache();
+    mediaTranscoder.invalidateEncoderCache();
+    playbackEngine.invalidateCapabilityCache();
+    dependencyManager.refresh();
     void refreshFfmpegOptionSupport();
     return {
       ok: true,
@@ -4409,7 +4582,7 @@ ipcMain.handle(
  * over. This is the opposite: the viewer chose nothing and the app owes them
  * the next candidate.
  */
-ipcMain.handle('playback:skipSource', async (_, sessionId: string, reason: string, verdict?: unknown) => {
+ipcMain.handle('playback:skipSource', async (_, sessionId: string, reason: string, verdict?: unknown, failedHash?: string) => {
   try {
     diagnostics.record({
       level: 'warn',
@@ -4417,7 +4590,7 @@ ipcMain.handle('playback:skipSource', async (_, sessionId: string, reason: strin
       message: reason,
       detail: 'Source could not be played; advancing to the next.',
     });
-    return { ok: true, snapshot: await playbackSessions.skipCurrentSource(sessionId, reason, asSourceVerdict(verdict)) };
+    return { ok: true, snapshot: await playbackSessions.skipCurrentSource(sessionId, reason, asSourceVerdict(verdict), failedHash) };
   } catch (error) {
     return { ...fail(error), snapshot: null };
   }
@@ -4458,9 +4631,9 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('playback:selectSource', async (_, sessionId: string, infoHash: string) => {
+ipcMain.handle('playback:selectSource', async (_, sessionId: string, infoHash: string, options?: { failover?: boolean }) => {
   try {
-    return { ok: true, snapshot: await playbackSessions.selectSource(sessionId, infoHash) };
+    return { ok: true, snapshot: await playbackSessions.selectSource(sessionId, infoHash, { failover: options?.failover === true }) };
   } catch (error) {
     return { ...fail(error), snapshot: null };
   }
@@ -4468,17 +4641,12 @@ ipcMain.handle('playback:selectSource', async (_, sessionId: string, infoHash: s
 
 ipcMain.handle(
   'playback:refreshSources',
-  /**
-   * `widen` is what turns a refresh into "look everywhere".
-   *
-   * Without it a refresh re-asks the providers this title was found on, which
-   * is the right default and the Android behaviour. With it the search reaches
-   * every enabled provider and every torrent indexer — the superset, entered
-   * deliberately rather than by accident.
-   */
-  async (_, sessionId: string, widen = false) => {
+  async (_, sessionId: string, widen: boolean | SourceExpansion = false, origin?: string, removeOnly = false) => {
     try {
-      return { ok: true, snapshot: await playbackSessions.refresh(sessionId, { widen }) };
+      return {
+        ok: true,
+        snapshot: await playbackSessions.refresh(sessionId, { widen, origin, removeOnly }),
+      };
     } catch (error) {
       return { ...fail(error), snapshot: null };
     }
@@ -4748,9 +4916,9 @@ ipcMain.handle('external:setPaused', async (_, paused: boolean) => {
     ok: (await externalPlayers.controller()?.setPaused(paused)) ?? false,
   };
 });
-ipcMain.handle('external:seek', async (_, seconds: number) => {
+ipcMain.handle('external:seek', async (_, seconds: number, mode?: 'fast' | 'exact') => {
   if (mpvEngine.isRunning()) {
-    const res = await mpvEngine.seek(seconds);
+    const res = await mpvEngine.seek(seconds, mode);
     return { ok: res.ok };
   }
   return {
@@ -4816,27 +4984,6 @@ ipcMain.handle('player:openExternal', async (_, playerId: string, url: string) =
   return result;
 });
 
-/** Up to `limit` bytes of a body as text, then the transfer is cancelled. */
-async function readHead(response: Response, limit: number): Promise<string> {
-  const reader = response.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (size < limit) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
-      chunks.push(value);
-      size += value.length;
-    }
-  } catch {
-    // What arrived is enough to classify.
-  } finally {
-    reader.cancel().catch(() => undefined);
-  }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).subarray(0, limit).toString('utf8');
-}
-
 /**
  * Asks the source itself why it could not be read.
  *
@@ -4844,7 +4991,7 @@ async function readHead(response: Response, limit: number): Promise<string> {
  * link is gone or refused and no decoder would have helped, while a source that
  * answers 200 and still cannot be probed is a real format problem.
  */
-async function describeUnreadableSource(url: string): Promise<ProbeFailure> {
+async function describeUnreadableSource(url: string, signal?: AbortSignal): Promise<ProbeFailure> {
   if (!/^https?:\/\//i.test(url)) {
     return { reason: 'This source could not be read.', dead: false };
   }
@@ -4860,7 +5007,7 @@ async function describeUnreadableSource(url: string): Promise<ProbeFailure> {
       {
         method: 'GET',
         headers: { Range: 'bytes=0-0' },
-        signal: AbortSignal.timeout(12_000),
+        signal: probeDeadline(12_000, signal),
       },
       { operation: 'source-probe' }
     );
@@ -4873,14 +5020,14 @@ async function describeUnreadableSource(url: string): Promise<ProbeFailure> {
      */
     let proxyReason = '';
     if (response.status === 502 && /^https?:\/\/127\.0\.0\.1[:/]/i.test(url)) {
-      proxyReason = (await response.text().catch(() => '')).slice(0, 500);
+      proxyReason = (await readPrefix(response, 500)).toString('utf8');
     } else if (response.status < 400 && looksLikeHtml(response.headers.get('content-type'), '')) {
       /*
        * A page where media was expected: a sign-in page, an "update the app"
        * notice, a landing page (Content Validation PRD Phase 2). Its first
        * 16 KB say which; no decoder would help, so the source is moved past.
        */
-      const head = await readHead(response, 16_384);
+      const head = (await readPrefix(response, 16_384)).toString('utf8');
       const kind = classifyNonMedia(response.headers.get('content-type'), head) ?? 'html';
       return { status: response.status, dead: true, kind, reason: nonMediaReason(kind) };
     } else {
@@ -4968,11 +5115,31 @@ ipcMain.handle(
  * MP4 and failing identically a second time. There is no longer a code path that
  * attaches an unclassified URL.
  */
-ipcMain.handle('media:prepare', async (_, request: PlaybackStreamRequest) => {
+const preparations = new Map<string, AbortController>();
+ipcMain.handle('media:cancelPreparation', (event, id: string) => {
+  preparations.get(`${event.sender.id}:${id}`)?.abort();
+  return { ok: true };
+});
+
+ipcMain.handle('media:prepare', async (event, request: PlaybackStreamRequest, id?: string) => {
+  const sender = event.sender;
+  const key = id && `${sender.id}:${id}`;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
   try {
-    return await playbackEngine.prepare(request);
+    if (key) {
+      if (!/^[\w-]{1,80}$/.test(id!) || preparations.has(key)) throw Error('Invalid preparation ID');
+      preparations.set(key, controller);
+      sender.once('destroyed', cancel);
+    }
+    return await playbackEngine.prepare(request, controller.signal);
   } catch (error) {
-    return { ...fail(error), playbackUrl: request?.url ?? '', sessionId: '', subtitles: [] };
+    return { ...fail(error), playbackUrl: '', sessionId: '', subtitles: [] };
+  } finally {
+    if (key && preparations.get(key) === controller) {
+      preparations.delete(key);
+      sender.removeListener('destroyed', cancel);
+    }
   }
 });
 
@@ -4981,6 +5148,21 @@ ipcMain.handle(
   async (_, sessionId: string, audioIndex: number, positionSeconds: number) =>
     playbackEngine.switchAudio(sessionId, audioIndex, positionSeconds)
 );
+
+/**
+ * Where a seek in a muxed trailer will really start: the keyframe at or before
+ * the target, so the popup can seek to it and count its clock from it. `null`
+ * when the stream has no index to read; the popup then seeks as before. See
+ * `media/segmentIndex.ts`.
+ */
+ipcMain.handle('media:keyframeAt', async (_, playbackUrl: string, seconds: number) => {
+  try {
+    const keyframe = await mediaTranscoder.keyframeAtOrBefore(String(playbackUrl), Number(seconds));
+    return { ok: true, keyframe };
+  } catch (error) {
+    return { ...fail(error), keyframe: null };
+  }
+});
 
 ipcMain.handle('media:closeStream', async (_, sessionId: string) => {
   playbackEngine.close(sessionId);
@@ -4998,6 +5180,30 @@ ipcMain.handle('media:getPlaybackDiagnostics', async (_, sessionId?: string) => 
   telemetry: playbackEngine.getTelemetry(),
   summary: playbackEngine.getTelemetrySummary(),
 }));
+
+/**
+ * What this machine's ffmpeg and mpv can read, format by format (issue #64).
+ *
+ * Settings → Help & repair → Media compatibility. Asked only when that panel
+ * opens and remembered per binary, so it costs launch nothing. See
+ * `media/formatCatalog.ts` for the table and `media/formatInventory.ts` for how
+ * a row is decided.
+ */
+const formatSupport = new FormatSupportService({
+  resolveFfmpeg: () => mediaTranscoder.resolveFfmpeg(),
+  resolveMpv: () => mpvEngine.resolvePath(),
+  rendererCapabilities: () => playbackEngine.getCapabilities(),
+  cacheFile: storage.cacheFile('cs3-media-format-inventory.json'),
+  run: runToolOffThread,
+});
+
+ipcMain.handle('media:getFormatSupport', async (_, options?: { refresh?: boolean }) => {
+  try {
+    return { ok: true, report: await formatSupport.getReport({ refresh: Boolean(options?.refresh) }) };
+  } catch (error) {
+    return fail(error);
+  }
+});
 
 // --- native playback engine (mpv) -----------------------------------------
 
@@ -5047,7 +5253,9 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
 });
 
 ipcMain.handle('mpv:setPaused', async (_, paused: boolean) => mpvEngine.setPaused(paused));
-ipcMain.handle('mpv:seek', async (_, seconds: number) => mpvEngine.seek(seconds));
+ipcMain.handle('mpv:seek', async (_, seconds: number, mode?: 'fast' | 'exact') =>
+  mpvEngine.seek(seconds, mode)
+);
 ipcMain.handle('mpv:setVolume', async (_, volume: number) => mpvEngine.setVolume(volume));
 ipcMain.handle('mpv:setMuted', async (_, muted: boolean) => mpvEngine.setMuted(muted));
 ipcMain.handle('mpv:setSpeed', async (_, speed: number) => mpvEngine.setSpeed(speed));
@@ -5427,7 +5635,10 @@ ipcMain.handle('binary:setupMpv', async () => {
      * The engine that was absent a moment ago now exists, and every capability
      * record in the cache was decided on the assumption that it did not.
      */
-    if (ok) playbackEngine.invalidateCapabilityCache();
+    if (ok) {
+      playbackEngine.invalidateCapabilityCache();
+      dependencyManager.refresh();
+    }
     return {
       ok,
       ...(ok ? {} : { error: lastStatus || 'mpv could not be installed.' }),
@@ -5486,6 +5697,8 @@ const selfManaged: Array<[string, string, string, (() => unknown) | undefined]> 
   ['catalogues', 'Streaming-service catalogues', 'cs3-catalogue-cache.json', undefined],
   ['repository-listings', 'Add-on lists', 'cs3-repository-listings.json', undefined],
   ['ffmpeg', 'Media tool capabilities', 'cs3-ffmpeg-capabilities.json', undefined],
+  // Read from disk on every ask, so deleting the file is enough to ask the tools again.
+  ['media-formats', 'Media format compatibility', 'cs3-media-format-inventory.json', undefined],
 ];
 for (const [id, label, file, clear] of selfManaged) {
   storage.registerCacheArea({ id, label, path: storage.cacheFile(file), kind: 'self-managed', clear });
@@ -5952,7 +6165,7 @@ ipcMain.handle('sources:savePreferences', async (_, prefs: Partial<SourcePrefere
  * path is always built here from the sanitised title, inside the download folder.
  */
 function fromRenderer(task: DownloadTask): DownloadTask {
-  return { ...task, targetFilePath: '' };
+  return { ...task, targetFilePath: '', profileId: currentProfileId() };
 }
 
 ipcMain.handle('download:enqueue', async (_, task: DownloadTask) => {
@@ -6057,7 +6270,10 @@ interface StoredPlayerPreferences {
   subtitleColor: string;
   subtitleBackground: 'none' | 'shadow' | 'outline' | 'box';
   subtitleWeight: 'normal' | 'bold';
+  /** How far up the frame cues sit, 0 (bottom) to 100 (top) of the free space. */
   subtitlePosition: number;
+  /** Where across the frame cues sit, 0 (left) to 1 (right); 0.5 is centred. */
+  subtitlePositionX: number;
   /**
    * What "minimise the player" does.
    *
@@ -6104,6 +6320,8 @@ interface StoredPlayerPreferences {
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway: boolean;
   wheelAction?: 'volume' | 'seek';
+  /** Whether a video starts at the last volume or muted (#52). */
+  startVolume?: StartVolume;
 }
 
 const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
@@ -6118,6 +6336,7 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   subtitleBackground: 'outline',
   subtitleWeight: 'normal',
   subtitlePosition: 0,
+  subtitlePositionX: 0.5,
   // `mini` is the pre-existing behaviour, so an install that upgrades into this
   // setting keeps the player it had rather than acquiring a new one nobody
   // asked for.
@@ -6128,6 +6347,7 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   // app the viewer switched to was reported as the mini player being broken.
   floatWhenAway: true,
   wheelAction: 'volume',
+  startVolume: DEFAULT_START_VOLUME,
 };
 
 const FLOATING_MODES = new Set(['mini', 'floating', 'pip', 'background']);
@@ -6145,13 +6365,19 @@ function sanitizePlayerPreferences(
     ...DEFAULT_PLAYER_PREFERENCES,
     ...(stored ?? {}),
   };
-  preferences.volume = Math.min(1, Math.max(0, Number(preferences.volume) || 0));
+  // Unreadable falls back to full volume, not 0: a silent default looks exactly
+  // like broken audio and then gets saved as the viewer's choice (#52).
+  preferences.volume = sanitizeStoredVolume(preferences.volume);
+  preferences.startVolume = sanitizeStartVolume(preferences.startVolume);
   preferences.speed = Math.min(4, Math.max(0.25, Number(preferences.speed) || 1));
   preferences.muted = preferences.muted === true;
   // Same rule as volume, for the same reason: a scale of 0 renders nothing at
   // all and looks exactly like subtitles failing to load.
   preferences.subtitleScale = Math.min(3, Math.max(0.5, Number(preferences.subtitleScale) || 1));
-  preferences.subtitlePosition = Math.min(40, Math.max(0, Number(preferences.subtitlePosition) || 0));
+  // The same ranges the player can draw, so a line dragged to the top or the
+  // side is stored where it was dropped rather than clipped back.
+  preferences.subtitlePosition = clampSubtitleLift(Number(preferences.subtitlePosition));
+  preferences.subtitlePositionX = clampSubtitleX(Number(preferences.subtitlePositionX));
   if (!HEX_COLOR.test(String(preferences.subtitleColor))) {
     preferences.subtitleColor = DEFAULT_PLAYER_PREFERENCES.subtitleColor;
   }
@@ -6181,13 +6407,7 @@ function getStoredMpvSubtitleProperties(): Record<string, unknown> {
     datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, true) ??
     datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, false);
   const prefs = sanitizePlayerPreferences(stored);
-  return subtitleMpvProperties({
-    scale: prefs.subtitleScale,
-    color: prefs.subtitleColor,
-    background: prefs.subtitleBackground as SubtitleBackground,
-    weight: prefs.subtitleWeight as SubtitleWeight,
-    position: prefs.subtitlePosition,
-  });
+  return subtitleMpvProperties(subtitleStyleFromPreferences(prefs));
 }
 
 ipcMain.handle('player:getPreferences', async () => {
@@ -6230,6 +6450,17 @@ ipcMain.handle('download:setDeletePreference', async (_, preference: DeletePrefe
   datastore.setString(DELETE_PREFERENCE_KEY, preference, true);
   return { ok: true, preference };
 });
+
+// Downloads at once (1 to 6). The bulk episode panel shows and sets it.
+ipcMain.handle('download:getConcurrency', async () => ({
+  ok: true,
+  concurrency: downloadService.getMaxConcurrent(),
+}));
+
+ipcMain.handle('download:setConcurrency', async (_, value: number) => ({
+  ok: true,
+  concurrency: downloadService.setMaxConcurrent(value),
+}));
 
 ipcMain.handle('download:getConfirmPreference', async () => {
   const stored = datastore.getString(DOWNLOAD_CONFIRM_KEY, 'immediate', true);
@@ -6316,9 +6547,11 @@ ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
 
 // Season and series downloads. Resolution runs here rather than in the
 // renderer so a long season survives the user navigating away mid-run.
+// Answers as soon as the batch is kept; lookups run in the background and
+// report on `download:batchProgress`, so the dialog can close at once.
 ipcMain.handle('download:startBatch', async (_, request: BatchDownloadRequest) => {
   try {
-    return { ok: true, progress: await batchDownloader.start(request) };
+    return { ok: true, progress: batchDownloader.start(request) };
   } catch (error) {
     return { ...fail(error), progress: null };
   }
@@ -6329,6 +6562,13 @@ ipcMain.handle('download:cancelBatch', async (_, batchId: string) =>
 );
 
 ipcMain.handle('download:getActiveBatches', async () => batchDownloader.getActive());
+ipcMain.handle('download:getBatches', async () => batchDownloader.getBatches());
+ipcMain.handle('download:pauseBatch', async (_, batchId: string) => batchDownloader.pause(batchId));
+ipcMain.handle('download:resumeBatch', async (_, batchId: string) => batchDownloader.resume(batchId));
+ipcMain.handle('download:retryBatch', async (_, batchId: string, keys?: string[]) =>
+  batchDownloader.retry(batchId, Array.isArray(keys) ? keys.filter((k) => typeof k === 'string') : undefined)
+);
+ipcMain.handle('download:dismissBatch', async (_, batchId: string) => batchDownloader.dismiss(batchId));
 
 ipcMain.handle('download:revealInFolder', async (_, targetPath?: string) => {
   const defaultDir = storage.downloadsDir();
@@ -6389,7 +6629,10 @@ ipcMain.handle('binary:setupAria2', async () => {
       lastStatus = status;
       mainWindow?.webContents.send('binary:setupProgress', { component: 'aria2c', status, percent });
     });
-    if (ok) await aria2.start().catch(() => {});
+    if (ok) {
+      await aria2.start().catch(() => {});
+      dependencyManager.refresh();
+    }
     return { ok, message: ok ? 'aria2c ready' : (lastStatus || 'aria2c installation failed') };
   } catch (error) {
     return { ...fail(error), ok: false, message: 'aria2c installation failed' };
@@ -6403,6 +6646,7 @@ ipcMain.handle('binary:setupYtDlp', async () => {
       lastStatus = status;
       mainWindow?.webContents.send('binary:setupProgress', { component: 'yt-dlp', status, percent });
     });
+    if (ok) dependencyManager.refresh();
     return { ok, message: ok ? 'yt-dlp ready' : (lastStatus || 'yt-dlp installation failed') };
   } catch (error) {
     return { ...fail(error), ok: false, message: 'yt-dlp installation failed' };
@@ -6423,7 +6667,12 @@ ipcMain.handle('binary:setupFfmpeg', async () => {
       }
     });
     // A different binary may have arrived with a different option set.
-    if (ok) void refreshFfmpegOptionSupport();
+    if (ok) {
+      mediaTranscoder.invalidateEncoderCache();
+      playbackEngine.invalidateCapabilityCache();
+      dependencyManager.refresh();
+      void refreshFfmpegOptionSupport();
+    }
     return {
       ok,
       message: ok
@@ -6546,6 +6795,7 @@ bootstrap.onAdultChange(() => {
  */
 onActiveProfileChange((next) =>
   runAsProfile(next, () => {
+    contentService.getSearches().clearSession();
     bootstrap.notifyAdultChange();
     privacyMode.announce();
   })
@@ -6667,17 +6917,32 @@ ipcMain.handle(
   }
 );
 
+function visibleRepositoryListing<T extends { plugins: SitePlugin[] } | null>(
+  repository: T,
+  adultAllowed: boolean
+): T {
+  if (!repository || adultAllowed) return repository;
+  return {
+    ...repository,
+    plugins: repository.plugins.filter((plugin) => providerAdultKind(plugin.tvTypes) !== 'adult'),
+  };
+}
+
 /** What a repository offered last time, instantly. Fetches nothing. */
 ipcMain.handle('extension:peekRepository', async (_, repoUrl: string) => {
   const entry = repositoryListings.peek(repoUrl);
-  return { ok: true, repository: entry?.value ?? null, fetchedAt: entry?.fetchedAt ?? null };
+  return {
+    ok: true,
+    repository: visibleRepositoryListing(entry?.value ?? null, bootstrap.isAdultAllowed()),
+    fetchedAt: entry?.fetchedAt ?? null,
+  };
 });
 
 ipcMain.handle('extension:fetchRepository', async (_, repoUrl: string) => {
   try {
     const repository = await pluginManager.fetchRepository(repoUrl);
     repositoryListings.put(repoUrl, repository);
-    return { ok: true, repository };
+    return { ok: true, repository: visibleRepositoryListing(repository, bootstrap.isAdultAllowed()) };
   } catch (error) {
     return { ...fail(error), repository: null };
   }
@@ -7064,7 +7329,11 @@ ipcMain.handle(
     pluginManager.setExtensionsEnabled(internalNames, enabled)
 );
 
-ipcMain.handle('extension:getInstalledPlugins', async () => pluginManager.getInstalledPlugins());
+ipcMain.handle('extension:getInstalledPlugins', async () => {
+  const plugins = pluginManager.getInstalledPlugins();
+  if (bootstrap.isAdultAllowed()) return plugins;
+  return plugins.filter((plugin) => !pluginManager.isAdultOnlyExtension(plugin.internalName));
+});
 
 // --- provider selection ---------------------------------------------------
 
@@ -7078,9 +7347,14 @@ ipcMain.handle('extension:getInstalledPlugins', async () => pluginManager.getIns
 ipcMain.handle('extension:getProviders', async () => {
   try {
     await pluginManager.loadProviders();
+    const providers = bootstrap.isAdultAllowed()
+      ? pluginManager.getProviders()
+      : pluginManager
+          .getProviders()
+          .filter((provider) => providerAdultKind(provider.supportedTypes) !== 'adult');
     return {
       ok: true,
-      providers: pluginManager.getProviders(),
+      providers,
       disabled: pluginManager.getDisabledProviders(),
     };
   } catch (error) {
@@ -7390,13 +7664,27 @@ ipcMain.handle('network:test', async () => {
 
 ipcMain.handle('extension:checkUpdates', async () => {
   try {
-    return { ok: true, result: await extensionUpdater.checkForUpdates() };
+    const result = await extensionUpdater.checkForUpdates();
+    if (!bootstrap.isAdultAllowed() && result) {
+      return {
+        ok: true,
+        result: {
+          ...result,
+          updates: result.updates.filter((u) => !pluginManager.isAdultOnlyExtension(u.internalName)),
+        },
+      };
+    }
+    return { ok: true, result };
   } catch (error) {
     return { ...fail(error), result: null };
   }
 });
 
-ipcMain.handle('extension:getCachedUpdates', async () => extensionUpdater.getCachedUpdates());
+ipcMain.handle('extension:getCachedUpdates', async () => {
+  const updates = extensionUpdater.getCachedUpdates();
+  if (bootstrap.isAdultAllowed()) return updates;
+  return updates.filter((u) => !pluginManager.isAdultOnlyExtension(u.internalName));
+});
 
 ipcMain.handle('extension:update', async (_, internalName: string) =>
   extensionUpdater.updatePlugin(internalName)
@@ -7571,6 +7859,7 @@ ipcMain.handle(
   async (
     _,
     input: {
+      sessionId?: string;
       title: string;
       year?: number;
       mediaUrl: string;
@@ -7590,6 +7879,7 @@ ipcMain.handle(
     try {
       const key = canonicalKey(input.title, input.year);
       const stored = torrentResultToStoredSource(input.source);
+      if (input.sessionId) playbackSessions.recordPlayed(input.sessionId, input.source.infoHash);
 
       /**
        * The deadline is read from the URL now, while we have it.
@@ -8241,7 +8531,11 @@ const userDataAreas: ResetAreaDefinition[] = [
     description: 'How often each provider answered for you, used to rank them.',
     defaultSelected: true,
     count: () => null,
-    clear: () => providerAnalytics.reset(),
+    clear: () => {
+      providerAnalytics.reset();
+      // The viewer's own thumbs feed the same ranking.
+      communityFeedback.resetLocal();
+    },
   },
   {
     id: 'downloads',

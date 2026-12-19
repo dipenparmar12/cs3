@@ -123,7 +123,7 @@ export const SupportCard: React.FC<{ onDismiss: () => void; onShowMore: () => vo
       <Heart size={18} aria-hidden className="support-strip__icon" />
       <div className="support-strip__text">
         <strong id="support-card-title">Enjoying CloudStream?</strong>
-        <span>It is free. A small contribution helps keep it going.</span>
+        <span>Free to use. Support keeps it going.</span>
       </div>
       <div className="support-strip__actions">
         {methods.map((method) =>

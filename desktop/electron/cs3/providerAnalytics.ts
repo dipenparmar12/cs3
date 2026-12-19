@@ -319,6 +319,30 @@ export class ProviderAnalytics {
     }
 
     this.scheduleWrite();
+    for (const listener of this.listeners) {
+      try {
+        listener(record, input.stage, input.outcome);
+      } catch {
+        // A listener must never break measurement.
+      }
+    }
+  }
+
+  private listeners: Array<(record: ProviderAnalyticsRecord, stage: AnalyticsStage, outcome: ObservationInput['outcome']) => void> = [];
+
+  /**
+   * Hears every observation that was counted, after the filters above (so
+   * cancelled calls, unscored failures, private sessions and the viewer's own
+   * outages never reach it). Used by community feedback (issue #38) to share
+   * the same evidence the local ranking trusts, and nothing it doesn't.
+   */
+  public onObserve(
+    listener: (record: ProviderAnalyticsRecord, stage: AnalyticsStage, outcome: ObservationInput['outcome']) => void
+  ): () => void {
+    this.listeners.push(listener);
+    return () => {
+      this.listeners = this.listeners.filter((entry) => entry !== listener);
+    };
   }
 
   /**

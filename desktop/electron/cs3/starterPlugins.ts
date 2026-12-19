@@ -1,4 +1,5 @@
 import type { SitePlugin } from '../../src/types/plugin';
+import { providerAdultKind } from '../../src/utils/adultContent.ts';
 
 /**
  * Which extensions a new install starts with, from each bundled repository.
@@ -75,7 +76,7 @@ export function repositorySpeaks(declared: string | undefined, languages: string
 }
 
 export function isAdultPlugin(plugin: SitePlugin): boolean {
-  return (plugin.tvTypes ?? []).some((type) => String(type).toUpperCase() === 'NSFW');
+  return providerAdultKind(plugin.tvTypes) === 'adult';
 }
 
 function languageOf(plugin: SitePlugin): string {

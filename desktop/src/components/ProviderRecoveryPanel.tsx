@@ -9,6 +9,7 @@ import {
   PowerOff,
   Search,
 } from 'lucide-react';
+import { Button } from './ui';
 
 /**
  * The panel shown when a saved page names a provider that cannot answer.
@@ -206,9 +207,7 @@ export const ProviderRecoveryPanel: React.FC<{
             {running ? (progress ?? 'Working…') : `Fix and open ${title}`}
           </button>
         )}
-        <button className="btn btn-ghost" onClick={onBack} disabled={running} type="button">
-          <ArrowLeft size={16} /> Back
-        </button>
+        <Button variant="ambient" icon={ArrowLeft} onClick={onBack} disabled={running} type="button">Back</Button>
       </div>
 
       {searchInstead}

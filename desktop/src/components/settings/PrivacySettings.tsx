@@ -42,7 +42,7 @@ function TelemetrySettingsGroup() {
 
   return (
     <SettingGroup title="Diagnostics and analytics" keywords="privacy telemetry crash reports usage performance analytics"
-      description="Sharing is optional and pauses in Incognito and while adult content is enabled. Reports exclude searches, media titles, links, local paths and account information.">
+      description="Optional. Pauses in Incognito and adult mode. Never includes searches, titles or links.">
       {sharingOptions.map(([key, label, description]) => (
         <SettingRow key={key} label={label} description={description}
           hint={telemetry && !telemetry.available[key] ? 'This service is unavailable in this build.' : undefined}>

@@ -61,3 +61,11 @@ test('a session without separate audio has exactly one input', () => {
   const args = transcoder.buildArgs({ ...session, audioUrl: undefined }, 0);
   assert.equal(args.filter((arg) => arg === '-i').length, 1);
 });
+
+test('dual-input sessions use delay_moov for edit-list A/V alignment while single-input keeps empty_moov', () => {
+  const dual = transcoder.buildArgs(session, 13);
+  assert.equal(dual[dual.indexOf('-movflags') + 1], 'frag_keyframe+delay_moov+default_base_moof');
+
+  const single = transcoder.buildArgs({ ...session, audioUrl: undefined }, 13);
+  assert.equal(single[single.indexOf('-movflags') + 1], 'frag_keyframe+empty_moov+default_base_moof');
+});

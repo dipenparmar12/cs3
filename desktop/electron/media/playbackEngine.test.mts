@@ -16,6 +16,10 @@ import fs from 'node:fs';
 import { PlaybackEngine } from './playbackEngine.ts';
 import { MediaProxy } from '../mediaProxy.ts';
 import { MediaTranscoder } from '../mediaTranscoder.ts';
+import { runAsProfile } from '../profiles/profileContext.ts';
+import { PrivacyMode, resetPrivacyModeForTests } from '../cs3/privacyMode.ts';
+import { InspectionStore, inspectionKey } from './inspectionStore.ts';
+import type { DatastoreManager } from '../datastore.ts';
 import type { BinaryDownloader } from '../binaryDownloader.ts';
 import type { HostEncodeCapability } from '../../src/types/media.ts';
 
@@ -41,7 +45,7 @@ after(() => opened.forEach((server) => server.shutdown()));
 
 type FetchBytes = (url: string, bytes: number) => Promise<Uint8Array | null>;
 
-function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown } = {}) {
+function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; fetchText?: (url: string, bytes: number, signal?: AbortSignal) => Promise<string> } = {}) {
   const proxy = new MediaProxy(async () =>
     new Response(PLAYLIST, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } })
   );
@@ -52,7 +56,7 @@ function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown } = {}
     proxy,
     transcoder,
     nativeEngine: () => ({ available: false, policy: 'off' }),
-    fetchText: async () => PLAYLIST,
+    fetchText: options.fetchText ?? (async () => PLAYLIST),
     fetchBytes: options.fetchBytes ?? (async () => SEGMENT),
     describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
     diagnostics: { record() {} },
@@ -63,6 +67,178 @@ function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown } = {}
 }
 
 const URL_ = 'https://cdn.example/castle/index_366.m3u8';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(send => { resolve = send; });
+  return { promise, resolve };
+}
+
+test('withdrawing one viewer leaves the shared inspection running for another', { timeout: 3000 }, async () => {
+  const ready = deferred<AbortSignal>();
+  const finish = deferred<string>();
+  let count = 0;
+  const playback = engine({ fetchText: async (_, _bytes, signal) => {
+    count++;
+    ready.resolve(signal!);
+    return finish.promise;
+  } });
+  const request = { url: URL_, isM3u8: true };
+  const leaving = new AbortController();
+  const first = playback.prepare(request, leaving.signal);
+  const second = playback.prepare(request);
+  const owner = await ready.promise;
+  leaving.abort();
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.equal(owner.aborted, false);
+  finish.resolve(PLAYLIST);
+  assert.equal((await second).capability.requiredStrategy, 'HLS_NATIVE');
+  assert.equal(count, 1);
+  assert.equal(playback.getDiagnostics().length, 1);
+});
+
+test('the last cancellation stops the transfer and a new consumer never joins a draining probe', { timeout: 3000 }, async () => {
+  const ready = deferred<AbortSignal>();
+  const finish = deferred<string>();
+  let count = 0;
+  const playback = engine({ fetchText: async (_, _bytes, signal) => {
+    if (++count === 1) {
+      ready.resolve(signal!);
+      return finish.promise;
+    }
+    return PLAYLIST;
+  } });
+  const request = { url: URL_, isM3u8: true };
+  await assert.rejects(playback.prepare(request, AbortSignal.abort()), { name: 'AbortError' });
+  assert.equal(count, 0);
+  const a = new AbortController(), b = new AbortController();
+  const one = playback.prepare(request, a.signal);
+  const two = playback.prepare(request, b.signal);
+  const owner = await ready.promise;
+  a.abort();
+  assert.equal(owner.aborted, false);
+  b.abort();
+  assert.equal(owner.aborted, true);
+  const next = playback.prepare(request);
+  finish.resolve('not a playlist');
+  await Promise.all([assert.rejects(one, { name: 'AbortError' }), assert.rejects(two, { name: 'AbortError' })]);
+  assert.ok((await next).ok);
+  assert.equal(count, 2);
+  assert.equal(playback.getDiagnostics().length, 1);
+});
+
+test('a refresh wins the cache race without cancelling a still-subscribed older inspection', async () => {
+  const first = deferred<string>();
+  const ready = deferred<boolean>();
+  let calls = 0;
+  const playback = engine({ fetchText: async () => {
+    if (++calls === 1) { ready.resolve(true); return first.promise; }
+    return PLAYLIST;
+  } });
+  const request = { url: URL_, isM3u8: true };
+  const older = playback.inspect(request);
+  await ready.promise;
+  const fresh = await playback.inspect({ ...request, refresh: true });
+  first.resolve(PLAYLIST);
+  assert.notEqual(await older, fresh);
+  assert.equal(await playback.inspect(request), fresh);
+  assert.equal(calls, 2);
+});
+
+test('cancelling a thousand-item batch stops its queue and active inspections', { timeout: 3000 }, async () => {
+  const controller = new AbortController();
+  let active = 0;
+  let stopped = 0;
+  const playback = engine({ fetchText: (_url, _bytes, signal) => new Promise(resolve => {
+    signal!.addEventListener('abort', () => { stopped++; resolve(PLAYLIST); }, { once: true });
+    if (++active === 8) queueMicrotask(() => controller.abort());
+  }) });
+  const requests = Array.from({ length: 1000 }, (_, i) => ({ url: URL_ + '?' + i, isM3u8: true }));
+  await assert.rejects(playback.inspectMultiple(requests, 1000, controller.signal), { name: 'AbortError' });
+  assert.equal(active, 8);
+  assert.equal(stopped, 8);
+});
+
+test('Shaka receives the manifest route, never the output of a conversion session', async () => {
+  const playback = engine({ fetchText: async () =>
+    '<MPD><Period><AdaptationSet mimeType="video/mp4"><Representation codecs="avc1.4d401e"/></AdaptationSet></Period></MPD>' });
+  const result = await playback.prepare({ url: 'https://cdn.example/item', isDash: true });
+  assert.equal(result.capability.requiredStrategy, 'DASH_NATIVE');
+  assert.equal(result.playbackUrl, result.capability.resolvedUrl);
+  assert.equal(result.sessionId, '');
+});
+
+test('a protected declaration supersedes a cached clear verdict and forbids blind retries', async () => {
+  const playback = engine();
+  const clear = await playback.prepare({ url: URL_, isM3u8: true });
+  assert.equal(clear.capability.requiredStrategy, 'HLS_NATIVE');
+  const protectedSource = { url: URL_, isDash: true, drm: { scheme: 'widevine' as const } };
+  const drm = await playback.prepare(protectedSource);
+  assert.equal(drm.capability.requiresEmeDecryption, true);
+  assert.equal(drm.capability.requiredStrategy, 'DASH_NATIVE');
+  assert.equal(drm.playbackUrl, drm.capability.resolvedUrl);
+  const retry = await playback.prepare({ ...protectedSource, force: true });
+  assert.equal(retry.ok, false);
+  assert.equal(retry.playbackUrl, '');
+  assert.match(retry.error ?? '', /Widevine/);
+  assert.equal(retry.capability.requiredStrategy, 'DASH_NATIVE');
+});
+
+test('simultaneous consumers share inspection, while profile, headers and refresh isolate results', async () => {
+  let reads = 0;
+  const playback = engine({
+    fetchText: async () => { reads++; return PLAYLIST; },
+    inspections: memoryInspections(),
+  });
+  const request = { url: URL_, isM3u8: true };
+  await Promise.all([playback.inspect(request), playback.inspect(request)]);
+  assert.equal(reads, 1);
+  await playback.inspect({ ...request, headers: { Authorization: 'different' } });
+  await runAsProfile('second', () => playback.inspect(request));
+  await playback.inspect({ ...request, refresh: true });
+  assert.equal(reads, 4);
+});
+
+test('parallel inspections on first use all receive listening proxy routes', async () => {
+  const playback = engine();
+  const results = await playback.inspectMultiple([URL_, URL_ + '?other'].map(url => ({ url, isM3u8: true })));
+  for (const result of results) assert.notEqual(new URL(result.resolvedUrl).port, '0');
+});
+
+test('inspection records omit signed URLs and header values, even when private mode ends during preparation', async () => {
+  const privacy = new PrivacyMode({ getBool: () => false, setBool() {} });
+  let disk: unknown = [];
+  const inspections = new InspectionStore({
+    getObject: () => disk,
+    setObject: (_key: string, value: unknown) => { disk = value; },
+  } as unknown as DatastoreManager);
+  privacy.onClearSession(() => inspections.clearVolatile());
+  const playback = engine({ inspections });
+  const request = { url: URL_ + '?secret=token', headers: { Authorization: 'sensitive' }, isM3u8: true };
+  try {
+    await playback.inspect(request);
+    assert.equal(inspections.stats().entries, 1);
+    assert.doesNotMatch(JSON.stringify(disk), /secret|token|sensitive|cdn\.example/);
+    privacy.setActive(true);
+    const inFlight = playback.inspect({ ...request, url: URL_ + '?private' });
+    privacy.setActive(false);
+    await inFlight;
+    assert.equal(inspections.stats().entries, 1);
+  } finally {
+    resetPrivacyModeForTests();
+  }
+});
+
+test('detected protected HLS never inspects a child segment', async () => {
+  let segments = 0;
+  const playback = engine({
+    fetchText: async () => PLAYLIST.replace('#EXTM3U', '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI="key"'),
+    fetchBytes: async () => { segments++; return SEGMENT; },
+  });
+  const result = await playback.prepare({ url: URL_, isM3u8: true });
+  assert.equal(result.capability.requiresEmeDecryption, true);
+  assert.equal(segments, 0);
+});
 
 test('the same stream asked for in another language is not answered from the cache', async () => {
   const playback = engine();
@@ -120,6 +296,7 @@ function memoryInspections() {
   return {
     stored,
     read: (key: string) => (stored.get(key) as never) ?? null,
+    invalidate: (key: string) => stored.delete(key),
     write: (key: string, metadata: unknown, transport: unknown, drm: unknown) => {
       stored.set(key, { metadata, transport, drm });
     },
@@ -186,6 +363,69 @@ test('a session is recorded once, when the next one replaces it or it is closed'
 });
 
 const REPORT = { firstFrameMs: 400, playbackSeconds: 90, seekCount: 2, stallCount: 1, stallTotalMs: 1200 };
+
+test('only verified conversions influence matching automatic retries across launches', async () => {
+  const disk = new Map<string, unknown>();
+  const data = {
+    getObject: (key: string, fallback: unknown) => disk.get(key) ?? fallback,
+    setObject: (key: string, value: unknown) => disk.set(key, structuredClone(value)),
+  } as unknown as DatastoreManager;
+  const url = 'https://cdn.example/movie?sig=secret';
+  const headers = { Authorization: 'viewer-token' };
+  const request = { url, headers, provider: 'Fixture', force: true };
+  let policy: 'auto' | 'aggressive' = 'auto';
+  let revision = 'v1', version = 'app1', canConvert = true;
+  let sessions = 0;
+  const create = (auth = headers) => {
+    const inspections = new InspectionStore(data);
+    inspections.write(inspectionKey(url, auth, false, false, true)!, {
+      formatName: 'mov,mp4', video: { index: 0, codec: 'h264', width: 640, height: 360,
+        bitDepth: 8, pixelFormat: 'yuv420p', frameRate: 24, isHdr: false, isInterlaced: false },
+      audio: [], subtitles: [],
+    }, 'progressive', { type: 'none' });
+    const proxy = new MediaProxy(async () => { throw Error('No extra request expected'); });
+    const transcoder = new MediaTranscoder({ resolveBinary: () => process.execPath } as unknown as BinaryDownloader);
+    transcoder.hostCapability = async () => GPU;
+    transcoder.createSession = async () => canConvert ? 'http://127.0.0.1/media/test-' + ++sessions : null;
+    opened.push(proxy, transcoder);
+    const playback = new PlaybackEngine({
+      proxy, transcoder, inspections, compatibility: true, appVersion: version,
+      providerRevision: () => revision, nativeEngine: () => ({ available: true, policy }),
+      diagnostics: { record() {} }, fetchText: async () => null,
+      describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
+    });
+    playback.setCapabilities({ video: { h264: true, vp9: true, av1: true, hevc: false, hevc10: false } });
+    return playback;
+  };
+  const first = create();
+  assert.equal((await first.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  const retry = await first.prepare({ ...request, avoidNativeEngine: true });
+  assert.ok(retry.observeRecovery);
+  assert.equal(disk.has('media_recovery_v1'), false);
+  first.reportPlayback(retry.telemetryId!, { ...REPORT, ended: false, advancedSeconds: 10, presentedFrames: 200 });
+  assert.doesNotMatch(JSON.stringify(disk.get('media_recovery_v1')), /Fixture|secret|viewer-token|cdn\.example/);
+  const again = create();
+  assert.equal((await again.prepare({ ...request, force: false })).capability.requiredStrategy, 'DIRECT');
+  const learned = await again.prepare(request);
+  assert.equal(learned.capability.requiredStrategy, 'FULL_TRANSCODE');
+  assert.equal(learned.capability.verifiedRetry, true);
+  canConvert = false;
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  canConvert = true;
+  policy = 'aggressive';
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  policy = 'auto';
+  revision = 'v2';
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  revision = 'v1';
+  version = 'app2';
+  assert.equal((await create().prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+  version = 'app1';
+  const other = { Authorization: 'another' };
+  assert.equal((await create(other).prepare({ ...request, headers: other })).capability.requiredStrategy, 'NATIVE_MPV');
+  again.reportPlayback(learned.telemetryId!, { ...REPORT, ended: false, mediaError: true });
+  assert.equal((await again.prepare(request)).capability.requiredStrategy, 'NATIVE_MPV');
+});
 
 test('a runtime report ends an open session, and an ended film is completed', async () => {
   const playback = engine();

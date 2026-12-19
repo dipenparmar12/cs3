@@ -2,6 +2,8 @@
 
 # PRD-53 (research): Streaming-service catalogues discovered from extensions
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `plugins.json`, `electron/cs3/platformIndex.ts`, `platformIndex.test.mts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 Status: **research only, 2026-10-01. Nothing built.** Next session implements from §5.
 
 ## 1. The ask

@@ -2,6 +2,8 @@
 
 # Comprehensive Error, Exception, and Cross-Sourcing Audit Report
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `cs3-diagnostics.json`, `cs3-extension-issues.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 **Audit Period:** September 21, 2026 – October 5, 2026 (Live User Data)  
 **Total Structured Log Records Analyzed:** 16 session logs (~38.6 MB of NDJSON data) + `cs3-diagnostics.json` (936 events) + `cs3-extension-issues.json` (1,500 issue records)  
 **Codebase Policy Maintained:** No source code was modified during this audit.

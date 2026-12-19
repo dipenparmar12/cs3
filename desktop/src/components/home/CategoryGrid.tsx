@@ -6,6 +6,7 @@ import { PosterCard } from '../PosterCard';
 import { useTitleInteractions } from '../useTitleInteractions';
 import { mergePage } from '../../utils/homeRows';
 import { describeError } from '../../utils/errors';
+import { Button } from '../ui';
 
 /**
  * One home row, all of it, loading the next page as it is scrolled.
@@ -232,9 +233,7 @@ export function CategoryGrid<T extends HomeCategoryState>({
         ) : error ? (
           <>
             <span>{error}</span>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadMore()}>
-              <RefreshCw size={12} aria-hidden /> Try again
-            </button>
+            <Button size="compact" icon={RefreshCw} onClick={() => void loadMore()}>Try again</Button>
           </>
         ) : category.done ? (
           <span>That is everything in this row.</span>
