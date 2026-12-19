@@ -36,7 +36,7 @@ import { ExtensionUpdateNotice } from './components/extensions/ExtensionUpdateNo
 import { BatchTray } from './components/downloads/BatchTray';
 import { SearchSessionsTray } from './components/search/SearchSessionsTray';
 import { useSearchSessions } from './components/search/useSearchSessions';
-import { findSameSearch, sameQuery, shouldKeep } from './components/search/searchSessions';
+import { findSameSearch, keptNotice, sameQuery, shouldKeep } from './components/search/searchSessions';
 import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
@@ -1222,6 +1222,8 @@ export const App: React.FC = () => {
         error: current.searchError,
         startedAt: current.startedAt,
       });
+      // A new search moved it; say where it went. A swap the viewer asked for needs no notice.
+      if (nextQuery !== null) setActionNotice(keptNotice(snapshot, current.searchQuery));
     } else if (!snapshot.done && !snapshot.id.startsWith('saved:')) {
       void window.cloudstream?.cancelSearch(snapshot.id);
     }
