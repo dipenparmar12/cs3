@@ -76,3 +76,6 @@ desktop/release
 
 **/.claude/settings.local.json
 .aider*
+
+.outputs/
+.output
