@@ -73,3 +73,5 @@ desktop/release
 /.claude/skills/generated/gortex-*/
 .github/skills/gortex-*/
 .opencode/skills/gortex-*/
+
+**/.claude/settings.local.json
