@@ -3,7 +3,7 @@
   "mcp": {
     "gortex": {
       "command": [
-        "gortex",
+        "C:\\Users\\dipen\\AppData\\Local\\Programs\\gortex\\gortex.exe",
         "mcp"
       ],
       "enabled": true,
