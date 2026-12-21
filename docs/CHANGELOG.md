@@ -141,3 +141,6 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 - `03:38` **feat(sources)** (`6e009e1`): Persisted source group collapse state and filter-bar toggle in `localStorage`; added per-provider Refresh (cache invalidation + re-fetch) and Remove actions in `SourcePanel` and `SourcePicker`.
 - `03:28` **fix(media)** (`77064f8`): Fixed proxied DASH `.mpd` inspection (`hintDash` from `originUrl`), routed HEVC DASH to native `mpv` under `auto`, fixed file `<BaseURL>` & XML `&amp;` rewriting in `mediaProxy`, and aligned `DetailView` failover order.
 - `03:24` **feat(source-filter, playback)** (`a641641`, `b6488c2`): Highlighted quality and file size in accent blue in `SourcePanel`; switched source failover to walk sequentially one by one in `SourcePanel` grouped order.
+
+## 2026-12-21
+- 11:19 chore: gitignore Gortex local index (`.gortex/`) and generated `gortex-*/SKILL.md` skills; unstaged 80 generated files.
