@@ -75,3 +75,4 @@ desktop/release
 .opencode/skills/gortex-*/
 
 **/.claude/settings.local.json
+.aider*
