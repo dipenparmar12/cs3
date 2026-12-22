@@ -502,7 +502,7 @@ export function storeExtensionView(
   }
 }
 
-export type BrowseView = 'cards' | 'list' | 'table';
+export type BrowseView = 'cards' | 'table';
 
 /**
  * Browse opens on the table, like every other tab on the Extensions screen. A
@@ -510,5 +510,5 @@ export type BrowseView = 'cards' | 'list' | 'table';
  * value this build does not know) reads as table.
  */
 export function readBrowseView(saved: string | null | undefined): BrowseView {
-  return saved === 'cards' || saved === 'list' || saved === 'table' ? saved : 'table';
+  return saved === 'cards' || saved === 'table' ? saved : 'table';
 }
