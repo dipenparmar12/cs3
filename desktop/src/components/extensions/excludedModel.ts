@@ -1,7 +1,8 @@
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 
 export type ExcludedEntityKind = 'repository' | 'extension' | 'provider';
-export type ExcludedReason = 'disabled' | 'uninstalled' | 'bulk-excluded';
+/** `default-off`: a video platform the viewer has not turned on (`utils/defaultOff.ts`). */
+export type ExcludedReason = 'disabled' | 'uninstalled' | 'bulk-excluded' | 'default-off';
 
 export interface ExcludedEntry {
   key: string;
@@ -44,7 +45,7 @@ export function buildExcludedEntries(input: {
         entries.push({
           key: `ext:${ext.internalName}`,
           entityKind: 'extension',
-          reason: 'disabled',
+          reason: ext.defaultOff ? 'default-off' : 'disabled',
           appliesTo: 'Search, activation & bulk install',
           id: ext.internalName,
           name: ext.name || ext.internalName,
@@ -52,11 +53,12 @@ export function buildExcludedEntries(input: {
         });
       }
       for (const prov of ext.providers) {
-        if (prov.enabled === false) {
+        // A video-platform extension's providers come and go with it: one row, not one per provider.
+        if (prov.enabled === false && !(ext.defaultOff && prov.defaultOff)) {
           entries.push({
             key: `prov:${prov.name}`,
             entityKind: 'provider',
-            reason: 'disabled',
+            reason: prov.defaultOff ? 'default-off' : 'disabled',
             appliesTo: 'Search & playback',
             id: prov.name,
             name: prov.name,
