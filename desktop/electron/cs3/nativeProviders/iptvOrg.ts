@@ -61,6 +61,8 @@ import {
   type RawLogo,
   type RawStream,
 } from './iptvIndex.ts';
+import { livePage } from '../liveChannels.ts';
+import type { LivePage, LiveQuery } from '../../../src/types/live.ts';
 import { JsonFileStore } from '../../util/jsonFileStore.ts';
 
 const API_BASE = 'https://iptv-org.github.io/api';
@@ -105,6 +107,7 @@ export class IptvOrgProvider implements NativeProvider {
   readonly description =
     'Free-to-air television channels from the open iptv-org dataset. Keyless and legal; these are third-party stream URLs collected by volunteers and roughly 70% answer at any moment.';
   readonly types = [TvType.Live];
+  readonly liveKinds = ['tv'] as const;
 
   private readonly adultAllowed: () => boolean;
   private saved: SavedIndex | null = null;
@@ -204,6 +207,21 @@ export class IptvOrgProvider implements NativeProvider {
 
     const page = Math.max(1, request.page ?? 1);
     return matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((c) => this.toRow(c));
+  }
+
+  async live(query: LiveQuery, signal: AbortSignal): Promise<LivePage> {
+    const allowAdult = this.adultAllowed();
+    const rows = (await this.index(signal))
+      .filter((channel) => allowAdult || !channel.nsfw)
+      .map((channel) => ({
+        ...this.toRow(channel),
+        name: channel.name,
+        // The list says UK where the standard, and the system, say GB.
+        country: channel.country === 'UK' ? 'GB' : channel.country,
+        language: channel.language && languageOf(channel.language),
+        categories: channel.categories,
+      }));
+    return livePage(rows, query);
   }
 
   private toRow(channel: ChannelRow): SearchResponse {

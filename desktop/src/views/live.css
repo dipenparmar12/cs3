@@ -1,0 +1,38 @@
+.live-view { display: flex; flex-direction: column; gap: 1.1rem; }
+.live-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.live-filters .ui-select { width: auto; max-width: 15rem; }
+.live-filters__chips .ui-select { max-width: 7rem; }
+.live-filters__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.live-view__more { display: flex; justify-content: center; padding: 1.2rem 0; }
+
+.channel-shelf__title { margin: 0 0 0.6rem; font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+.channel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.9rem; }
+
+.channel-card { position: relative; min-width: 0; }
+.channel-card__play {
+  display: block; width: 100%; padding: 0; border: 0; border-radius: 8px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+/* Mid-tone: logos come drawn for black and for white. */
+.channel-card__logo {
+  display: grid; place-items: center; aspect-ratio: 16 / 9; margin-bottom: 0.45rem;
+  overflow: hidden; border-radius: 8px; background: #5b6475;
+}
+.channel-card__logo img { width: 100%; height: 100%; min-height: 0; padding: 10% 14%; object-fit: contain; }
+.channel-card__initial { font-size: 1.7rem; font-weight: 600; color: rgba(255, 255, 255, 0.75); }
+.channel-card__play:hover .channel-card__logo { filter: brightness(1.15); }
+.channel-card__play:focus-visible { outline: 2px solid var(--primary, #3b82f6); outline-offset: 3px; }
+.channel-card__name { display: block; overflow: hidden; font-size: 0.85rem; text-overflow: ellipsis; white-space: nowrap; }
+.channel-card__detail { display: block; min-height: 1.1em; font-size: 0.75rem; color: var(--text-muted); }
+
+.channel-card__heart {
+  position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 30px; height: 30px;
+  border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; opacity: 0; cursor: pointer;
+}
+.channel-card:hover .channel-card__heart,
+.channel-card__heart:focus-visible,
+.channel-card:focus-within .channel-card__heart,
+.channel-card__heart--on { opacity: 1; }
+@media (hover: none) { .channel-card__heart { opacity: 1; } }
+
+.player-panel__episode img.channel-logo { padding: 6px; object-fit: contain; background: #5b6475; }

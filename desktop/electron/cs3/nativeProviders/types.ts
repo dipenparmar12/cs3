@@ -64,6 +64,8 @@ import type {
   TvType,
 } from '../../../src/types/api';
 
+import type { LiveKind, LivePage, LiveQuery } from '../../../src/types/live';
+
 /** The address scheme every native provider answers to. */
 export const NATIVE_SCHEME = 'cs3native://';
 
@@ -141,6 +143,10 @@ export interface NativeProvider {
   /** Browseable rows. Only meaningful when `capabilities().catalog`. */
   sections?(): NativeCatalogSection[];
   catalog?(request: NativeCatalogRequest, signal: AbortSignal): Promise<SearchResponse[]>;
+
+  /** What the Live TV screen may ask this provider for, through `live()`. */
+  readonly liveKinds?: readonly LiveKind[];
+  live?(query: LiveQuery, signal: AbortSignal): Promise<LivePage>;
 }
 
 /**

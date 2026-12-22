@@ -185,7 +185,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
   // rows on screen until the answer replaces them.
   const loadedOnce = useRef(false);
   const [activeStatus, setActiveStatus] = useSessionState<HistoryStatus | 'All'>('history.status', 'All');
-  const [mediaTypeFilter, setMediaTypeFilter] = useSessionState<'all' | 'movie' | 'series' | 'anime'>('history.type', 'all');
+  const [mediaTypeFilter, setMediaTypeFilter] = useSessionState<'all' | 'movie' | 'series' | 'anime' | 'live'>('history.type', 'all');
   const [sortBy, setSortBy] = useSessionState<'recent' | 'oldest' | 'played' | 'failed' | 'downloaded'>('history.sort', 'recent');
 
   /*
@@ -639,6 +639,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
               { value: 'movie', label: 'Movies' },
               { value: 'series', label: 'Series' },
               { value: 'anime', label: 'Anime' },
+              { value: 'live', label: 'Live' },
             ]}
           />
           <Select

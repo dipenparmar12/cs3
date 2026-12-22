@@ -19,7 +19,7 @@ import { shouldSkipStalledTorrent, startOfFilePercent } from './player/torrentSt
 import { usePlaybackPrivacy } from './player/usePlaybackPrivacy';
 import {
   Play, Pause, Volume2, VolumeX, Maximize, Minimize,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   Loader2, Users, Gauge, Subtitles, CaptionsOff, AlertTriangle, RotateCcw, RotateCw,
   SkipBack, SkipForward, List, Settings2, MonitorPlay, Radio,
   GripHorizontal, Maximize2, Minimize2, X,
@@ -64,6 +64,8 @@ import {
   liveTrackLabel,
 } from './player/audioTrackSwitch';
 import { EpisodePanel } from './player/EpisodePanel';
+import { ChannelPanel } from './player/ChannelPanel';
+import type { LiveChannel } from '../types/live';
 import { SourcePanel } from './player/SourcePanel';
 import { SourceResolveOverlay } from './player/SourceResolveOverlay';
 import { SubtitlePanel } from './player/SubtitlePanel';
@@ -151,6 +153,9 @@ interface VideoPlayerProps {
   onBack: () => void;
   /** Supplied when playing a series, enabling the episode panel and next/prev. */
   series?: SeriesContext;
+  /** The list this channel was opened from: next, previous and the channel panel. */
+  channels?: LiveChannel[];
+  onSelectChannel?: (channel: LiveChannel) => void;
   /** Asked to play another episode; the host resolves a source and restarts. */
   onSelectEpisode?: (episode: Episode) => void;
   /**
@@ -434,7 +439,7 @@ export interface AudioTrackInfo {
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   streamUrl, mimeType, title, originalTitle, episodeTitle, providerProvenance,
-  infoHash, subtitles, onBack, series, onSelectEpisode, switchingTo, switchError,
+  infoHash, subtitles, onBack, series, onSelectEpisode, channels, onSelectChannel, switchingTo, switchError,
   progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences, onPlaySaved,
   hidden = false, mini = false, onMinimize, onExpand, onHideForFloating, showAspectRatioControl,
   showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail,
@@ -1804,6 +1809,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   );
 
   const previousEpisode = currentIndex > 0 ? orderedEpisodes[currentIndex - 1] : null;
+
+  const channelIndex = channels?.findIndex((channel) => channel.url === progress?.mediaUrl) ?? -1;
+  const channelStep =
+    channels && channels.length > 1 && channelIndex >= 0 && onSelectChannel
+      ? (by: 1 | -1) => onSelectChannel(channels[(channelIndex + by + channels.length) % channels.length]!)
+      : null;
   const nextEpisode =
     currentIndex >= 0 && currentIndex < orderedEpisodes.length - 1
       ? orderedEpisodes[currentIndex + 1]
@@ -5026,6 +5037,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     nextEpisode,
     previousEpisode,
     onSelectEpisode,
+    channelStep,
     panelOpen,
     sourcePanelOpen,
     subtitlePanelOpen,
@@ -5067,6 +5079,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     nextEpisode,
     previousEpisode,
     onSelectEpisode,
+    channelStep,
     panelOpen,
     sourcePanelOpen,
     subtitlePanelOpen,
@@ -5298,7 +5311,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           break;
         case 'e':
         case 'E':
-          if (state.series) {
+          if (state.series || state.channelStep) {
             e.preventDefault();
             state.openSidePanel('episodes', true);
             state.revealControls();
@@ -5316,6 +5329,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           if (state.previousEpisode && state.onSelectEpisode) {
             e.preventDefault();
             state.onSelectEpisode(state.previousEpisode);
+          }
+          break;
+        case 'PageUp':
+        case 'PageDown':
+          if (state.channelStep) {
+            e.preventDefault();
+            state.channelStep(e.key === 'PageUp' ? -1 : 1);
           }
           break;
         case 'Escape':
@@ -6580,6 +6600,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         />
       )}
 
+      {channelStep && !mini && panelOpen && (
+        <ChannelPanel
+          channels={channels ?? []}
+          currentUrl={progress?.mediaUrl}
+          onClose={() => setPanelOpen(false)}
+          onPick={(channel) => {
+            setPanelOpen(false);
+            onSelectChannel?.(channel);
+          }}
+        />
+      )}
+
       {sourceSession && (
         <SourcePanel
           open={!mini && sourcePanelOpen}
@@ -6940,6 +6972,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             <Button variant="ambient" iconOnly icon={SkipForward} onClick={(e) => { e.stopPropagation(); if (nextEpisode && onSelectEpisode) onSelectEpisode(nextEpisode); revealControls(); }} disabled={!nextEpisode} aria-label="Next episode" title="Next episode (N)" />
           )}
 
+          {channelStep && (
+            <>
+              <Button variant="ambient" iconOnly icon={ChevronUp} onClick={(e) => { e.stopPropagation(); channelStep(-1); }} aria-label="Previous channel" title="Previous channel (Page Up)" />
+              <Button variant="ambient" iconOnly icon={ChevronDown} onClick={(e) => { e.stopPropagation(); channelStep(1); }} aria-label="Next channel" title="Next channel (Page Down)" />
+            </>
+          )}
+
           <Button
             variant="ambient"
             iconOnly
@@ -7005,7 +7044,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
           <div className="player__spacer" />
 
-          {series && (
+          {(series || channelStep) && (
             <Button
               variant="ambient"
               iconOnly
@@ -7017,8 +7056,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 openSidePanel('episodes', true);
                 revealControls();
               }}
-              aria-label="Episodes"
-              title="Episodes (E)"
+              aria-label={series ? 'Episodes' : 'Channels'}
+              title={series ? 'Episodes (E)' : 'Channels (E)'}
             />
           )}
 
