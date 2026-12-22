@@ -171,6 +171,7 @@ export class ProviderAnalytics {
     record.firstSeenAt = typeof source.firstSeenAt === 'number' ? source.firstSeenAt : Date.now();
     record.lastSeenAt = typeof source.lastSeenAt === 'number' ? source.lastSeenAt : record.firstSeenAt;
     record.lastSuccessAt = typeof source.lastSuccessAt === 'number' ? source.lastSuccessAt : undefined;
+    record.lastUsefulAt = typeof source.lastUsefulAt === 'number' ? source.lastUsefulAt : undefined;
     record.lastFailureAt = typeof source.lastFailureAt === 'number' ? source.lastFailureAt : undefined;
     record.repositoryId = source.repositoryId;
     record.repositoryName = source.repositoryName;
@@ -310,7 +311,10 @@ export class ProviderAnalytics {
 
     const now = Date.now();
     record.lastSeenAt = now;
-    if (input.outcome === 'success') record.lastSuccessAt = now;
+    if (input.outcome === 'success') {
+      record.lastSuccessAt = now;
+      if (input.stage === 'links' || input.stage === 'playback') record.lastUsefulAt = now;
+    }
     if (input.outcome === 'failure') {
       record.lastFailureAt = now;
       // Only scored kinds reach here — see the guard at the top.

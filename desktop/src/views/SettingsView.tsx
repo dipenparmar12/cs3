@@ -744,11 +744,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             <SettingRow
               label="Provider order"
               description="Which providers get asked first when CloudStream looks for a title or its sources."
-              keywords="shuffle random order providers first same providers rotate"
+              keywords="balanced mix shuffle random order providers first same providers rotate"
               hint={
                 <>
-                  Shuffle (the default) mixes the order on every search, so the same few providers
-                  don’t always answer first. Your order keeps the order of your extensions. Providers
+                  Balanced (the default) mixes providers that worked well, that fit your languages,
+                  that you have hardly tried, and random ones, in a new order every search. Shuffle
+                  is random alone. Your order keeps the order of your extensions. Providers
                   you chose to always prefer still go first, and never-use ones last. When “Put
                   the best sources first” is on, the scores decide instead.
                 </>
@@ -764,6 +765,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
                   void window.cloudstream?.setSetting?.(PROVIDER_ORDER_KEY, next);
                 }}
                 options={[
+                  { value: 'balanced', label: 'Balanced' },
                   { value: 'shuffle', label: 'Shuffle every search' },
                   { value: 'configured', label: 'Your order' },
                 ]}

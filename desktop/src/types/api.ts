@@ -254,8 +254,10 @@ export function discoveryModeOf(value: string | null | undefined): DiscoveryMode
 /**
  * Which providers a search asks first (Settings → Sources → Provider order).
  *
- * `shuffle`, the default, deals the providers in a new random order on every
- * search, so no handful of providers always takes the first lanes. With eight
+ * `balanced`, the default, deals a new order on every search from providers that
+ * proved reliable, fit the viewer or the title, worked lately or are little
+ * tried, and random ones (`mixProviders`). `shuffle` is random alone. Either way
+ * no handful of providers always takes the first lanes. With eight
  * lanes and hundreds of providers, the configured (install) order put the same
  * five or six first on every title, and their links led every list whatever
  * their quality. `configured` keeps the extensions screen's order. Pinned
@@ -263,11 +265,11 @@ export function discoveryModeOf(value: string | null | undefined): DiscoveryMode
  * viewer turns it on, decides instead of either.
  */
 export const PROVIDER_ORDER_KEY = 'cs3_provider_order';
-export type ProviderOrder = 'shuffle' | 'configured';
-export const DEFAULT_PROVIDER_ORDER: ProviderOrder = 'shuffle';
+export type ProviderOrder = 'balanced' | 'shuffle' | 'configured';
+export const DEFAULT_PROVIDER_ORDER: ProviderOrder = 'balanced';
 
 export function providerOrderOf(value: string | null | undefined): ProviderOrder {
-  return value === 'configured' ? 'configured' : 'shuffle';
+  return value === 'configured' || value === 'shuffle' ? value : 'balanced';
 }
 
 export interface SearchOptions {

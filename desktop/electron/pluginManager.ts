@@ -986,7 +986,7 @@ export class PluginManager {
    * no ranking around it, and an absent order is simply the registry's own,
    * which is what it was before. See `cs3/searchOrder.ts`.
    */
-  private searchOrder: ((names: string[]) => string[]) | null = null;
+  private searchOrder: ((names: string[], type?: string) => string[]) | null = null;
   /** Whether measured scores, not just the viewer's pins, order a search. Off by default. */
   private searchOrderScored: () => boolean = () => false;
 
@@ -2204,6 +2204,11 @@ export class PluginManager {
     return [...this.installedPlugins.values()];
   }
 
+  /** What an installed extension's repository says about it. */
+  public installedMeta(internalName: string): SitePlugin | undefined {
+    return this.installedPlugins.get(internalName)?.meta;
+  }
+
   public analyzePlugin(plugin: SitePlugin): PluginCompatibilityReport {
     const record = this.installedPlugins.get(plugin.internalName);
     return this.analyzer.analyzePlugin(
@@ -2415,7 +2420,7 @@ export class PluginManager {
    * a provider makes a search ask less than the user selected and call the
    * difference "no results".
    */
-  public setSearchOrder(order: (names: string[]) => string[]): void {
+  public setSearchOrder(order: (names: string[], type?: string) => string[]): void {
     this.searchOrder = order;
   }
 
@@ -3854,8 +3859,10 @@ export class PluginManager {
     }
   }
 
-  public rankForSearch(only?: string[]): string[] {
-    return applySearchOrder(this.enabledProviderNames(only), this.searchOrder);
+  /** `type`: the kind of title looked for, when it is known. */
+  public rankForSearch(only?: string[], type?: string): string[] {
+    const order = this.searchOrder;
+    return applySearchOrder(this.enabledProviderNames(only), order && ((names) => order(names, type)));
   }
 
   /**

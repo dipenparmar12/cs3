@@ -153,11 +153,87 @@ export function orderProviders(
   });
 }
 
+/** Fisher–Yates: every order equally likely. */
+function shuffled(names: string[], random: () => number): string[] {
+  const result = [...names];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.min(i, Math.floor(random() * (i + 1)));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+/** How many of every so many providers are asked for which reason. */
+export type ProviderMix = Record<'reliable' | 'random' | 'fits' | 'recent' | 'fresh', number>;
+export const DEFAULT_MIX: ProviderMix = { reliable: 4, random: 4, fits: 3, recent: 2, fresh: 2 };
+
+/** What a mix needs to know of one provider. */
+export interface MixFacts {
+  /** Observations of any kind. */
+  samples: number;
+  /** 0–100, as measured here. Read only for a provider with enough observations. */
+  score: () => number;
+  /** When it last gave links or played. */
+  lastUsefulAt?: number;
+  /** Declares one of the viewer's languages, or the kind of title looked for. */
+  fits: boolean;
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
- * A new random order for every search (Settings → Provider order: Shuffle).
+ * An order in which every stretch has the same shares of reliable, random,
+ * fitting, recently useful and little-tried providers (the default order).
+ *
+ * Each kind is shuffled, so the reliable places do not go to the same few every
+ * time. A provider is dealt once, for the first of its kinds that comes up; the
+ * places of a kind that has run out go to the random one, which holds everybody.
+ */
+export function mixProviders(
+  providers: string[],
+  facts: (provider: string) => MixFacts,
+  mix: ProviderMix = DEFAULT_MIX,
+  random: () => number = Math.random,
+  now = Date.now(),
+): string[] {
+  const everybody = shuffled(providers, random);
+  const decks: Record<keyof ProviderMix, string[]> = { reliable: [], random: everybody, fits: [], recent: [], fresh: [] };
+  for (const name of everybody) {
+    const { samples, score, lastUsefulAt, fits } = facts(name);
+    if (samples >= 8 && score() >= 60) decks.reliable.push(name);
+    if (fits) decks.fits.push(name);
+    if (lastUsefulAt !== undefined && now - lastUsefulAt < WEEK_MS) decks.recent.push(name);
+    if (samples < 5) decks.fresh.push(name);
+  }
+
+  const kinds = Object.keys(decks) as Array<keyof ProviderMix>;
+  const total = kinds.reduce((sum, kind) => sum + mix[kind], 0);
+  if (total <= 0) return everybody;
+  const next = { reliable: 0, random: 0, fits: 0, recent: 0, fresh: 0 };
+  const places = { ...next };
+  const dealt = new Set<string>();
+  const deal = (kind: keyof ProviderMix): string | undefined => {
+    while (next[kind] < decks[kind].length) {
+      const name = decks[kind][next[kind]++];
+      if (!dealt.has(name)) return name;
+    }
+    return undefined;
+  };
+  while (dealt.size < everybody.length) {
+    // The kind furthest behind its share.
+    const behind = (kind: keyof ProviderMix) => (mix[kind] * (dealt.size + 1)) / total - places[kind];
+    const kind = kinds.reduce((most, one) => (behind(one) > behind(most) ? one : most));
+    places[kind]++;
+    dealt.add((deal(kind) ?? deal('random'))!);
+  }
+  return [...dealt];
+}
+
+/**
+ * A new order for every search (Settings → Provider order: Balanced, Shuffle).
  *
  * Pinned providers still lead and blocked ones still trail, each group in the
- * order it came; only the neutral middle is dealt afresh. Providers the
+ * order it came; only the neutral middle is dealt afresh (`deal`). Providers the
  * viewer's thumbs liked or penalised (`standing`) are not dealt either: they
  * sit just after the pins and just before the blocks. The same set always
  * comes back, so `applySearchOrder` accepts it. `random` is injectable for
@@ -168,6 +244,7 @@ export function shuffleProviders(
   preference: (provider: string) => 'preferred' | 'blocked' | undefined,
   random: () => number = Math.random,
   standing?: (provider: string) => TierInput | undefined,
+  deal: (neutral: string[], random: () => number) => string[] = shuffled,
 ): string[] {
   const pinned: string[] = [];
   const neutral: string[] = [];
@@ -180,12 +257,7 @@ export function shuffleProviders(
     else if (standing?.(name)?.tier) rated.push(name);
     else neutral.push(name);
   }
-  // Fisher–Yates: every order equally likely.
-  for (let i = neutral.length - 1; i > 0; i--) {
-    const j = Math.min(i, Math.floor(random() * (i + 1)));
-    [neutral[i], neutral[j]] = [neutral[j], neutral[i]];
-  }
   // The viewer's thumbs are not dealt: liked lead the deck, penalised trail it.
-  const tiered = orderByViewerTier([...rated, ...neutral], (name) => standing?.(name));
+  const tiered = orderByViewerTier([...rated, ...deal(neutral, random)], (name) => standing?.(name));
   return [...pinned, ...tiered, ...blocked];
 }
