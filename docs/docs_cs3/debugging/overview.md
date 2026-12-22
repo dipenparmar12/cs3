@@ -1,5 +1,7 @@
 # Debugging Overview
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `cs3-diagnostics.json`, `cs3-extension-issues.json`, `cs3-provider-analytics.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Where evidence lives
 
 | Evidence | Where | How to get it |
@@ -8,14 +10,14 @@
 | Failure tuples (provider, query, item, address) | `cs3-diagnostics.json` (`DiagnosticsLog`) | `CopyErrorButton` ("current" report vs full), `diagnostics:report` |
 | Durable tally of distinct extension problems | `cs3-extension-issues.json` (`ExtensionIssueLog`) | Settings → Extension issues (`issues:list/annotate/report/clear`) |
 | Sidecar stderr (plugin logs, JVM) | folded into the log with level/tag/cause (`sidecarStderr.ts`) | log query by `source` |
-| Startup stages and main-thread stalls | `startupProfile.ts` | `app:getStartupProfile` → Settings → Help & repair → Reports for troubleshooting → Startup profile |
+| Startup stages and main-thread stalls | `startupProfile.ts` | `app:getStartupProfile` → Settings → Help → Reports for troubleshooting → Startup profile |
 | Per-attempt playback telemetry | `PlaybackEngine` records | `media:getPlaybackDiagnostics(sessionId?)`; Developer-mode overlays |
 | Provider health / scores | `cs3-provider-analytics.json` | Settings → Provider ranking (`analytics:getLeaderboard`) |
 | Provider internals (live) | `ProviderInspector` | **F12** (Developer mode) |
-| Runtime state | `runtime:getStatus` | Settings → Help & repair (reports `stale`) |
-| Network reachability | `network:test` | Settings → Help & repair → Sites that will not load |
+| Runtime state | `runtime:getStatus` | Settings → Help (reports `stale`) |
+| Network reachability | `network:test` | Settings → Help → Sites that will not load |
 
-Turn on **Developer mode** (Settings → Help & repair → Show technical details) before debugging: it reveals the transformation
+Turn on **Developer mode** (Settings → Help → Show technical details) before debugging: it reveals the transformation
 plan, swarm stats, ranking criteria, codecs, the full `repository ▸ extension ▸ provider` chain and original error text.
 Developer mode is a renderer reveal; the data channels themselves are unconditional.
 

@@ -42,7 +42,7 @@ function TelemetrySettingsGroup() {
 
   return (
     <SettingGroup title="Diagnostics and analytics" keywords="privacy telemetry crash reports usage performance analytics"
-      description="Sharing is optional and pauses in Incognito and while adult content is enabled. Reports exclude searches, media titles, links, local paths and account information.">
+      description="Optional. Pauses in Incognito and adult mode. Never includes searches, titles or links.">
       {sharingOptions.map(([key, label, description]) => (
         <SettingRow key={key} label={label} description={description}
           hint={telemetry && !telemetry.available[key] ? 'This service is unavailable in this build.' : undefined}>
@@ -137,7 +137,7 @@ export const PrivacySettings: React.FC<{
         <SettingRow
           label="Erase my data"
           description="Clears history, library, progress, saved pages, searches and the downloads list."
-          hint="Keeps everything the app needs to run: media tools, the Java runtime, extensions, repositories and your settings. A copy is saved first so it can be restored from Storage & backup."
+          hint="Keeps everything the app needs to run: media tools, the Java runtime, extensions, repositories and your settings. A copy is saved first so it can be restored from Storage."
           keywords="erase delete wipe clear reset data history library progress profile"
         >
           <Button size="compact" icon={Trash2} onClick={() => setErasing(true)}>

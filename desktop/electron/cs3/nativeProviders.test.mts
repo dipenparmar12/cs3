@@ -65,6 +65,7 @@ const test = (name: string, fn: () => void | Promise<void>) => tests.push([name,
 function fakeDatastore(initial: Record<string, unknown> = {}) {
   const store = new Map<string, unknown>(Object.entries(initial));
   return {
+    getString: (key: string) => JSON.stringify(store.get(key) ?? []),
     getBool: (key: string, dflt = false) => (store.has(key) ? Boolean(store.get(key)) : dflt),
     getObject: <T,>(key: string, dflt: T | null = null) =>
       (store.has(key) ? (store.get(key) as T) : dflt),
@@ -306,8 +307,24 @@ test('every built-in provider is listed, enabled, and describes itself', () => {
   for (const s of summaries) {
     assert.ok(s.id && s.name && s.description, `${s.id} is missing its identity`);
     assert.ok(s.types.length > 0, `${s.id} declares no content types`);
+    if (s.id === 'peertube') continue; // a video platform: off by default, below
     assert.equal(s.enabled, true, 'a new provider must work without being opted into');
   }
+});
+
+test('PeerTube is off until the viewer turns it on, and then stays on', () => {
+  const store = fakeDatastore();
+  const registry = new NativeProviderRegistry(store as never);
+  const peerTube = () => registry.summaries().find((s) => s.id === 'peertube');
+  assert.equal(peerTube()?.enabled, false);
+  assert.match(peerTube()?.unavailableReason ?? '', /Off by default/);
+  assert.ok(!registry.enabledProviderNames().includes('PeerTube'), 'not searched');
+  registry.setEnabled('peertube', true);
+  assert.ok(registry.enabledProviderNames().includes('PeerTube'));
+  const again = new NativeProviderRegistry(store as never);
+  assert.ok(again.enabledProviderNames().includes('PeerTube'), 'the choice is stored');
+  registry.setEnabled('peertube', false);
+  assert.ok(!registry.enabledProviderNames().includes('PeerTube'), 'and can be taken back');
 });
 
 test('provider names are unique, because the scope and enable list key on them', () => {

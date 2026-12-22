@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { matchesSettingQuery, textOf } from './settingsSearch.ts';
+import { matchesSettingQuery, matchRanges, textOf } from './settingsSearch.ts';
 
 /** Shaped like a React element, which is all `textOf` relies on. */
 const el = (children: unknown) => ({ type: 'span', props: { children } });
@@ -75,4 +75,29 @@ test("an apostrophe in the query is ignored", () => {
 
 test('an unrelated word still finds nothing', () => {
   assert.equal(matchesSettingQuery('kids', 'Download folder'), false);
+});
+
+test('matchRanges marks the typed word in a label', () => {
+  assert.deepEqual(matchRanges('Download folder', 'folder'), [[9, 15]]);
+  assert.deepEqual(matchRanges('Download folder', 'FOLD down'), [[0, 4], [9, 13]]);
+});
+
+test('matchRanges marks a synonym only at the start of a word', () => {
+  assert.deepEqual(matchRanges('Captions', 'cc'), [[0, 7]]);
+  // "cc" is not found inside "accent", as a synonym or otherwise.
+  assert.deepEqual(matchRanges('Accent colour', 'cc'), [[1, 3]]);
+});
+
+test('matchRanges merges overlaps and uses the plain stem', () => {
+  assert.deepEqual(matchRanges('Subtitle size', 'subtitles'), [[0, 8]]);
+  assert.deepEqual(matchRanges('Download folder', 'down download'), [[0, 8]]);
+});
+
+test('matchRanges is empty with nothing typed, nothing found, or a label folding changes', () => {
+  assert.deepEqual(matchRanges('Download folder', ''), []);
+  assert.deepEqual(matchRanges('Download folder', 'magnet'), []);
+  // Precomposed accents fold one-for-one, so positions still line up...
+  assert.deepEqual(matchRanges('Préférences', 'pref'), [[0, 4]]);
+  // ...but a decomposed label shortens when folded, and is left unmarked.
+  assert.deepEqual(matchRanges('Pre\u0301fe\u0301rences', 'pref'), []);
 });

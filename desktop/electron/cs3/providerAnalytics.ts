@@ -61,6 +61,9 @@ export const PRIOR_WEIGHT = 5;
 /** Neutral success rate assumed before there is any evidence. */
 export const PRIOR_RATE = 0.5;
 
+/** A result counts half after this long, so a site is judged by how it does now. */
+const RESULT_HALF_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
+
 /** Weight of the newest latency sample in the running estimate. */
 const LATENCY_ALPHA = 0.25;
 
@@ -97,6 +100,20 @@ function emptyRecord(provider: string): ProviderAnalyticsRecord {
   };
 }
 
+function mapNumbers<T extends object>(counts: T, change: (count: number) => number): T {
+  return Object.fromEntries(Object.entries(counts).map(([key, count]) => [key, change(count as number)])) as T;
+}
+
+/** The record with every count changed the same way. A speed is not a count. */
+export function mapCounts(record: ProviderAnalyticsRecord, change: (count: number) => number): ProviderAnalyticsRecord {
+  const stages = { ...record.stages };
+  for (const stage of ANALYTICS_STAGES) {
+    const { recentLatencyMs, ...counts } = stages[stage];
+    stages[stage] = { ...mapNumbers(counts, change), recentLatencyMs };
+  }
+  return { ...record, stages, validation: record.validation && mapNumbers(record.validation, change) };
+}
+
 export interface ObservationInput {
   provider: string;
   stage: AnalyticsStage;
@@ -122,6 +139,8 @@ export class ProviderAnalytics {
   private settings: AnalyticsSettings = { ...DEFAULT_SETTINGS };
   private file: string;
   private writeTimer: NodeJS.Timeout | null = null;
+  /** Counts are faded once, when they are read: this is up to when. */
+  private readonly fadedAt = Date.now();
 
   constructor(directory?: string) {
     const base = directory ?? (app ? app.getPath('userData') : process.cwd());
@@ -138,9 +157,11 @@ export class ProviderAnalytics {
       const parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       if (parsed?.settings) this.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
       if (Array.isArray(parsed?.providers)) {
+        const age = Math.max(0, this.fadedAt - (parsed.fadedAt ?? this.fadedAt));
+        const left = 0.5 ** (age / RESULT_HALF_LIFE_MS);
         for (const raw of parsed.providers) {
           const record = this.reviveRecord(raw);
-          if (record) this.records.set(record.provider, record);
+          if (record) this.records.set(record.provider, mapCounts(record, (count) => count * left));
         }
       }
       if (parsed?.preferences && typeof parsed.preferences === 'object') {
@@ -171,6 +192,7 @@ export class ProviderAnalytics {
     record.firstSeenAt = typeof source.firstSeenAt === 'number' ? source.firstSeenAt : Date.now();
     record.lastSeenAt = typeof source.lastSeenAt === 'number' ? source.lastSeenAt : record.firstSeenAt;
     record.lastSuccessAt = typeof source.lastSuccessAt === 'number' ? source.lastSuccessAt : undefined;
+    record.lastUsefulAt = typeof source.lastUsefulAt === 'number' ? source.lastUsefulAt : undefined;
     record.lastFailureAt = typeof source.lastFailureAt === 'number' ? source.lastFailureAt : undefined;
     record.repositoryId = source.repositoryId;
     record.repositoryName = source.repositoryName;
@@ -185,6 +207,7 @@ export class ProviderAnalytics {
     if (source.failureKinds && typeof source.failureKinds === 'object') {
       record.failureKinds = { ...source.failureKinds };
     }
+    if (source.validation && typeof source.validation === 'object') record.validation = { ...source.validation };
     return record;
   }
 
@@ -206,6 +229,7 @@ export class ProviderAnalytics {
         this.file,
         JSON.stringify({
           version: 1,
+          fadedAt: this.fadedAt,
           settings: this.settings,
           preferences: Object.fromEntries(this.preferences),
           providers: [...this.records.values()],
@@ -310,7 +334,10 @@ export class ProviderAnalytics {
 
     const now = Date.now();
     record.lastSeenAt = now;
-    if (input.outcome === 'success') record.lastSuccessAt = now;
+    if (input.outcome === 'success') {
+      record.lastSuccessAt = now;
+      if (input.stage === 'links' || input.stage === 'playback') record.lastUsefulAt = now;
+    }
     if (input.outcome === 'failure') {
       record.lastFailureAt = now;
       // Only scored kinds reach here — see the guard at the top.
@@ -319,6 +346,30 @@ export class ProviderAnalytics {
     }
 
     this.scheduleWrite();
+    for (const listener of this.listeners) {
+      try {
+        listener(record, input.stage, input.outcome);
+      } catch {
+        // A listener must never break measurement.
+      }
+    }
+  }
+
+  private listeners: Array<(record: ProviderAnalyticsRecord, stage: AnalyticsStage, outcome: ObservationInput['outcome']) => void> = [];
+
+  /**
+   * Hears every observation that was counted, after the filters above (so
+   * cancelled calls, unscored failures, private sessions and the viewer's own
+   * outages never reach it). Used by community feedback (issue #38) to share
+   * the same evidence the local ranking trusts, and nothing it doesn't.
+   */
+  public onObserve(
+    listener: (record: ProviderAnalyticsRecord, stage: AnalyticsStage, outcome: ObservationInput['outcome']) => void
+  ): () => void {
+    this.listeners.push(listener);
+    return () => {
+      this.listeners = this.listeners.filter((entry) => entry !== listener);
+    };
   }
 
   /**

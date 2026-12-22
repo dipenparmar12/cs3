@@ -91,13 +91,13 @@ Set or replace the token without it ever appearing on screen or in shell history
 gh secret set SENTRY_AUTH_TOKEN --repo dipenparmar12/cs3
 ```
 
-Where it is used: the `linux-x64` build uploads `dist/` and `dist-electron/` source maps for release `cs3-desktop@<version>` (dist = the build id), and the publish job creates and finalises that release against the commit. Both steps are `continue-on-error`: a bad token, a Sentry outage or a 401 (how v1.0.0's first run stopped, 2026-12-12) leaves a release without source maps, never without packages. Look for the step's warning in the run.
+Where it is used: every platform build uploads its own `dist/` and `dist-electron/` source maps for release `cs3-desktop@<version>`, under dist `<commit>.<platform>-<arch>` (for example `27c94f1….win32-x64`), which is what the app reports (`sentryDist` in `electron/telemetry/diagnostics.ts`). One platform's maps are not trusted for another: a Windows checkout has CRLF line endings and other paths, which can change the bundles and their hashed names. The publish job creates and finalises that release against the commit. Both steps are `continue-on-error`: a bad token, a Sentry outage or a 401 (how v1.0.0's first run stopped, 2026-12-12) leaves a release without source maps, never without packages. Look for the step's warning in the run.
 
-To fill in source maps for a version whose upload failed: fix the token, then re-run that tag's failed jobs (`gh run rerun <run-id> --failed`). The re-run builds the same commit, whose hash is the build id (`--dist`) the shipped app reports, so its maps match. Maps from a different commit never match.
+To fill in source maps for a version whose upload failed: fix the token, then re-run that tag's failed jobs (`gh run rerun <run-id> --failed`). The re-run builds the same commit, whose hash starts the dist the shipped app reports, so its maps match. The upload step is `continue-on-error`, so a job whose upload failed still shows as passed: re-run the build jobs of that run, not only the failed ones. Maps from a different commit never match.
 
 ### Google Analytics (usage analytics)
 
-Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers still choose it themselves: Settings → Privacy, off by default (`PRIVACY.md`).
+Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers can turn it off: Settings → Privacy, on by default when the build includes the relay (`PRIVACY.md`).
 
 1. Google Analytics → Admin → Data streams → the stream (`G-DKBYRHZX4E` is the default the relay uses) → **Measurement Protocol API secrets** → Create. Copy the secret.
 2. Generate the relay and paste it into a new Apps Script project (script.google.com) as `Code.gs`:

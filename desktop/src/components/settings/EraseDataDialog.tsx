@@ -99,7 +99,7 @@ export const EraseDataDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
           )}
           {done.backupPath && (
             <p className="erase-data__note">
-              A copy was saved first. To bring it back, open Settings → Storage & backup → Restore from a backup and choose{' '}
+              A copy was saved first. To bring it back, open Settings → Storage → Restore from a backup and choose{' '}
               <code>{done.backupPath}</code>.
             </p>
           )}
@@ -176,7 +176,7 @@ export const EraseDataDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 onChange={setDeleteFiles}
                 disabled={running}
                 label="Also delete the finished video files"
-                description="Off: the files stay in your download folder and only the list is cleared. On: they are deleted and cannot be restored."
+                description="On deletes the files for good. Off only clears the list."
               />
             )}
 

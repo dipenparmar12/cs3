@@ -26,7 +26,7 @@ file you are in. **If this contradicts the code, the code wins — fix this file
 
 - `sidecar/runtime-deps/pom.xml` resolves `library-jvm` (pinned **4.8.0**) + transitive runtime → `sidecar/runtime/`, 56 jars. Don't restate versions by hand; transitive resolution reproduces what providers compiled against. Needs Google's Maven repo.
 - `sidecar/bridge/` (Kotlin) → `cs3-provider-bridge.jar`, **must live in `sidecar/runtime/`** — same loader as `library-jvm.jar`, or `BasePlugin` resolves as two different `Class` objects. Reached reflectively; primitives in, JSON strings out.
-- RPC: `providerSearch`, `providerLoad`, `providerLoadLinks`, `providers`, `providerMainPageSections`, `providerMainPage`. Results re-addressed `cs3ext://<provider>/<handle>`.
+- RPC: `providerSearch`, `providerLoad`, `providerLoadLinks`, `providers`, `providerMainPageSections`, `providerMainPage`. Results re-addressed `cs3ext://<provider>/<handle>`. `providerLoadLinks` with `stream: true` sends each link ahead of the reply, as `{"partOf": id, "json": link}`.
 - Contradicts PRD-36: `BasePlugin`/`CloudstreamPlugin`/`APIHolder`/`ExtractorApi` ship **inside** `library-jvm` 4.8.0 (no `cs3-app-shim.jar` needed); `search(query, page)` is primary, not `search(query)` — bridge tries paginated first.
 - `PluginClassLoader` needs the **original `.cs3`** as a second classpath entry (dex2jar converts only `classes.dex`; `manifest.json` must resolve through the loader).
 - `getMainPage`: `mainPageSections` needs the plugin loaded; `mainPage` fetches one page of one row. Request travels as **separate primitives** (row handles are opaque strings with delimiters). Only the row asked for is used. `page` is **1-based** (0 = "no such page" upstream).
@@ -113,7 +113,7 @@ Classification bugs worth not repeating:
 
 Supporting: **provider origins persisted** (`cs3_provider_origins`) because a bookmark addresses `cs3ext://X/…` long after X is gone; a missing archive on disk **gets a runtime report** (was silently filtered from `pending`); `provider-missing` is its own unscored kind.
 
-**A sidecar that cannot start must say so.** `ensureProvidersLoaded` used to silently `return` on a failed `ensureStarted()` → infinite "initializing providers…" spinner. It writes a `T4_BLOCKED` runtime report naming the cause to every plugin. **Never add another silent early return here.**
+**A sidecar that cannot start must say so.** `ensureProvidersLoaded` used to silently `return` on a failed `ensureStarted()` → infinite "initializing providers…" spinner. The runtime's own reason is now kept (`runtimeProblem`) and shown on every extension that has not loaded (`explainNoProviders`). **Never add another silent early return here.**
 
 ### 5.7 Loading is lazy, and cannot be parallelised
 
@@ -126,7 +126,10 @@ So translation is not the cost — it is **demand-driven JVM class loading of th
 - **The generation is part of the key** — the shim/bridge changes what a plugin *can* register.
 - An archive registering nothing is still recorded (`[]` ≠ no record, else extractor-only bundles reload every launch forever). A failed activation withdraws the row.
 - **Loading is lazy and per-archive**: `ensureProviderActive(name)`, deduped by an in-flight map — a search fanning to 8 providers from one archive would otherwise load it 8× concurrently, the mis-attribution bug through the front door.
-- `warmProviders()` runs 4s after window-open, serially, **waiting between archives while any search runs** (never mid-archive — that leaves a half-registered provider), bounded at 120s.
+- **First loads run behind the app** (`cs3/coldLoads.ts`, 2026-12-22): one pass, one extension at a time, only what is switched on, most used first, one that ever took over 10 s last. `ensureProvidersLoaded` is synchronous: it reads the install records and starts the pass. **Never make a screen or a search wait for the pass**: a first run held both for all of it (816 s for 798 extensions; with 1,335 installed the rows now show in 0.45 s). A caller that cannot do without one provider passes it to `listEnabledProviders(needed)`, which loads that extension first; a search takes in what loads while it runs (`SearchSession.joinLoaded`).
+- **`notLoaded` is not `unavailableReason`**: waiting its turn or switched off, against failed. A screen that treats it as "no providers" is wrong for the whole first run.
+- After a runtime change, rows from the earlier generation still list the sources (`readPrevious`) while their archives load again.
+- `warmProviders()` runs 4s after window-open, once that pass is over, serially, **waiting between archives while any search runs** (never mid-archive — that leaves a half-registered provider), bounded at 120s.
 - **If you add a code path that calls a provider, call `ensureProviderActive` first.**
 
 ### 5.8 Updating an extension

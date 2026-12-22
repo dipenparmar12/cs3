@@ -38,10 +38,10 @@ test('the audio input reconnects after a dropped connection, like the video inpu
   const args = transcoder.buildArgs(session, 0);
   const audio = optionsBefore(args, session.audioUrl!);
   assert.ok(audio.includes('-reconnect'), `audio input options: ${audio.join(' ')}`);
-  assert.ok(audio.includes('-reconnect_streamed'));
-  assert.ok(audio.includes('-reconnect_at_eof'));
   const video = args.slice(0, args.indexOf(session.url));
   assert.ok(video.includes('-reconnect'));
+  // Either of these asks again at the end of a file, for ever (`inputOptionsFor`).
+  assert.ok(!args.includes('-reconnect_streamed') && !args.includes('-reconnect_at_eof'));
 });
 
 test('a seek is applied to both inputs, so the audio starts where the video does', () => {
@@ -60,4 +60,12 @@ test('no seek, no -ss on either input (vacuous case)', () => {
 test('a session without separate audio has exactly one input', () => {
   const args = transcoder.buildArgs({ ...session, audioUrl: undefined }, 0);
   assert.equal(args.filter((arg) => arg === '-i').length, 1);
+});
+
+test('dual-input sessions use delay_moov for edit-list A/V alignment while single-input keeps empty_moov', () => {
+  const dual = transcoder.buildArgs(session, 13);
+  assert.equal(dual[dual.indexOf('-movflags') + 1], 'frag_keyframe+delay_moov+default_base_moof');
+
+  const single = transcoder.buildArgs({ ...session, audioUrl: undefined }, 13);
+  assert.equal(single[single.indexOf('-movflags') + 1], 'frag_keyframe+empty_moov+default_base_moof');
 });

@@ -1,5 +1,7 @@
 # 05. Playback Media & Torrent Engine Architecture
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `PlayerActivity.kt`, `DownloadedPlayerActivity.kt`, `CastHelper.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Overview of the Media Engine
 
 The playback engine in CloudStream is built to handle streaming media from diverse protocols (HLS, DASH, MP4, MKV, BitTorrent Magnets, IPTV M3U8) with full support for hardware acceleration, software audio decoding, custom subtitles, picture-in-picture, and Chromecast.

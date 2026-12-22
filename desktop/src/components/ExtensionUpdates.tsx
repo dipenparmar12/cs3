@@ -19,10 +19,13 @@ import type {
   UpdateSettings,
 } from '../../electron/cs3/extensionUpdater';
 import { describeError } from '../utils/errors';
+import { useAdultState } from '../utils/useAdultMode';
+import { DEFAULT_JOB_CONCURRENCY, clampJobConcurrency, quickConcurrencyChoices } from '../../electron/cs3/extensionJobs';
 import { JobRow } from './extensions/JobsTray';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
+import type { UpdateCounts } from './extensions/updateCounts';
 import { ProgressBar } from './extensions/primitives';
-import { Button, Menu, Switch } from './ui';
+import { Button, DataTable, Menu, Switch } from './ui';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -62,6 +65,11 @@ const MODE_LABEL: Record<UpdateMode, string> = {
   manual: 'Only when I check',
 };
 
+/** "1 at a time", "5 at a time": each row of the Update settings menu. */
+function atATime(count: number): string {
+  return `${count} at a time`;
+}
+
 export interface StatusMessage {
   text: string;
   isError?: boolean;
@@ -69,10 +77,19 @@ export interface StatusMessage {
 
 export interface ExtensionUpdatesProps {
   onUpdated?: () => void;
-  onCountsChange?: (counts: { pending: number; ignored: number; failed: number }) => void;
+  onCountsChange?: (counts: UpdateCounts) => void;
 }
 
 export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, onCountsChange }) => {
+  /*
+   * The screen may hand over new callbacks on every render (inline arrows).
+   * Effects here call the newest one through a ref and never re-run because
+   * its identity changed: a report that re-ran on every render, and set the
+   * screen's state, looped until React stopped it (updateCounts.ts).
+   */
+  const callbacks = useRef({ onUpdated, onCountsChange });
+  callbacks.current = { onUpdated, onCountsChange };
+  const updated = useCallback(() => callbacks.current.onUpdated?.(), []);
   const [updates, setUpdates] = useState<AvailableUpdate[]>([]);
   const [ignoredUpdates, setIgnoredUpdates] = useState<Record<string, IgnoredExtensionUpdate>>({});
   const [notices, setNotices] = useState<ExtensionNotice[]>([]);
@@ -101,6 +118,8 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       .catch(() => {});
   }, [api]);
 
+  const adultAllowed = useAdultState().allowed;
+
   useEffect(() => {
     if (!api) return;
     api
@@ -109,7 +128,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       .catch(() => setUpdates([]));
     fetchSettings();
     fetchIgnored();
-  }, [api, fetchIgnored, fetchSettings]);
+  }, [api, fetchIgnored, fetchSettings, adultAllowed]);
 
   // Separate active (pending) updates from ignored updates
   const activeUpdates = useMemo(() => {
@@ -134,8 +153,13 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             ignoredUpdates?: IgnoredExtensionUpdate[];
             warnings?: string[];
           };
-          const safeUpdates = Array.isArray(result?.updates) ? result.updates : [];
-          setUpdates(safeUpdates);
+          void api
+            .getCachedExtensionUpdates()
+            .then((res) => setUpdates(Array.isArray(res) ? res : []))
+            .catch(() => {
+              const safeUpdates = Array.isArray(result?.updates) ? result.updates : [];
+              setUpdates(safeUpdates);
+            });
           if (Array.isArray(result?.ignoredUpdates)) {
             const map: Record<string, IgnoredExtensionUpdate> = {};
             for (const item of result.ignoredUpdates) {
@@ -177,7 +201,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             .catch(() => {});
           fetchIgnored();
           fetchSettings();
-          onUpdated?.();
+          updated();
           break;
         }
         case 'extension:repositoriesSynced': {
@@ -189,14 +213,14 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               isError: false,
             });
           }
-          onUpdated?.();
+          updated();
           break;
         }
         default:
           break;
       }
     });
-  }, [api, onUpdated, fetchIgnored, fetchSettings]);
+  }, [api, updated, fetchIgnored, fetchSettings]);
 
   const check = useCallback(async () => {
     if (!api) return;
@@ -221,7 +245,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         addedRepoCount > 0
           ? ` · ${addedRepoCount} new ${addedRepoCount === 1 ? 'repository' : 'repositories'} added`
           : '';
-      if (addedRepoCount > 0) onUpdated?.();
+      if (addedRepoCount > 0) updated();
       setMessage(
         response.result.warnings?.length
           ? { text: `The check was incomplete. ${nonIgnoredCount} updates found${addedSuffix}. Try checking again.`, isError: true }
@@ -239,7 +263,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       setChecking(false);
       setMessage({ text: `Check failed: ${describeError(err)}`, isError: true });
     }
-  }, [api, fetchIgnored, onUpdated]);
+  }, [api, fetchIgnored, updated]);
 
   const updateJobs = useMemo(
     () => jobs.snapshot.jobs.filter((job) => job.kind === 'update'),
@@ -263,15 +287,17 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     for (const job of settled) seenJobs.current.add(job.id);
     if (settled.some(job => job.state === 'done')) {
       void api?.getCachedExtensionUpdates().then(setUpdates).catch(() => {});
-      onUpdated?.();
+      updated();
     }
     fetchIgnored();
-  }, [api, updateJobs, onUpdated, fetchIgnored]);
+  }, [api, updateJobs, updated, fetchIgnored]);
 
   const isUpdating = (internalName: string) => updating.some(job => job.target === 'ext:' + internalName);
+  // Reported when a number changes; never because the screen's callback is a new function.
+  const pendingCount = waiting.length + updating.length;
   useEffect(() => {
-    onCountsChange?.({ pending: waiting.length + updating.length, ignored: ignoredList.length, failed: failed.length });
-  }, [waiting.length, updating.length, ignoredList.length, failed.length, onCountsChange]);
+    callbacks.current.onCountsChange?.({ pending: pendingCount, ignored: ignoredList.length, failed: failed.length });
+  }, [pendingCount, ignoredList.length, failed.length]);
   const enqueueUpdates = useCallback(
     (targets: Array<{ internalName: string; name?: string }>) =>
       jobs.enqueue(
@@ -353,13 +379,13 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       try {
         setSettings(await api.saveUpdateSettings(patch));
         if ('syncCommunityDirectory' in patch || 'autoAddRepositories' in patch) {
-          onUpdated?.();
+          updated();
         }
       } catch (err) {
         setMessage({ text: `Could not save settings: ${describeError(err)}`, isError: true });
       }
     },
-    [api, onUpdated]
+    [api, updated]
   );
 
   /*
@@ -371,6 +397,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
   const mode = settings ? modeOf(settings) : null;
   const busyUpdating = progress !== null || updating.length > 0;
   const lastResult = settings?.lastResult;
+  const concurrency = clampJobConcurrency(settings?.concurrency);
 
   return (
     <div className="ext-updates">
@@ -427,13 +454,57 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               <Menu
                 label="Update settings"
                 trigger={(props) => (
-                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" />
+                  <Button {...props} size="compact" variant="ambient" iconOnly icon={Settings2} aria-label="Update settings" title="Update mode, how many at once, and automation" />
                 )}
-                items={(['automatic', 'notify', 'manual'] as const).map((choice) => ({
-                  label: MODE_LABEL[choice],
-                  icon: mode === choice ? Check : undefined,
-                  onSelect: () => void changeSettings(MODE_SETTINGS[choice]),
-                }))}
+                items={[
+                  ...(['automatic', 'notify', 'manual'] as const).map((choice) => ({
+                    label: MODE_LABEL[choice],
+                    icon: mode === choice ? Check : undefined,
+                    onSelect: () => void changeSettings(MODE_SETTINGS[choice]),
+                  })),
+                  {
+                    label: 'Auto-install new extensions',
+                    icon: settings.autoInstallNewExtensions !== false ? Check : undefined,
+                    disabled: mode !== 'automatic',
+                    separatorBefore: true,
+                    onSelect: () =>
+                      void changeSettings({
+                        autoInstallNewExtensions: settings.autoInstallNewExtensions === false,
+                      }),
+                  },
+                  {
+                    label: 'Sync community directory',
+                    icon: settings.syncCommunityDirectory !== false ? Check : undefined,
+                    onSelect: () =>
+                      void changeSettings({
+                        syncCommunityDirectory: settings.syncCommunityDirectory === false,
+                      }),
+                  },
+                  {
+                    label: 'Auto-add new repositories',
+                    icon: settings.autoAddRepositories !== false ? Check : undefined,
+                    disabled: settings.syncCommunityDirectory === false,
+                    onSelect: () =>
+                      void changeSettings({
+                        autoAddRepositories: settings.autoAddRepositories === false,
+                      }),
+                  },
+                  /*
+                   * How many update side by side. Most people never change it,
+                   * so it waits in this menu rather than on the bar; one stored
+                   * value with Settings → Sources → Extensions, and the queue
+                   * takes a change at once, mid-run too.
+                   */
+                  ...quickConcurrencyChoices(concurrency).map((count, index) => ({
+                    heading: index === 0 ? 'Updates at the same time' : undefined,
+                    separatorBefore: index === 0,
+                    label: atATime(count),
+                    description:
+                      count === 1 ? 'One by one' : count === DEFAULT_JOB_CONCURRENCY ? 'Default' : undefined,
+                    icon: count === concurrency ? Check : undefined,
+                    onSelect: () => void changeSettings({ concurrency: count }),
+                  })),
+                ]}
               />
             </>
           )}
@@ -457,46 +528,6 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </div>
       </div>
 
-      {settings && (
-        <div className="ext-updates__prefs" aria-label="Automatic repository and extension settings">
-          <span
-            className="ext-updates__pref"
-            title="Automatically install newly published providers from repositories you already use"
-          >
-            <Switch
-              checked={settings.autoInstallNewExtensions !== false}
-              disabled={mode !== 'automatic'}
-              onChange={(on) => void changeSettings({ autoInstallNewExtensions: on })}
-              label="Auto-install new extensions"
-              stateLabel="Auto-install new extensions"
-            />
-          </span>
-          <span
-            className="ext-updates__pref"
-            title="Dynamically show newly published Android CloudStream repositories in Browse"
-          >
-            <Switch
-              checked={settings.syncCommunityDirectory !== false}
-              onChange={(on) => void changeSettings({ syncCommunityDirectory: on })}
-              label="Sync community directory"
-              stateLabel="Sync community directory"
-            />
-          </span>
-          <span
-            className="ext-updates__pref"
-            title="Automatically add newly discovered community repositories to your list (never re-adds removed repositories)"
-          >
-            <Switch
-              checked={settings.autoAddRepositories !== false}
-              disabled={settings.syncCommunityDirectory === false}
-              onChange={(on) => void changeSettings({ autoAddRepositories: on })}
-              label="Auto-add new repositories"
-              stateLabel="Auto-add repositories"
-            />
-          </span>
-        </div>
-      )}
-
       {progress && progress.total > 0 && (
         <ProgressBar
           step={`Updating ${progress.current} of ${progress.total}`}
@@ -518,42 +549,98 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </p>
       ))}
 
-      {(updating.length > 0 || waiting.length > 0) && (
-        <ul className="ext-updates__list ext-updates__work" aria-label="Extension updates">
+      {updating.length > 0 && (
+        <ul className="ext-updates__list ext-updates__work" aria-label="Updates in progress">
           {updating.map(job => <JobRow key={job.id} job={job} showKind={false} onCancel={id => void jobs.cancel(id)} onRetry={id => void jobs.retry(id)} />)}
-          {waiting.map((u) => (
-            <li key={u.internalName} className="ext-updates__row">
-              <span className="ext-updates__name" title={u.description || undefined}>
-                {u.name}
-              </span>
-              <span className="ext-updates__version">
-                {u.reason === 'republished'
-                  ? `v${u.availableVersion} rebuilt`
-                  : `v${u.installedVersion} → v${u.availableVersion}`}
-                {u.fileSize ? ` · ${(u.fileSize / 1024).toFixed(0)} KB` : ''}
-              </span>
-              <span className="ext-updates__row-actions">
-                <Button
-                  size="compact"
-                  variant="ambient"
-                  iconOnly
-                  icon={EyeOff}
-                  aria-label={`Ignore the update to ${u.name}`}
-                  title="Ignore this update"
-                  onClick={() => ignoreUpdate(u.internalName, 'Ignored by user')}
-                />
-                <Button
-                  size="compact"
-                  loading={isUpdating(u.internalName)}
-                  disabled={progress !== null}
-                  onClick={() => updateOne(u.internalName)}
-                >
-                  Update
-                </Button>
-              </span>
-            </li>
-          ))}
         </ul>
+      )}
+
+      {waiting.length > 0 && (
+        <div className="ext-updates__table">
+          <DataTable
+            name="extension-updates"
+            noun="updates"
+            rows={waiting}
+            rowKey={(u) => u.internalName}
+            selectable
+            rowDisabled={(u) => isUpdating(u.internalName)}
+            defaultSort={{ by: 'name', order: 'asc' }}
+            columns={[
+              { id: 'name', label: 'Extension', locked: true, value: (u) => u.name },
+              { id: 'installed', label: 'Installed', value: (u) => `v${u.installedVersion}` },
+              { id: 'available', label: 'Available', value: (u) => `v${u.availableVersion}` },
+              {
+                id: 'change',
+                label: 'Change',
+                filter: 'select',
+                value: (u) => (u.reason === 'republished' ? 'Rebuilt' : 'New version'),
+              },
+              {
+                id: 'size',
+                label: 'Size',
+                align: 'right',
+                // In KB, as shown, so a filter like ">500" means what it reads.
+                value: (u) => (u.fileSize ? Math.round(u.fileSize / 1024) : null),
+                render: (u) => (u.fileSize ? `${(u.fileSize / 1024).toFixed(0)} KB` : '—'),
+              },
+              {
+                id: 'act',
+                label: '',
+                sortable: false,
+                filter: false,
+                align: 'right',
+                value: () => '',
+                render: (u) => (
+                  <span className="ext-updates__row-actions">
+                    <Button
+                      size="compact"
+                      variant="ambient"
+                      iconOnly
+                      icon={EyeOff}
+                      aria-label={`Ignore the update to ${u.name}`}
+                      title="Ignore this update"
+                      onClick={() => ignoreUpdate(u.internalName, 'Ignored by user')}
+                    />
+                    <Button
+                      size="compact"
+                      loading={isUpdating(u.internalName)}
+                      disabled={progress !== null}
+                      onClick={() => updateOne(u.internalName)}
+                    >
+                      Update
+                    </Button>
+                  </span>
+                ),
+              },
+            ]}
+            bulkActions={(picked, clear) => (
+              <>
+                <Button
+                  size="compact"
+                  variant="prominent"
+                  icon={ArrowUpCircle}
+                  disabled={progress !== null}
+                  onClick={() => {
+                    picked.forEach((u) => updateOne(u.internalName));
+                    clear();
+                  }}
+                >
+                  Update {picked.length}
+                </Button>
+                <Button
+                  size="compact"
+                  icon={EyeOff}
+                  onClick={() => {
+                    picked.forEach((u) => ignoreUpdate(u.internalName, 'Ignored by user'));
+                    clear();
+                  }}
+                >
+                  Ignore {picked.length}
+                </Button>
+              </>
+            )}
+          />
+        </div>
       )}
 
       {failed.length > 0 && (

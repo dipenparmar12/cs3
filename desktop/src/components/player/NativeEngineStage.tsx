@@ -35,6 +35,8 @@ interface NativeEngineStageProps {
   onProgress?: (positionSeconds: number, durationSeconds: number) => void;
   onEnded?: () => void;
   onError?: (message: string) => void;
+  /** mpv could not open the stream at all, so nothing is on screen. */
+  onOpenFailed: (message: string) => void;
   /** Clear the error panel once the same session plays again. */
   onRecovered?: () => void;
 }
@@ -73,6 +75,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   onProgress,
   onEnded,
   onError,
+  onOpenFailed,
   onRecovered,
 }) => {
   const [snapshot, setSnapshot] = useState<MpvSnapshot | null>(null);
@@ -122,7 +125,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       if (!result?.ok) {
         const message = result?.error ?? 'The native playback engine could not be started.';
         setOpenError(message);
-        onError?.(message);
+        onOpenFailed(message);
         return;
       }
       sessionId = result.sessionId;

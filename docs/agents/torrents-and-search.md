@@ -187,7 +187,7 @@ The settings panel shows every number and sample count plus an erase button — 
 
 Two related traps:
 - **A cancellation with no message was filed as an extension crash.** `kotlinx.coroutines.JobCancellationException` — the bare class name, which is what `describe()` produces when the exception carries none, and a cancelled coroutine carries none. The word-boundary regex needed a non-word character after "Cancellation" and found `E`. **Found by writing the test, not by reading the regex.**
-- **A guess we made was blamed on the provider.** `extensionSources` calls `loadLinks` before `load` — correctly, since plenty of providers' link handle is a page address. For those whose handle is their own JSON, that first call throws inside the provider (`JsonParseException: Unrecognized token 'https'`). The retry works and the viewer gets their film, while the doomed first call was logged at error level as "the site has probably changed" and counted against the provider. `looksLikePageAddress` marks that call **speculative**: still made, still diagnosed (when the retry also fails it is the only account of what the viewer asked for), logged as a guess at `warn`, never scored. A test pins that the two predicates can never both be true.
+- **A guess we made was blamed on the provider.** `extensionSources` calls `loadLinks` before `load` — correctly, since plenty of providers' link handle is a page address. For those whose handle is their own JSON, that first call throws inside the provider (`JsonParseException: Unrecognized token 'https'`). The retry works and the viewer gets their film, while the doomed first call was logged at error level as "the site has probably changed" and counted against the provider. `looksLikePageAddress` marks that call **speculative**: still made, still diagnosed (when the retry also fails it is the only account of what the viewer asked for), logged as a guess at `warn`, never scored. A test pins that the two predicates can never both be true. A film whose page has been read is not guessed at: that page named its link address (2026-12-22).
 
 ### 8.5 Provider health, shown where it is chosen
 
@@ -218,7 +218,7 @@ Real `tree`/`treeitem` with roving focus via `aria-activedescendant`, arrows ste
 
 **`stateOf`'s vacuous case is the tested one**: a row with **no members** must read `off`, never `on` — an extension that registered nothing would otherwise draw as ticked, advertising a scope that queries nothing.
 
-The picker's menu-open fetch used to load **every installed extension into the sidecar first** (minutes of DEX translation, no progress shown); searching "fixed" it only because search awaited the same load. Now `getSearchScopeOptions(false)` on mount (instant, from what's already registered) vs `(true)` on open (pays the cost with visible progress via `extension:providerLoadProgress`).
+The picker's fetch used to load **every installed extension into the sidecar first** (minutes of DEX translation, no progress shown); searching "fixed" it only because search awaited the same load. `getSearchScopeOptions()` now always answers at once with what is registered, and the picker reads it again as extensions load (`extension:providerLoadProgress`).
 
 ### 8.8 Prefetch, and sharing in-flight work
 

@@ -78,6 +78,7 @@ const SETTINGS_SOURCES = [
   'components/settings/SubtitleSettings.tsx',
   'components/settings/PrivacySettings.tsx',
   'components/settings/ProviderRankingPanel.tsx',
+  'components/settings/SourceSearchSettings.tsx',
   'components/settings/StoragePanel.tsx',
 ];
 

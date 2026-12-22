@@ -72,6 +72,9 @@ const OWNED_KEYS = new Set([
   'cs3_disabled_providers', // extensionSwitches
   'cs3_disabled_extensions', // extensionSwitches
   'cs3_disabled_repositories', // extensionSwitches
+  'cs3_uninstalled_extensions', // extensionSwitches
+  'cs3_bulk_excluded_extensions', // extensionSwitches
+  'cs3_default_off_allowed', // extensionSwitches
   'torrent_indexer_configs', // indexers
   'torrent_indexer_configs_version', // indexers
 ]);
@@ -80,6 +83,7 @@ const OWNED_KEYS = new Set([
 const EXCLUDED_KEYS = new Set([
   'source_cache_v1',
   'media_inspection_v1',
+  'media_recovery_v1',
   'torrent_http_metadata_cache',
   'torrent_cache_path',
   'download_directory',
@@ -123,7 +127,7 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     label: 'Source preferences',
     description: 'How sources are found and ranked.',
     group: 'sources',
-    keys: ['torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode'],
+    keys: ['torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode', 'cs3_initial_provider_limit', 'cs3_provider_order', 'cs3_provider_mix', 'cs3_source_fallback', 'cs3_reuse_sources'],
   },
   {
     id: 'extensionPrefs',
@@ -262,8 +266,13 @@ const KEY_LABELS: Record<string, string> = {
   cs3_disabled_native_providers: 'Built-in sources switched off',
   torrent_source_preferences: 'Torrent source preferences',
   prefetch_sources_on_detail: 'Load sources while you read',
-  cs3_provider_search_concurrency: 'Providers searched at once',
-  cs3_discovery_mode: 'Search mode',
+  cs3_provider_search_concurrency: 'Sources asked at the same time',
+  cs3_discovery_mode: 'Keep looking after the first good source',
+  cs3_initial_provider_limit: 'Sources asked per search',
+  cs3_provider_order: 'How to search',
+  cs3_provider_mix: 'The mix of sources asked',
+  cs3_source_fallback: 'Try other sources when one has nothing',
+  cs3_reuse_sources: 'Use links found before',
   extension_update_settings: 'Extension updates',
   cs3_adult_content_mode: 'Adult content',
   cs3_adult_content_enabled: 'Adult content (older setting)',

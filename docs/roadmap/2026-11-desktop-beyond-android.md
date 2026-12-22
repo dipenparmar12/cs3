@@ -1,5 +1,7 @@
 # CS3 Desktop beyond Android: research and roadmap
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `torrent/indexers/extTo.ts`, `extToParser.ts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 > **Status (2026-11-02): Research, nothing built from it.** Written against the code on `feat/26-11-misc-updates`. It folds in an external research write-up (pasted 2026-11-02) and corrects it where the code already disagrees (§3). The first target was EXT.to ([2026-10 EXT Torrents Integration](./2026-10-EXT%20Torrents%20Integration%20as%20a%20Built-In%20CS3%20Source.md) §14). A live check on 2026-11-02 found a built-in scraper is not feasible today (a Turnstile checkbox Electron cannot pass), so it is dropped and kept on record.
 
 ## 1. Why, and the one rule

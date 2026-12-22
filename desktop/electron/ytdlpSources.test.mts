@@ -233,6 +233,20 @@ test('pickPromoStream falls back to single progressive stream when canMux is fal
   assert.equal(picked.height, 360);
 });
 
+test('pickPromoStream rejects non-AAC m4a (ec-3/ac-3) and prefers stereo AAC over 5.1 surround', () => {
+  const formats = [
+    { url: 'https://cdn/1080p_h264.mp4', ext: 'mp4', height: 1080, vcodec: 'avc1.640028', acodec: 'none', tbr: 3000 },
+    { url: 'https://cdn/audio_ec3.m4a', ext: 'm4a', height: 0, vcodec: 'none', acodec: 'ec-3', audio_channels: 6, tbr: 384 },
+    { url: 'https://cdn/audio_ac3.m4a', ext: 'm4a', height: 0, vcodec: 'none', acodec: 'mp4a.a6', audio_channels: 6, tbr: 384 },
+    { url: 'https://cdn/audio_51_aac.m4a', ext: 'm4a', height: 0, vcodec: 'none', acodec: 'mp4a.40.2', audio_channels: 6, tbr: 384 },
+    { url: 'https://cdn/audio_stereo_aac.m4a', ext: 'm4a', height: 0, vcodec: 'none', acodec: 'mp4a.40.2', audio_channels: 2, tbr: 128 },
+  ];
+  const picked = pickPromoStream(info(formats), true);
+  assert.ok(picked);
+  assert.equal(picked.audioUrl, 'https://cdn/audio_stereo_aac.m4a');
+  assert.equal(picked.acodec, 'aac');
+});
+
 // --- runner ----------------------------------------------------------------
 
 let failed = 0;

@@ -12,6 +12,10 @@ export class PlaybackStats {
   private firstFrameAt: number | null = null;
   private playingSince: number | null = null;
   private playedMs = 0;
+  private lastSample?: { position: number; frames: number };
+  private advanced = 0;
+  private presented = 0;
+  private failed = false;
   private seekCount = 0;
   private seeking = false;
   private stallCount = 0;
@@ -26,6 +30,22 @@ export class PlaybackStats {
     if (this.firstFrameAt === null) this.firstFrameAt = now;
     this.endStall(now);
     if (this.playingSince === null) this.playingSince = now;
+  }
+
+  /** A seek, resume position or stalled element must never earn watch time. */
+  sample(position: number, frames: number): void {
+    if (this.seeking || this.playingSince === null || !Number.isFinite(position)) return;
+    const previous = this.lastSample;
+    this.lastSample = { position, frames };
+    if (!previous) return;
+    const delta = position - previous.position;
+    if (delta <= 0 || delta > 2) return;
+    this.advanced += delta;
+    if (Number.isFinite(frames) && frames > previous.frames) this.presented += frames - previous.frames;
+  }
+
+  mediaError(): void {
+    this.failed = true;
   }
 
   paused(now: number): void {
@@ -54,6 +74,8 @@ export class PlaybackStats {
     this.stopClock(now);
     this.endStall(now);
     return {
+      ...(this.advanced > 0 ? { advancedSeconds: this.advanced, presentedFrames: this.presented } : {}),
+      ...(this.failed ? { mediaError: true } : {}),
       firstFrameMs: this.firstFrameAt === null ? 0 : Math.max(1, Math.round(this.firstFrameAt - this.startedAt)),
       playbackSeconds: Math.round(this.playedMs / 100) / 10,
       seekCount: this.seekCount,
@@ -64,6 +86,7 @@ export class PlaybackStats {
   }
 
   private stopClock(now: number): void {
+    this.lastSample = undefined;
     if (this.playingSince === null) return;
     this.playedMs += now - this.playingSince;
     this.playingSince = null;

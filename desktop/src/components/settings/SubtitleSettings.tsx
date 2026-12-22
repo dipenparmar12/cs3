@@ -7,6 +7,8 @@ import {
   SUBTITLE_COLORS,
   SUBTITLE_SCALES,
   subtitleCssVariables,
+  subtitlePreferencesFromStyle,
+  subtitleStyleFromPreferences,
   type SubtitleBackground,
   type SubtitleStyle,
 } from '../../utils/subtitleStyle';
@@ -36,14 +38,7 @@ export const SubtitleSettings: React.FC = () => {
         setLoaded(true);
         return;
       }
-      const p = stored.preferences;
-      setStyle({
-        scale: p.subtitleScale ?? DEFAULT_SUBTITLE_STYLE.scale,
-        color: p.subtitleColor ?? DEFAULT_SUBTITLE_STYLE.color,
-        background: p.subtitleBackground ?? DEFAULT_SUBTITLE_STYLE.background,
-        weight: p.subtitleWeight ?? DEFAULT_SUBTITLE_STYLE.weight,
-        position: p.subtitlePosition ?? DEFAULT_SUBTITLE_STYLE.position,
-      });
+      setStyle(subtitleStyleFromPreferences(stored.preferences));
       setLoaded(true);
     })();
     return () => {
@@ -55,13 +50,7 @@ export const SubtitleSettings: React.FC = () => {
   const update = (patch: Partial<SubtitleStyle>) => {
     const next = { ...style, ...patch };
     setStyle(next);
-    void window.cloudstream?.setPlayerPreferences({
-      subtitleScale: next.scale,
-      subtitleColor: next.color,
-      subtitleBackground: next.background,
-      subtitleWeight: next.weight,
-      subtitlePosition: next.position,
-    });
+    void window.cloudstream?.setPlayerPreferences(subtitlePreferencesFromStyle(next));
   };
 
   const vars = subtitleCssVariables(style);

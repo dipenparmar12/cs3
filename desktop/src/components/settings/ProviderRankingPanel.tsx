@@ -17,8 +17,11 @@ import type {
   ProviderScore,
   RankingCriterionInfo,
 } from '../../types/analytics';
+import { InfoHint } from './InfoHint';
+import { SCORE_SETTINGS_CHANGED } from './sourceSearchModel';
 import { SettingGroup, SettingMore, SettingRow } from './SettingRow';
 import { ConfirmButton } from './ConfirmButton';
+import { CommunityRatingsGroup } from './CommunityRatingsGroup';
 import { Button, Switch } from '../ui';
 
 /** Rows shown before "Show all": enough to see the order, short enough to scan. */
@@ -89,6 +92,7 @@ export const ProviderRankingPanel: React.FC = () => {
   const updateSettings = async (patch: Partial<AnalyticsSettings>) => {
     const response = await window.cloudstream?.setAnalyticsSettings?.(patch);
     if (response?.ok) setSettings(response.settings);
+    window.dispatchEvent(new Event(SCORE_SETTINGS_CHANGED));
   };
 
   const setPreference = async (provider: string, preference: 'preferred' | 'blocked' | null) => {
@@ -119,7 +123,7 @@ export const ProviderRankingPanel: React.FC = () => {
       {/* --- what is collected, and the switch --------------------------- */}
       <SettingGroup
         title="Learn which sources work"
-        description="Keeps score of which sources answer quickly and actually play, and puts the good ones first."
+        description="Keeps score of which sources answer quickly and actually play. How to search, above, decides what the scores are used for."
         keywords="ranking rank providers score analytics measurements privacy"
       >
         <SettingRow
@@ -131,22 +135,6 @@ export const ProviderRankingPanel: React.FC = () => {
             checked={settings?.enabled ?? true}
             onChange={(checked) => void updateSettings({ enabled: checked })}
             label="Keep score of sources"
-          />
-        </SettingRow>
-        <SettingRow
-          label="Put the best sources first"
-          description={
-            settings?.enabled === false
-              ? 'Needs “Keep score of sources” on.'
-              : 'Uses the scores to order results and choose what plays.'
-          }
-          hint="Off means the scores are still shown here but nothing acts on them."
-        >
-          <Switch
-            checked={settings?.applyToRanking ?? false}
-            disabled={!settings?.enabled}
-            onChange={(checked) => void updateSettings({ applyToRanking: checked })}
-            label="Put the best sources first"
           />
         </SettingRow>
         <SettingRow
@@ -205,6 +193,8 @@ export const ProviderRankingPanel: React.FC = () => {
           </ConfirmButton>
         </SettingRow>
       </SettingGroup>
+
+      <CommunityRatingsGroup onSay={say} />
 
       {/* --- recommendations --------------------------------------------- */}
       {recommendations.length > 0 && (
@@ -365,12 +355,14 @@ export const ProviderRankingPanel: React.FC = () => {
         */}
         <SettingMore keywords="criteria weights how score worked out ranking formula">
           <div className="ranking__workings">
-            <h4 className="ranking__workings-title">How the score is worked out</h4>
-            <p className="ranking__note">
-              Each criterion contributes in proportion to its weight. A criterion with no data is
-              left out of the average rather than counted as zero — a provider you have never
-              downloaded from is not ranked below one whose downloads always fail.
-            </p>
+            <h4 className="ranking__workings-title">
+              How the score is worked out
+              <InfoHint label="About how the score is worked out">
+                Each criterion contributes in proportion to its weight. A criterion with no data is
+                left out of the average rather than counted as zero — a provider you have never
+                downloaded from is not ranked below one whose downloads always fail.
+              </InfoHint>
+            </h4>
             <ul className="ranking__criteria">
               {criteria.map((criterion) => (
                 <li key={criterion.id} className={criterion.available ? '' : 'ranking__criterion--soon'}>

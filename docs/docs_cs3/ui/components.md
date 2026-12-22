@@ -1,5 +1,7 @@
 # UI Component Inventory
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `BulkActionBar.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 Locations are under `desktop/src/`. **Reusable** = used by several screens; **screen-specific** = owned by one.
 Props below were read from the component files (2026-10-07); anything not listed was not re-read.
 
@@ -20,7 +22,7 @@ Props below were read from the component files (2026-10-07); anything not listed
 | `InfoHint` | `components/settings/InfoHint.tsx` | — | ⓘ text for a setting |
 | `SettingRow` / `SettingGroup` | `components/settings/SettingRow.tsx` | `label, hint?, note?, children, stacked?, level?('basic'\|'advanced'), keywords?` | Rows/groups filter themselves by level and by search; a group whose rows all hide hides too |
 | `SettingsSection` | settings | `keywords` | Wraps whole panels for "Find a setting" |
-| `Toggle`, `TriStateCheckbox`, `FilterBar`, `BulkActionBar` | `components/extensions/primitives.tsx`, `FilterBar.tsx`, `BulkActionBar.tsx` | — | Toggle carries a `suppressedReason`; tri-state for partially-enabled parents |
+| `Toggle`, `TriStateCheckbox`, `ExtensionFilterMenus`, `BulkActionBar` | `components/extensions/primitives.tsx`, `ExtensionFilterMenus.tsx` (+`extensionFacets.ts`), `BulkActionBar.tsx` | — | Toggle carries a `suppressedReason`; tri-state for partially-enabled parents; Browse's filter menus share labels and columns with every extensions table |
 
 ## 2. Hooks and view-model utilities (reusable)
 | Name | File | Purpose |

@@ -231,6 +231,15 @@ export interface SearchProgress {
    * `ContentService.escalateToAllSources`.
    */
   widened?: boolean;
+  /**
+   * Rows shown while the provider the title was opened from is still being
+   * asked (`ContentService.discover`, cached rows from other providers). A
+   * session lists them at once and never starts one by itself: issue #80 says
+   * the opened provider gets the first attempt.
+   */
+  provisional?: boolean;
+  /** When the first of these links came, while one site gives them one by one. */
+  firstAt?: number;
 }
 
 export class IndexerRegistry {
@@ -569,7 +578,9 @@ export class IndexerRegistry {
      * top of `enabled`, never instead of it, and reported as a skip reason so
      * "0 sources" never looks like an outage when it was a filter.
      */
-    inScope?: (indexerId: string) => boolean
+    inScope?: (indexerId: string) => boolean,
+    /** Stops the requests still running once nobody waits for the answer. */
+    signal?: AbortSignal
   ): Promise<AggregateSearchResult> {
     const preferences = rankContext?.preferences ?? this.getPreferences();
     const outcomes: AggregateSearchResult['indexerOutcomes'] = [];
@@ -696,7 +707,8 @@ export class IndexerRegistry {
          * designated dead.
          */
         const budget = timeoutFor(this.circuitFor(config.id).observation, TIMEOUT_CEILING_MS);
-        const raw = await adapter.search(query, AbortSignal.timeout(budget));
+        const deadline = AbortSignal.timeout(budget);
+        const raw = await adapter.search(query, signal ? AbortSignal.any([signal, deadline]) : deadline);
         const latency = Date.now() - started;
 
         const normalised = raw
@@ -715,6 +727,8 @@ export class IndexerRegistry {
         report(config.name, true);
         return normalised;
       } catch (error) {
+        // Stopped by us, which says nothing about the indexer.
+        if (signal?.aborted) return [] as TorrentResult[];
         const latency = Date.now() - started;
         this.recordFailure(config.id, error, latency);
         outcomes.push({
@@ -747,11 +761,11 @@ export class IndexerRegistry {
      * a cache cannot cut the others off before they have started.
      */
     const settledAll = Promise.allSettled(tasks);
-    const finished = await Promise.race([
+    await Promise.race([
       settledAll,
-      new Promise<null>((resolve) => {
+      new Promise<void>((resolve) => {
         const timer = setTimeout(
-          () => resolve(null),
+          () => resolve(),
           Math.max(MIN_SEARCH_MS, STRAGGLER_GRACE_MS)
         );
         // The app must be able to quit while a dead scraper is still hanging.
@@ -762,11 +776,9 @@ export class IndexerRegistry {
       }),
     ]);
 
-    const merged = (finished ?? []).flatMap((s) =>
-      s.status === 'fulfilled' ? s.value : []
-    );
-
-    const { accepted, rejected } = rank(merged);
+    // What has arrived, not what the wait returned: it returns nothing while one
+    // is still running, and that cost the results of all the others (2026-12-22).
+    const { accepted, rejected } = rank(collected);
     return { results: accepted, rejected, indexerOutcomes: outcomes };
   }
 }

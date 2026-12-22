@@ -42,6 +42,7 @@ export interface YtDlpFormat {
   ext?: string;
   vcodec?: string;
   acodec?: string;
+  audio_channels?: number;
   height?: number;
   width?: number;
   tbr?: number;
@@ -239,6 +240,11 @@ function isH264(format: YtDlpFormat): boolean {
   return v.startsWith('avc') || v.startsWith('h264');
 }
 
+function isAac(format: YtDlpFormat): boolean {
+  const a = (format.acodec ?? '').toLowerCase();
+  return a === 'mp4a' || a.startsWith('mp4a.40') || a.startsWith('aac');
+}
+
 /**
  * The best trailer stream, given whether the app can mux two inputs.
  *
@@ -302,15 +308,23 @@ export function pickPromoStream(info: YtDlpInfo, canMux: boolean): PromoStream |
       videoCandidates.filter(isH264).sort(byQualityDescending)[0] ??
       videoCandidates.sort(byQualityDescending)[0];
 
-    const audio = formats
-      .filter(
-        (format) =>
-          format.url &&
-          NONE(format.vcodec) &&
-          !NONE(format.acodec) &&
-          !isManifest(format.protocol) &&
-          format.ext === 'm4a'
-      )
+    // Only copy AAC audio rungs — YouTube also serves higher-bitrate E-AC-3 /
+    // AC-3 (`ec-3` / `ac-3`) inside `.m4a` containers which Chromium cannot
+    // decode, and 5.1 surround AAC (`audio_channels: 6`) misroutes dialogue on
+    // desktop stereo setups. Prefer stereo AAC first.
+    const audioCandidates = formats.filter(
+      (format) =>
+        format.url &&
+        NONE(format.vcodec) &&
+        !NONE(format.acodec) &&
+        !isManifest(format.protocol) &&
+        format.ext === 'm4a' &&
+        isAac(format)
+    );
+    const stereoAudio = audioCandidates.filter(
+      (format) => format.audio_channels === undefined || format.audio_channels <= 2
+    );
+    const audio = (stereoAudio.length > 0 ? stereoAudio : audioCandidates)
       .sort((a, b) => (b.tbr ?? 0) - (a.tbr ?? 0))[0];
 
     if (video?.url && audio?.url) {

@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { foldNewGroups } from './sourceGroupFold.ts';
+import {
+  collapseAllOrigins,
+  DEFAULT_FOLD_STATE,
+  expandAllOrigins,
+  expandOriginFold,
+  foldNewGroups,
+  isOriginCollapsed,
+  loadFoldState,
+  saveFoldState,
+  toggleOriginFold,
+} from './sourceGroupFold.ts';
 
 const none = new Set<string>();
 
@@ -18,4 +28,46 @@ assert.deepEqual([...foldNewGroups(none, new Set(['A', 'B']), ['A', 'B', 'C'], 4
 // A group the viewer folded stays folded when the list shrinks below 30.
 assert.deepEqual([...foldNewGroups(new Set(['A']), new Set(['A', 'B']), ['A', 'B'], 10, undefined)], ['A']);
 
+// Persisted fold state: Collapse all stays collapsed across new origins & reopenings.
+const memory = new Map<string, string>();
+const store = {
+  getItem: (k: string) => memory.get(k) ?? null,
+  setItem: (k: string, v: string) => { memory.set(k, v); },
+};
+
+let state = collapseAllOrigins();
+saveFoldState(state, store);
+let reloaded = loadFoldState(store);
+assert.equal(isOriginCollapsed(reloaded, 'MovieBox', 0, 5, 'MovieBox'), true);
+assert.equal(isOriginCollapsed(reloaded, 'NewProvider', 1, 5, undefined), true);
+
+// Expanding one group while defaultCollapsed=true keeps others collapsed.
+state = toggleOriginFold(reloaded, 'MovieBox', true);
+saveFoldState(state, store);
+reloaded = loadFoldState(store);
+assert.equal(isOriginCollapsed(reloaded, 'MovieBox', 0, 5, undefined), false);
+assert.equal(isOriginCollapsed(reloaded, 'Torrentio', 1, 5, undefined), true);
+
+// Expand all clears defaultCollapsed and individual folds.
+state = expandAllOrigins();
+assert.equal(isOriginCollapsed(state, 'MovieBox', 0, 10, undefined), false);
+assert.equal(isOriginCollapsed(state, 'Torrentio', 1, 10, undefined), false);
+
+// Collapsing one group in default-open mode persists across reload.
+state = toggleOriginFold(DEFAULT_FOLD_STATE, 'Torrentio', false);
+saveFoldState(state, store);
+reloaded = loadFoldState(store);
+assert.equal(isOriginCollapsed(reloaded, 'Torrentio', 0, 10, undefined), true);
+assert.equal(isOriginCollapsed(reloaded, 'MovieBox', 1, 10, undefined), false);
+
+// Jump-to-group expands only that group.
+state = expandOriginFold(collapseAllOrigins(), 'Torrentio');
+assert.equal(isOriginCollapsed(state, 'Torrentio', 1, 10, undefined), false);
+assert.equal(isOriginCollapsed(state, 'MovieBox', 0, 10, undefined), true);
+
 console.log('sourceGroupFold: ok');
+
+// A stored "collapse all" does not greet the next opening of the panel.
+import { foldStateOnOpen as onOpen } from './sourceGroupFold.ts';
+assert.equal(onOpen({ defaultCollapsed: true, collapsed: [], expanded: [] }).defaultCollapsed, false);
+assert.deepEqual(onOpen({ defaultCollapsed: false, collapsed: ['a'], expanded: [] }).collapsed, ['a']);
