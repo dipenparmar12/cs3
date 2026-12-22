@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `16:22` **perf(sources)** : Links show and play as a site finds them (`cs3/linkCollector.ts`, bridge `onLink`): the first of the preferred quality starts, else the best 2 s after the site's first. A site that breaks or is cut off keeps what it gave. One film: Play to picture 57 s → 13 s; a site always cut off at 50 s: nothing → 6 s.
+- `16:22` **fix(player)** : The played mark was lost when a title played before its search had ended. "Asking <provider>…" replaces "Checking saved links…" while one is asked, and one site no longer reads "Checked 0 of 1 places".
 - `16:14` **docs(roadmap)** : Plan and screens for the title on screen first, with measurements: a site's first link comes after about a second; the app waited for its last (57 s from Play to picture) or dropped them all at the 50 s limit.
 - `15:32` **fix(media)** : ffmpeg no longer asks a site again at the end of every file. From a site that ignores `Range`, a playlist opens in 0.2 s with 2 requests (never, after 207) and a 20 s film is downloaded once (156 times). It still reconnects after a drop.
 - `15:30` **fix(dependencies)** : The high-performance player installs again: mpv's own pinned release (66 MB, digest checked, also in the installer) replaces a daily build that exits 0xC0000139 on an older graphics driver. A copy that does not start is deleted, not called ready, and its film goes to the built-in player. Recommended by default: ticked in the first-run set-up, listed under Parts of the app.

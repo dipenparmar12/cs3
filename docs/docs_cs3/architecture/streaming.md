@@ -41,7 +41,8 @@ A background `warmProviders()` loads the rest serially after startup. See [exten
   (`alternates`/`alternateRoutes`); `all` asks every enabled provider **and** indexer
   (`cs3/sourceScope.ts`). A `cs3ext://` row was always provider-bound.
 * Extension providers: `extensionSources` → `PluginManager.loadLinksDetailed` (returns links *and* a
-  `SourceDiagnosis`). Native providers: `nativeSources` (no escalation — the address names an item in that
+  `SourceDiagnosis`). Links are reported as the site gives them, and a site that breaks or is cut off keeps
+  them. A list saved without its provider's finished answer is shown at once and that provider is asked again. Native providers: `nativeSources` (no escalation — the address names an item in that
   provider's catalogue). Indexers: title/IMDb-id searches, magnets, and Stremio `url` streams (direct links).
 * `cs3/titleEnricher.ts` resolves release-name rows to an IMDb id so indexers match well.
 * A `cs3ext://` media URL bypasses indexers; a pasted page URL is resolved by yt-dlp (`ytdlpSources.ts`).
@@ -64,7 +65,8 @@ See [caching.md](caching.md#source-cache).
 ## 6. Selection and session
 `PlaybackSessionManager` (`playbackSession.ts`) owns one "Play" interaction. `playback:start` returns a session id at
 once; `playback:update` snapshots carry sources, progress, `widened`, `retryingElsewhere`, `tried`. The player
-opens **before** a stream exists. `selectSource`, `skipCurrentSource`, `refresh`, `playNow` drive it; a
+opens **before** a stream exists. The first link of the preferred quality starts it, else the best there is
+2 s after the site's first. Once it plays, other providers are no longer asked; the opened one finishes its list. `selectSource`, `skipCurrentSource`, `refresh`, `playNow` drive it; a
 `SourceQuery` is retained so refresh needs no navigation. Resume prefers the previously played source
 (`cs3/playedSource.ts`: torrents match on infohash; others on provider + release + resolution).
 

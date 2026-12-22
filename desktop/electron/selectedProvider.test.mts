@@ -34,7 +34,7 @@ const tests: Array<[string, () => void]> = [
   }],
   ['cached rows are listed while the opened provider is asked, and never started from', () => {
     // dpn, Dec 19: a Ready title's source list opened empty and searching.
-    assert.match(content, /if \(sources\.length && askSelectedFirst\) \{[\s\S]{0,600}?results: sources,[\s\S]{0,200}?provisional: true,/);
+    assert.match(content, /if \(sources\.length && \(askSelectedFirst \|\| unfinished\)\) \{[\s\S]{0,700}?results: sources,[\s\S]{0,200}?provisional: askSelectedFirst,/);
     assert.match(session, /if \(options\.autoStartWhenDone && !session\.started && !progress\.provisional\) \{/);
   }],
   ['the card\'s Ready mark and the cache answer use one rule', () => {

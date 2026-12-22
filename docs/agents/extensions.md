@@ -26,7 +26,7 @@ file you are in. **If this contradicts the code, the code wins — fix this file
 
 - `sidecar/runtime-deps/pom.xml` resolves `library-jvm` (pinned **4.8.0**) + transitive runtime → `sidecar/runtime/`, 56 jars. Don't restate versions by hand; transitive resolution reproduces what providers compiled against. Needs Google's Maven repo.
 - `sidecar/bridge/` (Kotlin) → `cs3-provider-bridge.jar`, **must live in `sidecar/runtime/`** — same loader as `library-jvm.jar`, or `BasePlugin` resolves as two different `Class` objects. Reached reflectively; primitives in, JSON strings out.
-- RPC: `providerSearch`, `providerLoad`, `providerLoadLinks`, `providers`, `providerMainPageSections`, `providerMainPage`. Results re-addressed `cs3ext://<provider>/<handle>`.
+- RPC: `providerSearch`, `providerLoad`, `providerLoadLinks`, `providers`, `providerMainPageSections`, `providerMainPage`. Results re-addressed `cs3ext://<provider>/<handle>`. `providerLoadLinks` with `stream: true` sends each link ahead of the reply, as `{"partOf": id, "json": link}`.
 - Contradicts PRD-36: `BasePlugin`/`CloudstreamPlugin`/`APIHolder`/`ExtractorApi` ship **inside** `library-jvm` 4.8.0 (no `cs3-app-shim.jar` needed); `search(query, page)` is primary, not `search(query)` — bridge tries paginated first.
 - `PluginClassLoader` needs the **original `.cs3`** as a second classpath entry (dex2jar converts only `classes.dex`; `manifest.json` must resolve through the loader).
 - `getMainPage`: `mainPageSections` needs the plugin loaded; `mainPage` fetches one page of one row. Request travels as **separate primitives** (row handles are opaque strings with delimiters). Only the row asked for is used. `page` is **1-based** (0 = "no such page" upstream).

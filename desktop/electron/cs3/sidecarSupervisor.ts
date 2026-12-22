@@ -51,6 +51,8 @@ interface Pending {
   resolve: (value: RpcResult) => void;
   timer: NodeJS.Timeout;
   method: string;
+  /** Takes each part of the answer that comes ahead of it, as the JSON it carries. */
+  onPart?: (json: string) => void;
 }
 
 /**
@@ -480,6 +482,8 @@ export class SidecarSupervisor {
       error?: string;
       errorKind?: string;
       queuedMs?: unknown;
+      partOf?: string;
+      json?: string;
       hostCall?: string;
       hostId?: string;
       params?: Record<string, unknown>;
@@ -499,6 +503,12 @@ export class SidecarSupervisor {
     // existed still speaks the frames it always did.
     if (typeof frame.hostCall === 'string') {
       void this.onHostCall(frame.hostCall, String(frame.hostId ?? ''), frame.params ?? {});
+      return;
+    }
+
+    // One link of a provider call that is still running.
+    if (frame.partOf !== undefined) {
+      this.pending.get(String(frame.partOf))?.onPart?.(String(frame.json ?? ''));
       return;
     }
 
@@ -591,7 +601,8 @@ export class SidecarSupervisor {
   public async call(
     method: string,
     params: Record<string, unknown> = {},
-    timeoutMs = CALL_TIMEOUT_MS
+    timeoutMs = CALL_TIMEOUT_MS,
+    options: { onPart?: (json: string) => void } = {}
   ): Promise<RpcResult> {
     if (!this.proc || this.proc.killed) {
       return {
@@ -616,7 +627,7 @@ export class SidecarSupervisor {
       // The host waits slightly longer than the sidecar's own deadline so a
       // clean in-process timeout, which names the plugin, wins the race.
 
-      this.pending.set(id, { resolve, timer, method });
+      this.pending.set(id, { resolve, timer, method, onPart: options.onPart });
 
       try {
         this.proc!.stdin.write(payload);

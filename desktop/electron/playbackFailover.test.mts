@@ -92,8 +92,10 @@ function stubContent(playable: Set<string>) {
         attempts: [],
       };
     },
+    getPreferences: () => ({ preferredResolution: 0 }),
     getEngine: () => ({ stopStream: async () => {} }),
     getCache: () => ({
+      write: () => {},
       recordSuccess: () => {},
       recordFailure: () => {},
       invalidate: () => {},
