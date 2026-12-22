@@ -98,6 +98,7 @@ export interface PlaybackRequest {
     season?: number;
     episode?: number;
     resumeAt?: number;
+    isLive?: boolean;
   };
   /**
    * Switches episode without leaving the player.
@@ -144,6 +145,7 @@ export interface PlaybackSessionRequest {
     season?: number;
     episode?: number;
     resumeAt?: number;
+    isLive?: boolean;
     /** How long the title should run, for spotting a source that plays an advert instead. */
     expectedDurationSeconds?: number;
   };
@@ -964,6 +966,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     }
 
     void (async () => {
+      if (detail?.isLive) return setMetadataPending(false);
       const cached = await window.cloudstream?.peekExtendedMetadata?.(url);
       if (cancelled) return;
       // Drawn at once when it is already known, so revisiting a title has no
@@ -1605,6 +1608,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           season: episode?.season,
           episode: episode?.episode,
           resumeAt: resumeSeconds(watchState, episode, { isLive: detail.isLive }),
+          isLive: detail.isLive,
           expectedDurationSeconds: expectedRuntimeSeconds(detail, extended, episode, watchState),
         },
       }, existing);

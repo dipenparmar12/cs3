@@ -6,6 +6,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `21:48` **feat(player)** : live channels have a Live mark, a timeline of what can be rewound and Go live, reconnect by themselves, and no longer show a length, a download button or a resume point (#95)
+- `21:48` **fix(history)** : films played by mpv are written to History; the player reloading a stream is no longer logged as a failure
+- `21:48` **fix(metadata)** : a channel is not looked up as a film, so it keeps its own name and gets no film subtitles
 - `21:32` **fix(player)** : subtitles found online, saved or beside the film reach mpv again; the page was not allowed to read back its own subtitle text, so they failed silently
 - `21:32` **feat(player)** : opens any video or audio file from a drop, the open dialog or Explorer; loads the subtitles beside it; can be chosen in Windows as the default player
 - `21:32` **docs(media)** : 27 formats marked as played after 31 samples ran in the app; what was not tried is named (#64)

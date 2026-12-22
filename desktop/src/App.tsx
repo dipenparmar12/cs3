@@ -2009,6 +2009,7 @@ export const App: React.FC = () => {
             season: episode?.season,
             episode: episode?.episode,
             resumeAt,
+            isLive: detail?.isLive ?? target.isLive,
             // What this release measured last time, else what the title should run.
             expectedDurationSeconds:
               played?.durationSeconds ??
@@ -2037,6 +2038,7 @@ export const App: React.FC = () => {
         mediaUrl: item.url,
         posterUrl: item.posterUrl,
         originalTitle: item.originalTitle,
+        isLive: item.type === TvType.Live,
         provenance: item.apiName ? { provider: item.apiName } : undefined,
       }),
     [handleResume]

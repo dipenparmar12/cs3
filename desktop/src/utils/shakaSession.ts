@@ -31,6 +31,9 @@ export interface ShakaAttachment {
   qualities: Array<{ level: number; label: string; detail?: string }>;
   /** Selects a rendition by its `level`, or `-1` for adaptive. */
   selectQuality(level: number): void;
+  isLive: boolean;
+  /** What can be played now, for a live manifest. */
+  seekRange(): { start: number; edge: number };
   destroy(): Promise<void>;
 }
 
@@ -130,6 +133,11 @@ export async function attachShaka(
 
   return {
     qualities,
+    isLive: player.isLive(),
+    seekRange() {
+      const { start, end } = player.seekRange();
+      return { start, edge: end };
+    },
     selectQuality(level: number) {
       if (level < 0) {
         player.configure({ abr: { enabled: true } });

@@ -5,8 +5,9 @@ import { useOnline } from '../utils/useOnline';
 import { usePrivacy } from '../utils/usePrivacy';
 import { Check, Download, EyeOff, ExternalLink } from 'lucide-react';
 import { historyEventForTask } from '../utils/historyEvent';
-import Hls from 'hls.js';
+import Hls, { type LevelDetails } from 'hls.js';
 import { addNativeSubtitle, BESIDE_FILE } from './player/addNativeSubtitle';
+import { isLiveStream, reconnects, rewindable, secondsBehind, type LiveWindow } from './player/liveState';
 import { NativeEngineStage, trackLabel } from './player/NativeEngineStage';
 import { useMpvOverlay } from './player/useMpvOverlay';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
@@ -174,6 +175,8 @@ interface VideoPlayerProps {
     episode?: number;
     /** Seconds to seek to on load, from a previous session. */
     resumeAt?: number;
+    /** The page says this is a channel or a broadcast; the stream has the last word. */
+    isLive?: boolean;
     /** How long the title should run; a much shorter stream is skipped as wrong media. */
     expectedDurationSeconds?: number;
   };
@@ -308,6 +311,8 @@ export type PlaybackPhase = 'searching' | 'starting' | 'playing' | 'error';
 
 /** How often playback position is written. Frequent enough to be useful, rare
  *  enough not to write on every timeupdate tick (which fires ~4x/second). */
+/** A broadcast that sends nothing for this long is opened again. */
+const LIVE_STALL_MS = 20_000;
 const PROGRESS_SAVE_INTERVAL_MS = 5_000;
 
 /** "42%", "Paused", "Done" — what the download button says about this video. */
@@ -569,6 +574,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }
   const currentPositionRef = useRef<number>(0);
   const durationRef = useRef<number>(0);
+
+  /** What the playlist or manifest says; null while it has said nothing. */
+  const [streamLive, setStreamLive] = useState<boolean | null>(null);
+  const [liveWindow, setLiveWindow] = useState<LiveWindow | null>(null);
+  const [pausedSeconds, setPausedSeconds] = useState(0);
+  /** Counts the times the same stream was opened again. */
+  const [restarts, setRestarts] = useState(0);
+  const liveBreaks = useRef<number[]>([]);
+  // Read by handlers registered once; written where `live` is worked out below.
+  const liveRef = useRef(false);
+  const rewindRef = useRef<LiveWindow | null>(null);
   const clickTimerRef = useRef<any>(null);
 
   const [error, setError] = useState<string | null>(null);
@@ -900,6 +916,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [osd, setOsd] = useState<OsdState | null>(null);
   const osdTimer = useRef<number | null>(null);
   const showOsd = useCallback((action: OsdAction) => {
+    if (action.kind === 'seek' && liveRef.current) {
+      // "1:15 / 1:40" is nothing a viewer of a broadcast can use.
+      if (!rewindRef.current) return;
+      action = { kind: 'text', text: `${action.delta < 0 ? 'Back' : 'Forward'} ${Math.abs(action.delta)} s` };
+    }
     setOsd((current) => nextOsd(current, action));
     if (osdTimer.current !== null) window.clearTimeout(osdTimer.current);
     osdTimer.current = window.setTimeout(() => {
@@ -1064,6 +1085,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const recordedSourceFor = useRef<string | null>(null);
   /** Where this stream started playing; ten seconds *from here* is "it played". */
   const playedFromRef = useRef<{ url: string; at: number } | null>(null);
+  /** The stream History already has. */
+  const historyFor = useRef<string | null>(null);
   useEffect(() => {
     if (!streamUrl || recordedSourceFor.current === streamUrl || !hasStartedPlayback) return;
     /*
@@ -1074,6 +1097,27 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (playedFromRef.current?.url !== streamUrl) {
       playedFromRef.current = { url: streamUrl, at: currentTime };
       return;
+    }
+    if (currentTime !== playedFromRef.current.at && historyFor.current !== streamUrl) {
+      // Once per stream, on whichever engine is showing it.
+      historyFor.current = streamUrl;
+      window.cloudstream?.recordHistoryEvent?.({
+        title,
+        parentTitle: series?.title || title,
+        originalTitle,
+        year: progress?.year || series?.year,
+        type: live ? 'Live' : progress?.season !== undefined || series ? 'series' : 'movie',
+        posterUrl: progress?.posterUrl || series?.posterUrl,
+        mediaUrl: durableAddress(progress?.mediaUrl, series?.currentEpisodeUrl, series?.pageUrl, streamUrl),
+        parentMediaUrl: series?.pageUrl || progress?.mediaUrl || series?.currentEpisodeUrl,
+        episodeTitle,
+        season: progress?.season,
+        episode: progress?.episode,
+        action: 'playback_started',
+        status: 'Played',
+        durationSeconds: (!live && durationRef.current) || undefined,
+        source: historySourceInfo(),
+      });
     }
     if (currentTime - playedFromRef.current.at < 10) return;
     if (!activeSource || !progress?.mediaUrl) return;
@@ -1278,8 +1322,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   /** Read by the prepare effect, which runs per stream and must not re-run per progress tick. */
   const expectedSecondsRef = useRef<number | undefined>(undefined);
   expectedSecondsRef.current = progress?.expectedDurationSeconds;
-  /** hls.js says the playlist is live: its duration is a window, not a length. */
-  const hlsLiveRef = useRef(false);
   /** The stream the element was last given, and the stream whose metadata it has loaded. */
   const attachedForRef = useRef<string | null>(null);
   const [metadataFor, setMetadataFor] = useState<string | null>(null);
@@ -1291,7 +1333,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       reportedSeconds: duration,
       converted: Boolean(preparedRef.current?.sessionId),
       sourceSeconds: preparedRef.current?.capability?.metadata?.durationSeconds,
-      isLive: hlsLiveRef.current,
+      isLive: live,
     });
     if (actual === undefined) return;
     sanityCheckedFor.current = streamUrl;
@@ -1349,6 +1391,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   // A new stream is a new question about which source works.
   useEffect(() => {
     recordedSourceFor.current = null;
+    playedFromRef.current = null;
+    setStreamLive(null);
+    setLiveWindow(null);
+    setPausedSeconds(0);
+    liveBreaks.current = [];
     setHasStartedPlayback(false);
     setIsWaitingForBuffer(false);
     setIsMpvBuffering(false);
@@ -1567,6 +1614,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * that the element is empty rather than broken.
    */
   const isNativeEngine = prepared?.ok === true && capability?.requiredStrategy === 'NATIVE_MPV';
+
+  const live = isLiveStream(streamLive, Boolean(progress?.isLive), capability?.metadata?.durationSeconds);
+  liveRef.current = live;
+  const rewind = live ? rewindable(liveWindow) : null;
+  rewindRef.current = rewind;
+  /** Where the timeline begins: a broadcast's oldest moment moves on. */
+  const lineStart = rewind?.start ?? 0;
+  const behind = live ? secondsBehind(rewind, currentTime, pausedSeconds) : 0;
+  const hasStartedRef = useRef(false);
+  hasStartedRef.current = hasStartedPlayback;
   // A recovery that hands the stream to the other engine (the forced retry to
   // mpv) keeps `streamUrl`, so the buffer is dropped on the engine too.
   useEffect(() => {
@@ -1596,6 +1653,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setIsPlaying(true);
       setHasStartedPlayback(true);
       setIsMpvBuffering(false);
+      // The element's, from before mpv took over: it never plays again to clear it.
+      setIsWaitingForBuffer(false);
     } else if (snapshot.state === 'paused') {
       setIsPlaying(false);
       setIsMpvBuffering(false);
@@ -1837,7 +1896,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     setQualities([]);
     setQuality(AUTO_QUALITY);
-    hlsLiveRef.current = false;
     attachedForRef.current = streamUrl;
     let hls: Hls | null = null;
     let cancelled = false;
@@ -1901,6 +1959,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }
             shaka = attachment;
             shakaRef.current = attachment;
+            setStreamLive(attachment.isLive);
             setQualities(attachment.qualities);
             void video.play().catch(() => {
               /* Autoplay may be blocked; a click starts it. */
@@ -1942,9 +2001,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           detectAudioTracksRef.current?.();
         });
 
-        hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
-          hlsLiveRef.current = data.details.live;
-        });
+        const noteLive = ({ live: isLive, fragmentStart, edge }: LevelDetails) => {
+          // A playlist closed while it plays is a broadcast ending, not a film.
+          setStreamLive((before) => before || isLive);
+          if (isLive) setLiveWindow({ start: fragmentStart, edge: hls?.liveSyncPosition ?? edge });
+        };
+        hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => noteLive(data.details));
+        hls.on(Hls.Events.LEVEL_UPDATED, (_evt, data) => noteLive(data.details));
 
         hls.on(Hls.Events.FRAG_LOADED, (_evt, data) => {
           const fragStats = data.frag?.stats;
@@ -1992,8 +2055,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             case 'reload':
               // The message is shown because a silent multi-second pause reads
               // as a frozen player; `playing` clears it when the fetch lands.
-              setError(action.reason);
-              hls?.startLoad();
+              if (!liveRef.current) setError(action.reason);
+              // A broadcast went on without us: -1 is its live edge.
+              hls?.startLoad(liveRef.current ? -1 : undefined);
               return;
             case 'recover-media':
               setError(action.reason);
@@ -2034,30 +2098,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           setIsPlaying(true);
           setHasStartedPlayback(true);
           setIsWaitingForBuffer(false);
-
-          // Record successful playback event in history
-          window.cloudstream?.recordHistoryEvent?.({
-            title,
-            parentTitle: series?.title || title,
-            originalTitle,
-            year: progress?.year || series?.year,
-            type: progress?.season !== undefined || series ? 'series' : 'movie',
-            posterUrl: progress?.posterUrl || series?.posterUrl,
-            mediaUrl: durableAddress(progress?.mediaUrl, series?.currentEpisodeUrl, series?.pageUrl, streamUrl),
-            parentMediaUrl: series?.pageUrl || progress?.mediaUrl || series?.currentEpisodeUrl,
-            episodeTitle,
-            season: progress?.season,
-            episode: progress?.episode,
-            action: 'playback_started',
-            status: 'Played',
-            durationSeconds: video.duration || undefined,
-            source: historySourceInfo(),
-          });
         })
         .catch((err) => {
           setIsPlaying(false);
           // Autoplay may be blocked; user interaction will start it
-          if (err?.name !== 'NotAllowedError') {
+          // and AbortError is this player loading the next stream, not a failure.
+          if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
             window.cloudstream?.recordHistoryEvent?.({
               title,
               parentTitle: series?.title || title,
@@ -2361,7 +2407,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     mimeType,
     duration,
     availableFraction: stats ? stats.progress : 1,
-    enabled: !error && !hidden && !mini && Boolean(prepared?.ok) &&
+    enabled: !live && !error && !hidden && !mini && Boolean(prepared?.ok) &&
       (!isNativeEngine || (nativeEmbedded && !separateNative)),
   });
 
@@ -2415,8 +2461,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       // whole file; the probe knows the real length.
       const probed = probedDurationRef.current;
       const dur = probed && probed > 0 ? probed : video.duration;
-      setDuration(dur);
-      durationRef.current = dur;
+      if (!liveRef.current) {
+        setDuration(dur);
+        durationRef.current = dur;
+      }
       setMetadataFor(attachedForRef.current);
 
       const carried = carriedPositionRef.current;
@@ -2425,7 +2473,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // The carried position *is* this stream's resume; the session's older
         // resume point must not land on top of it a render later.
         resumedRef.current = attachedForRef.current;
-        if (carried.at < dur - 10) video.currentTime = carried.at;
+        if (carried.at < dur - 10 && !liveRef.current) video.currentTime = carried.at;
       }
     };
     const onPlay = () => setIsPlaying(true);
@@ -2598,7 +2646,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     const save = () => {
       const { currentTime: at, duration: total } = progressSnapshot.current;
-      if (total <= 0 || at <= 0) return;
+      if (total <= 0 || at <= 0 || liveRef.current) return;
       window.cloudstream?.recordWatchProgress({
         title,
         year: progress.year,
@@ -2668,7 +2716,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
       setPlaybackOffset(0);
       if (response.capability?.requiredStrategy === 'NATIVE_MPV') {
-        setNativeStartAt(at > 0 ? at : null);
+        setNativeStartAt(at > 0 && !liveRef.current ? at : null);
       } else if (at > 5) {
         // Same stream, new source on the element: `loadedmetadata` seeks to it.
         setCarriedPosition({ at, fromUrl: streamUrl, fromSrc: videoRef.current?.currentSrc ?? '' });
@@ -2807,6 +2855,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const commitSeek = useCallback(
     ({ target, mode }: SeekRequest) => {
       currentPositionRef.current = target;
+      if (liveRef.current && shakaRef.current === null && hlsRef.current === null) return;
       if (externalControl?.capability === 'full') {
         void window.cloudstream?.externalSeek(target, mode);
       } else if (isNativeEngine) {
@@ -2834,7 +2883,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const seekTo = useCallback(
     (time: number, opts?: { scrubbing?: boolean; mode?: SeekMode }) => {
-      seekControllerRef.current!.seekTo(time, {
+      if (liveRef.current && !rewindRef.current) return;
+      seekControllerRef.current!.seekTo(Math.max(time, rewindRef.current?.start ?? 0), {
         isConverted,
         scrubbing: opts?.scrubbing,
         mode: opts?.mode,
@@ -2861,6 +2911,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   /** Seeks relative to where the last seek landed; returns where this one lands. */
   const seekBy = useCallback(
     (delta: number): number => {
+      if (liveRef.current && !rewindRef.current) return currentPositionRef.current;
+      if (rewindRef.current) delta = Math.max(delta, rewindRef.current.start - currentPositionRef.current);
       const decision = seekControllerRef.current!.seekBy(delta, {
         isConverted,
         duration: durationRef.current,
@@ -2874,6 +2926,85 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   useEffect(() => {
     seekControllerRef.current?.reset();
   }, [streamUrl]);
+
+  // --- live ----------------------------------------------------------------
+
+  // The end of a broadcast's timeline is its live edge, and it moves.
+  useEffect(() => {
+    if (!live) return;
+    const edge = liveWindow?.edge ?? 0;
+    setDuration(edge);
+    durationRef.current = edge;
+  }, [live, liveWindow]);
+
+  useEffect(() => {
+    if (!live || !shakaRef.current) return;
+    const timer = window.setInterval(() => setLiveWindow(shakaRef.current?.seekRange() ?? null), 2000);
+    return () => window.clearInterval(timer);
+  }, [live, prepared]);
+
+  // Without a window, how far behind the viewer is can only be how long they paused.
+  useEffect(() => {
+    if (!live || isPlaying || !hasStartedPlayback) return;
+    const since = Date.now();
+    return () => setPausedSeconds((before) => before + (Date.now() - since) / 1000);
+  }, [live, isPlaying, hasStartedPlayback]);
+
+  /** Opens the same stream again; a broadcast then starts at its live edge. */
+  const restartStream = useCallback(() => {
+    skippedFor.current = null;
+    forcedFor.current = null;
+    recoveryBudget.current = EMPTY_BUDGET;
+    setError(null);
+    setPausedSeconds(0);
+    setIsWaitingForBuffer(false);
+    setIsMpvBuffering(false);
+    setRestarts((count) => count + 1);
+  }, []);
+
+  const goLive = () => {
+    const video = videoRef.current;
+    if (video && liveWindow && !isNativeEngine) {
+      seekTo(hlsRef.current?.liveSyncPosition ?? liveWindow.edge);
+      void video.play().catch(() => undefined);
+    } else restartStream();
+  };
+
+  const reconnectTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(reconnectTimer.current), [streamUrl]);
+
+  /** A broadcast that ends, stalls or fails: the same stream again, then the channel's next one. */
+  const onLiveBreak = useEffectEvent((reason: string) => {
+    if (!live || !navigator.onLine) return;
+    const { waitMs, breaks } = reconnects(liveBreaks.current, Date.now());
+    liveBreaks.current = breaks;
+    if (waitMs !== null) {
+      setError(null);
+      setIsWaitingForBuffer(true);
+      window.clearTimeout(reconnectTimer.current);
+      reconnectTimer.current = window.setTimeout(restartStream, waitMs);
+    } else if (skipRef.current) skipRef.current(reason);
+    else setError('This channel is not answering.');
+  });
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!live || !video) return;
+    const onEnded = () => onLiveBreak('The channel stopped sending.');
+    video.addEventListener('ended', onEnded);
+    return () => video.removeEventListener('ended', onEnded);
+  }, [live]);
+
+  const nativeEnded = isNativeEngine && nativeSnapshot?.state === 'ended';
+  useEffect(() => {
+    if (live && nativeEnded) onLiveBreak('The channel stopped sending.');
+  }, [live, nativeEnded]);
+
+  useEffect(() => {
+    if (!live || !hasStartedPlayback || !(isWaitingForBuffer || isMpvBuffering)) return;
+    const timer = window.setTimeout(() => onLiveBreak('The channel stopped sending.'), LIVE_STALL_MS);
+    return () => window.clearTimeout(timer);
+  }, [live, hasStartedPlayback, isWaitingForBuffer, isMpvBuffering]);
 
   useEffect(() => {
     return () => {
@@ -3416,9 +3547,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (!bar || !duration) return null;
       const rect = bar.getBoundingClientRect();
       const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-      return ratio * duration;
+      return lineStart + ratio * (duration - lineStart);
     },
-    [duration]
+    [duration, lineStart]
   );
 
   const onSeekHover = useCallback(
@@ -3562,7 +3693,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, [sourceSessionPhase, sourceSessionActiveInfoHash]);
 
   const effectiveTime = scrubbingTime !== null ? scrubbingTime : currentTime;
-  const progressPercent = duration ? (effectiveTime / duration) * 100 : 0;
+  const progressPercent =
+    duration > lineStart ? Math.min(100, Math.max(0, ((effectiveTime - lineStart) / (duration - lineStart)) * 100)) : 0;
 
   /** Read when a stream is prepared, not a reason to prepare it again. */
   const resumeAtRef = useRef(progress?.resumeAt);
@@ -3699,7 +3831,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (conversionSession.current) void window.cloudstream?.closePlaybackStream(conversionSession.current);
       conversionSession.current = '';
     };
-  }, [streamUrl, mimeType, providerProvenance?.provider, sourceConfig, preparation]);
+  }, [streamUrl, mimeType, providerProvenance?.provider, sourceConfig, preparation, restarts]);
 
   useEffect(() => {
     preparedRef.current = prepared;
@@ -3813,7 +3945,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       notify('You are offline — playback continues from what is buffered. Sources will not be skipped.', 'bad');
     } else if (wasOffline.current) {
       wasOffline.current = false;
-      notify('Back online — press play to continue', 'good');
+      if (liveRef.current) restartStream();
+      else notify('Back online — press play to continue', 'good');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online]);
@@ -3854,6 +3987,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (failure) {
         setError(failure.reason);
         skipRef.current?.(failure.reason, verdictForProbeFailure(failure));
+        return;
+      }
+
+      if (liveRef.current && hasStartedRef.current) {
+        onLiveBreak(message);
         return;
       }
 
@@ -4353,6 +4491,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setActiveSubtitle(inStream.url);
       return;
     }
+    // Nothing online is timed to a broadcast.
+    if (live) return;
 
     let cancelled = false;
     void (async () => {
@@ -5526,7 +5666,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               onPointerDown={(e) => e.stopPropagation()}
               aria-label="Volume"
             />
-            <button
+            {live ? (
+              <span className="player-mini__time"><span className="player__live-mark">Live</span></span>
+            ) : <button
               type="button"
               className="player-mini__time player__time-toggle"
               onClick={toggleTimeMode}
@@ -5534,7 +5676,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               title={timeMode === 'total' ? 'Show remaining time' : 'Show total time'}
             >
               {formatTimecode(currentTime)} / {rightHandLabel}
-            </button>
+            </button>}
             <div className="player-mini__spacer" />
             {(floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
               <button
@@ -5674,7 +5816,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               currentPositionRef.current = position;
               setCurrentTime(position);
             }
-            if (total > 0) {
+            if (total > 0 && !live) {
               setDuration(total);
               durationRef.current = total;
             }
@@ -6604,7 +6746,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </div>
           );
         })()}
-        <div
+        {(!live || rewind) && <div
           ref={seekBarRef}
           className="player__seek"
           onMouseMove={onSeekHover}
@@ -6622,7 +6764,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           {stats && (
             <div className="player__seek-torrent" style={{ width: `${stats.progress * 100}%` }} />
           )}
-          {rangeSegments(shownRanges, duration).map((segment) => (
+          {rangeSegments(
+            shownRanges.map(({ start, end }) => ({ start: start - lineStart, end: end - lineStart })),
+            duration - lineStart
+          ).map((segment) => (
             <div
               key={segment.left.toFixed(3)}
               className="player__seek-buffer"
@@ -6660,7 +6805,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <input
             className="player__seek-input"
             type="range"
-            min={0}
+            min={lineStart}
             max={duration || 0}
             step={0.1}
             value={effectiveTime}
@@ -6717,7 +6862,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onPointerCancel={() => finishScrub()}
             aria-label="Seek"
           />
-        </div>
+        </div>}
 
         <div className="player__buttons">
           {/* Left to right, as in the trailer player: play, the two skips,
@@ -6735,7 +6880,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
           />
 
-          <button
+          {(!live || rewind) && <><button
             className="icon-button"
             onClick={(e) => {
               e.stopPropagation();
@@ -6765,7 +6910,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           >
             <RotateCw size={18} />
             <span className="icon-button__badge">{SKIP_SECONDS}</span>
-          </button>
+          </button></>}
 
           {series && (
             <Button variant="ambient" iconOnly icon={SkipBack} onClick={(e) => { e.stopPropagation(); if (previousEpisode && onSelectEpisode) onSelectEpisode(previousEpisode); revealControls(); }} disabled={!previousEpisode} aria-label="Previous episode" title="Previous episode (P)" />
@@ -6811,6 +6956,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             aria-label="Volume"
           />
 
+          {live ? (
+            <span className="player__time player__live">
+              {behind > 0 ? (
+                <>
+                  <span>-{formatTimecode(behind)}</span>
+                  <Button size="compact" onClick={(e) => { e.stopPropagation(); goLive(); revealControls(); }}>Go live</Button>
+                </>
+              ) : (
+                <span className="player__live-mark">Live</span>
+              )}
+            </span>
+          ) : (
           <button
             type="button"
             className="player__time player__time-toggle"
@@ -6819,7 +6976,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           >
             {formatTimecode(currentTime)} / {rightHandLabel}
           </button>
-          {showBufferedTime && bufferAhead && (
+          )}
+          {!live && showBufferedTime && bufferAhead && (
             <span className="player__buffer-ahead" title="Buffered ahead of the playhead">
               {bufferAhead}
             </span>
@@ -6870,7 +7028,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             leads with "Download this video" (or this video's progress), so the
             single icon covers both and the difference is explained in words.
           */}
-          {showDownloadButton && (
+          {showDownloadButton && !live && (
           <button
             className={`icon-button ${downloadPanelOpen ? 'active' : ''}`}
             data-panel-toggle
@@ -7128,7 +7286,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             ) : null}
           </div>
 
-          {showSpeedControl && (
+          {showSpeedControl && !live && (
             <HoverMenu
               label="Speed"
               value={speed}

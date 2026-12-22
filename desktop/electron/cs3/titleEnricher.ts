@@ -154,6 +154,8 @@ export class TitleEnricher {
     rawTitle: string,
     hint: { type?: TvType; year?: number } = {}
   ): Promise<EnrichedMetadata | null> {
+    // A channel is not a title: "France 24" is also a 2006 series in the catalogue.
+    if (hint.type === 'Live') return null;
     const parsed = parseReleaseTitle(rawTitle);
     const year = hint.year ?? parsed.year;
     const wantSeries = isSeriesType(hint.type);
