@@ -207,6 +207,10 @@ const LEAVE_GRACE_MS = 5_000;
 
 /** How long a search across the others waits for the page of the site that had nothing. */
 const ESCALATED_PAGE_MS = 3_000;
+/** How long the provider a title was opened from may stay silent before others are asked too. */
+const SILENT_MS = 8_000;
+/** How many providers an open page may ask before Play is pressed. */
+const PAGE_PROVIDERS = 18;
 
 /** Pages and link requests read at once, and as many again for the open title. */
 const EXTRACTIONS = 4;
@@ -331,6 +335,9 @@ function describeLinkShape(link: ExtractorLink): string {
   if (link.isDash) return 'DASH stream';
   return 'Progressive stream';
 }
+
+/** What somebody is watching, whatever the search for it is called. */
+const watchKey = ({ mediaUrl, season, episode }: SourceQuery) => JSON.stringify([mediaUrl, season, episode]);
 
 function stripQuery(url: string): string {
   // Only catalogue episode addresses add synthetic ?s= and &e= parameters.
@@ -1281,7 +1288,7 @@ export class ContentService {
       request.scope ?? 'origin',
       request.onlyOrigin?.toLowerCase() ?? '',
       // And so is whether an empty answer may widen itself, for the same
-      // reason one level down. The prefetcher deliberately does not escalate;
+      // reason one level down. Work done ahead of time does not escalate;
       // without this it would share a slot with the play that does, and the
       // viewer would be handed the narrow empty answer it settled for.
       autoWiden ? 'widen' : 'narrow',
@@ -1399,12 +1406,14 @@ export class ContentService {
        * Whether an empty `origin` answer may widen itself. Defaults to true.
        *
        * On by default because every path that reaches here is a viewer waiting
-       * for something to play, bar one: {@link SourcePrefetcher} passes false,
-       * because it runs on a page that has merely been opened. Defaulting it
-       * off instead would mean opting each of the six real call sites in, and
-       * the one that got forgotten would be a dead end nobody could see.
+       * for something to play, bar work done ahead of time (the next episode, a
+       * library entry). Defaulting it off instead would mean opting each real
+       * call site in, and the one that got forgotten would be a dead end nobody
+       * could see.
        */
       autoWiden?: boolean;
+      /** The title's page is open and Play is not pressed: widen, but only so far. */
+      browsing?: boolean;
       /** Set only by {@link escalateToAllSources}; changes the wording, nothing else. */
       escalated?: boolean;
     } = {}
@@ -1414,6 +1423,9 @@ export class ContentService {
     const bypass = Boolean(options.bypassCache || request.continuation || request.onlyOrigin);
     const autoWiden = options.autoWiden ?? true;
     options.signal?.throwIfAborted();
+    // Play joins the search its page started, which then goes on without the page's limits.
+    const watched = autoWiden && !options.browsing ? watchKey(request) : undefined;
+    if (watched) this.playing.add(watched);
     return this.inFlightSources.run(
       this.sourceKey(request, autoWiden),
       bypass ? 'bypass' : 'cached',
@@ -1427,6 +1439,7 @@ export class ContentService {
           signal: AbortSignal.any([signal, this.discoveryLifetime.signal]),
           autoWiden,
           escalated: options.escalated,
+          browsing: options.browsing,
           urgent: options.urgent,
         }),
       {
@@ -1435,8 +1448,11 @@ export class ContentService {
         // A viewer may come straight back. A refresh of one provider has a limit of its own.
         graceMs: options.urgent && !request.onlyOrigin ? LEAVE_GRACE_MS : 0,
       }
-    );
+    ).finally(() => { if (watched) this.playing.delete(watched); });
   }
+
+  /** Titles somebody pressed Play on that are still being looked for. */
+  private readonly playing = new Set<string>();
 
   /**
    * True while a discovery for this exact query is already running.
@@ -1466,6 +1482,7 @@ export class ContentService {
     options: CallScope & {
       bypassCache?: boolean;
       autoWiden?: boolean;
+      browsing?: boolean;
       escalated?: boolean;
     } = {}
   ): Promise<SourceResponse> {
@@ -1563,6 +1580,7 @@ export class ContentService {
     options: CallScope & {
       bypassCache?: boolean;
       autoWiden?: boolean;
+      browsing?: boolean;
       escalated?: boolean;
     } = {}
   ): Promise<SourceResponse> {
@@ -1838,13 +1856,50 @@ export class ContentService {
         results, settled: 0, totalRelevant: 1, lastIndexerName: `Asking ${origin}`, done: false, ...more,
       });
       if (!skip) asking([], { provisional: true });
-      const { sources: raw, diagnosis } = skip
+      /**
+       * The provider that produced this row has nothing, so the narrow answer
+       * is worth zero and the app asks everybody else rather than reporting a
+       * dead end with a button under it. See {@link shouldEscalateScope}.
+       *
+       * `hasTitle` is a real check rather than `true`: the fan-out needs a
+       * title, and it gets one from `titleOverride` or from opening the address
+       * as a page. A **links handle** is neither — it is a blob the provider
+       * built for its own `loadLinks` — so escalating one with no title
+       * supplied would fan out to nothing and replace a specific message with a
+       * vague one.
+       */
+      const othersIfEmpty = !onlyOrigin && shouldEscalateScope({
+        scopeUsed: 'origin',
+        sourceCount: 0,
+        canWiden: true,
+        allowed: Boolean(options.autoWiden),
+        hasTitle:
+          Boolean(request.titleOverride) ||
+          !looksLikeLinksHandle(parseExtensionUrl(base)?.target ?? ''),
+      });
+      const askOthers = (found: TorrentResult[], why?: SourceDiagnosis) => this.escalateToAllSources(
+        request, onProgress, options,
+        () => this.answerFromExtension(base, found, why, season, episode, request.titleOverride, onProgress),
+        why
+      );
+      let silence: NodeJS.Timeout | undefined;
+      const own = skip
         ? { sources: [], diagnosis: undefined }
-        : await this.extensionSources(base, season, episode, options, (found, firstAt) => {
+        : this.extensionSources(base, season, episode, options, (found, firstAt) => {
           const results = found.filter(permitted);
-          if (results.length) asking(results, { firstAt });
+          if (!results.length) return;
+          clearTimeout(silence);
+          asking(results, { firstAt });
         });
+      const silent = othersIfEmpty && !skip && !cutShort
+        ? [new Promise<null>((resolve) => { silence = setTimeout(resolve, SILENT_MS, null); })]
+        : [];
+      const answer = await Promise.race([own, ...silent]).finally(() => clearTimeout(silence));
       options.signal?.throwIfAborted();
+      // Silent: the others are asked too, and its own answer still counts. The
+      // wider search asks it as well, which joins the request that is running.
+      if (!answer) return askOthers([]);
+      const { sources: raw, diagnosis } = answer;
       const sources = raw.filter(permitted);
       if (!sources.length && cutShort) return cutShort();
       if (!skip && !['runtime-down', 'runtime-unavailable', 'cancelled'].includes(diagnosis?.kind ?? '')) {
@@ -1879,46 +1934,7 @@ export class ContentService {
         };
       }
 
-      /**
-       * The provider that produced this row has nothing, so the narrow answer
-       * is worth zero and the app asks everybody else rather than reporting a
-       * dead end with a button under it. See {@link shouldEscalateScope}.
-       *
-       * `hasTitle` is a real check rather than `true`: the fan-out needs a
-       * title, and it gets one from `titleOverride` or from opening the address
-       * as a page. A **links handle** is neither — it is a blob the provider
-       * built for its own `loadLinks` — so escalating one with no title
-       * supplied would fan out to nothing and replace a specific message with a
-       * vague one.
-       */
-      if (
-        shouldEscalateScope({
-          scopeUsed: 'origin',
-          sourceCount: sources.length,
-          canWiden: true,
-          allowed: Boolean(options.autoWiden),
-          hasTitle:
-            Boolean(request.titleOverride) ||
-            !looksLikeLinksHandle(parseExtensionUrl(base)?.target ?? ''),
-        })
-      ) {
-        return this.escalateToAllSources(
-          request,
-          onProgress,
-          options,
-          () =>
-            this.answerFromExtension(
-              base,
-              sources,
-              diagnosis,
-              season,
-              episode,
-              request.titleOverride,
-              onProgress
-            ),
-          diagnosis
-        );
-      }
+      if (othersIfEmpty && !sources.length) return askOthers(sources, diagnosis);
 
       return this.answerFromExtension(
         base,
@@ -2159,7 +2175,10 @@ export class ContentService {
     let extensionsSettled = 0;
     let latestIndexerProgress: SearchProgress | undefined;
     let lastPush = -Infinity;
-    const planned = Math.min(selection.limit, selection.names.length);
+    // An open page is not yet a wish to watch: a few places at a time, a limited
+    // number, and no further than the first good source. Play lifts all of it.
+    const browsing = () => Boolean(options.browsing) && !this.playing.has(watchKey(request));
+    const limit = () => (browsing() ? Math.min(selection.limit, PAGE_PROVIDERS) : selection.limit);
     const report = (changed = false) => {
       if (!onProgress || options.signal?.aborted) return;
       const now = Date.now();
@@ -2169,7 +2188,7 @@ export class ContentService {
       onProgress({
         results: [...fromExtensions, ...(progress?.results ?? [])],
         settled: (progress?.settled ?? 0) + extensionsSettled,
-        totalRelevant: (progress?.totalRelevant ?? (askIndexers ? allowedIndexers.size : 0)) + planned,
+        totalRelevant: (progress?.totalRelevant ?? (askIndexers ? allowedIndexers.size : 0)) + Math.min(limit(), selection.names.length),
         lastIndexerName: progress?.lastIndexerName ?? 'Extension provider',
         done: false,
       });
@@ -2253,6 +2272,7 @@ export class ContentService {
     };
 
     report(true);
+    const lanes = () => this.plugins.searchConcurrency();
     const [outcome, walked] = await Promise.all([
       this.registry.search(
         indexerQuery,
@@ -2268,11 +2288,11 @@ export class ContentService {
       walkDiscovery({
         names: selection.names,
         first: selection.first,
-        headStartMs: selection.headStartMs,
-        lanes: this.plugins.searchConcurrency(),
-        maximum: selection.limit,
-        enough: () => selection.automatic && satisfactory,
-        budgetMs: selection.automatic ? WALK_BUDGET_MS : Infinity,
+        // Read again before every request: Play may be pressed meanwhile.
+        get lanes() { return browsing() ? Math.min(selection.first, lanes()) : lanes(); },
+        get maximum() { return limit(); },
+        get budgetMs() { return selection.automatic || browsing() ? WALK_BUDGET_MS : Infinity; },
+        enough: () => (selection.automatic || browsing()) && satisfactory,
         now: Date.now,
         signal: options.signal,
         ask: async (name) => {
@@ -2457,7 +2477,7 @@ export class ContentService {
   private async escalateToAllSources(
     request: SourceQuery,
     onProgress: ((progress: SearchProgress) => void) | undefined,
-    options: { bypassCache?: boolean; signal?: AbortSignal },
+    options: { bypassCache?: boolean; signal?: AbortSignal; browsing?: boolean },
     /**
      * The narrow answer, produced lazily so it is not built unless it is needed.
      *

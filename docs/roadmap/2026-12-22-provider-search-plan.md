@@ -71,6 +71,7 @@ A has none, fails, or is still silent after 8 s:
 ```
 
 - "Has the title" is today's strict test (`cs3/searchSiblings.ts`): the same IMDb id, or the same name with years at most one apart. B, C and D are asked for links directly, not searched again.
+- The 18 and the 45 s are the open page’s. Play joins the same search and goes on as "Keep looking" says, so nobody ends at 18 with nothing.
 - A title opened from Home has no A: it starts at the first group.
 - The page never starts playing by itself. Play joins what is running.
 - Sources the viewer chose for the search stay the only ones asked.

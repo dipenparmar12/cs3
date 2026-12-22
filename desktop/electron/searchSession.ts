@@ -111,7 +111,7 @@ interface SessionDependencies {
    * a separate axis would mean `SearchScope`, the picker, the report and every
    * consumer of `missingProviders` each learning a distinction that buys
    * nothing. What differs is only *who to ask*, which is one partition in
-   * {@link SearchSession.runProviders}.
+   * {@link SearchSession.runProvider}.
    */
   natives: NativeProviderRegistry;
   /** Called with every snapshot, including the terminal one. */

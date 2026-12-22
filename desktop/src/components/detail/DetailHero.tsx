@@ -222,7 +222,7 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
       case 'searching':
         return sourceReadiness.count > 0 ? `${sourceReadiness.count} found…` : 'Finding sources…';
       case 'empty':
-        return 'No sources found';
+        return 'No sources yet';
       default:
         return null;
     }

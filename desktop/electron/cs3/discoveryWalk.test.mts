@@ -52,18 +52,6 @@ test('the walk ends at its time or its number, and says who was never asked', as
   assert.deepEqual(await full.outcome, { stoppedBy: 'budget', asked: names.slice(0, 5), remaining: names.slice(5) });
 });
 
-test('known addresses get a head start: until they have answered, or been silent too long', async (t) => {
-  const answered = walk({ first: 1, headStartMs: 8_000 });
-  assert.deepEqual(answered.asked, ['a']);
-  await answered.answer('a');
-  assert.deepEqual(answered.asked, ['a', 'b', 'c', 'd']);
-
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const silent = walk({ first: 1, headStartMs: 8_000 });
-  t.mock.timers.tick(8_000);
-  assert.deepEqual(silent.asked, ['a', 'b', 'c']);
-});
-
 test('a cancelled walk asks nothing further', async () => {
   const controller = new AbortController();
   const { asked, answer, outcome } = walk({ signal: controller.signal });
@@ -71,6 +59,16 @@ test('a cancelled walk asks nothing further', async () => {
   await answer('a', 'b', 'c');
   assert.equal((await outcome).stoppedBy, 'cancelled');
   assert.equal(asked.length, 3);
+});
+
+test('three that showed the title and three others are asked first, then the rest of both', () => {
+  const routes = new Map(['A', 'B', 'C', 'D', 'E'].map((name) => [name, `cs3ext://${name}/a`]));
+  const plan = planSourceDiscovery({
+    ranked: ['X1', 'E', 'X2', 'D', 'X3', 'X4', 'C', 'B', 'A'], played: [], routes,
+    answers: new Map([['A', attempt('no-sources')]]), selected: 'A', concurrency: 8,
+  });
+  assert.deepEqual(plan.names, ['B', 'C', 'D', 'X1', 'X2', 'X3', 'E', 'X4']);
+  assert.equal(plan.first, 6);
 });
 
 test('nobody to ask is a walk that has finished', async () => {
