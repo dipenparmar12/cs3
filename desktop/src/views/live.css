@@ -24,7 +24,7 @@
 .channel-card__play:hover .channel-card__logo { filter: brightness(1.15); }
 .channel-card__play:focus-visible { outline: 2px solid var(--primary, #3b82f6); outline-offset: 3px; }
 .channel-card__name { display: block; overflow: hidden; font-size: 0.85rem; text-overflow: ellipsis; white-space: nowrap; }
-.channel-card__detail { display: block; min-height: 1.1em; font-size: 0.75rem; color: var(--text-muted); }
+.channel-card__detail { display: block; min-height: 1.1em; overflow: hidden; font-size: 0.75rem; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 
 .channel-card__heart {
   position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 30px; height: 30px;

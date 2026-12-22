@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `22:56` **feat(live)** : what is on now and next, for a playlist that names a programme guide.
+- `22:56` **fix(player)** : the station name no longer covers the picture of an HLS stream that does not declare its video.
 - `22:50` **feat(live)** : add your own channel playlist (address or file), or play a stream address: http, rtsp, rtmp, srt, udp.
 - `22:50` **perf(player)** : a live MPEG-TS stream starts about 3 s sooner.
 - `22:30` **feat(live)** : radio stations by country, language and genre, beside television; the player shows the station when there is no picture.

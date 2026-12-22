@@ -69,5 +69,6 @@ export function mergeLivePages(pages: LivePage[], query: LiveQuery): LivePage {
     countries: sum((page) => page.countries),
     languages: sum((page) => page.languages),
     categories: sum((page) => page.categories),
+    guidePending: pages.some((page) => page.guidePending),
   };
 }

@@ -2,6 +2,13 @@ import type { SearchResponse } from './api.ts';
 
 export type LiveKind = 'tv' | 'radio';
 
+export interface LiveProgramme {
+  title: string;
+  /** Milliseconds since 1970. */
+  start: number;
+  stop: number;
+}
+
 /** A channel or station: a card like any other, with what it is browsed by. */
 export interface LiveChannel extends SearchResponse {
   /** ISO 3166 two letters, or empty; `INT` for one that belongs to no country. */
@@ -9,6 +16,8 @@ export interface LiveChannel extends SearchResponse {
   /** What it broadcasts in, in words; empty when the list does not say. */
   language: string;
   categories: string[];
+  /** What is on now and the few after it, when the playlist names a guide. */
+  programmes?: LiveProgramme[];
 }
 
 export interface LiveQuery {
@@ -39,6 +48,8 @@ export interface LivePage {
   countries: LiveOption[];
   languages: LiveOption[];
   categories: LiveOption[];
+  /** The programme guide is still on its way; asking again later brings it. */
+  guidePending?: boolean;
   /** The source answered for, and the ones to choose from when there are several. */
   source?: string;
   sources?: Array<{ id: string; name: string }>;
