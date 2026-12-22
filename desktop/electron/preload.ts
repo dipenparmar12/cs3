@@ -1172,11 +1172,10 @@ export interface CloudStreamElectronAPI {
          * — mpv and an external player have their own windows and there is no
          * surface for PiP to detach.
          */
-        floatingMode: 'mini' | 'floating' | 'pip' | 'background';
+        floatingMode: 'mini' | 'pip' | 'background';
         /** Whether the film keeps running when it is out of sight. */
         backgroundPlayback: 'continue' | 'audio-only' | 'pause';
         /** Pin the app above other windows while a floating player is showing. */
-        alwaysOnTop: boolean;
         /** The small in-app player floats above other apps while the viewer is in one. */
         floatWhenAway: boolean;
         /** Mouse wheel scroll action in player: 'volume' (default) or 'seek' (timeline). */
@@ -1198,9 +1197,8 @@ export interface CloudStreamElectronAPI {
     subtitleWeight?: 'normal' | 'bold';
     subtitlePosition?: number;
     subtitlePositionX?: number;
-    floatingMode?: 'mini' | 'floating' | 'pip' | 'background';
+    floatingMode?: 'mini' | 'pip' | 'background';
     backgroundPlayback?: 'continue' | 'audio-only' | 'pause';
-    alwaysOnTop?: boolean;
     floatWhenAway?: boolean;
     wheelAction?: 'volume' | 'seek';
     startVolume?: 'last' | 'muted';
@@ -1208,17 +1206,6 @@ export interface CloudStreamElectronAPI {
   onPlayerPreferencesChanged: (
     callback: (preferences: StoredPlayerPreferences) => void
   ) => () => void;
-  /**
-   * Pins the application window above everything else.
-   *
-   * The one floating mechanism that is indifferent to what is playing. Native
-   * Picture-in-Picture detaches the element's surface and cannot help a stream
-   * routed to mpv; mpv's own `ontop` cannot help one playing in the element.
-   * This changes a window level, so a torrent stream, a 4K file the native
-   * engine is decoding and an ordinary MP4 all float equally.
-   */
-  setWindowAlwaysOnTop: (onTop: boolean) => Promise<Envelope & { alwaysOnTop: boolean }>;
-  getWindowAlwaysOnTop: () => Promise<Envelope & { alwaysOnTop: boolean }>;
   openFloatingPlayer: (payload: FloatingPlayerPayload) => Promise<Envelope>;
   updateFloatingPlayer: (payload: FloatingPlayerPayload) => Promise<Envelope>;
   closeFloatingPlayer: (opts?: { restoreMain?: boolean }) => Promise<Envelope>;
@@ -1246,14 +1233,6 @@ export interface CloudStreamElectronAPI {
   onWindowFullScreenChanged: (callback: (fullScreen: boolean) => void) => () => void;
   /** The viewer came back to CloudStream (true) or switched to another app (false). */
   onWindowInAppChanged: (callback: (inApp: boolean) => void) => () => void;
-  /**
-   * Pins mpv's own window, for a stream the native engine is holding.
-   *
-   * Answers `applied: false` rather than failing when mpv is not running: the
-   * caller is applying one preference across every engine and only one of them
-   * has the stream.
-   */
-  setMpvOnTop: (onTop: boolean) => Promise<Envelope & { applied: boolean }>;
   /**
    * Drops mpv's video track for audio-only background playback.
    *
@@ -2627,8 +2606,6 @@ const api: CloudStreamElectronAPI = {
   getPlayerPreferences: () => ipcRenderer.invoke('player:getPreferences'),
   setPlayerPreferences: (patch) => ipcRenderer.invoke('player:setPreferences', patch),
   onPlayerPreferencesChanged: (callback) => subscribe('player:preferencesChanged', callback),
-  setWindowAlwaysOnTop: (onTop) => ipcRenderer.invoke('window:setAlwaysOnTop', onTop),
-  getWindowAlwaysOnTop: () => ipcRenderer.invoke('window:getAlwaysOnTop'),
   openFloatingPlayer: (payload) => ipcRenderer.invoke('floating:open', payload),
   updateFloatingPlayer: (payload) => ipcRenderer.invoke('floating:update', payload),
   closeFloatingPlayer: (opts) => ipcRenderer.invoke('floating:close', opts),
@@ -2647,7 +2624,6 @@ const api: CloudStreamElectronAPI = {
   getWindowFullScreen: () => ipcRenderer.invoke('window:getFullScreen'),
   onWindowFullScreenChanged: (callback) => subscribe('window:fullScreenChanged', callback),
   onWindowInAppChanged: (callback) => subscribe('window:inAppChanged', callback),
-  setMpvOnTop: (onTop) => ipcRenderer.invoke('mpv:setOnTop', onTop),
   setMpvVideoEnabled: (enabled) => ipcRenderer.invoke('mpv:setVideoEnabled', enabled),
   listSourceProfiles: () => ipcRenderer.invoke('profiles:list'),
   activateSourceProfile: (id) => ipcRenderer.invoke('profiles:activate', id),

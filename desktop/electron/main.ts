@@ -5373,33 +5373,6 @@ ipcMain.handle('mpv:stop', async () => {
 /** A pull for the current state, for a player that mounted mid-playback. */
 ipcMain.handle('mpv:snapshot', async () => ({ ok: true, snapshot: mpvEngine.snapshot() }));
 
-/**
- * Pins the application window above everything else on the desktop.
- *
- * The third of three mechanisms, and the only one that always works. Native
- * Picture-in-Picture detaches the `<video>` element's surface and therefore
- * cannot help a stream routed to mpv or handed to VLC; mpv's own `ontop` cannot
- * help a stream playing in the element. This changes a window level and is
- * indifferent to what is inside the window — so a torrent stream, a 4K HEVC
- * file the native engine is decoding, and an ordinary MP4 all float equally.
- *
- * `'floating'` rather than the default level: on macOS the plain level sits
- * below full-screen applications, which is exactly where a film someone pinned
- * on purpose must not go.
- */
-ipcMain.handle('window:setAlwaysOnTop', async (_, onTop: boolean) => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    return { ok: false, error: 'The window is gone.', alwaysOnTop: false };
-  }
-  mainWindow.setAlwaysOnTop(onTop === true, 'floating');
-  return { ok: true, alwaysOnTop: mainWindow.isAlwaysOnTop() };
-});
-
-ipcMain.handle('window:getAlwaysOnTop', async () => ({
-  ok: true,
-  alwaysOnTop: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop()),
-}));
-
 let floatingPlayerWindow: BrowserWindow | null = null;
 let floatingPlayerBounds: Electron.Rectangle | null = null;
 let floatingLastPayload: FloatingPlayerPayload | null = null;
@@ -5649,18 +5622,6 @@ ipcMain.handle('mpv:setVideoEnabled', async (_, enabled: boolean) => {
   try {
     if (!mpvEngine.isRunning()) return { ok: true, applied: false };
     const result = await mpvEngine.setVideoEnabled(enabled !== false);
-    return { ok: result.ok, applied: result.ok, error: result.error };
-  } catch (error) {
-    return { ...fail(error), applied: false };
-  }
-});
-
-ipcMain.handle('mpv:setOnTop', async (_, onTop: boolean) => {
-  try {
-    // Not an error when mpv is not running: the caller is applying a preference
-    // across every engine, and only one of them is holding the stream.
-    if (!mpvEngine.isRunning()) return { ok: true, applied: false };
-    const result = await mpvEngine.setOnTop(onTop === true);
     return { ok: result.ok, applied: result.ok, error: result.error };
   } catch (error) {
     return { ...fail(error), applied: false };
@@ -6361,7 +6322,7 @@ interface StoredPlayerPreferences {
    *    their own windows and PiP has nothing to detach.
    *  - `background` — no picture at all, playback continues.
    */
-  floatingMode: 'mini' | 'floating' | 'pip' | 'background';
+  floatingMode: 'mini' | 'pip' | 'background';
   /**
    * What happens to playback when the player is out of sight.
    *
@@ -6377,14 +6338,6 @@ interface StoredPlayerPreferences {
    * because it is what people ask for by name.
    */
   backgroundPlayback: 'continue' | 'audio-only' | 'pause';
-  /**
-   * Keep the app above other windows whenever a floating player is showing.
-   *
-   * Stored rather than toggled per session: someone who wants their film on top
-   * of a spreadsheet wants that every evening, and a pin that resets on every
-   * launch is one people stop using.
-   */
-  alwaysOnTop: boolean;
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway: boolean;
   wheelAction?: 'volume' | 'seek';
@@ -6410,7 +6363,6 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   // asked for.
   floatingMode: 'mini',
   backgroundPlayback: 'continue',
-  alwaysOnTop: false,
   // On for every install, upgrades included: a film that vanished behind the
   // app the viewer switched to was reported as the mini player being broken.
   floatWhenAway: true,
@@ -6418,7 +6370,7 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   startVolume: DEFAULT_START_VOLUME,
 };
 
-const FLOATING_MODES = new Set(['mini', 'floating', 'pip', 'background']);
+const FLOATING_MODES = new Set(['mini', 'pip', 'background']);
 const BACKGROUND_MODES = new Set(['continue', 'audio-only', 'pause']);
 const WHEEL_ACTIONS = new Set(['volume', 'seek']);
 
@@ -6456,13 +6408,18 @@ function sanitizePlayerPreferences(
   // Validated on read for the same reason as volume: an unknown mode arriving
   // from a hand-edited datastore would reach a `switch` in the renderer that
   // handles four cases and silently do nothing.
+  // Both once pinned the whole CloudStream window above other apps, which is
+  // gone; what they were for is the small player's now.
+  const old = preferences as { floatingMode?: string; alwaysOnTop?: boolean };
+  if (old.floatingMode === 'floating') old.floatingMode = 'pip';
+  if (old.alwaysOnTop) preferences.floatWhenAway = true;
+  delete old.alwaysOnTop;
   if (!FLOATING_MODES.has(String(preferences.floatingMode))) {
     preferences.floatingMode = DEFAULT_PLAYER_PREFERENCES.floatingMode;
   }
   if (!BACKGROUND_MODES.has(String(preferences.backgroundPlayback))) {
     preferences.backgroundPlayback = DEFAULT_PLAYER_PREFERENCES.backgroundPlayback;
   }
-  preferences.alwaysOnTop = preferences.alwaysOnTop === true;
   preferences.floatWhenAway = preferences.floatWhenAway !== false;
   if (!WHEEL_ACTIONS.has(String(preferences.wheelAction))) {
     preferences.wheelAction = DEFAULT_PLAYER_PREFERENCES.wheelAction;

@@ -111,6 +111,8 @@ With mpv, the "Picture-in-picture" minimise style and the Picture-in-Picture but
 2. Only the separate small player can stay on top, with its own pin button. The setting "Keep CloudStream above other windows" goes; where it was on, "Float above other apps while you are away" is turned on. A saved "Above other apps" style becomes "Picture-in-picture", the separate small window.
 3. mpv minimises to the attached mini player in every style except "Audio only", and from the Picture-in-Picture button too.
 
+**Built 2026-12-22.** With "Above other apps" and "Keep CloudStream above other windows" both saved, the app started with "Separate small window" and "Float above other apps while you are away" on. Minimised, Windows listed no CloudStream main window as topmost, with mpv (RTMP, SRT) or the built-in player (HLS, DASH); only the small window was. mpv kept its picture, 418×234, in the corner. The floating-window button is not shown for mpv: there it would do what Minimise beside it does. `mpv:setOnTop` went too. Run off-screen, so not tried by hand: Alt+Tab itself, and "Open in separate mpv window" and back.
+
 **Done when** (Windows, each with mpv and the built-in player)
 
 - Play, minimise, Alt+Tab: the other app is fully in front and keeps the keyboard. Repeated with each old setting value saved.
@@ -201,7 +203,6 @@ The [wireframes](./2026-12-22-extensions-wireframes.md) are the specification. T
 ## 5. Documents to correct with the code
 
 - `AGENTS.md:515` says a result found by the wider search "is offered, never auto-started". `playbackSession.ts` starts it, both on a first Play and after a failed one (read in code). Correct with item 4.
-- The help texts in `PlayerSettings.tsx` describe pinning the whole window. Rewrite with item 2.
 
 ## 6. How this fits the older documents
 

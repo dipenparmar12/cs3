@@ -17,7 +17,7 @@ import type { ChoiceCardOption } from './ui';
  */
 type NativePolicy = 'off' | 'auto' | 'aggressive';
 
-type FloatingMode = 'mini' | 'floating' | 'pip' | 'background';
+type FloatingMode = 'mini' | 'pip' | 'background';
 type BackgroundPlayback = 'continue' | 'audio-only' | 'pause';
 type WheelAction = 'volume' | 'seek';
 type StartVolume = 'last' | 'muted';
@@ -31,8 +31,7 @@ type StartVolume = 'last' | 'muted';
  */
 const FLOATING_OPTIONS: ReadonlyArray<ChoiceCardOption<FloatingMode>> = [
   { value: 'mini', label: 'In the app', icon: <Minimize2 size={18} /> },
-  { value: 'floating', label: 'Above other apps', icon: <Layers size={18} /> },
-  { value: 'pip', label: 'Picture-in-picture', icon: <PictureInPicture2 size={18} /> },
+  { value: 'pip', label: 'Separate small window', icon: <PictureInPicture2 size={18} /> },
   { value: 'background', label: 'Audio only', icon: <Headphones size={18} /> },
 ];
 
@@ -48,7 +47,6 @@ export const PlayerSettings: React.FC = () => {
 
   const [floatingMode, setFloatingMode] = useState<FloatingMode>('mini');
   const [backgroundPlayback, setBackgroundPlayback] = useState<BackgroundPlayback>('continue');
-  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [floatWhenAway, setFloatWhenAway] = useState(true);
   const [wheelAction, setWheelAction] = useState<WheelAction>('volume');
   const [startVolume, setStartVolume] = useState<StartVolume>('last');
@@ -58,7 +56,6 @@ export const PlayerSettings: React.FC = () => {
       if (!stored?.ok) return;
       setFloatingMode(stored.preferences.floatingMode ?? 'mini');
       setBackgroundPlayback(stored.preferences.backgroundPlayback ?? 'continue');
-      setAlwaysOnTop(stored.preferences.alwaysOnTop === true);
       setFloatWhenAway(stored.preferences.floatWhenAway !== false);
       setWheelAction(stored.preferences.wheelAction ?? 'volume');
       setStartVolume(stored.preferences.startVolume === 'muted' ? 'muted' : 'last');
@@ -73,14 +70,12 @@ export const PlayerSettings: React.FC = () => {
   const saveFloating = async (patch: {
     floatingMode?: FloatingMode;
     backgroundPlayback?: BackgroundPlayback;
-    alwaysOnTop?: boolean;
     floatWhenAway?: boolean;
     wheelAction?: WheelAction;
     startVolume?: StartVolume;
   }) => {
     if (patch.floatingMode !== undefined) setFloatingMode(patch.floatingMode);
     if (patch.backgroundPlayback !== undefined) setBackgroundPlayback(patch.backgroundPlayback);
-    if (patch.alwaysOnTop !== undefined) setAlwaysOnTop(patch.alwaysOnTop);
     if (patch.floatWhenAway !== undefined) setFloatWhenAway(patch.floatWhenAway);
     if (patch.wheelAction !== undefined) setWheelAction(patch.wheelAction);
     if (patch.startVolume !== undefined) setStartVolume(patch.startVolume);
@@ -420,13 +415,11 @@ export const PlayerSettings: React.FC = () => {
           description="Where the video goes when you shrink the player to do something else."
           hint={
             <>
-              <strong>Small window in the app</strong> keeps the video in a corner of CloudStream,
-              and floats it above other apps while you are in one (below).{' '}
-              <strong>Floating above other apps</strong> pins the whole CloudStream window on top,
-              which works for every kind of video.{' '}
-              <strong>Picture-in-Picture</strong> is the detached window with the system’s own
-              controls; a video playing in the high-performance player or in VLC uses the small
-              window instead. <strong>Audio only</strong> hides the picture entirely.
+              <strong>In the app</strong> keeps the video in a corner of CloudStream, and floats it
+              above other apps while you are in one (below).{' '}
+              <strong>Separate small window</strong> always floats above other apps, and its pin
+              turns that off. <strong>Audio only</strong> hides the picture. A video in the
+              high-performance player stays in the corner instead of the small window.
             </>
           }
         >
@@ -447,7 +440,7 @@ export const PlayerSettings: React.FC = () => {
               <>
                 Switching to another app moves the small window into a floating one above it, and
                 coming back puts it in the corner again. A video in the high-performance player
-                stays in the app; use “Keep CloudStream above other windows” for those.
+                stays in the app.
               </>
             }
           >
@@ -458,19 +451,6 @@ export const PlayerSettings: React.FC = () => {
             />
           </SettingRow>
         )}
-
-        <SettingRow
-          label="Keep CloudStream above other windows"
-          onReset={alwaysOnTop && (() => void saveFloating({ alwaysOnTop: false }))}
-          description="Pins the app on top while the player is minimised, until you close the player."
-          hint="Works for every kind of video, because it moves the window rather than the picture. It switches itself off when you close the player, so the window never stays pinned by accident."
-        >
-          <Switch
-            checked={alwaysOnTop}
-            onChange={(checked) => void saveFloating({ alwaysOnTop: checked })}
-            label="Keep CloudStream above other windows"
-          />
-        </SettingRow>
 
         <SettingRow
           label="When the picture is hidden"

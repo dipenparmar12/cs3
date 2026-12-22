@@ -1396,16 +1396,6 @@ export class MpvEngine {
   }
 
   /**
-   * Pins mpv's window above every other window on the desktop.
-   *
-   * This is what "floating player" means for a stream routed to the native
-   * engine, and it is a different mechanism from the `<video>` element's
-   * Picture-in-Picture and from the app window's own always-on-top. mpv already
-   * renders into its own OS window — there is no surface to move anywhere, only
-   * a window level to change — which is why this is one property set rather
-   * than an embedding problem.
-   */
-  /**
    * Drops or restores the video track, for audio-only background playback.
    *
    * Real on this engine in a way it cannot be for the `<video>` element: mpv
@@ -1422,10 +1412,6 @@ export class MpvEngine {
 
   public setVideoTrack(id: number | 'auto' | 'no'): Promise<MpvCommandResult> {
     return this.command(['set_property', 'vid', id === 'auto' ? 'auto' : id === 'no' ? 'no' : Number(id)]);
-  }
-
-  public setOnTop(onTop: boolean): Promise<MpvCommandResult> {
-    return this.command(['set_property', 'ontop', onTop]);
   }
 
   public async setVideoScaling(mode: AspectRatioMode): Promise<MpvCommandResult> {
