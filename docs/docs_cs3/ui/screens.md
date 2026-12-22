@@ -72,7 +72,7 @@ Opened from Navbar (.torrent) or a magnet: "Reading the torrent…", file list w
 ## Settings (`SettingsView.tsx`)
 One strip of tabs above the page (+ search "Find a setting"). It opens on **All settings**, every page in order; the other
 tabs narrow it to one: **General**, **Appearance**, **Playback**, **Subtitles**, **Downloads**, **Sources**,
-**Privacy & safety**, **Storage & backup**; then **Help & repair** (parts of the app — extension engine, download tools,
+**Privacy**, **Storage**; then **Help** (parts of the app — extension engine, download tools,
 audio & video converter; badge counts what is missing — plus sites that will not load, the **Technical details** switch and
 the folded reports for troubleshooting), **Keyboard shortcuts**, **About**. Each page is a heading, then titled groups of
 rows on one card; what a row does is behind its ⓘ. Rarer rows fold under each group's **More options**; a search shows them

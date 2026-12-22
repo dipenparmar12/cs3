@@ -71,7 +71,7 @@ test('a runtime that was not running is nobody’s failure', () => {
     'SIDECAR_CRASHED: The extension runtime stopped (exit code 1). A plugin can crash it; the app itself is unaffected.',
     'The extension runtime stopped (exit code 1). A plugin can crash it; the app itself is unaffected.',
     'The extension runtime was shut down.',
-    'Extensions are stopped because their sandbox could not start: Access is denied. Settings → Privacy & safety can run them without the sandbox.',
+    'Extensions are stopped because their sandbox could not start: Access is denied. Settings → Privacy can run them without the sandbox.',
   ]) {
     assert.equal(classifyFailure(message), 'runtime-down', message);
     assert.equal(isScoredFailure('runtime-down'), false);

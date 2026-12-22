@@ -1,6 +1,6 @@
 # Settings plan and screens
 
-**Status:** proposed 2026-12-22. The owner asked for step 1 exactly; steps 2–5 wait until they have seen the screens (§5). What is built is in [ROADMAP](./ROADMAP.md) §2.
+**Status:** agreed 2026-12-22, all five steps. What is built is in [ROADMAP](./ROADMAP.md) §2.
 
 The owner's request: Settings opens on **All settings** and the tabs narrow it to one category; the whole screen gets less cluttered, better looking, easier to understand, more configurable and accessible.
 
@@ -78,7 +78,7 @@ Seen, not measured:
 ### 4.2 A calm page
 
 - One header line: title, note, search. One line of tabs with an underline, as on Extensions. On a narrow window the tabs wrap; they never scroll sideways (today they do at 1024 px).
-- Rows are 48 px instead of 63 px. Setting names are normal weight, group names small and grey, category titles stay strong.
+- Rows are 44 px instead of 63 px. Setting names are normal weight, group names small and grey, category titles stay strong.
 - Boxes lose their outline. A chosen option is filled in grey, not outlined in blue. Blue is left for switches that are on and for the one main button.
 - A row lights up under the pointer, and clicking its name works the switch.
 - The column is 800 px wide, so names and controls are closer.

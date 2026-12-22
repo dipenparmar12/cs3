@@ -24,7 +24,7 @@ export interface FormatSupportDeps {
 }
 
 /**
- * Settings → Help & repair → Media compatibility, behind `media:getFormatSupport`.
+ * Settings → Help → Media compatibility, behind `media:getFormatSupport`.
  *
  * Asked only when someone opens that panel, never at launch: eleven short
  * processes are cheap off the main thread but not free, and nothing in

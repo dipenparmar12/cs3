@@ -25,7 +25,7 @@ export { QUICK_SETTINGS_PAGES, type QuickSettingsPageId, type SettingsPageId };
 /**
  * What each settings page is called and what it is for.
  *
- * One list, read by the Settings screen's side list and by the quick settings
+ * One list, read by the Settings screen's tabs and by the quick settings
  * dialog, so a page is never "Playback" in one place and "Player" in the other.
  */
 export interface SettingsPageInfo {
@@ -33,8 +33,6 @@ export interface SettingsPageInfo {
   label: string;
   description: string;
   icon: React.ReactNode;
-  /** Draws a rule above this entry in the side list. */
-  divider?: boolean;
 }
 
 export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
@@ -76,27 +74,26 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   },
   {
     id: 'privacy',
-    label: 'Privacy & safety',
+    label: 'Privacy',
     description: 'Incognito, adult content, and what the app keeps about you.',
     icon: <Shield size={16} />,
   },
   {
     id: 'storage',
-    label: 'Storage & backup',
+    label: 'Storage',
     description: 'Disk space the app uses, and a copy of your data to keep or move.',
     icon: <HardDrive size={16} />,
   },
   {
     id: 'help',
-    label: 'Help & repair',
+    label: 'Help',
     description:
       'When something will not play, download or load: check what is missing, test the connection, and gather details for a report.',
     icon: <LifeBuoy size={16} />,
-    divider: true,
   },
   {
     id: 'shortcuts',
-    label: 'Keyboard shortcuts',
+    label: 'Shortcuts',
     description: 'Keys you can press while a video is playing.',
     icon: <Keyboard size={16} />,
   },
