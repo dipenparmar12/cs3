@@ -62,7 +62,15 @@ test('installed, queued, maintainer-down and adult-only extensions are left out 
     ],
   });
   assert.deepEqual(plan.items.map((item) => item.plugin.internalName), ['Mixed18', 'Fresh']);
-  assert.deepEqual(plan.excluded, { installed: 1, queued: 1, down: 1, adult: 1, duplicate: 0, userExcluded: 0 });
+  assert.deepEqual(plan.excluded, {
+    installed: 1,
+    queued: 1,
+    down: 1,
+    adult: 1,
+    duplicate: 0,
+    userExcluded: 0,
+    defaultOff: 0,
+  });
   assert.equal(describeExclusions(plan.excluded), '1 installed · 1 already queued · 1 marked down · 1 adult');
 });
 
@@ -139,4 +147,19 @@ test('already-queued unread repositories are skipped instead of queued twice', (
   });
   assert.equal(plan.unread.length, 0);
   assert.equal(plan.excluded.queued, 1);
+});
+
+test('video platforms stay out of Install all until the viewer turns one on', () => {
+  const repositories = [repo('Mixed', [plugin('YoutubeProvider'), plugin('DailymotionProvider'), plugin('MovieBox')], true)];
+  const plan = planCatalogInstall({ ...base, query: '', repositories });
+  assert.deepEqual(plan.items.map((item) => item.plugin.internalName), ['MovieBox']);
+  assert.equal(plan.excluded.defaultOff, 2);
+  assert.match(describeExclusions(plan.excluded), /2 video platforms off by default/);
+  const allowed = planCatalogInstall({
+    ...base,
+    query: '',
+    repositories,
+    defaultOffAllowed: new Set(['ext:YoutubeProvider']),
+  });
+  assert.deepEqual(allowed.items.map((item) => item.plugin.internalName), ['YoutubeProvider', 'MovieBox']);
 });

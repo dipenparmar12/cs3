@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 import type { OfficialRepository } from '../../../electron/officialRepositories';
 import { describeError } from '../../utils/errors';
+import { DEFAULT_OFF_ALLOWED_KEY } from '../../utils/defaultOff';
 import { useAdultState } from '../../utils/useAdultMode';
 
 /**
@@ -36,6 +37,8 @@ export interface CatalogState {
   uninstalledExtensions: string[];
   /** Extensions explicitly unchecked/excluded from bulk install. */
   bulkExcludedExtensions: string[];
+  /** Video platforms the viewer turned on (`utils/defaultOff.ts`). */
+  defaultOffAllowed: string[];
   loading: boolean;
   error: string | null;
 }
@@ -47,6 +50,7 @@ const EMPTY: CatalogState = {
   official: [],
   uninstalledExtensions: [],
   bulkExcludedExtensions: [],
+  defaultOffAllowed: [],
   loading: true,
   error: null,
 };
@@ -77,13 +81,14 @@ export function useExtensionCatalog() {
     }
 
     try {
-      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded] = await Promise.all([
+      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded, defaultOffAllowed] = await Promise.all([
         api.getProviderTree(),
         api.getInstalledRepositories(),
         api.getInstalledPlugins(),
         api.getOfficialRepositories(),
         api.getObject<string[]>(KEY_UNINSTALLED_EXTENSIONS, []),
         api.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, []),
+        api.getObject<string[]>(DEFAULT_OFF_ALLOWED_KEY, []),
       ]);
 
       if (!alive.current || revision.current !== request) return;
@@ -94,6 +99,7 @@ export function useExtensionCatalog() {
         official: official ?? [],
         uninstalledExtensions: Array.isArray(uninstalled) ? uninstalled : [],
         bulkExcludedExtensions: Array.isArray(bulkExcluded) ? bulkExcluded : [],
+        defaultOffAllowed: Array.isArray(defaultOffAllowed) ? defaultOffAllowed : [],
         loading: false,
         error: treeResponse?.ok === false ? (treeResponse.error ?? null) : null,
       });
