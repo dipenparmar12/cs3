@@ -5,7 +5,7 @@ import type {
   RankingCriterionInfo,
   RecommendationBand,
 } from '../../src/types/analytics';
-import { PRIOR_RATE, PRIOR_WEIGHT, ProviderAnalytics } from './providerAnalytics';
+import { mapCounts, PRIOR_RATE, PRIOR_WEIGHT, ProviderAnalytics } from './providerAnalytics';
 import { languageScore } from './languageMatch.ts';
 import { rightContentRate } from './validationCounts.ts';
 import { orderProviders } from './searchOrder.ts';
@@ -168,7 +168,7 @@ const CRITERIA: CriterionDefinition[] = [
     id: 'search-yield',
     label: 'Finds titles',
     description:
-      'Of the searches that succeeded, how many actually returned results. A provider that answers instantly with nothing scores low here and high on reliability — which is exactly the difference worth seeing.',
+      'Of the searches that ran, how many returned the title searched for. A provider that answers with nothing, or with its front page whatever you ask, scores low here.',
     defaultWeight: 0.6,
     minSamples: 5,
     available: true,
@@ -181,7 +181,7 @@ const CRITERIA: CriterionDefinition[] = [
       return {
         score: rate,
         samples: ran,
-        detail: `${productive} of ${ran} completed searches returned results (${pct(rate)}).`,
+        detail: `${productive} of ${ran} completed searches found the title (${pct(rate)}).`,
       };
     },
   },
@@ -551,7 +551,9 @@ export class ProviderRanking {
    * ones — including the ones installed yesterday.
    */
   public score(provider: string): ProviderScore {
-    const record = this.analytics.get(provider);
+    const stored = this.analytics.get(provider);
+    // Older results count for part of one; a score and its words use whole ones.
+    const record = stored && mapCounts(stored, Math.round);
     const preference = this.analytics.getPreference(provider);
 
     if (!record) {
