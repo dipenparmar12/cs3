@@ -52,6 +52,29 @@ test('urgent work never waits, and background work waits behind it', async () =>
   assert.deepEqual(started, ['bg1', 'play', 'bg2']);
 });
 
+test('where urgent work is bounded too, the rest of it waits ahead of everybody else', async () => {
+  const slots = new ProviderSlots(1, 1);
+  const held = [gate(), gate()];
+  const started: string[] = [];
+  const run = (name: string, work: () => Promise<void>, urgent = false) =>
+    slots.run('pages', () => (started.push(name), work()), { urgent });
+  const runs = [
+    run('other1', held[0].work),
+    run('other2', async () => {}),
+    run('mine1', held[1].work, true),
+    run('mine2', async () => {}, true),
+    run('mine3', async () => {}, true),
+  ];
+  await tick();
+  assert.deepEqual(started, ['other1', 'mine1']);
+  held[1].open();
+  await tick();
+  assert.deepEqual(started, ['other1', 'mine1', 'mine2', 'mine3'], 'in the extra place, while the other still holds its own');
+  held[0].open();
+  await Promise.all(runs);
+  assert.equal(started.at(-1), 'other2');
+});
+
 test('providers do not share slots, and a failure frees its slot', async () => {
   const slots = new ProviderSlots(1);
   await assert.rejects(slots.run('A', () => Promise.reject(new Error('boom'))), /boom/);

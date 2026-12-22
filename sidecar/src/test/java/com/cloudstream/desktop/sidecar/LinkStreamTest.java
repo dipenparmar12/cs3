@@ -31,6 +31,11 @@ class LinkStreamTest implements Opcodes {
 
     /** A provider whose {@code loadLinks} is {@code site}, called with the bridge's link callback. */
     private static Object provider(ClassLoader shared, Function<Object, Object> site) throws Exception {
+        return provider(shared, 4, site);
+    }
+
+    /** The same, called with another of its arguments: 5 is the coroutine it runs in. */
+    static Object provider(ClassLoader shared, int argument, Function<Object, Object> site) throws Exception {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         cw.visit(V17, ACC_PUBLIC, "TestSite", null, "com/lagradost/cloudstream3/MainAPI", null);
         cw.visitField(ACC_PUBLIC, "site", "Ljava/util/function/Function;", null, null).visitEnd();
@@ -44,7 +49,7 @@ class LinkStreamTest implements Opcodes {
                         + "Lkotlin/coroutines/Continuation;)Ljava/lang/Object;", null, null);
         links.visitVarInsn(ALOAD, 0);
         links.visitFieldInsn(GETFIELD, "TestSite", "site", "Ljava/util/function/Function;");
-        links.visitVarInsn(ALOAD, 4);
+        links.visitVarInsn(ALOAD, argument);
         links.visitMethodInsn(INVOKEINTERFACE, "java/util/function/Function", "apply",
                 "(Ljava/lang/Object;)Ljava/lang/Object;", true);
         links.visitInsn(ARETURN);

@@ -72,7 +72,7 @@ Read in code:
 
 - Site A in the app: Play to first picture in 12 s or less (57 s today).
 - Site C lists its 7 links.
-- Play pressed during a full search: its first request starts at once, and a title that was left has no request running a second later.
+- Play pressed during a full search: its first request starts at once, and a title that was left has no request running a few seconds later (5 s, so that coming straight back finds it still going).
 - A page opened from Home has asked its first group before Play is pressed.
 
 Not in this plan: asking more sites at once, or asking any site twice for the same thing. Random picks and reuse between titles are §4.4 and §4.5 of the [viewer plan](./2026-12-22-viewer-experience-plan.md).

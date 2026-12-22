@@ -38,6 +38,8 @@ import {
 import { describeError } from '../../src/utils/errors.ts';
 import { hostBudget } from './hostDeadline.ts';
 import { browserUserAgent, type JarCookie } from './clearance.ts';
+import { ProviderSlots } from './providerSlots.ts';
+import type { CallScope } from './sidecarSupervisor.ts';
 
 const log = scopedLogger('runtime', { component: 'webview' });
 
@@ -53,8 +55,14 @@ export const PARTITION = 'persist:cs3-webview';
  */
 const MAX_CONCURRENT = 3;
 
+/** More for a title a viewer waits for, while other work holds those. */
+const URGENT_EXTRA = 2;
+
 /** Bounds a caller that asks for a week. `HostChannel` enforces the same ceiling. */
 const MAX_TIMEOUT_MS = 180_000;
+
+/** For a caller that names no deadline; the sidecar's own. */
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 export interface WebViewResolveRequest {
   url: string;
@@ -131,9 +139,7 @@ export class WebViewHost {
   private handlersInstalled = false;
   /** Keyed by `webContents.id`, which is what the webRequest details carry. */
   private readonly active = new Map<number, Resolution>();
-  private queue: Array<() => void> = [];
-  private running = 0;
-
+  private readonly places = new ProviderSlots(MAX_CONCURRENT, URGENT_EXTRA);
 
   public isAvailable(): boolean {
     // `BrowserWindow` is undefined outside a running Electron main process,
@@ -217,31 +223,10 @@ export class WebViewHost {
   }
 
   /**
-   * Runs `job` once a browser slot is free.
-   *
-   * The slot is *handed over* rather than released and re-claimed. Decrementing
-   * and letting the queue race for it lets a caller arriving in the same tick
-   * take the slot a waiter was just given, so both run and the limit is quietly
-   * exceeded — which on a season-pack scrape is a dozen Chromium pages instead
-   * of three.
+   * A page the open title needs opens ahead of the others. One whose call was
+   * stopped answers at once and closes, or never opens.
    */
-  private async withSlot<T>(job: () => Promise<T>): Promise<T> {
-    if (this.running < MAX_CONCURRENT) {
-      this.running++;
-    } else {
-      await new Promise<void>((release) => this.queue.push(release));
-      // The releaser kept the count; this slot is already ours.
-    }
-    try {
-      return await job();
-    } finally {
-      const next = this.queue.shift();
-      if (next) next();
-      else this.running--;
-    }
-  }
-
-  public async resolve(request: WebViewResolveRequest): Promise<WebViewAnswer> {
+  public async resolve(request: WebViewResolveRequest, call: CallScope = {}): Promise<WebViewAnswer> {
     const empty: WebViewAnswer = { ok: false, extra: [], cookies: {}, scriptResults: [] };
     if (!this.isAvailable()) {
       return { ...empty, error: 'This build has no browser to resolve the page with.' };
@@ -259,12 +244,28 @@ export class WebViewHost {
       return { ...empty, error };
     }
 
-    return this.withSlot(() => this.run(request, intercept));
+    const { signal } = call;
+    const stopped = { ...empty, error: 'Nobody was waiting for this page any more.' };
+    if (signal?.aborted) return stopped;
+    const askedAt = Date.now();
+    const page = this.places.run('pages', async () => {
+      const queuedMs = Date.now() - askedAt;
+      const late = queuedMs >= (request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      return signal?.aborted || late ? stopped : this.run(request, intercept, queuedMs, call);
+    }, call);
+    if (!signal) return page;
+    return Promise.race([
+      page,
+      new Promise<WebViewAnswer>((resolve) =>
+        signal.addEventListener('abort', () => resolve(stopped), { once: true })),
+    ]);
   }
 
   private async run(
     request: WebViewResolveRequest,
-    intercept: CompiledPattern
+    intercept: CompiledPattern,
+    queuedMs: number,
+    { urgent, signal }: CallScope
   ): Promise<WebViewAnswer> {
     const ses = this.ensureSession();
     this.installHandlers(ses);
@@ -278,9 +279,9 @@ export class WebViewHost {
      * a few tens of milliseconds too late and was thrown away having already
      * cost the viewer the whole wait — measured at 165 of 214 resolves. See
      * `hostDeadline.ts`; `Main.timeoutFor` states the same rule for calls going
-     * the other way.
+     * the other way. The wait for a place counts: it began when the JVM asked.
      */
-    const deadlineMs = request.timeoutMs ?? 60_000;
+    const deadlineMs = (request.timeoutMs ?? DEFAULT_TIMEOUT_MS) - queuedMs;
     const timeoutMs = hostBudget(deadlineMs, { ceilingMs: MAX_TIMEOUT_MS });
     const patterns = { intercept, additional: compilePatterns(request.additionalUrls ?? []) };
     const scriptResults: string[] = [];
@@ -375,6 +376,10 @@ export class WebViewHost {
       );
       win.on('closed', () => finish('The browser window was closed.'));
 
+      const stop = () => finish('Nobody was waiting for this page any more.');
+      signal?.addEventListener('abort', stop, { once: true });
+      cleanups.push(() => signal?.removeEventListener('abort', stop));
+
       if (request.awaitCookie) {
         /*
          * Watched rather than polled, and read from the session rather than the
@@ -414,7 +419,7 @@ export class WebViewHost {
        * challenge has completed.
        */
       const evaluate = async () => {
-        if (!request.script || win.isDestroyed()) return;
+        if (!request.script || signal?.aborted || win.isDestroyed()) return;
         try {
           const value = await win.webContents.executeJavaScript(request.script, true);
           const text = typeof value === 'string' ? value : JSON.stringify(value ?? null);
@@ -437,7 +442,9 @@ export class WebViewHost {
        * would be a divergence from the reference implementation dressed up as a
        * fix.
        */
-      await win.loadURL(request.url, {
+      // Not waited for: it settles when the whole page has loaded, and the
+      // request being looked for, or the viewer leaving, usually comes before.
+      win.loadURL(request.url, {
         httpReferrer: request.headers?.Referer ?? request.headers?.referer,
         userAgent: request.userAgent ?? ses.getUserAgent(),
         extraHeaders: formatExtraHeaders(request.headers),
@@ -467,6 +474,9 @@ export class WebViewHost {
         cookies: Object.keys(cookies).length,
         budgetMs: timeoutMs,
         deadlineMs,
+        queuedMs,
+        urgent,
+        stopped: signal?.aborted || undefined,
       });
       // A cookie-driven resolve matches no URL by design, so "found nothing" is
       // not failure there — the cookies *are* the answer.

@@ -30,15 +30,33 @@ class RpcLanesTest {
 
     @Test
     void whatAPersonWaitsOnToWatchIsTheSourcesLane() {
-        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("providerLoadLinks"));
-        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("providerLoad"));
-        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("ping"), "a health check must not wait behind a scrape");
-        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerSearch"));
-        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPage"));
-        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("load"), "activating a provider comes before its links");
-        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("inspect"));
-        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPageSections"));
-        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor(""), "an unknown method is not given priority");
+        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("providerLoadLinks", false));
+        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("providerLoad", false));
+        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("ping", false), "a health check must not wait behind a scrape");
+        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerSearch", false));
+        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPage", false));
+        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("load", false), "activating a provider comes before its links");
+        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("inspect", false));
+        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPageSections", false));
+        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("", false), "an unknown method is not given priority");
+        assertEquals(RpcLanes.Lane.URGENT, RpcLanes.laneFor("providerSearch", true), "the open title's own search");
+        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("providerLoadLinks", true));
+    }
+
+    @Test
+    void theOpenTitlesSearchWaitsForNeitherOtherSearchesNorItsOwnLinks() throws Exception {
+        RpcLanes lanes = lanes();
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            lanes.submit("providerSearch", false, () -> release.await(10, TimeUnit.SECONDS));
+            lanes.submit("providerLoadLinks", true, () -> release.await(10, TimeUnit.SECONDS));
+
+            RpcLanes.Submitted<String> search = lanes.submit("providerSearch", true, () -> "found");
+            assertEquals("found", search.future.get(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            lanes.shutdownNow();
+        }
     }
 
     @Test
@@ -47,10 +65,10 @@ class RpcLanesTest {
         CountDownLatch release = new CountDownLatch(1);
         try {
             // Every background worker held by a scrape that has not answered.
-            lanes.submit("providerSearch", () -> release.await(10, TimeUnit.SECONDS));
-            RpcLanes.Submitted<Boolean> queuedSearch = lanes.submit("providerMainPage", () -> true);
+            lanes.submit("providerSearch", false, () -> release.await(10, TimeUnit.SECONDS));
+            RpcLanes.Submitted<Boolean> queuedSearch = lanes.submit("providerMainPage", false, () -> true);
 
-            RpcLanes.Submitted<String> links = lanes.submit("providerLoadLinks", () -> "links");
+            RpcLanes.Submitted<String> links = lanes.submit("providerLoadLinks", false, () -> "links");
             assertEquals("links", links.future.get(2, TimeUnit.SECONDS));
             assertTrue(links.queuedMs() < 1_000, "queued " + links.queuedMs() + " ms behind background work");
 
@@ -70,7 +88,7 @@ class RpcLanesTest {
     void aCallThatStartsAtOnceReportsNoQueueing() throws Exception {
         RpcLanes lanes = lanes();
         try {
-            RpcLanes.Submitted<Integer> call = lanes.submit("providerLoad", () -> 1);
+            RpcLanes.Submitted<Integer> call = lanes.submit("providerLoad", false, () -> 1);
             assertEquals(1, call.future.get(2, TimeUnit.SECONDS));
             assertTrue(call.queuedMs() < 500);
         } finally {

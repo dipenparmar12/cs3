@@ -41,6 +41,14 @@ object HostBridge {
     @Volatile
     private var handler: BiFunction<String, String, String>? = null
 
+    /**
+     * Which of the app's calls a thread is working for. Installed with the
+     * handler; [ThreadLocal] is a `java.*` type, so both loaders share it.
+     */
+    @JvmStatic
+    @Volatile
+    var forCall: ThreadLocal<String?> = ThreadLocal()
+
     /** Installed reflectively by the sidecar once the shared loader exists. */
     @JvmStatic
     fun setHandler(handler: BiFunction<String, String, String>?) {

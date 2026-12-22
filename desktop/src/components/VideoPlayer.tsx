@@ -1801,6 +1801,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       season: nextEpisode.season,
       episode: nextEpisode.episode,
       titleOverride: title,
+      background: true,
     });
   }, [nextEpisode, progress?.mediaUrl, currentTime, duration, title]);
 

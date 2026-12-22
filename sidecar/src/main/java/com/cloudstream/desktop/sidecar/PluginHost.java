@@ -232,6 +232,7 @@ public final class PluginHost {
             Method setter = hostBridge.getMethod("setHandler", java.util.function.BiFunction.class);
             setter.invoke(null, (java.util.function.BiFunction<String, String, String>)
                     (method, paramsJson) -> dispatchHostCall(channel, method, paramsJson));
+            hostBridge.getMethod("setForCall", ThreadLocal.class).invoke(null, HostChannel.CALL);
         } catch (ClassNotFoundException | NoSuchMethodException e) {
             // An older bridge jar. Say so once; the fallbacks are correct.
             System.err.println("[cs3-sidecar] the provider bridge has no host channel ("
@@ -650,11 +651,14 @@ public final class PluginHost {
                 (names == null || names.isEmpty()) ? providersByName.keySet() : names;
 
         Map<String, Future<String>> futures = new LinkedHashMap<>();
+        String call = HostChannel.CALL.get();
         for (String name : new ArrayList<>(targets)) {
             Object provider = providersByName.get(name);
             if (provider == null) continue;
-            futures.put(name, providerPool.submit(
-                    () -> callBridge("search", provider, query, timeoutMs)));
+            futures.put(name, providerPool.submit(() -> {
+                HostChannel.CALL.set(call);
+                return callBridge("search", provider, query, timeoutMs);
+            }));
         }
 
         Map<String, String> out = new LinkedHashMap<>();

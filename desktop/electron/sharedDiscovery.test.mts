@@ -136,6 +136,29 @@ test('the run is cancelled once every caller has withdrawn', async () => {
   await Promise.all([a, b]);
 });
 
+test('a caller who comes back within the grace it left finds the same run', async () => {
+  const shared = new SharedDiscovery<string, number>();
+  const { state, start, finishAll } = makeWork();
+
+  const page = new AbortController();
+  const a = shared.run('k', 'cached', () => true, start, { signal: page.signal, graceMs: 30 });
+  page.abort();
+  await tick();
+  assert.equal(state.aborted, 0, 'still going, for whoever comes back');
+
+  const player = new AbortController();
+  const b = shared.run('k', 'cached', () => true, start, { signal: player.signal, graceMs: 30 });
+  assert.equal(state.starts, 1, 'the site is not asked a second time');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(state.aborted, 0, 'coming back ends the grace');
+
+  player.abort();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(state.aborted, 1, 'nobody came back this time');
+  finishAll('done');
+  await Promise.all([a, b]);
+});
+
 test('an aborted run is never joined', async () => {
   const shared = new SharedDiscovery<string, number>();
   const { state, start, finishAll } = makeWork();
