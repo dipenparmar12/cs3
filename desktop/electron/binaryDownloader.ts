@@ -250,7 +250,8 @@ export class BinaryDownloader {
       if (fs.existsSync(comPath)) probePath = comPath;
     }
 
-    const timeout = name === 'yt-dlp' ? 20_000 : 10_000;
+    // The first start of a new 125 MB mpv has run past 10 s.
+    const timeout = name === 'mpv' ? 30_000 : name === 'yt-dlp' ? 20_000 : 10_000;
     return new Promise((resolve) => {
       child_process.execFile(probePath, [flag], { timeout, windowsHide: true }, (err, stdout, stderr) => {
         if (err && !stdout && !stderr) {
@@ -263,6 +264,12 @@ export class BinaryDownloader {
         resolve({ ok: true, version: firstLine, path: binPath });
       });
     });
+  }
+
+  /** An mpv just put in place: the first start is the slow one, so a failure is checked once more. */
+  private async testNewMpv(): Promise<BinaryTestResult> {
+    const first = await this.testBinary('mpv');
+    return first.ok ? first : this.testBinary('mpv');
   }
 
   /**
@@ -1084,7 +1091,7 @@ export class BinaryDownloader {
         }
 
         emit('verifying', 'Verifying mpv...', 95);
-        const verified = await this.testBinary('mpv');
+        const verified = await this.testNewMpv();
         emit(
           'verifying',
           verified.ok
@@ -1183,7 +1190,7 @@ export class BinaryDownloader {
       }
 
       emit('verifying', 'Verifying mpv...', 95);
-      const verified = await this.testBinary('mpv');
+      const verified = await this.testNewMpv();
       emit(
         'verifying',
         verified.ok
