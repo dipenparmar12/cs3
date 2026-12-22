@@ -2133,7 +2133,7 @@ export class ContentService {
     };
     const workKey = canonicalKey(wanted.title, wanted.year);
     const played = this.playedProviders?.(wanted.title, wanted.year) ?? [];
-    const ranked = this.plugins.rankForSearch(broad ? eligible : [...routes.keys()]);
+    const ranked = this.plugins.rankForSearch(broad ? eligible : [...routes.keys()], work.type);
     // Break close ranking ties in favour of providers declaring the requested
     // category. Unsupported or absent declarations are common, never a veto.
     // Only when scores order the search: the default is the configured order,

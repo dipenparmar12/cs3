@@ -192,7 +192,8 @@ import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
 import { CommunityFeedback } from './cs3/community/communityFeedback.ts';
 import { parseEndpoint, SupabaseTransport } from './cs3/community/communityTransport.ts';
-import { exploreProviders, shuffleProviders } from './cs3/searchOrder.ts';
+import { languageScore } from './cs3/languageMatch.ts';
+import { exploreProviders, mixProviders, shuffleProviders } from './cs3/searchOrder.ts';
 import { DEFAULT_PROVIDER_ORDER, PROVIDER_ORDER_KEY, providerOrderOf } from '../src/types/api';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
@@ -987,15 +988,10 @@ if (communityEndpoint) {
  */
 providerRanking.setContext({
   declaredStatus: (internalName) => {
-    const record = pluginManager
-      .getInstalledPluginRecords()
-      .find((entry) => entry.internalName === internalName);
-    const status = record?.meta?.status;
+    const status = pluginManager.installedMeta(internalName)?.status;
     return typeof status === 'number' ? status : undefined;
   },
-  declaredLanguage: (internalName) =>
-    pluginManager.getInstalledPluginRecords().find((entry) => entry.internalName === internalName)?.meta
-      ?.language,
+  declaredLanguage: (internalName) => pluginManager.installedMeta(internalName)?.language,
   // The first-run region choice orders providers too, not only what is installed.
   viewerLanguages: () => wantedLanguages(bootstrap.getRegionState().selected),
   viewerVotes: (provider) => communityFeedback.viewerVotes(provider),
@@ -1017,18 +1013,35 @@ contentService.getRegistry().setDefaultLanguages(() => wantedLanguages(bootstrap
  * refuses any answer that is not the same set of providers, so a scoring bug
  * can cost a little latency and can never quietly shrink a search.
  */
-pluginManager.setSearchOrder((names) => {
+pluginManager.setSearchOrder((names, type) => {
   const settings = providerAnalytics.getSettings();
   const scored = settings.enabled && settings.applyToRanking;
   // Unscored, the configured order is install order: the same few providers
-  // took the first lanes of every search. Shuffle (the default) deals a new
-  // order each time; pins and blocks keep their places either way.
-  if (!scored && providerOrderOf(datastore.getString(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER, true)) === 'shuffle') {
+  // took the first lanes of every search. Balanced (the default) and Shuffle
+  // deal a new order each time; pins and blocks keep their places either way.
+  const chosen = providerOrderOf(datastore.getString(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER, true));
+  if (!scored && chosen !== 'configured') {
+    const declared = new Map(pluginManager.getProviders().map((provider) => [provider.name, provider]));
+    const languages = wantedLanguages(bootstrap.getRegionState().selected);
+    const facts = (name: string) => {
+      const record = providerAnalytics.get(name);
+      const provider = declared.get(name);
+      return {
+        samples: record ? providerAnalytics.totalSamples(record) : 0,
+        score: () => providerRanking.score(name).score,
+        lastUsefulAt: record?.lastUsefulAt,
+        fits: Boolean(provider) && (
+          Boolean(type && provider!.supportedTypes.includes(type)) ||
+          languageScore(pluginManager.installedMeta(provider!.pluginInternalName)?.language, languages).score === 1
+        ),
+      };
+    };
     return shuffleProviders(
       names,
       (name) => providerAnalytics.getPreference(name),
       Math.random,
       (name) => communityFeedback.standing(name),
+      chosen === 'balanced' ? (neutral) => mixProviders(neutral, facts) : undefined,
     );
   }
   const ranked = providerRanking.rank(names);
