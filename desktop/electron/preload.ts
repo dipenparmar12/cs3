@@ -430,7 +430,7 @@ export interface CloudStreamElectronAPI {
    * `sources` says which catalogue failed, so a failure never reads as "none".
    */
   findSubtitles: (
-    query: SubtitleQuery & { mediaUrl?: string }
+    query: SubtitleQuery & { mediaUrl?: string; sourceUrl?: string }
   ) => Promise<Envelope & Partial<SubtitleFindResult> & { results: SubtitleSearchResult[] }>;
   /** Downloads one subtitle, already converted from SubRip to WebVTT. */
   fetchSubtitle: (url: string) => Promise<Envelope & { vtt: string }>;

@@ -3064,18 +3064,17 @@ ipcMain.handle('api:suggest', async (event, query: string, requested?: unknown) 
  * does not have — a provider scraped a site, and the site never printed one. But
  * the provider itself frequently *did* offer subtitles: `loadLinks` yields them
  * alongside the links, upstream collects them, and this app was throwing them
- * away. `PluginManager.loadSubtitles` existed and nothing called it, so a film
- * played from an extension had no subtitles available at all even when the
- * provider had handed them over in the same response as the video.
+ * away. The playing link (`sourceUrl`) names the answer it came from, whose
+ * subtitles are used without asking the site again.
  *
  * Provider subtitles lead: they belong to the exact release being played, where
  * an OpenSubtitles match is for the work in general and may be out of sync.
  */
 ipcMain.handle(
   'subtitles:find',
-  async (_, query: SubtitleQuery & { mediaUrl?: string }) => {
+  async (_, query: SubtitleQuery & { mediaUrl?: string; sourceUrl?: string }) => {
     try {
-      const mediaUrl = query?.mediaUrl;
+      const mediaUrl = contentService.linkHandle(query?.sourceUrl) ?? query?.mediaUrl;
       // Asked in parallel with the catalogues, never instead of them.
       const providerResults: Promise<SubtitleSearchResult[]> = mediaUrl?.startsWith('cs3ext://')
         ? pluginManager

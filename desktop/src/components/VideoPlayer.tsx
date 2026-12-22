@@ -4375,6 +4375,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           season,
           episode,
           mediaUrl: progress?.mediaUrl,
+          sourceUrl: activeSource?.directUrl,
           languages: wanted === 'english' ? ['eng'] : [],
           releaseName: activeSource?.title,
         })
@@ -6484,6 +6485,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // with the stream, which is the only set that exists for a title no
         // catalogue carries and so has no IMDb id to search by.
         mediaUrl={progress?.mediaUrl}
+        sourceUrl={activeSource?.directUrl}
         season={subtitleContext?.season}
         episode={subtitleContext?.episode}
         embedded={subtitleChoices}

@@ -78,6 +78,8 @@ interface SubtitlePanelProps {
    * IMDb id at all.
    */
   mediaUrl?: string;
+  /** The playing link, which names the site answer its subtitles came with. */
+  sourceUrl?: string;
   season?: number;
   episode?: number;
   /** Subtitles already embedded in the stream, offered alongside online ones. */
@@ -141,6 +143,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
   imdbId,
   title,
   mediaUrl,
+  sourceUrl,
   season,
   episode,
   embedded,
@@ -321,7 +324,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
   const [languages, setLanguages] = useState<string[]>([]);
   const [sourceNote, setSourceNote] = useState<string | null>(null);
 
-  const providerCanAnswer = Boolean(mediaUrl?.startsWith('cs3ext://'));
+  const providerCanAnswer = Boolean(sourceUrl || mediaUrl?.startsWith('cs3ext://'));
 
   const runSearch = useCallback(
     async (queryOverride?: string, sNum?: number, eNum?: number) => {
@@ -352,6 +355,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
           season: s,
           episode: e,
           mediaUrl,
+          sourceUrl,
           languages,
           releaseName,
         });
@@ -390,7 +394,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
         setError(describeError(err));
       }
     },
-    [searchQuery, searchSeason, searchEpisode, searchYear, season, episode, imdbId, title, providerCanAnswer, mediaUrl, languages, releaseName]
+    [searchQuery, searchSeason, searchEpisode, searchYear, season, episode, imdbId, title, providerCanAnswer, mediaUrl, sourceUrl, languages, releaseName]
   );
 
   // Track if the user has manually edited or is currently typing in the search box

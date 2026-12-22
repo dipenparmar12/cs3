@@ -4690,6 +4690,7 @@ export class PluginManager {
     };
 
     const parsed = response.ok ? safeParse(String(response.result?.json ?? '')) : null;
+    if (parsed?.ok || found.links.length > 0) this.rememberSubtitles(url, parsed?.subtitles);
     // A site that broke or ran out of time still gave the links it had found by then.
     if (!parsed?.ok && found.links.length > 0) {
       return some(found.links, `, then: ${response.error ?? parsed?.error ?? 'no answer'}`);
@@ -4787,24 +4788,32 @@ export class PluginManager {
     return some(usable);
   }
 
-  /** Subtitles a provider offered alongside its links, for the same handle. */
-  public async loadSubtitles(url: string): Promise<Array<{ lang: string; url: string }>> {
-    const ref = parseExtensionUrl(url);
-    if (!ref) return [];
-    await this.ensureProviderActive(ref.provider);
+  /** The subtitles in each links answer of this launch, by its handle, oldest first. */
+  private readonly linkSubtitles = new Map<string, Array<{ lang: string; url: string }>>();
 
-    const response = await this.sidecar.call(
-      'providerLoadLinks',
-      { provider: ref.provider, data: ref.target },
-      PROVIDER_CALL_TIMEOUT_MS
-    );
-    if (!response.ok) return [];
-
-    const parsed = safeParse(String(response.result?.json ?? ''));
-    if (!parsed?.ok || !Array.isArray(parsed.subtitles)) return [];
-
-    return (parsed.subtitles as Array<Record<string, unknown>>)
+  private rememberSubtitles(url: string, raw: unknown): void {
+    const subtitles = (Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [])
       .filter((s) => s.url)
       .map((s) => ({ lang: String(s.lang ?? 'Unknown'), url: String(s.url) }));
+    this.linkSubtitles.delete(url);
+    this.linkSubtitles.set(url, subtitles);
+    if (this.linkSubtitles.size > 200) this.linkSubtitles.delete(this.linkSubtitles.keys().next().value!);
+  }
+
+  /**
+   * Subtitles a provider offered with its links. They are part of that answer,
+   * so the site is asked only when this launch has none for the handle: every
+   * play used to ask the whole site a second time.
+   */
+  public async loadSubtitles(url: string): Promise<Array<{ lang: string; url: string }>> {
+    if (!this.linkSubtitles.has(url)) {
+      await this.loadLinksDetailed(url, {
+        // Joins the request that is running, whichever way it was asked.
+        speculative: !this.linksInFlight.has(`f|${url}`),
+        // Already given up: takes the answer, and does not keep a title that was left going.
+        signal: AbortSignal.abort(),
+      });
+    }
+    return this.linkSubtitles.get(url) ?? [];
   }
 }
