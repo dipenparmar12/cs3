@@ -1,3 +1,4 @@
+import { isTurnedOff } from './exclusions.ts';
 import { planNewExtensions } from './newExtensions.ts';
 import type { SitePlugin } from '../../src/types/plugin.ts';
 import type { DatastoreManager } from '../datastore.ts';
@@ -60,6 +61,8 @@ export interface AvailableUpdate {
   /** Whether this update is currently ignored (manually or auto-ignored due to provider errors). */
   ignored?: boolean;
   ignoredReason?: string;
+  /** It, or its repository, is switched off: updated only when the viewer says so. */
+  turnedOff?: boolean;
 }
 
 /**
@@ -154,6 +157,8 @@ export interface UpdateSettings {
   syncCommunityDirectory: boolean;
   /** Automatically add newly discovered community repositories from the directory. */
   autoAddRepositories: boolean;
+  /** Update extensions that are turned off too; they stay off. The question's default answer. */
+  updateTurnedOff: boolean;
   /** Maximum concurrent extension downloads/updates (default 5, range 1..20). */
   concurrency?: number;
   lastCheckedAt: number;
@@ -178,6 +183,7 @@ export interface UpdateSettings {
     autoInstallNewExtensions?: boolean;
     syncCommunityDirectory?: boolean;
     autoAddRepositories?: boolean;
+    updateTurnedOff?: boolean;
     concurrency?: boolean;
   };
 }
@@ -468,6 +474,7 @@ export class ExtensionUpdater {
         chosen.autoAddRepositories && typeof stored?.autoAddRepositories === 'boolean'
           ? stored.autoAddRepositories
           : DEFAULT_AUTO_ADD_REPOSITORIES,
+      updateTurnedOff: Boolean(chosen.updateTurnedOff && stored?.updateTurnedOff),
       concurrency:
         chosen.concurrency && typeof stored?.concurrency === 'number'
           ? clampJobConcurrency(stored.concurrency)
@@ -502,6 +509,7 @@ export class ExtensionUpdater {
         ...('autoInstallNewExtensions' in patch ? { autoInstallNewExtensions: true } : {}),
         ...('syncCommunityDirectory' in patch ? { syncCommunityDirectory: true } : {}),
         ...('autoAddRepositories' in patch ? { autoAddRepositories: true } : {}),
+        ...('updateTurnedOff' in patch ? { updateTurnedOff: true } : {}),
         ...('concurrency' in patch ? { concurrency: true } : {}),
       },
     };
@@ -522,7 +530,12 @@ export class ExtensionUpdater {
 
   public getCachedUpdates(): AvailableUpdate[] {
     const cached = this.datastore.getObject<AvailableUpdate[]>(CACHED_UPDATES_KEY, []);
-    return Array.isArray(cached) ? cached : [];
+    return Array.isArray(cached) ? this.markTurnedOff(cached) : [];
+  }
+
+  /** Read when asked, not when checked: a switch may have moved since. */
+  private markTurnedOff(updates: AvailableUpdate[]): AvailableUpdate[] {
+    return updates.map((update) => ({ ...update, turnedOff: isTurnedOff(this.plugins.exclusionOf(update)) }));
   }
 
   public getIgnoredUpdates(): Record<string, IgnoredExtensionUpdate> {
@@ -628,7 +641,9 @@ export class ExtensionUpdater {
 
       // An ignored update stays ignored: the viewer, or three failures, said so.
       const ignored = this.getIgnoredUpdates();
-      const wanted = result.updates.filter((u) => !u.ignored && !ignored[u.internalName]);
+      const wanted = result.updates.filter(
+        (u) => !u.ignored && !ignored[u.internalName] && (!u.turnedOff || settings.updateTurnedOff)
+      );
       if (settings.autoInstall && wanted.length > 0) {
         const outcomes = this.installer
           ? await this.installer(wanted)
@@ -847,7 +862,7 @@ export class ExtensionUpdater {
       }
     });
 
-    const updates = [...candidates.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const updates = this.markTurnedOff([...candidates.values()].sort((a, b) => a.name.localeCompare(b.name)));
 
     // Newly published extensions in repositories already in use. Only reached
     // repositories count: one that failed to answer keeps its known list.
@@ -862,6 +877,7 @@ export class ExtensionUpdater {
       ),
       known: this.datastore.getObject<Record<string, string[]>>(KNOWN_PLUGINS_KEY, {}) ?? {},
       adultAllowed: this.adultAllowed(),
+      exclusionOf: (plugin, repositoryUrl) => this.plugins.exclusionOf(plugin, repositoryUrl),
     });
     this.datastore.setObject(KNOWN_PLUGINS_KEY, plan.known);
     if (plan.install.length > 0 || plan.skipped.length > 0) {
@@ -926,7 +942,7 @@ export class ExtensionUpdater {
     this.emit('extension:updateCheckFinished', result);
     // Begin downloading eligible updates in the background immediately so
     // installation does not have to wait for sequential fetches.
-    const eligible = updates.filter((u) => !u.ignored);
+    const eligible = updates.filter((u) => !u.ignored && (!u.turnedOff || currentSettings.updateTurnedOff));
     if (eligible.length > 0) {
       this.prefetchUpdates(eligible);
     }
@@ -1230,7 +1246,9 @@ export class ExtensionUpdater {
        * presses deliberately, against an operation that is about to download
        * archives anyway.
        */
-      const known = (await this.checkForUpdates()).updates;
+      const known = (await this.checkForUpdates()).updates.filter(
+        (u) => !u.turnedOff || this.getSettings().updateTurnedOff
+      );
       const ignored = this.getIgnoredUpdates();
       // Skip updates that are ignored unless explicitly passed
       targets = known

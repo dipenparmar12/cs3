@@ -231,6 +231,12 @@ export interface RegionAffectedRepository {
   name: string;
 }
 
+/** The languages these regions cover, or null for all of them. */
+function wantedLanguageSet(regions: RegionId[]): Set<string> | null {
+  const wanted = wantedLanguages(regions);
+  return wanted && new Set(wanted.map((code) => normaliseLanguage(code) ?? code));
+}
+
 export class BootstrapService {
   private datastore: DatastoreManager;
   /**
@@ -559,6 +565,9 @@ export class BootstrapService {
       return;
     }
 
+    const wanted = wantedLanguageSet(this.storedRegions()!);
+    this.plugins.separateLanguageOff((plugin) => !wanted || speaksAny(plugin.language, wanted));
+
     const completed = this.datastore.getInt(KEY_BOOTSTRAP_DONE, 0);
     if (completed >= BOOTSTRAP_VERSION) {
       this.progress = { phase: 'done', installed: 0, failed: 0, total: 0 };
@@ -688,6 +697,9 @@ export class BootstrapService {
       const entry = findOfficialRepository(url);
       if (entry) already.add(entry.rawRepoUrl);
     }
+    for (const repo of OFFICIAL_REPOSITORIES) {
+      if (this.plugins.repositoryExclusion(repo.rawRepoUrl)) already.add(repo.rawRepoUrl);
+    }
     return planRegionalSetup(OFFICIAL_REPOSITORIES, regions, {
       adultAllowed: this.isAdultAllowed(),
       crossRegion,
@@ -780,7 +792,9 @@ export class BootstrapService {
       );
       for (const plugin of rankStarterCandidates(listed.plugins, this.starterOptions(entry, everything))) {
         if (seen.has(plugin.internalName) || installedNow.has(plugin.internalName)) continue;
-        if (this.plugins.isExcludedByViewer(plugin.internalName)) continue;
+        // Offered all the same: a video platform, and what only a language kept off.
+        const why = this.plugins.exclusionOf(plugin, listed.repositoryUrl);
+        if (why && why !== 'video-platform' && why !== 'language') continue;
         seen.add(plugin.internalName);
         extensions.push({
           internalName: plugin.internalName,
@@ -863,7 +877,7 @@ export class BootstrapService {
       }
       if (listed.plugins.length === 0 && !entry.install) {
         // Nothing to offer: `addRepository` refuses these, and so does this.
-        this.plugins.removeRepository(listed.repositoryUrl);
+        this.plugins.removeRepository(listed.repositoryUrl, false);
         continue;
       }
       /**
@@ -894,7 +908,8 @@ export class BootstrapService {
       }
       const usable = [...picked, ...extra].filter((plugin) => {
         if (taken.has(plugin.internalName) || exclude.has(plugin.internalName)) return false;
-        if (this.plugins.isExcludedByViewer(plugin.internalName)) return false;
+        const why = this.plugins.exclusionOf(plugin, listed.repositoryUrl);
+        if (why && why !== 'language') return false;
         taken.add(plugin.internalName);
         return true;
       });
@@ -902,6 +917,13 @@ export class BootstrapService {
       plans.push({ repo: entry.repo, repositoryUrl: listed.repositoryUrl, plugins: usable });
       this.progress.total += usable.length;
     }
+    // Downloaded earlier and kept off for their language: on, now that it is chosen.
+    const wanted = wantedLanguageSet(regions);
+    const waiting = new Set(this.plugins.getLanguageOffExtensions());
+    const nowWanted = [...this.plugins.getInstalledPluginRecords().map((record) => record.meta), ...plans.flatMap((p) => p.plugins)]
+      .filter((plugin) => waiting.has(plugin.internalName) && (!wanted || speaksAny(plugin.language, wanted)))
+      .map((plugin) => plugin.internalName);
+    if (nowWanted.length > 0) this.plugins.setExtensionsEnabled(nowWanted, true);
     this.emit();
 
     let next = 0;
@@ -963,12 +985,11 @@ export class BootstrapService {
    */
   private async downloadEverything(): Promise<DownloadAllSummary> {
     const regions = this.storedRegions() ?? suggestRegions(this.locale);
-    const wanted = wantedLanguages(regions);
-    const wantedSet = wanted ? new Set(wanted.map((code) => normaliseLanguage(code) ?? code)) : null;
+    const wantedSet = wantedLanguageSet(regions);
     const allowAdult = this.isAdultAllowed();
-    const allowed = new Set(this.plugins.getDefaultOffAllowed());
     const repos = OFFICIAL_REPOSITORIES.filter(
-      (repo) => repo.verified !== false && (!repo.adult || allowAdult)
+      (repo) =>
+        repo.verified !== false && (!repo.adult || allowAdult) && !this.plugins.repositoryExclusion(repo.rawRepoUrl)
     ).sort((a, b) => Number(b.bundled === true) - Number(a.bundled === true));
 
     this.progress = {
@@ -1017,17 +1038,15 @@ export class BootstrapService {
           continue;
         }
         if (Number(plugin.status) === 0 || isAdultPlugin(plugin)) continue;
-        if (this.plugins.isExcludedByViewer(plugin.internalName)) continue;
-        if (extensionHeldOff(plugin, allowed)) {
-          summary.defaultOff += 1;
-          continue;
-        }
+        const why = this.plugins.exclusionOf(plugin, listed.repositoryUrl);
+        if (why === 'video-platform') summary.defaultOff += 1;
+        if (why && why !== 'language') continue;
         items.push({ plugin, repositoryUrl: listed.repositoryUrl });
         if (wantedSet && !speaksAny(plugin.language, wantedSet)) off.push(plugin.internalName);
       }
     }
     // Off before queued, so none of them answers a search in the meantime.
-    if (off.length > 0) this.plugins.setExtensionsEnabled(off, false);
+    if (off.length > 0) this.plugins.setOffForLanguage(off);
     if (items.length > 0) this.services?.enqueueInstalls(items);
     summary.queued = items.length;
     summary.queuedOff = off.length;

@@ -1,15 +1,25 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Download, RotateCcw, ShieldOff } from 'lucide-react';
-import { Button, DataTable, type DataColumn } from '../ui';
+import { Button, Chip, DataTable, type DataColumn } from '../ui';
 import type { SitePlugin } from '../../types/plugin';
-import type { ExcludedEntry, ExcludedReason } from './excludedModel';
+import { excludedGroup, type ExcludedEntry, type ExcludedGroup, type ExcludedReason } from './excludedModel';
 
 const REASON_LABELS: Record<ExcludedReason, string> = {
-  disabled: 'Turned off',
-  uninstalled: 'Uninstalled',
-  'bulk-excluded': 'Skipped by bulk install',
+  disabled: 'You turned it off',
+  uninstalled: 'You uninstalled it',
+  'bulk-excluded': 'You excluded it',
+  removed: 'You removed it',
+  language: 'Another language',
   'default-off': 'Video platform, off by default',
 };
+
+const GROUPS: ReadonlyArray<{ id: ExcludedGroup; label: string; note: string }> = [
+  { id: 'yours', label: 'Your choices', note: 'Bulk and automatic actions skip everything here.' },
+  { id: 'language', label: 'Other languages', note: 'Downloaded, and off until you add the language or turn one on.' },
+  { id: 'default-off', label: 'Video platforms', note: 'Off until you turn one on.' },
+];
+
+const BACK_LABEL: Partial<Record<ExcludedReason, string>> = { uninstalled: 'Include', 'bulk-excluded': 'Include', removed: 'Add back' };
 
 const KIND_LABELS = {
   repository: 'Repository',
@@ -18,8 +28,8 @@ const KIND_LABELS = {
 } as const;
 
 /**
- * Everything the viewer turned off, uninstalled or left out of a bulk install,
- * as one table: search across columns, filter by kind or reason, sort, choose
+ * Everything the viewer turned off, removed or excluded, with what the app
+ * itself keeps off one press away, as one table: search across columns, filter by kind or reason, sort, choose
  * columns, and tick rows (Select all, Invert) to put them back together.
  */
 export const ExcludedTab: React.FC<{
@@ -28,6 +38,11 @@ export const ExcludedTab: React.FC<{
   onRestore: (entries: ExcludedEntry[]) => Promise<void> | void;
   onReinstall: (plugin: SitePlugin, repositoryUrl: string) => void;
 }> = ({ entries, busy, onRestore, onReinstall }) => {
+  const [group, setGroup] = useState<ExcludedGroup>('yours');
+  const count = (id: ExcludedGroup) => entries.filter((e) => excludedGroup(e) === id).length;
+  // The viewer's own list always; the app's only while it holds something.
+  const groups = GROUPS.filter((g) => g.id === 'yours' || count(g.id) > 0);
+  const shown = groups.find((g) => g.id === group) ?? GROUPS[0]!;
   const columns = useMemo<DataColumn<ExcludedEntry>[]>(
     () => [
       { id: 'name', label: 'Name', locked: true, value: (e) => e.name },
@@ -62,7 +77,7 @@ export const ExcludedTab: React.FC<{
               disabled={busy !== null}
               onClick={() => void onRestore([e])}
             >
-              {e.reason === 'disabled' || e.reason === 'default-off' ? 'Turn on' : 'Include'}
+              {BACK_LABEL[e.reason] ?? 'Turn on'}
             </Button>
           </span>
         ),
@@ -77,8 +92,8 @@ export const ExcludedTab: React.FC<{
         <ShieldOff size={20} aria-hidden />
         <strong>No excluded items</strong>
         <p>
-          Repositories, extensions, and providers you turn off, uninstall, or skip during bulk
-          install appear here so bulk actions never undo your choices.
+          What you turn off, uninstall or exclude is listed here, and bulk and automatic actions
+          leave it alone.
         </p>
       </div>
     );
@@ -86,10 +101,21 @@ export const ExcludedTab: React.FC<{
 
   return (
     <div className="ext-excluded ext-excluded--table">
+      <div className="ext-excluded__summary">
+        {groups.length > 1
+          ? groups.map((g) => (
+              <Chip key={g.id} size="compact" selected={g.id === shown.id} count={count(g.id)} onClick={() => setGroup(g.id)}>
+                {g.label}
+              </Chip>
+            ))
+          : null}
+        <span>{shown.note}</span>
+      </div>
       <DataTable
+        key={shown.id}
         name="hidden-items"
-        noun="hidden items"
-        rows={entries}
+        noun="excluded items"
+        rows={entries.filter((e) => excludedGroup(e) === shown.id)}
         rowKey={(e) => e.key}
         columns={columns}
         selectable

@@ -1202,6 +1202,10 @@
 }
 
 .ext-excluded__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0;
   font-size: 0.78rem;
   color: var(--text-subtle);

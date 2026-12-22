@@ -790,7 +790,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
                     iconOnly
                     icon={Trash2}
                     aria-label={`Remove ${repositoryKey(url)}`}
-                    title="Remove from your list (installed extensions stay until you uninstall them)"
+                    title="Remove it and uninstall its extensions"
                     onClick={() => onRemove(url)}
                   />
                 ),

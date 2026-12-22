@@ -38,6 +38,8 @@ export interface CatalogState {
   uninstalledExtensions: string[];
   /** Extensions explicitly unchecked/excluded from bulk install. */
   bulkExcludedExtensions: string[];
+  languageOffExtensions: string[];
+  removedRepositories: string[];
   /** Video platforms the viewer turned on (`utils/defaultOff.ts`). */
   defaultOffAllowed: string[];
   /** How far loading had got at the last read (`ExtensionLoadNotice` follows it live). */
@@ -53,6 +55,8 @@ const EMPTY: CatalogState = {
   official: [],
   uninstalledExtensions: [],
   bulkExcludedExtensions: [],
+  languageOffExtensions: [],
+  removedRepositories: [],
   defaultOffAllowed: [],
   progress: null,
   loading: true,
@@ -64,6 +68,8 @@ const LOADING_REFRESH_MS = 4_000;
 
 const KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
 const KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
+const KEY_LANGUAGE_OFF_EXTENSIONS = 'cs3_language_off_extensions';
+const KEY_REMOVED_REPOSITORIES = 'cs3_removed_repositories';
 
 export function useExtensionCatalog() {
   const [state, setState] = useState<CatalogState>(EMPTY);
@@ -88,7 +94,7 @@ export function useExtensionCatalog() {
     }
 
     try {
-      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded, defaultOffAllowed] = await Promise.all([
+      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded, defaultOffAllowed, languageOff, removed] = await Promise.all([
         api.getProviderTree(),
         api.getInstalledRepositories(),
         api.getInstalledPlugins(),
@@ -96,6 +102,8 @@ export function useExtensionCatalog() {
         api.getObject<string[]>(KEY_UNINSTALLED_EXTENSIONS, []),
         api.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, []),
         api.getObject<string[]>(DEFAULT_OFF_ALLOWED_KEY, []),
+        api.getObject<string[]>(KEY_LANGUAGE_OFF_EXTENSIONS, []),
+        api.getObject<string[]>(KEY_REMOVED_REPOSITORIES, []),
       ]);
 
       if (!alive.current || revision.current !== request) return;
@@ -106,6 +114,8 @@ export function useExtensionCatalog() {
         official: official ?? [],
         uninstalledExtensions: Array.isArray(uninstalled) ? uninstalled : [],
         bulkExcludedExtensions: Array.isArray(bulkExcluded) ? bulkExcluded : [],
+        languageOffExtensions: Array.isArray(languageOff) ? languageOff : [],
+        removedRepositories: Array.isArray(removed) ? removed : [],
         defaultOffAllowed: Array.isArray(defaultOffAllowed) ? defaultOffAllowed : [],
         progress: treeResponse?.progress ?? null,
         loading: false,

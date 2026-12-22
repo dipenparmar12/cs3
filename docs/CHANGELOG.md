@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `23:24` **feat(extensions)** : what you exclude stays excluded from every bulk and automatic action; "Update all" asks about what is turned off, with a setting for the default; "Hidden" is now "Excluded".
+- `23:24` **fix(extensions)** : a removed repository no longer returns after a change of region, and can be added back; a language added later turns on what setup had kept off for it.
 - `23:02` **fix(player)** : CloudStream no longer stays above other apps when the player is minimised; a video in mpv keeps its picture in the corner.
 - `22:56` **feat(live)** : what is on now and next, for a playlist that names a programme guide.
 - `22:56` **fix(player)** : the station name no longer covers the picture of an HLS stream that does not declare its video.

@@ -33,11 +33,12 @@
 import type { SitePlugin } from '../../src/types/plugin';
 
 export type ExtensionJobRequest =
-  | { kind: 'install'; plugin: SitePlugin; repositoryUrl: string }
-  | { kind: 'update'; internalName: string; name?: string }
+  /** `bulk`: part of an action on many, so what the viewer excluded is skipped, asked when it starts. */
+  | { kind: 'install'; plugin: SitePlugin; repositoryUrl: string; bulk?: boolean }
+  | { kind: 'update'; internalName: string; name?: string; bulk?: boolean }
   | { kind: 'uninstall'; internalName: string; name?: string }
   | { kind: 'addRepository'; url: string; name?: string }
-  | { kind: 'installRepository'; url: string; name?: string; limit?: number };
+  | { kind: 'installRepository'; url: string; name?: string; limit?: number; bulk?: boolean };
 
 export type ExtensionJobKind = ExtensionJobRequest['kind'];
 export type ExtensionJobScope = 'updates' | 'other';

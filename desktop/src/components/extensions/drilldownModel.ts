@@ -196,11 +196,11 @@ export type ExtensionStatus =
   | 'Nothing on'
   | 'Unavailable'
   | 'Not installed'
-  | 'Left out'
+  | 'Excluded'
   | 'Off by default';
 
 export function extensionStatus(line: ExtensionLine): ExtensionStatus {
-  if (!line.entry) return line.leftOut ? 'Left out' : line.heldOff ? 'Off by default' : 'Not installed';
+  if (!line.entry) return line.leftOut ? 'Excluded' : line.heldOff ? 'Off by default' : 'Not installed';
   const { extension, providers } = line.entry;
   if (extension.unavailableReason) return 'Unavailable';
   if (line.heldOff) return 'Off by default';
@@ -253,14 +253,18 @@ export function planExtensionBulk(lines: readonly ExtensionLine[]): {
   turnOff: string[];
   /** Picked rows a bulk Install or Turn on passes by because they are off by default. */
   heldOff: number;
+  /** Picked rows a bulk Install passes by because the viewer excluded them. */
+  excluded: number;
 } {
   const install: ExtensionLine[] = [];
   const turnOn: string[] = [];
   const turnOff: string[] = [];
   let heldOff = 0;
+  let excluded = 0;
   for (const line of lines) {
     if (!line.entry) {
-      if (line.heldOff) heldOff++;
+      if (line.leftOut) excluded++;
+      else if (line.heldOff) heldOff++;
       else install.push(line);
       continue;
     }
@@ -269,7 +273,7 @@ export function planExtensionBulk(lines: readonly ExtensionLine[]): {
     else if (line.entry.extension.enabled === false) turnOn.push(name);
     else turnOff.push(name);
   }
-  return { install, turnOn, turnOff, heldOff };
+  return { install, turnOn, turnOff, heldOff, excluded };
 }
 
 /** The same for sources: Turn on passes by a video platform's sources. */

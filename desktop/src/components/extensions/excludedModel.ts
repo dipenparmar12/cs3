@@ -2,7 +2,12 @@ import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 
 export type ExcludedEntityKind = 'repository' | 'extension' | 'provider';
 /** `default-off`: a video platform the viewer has not turned on (`utils/defaultOff.ts`). */
-export type ExcludedReason = 'disabled' | 'uninstalled' | 'bulk-excluded' | 'default-off';
+export type ExcludedReason = 'disabled' | 'uninstalled' | 'bulk-excluded' | 'removed' | 'default-off' | 'language';
+
+/** Whose choice a row is. Only the viewer's own count as what they excluded. */
+export type ExcludedGroup = 'yours' | 'language' | 'default-off';
+export const excludedGroup = (entry: ExcludedEntry): ExcludedGroup =>
+  entry.reason === 'language' || entry.reason === 'default-off' ? entry.reason : 'yours';
 
 export interface ExcludedEntry {
   key: string;
@@ -20,11 +25,27 @@ export function buildExcludedEntries(input: {
   tree: readonly ProviderTreeRepository[];
   uninstalledExtensions: readonly string[];
   bulkExcludedExtensions: readonly string[];
+  /** Turned off by setup because they speak none of the chosen languages. */
+  languageOffExtensions?: readonly string[];
+  removedRepositories?: readonly string[];
   catalogListings?: ReadonlyMap<string, SitePlugin[] | null>;
   repositoryNames?: ReadonlyMap<string, string>;
 }): ExcludedEntry[] {
   const entries: ExcludedEntry[] = [];
   const installedSet = new Set<string>();
+  const languageOff = new Set(input.languageOffExtensions ?? []);
+
+  for (const url of input.removedRepositories ?? []) {
+    entries.push({
+      key: `removed:${url}`,
+      entityKind: 'repository',
+      reason: 'removed',
+      appliesTo: 'Automatic adding',
+      id: url,
+      name: input.repositoryNames?.get(url) ?? url,
+      repositoryUrl: url,
+    });
+  }
 
   for (const repo of input.tree) {
     if (repo.enabled === false) {
@@ -45,7 +66,7 @@ export function buildExcludedEntries(input: {
         entries.push({
           key: `ext:${ext.internalName}`,
           entityKind: 'extension',
-          reason: ext.defaultOff ? 'default-off' : 'disabled',
+          reason: ext.defaultOff ? 'default-off' : languageOff.has(ext.internalName) ? 'language' : 'disabled',
           appliesTo: 'Search, activation & bulk install',
           id: ext.internalName,
           name: ext.name || ext.internalName,

@@ -161,6 +161,8 @@ Related faults:
 - With the setting off, an automatic run updates nothing that is turned off; with it on, it does.
 - After a region change, a removed repository is still removed.
 
+**Built 2026-12-22.** The rule is `exclusionOf` in `electron/cs3/exclusions.ts`; `exclusions.test.mts` runs every reason against every install, update and region path. In the app: Update all unticked updated one extension and left two turned-off ones at their version; ticked, both were updated and stayed off; one turned back on caught up by itself; a removed repository showed as one row and came back with "Add back". Adding it back installs nothing until asked. **Older lists:** at the first start setup's switches are told apart once (never installed, or in a language not chosen): 631 of 633 on the test profile. An extension the viewer turned off in a language they had not chosen counts as setup's.
+
 ### 4.4 Automatic fallback and reuse, 4.5 Random search
 
 Now in the [provider search plan](./2026-12-22-provider-search-plan.md), with a mix of reliable, random, fitting, recent and new providers in place of a random pick.

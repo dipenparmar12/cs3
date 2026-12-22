@@ -275,7 +275,7 @@ export const ExtensionsTable: React.FC<{
             return (
               <span className="ext-status">
                 {l.leftOut ? (
-                  <Badge title="Bulk installs skip it; Install still works">Left out</Badge>
+                  <Badge title="Bulk installs skip it; Install still works">Excluded</Badge>
                 ) : l.heldOff ? (
                   <Badge title="A video platform: bulk installs skip it until you install or turn it on yourself">Off by default</Badge>
                 ) : null}
@@ -371,6 +371,7 @@ export const ExtensionsTable: React.FC<{
           return (
             <>
               {plan.heldOff > 0 ? <span className="dt__muted">{heldOffNote(plan.heldOff)}</span> : null}
+              {plan.excluded > 0 ? <span className="dt__muted">{plan.excluded} excluded, skipped by Install.</span> : null}
               {plan.install.length > 0 ? (
                 <Button
                   size="compact"
@@ -399,7 +400,7 @@ export const ExtensionsTable: React.FC<{
                     clear();
                   }}
                 >
-                  Leave out {toLeaveOut.length}
+                  Exclude {toLeaveOut.length}
                 </Button>
               ) : null}
               {toInclude.length > 0 ? (

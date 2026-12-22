@@ -59,6 +59,7 @@ function fakePlugins(options: PluginsOptions) {
   const present = options.present ?? new Set<string>();
 
   const plugins = {
+    exclusionOf: () => null,
     getInstalledRepositories: () => options.repositories,
     getInstalledPluginRecords: () => options.installed,
     fetchRepository: async (url: string) => {
