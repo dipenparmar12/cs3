@@ -29,8 +29,10 @@ import { describeError } from '../../src/utils/errors.ts';
  * - **It can be switched off**, and says what it costs. Someone on a metered
  *   connection should not have to discover this by watching their data go.
  *
- * Prefetch never upgrades to a wider search. Its source count reflects
- * candidates, not verified playback. Actual links stay in the source cache.
+ * When the page's own provider has nothing, a few others are asked, so an empty
+ * page fills itself before Play (`browsing`: 18 providers or 45 s, six at a
+ * time, stopping at a good source and when the page is left). The next episode
+ * never does. The source count reflects candidates, not verified playback. Actual links stay in the source cache.
  */
 
 /** How long a detail page must stay open before its sources are worth fetching. */
@@ -155,17 +157,8 @@ export class SourcePrefetcher {
         {
           signal: controller.signal,
           urgent: !request.background,
-          /**
-           * The one caller that must not widen itself.
-           *
-           * Opening a detail page is not a commitment to watch — the same
-           * reason this whole module waits `SETTLE_MS`, declines on a cache
-           * hit and runs one at a time. An empty scoped answer here escalating
-           * into a fan-out across every provider and every torrent indexer
-           * would turn paging through six titles into six of those, for
-           * nobody. Pressing Play widens for real, and that is soon enough.
-           */
-          autoWiden: false,
+          autoWiden: !request.background,
+          browsing: true,
         }
       );
 

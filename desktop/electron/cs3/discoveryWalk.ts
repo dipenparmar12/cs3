@@ -60,37 +60,35 @@ export function planSourceDiscovery(input: {
     if (continuation) return !answer;
     return input.refresh || !answer || answer.outcome === 'sources';
   });
-  const { initial, maximum } = discoveryBudget(ranked.length, input.concurrency);
+  const { maximum } = discoveryBudget(ranked.length, input.concurrency);
   const automatic = continuation ? continuation === 'auto' : !input.exhaustive;
   const limit = typeof continuation === 'number' ? continuation : automatic ? maximum : ranked.length;
-  // A saved address can be refreshed directly. Give it a chance before a
-  // single catalogue RPC, including in an explicit exhaustive search.
-  // In the routes' own order, not the ranking's: the opened page first, then
-  // its merged copies, then the other rows the search screen showed it from.
-  // That order is evidence about this work; the ranking (dealt afresh each
-  // time by default) is not.
+  // Known addresses keep the routes' own order, not the ranking's: the opened
+  // page first, then its merged copies, then the other rows the search screen
+  // showed it from. That order is evidence about this work; the ranking (dealt
+  // afresh each time by default) is not. Three others go along with the first
+  // three, because sites that show a title often share its dead links.
   const eligible = new Set(ranked);
-  const known = [...routes.keys()].filter((name) => eligible.has(name));
-  const names = [...new Set([
-    ...(input.selected ? [input.selected] : []),
-    ...input.played.filter((name) => routes.has(name)),
-    ...known,
+  const opened = input.selected && eligible.has(input.selected) ? [input.selected] : [];
+  const rest = (names: string[]) => [...new Set(names)].filter((name) => eligible.has(name) && !opened.includes(name));
+  const known = rest([...input.played.filter((name) => routes.has(name)), ...routes.keys()]);
+  const others = rest([
     ...input.played,
     ...ranked.filter((name) => answers.get(name)?.outcome === 'sources'),
     ...ranked,
-  ])].filter((name) => eligible.has(name));
+  ]).filter((name) => !routes.has(name));
+  const group = [...opened, ...known.slice(0, FROM_EACH), ...others.slice(0, FROM_EACH)];
   return {
-    names,
-    /** Always asked. Known addresses also get a head start on everybody else. */
-    first: known.length ? Math.min(known.length, initial) : initial,
-    headStartMs: known.length ? HEAD_START_MS : 0,
+    names: [...group, ...known.slice(FROM_EACH), ...others.slice(FROM_EACH)],
+    /** Asked first and together, whatever one of them finds. */
+    first: group.length,
     automatic,
     limit,
   };
 }
 
-/** How long known addresses may stay silent before the others are asked too. */
-const HEAD_START_MS = 8_000;
+/** The first to be asked: so many that showed the title, and so many others. */
+const FROM_EACH = 3;
 
 export type WalkStop = 'finished' | 'verified' | 'budget' | 'cancelled';
 
@@ -112,8 +110,6 @@ export function walkDiscovery(options: {
   names: string[];
   /** The first so many are asked whatever has been found by then. */
   first: number;
-  /** While those are still answering, how long the others wait for them. */
-  headStartMs?: number;
   lanes: number;
   ask: (name: string) => Promise<void>;
   /** True once nobody else needs to be asked. */
@@ -123,12 +119,10 @@ export function walkDiscovery(options: {
   now: () => number;
   signal?: AbortSignal;
 }): Promise<WalkOutcome> {
-  const { names, first, headStartMs = 0, lanes, now, signal } = options;
+  const { names, first, now, signal } = options;
   const started = now();
   const asked: string[] = [];
   let running = 0;
-  /** Known addresses still to answer, while the others wait for them. */
-  let held = headStartMs > 0 ? Math.min(first, names.length) : 0;
   const stop = (): WalkStop | undefined => {
     if (signal?.aborted) return 'cancelled';
     if (asked.length === names.length) return 'finished';
@@ -142,26 +136,19 @@ export function walkDiscovery(options: {
       const stoppedBy = stop();
       if (stoppedBy) {
         if (running > 0) return;
-        clearTimeout(headStart);
         resolve({ stoppedBy, asked, remaining: names.slice(asked.length) });
         return;
       }
-      if (running >= lanes || (held > 0 && asked.length >= first)) return;
-      const known = asked.length < first;
+      if (running >= options.lanes) return;
       const name = names[asked.length];
       asked.push(name);
       running++;
       options.ask(name).then(() => {
         running--;
-        if (known && held > 0) held--;
         next();
       }).catch(reject);
       next();
     };
-    const headStart = held > 0 ? setTimeout(() => {
-      held = 0;
-      next();
-    }, headStartMs) : undefined;
     next();
   });
 }

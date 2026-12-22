@@ -110,6 +110,63 @@ test('a title that was left is stopped a little later, and keeps what its site h
   assert.equal(third.rows[0], 1, 'the link it had given is listed when the title is opened again');
 });
 
+test('an open page whose site has nothing asks a few others, and Play all of them', async (t) => {
+  const { content, plugins, runtime, asked } = await app(t);
+  plugins.setSearchConcurrency(4);
+  const answerSearches = async () => {
+    for (const call of asked('providerSearch', true)) runtime.say({ id: call.id, ok: true, result: { json: JSON.stringify({ ok: true, results: [] }) } });
+    await settle();
+  };
+  const page = content.getSources(film, undefined, { urgent: true, browsing: true });
+  await settle();
+  runtime.say({ id: asked('providerLoadLinks', true)[0].id, ok: true, result: nothing });
+  await settle();
+  assert.equal(asked('providerSearch', true).length, 3, 'three at a time');
+  for (let i = 0; i < 8; i++) await answerSearches();
+  assert.equal((await page).walk?.stoppedBy, 'budget');
+  assert.equal(asked('providerSearch', true).length, 18);
+
+  const play = content.getSources(film, undefined, { urgent: true });
+  for (let i = 0; i < 4; i++) { await settle(); await answerSearches(); }
+  await play;
+  assert.equal(new Set(asked('providerSearch', true).map((call) => String(call.params.providers))).size, 19);
+  assert.equal(asked('providerSearch', true).length, 19, 'each of them once');
+});
+
+test('Play lifts the limits of the search its page is still running', async (t) => {
+  const { content, runtime, asked } = await app(t);
+  const page = content.getSources(film, undefined, { urgent: true, browsing: true });
+  await settle();
+  runtime.say({ id: asked('providerLoadLinks', true)[0].id, ok: true, result: nothing });
+  await settle();
+  const play = content.getSources(film, undefined, { urgent: true });
+  for (let i = 0; i < 12; i++) {
+    for (const call of asked('providerSearch', true)) runtime.say({ id: call.id, ok: true, result: { json: JSON.stringify({ ok: true, results: [] }) } });
+    await settle();
+  }
+  await Promise.all([page, play]);
+  assert.equal(asked('providerSearch', true).length, 19, 'one search, everybody once');
+});
+
+test('a site that stays silent for 8 seconds no longer holds up the others, and its answer still counts', async (t) => {
+  const { content, runtime, asked } = await app(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rows: number[] = [];
+  content.getSources(film, (progress) => rows.push(progress.results.length), { urgent: true, browsing: true }).catch(() => {});
+  await settle();
+  t.mock.timers.tick(7_900);
+  await settle();
+  assert.equal(asked('providerSearch', true).length, 0);
+  t.mock.timers.tick(100);
+  await settle();
+  assert.ok(asked('providerSearch', true).length > 0);
+  const [own, ...again] = asked('providerLoadLinks', true);
+  assert.equal(again.length, 0, 'it is not asked a second time');
+  runtime.say({ id: own.id, ok: true, result: { json: JSON.stringify({ ok: true, links: [{ source: 'Site 1', name: 'Film 1080p', url: 'https://cdn.example/film.mkv', quality: 1080, type: 'VIDEO' }] }) } });
+  await settle();
+  assert.equal(rows.at(-1), 1);
+});
+
 const nothing = { json: JSON.stringify({ ok: true, links: [] }) };
 
 test('an episode list is read once, and again only for an episode it does not have', async (t) => {

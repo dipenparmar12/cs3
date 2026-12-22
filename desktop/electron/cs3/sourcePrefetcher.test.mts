@@ -6,17 +6,17 @@ import { SourcePrefetcher, type PrefetchState } from './sourcePrefetcher.ts';
 const request = { mediaUrl: 'cs3ext://Studio/film', season: 1, episode: 2 };
 const enabled = { getBool: () => true } as never;
 
-test('prefetch publishes only scope-checked counts and never widens or sends raw rows', async (t) => {
+test('prefetch publishes only scope-checked counts and never sends raw rows', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const states: PrefetchState[] = [];
   let runs = 0;
   const prefetch = new SourcePrefetcher({
     hasFreshSources: () => true,
     peekCachedSources: () => [{ infoHash: 'expired' }, { infoHash: 'disabled' }],
-    getSources: async (query: SourceQuery, progress: (p: unknown) => void, options: { autoWiden: boolean }) => {
+    getSources: async (query: SourceQuery, progress: (p: unknown) => void, options: { browsing: boolean }) => {
       ++runs;
       assert.deepEqual(query, request);
-      assert.equal(options.autoWiden, false);
+      assert.equal(options.browsing, true);
       const sources = [{ infoHash: 'eligible' }];
       progress({ results: sources, settled: 1, totalRelevant: 1 });
       return { sources, fromCache: true };
@@ -38,10 +38,10 @@ test('prefetch publishes only scope-checked counts and never widens or sends raw
 
 test('the open page is waited for; the next episode is not, yet', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const urgent: unknown[] = [];
+  const asked: unknown[] = [];
   const prefetch = new SourcePrefetcher({
-    getSources: async (_query: SourceQuery, _progress: unknown, options: { urgent?: boolean }) => {
-      urgent.push(options.urgent);
+    getSources: async (_query: SourceQuery, _progress: unknown, options: { urgent?: boolean; autoWiden?: boolean }) => {
+      asked.push([options.urgent, options.autoWiden]);
       return { sources: [] };
     },
   } as unknown as ContentService, enabled);
@@ -49,7 +49,7 @@ test('the open page is waited for; the next episode is not, yet', async (t) => {
   t.mock.timers.tick(1500);
   prefetch.schedule({ ...request, episode: 3, background: true });
   t.mock.timers.tick(1500);
-  assert.deepEqual(urgent, [true, false]);
+  assert.deepEqual(asked, [[true, true], [false, false]]);
 });
 
 test('a cancelled run cannot clear a newer prefetch for the same episode', async (t) => {
