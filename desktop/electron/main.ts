@@ -2617,6 +2617,7 @@ app.whenReady().then(async () => {
     run: async () => {
       await Promise.all([
         binaryDownloader.warmSystemProbes(),
+        dropDeadPlayer(),
         pluginManager.getSidecar().getProvisioner().warmJavaProbe(),
       ]);
       await refreshFfmpegOptionSupport();
@@ -4358,20 +4359,20 @@ ipcMain.handle('components:getStatus', async () => {
     const mediaReady = Boolean(binaries.ffmpeg && binaries.ffprobe);
     const downloadReady = Boolean(binaries.aria2 && binaries.ytdlp);
     const runtimeReady = Boolean(runtime.ready);
-
     /**
-     * The native engine is deliberately not counted here.
-     *
-     * `missingCount` drives a "components missing" prompt, and mpv is optional
-     * by design — someone who only watches H.264 web releases never needs it,
-     * and nagging them into a 32 MB download to clear a warning badge would be
-     * asking for bandwidth to fix a problem they do not have. `binaries.mpv` is
-     * still reported so a screen that wants to show its state can.
+     * The high-performance player is recommended, not required: a missing one
+     * counts where the app can install it itself, and stops counting once
+     * reminders are turned off.
      */
+    const player = dependencyManager.getSnapshot().items.find((item) => item.id === 'mpv');
+    const playerSettled =
+      binaries.mpv || !player?.canInstallInApp || !dependencyManager.getReminderPrefs().enabled;
+
     let missingCount = 0;
     if (!runtimeReady) missingCount++;
     if (!downloadReady) missingCount++;
     if (!mediaReady) missingCount++;
+    if (!playerSettled) missingCount++;
 
     return {
       ok: true,
@@ -4383,6 +4384,7 @@ ipcMain.handle('components:getStatus', async () => {
         runtime: runtimeReady,
         downloads: downloadReady,
         media: mediaReady,
+        player: binaries.mpv,
       },
     };
   } catch (error) {
@@ -5274,6 +5276,13 @@ ipcMain.handle('mpv:setViewport', (event, sessionId: string, bounds: MpvViewport
   return true;
 });
 
+/** The app's own mpv goes when it cannot start: no film is handed to it, and Settings offers it again. */
+async function dropDeadPlayer(): Promise<void> {
+  if (!(await binaryDownloader.discardDeadMpv())) return;
+  playbackEngine.invalidateCapabilityCache();
+  dependencyManager.refresh();
+}
+
 ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
   const revision = resetMpvSurface();
   let handle: string | undefined;
@@ -5295,6 +5304,7 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
       source: 'mpv',
       message: result.error ?? 'The native engine could not open this source.',
     });
+    void dropDeadPlayer();
   }
   return result;
 });
@@ -5667,9 +5677,7 @@ ipcMain.handle('mpv:setPolicy', async (_, policy: NativeEngineCapability['policy
 /**
  * Installs mpv on demand.
  *
- * Kept out of `binary:setupAll` on purpose — see `setupMpv`. It is the largest
- * download the app makes and it is only worth making for someone who actually
- * meets the streams that need it.
+ * Kept out of `binary:setupAll`; see `setupMpv`.
  */
 ipcMain.handle('binary:setupMpv', async () => {
   try {

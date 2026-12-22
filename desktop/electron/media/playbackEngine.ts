@@ -645,7 +645,7 @@ export class PlaybackEngine {
     resolvedUrl: string,
     inspection: Pick<InspectionResult, 'transport' | 'drm' | 'latencyMs' | 'segmentsUnread'> & { metadata: MediaMetadata },
     host: HostEncodeCapability,
-    request: Pick<PlaybackStreamRequest, 'preferredAudioLanguage' | 'preferredAudioIndex'>,
+    request: Pick<PlaybackStreamRequest, 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'>,
   ): SourceCapabilityModel {
     const measured = inspection.metadata;
     const audioOnly = this.compatibility && inspection.transport === 'progressive' &&
@@ -658,7 +658,7 @@ export class PlaybackEngine {
       this.capabilities,
       host,
       inspection.drm,
-      this.deps.nativeEngine(),
+      request.avoidNativeEngine ? undefined : this.deps.nativeEngine(),
       request.preferredAudioLanguage,
       request.preferredAudioIndex
     );

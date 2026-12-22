@@ -6,9 +6,9 @@ import type { OptionalDependencyId } from '../types/dependencies';
 import { Button } from './ui';
 
 /**
- * Non-blocking optional tools selector.
+ * Non-blocking picker for the recommended tools.
  *
- * Lets the viewer pick individual or all missing optional dependencies and
+ * Lets the viewer pick individual or all missing tools, ticked to begin with, and
  * start downloading them in the background. Pressing "Download in background"
  * queues the selected tools in the main-process DependencyManager and closes
  * this dialog immediately so the viewer can keep browsing or watching.
@@ -123,7 +123,7 @@ export const BinarySetupModal: React.FC<BinarySetupModalProps> = ({
       >
         <header className="modal__head">
           <h3 id="binary-setup-title">
-            <Download size={17} /> Optional download &amp; playback tools
+            <Download size={17} /> Recommended tools
           </h3>
           <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={onClose} aria-label="Close" />
         </header>
@@ -131,7 +131,7 @@ export const BinarySetupModal: React.FC<BinarySetupModalProps> = ({
         <p className="binary-setup__blurb">
           {allReady
             ? 'Every downloadable tool is already installed or being set up in the background.'
-            : 'Choose which optional tools to download in the background. Everything else in CloudStream stays usable right away — no need to wait.'}
+            : 'Downloaded in the background while you use the app. Without them some videos lose sound or quality, and some downloads fail.'}
         </p>
 
         {installableMissing.length > 1 && (

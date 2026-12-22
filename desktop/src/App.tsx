@@ -487,9 +487,16 @@ export const App: React.FC = () => {
     const unsubBinary = window.cloudstream?.onBinarySetupProgress?.(() => {
       void refreshMissingComponents();
     });
+    // A running install reports several times a second; the count only moves when a tool becomes ready.
+    let ready: number | undefined;
+    const unsubTools = window.cloudstream?.onDependenciesChanged?.(({ activeCount, readyCount }) => {
+      if (activeCount === 0 || readyCount !== ready) void refreshMissingComponents();
+      ready = readyCount;
+    });
     return () => {
       unsubRuntime?.();
       unsubBinary?.();
+      unsubTools?.();
     };
   }, [refreshMissingComponents]);
 
@@ -3045,6 +3052,7 @@ export const App: React.FC = () => {
                     key={settingsVisit}
                     hasBinaries={hasBinaries}
                     onOpenBinarySetup={() => setIsBinaryModalOpen(true)}
+                    missingComponentCount={missingComponents}
                     initialTab={settingsTab}
                   />
                 </ErrorBoundary>

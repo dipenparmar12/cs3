@@ -1327,7 +1327,7 @@ export interface CloudStreamElectronAPI {
     missingCount: number;
     runtime: SystemRuntimeStatus;
     binaries: { aria2: boolean; ytdlp: boolean; ffmpeg: boolean; ffprobe: boolean; mpv: boolean };
-    suites: { runtime: boolean; downloads: boolean; media: boolean };
+    suites: { runtime: boolean; downloads: boolean; media: boolean; player: boolean };
   }>;
   checkBinaries: () => Promise<{
     aria2: boolean;
@@ -1354,7 +1354,7 @@ export interface CloudStreamElectronAPI {
     name: 'aria2c' | 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'mpv'
   ) => Promise<{ ok: boolean; version?: string; path?: string; error?: string }>;
   removeBinary: (
-    name: 'aria2c' | 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'media' | 'downloads' | 'all'
+    name: 'aria2c' | 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'mpv' | 'media' | 'downloads' | 'all'
   ) => Promise<{ ok: boolean }>;
   setupAria2: () => Promise<{ ok: boolean; message: string }>;
   setupYtDlp: () => Promise<{ ok: boolean; message: string }>;

@@ -10,6 +10,7 @@ import {
   Square,
   Loader2,
   Info,
+  MonitorPlay,
   MoreHorizontal,
   Pause,
   Play,
@@ -47,6 +48,10 @@ function formatBinaryDetail(res: ToolResolution | undefined, fallbackInstalled: 
   return `${originLabel(res.origin)} (${res.path})`;
 }
 
+/** The parts of the app this page checks, installs and removes. */
+const SUITE_KEYS = ['runtime', 'downloads', 'media', 'player'] as const;
+type SuiteKey = (typeof SUITE_KEYS)[number];
+
 export interface ComponentSuiteState {
   runtime: SystemRuntimeStatus | null;
   binaries: {
@@ -64,6 +69,7 @@ export interface ComponentSuiteState {
     ytdlp?: { ok: boolean; version?: string; error?: string };
     ffmpeg?: { ok: boolean; version?: string; error?: string };
     ffprobe?: { ok: boolean; version?: string; error?: string };
+    mpv?: { ok: boolean; version?: string; error?: string };
   };
 }
 
@@ -74,9 +80,7 @@ export const UnifiedComponentManager: React.FC = () => {
     tests: {},
   });
 
-  const [selected, setSelected] = useState<Set<'runtime' | 'downloads' | 'media'>>(
-    new Set(['runtime', 'downloads', 'media'])
-  );
+  const [selected, setSelected] = useState<Set<SuiteKey>>(new Set(SUITE_KEYS));
 
   const [activeProgress, setActiveProgress] = useState<{
     component: string;
@@ -145,7 +149,7 @@ export const UnifiedComponentManager: React.FC = () => {
     });
     if (next) {
       setReminderPrefs(next);
-      flash(enabled ? 'Optional tool reminders enabled.' : 'Optional tool reminders turned off.');
+      flash(enabled ? 'Reminders about missing tools are on.' : 'Reminders about missing tools are off.');
     }
   };
 
@@ -234,7 +238,7 @@ export const UnifiedComponentManager: React.FC = () => {
     };
   }, [refreshStatus]);
 
-  const toggleSelect = (key: 'runtime' | 'downloads' | 'media') => {
+  const toggleSelect = (key: SuiteKey) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -244,11 +248,7 @@ export const UnifiedComponentManager: React.FC = () => {
   };
 
   const toggleSelectAll = () => {
-    if (selected.size === 3) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(['runtime', 'downloads', 'media']));
-    }
+    setSelected(new Set(selected.size === SUITE_KEYS.length ? [] : SUITE_KEYS));
   };
 
   const toggleDisclosure = (key: string) => {
@@ -257,7 +257,7 @@ export const UnifiedComponentManager: React.FC = () => {
 
   // --- Actions ---
 
-  const handleTestComponent = async (key: 'runtime' | 'downloads' | 'media') => {
+  const handleTestComponent = async (key: SuiteKey) => {
     setBusyMap((prev) => ({ ...prev, [key]: true }));
     try {
       if (key === 'runtime') {
@@ -290,6 +290,10 @@ export const UnifiedComponentManager: React.FC = () => {
         }));
         const ok = ffmpeg?.ok && ffprobe?.ok;
         flash(ok ? 'Media components verified and operational.' : 'Some media components missing.');
+      } else {
+        const mpv = await window.cloudstream?.testBinary?.('mpv');
+        setSuiteState((prev) => ({ ...prev, tests: { ...prev.tests, mpv } }));
+        flash(mpv?.ok ? 'The high-performance player works.' : 'The high-performance player is missing.');
       }
     } catch (err: any) {
       flash('Testing failed: ' + (err?.message || 'Unknown error'));
@@ -300,14 +304,10 @@ export const UnifiedComponentManager: React.FC = () => {
   };
 
   const handleTestAll = async () => {
-    await Promise.all([
-      handleTestComponent('runtime'),
-      handleTestComponent('downloads'),
-      handleTestComponent('media'),
-    ]);
+    await Promise.all(SUITE_KEYS.map((key) => handleTestComponent(key)));
   };
 
-  const handleInstallComponent = async (key: 'runtime' | 'downloads' | 'media') => {
+  const handleInstallComponent = async (key: SuiteKey) => {
     if (busyMap[key]) return;
     setBusyMap((prev) => ({ ...prev, [key]: true }));
 
@@ -329,6 +329,11 @@ export const UnifiedComponentManager: React.FC = () => {
       } else if (key === 'media') {
         await installDeps(['ffmpeg']);
         flash('Downloading FFmpeg & FFprobe in the background — you can keep using the app.');
+      } else if (playerDep && !playerDep.canInstallInApp) {
+        flash(playerDep.installHint ?? 'Install mpv with your package manager.');
+      } else {
+        await installDeps(['mpv']);
+        flash('Downloading the high-performance player in the background — you can keep using the app.');
       }
     } catch (err: any) {
       flash('Installation failed: ' + (err?.message || 'Error occurred'));
@@ -356,7 +361,7 @@ export const UnifiedComponentManager: React.FC = () => {
     }
   };
 
-  const handleRemoveComponent = async (key: 'runtime' | 'downloads' | 'media') => {
+  const handleRemoveComponent = async (key: SuiteKey) => {
     if (busyMap[key]) return;
     setBusyMap((prev) => ({ ...prev, [key]: true }));
 
@@ -370,6 +375,9 @@ export const UnifiedComponentManager: React.FC = () => {
       } else if (key === 'media') {
         await window.cloudstream?.removeBinary?.('media');
         flash('Media component binaries removed.');
+      } else {
+        await window.cloudstream?.removeBinary?.('mpv');
+        flash('The high-performance player was removed.');
       }
     } catch (err: any) {
       flash('Removal failed: ' + (err?.message || 'Error'));
@@ -383,6 +391,8 @@ export const UnifiedComponentManager: React.FC = () => {
   const isRuntimeReady = Boolean(suiteState.runtime?.ready);
   const isDownloadsReady = Boolean(suiteState.binaries?.aria2 && suiteState.binaries?.ytdlp);
   const isMediaReady = Boolean(suiteState.binaries?.ffmpeg && suiteState.binaries?.ffprobe);
+  const isPlayerReady = Boolean(suiteState.binaries?.mpv);
+  const playerDep = depItems.find((d) => d.id === 'mpv');
 
   const origins = suiteState.binaries?.origins;
   const runtimeIsSystemJava = suiteState.runtime?.javaOrigin === 'system';
@@ -397,20 +407,19 @@ export const UnifiedComponentManager: React.FC = () => {
   const mediaHasAppManaged =
     origins?.ffmpeg?.origin === 'app-managed' || origins?.ffprobe?.origin === 'app-managed';
 
-  const readyCount = (isRuntimeReady ? 1 : 0) + (isDownloadsReady ? 1 : 0) + (isMediaReady ? 1 : 0);
-  const totalCount = 3;
-  const anyMissing = readyCount < totalCount;
+  const missing = [isRuntimeReady, isDownloadsReady, isMediaReady, isPlayerReady].filter((ready) => !ready).length;
+  const anyMissing = missing > 0;
   const downloadsDepBusy = depItems.some(
     (d) => (d.id === 'aria2c' || d.id === 'yt-dlp') && isDependencyBusy(d.state)
   );
   const mediaDepBusy = depItems.some((d) => d.id === 'ffmpeg' && isDependencyBusy(d.state));
-  const isAnyBusy = Object.values(busyMap).some(Boolean) || downloadsDepBusy || mediaDepBusy;
+  const playerDepBusy = Boolean(playerDep && isDependencyBusy(playerDep.state));
+  const isAnyBusy = Object.values(busyMap).some(Boolean) || downloadsDepBusy || mediaDepBusy || playerDepBusy;
 
   const activeBackgroundDeps = depItems.filter(
     (d) => isDependencyBusy(d.state) || d.state === 'paused' || d.state === 'failed'
   );
 
-  type SuiteKey = 'runtime' | 'downloads' | 'media';
   type TestLine = { name: string; result: { ok: boolean; version?: string; error?: string } | undefined };
 
   /*
@@ -427,6 +436,8 @@ export const UnifiedComponentManager: React.FC = () => {
     icon: React.ReactNode;
     ready: boolean;
     readyLabel: string;
+    /** What a part that is not ready says; the others need setting up. */
+    missingLabel?: string;
     installLabel: string;
     canRemove: boolean;
     removeLabel: string;
@@ -548,14 +559,42 @@ export const UnifiedComponentManager: React.FC = () => {
           {origins?.ffprobe?.skippedSystemReason && (
             <div className="component-row__muted">Skipped system ffprobe: {origins.ffprobe.skippedSystemReason}</div>
           )}
-          {origins?.mpv && (
-            <div>mpv (native player): <strong>{formatBinaryDetail(origins.mpv, Boolean(suiteState.binaries?.mpv))}</strong></div>
+        </>
+      ),
+    },
+    {
+      key: 'player',
+      title: 'High-performance player',
+      purpose: 'Plays 4K, HDR and surround sound at full quality.',
+      hint: (
+        <>
+          <strong>mpv</strong>, which decodes with your graphics card. Only the videos the built-in
+          player would have to convert are opened with it.
+        </>
+      ),
+      icon: <MonitorPlay size={18} />,
+      ready: isPlayerReady,
+      readyLabel:
+        origins?.mpv?.origin === 'system'
+          ? 'Ready · uses mpv on your system'
+          : origins?.mpv?.origin === 'bundled'
+            ? 'Ready · included with the app'
+            : 'Ready',
+      missingLabel: 'Recommended · not installed',
+      installLabel: playerDep && !playerDep.canInstallInApp ? 'How to install' : 'Install',
+      canRemove: origins?.mpv?.origin === 'app-managed',
+      removeLabel: 'Remove the app’s copy',
+      tests: suiteState.tests.mpv ? [{ name: 'mpv', result: suiteState.tests.mpv }] : [],
+      details: (
+        <>
+          <div>mpv: <strong>{formatBinaryDetail(origins?.mpv, isPlayerReady)}</strong></div>
+          {origins?.mpv?.skippedSystemReason && (
+            <div className="component-row__muted">Skipped system mpv: {origins.mpv.skippedSystemReason}</div>
           )}
         </>
       ),
     },
   ];
-  const missing = totalCount - readyCount;
 
   return (
     <div className="component-manager">
@@ -689,8 +728,8 @@ export const UnifiedComponentManager: React.FC = () => {
           <h3 className="setting-group__head">Parts of the app</h3>
           <div className="component-list__bulk">
             <button type="button" className="component-list__select-all" onClick={toggleSelectAll}>
-              {selected.size === 3 ? <CheckSquare size={15} /> : <Square size={15} />}
-              Select all ({selected.size}/3)
+              {selected.size === SUITE_KEYS.length ? <CheckSquare size={15} /> : <Square size={15} />}
+              Select all ({selected.size}/{SUITE_KEYS.length})
             </button>
             {!anyMissing && (
               <Button
@@ -731,7 +770,7 @@ export const UnifiedComponentManager: React.FC = () => {
                   <span className="setting-row__description">{suite.purpose}</span>
                   <span className={`component-row__state${suite.ready ? ' component-row__state--ok' : ' component-row__state--warn'}`}>
                     {suite.ready ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
-                    {suite.ready ? suite.readyLabel : 'Needs setting up'}
+                    {suite.ready ? suite.readyLabel : suite.missingLabel ?? 'Needs setting up'}
                   </span>
                 </div>
                 <div className="component-row__actions">
@@ -822,7 +861,7 @@ export const UnifiedComponentManager: React.FC = () => {
             <>
               <div className="setting-row">
                 <div className="setting-row__label">
-                  <span className="setting-row__title">Remind me about missing optional tools</span>
+                  <span className="setting-row__title">Remind me about missing tools</span>
                   <span className="setting-row__description">
                     Shows a quiet reminder after a while if optional download or playback tools are still uninstalled. Never interrupts playback.
                   </span>
@@ -831,7 +870,7 @@ export const UnifiedComponentManager: React.FC = () => {
                   <Switch
                     checked={reminderPrefs.enabled}
                     onChange={(checked) => void handleToggleReminders(checked)}
-                    label="Remind me about missing optional tools"
+                    label="Remind me about missing tools"
                   />
                 </div>
               </div>
@@ -841,7 +880,7 @@ export const UnifiedComponentManager: React.FC = () => {
                   <div className="setting-row__label">
                     <span className="setting-row__title">Reminder frequency</span>
                     <span className="setting-row__description">
-                      How long to wait before suggesting uninstalled optional tools again.
+                      How long to wait before recommending missing tools again.
                     </span>
                   </div>
                   <div className="setting-row__control component-reminder-controls">

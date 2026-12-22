@@ -415,8 +415,8 @@ export interface PlaybackStreamRequest {
    */
   preferredAudioIndex?: number;
   /**
-   * Never route to mpv: the viewer pressed "Play in this window" on the native
-   * engine. The stream is converted for the built-in player instead.
+   * Never route to mpv: the viewer pressed "Play in this window", mpv could not
+   * open the stream, or it is a trailer. The built-in player gets it instead.
    */
   avoidNativeEngine?: boolean;
 }
