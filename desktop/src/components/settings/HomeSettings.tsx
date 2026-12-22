@@ -179,7 +179,7 @@ export const HomeSettings: React.FC = () => {
             <>
               <Loader2 size={12} className="spin" /> Checking catalogues…
             </>
-          ) : current ? (
+          ) : current && (technical || currentStatus !== 'healthy') ? (
             <span className={`home-settings__status home-settings__status--${currentStatus}`}>
               {STATUS_LABEL[currentStatus]}
               {technical && current.health?.latencyMs !== undefined && currentStatus !== 'unavailable'
@@ -216,16 +216,18 @@ export const HomeSettings: React.FC = () => {
             );
           })}
         </Select>
-        <Button
-          size="compact"
-          variant="ambient"
-          icon={RefreshCw}
-          loading={checking}
-          onClick={() => void load(true)}
-          disabled={checking}
-        >
-          {checking ? 'Checking…' : 'Check again'}
-        </Button>
+        {(checking || (current && currentStatus !== 'healthy')) && (
+          <Button
+            size="compact"
+            variant="ambient"
+            icon={RefreshCw}
+            loading={checking}
+            onClick={() => void load(true)}
+            disabled={checking}
+          >
+            {checking ? 'Checking…' : 'Check again'}
+          </Button>
+        )}
       </SettingRow>
 
       {message && (

@@ -67,12 +67,11 @@ export const AppearanceSettings: React.FC = () => {
         <SettingRow
           label="Transparency"
           description="How much the navigation and floating panels let the colour behind them through."
+          unavailable={isClassic && 'Only with the Modern style.'}
           note={
-            isClassic
-              ? 'Only with the Modern style.'
-              : resolved.materialDegraded
-                ? `Showing as ${resolved.material}: your system asks for less transparency.`
-                : undefined
+            resolved.materialDegraded
+              ? `Showing as ${resolved.material}: your system asks for less transparency.`
+              : undefined
           }
           keywords="transparency blur glass modern reduced opaque"
         >

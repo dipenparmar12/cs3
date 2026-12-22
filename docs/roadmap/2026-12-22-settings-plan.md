@@ -182,7 +182,7 @@ Low fidelity: these fix what is on screen and what each control does, not colour
    +------------------------------------------------------------------------+
 ```
 
-On their own tabs, Shortcuts and About show everything, as today.
+On their own tabs, Shortcuts and About show everything, as today. Built 2026-12-22 with Support as a line that opens too: its buttons already stand at the top of All settings.
 
 ### 5.3 One tab
 

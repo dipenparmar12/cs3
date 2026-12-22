@@ -1,26 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useFlash } from '../utils/useFlash';
-import {
-  Cpu,
-  Download,
-  CheckCircle2,
-  AlertCircle,
-  Trash2,
-  CheckSquare,
-  Square,
-  Loader2,
-  Info,
-  MonitorPlay,
-  MoreHorizontal,
-  Pause,
-  Play,
-  RotateCcw,
-  ShieldCheck,
-  X,
-  Zap,
-  Wrench,
-} from 'lucide-react';
-import { InfoHint } from './settings/InfoHint';
+import { AlertCircle, Loader2, MoreHorizontal, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react';
+import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
 import { Button, Menu, Select, Switch } from './ui';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import type { SystemRuntimeStatus, RuntimeProgress } from '../../electron/cs3/runtimeProvisioner';
@@ -80,8 +61,6 @@ export const UnifiedComponentManager: React.FC = () => {
     tests: {},
   });
 
-  const [selected, setSelected] = useState<Set<SuiteKey>>(new Set(SUITE_KEYS));
-
   const [activeProgress, setActiveProgress] = useState<{
     component: string;
     step: string;
@@ -91,7 +70,6 @@ export const UnifiedComponentManager: React.FC = () => {
   } | null>(null);
 
   const [busyMap, setBusyMap] = useState<Record<string, boolean>>({});
-  const [openDisclosures, setOpenDisclosures] = useState<Record<string, boolean>>({});
   const [preferBundled, setPreferBundled] = useState(false);
   const [envOverride, setEnvOverride] = useState(false);
   const [reminderPrefs, setReminderPrefs] = useState<DependencyReminderPrefs | null>(null);
@@ -102,7 +80,6 @@ export const UnifiedComponentManager: React.FC = () => {
     pause: pauseDep,
     resume: resumeDep,
     cancel: cancelDep,
-    retry: retryDep,
   } = useDependencies();
   const { message: statusMessage, flash: setStatusMessage } = useFlash<string>(4000);
 
@@ -238,23 +215,6 @@ export const UnifiedComponentManager: React.FC = () => {
     };
   }, [refreshStatus]);
 
-  const toggleSelect = (key: SuiteKey) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    setSelected(new Set(selected.size === SUITE_KEYS.length ? [] : SUITE_KEYS));
-  };
-
-  const toggleDisclosure = (key: string) => {
-    setOpenDisclosures((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
   // --- Actions ---
 
   const handleTestComponent = async (key: SuiteKey) => {
@@ -305,6 +265,7 @@ export const UnifiedComponentManager: React.FC = () => {
 
   const handleTestAll = async () => {
     await Promise.all(SUITE_KEYS.map((key) => handleTestComponent(key)));
+    flash('Checked. Anything that does not work is listed first.');
   };
 
   const handleInstallComponent = async (key: SuiteKey) => {
@@ -350,17 +311,6 @@ export const UnifiedComponentManager: React.FC = () => {
     }
   };
 
-  const handleInstallSelected = async () => {
-    if (selected.size === 0) {
-      flash('Please select at least one component to install.');
-      return;
-    }
-
-    for (const key of selected) {
-      await handleInstallComponent(key);
-    }
-  };
-
   const handleRemoveComponent = async (key: SuiteKey) => {
     if (busyMap[key]) return;
     setBusyMap((prev) => ({ ...prev, [key]: true }));
@@ -387,6 +337,15 @@ export const UnifiedComponentManager: React.FC = () => {
     }
   };
 
+  /**
+   * The app's own copy goes first: installing leaves a part that is there
+   * alone, so "Reinstall" on its own did nothing at all.
+   */
+  const handleReinstall = async (key: SuiteKey) => {
+    await handleRemoveComponent(key);
+    await handleInstallComponent(key);
+  };
+
   // Status summaries
   const isRuntimeReady = Boolean(suiteState.runtime?.ready);
   const isDownloadsReady = Boolean(suiteState.binaries?.aria2 && suiteState.binaries?.ytdlp);
@@ -407,8 +366,6 @@ export const UnifiedComponentManager: React.FC = () => {
   const mediaHasAppManaged =
     origins?.ffmpeg?.origin === 'app-managed' || origins?.ffprobe?.origin === 'app-managed';
 
-  const missing = [isRuntimeReady, isDownloadsReady, isMediaReady, isPlayerReady].filter((ready) => !ready).length;
-  const anyMissing = missing > 0;
   const downloadsDepBusy = depItems.some(
     (d) => (d.id === 'aria2c' || d.id === 'yt-dlp') && isDependencyBusy(d.state)
   );
@@ -416,24 +373,24 @@ export const UnifiedComponentManager: React.FC = () => {
   const playerDepBusy = Boolean(playerDep && isDependencyBusy(playerDep.state));
   const isAnyBusy = Object.values(busyMap).some(Boolean) || downloadsDepBusy || mediaDepBusy || playerDepBusy;
 
-  const activeBackgroundDeps = depItems.filter(
-    (d) => isDependencyBusy(d.state) || d.state === 'paused' || d.state === 'failed'
-  );
+  const activeBackgroundDeps = depItems.filter((d) => isDependencyBusy(d.state) || d.state === 'paused');
 
   type TestLine = { name: string; result: { ok: boolean; version?: string; error?: string } | undefined };
 
   /*
-   * One row per part of the app, in words a viewer can use: what it is for,
-   * whether it is ready, and the two things you can do about it. Removing a
-   * copy and the technical detail (paths, versions, where each came from) are
-   * one step further, in the row's ⋯ menu, because they are repair tools.
+   * One row per part of the app, in words a viewer can use. A part that needs
+   * something stands on the page with the button that fixes it; the rest are
+   * behind one line. Paths, versions and where each came from are in the ⓘ.
    */
   const suites: Array<{
     key: SuiteKey;
     title: string;
     purpose: string;
     hint: React.ReactNode;
-    icon: React.ReactNode;
+    keywords: string;
+    /** The background installs this part is made of. */
+    deps: OptionalDependencyId[];
+    busy: boolean;
     ready: boolean;
     readyLabel: string;
     /** What a part that is not ready says; the others need setting up. */
@@ -454,7 +411,9 @@ export const UnifiedComponentManager: React.FC = () => {
           process. Includes OpenJDK 21, the DEX compatibility layer and the provider bridge.
         </>
       ),
-      icon: <Cpu size={18} />,
+      keywords: 'java runtime engine sidecar cs3',
+      deps: [],
+      busy: false,
       ready: isRuntimeReady,
       readyLabel: runtimeIsSystemJava
         ? 'Ready · uses your system Java'
@@ -476,7 +435,7 @@ export const UnifiedComponentManager: React.FC = () => {
             </strong>
           </div>
           {suiteState.runtime?.skippedSystemJavaReason && (
-            <div className="component-row__muted">
+            <div className="component-part__muted">
               Skipped system Java: {suiteState.runtime.skippedSystemJavaReason}
             </div>
           )}
@@ -501,7 +460,9 @@ export const UnifiedComponentManager: React.FC = () => {
           <strong>yt-dlp</strong> extracts streams from pages that need it.
         </>
       ),
-      icon: <Zap size={18} />,
+      keywords: 'aria2 aria2c yt-dlp downloader',
+      deps: ['aria2c', 'yt-dlp'],
+      busy: downloadsDepBusy,
       ready: isDownloadsReady,
       readyLabel: downloadsAllSystem ? 'Ready · uses tools on your system' : 'Ready',
       installLabel: 'Install',
@@ -515,11 +476,11 @@ export const UnifiedComponentManager: React.FC = () => {
         <>
           <div>aria2c: <strong>{formatBinaryDetail(origins?.aria2c, Boolean(suiteState.binaries?.aria2))}</strong></div>
           {origins?.aria2c?.skippedSystemReason && (
-            <div className="component-row__muted">Skipped system aria2c: {origins.aria2c.skippedSystemReason}</div>
+            <div className="component-part__muted">Skipped system aria2c: {origins.aria2c.skippedSystemReason}</div>
           )}
           <div>yt-dlp: <strong>{formatBinaryDetail(origins?.['yt-dlp'], Boolean(suiteState.binaries?.ytdlp))}</strong></div>
           {origins?.['yt-dlp']?.skippedSystemReason && (
-            <div className="component-row__muted">Skipped system yt-dlp: {origins['yt-dlp'].skippedSystemReason}</div>
+            <div className="component-part__muted">Skipped system yt-dlp: {origins['yt-dlp'].skippedSystemReason}</div>
           )}
         </>
       ),
@@ -535,7 +496,9 @@ export const UnifiedComponentManager: React.FC = () => {
           play with sound.
         </>
       ),
-      icon: <Wrench size={18} />,
+      keywords: 'ffmpeg ffprobe codec sound',
+      deps: ['ffmpeg'],
+      busy: mediaDepBusy,
       ready: isMediaReady,
       readyLabel: mediaAllSystem
         ? 'Ready · uses tools on your system'
@@ -553,11 +516,11 @@ export const UnifiedComponentManager: React.FC = () => {
         <>
           <div>ffmpeg: <strong>{formatBinaryDetail(origins?.ffmpeg, Boolean(suiteState.binaries?.ffmpeg))}</strong></div>
           {origins?.ffmpeg?.skippedSystemReason && (
-            <div className="component-row__muted">Skipped system ffmpeg: {origins.ffmpeg.skippedSystemReason}</div>
+            <div className="component-part__muted">Skipped system ffmpeg: {origins.ffmpeg.skippedSystemReason}</div>
           )}
           <div>ffprobe: <strong>{formatBinaryDetail(origins?.ffprobe, Boolean(suiteState.binaries?.ffprobe))}</strong></div>
           {origins?.ffprobe?.skippedSystemReason && (
-            <div className="component-row__muted">Skipped system ffprobe: {origins.ffprobe.skippedSystemReason}</div>
+            <div className="component-part__muted">Skipped system ffprobe: {origins.ffprobe.skippedSystemReason}</div>
           )}
         </>
       ),
@@ -572,7 +535,9 @@ export const UnifiedComponentManager: React.FC = () => {
           player would have to convert are opened with it.
         </>
       ),
-      icon: <MonitorPlay size={18} />,
+      keywords: 'mpv 4k hdr gpu',
+      deps: ['mpv'],
+      busy: playerDepBusy,
       ready: isPlayerReady,
       readyLabel:
         origins?.mpv?.origin === 'system'
@@ -580,7 +545,7 @@ export const UnifiedComponentManager: React.FC = () => {
           : origins?.mpv?.origin === 'bundled'
             ? 'Ready · included with the app'
             : 'Ready',
-      missingLabel: 'Recommended · not installed',
+      missingLabel: 'Recommended, not installed',
       installLabel: playerDep && !playerDep.canInstallInApp ? 'How to install' : 'Install',
       canRemove: origins?.mpv?.origin === 'app-managed',
       removeLabel: 'Remove the app’s copy',
@@ -589,326 +554,243 @@ export const UnifiedComponentManager: React.FC = () => {
         <>
           <div>mpv: <strong>{formatBinaryDetail(origins?.mpv, isPlayerReady)}</strong></div>
           {origins?.mpv?.skippedSystemReason && (
-            <div className="component-row__muted">Skipped system mpv: {origins.mpv.skippedSystemReason}</div>
+            <div className="component-part__muted">Skipped system mpv: {origins.mpv.skippedSystemReason}</div>
           )}
         </>
       ),
     },
   ];
 
-  return (
-    <div className="component-manager">
-      {/* The answer first: is anything wrong, and the one press that fixes it. */}
-      <section className={`component-summary${anyMissing ? ' component-summary--warn' : ''}`}>
-        {anyMissing ? (
-          <AlertCircle size={22} className="component-summary__icon" />
-        ) : (
-          <CheckCircle2 size={22} className="component-summary__icon" />
-        )}
-        <div className="component-summary__text">
-          <strong>
-            {anyMissing
-              ? `${missing} part${missing > 1 ? 's' : ''} of the app need${missing > 1 ? '' : 's'} setting up`
-              : 'Everything the app needs is ready'}
-          </strong>
-          <span>
-            CloudStream uses what is already on your computer first, and downloads only what is
-            missing, into its own folder.
-          </span>
-        </div>
-        <div className="component-summary__actions">
+  const failedTests = (suite: (typeof suites)[number]) => suite.tests.filter((line) => !line.result?.ok);
+  const attention = suites.filter((suite) => !suite.ready || failedTests(suite).length > 0);
+  const working = suites.filter((suite) => !attention.includes(suite));
+  const missing = attention.filter((suite) => !suite.ready);
+
+  const partRow = (suite: (typeof suites)[number]) => {
+    const busy = Boolean(busyMap[suite.key]) || suite.busy;
+    const problem =
+      failedTests(suite).map((line) => `${line.name}: ${line.result?.error ?? 'does not run'}`).join(' ') ||
+      depItems.find((dep) => suite.deps.includes(dep.id) && dep.state === 'failed')?.error;
+    return (
+      <SettingRow
+        key={suite.key}
+        label={suite.title}
+        description={suite.purpose}
+        keywords={suite.keywords}
+        hint={
+          <>
+            {suite.hint}
+            <span className="component-part__details">{suite.details}</span>
+          </>
+        }
+        note={
+          attention.includes(suite) ? (
+            <span className="component-part__problem">
+              <AlertCircle size={13} aria-hidden />{' '}
+              {problem ?? `${suite.missingLabel ?? 'Not installed'}. ${suite.purpose}`}
+            </span>
+          ) : suite.tests.length > 0 ? (
+            `Works: ${suite.tests.map((line) => `${line.name} ${line.result?.version?.match(/\d[\w.]*/)?.[0] ?? ''}`.trim()).join(', ')}`
+          ) : (
+            suite.readyLabel
+          )
+        }
+      >
+        {!suite.ready && (
           <Button
             size="compact"
-            variant={anyMissing ? 'ambient' : 'default'}
-            icon={ShieldCheck}
-            onClick={handleTestAll}
-            disabled={isAnyBusy}
-            title="Checks each part runs, without downloading anything"
+            variant="prominent"
+            loading={busy}
+            disabled={busy}
+            onClick={() => void handleInstallComponent(suite.key)}
           >
-            Check everything
+            {suite.installLabel}
           </Button>
-          {anyMissing && (
-            <Button
-              size="compact"
-              variant="prominent"
-              icon={Download}
-              loading={isAnyBusy}
-              onClick={handleInstallSelected}
-              disabled={isAnyBusy || selected.size === 0}
-            >
-              Set up selected
-            </Button>
-          )}
-        </div>
-      </section>
+        )}
+        {suite.ready && suite.canRemove && (
+          <Menu
+            label={`More for ${suite.title}`}
+            items={[
+              {
+                label: 'Reinstall',
+                icon: RotateCcw,
+                disabled: busy,
+                onSelect: () => void handleReinstall(suite.key),
+              },
+              {
+                label: suite.removeLabel,
+                icon: Trash2,
+                tone: 'danger' as const,
+                separatorBefore: true,
+                disabled: busy,
+                onSelect: () => void handleRemoveComponent(suite.key),
+              },
+            ]}
+            trigger={(props) => (
+              <Button {...props} size="compact" variant="ambient" iconOnly icon={MoreHorizontal} aria-label={`More for ${suite.title}`} />
+            )}
+          />
+        )}
+      </SettingRow>
+    );
+  };
 
+  /** What is installed is not known yet: say nothing rather than "missing". */
+  const known = suiteState.runtime !== null && suiteState.binaries !== null;
+
+  return (
+    <SettingGroup
+      title="Parts of the app"
+      description="CloudStream uses what is already on your computer first, and downloads only what is missing, into its own folder."
+      keywords="setup repair components install missing engine binaries parts"
+    >
       {statusMessage && (
-        <div className="component-manager__status" role="status">
+        <div className="settings__flash" role="status">
           {statusMessage}
         </div>
       )}
 
       {activeProgress && (
-        <div className="component-progress" role="progressbar" aria-valuenow={activeProgress.percent} aria-valuemin={0} aria-valuemax={100}>
-          <div className="component-progress__line">
-            <span>
+        <div className="component-bg-job">
+          <div className="component-bg-job__head">
+            <span className="component-bg-job__title">
               <Loader2 size={14} className="spin" /> {activeProgress.message}
             </span>
             <strong>{activeProgress.percent}%</strong>
           </div>
-          <div className="component-progress__track">
+          <div className="component-progress__track" role="progressbar" aria-valuenow={activeProgress.percent} aria-valuemin={0} aria-valuemax={100}>
             <div className="component-progress__bar" style={{ width: `${Math.max(5, activeProgress.percent)}%` }} />
           </div>
         </div>
       )}
 
-      {activeBackgroundDeps.length > 0 && (
-        <section className="setting-group component-bg-jobs" aria-live="polite">
-          <header className="setting-group__header">
-            <h3 className="setting-group__head">Background setup activity</h3>
-          </header>
-          <div className="setting-group__body">
-            {activeBackgroundDeps.map((dep) => {
-              const busy = isDependencyBusy(dep.state);
-              return (
-                <div key={dep.id} className="component-bg-job">
-                  <div className="component-bg-job__head">
-                    <div className="component-bg-job__title">
-                      {busy ? <Loader2 size={14} className="spin" /> : dep.state === 'failed' ? <AlertCircle size={14} /> : <Pause size={14} />}
-                      <strong>{dep.title}</strong>
-                      <span className="component-row__muted">({dep.technicalName}) · {stateLabel(dep.state)}</span>
-                    </div>
-                    <div className="component-bg-job__actions">
-                      {busy && (
-                        <>
-                          <Button size="compact" variant="ambient" icon={Pause} onClick={() => void pauseDep(dep.id)}>
-                            Pause
-                          </Button>
-                          <Button size="compact" variant="ambient" icon={X} onClick={() => void cancelDep(dep.id)}>
-                            Cancel
-                          </Button>
-                        </>
-                      )}
-                      {dep.state === 'paused' && (
-                        <>
-                          <Button size="compact" variant="prominent" icon={Play} onClick={() => void resumeDep(dep.id)}>
-                            Resume
-                          </Button>
-                          <Button size="compact" variant="ambient" icon={X} onClick={() => void cancelDep(dep.id)}>
-                            Cancel
-                          </Button>
-                        </>
-                      )}
-                      {dep.state === 'failed' && dep.canInstallInApp && (
-                        <Button size="compact" variant="prominent" icon={RotateCcw} onClick={() => void retryDep(dep.id)}>
-                          Retry
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                  {(busy || dep.state === 'paused') && (
-                    <div className="component-progress__track" role="progressbar" aria-valuenow={dep.percent} aria-valuemin={0} aria-valuemax={100}>
-                      <div className="component-progress__bar" style={{ width: `${Math.max(4, dep.percent)}%` }} />
-                    </div>
-                  )}
-                  <div className="component-row__muted">
-                    {dep.state === 'failed'
-                      ? dep.error || 'Installation failed.'
-                      : [dep.statusMessage, dep.speedFormatted, dep.etaFormatted].filter(Boolean).join(' · ')}
-                  </div>
-                </div>
-              );
-            })}
+      {activeBackgroundDeps.map((dep) => {
+        const busy = isDependencyBusy(dep.state);
+        return (
+          <div key={dep.id} className="component-bg-job" aria-live="polite">
+            <div className="component-bg-job__head">
+              <div className="component-bg-job__title">
+                {busy ? <Loader2 size={14} className="spin" /> : <Pause size={14} />}
+                <strong>{dep.title}</strong>
+                <span className="setting-row__note">({dep.technicalName}) · {stateLabel(dep.state)}</span>
+              </div>
+              <div className="component-bg-job__actions">
+                {busy ? (
+                  <Button size="compact" variant="ambient" icon={Pause} onClick={() => void pauseDep(dep.id)}>
+                    Pause
+                  </Button>
+                ) : (
+                  <Button size="compact" variant="prominent" icon={Play} onClick={() => void resumeDep(dep.id)}>
+                    Resume
+                  </Button>
+                )}
+                <Button size="compact" variant="ambient" icon={X} onClick={() => void cancelDep(dep.id)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+            <div className="component-progress__track" role="progressbar" aria-valuenow={dep.percent} aria-valuemin={0} aria-valuemax={100}>
+              <div className="component-progress__bar" style={{ width: `${Math.max(4, dep.percent)}%` }} />
+            </div>
+            <div className="setting-row__note">
+              {[dep.statusMessage, dep.speedFormatted, dep.etaFormatted].filter(Boolean).join(' · ')}
+            </div>
           </div>
-        </section>
-      )}
+        );
+      })}
 
-      <section className="setting-group">
-        <header className="setting-group__header component-list__head">
-          <h3 className="setting-group__head">Parts of the app</h3>
-          <div className="component-list__bulk">
-            <button type="button" className="component-list__select-all" onClick={toggleSelectAll}>
-              {selected.size === SUITE_KEYS.length ? <CheckSquare size={15} /> : <Square size={15} />}
-              Select all ({selected.size}/{SUITE_KEYS.length})
-            </button>
-            {!anyMissing && (
+      {known && attention.map(partRow)}
+
+      <SettingFold
+        label={
+          !known
+            ? 'Reading what is installed…'
+            : attention.length === 0
+              ? 'Everything is installed'
+              : `${working.length} more part${working.length === 1 ? ' is' : 's are'} installed`
+        }
+        storageKey="parts"
+        rows
+        action={
+          <>
+            {known && missing.length > 1 && (
               <Button
                 size="compact"
-                variant="ambient"
-                icon={Download}
-                loading={isAnyBusy}
-                onClick={handleInstallSelected}
-                disabled={isAnyBusy || selected.size === 0}
+                disabled={isAnyBusy}
+                onClick={async () => {
+                  for (const suite of missing) await handleInstallComponent(suite.key);
+                }}
               >
-                Reinstall selected
+                Install all {missing.length}
               </Button>
             )}
-          </div>
-        </header>
-        <div className="setting-group__body">
-          {suites.map((suite) => (
-            <div key={suite.key} className="component-row">
-              <div className="component-row__main">
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={selected.has(suite.key)}
-                  aria-label={`Select ${suite.title}`}
-                  className="component-row__select"
-                  onClick={() => toggleSelect(suite.key)}
-                >
-                  {selected.has(suite.key) ? <CheckSquare size={16} /> : <Square size={16} />}
-                </button>
-                <span className="component-row__icon" aria-hidden>
-                  {suite.icon}
-                </span>
-                <div className="component-row__text">
-                  <span className="setting-row__title">
-                    {suite.title}
-                    <InfoHint label={`About ${suite.title}`}>{suite.hint}</InfoHint>
-                  </span>
-                  <span className="setting-row__description">{suite.purpose}</span>
-                  <span className={`component-row__state${suite.ready ? ' component-row__state--ok' : ' component-row__state--warn'}`}>
-                    {suite.ready ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
-                    {suite.ready ? suite.readyLabel : suite.missingLabel ?? 'Needs setting up'}
-                  </span>
-                </div>
-                <div className="component-row__actions">
-                  <Button
-                    size="compact"
-                    variant="ambient"
-                    onClick={() => void handleTestComponent(suite.key)}
-                    disabled={busyMap[suite.key]}
-                  >
-                    Check
-                  </Button>
-                  <Button
-                    size="compact"
-                    variant={suite.ready ? 'default' : 'prominent'}
-                    loading={busyMap[suite.key]}
-                    onClick={() => void handleInstallComponent(suite.key)}
-                    disabled={busyMap[suite.key]}
-                  >
-                    {suite.ready ? 'Reinstall' : suite.installLabel}
-                  </Button>
-                  <Menu
-                    label={`More for ${suite.title}`}
-                    items={[
-                      {
-                        label: openDisclosures[suite.key] ? 'Hide details' : 'Show details',
-                        icon: Info,
-                        onSelect: () => toggleDisclosure(suite.key),
-                      },
-                      ...(suite.canRemove
-                        ? [
-                            {
-                              label: suite.removeLabel,
-                              icon: Trash2,
-                              tone: 'danger' as const,
-                              separatorBefore: true,
-                              disabled: busyMap[suite.key],
-                              onSelect: () => void handleRemoveComponent(suite.key),
-                            },
-                          ]
-                        : []),
-                    ]}
-                    trigger={(props) => (
-                      <Button {...props} size="compact" variant="ambient" iconOnly icon={MoreHorizontal} aria-label={`More for ${suite.title}`} />
-                    )}
-                  />
-                </div>
-              </div>
+            <Button
+              size="compact"
+              variant="ambient"
+              onClick={() => void handleTestAll()}
+              disabled={isAnyBusy}
+              title="Checks each part runs, without downloading anything"
+            >
+              Check again
+            </Button>
+          </>
+        }
+      >
+        {known && working.map(partRow)}
+      </SettingFold>
 
-              {suite.tests.length > 0 && (
-                <ul className="component-row__tests">
-                  {suite.tests.map((line) => (
-                    <li key={line.name} className={line.result?.ok ? 'is-ok' : 'is-bad'}>
-                      {line.result?.ok ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
-                      {line.name}: {line.result?.ok ? `works (${line.result.version ?? 'version unknown'})` : line.result?.error}
-                    </li>
-                  ))}
-                </ul>
-              )}
+      <SettingRow
+        label="Use the app’s own copies"
+        level="advanced"
+        description="Normally the app uses tools already on your computer. Turn this on only if those are broken."
+        note={envOverride ? 'Controlled by CS3_PREFER_BUNDLED in the environment.' : undefined}
+        keywords="bundled system runtime prefer"
+      >
+        <Switch
+          checked={preferBundled || envOverride}
+          disabled={envOverride || isAnyBusy}
+          onChange={(checked) => void handleTogglePreferBundled(checked)}
+          label="Use the app’s own copies"
+        />
+      </SettingRow>
 
-              {openDisclosures[suite.key] && <div className="component-row__details">{suite.details}</div>}
-            </div>
-          ))}
+      <SettingRow
+        label="Remind me about missing tools"
+        level="advanced"
+        description="Shows a quiet reminder after a while if optional download or playback tools are still not installed. Never interrupts playback."
+        keywords="reminder notification"
+      >
+        <Switch
+          checked={reminderPrefs?.enabled ?? true}
+          disabled={!reminderPrefs}
+          onChange={(checked) => void handleToggleReminders(checked)}
+          label="Remind me about missing tools"
+        />
+      </SettingRow>
 
-          {/*
-            Which copy of each part runs (PRD-57). A choice about the parts
-            above, so it closes their card rather than standing alone.
-          */}
-          <div className="setting-row">
-            <div className="setting-row__label">
-              <span className="setting-row__title">Use the app’s own copies</span>
-              <span className="setting-row__description">
-                {envOverride
-                  ? 'Controlled by CS3_PREFER_BUNDLED in the environment.'
-                  : 'Normally the app uses tools already on your computer. Turn this on only if those are broken.'}
-              </span>
-            </div>
-            <div className="setting-row__control">
-              <Switch
-                checked={preferBundled || envOverride}
-                disabled={envOverride || isAnyBusy}
-                onChange={(checked) => void handleTogglePreferBundled(checked)}
-                label="Prefer bundled runtimes over system tools"
-              />
-            </div>
-          </div>
-
-          {reminderPrefs && (
-            <>
-              <div className="setting-row">
-                <div className="setting-row__label">
-                  <span className="setting-row__title">Remind me about missing tools</span>
-                  <span className="setting-row__description">
-                    Shows a quiet reminder after a while if optional download or playback tools are still uninstalled. Never interrupts playback.
-                  </span>
-                </div>
-                <div className="setting-row__control">
-                  <Switch
-                    checked={reminderPrefs.enabled}
-                    onChange={(checked) => void handleToggleReminders(checked)}
-                    label="Remind me about missing tools"
-                  />
-                </div>
-              </div>
-
-              {reminderPrefs.enabled && (
-                <div className="setting-row">
-                  <div className="setting-row__label">
-                    <span className="setting-row__title">Reminder frequency</span>
-                    <span className="setting-row__description">
-                      How long to wait before recommending missing tools again.
-                    </span>
-                  </div>
-                  <div className="setting-row__control component-reminder-controls">
-                    <Select
-                      size="compact"
-                      aria-label="Reminder frequency"
-                      value={String(reminderPrefs.intervalDays)}
-                      onChange={(e) =>
-                        void handleChangeReminderInterval(Number(e.target.value) as ReminderIntervalDays)
-                      }
-                      options={[
-                        { value: '7', label: 'Every 7 days' },
-                        { value: '14', label: 'Every 14 days' },
-                        { value: '30', label: 'Every 30 days' },
-                      ]}
-                    />
-                    {(reminderPrefs.snoozedUntil > Date.now() || reminderPrefs.suppressedIds.length > 0) && (
-                      <Button size="compact" variant="ambient" onClick={() => void handleResetReminders()}>
-                        Reset schedule
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </section>
-    </div>
+      <SettingRow
+        label="Reminder frequency"
+        level="advanced"
+        description="How long to wait before recommending missing tools again."
+        unavailable={!reminderPrefs?.enabled && 'Needs “Remind me about missing tools”.'}
+      >
+        <Select
+          size="compact"
+          aria-label="Reminder frequency"
+          value={String(reminderPrefs?.intervalDays ?? 7)}
+          onChange={(e) => void handleChangeReminderInterval(Number(e.target.value) as ReminderIntervalDays)}
+          options={[
+            { value: '7', label: 'Every 7 days' },
+            { value: '14', label: 'Every 14 days' },
+            { value: '30', label: 'Every 30 days' },
+          ]}
+        />
+        {reminderPrefs && (reminderPrefs.snoozedUntil > Date.now() || reminderPrefs.suppressedIds.length > 0) && (
+          <Button size="compact" variant="ambient" onClick={() => void handleResetReminders()}>
+            Reset schedule
+          </Button>
+        )}
+      </SettingRow>
+    </SettingGroup>
   );
 };

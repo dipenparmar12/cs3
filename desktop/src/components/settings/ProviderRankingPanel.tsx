@@ -19,9 +19,9 @@ import type {
 } from '../../types/analytics';
 import { InfoHint } from './InfoHint';
 import { SCORE_SETTINGS_CHANGED } from './sourceSearchModel';
-import { SettingGroup, SettingMore, SettingRow } from './SettingRow';
+import { SettingFold, SettingGroup, SettingMore, SettingRow } from './SettingRow';
 import { ConfirmButton } from './ConfirmButton';
-import { CommunityRatingsGroup } from './CommunityRatingsGroup';
+import { CommunityRatingRows } from './CommunityRatingRows';
 import { Button, Switch } from '../ui';
 
 /** Rows shown before "Show all": enough to see the order, short enough to scan. */
@@ -140,6 +140,7 @@ export const ProviderRankingPanel: React.FC = () => {
         <SettingRow
           label="Turn good sources back on"
           level="advanced"
+          unavailable={!settings?.enabled && 'Needs “Keep score of sources”.'}
           description="Switches a source you turned off back on once it proves reliable."
           hint={`A source you have switched off is turned back on once it scores ${
             settings?.autoEnableMinScore ?? 70
@@ -152,7 +153,6 @@ export const ProviderRankingPanel: React.FC = () => {
               size="compact"
               variant="ambient"
               icon={Sparkles}
-              disabled={!settings?.enabled}
               onClick={async () => {
                 const response = await window.cloudstream?.applyProviderAutoEnable?.();
                 const count = response?.enabled?.length ?? 0;
@@ -168,7 +168,6 @@ export const ProviderRankingPanel: React.FC = () => {
             </Button>
             <Switch
               checked={settings?.autoEnableProven ?? false}
-              disabled={!settings?.enabled}
               onChange={(checked) => void updateSettings({ autoEnableProven: checked })}
               label="Turn good sources back on"
             />
@@ -192,14 +191,12 @@ export const ProviderRankingPanel: React.FC = () => {
             Erase…
           </ConfirmButton>
         </SettingRow>
-      </SettingGroup>
-
-      <CommunityRatingsGroup onSay={say} />
 
       {/* --- recommendations --------------------------------------------- */}
       {recommendations.length > 0 && (
-        <SettingGroup
-          title="Recommended for you"
+        <SettingFold
+          label="Recommended for you"
+          summary={recommendations.length === 1 ? recommendations[0].provider : `${recommendations[0].provider} and ${recommendations.length - 1} more`}
           description="Based on what has actually worked for you, not on popularity."
           keywords="recommendations suggested best"
         >
@@ -223,12 +220,13 @@ export const ProviderRankingPanel: React.FC = () => {
               </li>
             ))}
           </ul>
-        </SettingGroup>
+        </SettingFold>
       )}
 
       {/* --- the leaderboard ---------------------------------------------- */}
-      <SettingGroup
-        title="Every source, ranked"
+      <SettingFold
+        label="Every source, ranked"
+        summary={`${measured.length} of ${scores.length} scored`}
         description="Open a source to always prefer it, never use it, or forget its score."
         keywords="leaderboard ranking providers pin never use block prefer"
       >
@@ -348,6 +346,9 @@ export const ProviderRankingPanel: React.FC = () => {
             used yet. They are searched as normal until there is something to go on.
           </p>
         )}
+      </SettingFold>
+
+      <CommunityRatingRows onSay={say} />
 
         {/*
           The weights behind every score. Reachable by anyone who opens More

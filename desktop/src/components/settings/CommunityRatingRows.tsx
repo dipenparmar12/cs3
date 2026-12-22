@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import type { CommunitySettings, CommunityState } from '../../types/community';
-import { SettingGroup, SettingRow } from './SettingRow';
+import { SettingRow } from './SettingRow';
 import { ConfirmButton } from './ConfirmButton';
 import { Button, Switch } from '../ui';
 
@@ -13,8 +13,11 @@ import { Button, Switch } from '../ui';
  * same daily counts the local scores keep, under a random id that is replaced
  * when sharing is turned off; never titles, searches or anything that names
  * what they watched.
+ *
+ * Every row sits under Source scores' More options: they add to the scores
+ * above them, and most viewers never open them.
  */
-export const CommunityRatingsGroup: React.FC<{ onSay?: (message: string) => void }> = ({ onSay }) => {
+export const CommunityRatingRows: React.FC<{ onSay?: (message: string) => void }> = ({ onSay }) => {
   const [state, setState] = useState<CommunityState | null>(null);
 
   const load = useCallback(async () => {
@@ -34,10 +37,9 @@ export const CommunityRatingsGroup: React.FC<{ onSay?: (message: string) => void
     void load();
   };
 
-  const unavailable = !state.configured;
-  const sharingNote = unavailable
-    ? 'This build has no community service, so your ratings stay on this computer.'
-    : state.paused
+  const unavailable =
+    !state.configured && 'This build has no community service, so your ratings stay on this computer.';
+  const sharingNote = state.paused
       ? 'Sharing is paused in private browsing and while adult content is allowed.'
       : state.settings.share
         ? state.pendingRows > 0
@@ -46,57 +48,55 @@ export const CommunityRatingsGroup: React.FC<{ onSay?: (message: string) => void
             ? 'Up to date.'
             : undefined
         : undefined;
-  const ratingsNote = unavailable
-    ? undefined
-    : state.settings.useCommunity
-      ? state.ratingsProviders > 0
-        ? `Ratings for ${state.ratingsProviders} source${state.ratingsProviders === 1 ? '' : 's'}.`
-        : 'No ratings downloaded yet.'
-      : undefined;
+  const ratingsNote = state.settings.useCommunity
+    ? state.ratingsProviders > 0
+      ? `Ratings for ${state.ratingsProviders} source${state.ratingsProviders === 1 ? '' : 's'}.`
+      : 'No ratings downloaded yet.'
+    : undefined;
 
   return (
-    <SettingGroup
-      title="Ratings from other viewers"
-      description="Rate a source with a thumbs up or down after watching. Your ratings always count for you; sharing them is your choice."
-      keywords="community ratings thumbs vote share feedback crowd"
-    >
+    <>
       <SettingRow
         label="Share my ratings"
+        level="advanced"
+        unavailable={unavailable}
         description="Sends your thumbs and daily source counts to help other viewers."
         hint="Sent: the source’s name, its extension and repository, thumbs up or down with an optional reason, and daily counts of searches and plays that worked or failed. Never titles, searches, links, or anything that says what you watched. Sent under a random id that is replaced when you turn this off."
         note={sharingNote}
-        keywords="privacy send upload contribute"
+        keywords="community ratings thumbs vote crowd privacy send upload contribute other viewers"
       >
         <Switch
           checked={state.settings.share}
-          disabled={unavailable}
           onChange={(checked) => void update({ share: checked })}
           label="Share my ratings"
         />
       </SettingRow>
       <SettingRow
         label="Use other viewers’ ratings"
+        level="advanced"
+        unavailable={unavailable}
+        keywords="community ratings thumbs crowd"
         description="Lets sources others rated well rank a little higher, once enough people have rated them."
         hint="Downloads one summary of ratings a day. Your own scores still count for more, and a source is never turned off because of what others said."
         note={ratingsNote}
       >
         <Switch
           checked={state.settings.useCommunity}
-          disabled={unavailable}
           onChange={(checked) => void update({ useCommunity: checked })}
           label="Use other viewers’ ratings"
         />
       </SettingRow>
       <SettingRow
-        label="Start a new id"
+        label="New id for shared ratings"
         level="advanced"
+        unavailable={unavailable}
+        keywords="start a new id anonymous"
         description="Future counts are sent under a new random id, unlinked from earlier ones."
       >
         <Button
           size="compact"
           variant="ambient"
           icon={RotateCcw}
-          disabled={unavailable}
           onClick={async () => {
             await window.cloudstream?.resetCommunity?.('identity');
             onSay?.('A new id will be used from now on.');
@@ -108,6 +108,8 @@ export const CommunityRatingsGroup: React.FC<{ onSay?: (message: string) => void
       </SettingRow>
       <SettingRow
         label="Erase my ratings"
+        level="advanced"
+        keywords="thumbs vote delete clear"
         description={`Forgets your thumbs on this computer${state.localVotes > 0 ? ` (${state.localVotes})` : ''} and anything not yet sent.`}
       >
         <ConfirmButton
@@ -123,6 +125,6 @@ export const CommunityRatingsGroup: React.FC<{ onSay?: (message: string) => void
           Erase…
         </ConfirmButton>
       </SettingRow>
-    </SettingGroup>
+    </>
   );
 };
