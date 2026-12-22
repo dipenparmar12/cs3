@@ -5,7 +5,7 @@ import {
   JOB_CONCURRENCY_CHOICES,
 } from '../../../electron/cs3/extensionJobs';
 import { Select } from '../ui';
-import { SettingGroup, SettingRow } from './SettingRow';
+import { SettingRow } from './SettingRow';
 
 const OPTIONS = JOB_CONCURRENCY_CHOICES.map((count) => ({
   value: String(count),
@@ -18,7 +18,7 @@ const OPTIONS = JOB_CONCURRENCY_CHOICES.map((count) => ({
 }));
 
 /**
- * Settings → Sources → Extensions: how many extensions install or update side
+ * Settings → Sources → Finding videos: how many extensions install or update side
  * by side. The same stored value as the Updates tab's Update settings menu,
  * so changing either changes both; the queue takes a change at once.
  */
@@ -47,31 +47,26 @@ export const ExtensionUpdateSettings: React.FC = () => {
   };
 
   return (
-    <SettingGroup
-      title="Extensions"
-      keywords="extensions plugins updates install repository"
+    <SettingRow
+      label="Extension updates at once"
+      description="How many extensions update at the same time. The rest wait their turn."
+      keywords="parallel concurrent simultaneous concurrency queue one by one update install extensions plugins"
+      hint={
+        <>
+          Also set from the Extensions screen’s Updates tab, and used when installing several
+          extensions together, such as a whole repository. Most come from the same few sites and
+          are set up one after another, so a higher number mostly adds waiting; the most is 20.
+        </>
+      }
     >
-      <SettingRow
-        label="Extension updates at once"
-        description="How many extensions update at the same time. The rest wait their turn."
-        keywords="parallel concurrent simultaneous concurrency queue one by one update install extensions plugins"
-        hint={
-          <>
-            Also set from the Extensions screen’s Updates tab, and used when installing several
-            extensions together, such as a whole repository. Most come from the same few sites and
-            are set up one after another, so a higher number mostly adds waiting; the most is 20.
-          </>
-        }
-      >
-        <Select
-          size="compact"
-          aria-label="Extension updates at once"
-          value={atOnce === null ? '' : String(atOnce)}
-          disabled={atOnce === null}
-          onChange={(event) => void change(Number(event.target.value))}
-          options={atOnce === null ? [{ value: '', label: '…' }] : OPTIONS}
-        />
-      </SettingRow>
-    </SettingGroup>
+      <Select
+        size="compact"
+        aria-label="Extension updates at once"
+        value={atOnce === null ? '' : String(atOnce)}
+        disabled={atOnce === null}
+        onChange={(event) => void change(Number(event.target.value))}
+        options={atOnce === null ? [{ value: '', label: '…' }] : OPTIONS}
+      />
+    </SettingRow>
   );
 };

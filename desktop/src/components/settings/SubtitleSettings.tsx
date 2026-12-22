@@ -163,7 +163,7 @@ export const SubtitleSettings: React.FC = () => {
         </div>
       </SettingRow>
 
-      <SettingRow label="Start over" description="Puts every subtitle setting back to how it came." keywords="reset defaults">
+      <SettingRow label="Reset to defaults" description="Puts every subtitle setting back to how it came." keywords="start over">
         <Button size="compact" disabled={!loaded} onClick={() => update(DEFAULT_SUBTITLE_STYLE)}>
           Reset
         </Button>

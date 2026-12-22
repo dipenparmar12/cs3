@@ -5,7 +5,7 @@ import { AlertTriangle, Check, ChevronDown, Layers, Loader2 } from 'lucide-react
 /**
  * Which catalogue the home screen is built from, changed from the home screen.
  *
- * The control existed and lived in Settings → Home. Everything about that is
+ * The control existed and lived in Settings → General → Home. Everything about that is
  * defensible except where it is: the person who wants to change what the front
  * page shows is *looking at the front page*, and asking them to leave it,
  * find a tab, change a dropdown and come back is three navigations to answer a
@@ -190,7 +190,7 @@ export const CataloguePicker: React.FC<{
                           (provider.health?.status === 'unavailable'
                             ? 'Not answering right now'
                             : provider.requiresKey
-                              ? 'Needs a key, set in Settings → General → Home screen'
+                              ? 'Needs a key, set in Settings → General → Home'
                               : undefined);
                         return (
                           <li key={provider.id}>
