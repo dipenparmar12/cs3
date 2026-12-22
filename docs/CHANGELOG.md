@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `21:59` **feat(live)** : a channel is one row per language, with its logo; the channel list is kept on disk and refreshed behind (#95)
+- `21:59` **fix(player)** : a live stream too slow to start gives way to the next one after 15 s, and waiting for a first picture is shown instead of a black screen
 - `21:48` **feat(player)** : live channels have a Live mark, a timeline of what can be rewound and Go live, reconnect by themselves, and no longer show a length, a download button or a resume point (#95)
 - `21:48` **fix(history)** : films played by mpv are written to History; the player reloading a stream is no longer logged as a failure
 - `21:48` **fix(metadata)** : a channel is not looked up as a film, so it keeps its own name and gets no film subtitles

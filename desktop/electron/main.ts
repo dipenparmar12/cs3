@@ -733,6 +733,7 @@ const pageSnapshots = new PageSnapshotStore(app.getPath('userData'));
 const savedSearches = savedSearchProfiles.current;
 contentService.setSnapshotStore(pageSnapshots);
 relatedMediaService.setDirectory(storage.cacheDir());
+contentService.getNativeProviders().setDirectory(storage.cacheDir());
 mediaRatingService.setDirectory(storage.cacheDir());
 mediaRatingService.setDatastore(datastore);
 /**

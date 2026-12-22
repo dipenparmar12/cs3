@@ -109,6 +109,7 @@ export class NativeProviderRegistry {
   private readonly defaultOffAllowed: DefaultOffAllowance;
   private readonly providers = new Map<string, NativeProvider>();
   private generation = 0;
+  private directory: string | undefined;
 
   /** A server with the same name may have been re-added under a different account. */
   get searchRevision(): string {
@@ -119,6 +120,12 @@ export class NativeProviderRegistry {
     this.datastore = datastore;
     this.disabled = new DisabledSet(datastore, DISABLED_KEY);
     this.defaultOffAllowed = new DefaultOffAllowance(datastore);
+    this.rebuild();
+  }
+
+  /** Where providers with a large list keep it between starts. */
+  public setDirectory(directory: string): void {
+    this.directory = directory;
     this.rebuild();
   }
 
@@ -137,7 +144,7 @@ export class NativeProviderRegistry {
     for (const provider of [
       new InternetArchiveProvider({ adultAllowed }),
       new PeerTubeProvider({ adultAllowed }),
-      new IptvOrgProvider({ adultAllowed }),
+      new IptvOrgProvider({ adultAllowed, directory: this.directory }),
     ]) {
       this.providers.set(provider.id, provider);
     }
