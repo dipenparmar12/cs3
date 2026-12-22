@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildExcludedEntries } from './excludedModel.ts';
+import { buildExcludedEntries, excludedGroup } from './excludedModel.ts';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 
 const tree: ProviderTreeRepository[] = [
@@ -59,6 +59,22 @@ test('collects disabled repositories, extensions, providers, uninstalled and bul
   assert.equal(entries[3].name, 'Removed Ext');
   assert.equal(entries[3].parent, 'Repo One');
   assert.equal(entries[3].repositoryUrl, 'https://repo.test/one');
+});
+
+test('what setup or a default turned off is told apart from what the viewer did', () => {
+  const entries = buildExcludedEntries({
+    tree,
+    uninstalledExtensions: [],
+    bulkExcludedExtensions: [],
+    languageOffExtensions: ['ExtDisabled'],
+    removedRepositories: ['https://repo.test/gone'],
+  });
+  assert.deepEqual(entries.map((e) => [e.id, excludedGroup(e)]), [
+    ['https://repo.test/gone', 'yours'],
+    ['https://repo.test/one', 'yours'],
+    ['ExtDisabled', 'language'],
+    ['ProvDisabled', 'yours'],
+  ]);
 });
 
 test('vacuous input produces empty exclusion list', () => {

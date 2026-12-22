@@ -35,7 +35,8 @@ import { SidecarSupervisor, type CallScope } from './cs3/sidecarSupervisor';
 import type { SandboxStatus } from './cs3/extensionSandbox.ts';
 import { isTransportFailure, providerLatencyMs, type RpcResult } from './cs3/rpcResult.ts';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
-import { clearRemovedRepository, recordRemovedRepository } from './cs3/repositoryDirectory.ts';
+import { clearRemovedRepository, isRemovedRepository, recordRemovedRepository } from './cs3/repositoryDirectory.ts';
+import { exclusionOf, type Exclusion } from './cs3/exclusions.ts';
 import { getIssueLog } from './cs3/extensionIssues';
 import { scopedLogger } from './logging/logger';
 import { ProviderRegistryCache, type CachedProvider } from './cs3/providerRegistry';
@@ -422,6 +423,7 @@ const SETTINGS_KEY_DISABLED_REPOSITORIES = 'cs3_disabled_repositories';
 const SETTINGS_KEY_DISABLED_EXTENSIONS = 'cs3_disabled_extensions';
 const SETTINGS_KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
 const SETTINGS_KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
+const SETTINGS_KEY_LANGUAGE_OFF_EXTENSIONS = 'cs3_language_off_extensions';
 /** Shared with `BootstrapService`; both read the one user decision. */
 const SETTINGS_KEY_ADULT_ENABLED = 'cs3_adult_content_enabled';
 
@@ -932,6 +934,8 @@ export class PluginManager {
   private readonly disabledExtensions: DisabledSet;
   private readonly uninstalledExtensions: DisabledSet;
   private readonly bulkExcludedExtensions: DisabledSet;
+  /** Of the extensions that are off, those setup turned off for their language. */
+  private readonly languageOffExtensions: DisabledSet;
   /** Video platforms the viewer turned on; everything else of that kind is off (`defaultOff.ts`). */
   private readonly defaultOffAllowed: DefaultOffAllowance;
 
@@ -1040,6 +1044,7 @@ export class PluginManager {
     this.disabledExtensions = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_EXTENSIONS);
     this.uninstalledExtensions = new DisabledSet(datastore, SETTINGS_KEY_UNINSTALLED_EXTENSIONS);
     this.bulkExcludedExtensions = new DisabledSet(datastore, SETTINGS_KEY_BULK_EXCLUDED_EXTENSIONS);
+    this.languageOffExtensions = new DisabledSet(datastore, SETTINGS_KEY_LANGUAGE_OFF_EXTENSIONS);
     this.defaultOffAllowed = new DefaultOffAllowance(datastore);
     this.sidecar = sidecar ?? new SidecarSupervisor();
     this.pluginsDir = app
@@ -1564,21 +1569,14 @@ export class PluginManager {
     // repository" cost as much as installing all of it.
     const notInstalled = targets.filter((plugin) => !this.installedPlugins.has(plugin.internalName));
     const alreadyInstalled = targets.length - notInstalled.length;
-    // Respect explicit user decisions: never reinstall or re-enable extensions
-    // the user disabled, uninstalled, or excluded from bulk install.
-    const plugins = notInstalled.filter(
-      (plugin) =>
-        !this.disabledExtensions.has(plugin.internalName) &&
-        !this.uninstalledExtensions.has(plugin.internalName) &&
-        !this.bulkExcludedExtensions.has(plugin.internalName)
-    );
-    const userExcluded = notInstalled.length - plugins.length;
-    // Video platforms are left out of every bulk install until turned on.
-    const wantedPlugins = plugins.filter((plugin) => !extensionHeldOff(plugin, this.defaultOffAllowed));
-    const defaultOff = plugins.length - wantedPlugins.length;
+    // Asked for by name, so no longer a repository the viewer removed.
+    clearRemovedRepository(this.datastore, result.repositoryUrl);
+    const why = notInstalled.map((plugin) => this.exclusionOf(plugin, result.repositoryUrl));
+    const wantedPlugins = notInstalled.filter((_, index) => !why[index]);
+    const defaultOff = why.filter((reason) => reason === 'video-platform').length;
+    const userExcluded = notInstalled.length - wantedPlugins.length - defaultOff;
 
     this.installedRepoUrls.add(result.repositoryUrl);
-    clearRemovedRepository(this.datastore, result.repositoryUrl);
     this.persist();
 
     return {
@@ -1610,8 +1608,10 @@ export class PluginManager {
    * To silence a repository without losing its archives, use
    * {@link setRepositoryEnabled} — that is the reversible operation, and it is
    * the one the UI offers first.
+   *
+   * `byViewer` false is setup dropping an empty repository, which is no decision.
    */
-  public removeRepository(repoUrl: string): string[] {
+  public removeRepository(repoUrl: string, byViewer = true): string[] {
     const urls = new Set<string>([repoUrl, ...rawDocumentCandidates(repoUrl)]);
     for (const url of urls) this.installedRepoUrls.delete(url);
 
@@ -1630,9 +1630,10 @@ export class PluginManager {
       this.setRepositoriesEnabled([...urls], true);
     }
 
-    // Remember that the viewer removed this repository so automatic directory
-    // sync does not add it back behind their back.
-    recordRemovedRepository(this.datastore, repoUrl);
+    // One decision, for the repository: automatic work leaves it out, and adding
+    // it back brings its extensions with it. Marked one by one, they stayed out.
+    if (byViewer) recordRemovedRepository(this.datastore, repoUrl);
+    if (removed.length > 0) this.uninstalledExtensions.set(removed, true);
 
     // `uninstallPlugin` persists per plugin; this covers the URL removal when
     // the repository had no installed extensions at all.
@@ -1903,6 +1904,7 @@ export class PluginManager {
       return await this.oneAtATime(async () => {
         fs.writeFileSync(tempPath, buffer);
 
+        const isUpdate = this.installedPlugins.has(plugin.internalName);
         const previousPath = this.installedPlugins.get(plugin.internalName)?.filePath;
         if (fs.existsSync(target) || (previousPath && fs.existsSync(previousPath))) {
           await this.releaseArchive(plugin.internalName);
@@ -1931,8 +1933,8 @@ export class PluginManager {
           // plugin later; a repository's plugin list does not always carry it.
           meta: { ...plugin, repositoryUrl: repoUrl },
         });
-        this.uninstalledExtensions.set([plugin.internalName], true);
-        this.bulkExcludedExtensions.set([plugin.internalName], true);
+        // Installing by hand takes it back in; an update says nothing about that.
+        if (!isUpdate) this.takeBackIn([plugin.internalName]);
         this.persist();
         // Only now that the record names the new archive can the old one go.
         this.sweepDisplacedArchives();
@@ -3707,6 +3709,7 @@ export class PluginManager {
       if (isDefaultOffExtension({ internalName, name: record?.meta?.name })) {
         this.defaultOffAllowed.set([allowedExtensionKey(internalName)], true);
       }
+      this.takeBackIn([internalName]);
     }
     return this.setExtensionsEnabled([internalName], enabled);
   }
@@ -3717,8 +3720,39 @@ export class PluginManager {
    */
   public setExtensionsEnabled(internalNames: string[], enabled: boolean): string[] {
     const stored = this.disabledExtensions.set(internalNames, enabled);
+    this.languageOffExtensions.set(internalNames, true);
     if (enabled) this.cold.loadFirst(internalNames);
     return stored;
+  }
+
+  /** Off because they speak none of the viewer's languages; adding one turns them on. */
+  public setOffForLanguage(internalNames: string[]): void {
+    this.setExtensionsEnabled(internalNames, false);
+    this.languageOffExtensions.set(internalNames, false);
+  }
+
+  /**
+   * Once per profile: older versions stored setup's language switches with the
+   * viewer's own. Setup's are the ones never installed, and the installed ones
+   * in a language that was not chosen.
+   */
+  public separateLanguageOff(speaksChosen: (plugin: SitePlugin) => boolean): void {
+    if (this.datastore.getString(SETTINGS_KEY_LANGUAGE_OFF_EXTENSIONS)) return;
+    const fromSetup = this.disabledExtensions.list().filter((name) => {
+      const meta = this.installedPlugins.get(name)?.meta;
+      return meta ? !speaksChosen(meta) : !this.uninstalledExtensions.has(name);
+    });
+    this.languageOffExtensions.set(fromSetup, false);
+  }
+
+  public getLanguageOffExtensions(): string[] {
+    return this.languageOffExtensions.list();
+  }
+
+  /** Clears the marks that keep an extension out of bulk installs. */
+  private takeBackIn(internalNames: string[]): void {
+    this.uninstalledExtensions.set(internalNames, true);
+    this.bulkExcludedExtensions.set(internalNames, true);
   }
 
   /**
@@ -3755,16 +3789,25 @@ export class PluginManager {
     );
   }
 
-  /**
-   * Whether the viewer has kept an extension out of installs — switched off,
-   * uninstalled, or left out of a bulk install. Read by "download everything".
-   */
-  public isExcludedByViewer(internalName: string): boolean {
-    return (
-      this.disabledExtensions.has(internalName) ||
-      this.uninstalledExtensions.has(internalName) ||
-      this.bulkExcludedExtensions.has(internalName)
-    );
+  /** Why bulk and automatic actions leave this extension alone, or null (`cs3/exclusions.ts`). */
+  public exclusionOf(plugin: { internalName: string; name?: string }, repositoryUrl?: string): Exclusion | null {
+    const name = plugin.internalName;
+    return exclusionOf({
+      repository: this.repositoryExclusion(repositoryUrl ?? this.repositoryIdOf(name)),
+      uninstalled: this.uninstalledExtensions.has(name),
+      leftOut: this.bulkExcludedExtensions.has(name),
+      off: this.disabledExtensions.has(name),
+      offForLanguage: this.languageOffExtensions.has(name),
+      heldOff: extensionHeldOff(plugin, this.defaultOffAllowed),
+    });
+  }
+
+  /** The same for a whole repository. */
+  public repositoryExclusion(repoUrl: string): 'repository-removed' | 'repository-off' | null {
+    if (this.disabledRepositories.has(repoUrl)) return 'repository-off';
+    return !this.installedRepoUrls.has(repoUrl) && isRemovedRepository(this.datastore, repoUrl)
+      ? 'repository-removed'
+      : null;
   }
 
   /** Remembers extensions the viewer chose to leave out of installs (onboarding's review). */

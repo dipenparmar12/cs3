@@ -69,6 +69,15 @@ export function recordRemovedRepository(datastore: DirectoryDatastore, repoUrl: 
   datastore.setObject(REMOVED_REPOSITORIES_KEY, [...safe, repoUrl]);
 }
 
+/** Whether the viewer removed this repository, under any of its addresses. */
+export function isRemovedRepository(datastore: DirectoryDatastore, repoUrl: string): boolean {
+  const removed = datastore.getObject<string[]>(REMOVED_REPOSITORIES_KEY, []);
+  if (!Array.isArray(removed) || removed.length === 0) return false;
+  const canon = canonicalRepoAddress(repoUrl);
+  const id = repositoryIdentity(repoUrl);
+  return removed.some((entry) => canonicalRepoAddress(entry) === canon || (id !== '' && repositoryIdentity(entry) === id));
+}
+
 export function clearRemovedRepository(datastore: DirectoryDatastore, repoUrl: string): void {
   const canon = canonicalRepoAddress(repoUrl);
   const id = repositoryIdentity(repoUrl);

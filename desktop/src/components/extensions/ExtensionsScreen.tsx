@@ -52,7 +52,7 @@ import { BulkConfirmDialog } from './BulkConfirmDialog';
 import { BulkInstallDialog } from './BulkInstallDialog';
 import { ExcludedTab } from './ExcludedTab';
 import { ExtensionLoadNotice } from './ExtensionLoadNotice';
-import { buildExcludedEntries, type ExcludedEntry } from './excludedModel';
+import { buildExcludedEntries, excludedGroup, type ExcludedEntry } from './excludedModel';
 import {
   filterTree,
   planBulk,
@@ -132,7 +132,7 @@ const TABS: Array<{ id: Tab; label: string; hint: string; advanced?: boolean }> 
   { id: 'all', label: 'Installed', hint: 'Your repositories and extensions: turn on, off, update or remove' },
   { id: 'repositories', label: 'Browse', hint: 'Find extensions in repositories and add the ones you want' },
   { id: 'updates', label: 'Updates', hint: 'Extensions with a newer version' },
-  { id: 'excluded', label: 'Hidden', hint: 'Turned off, removed, or left out of searches' },
+  { id: 'excluded', label: 'Excluded', hint: 'Turned off, removed, or left out of searches' },
 ];
 
 const ALL_INVENTORY_FILTERS = {
@@ -300,12 +300,15 @@ export const ExtensionsScreen: React.FC<{
         tree: state.tree,
         uninstalledExtensions: state.uninstalledExtensions,
         bulkExcludedExtensions: state.bulkExcludedExtensions,
+        languageOffExtensions: state.languageOffExtensions,
+        removedRepositories: state.removedRepositories,
         catalogListings,
         repositoryNames,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.tree, state.uninstalledExtensions, state.bulkExcludedExtensions, catalogListings, listingsSize, repositoryNames]
+    [state.tree, state.uninstalledExtensions, state.bulkExcludedExtensions, state.languageOffExtensions, state.removedRepositories, catalogListings, listingsSize, repositoryNames]
   );
+  const excludedByViewer = excludedEntries.filter((entry) => excludedGroup(entry) === 'yours').length;
   const installMatching = useCallback(
     (plan: CatalogInstallPlan, excludedExtensionNames?: string[]) => {
       if (excludedExtensionNames && excludedExtensionNames.length > 0) {
@@ -316,11 +319,13 @@ export const ExtensionsScreen: React.FC<{
           kind: 'install' as const,
           plugin: item.plugin,
           repositoryUrl: item.repositoryUrl,
+          bulk: true,
         })),
         ...plan.unread.map((repository) => ({
           kind: 'installRepository' as const,
           url: repository.url,
           name: repository.name,
+          bulk: true,
         })),
       ];
       if (requests.length > 0) void jobs.enqueue(requests);
@@ -342,7 +347,9 @@ export const ExtensionsScreen: React.FC<{
           defaultOffKeys.push(
             entry.entityKind === 'provider' ? allowedProviderKey(entry.id) : allowedExtensionKey(entry.id)
           );
-        } else if (entry.reason === 'disabled') {
+        } else if (entry.reason === 'removed') {
+          void jobs.enqueue([{ kind: 'addRepository', url: entry.id, name: entry.name }]);
+        } else if (entry.reason === 'disabled' || entry.reason === 'language') {
           if (entry.entityKind === 'repository') repoIds.push(entry.id);
           else if (entry.entityKind === 'extension') extIds.push(entry.id);
           else provIds.push(entry.id);
@@ -363,7 +370,7 @@ export const ExtensionsScreen: React.FC<{
         await refresh();
       }
     },
-    [actions, refresh]
+    [actions, jobs, refresh]
   );
 
   const inventoryAll = useMemo(
@@ -627,7 +634,7 @@ export const ExtensionsScreen: React.FC<{
   const installFrom = useCallback(
     (chosen: SitePlugin[], repositoryUrl: string) => {
       void jobs.enqueue(
-        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl }))
+        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl, bulk: chosen.length > 1 }))
       );
     },
     [jobs]
@@ -746,7 +753,7 @@ export const ExtensionsScreen: React.FC<{
     (chosen: SitePlugin[]) => {
       if (!browsing) return;
       void jobs.enqueue(
-        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl: browsing.url }))
+        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl: browsing.url, bulk: chosen.length > 1 }))
       );
     },
     [jobs, browsing]
@@ -1006,9 +1013,9 @@ export const ExtensionsScreen: React.FC<{
                     {updateCounts.pending}
                   </span>
                 )}
-                {isExcludedTab && excludedEntries.length > 0 && (
+                {isExcludedTab && excludedByViewer > 0 && (
                   <span className="ext-tab__count">
-                    {excludedEntries.length}
+                    {excludedByViewer}
                   </span>
                 )}
               </div>

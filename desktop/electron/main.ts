@@ -155,6 +155,7 @@ import { MPV_OVERLAY_FRAME, type MpvOpenRequest, type MpvViewport } from '../src
 import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { mergeCatalogueRepositories } from './cs3/newRepositories';
 import { OFFICIAL_REPOSITORIES } from './officialRepositories';
+import { EXCLUSION_TEXT, isTurnedOff } from './cs3/exclusions.ts';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
@@ -874,15 +875,24 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
   },
   run: async (request, report) => {
     switch (request.kind) {
-      case 'install':
+      case 'install': {
+        const why = request.bulk ? pluginManager.exclusionOf(request.plugin, request.repositoryUrl) : null;
+        // One in another language is downloaded switched off, so turning it on later is instant.
+        if (why && why !== 'language') return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
         return pluginManager.installPlugin(request.plugin, request.repositoryUrl);
-      case 'update':
+      }
+      case 'update': {
+        const why = request.bulk ? pluginManager.exclusionOf(request) : null;
+        if (why && isTurnedOff(why)) return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
         return extensionUpdater.updatePlugin(request.internalName);
+      }
       case 'uninstall':
         return pluginManager.uninstallPluginExclusive(request.internalName);
       case 'addRepository':
         return pluginManager.addRepository(request.url);
       case 'installRepository': {
+        const why = request.bulk ? pluginManager.repositoryExclusion(request.url) : null;
+        if (why === 'repository-removed') return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
         report({ step: 'Reading the repository' });
         // The adult setting is read here, never taken from the renderer.
         const plan = await pluginManager.planRepositoryInstall(request.url, {
@@ -897,6 +907,7 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
             kind: 'install' as const,
             plugin,
             repositoryUrl: plan.repositoryUrl,
+            bulk: true,
           }))
         );
         const parts = [
@@ -2444,7 +2455,12 @@ app.whenReady().then(async () => {
   // `ExtensionUpdater.installer`.
   extensionUpdater.setInstaller(async (updates) => {
     const { ids, refused } = extensionJobs.enqueue(
-      updates.map((update) => ({ kind: 'update' as const, internalName: update.internalName, name: update.name }))
+      updates.map((update) => ({
+        kind: 'update' as const,
+        internalName: update.internalName,
+        name: update.name,
+        bulk: !extensionUpdater.getSettings().updateTurnedOff,
+      }))
     );
     const finished = await extensionJobs.whenSettled(ids);
     return [
@@ -2461,7 +2477,7 @@ app.whenReady().then(async () => {
   extensionUpdater.setNewExtensionInstaller(
     async (extensions) => {
       const { ids, refused } = extensionJobs.enqueue(
-        extensions.map((entry) => ({ kind: 'install' as const, plugin: entry.plugin, repositoryUrl: entry.repositoryUrl }))
+        extensions.map((entry) => ({ kind: 'install' as const, plugin: entry.plugin, repositoryUrl: entry.repositoryUrl, bulk: true }))
       );
       const finished = await extensionJobs.whenSettled(ids);
       return [
@@ -2570,7 +2586,7 @@ app.whenReady().then(async () => {
     putListing: (url, value) => repositoryListings.put(url, value),
     enqueueInstalls: (items) =>
       extensionJobs.enqueue(
-        items.map((item) => ({ kind: 'install' as const, plugin: item.plugin, repositoryUrl: item.repositoryUrl }))
+        items.map((item) => ({ kind: 'install' as const, plugin: item.plugin, repositoryUrl: item.repositoryUrl, bulk: true }))
       ),
   });
   bootstrap.start(app.getLocale());
@@ -7406,28 +7422,39 @@ ipcMain.handle('extension:removeRepository', async (_, repoUrl: string) => {
  * bundled repository the user does not want is silenced instantly and can be
  * brought back without re-downloading ~170 archives.
  */
+/** What is turned back on catches up on the update it missed while it was off. */
+function withMissedUpdates<T>(change: () => T): T {
+  const missed = new Set(extensionUpdater.getCachedUpdates().filter((u) => u.turnedOff && !u.ignored).map((u) => u.internalName));
+  const result = change();
+  const due = extensionUpdater.getCachedUpdates().filter((u) => !u.turnedOff && missed.has(u.internalName));
+  if (due.length > 0 && extensionUpdater.getSettings().autoInstall) {
+    extensionJobs.enqueue(due.map((u) => ({ kind: 'update' as const, internalName: u.internalName, name: u.name, bulk: true })));
+  }
+  return result;
+}
+
 ipcMain.handle(
   'extension:setRepositoryEnabled',
   async (_, repositoryId: string, enabled: boolean) =>
-    pluginManager.setRepositoryEnabled(repositoryId, enabled)
+    withMissedUpdates(() => pluginManager.setRepositoryEnabled(repositoryId, enabled))
 );
 
 ipcMain.handle(
   'extension:setRepositoriesEnabled',
   async (_, repositoryIds: string[], enabled: boolean) =>
-    pluginManager.setRepositoriesEnabled(repositoryIds, enabled)
+    withMissedUpdates(() => pluginManager.setRepositoriesEnabled(repositoryIds, enabled))
 );
 
 ipcMain.handle(
   'extension:setExtensionEnabled',
   async (_, internalName: string, enabled: boolean) =>
-    pluginManager.setExtensionEnabled(internalName, enabled)
+    withMissedUpdates(() => pluginManager.setExtensionEnabled(internalName, enabled))
 );
 
 ipcMain.handle(
   'extension:setExtensionsEnabled',
   async (_, internalNames: string[], enabled: boolean) =>
-    pluginManager.setExtensionsEnabled(internalNames, enabled)
+    withMissedUpdates(() => pluginManager.setExtensionsEnabled(internalNames, enabled))
 );
 
 /** Turns video platforms on (or back to off by default), by `ext:`/`provider:` key (`utils/defaultOff.ts`). */

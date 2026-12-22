@@ -99,7 +99,7 @@ test('installed lines come first, then what the list offers that is not installe
   const listed = lines[3];
   assert.equal(listed.entry, null);
   assert.equal(listed.plugin?.name, 'NewExt');
-  assert.equal(extensionStatus(listed), 'Left out', 'the viewer left it out of bulk installs');
+  assert.equal(extensionStatus(listed), 'Excluded', 'the viewer left it out of bulk installs');
   assert.equal(extensionFacts(listed).version, 2, 'facts come from the list when nothing is installed');
 });
 
@@ -191,7 +191,9 @@ test('video platforms off by default: bulk Install and Turn on pass them by, the
     'Not installed',
     'one the viewer turned on is an ordinary row again'
   );
-  assert.deepEqual(planExtensionBulk([]), { install: [], turnOn: [], turnOff: [], heldOff: 0 }, 'vacuous');
+  assert.deepEqual(planExtensionBulk([]), { install: [], turnOn: [], turnOff: [], heldOff: 0, excluded: 0 }, 'vacuous');
+  const chosen = planExtensionBulk(extensionLinesFor([row], { listing, leftOut: new Set(['NewExt']) }));
+  assert.deepEqual([chosen.install.length, chosen.excluded], [0, 1], 'Select all, then Install, passes by what the viewer excluded');
 
   const sources = providerLinesFor([row]);
   const yt = sources.find((l) => l.provider.name === 'YouTube')!;

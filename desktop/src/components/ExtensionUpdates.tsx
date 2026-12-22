@@ -25,7 +25,7 @@ import { JobRow } from './extensions/JobsTray';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import type { UpdateCounts } from './extensions/updateCounts';
 import { ProgressBar } from './extensions/primitives';
-import { Button, DataTable, Menu, Switch } from './ui';
+import { Button, Checkbox, DataTable, Dialog, DialogActions, Menu, Switch } from './ui';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -280,6 +280,10 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     const state = latestJobs.get('ext:' + update.internalName)?.state;
     return !state || state === 'cancelled' || state === 'done';
   });
+  // What is turned off is updated only when the viewer says so, so it is not "available" here.
+  const waitingOff = waiting.filter((update) => update.turnedOff);
+  const waitingOn = settings?.updateTurnedOff ? waiting : waiting.filter((update) => !update.turnedOff);
+  const [asking, setAsking] = useState<{ includeOff: boolean } | null>(null);
   const seenJobs = useRef(new Set<string>());
   useEffect(() => {
     const settled = updateJobs.filter(job => (job.state === 'done' || job.state === 'failed') && !seenJobs.current.has(job.id));
@@ -294,14 +298,15 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
 
   const isUpdating = (internalName: string) => updating.some(job => job.target === 'ext:' + internalName);
   // Reported when a number changes; never because the screen's callback is a new function.
-  const pendingCount = waiting.length + updating.length;
+  const pendingCount = waitingOn.length + updating.length;
   useEffect(() => {
     callbacks.current.onCountsChange?.({ pending: pendingCount, ignored: ignoredList.length, failed: failed.length });
   }, [pendingCount, ignoredList.length, failed.length]);
   const enqueueUpdates = useCallback(
-    (targets: Array<{ internalName: string; name?: string }>) =>
+    (targets: Array<{ internalName: string; name?: string }>, bulk = false) =>
       jobs.enqueue(
         targets.map((target) => ({
+          bulk,
           kind: 'update' as const,
           internalName: target.internalName,
           name: target.name,
@@ -319,7 +324,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
     [enqueueUpdates, updates]
   );
 
-  const updateEverything = useCallback(async () => {
+  const updateEverything = useCallback(async (includeOff: boolean) => {
     if (!api) return;
     setMessage(null);
     setChecking(true);
@@ -330,14 +335,16 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
       setUpdates(fresh);
       fetchIgnored();
 
-      const actionable = fresh.filter((u) => !u.ignored && !ignoredUpdates[u.internalName]);
+      const actionable = fresh.filter(
+        (u) => !u.ignored && !ignoredUpdates[u.internalName] && (includeOff || !u.turnedOff)
+      );
       if (actionable.length === 0) {
         setMessage(response.result.warnings?.length
           ? { text: 'The update check was incomplete. Try checking again.', isError: true }
           : { text: 'No updates available for active extensions.', isError: false });
         return;
       }
-      void enqueueUpdates(actionable);
+      void enqueueUpdates(actionable, !includeOff);
     } catch (err) {
       setMessage({ text: `Update all failed: ${describeError(err)}`, isError: true });
     } finally {
@@ -412,7 +419,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             {updating.length > 0
               ? [running.length && 'Updating ' + running.length, queued.length && queued.length + ' waiting'].filter(Boolean).join(' · ')
               : progress ? 'Updating ' + progress.current + ' of ' + progress.total + '…'
-              : waiting.length > 0 ? waiting.length + (waiting.length === 1 ? ' update available' : ' updates available')
+              : waitingOn.length > 0 ? waitingOn.length + (waitingOn.length === 1 ? ' update available' : ' updates available')
               : 'No pending updates'}
           </strong>
           <span className="ext-updates__meta">
@@ -423,6 +430,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                 : lastResult && lastResult.updateCount > 0
                   ? `last run: ${lastResult.installed} updated${lastResult.failed > 0 ? `, ${lastResult.failed} failed` : ''}`
                   : null,
+              waitingOff.length > 0 && !settings?.updateTurnedOff ? `${waitingOff.length} more for what is turned off` : null,
               mode === 'notify' ? 'asks before installing' : mode === 'manual' ? 'checks only when you ask' : null,
             ]
               .filter(Boolean)
@@ -473,6 +481,11 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                       }),
                   },
                   {
+                    label: 'Update turned-off extensions too',
+                    icon: settings.updateTurnedOff ? Check : undefined,
+                    onSelect: () => void changeSettings({ updateTurnedOff: !settings.updateTurnedOff }),
+                  },
+                  {
                     label: 'Sync community directory',
                     icon: settings.syncCommunityDirectory !== false ? Check : undefined,
                     onSelect: () =>
@@ -520,13 +533,48 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               icon={ArrowUpCircle}
               loading={busyUpdating}
               disabled={checking}
-              onClick={updateEverything}
+              onClick={() =>
+                waitingOff.length > 0
+                  ? // Nothing else waiting: pressing it can only mean these.
+                    setAsking({ includeOff: settings?.updateTurnedOff === true || waitingOff.length === waiting.length })
+                  : void updateEverything(false)
+              }
             >
-              Update all ({waiting.length})
+              {waitingOn.length > 0 ? `Update all (${waitingOn.length})` : 'Update…'}
             </Button>
           )}
         </div>
       </div>
+
+      {asking && (
+        <Dialog
+          title="Update all extensions?"
+          size="sm"
+          onClose={() => setAsking(null)}
+          footer={
+            <DialogActions>
+              <Button onClick={() => setAsking(null)}>Cancel</Button>
+              <Button
+                variant="prominent"
+                disabled={!asking.includeOff && waitingOff.length === waiting.length}
+                onClick={() => {
+                  setAsking(null);
+                  void updateEverything(asking.includeOff);
+                }}
+              >
+                Update {asking.includeOff ? waiting.length : waiting.length - waitingOff.length}
+              </Button>
+            </DialogActions>
+          }
+        >
+          <Checkbox
+            checked={asking.includeOff}
+            onChange={(includeOff) => setAsking({ includeOff })}
+            label={`Also update ${waitingOff.length} that ${waitingOff.length === 1 ? 'is' : 'are'} turned off`}
+            description="They stay off."
+          />
+        </Dialog>
+      )}
 
       {progress && progress.total > 0 && (
         <ProgressBar
@@ -567,6 +615,9 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             defaultSort={{ by: 'name', order: 'asc' }}
             columns={[
               { id: 'name', label: 'Extension', locked: true, value: (u) => u.name },
+              ...(waitingOff.length > 0
+                ? [{ id: 'state', label: 'State', filter: 'select' as const, value: (u: AvailableUpdate) => (u.turnedOff ? 'Off' : 'On') }]
+                : []),
               { id: 'installed', label: 'Installed', value: (u) => `v${u.installedVersion}` },
               { id: 'available', label: 'Available', value: (u) => `v${u.availableVersion}` },
               {
