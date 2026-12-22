@@ -60,6 +60,12 @@ test('a search shows what it matched, folded or not, and nothing else', () => {
   assert.equal(rowVisible('advanced', { ...searching, matched: false, moreOpen: true }), false);
 });
 
+test('a setting that cannot be used here is left to the search', () => {
+  assert.equal(rowVisible('basic', { ...idle, unavailable: true }), false);
+  assert.equal(rowVisible('advanced', { ...idle, moreOpen: true, unavailable: true }), false);
+  assert.equal(rowVisible('basic', { searching: true, matched: true, moreOpen: false, unavailable: true }), true);
+});
+
 test('More options is offered only when something is folded and nobody is searching', () => {
   assert.equal(offersMoreOptions(0, false), false);
   assert.equal(offersMoreOptions(2, false), true);

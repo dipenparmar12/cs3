@@ -80,6 +80,11 @@ interface SettingRowProps {
    * knowledge of how the app is built, not about how rare the setting is.
    */
   level?: RowLevel;
+  /**
+   * Why this cannot be used here, when it cannot. The row is then not drawn;
+   * a search still finds it, and shows this in place of the note.
+   */
+  unavailable?: string | false;
   /** Other words someone might search for this by. */
   keywords?: string;
 }
@@ -155,14 +160,16 @@ function pressSwitch(event: React.MouseEvent<HTMLElement>) {
 }
 
 export const SettingRow: React.FC<SettingRowProps> = (props) => {
-  const { label, description, hint, note, children, stacked = false, level = 'basic' } = props;
+  const { label, description, hint, children, stacked = false, level = 'basic', unavailable } = props;
+  const note = unavailable || props.note;
   const query = useSettingsQuery();
   const groupMatched = useContext(GroupMatchContext);
-  const moreOpen = useFoldedRegistration(level);
+  const moreOpen = useFoldedRegistration(unavailable ? 'basic' : level);
   const visible = rowVisible(level, {
     searching: query !== '',
     matched: groupMatched || rowMatches(query, props),
     moreOpen,
+    unavailable: Boolean(unavailable),
   });
   if (!visible) return null;
   // A search result is read rather than scanned: there the description stays
@@ -185,6 +192,73 @@ export const SettingRow: React.FC<SettingRowProps> = (props) => {
         {note && <span className="setting-row__note">{note}</span>}
       </div>
       <div className="setting-row__control">{children}</div>
+    </div>
+  );
+};
+
+/**
+ * One line that opens in place: what it is, its value in a few words, and
+ * whatever is too long to leave on the page (a list, an editor, a legend).
+ *
+ * Closed until the viewer opens it, and remembered. While searching there is
+ * nothing to open: a match shows its content, anything else is gone.
+ */
+export const SettingFold: React.FC<{
+  label: string;
+  /** The current value or a count, so the line answers without being opened. */
+  summary?: React.ReactNode;
+  description?: React.ReactNode;
+  hint?: React.ReactNode;
+  keywords?: string;
+  /** A control that stays in reach while the line is closed. */
+  action?: React.ReactNode;
+  /** For a label that changes with its value: what opening it is remembered under. */
+  storageKey?: string;
+  /** The content is setting rows: a search then picks among them one by one. */
+  rows?: boolean;
+  children: React.ReactNode;
+}> = ({ label, summary, description, hint, keywords, action, storageKey = label, rows = false, children }) => {
+  const query = useSettingsQuery();
+  const searching = query !== '';
+  const groupMatched = useContext(GroupMatchContext);
+  const [closed, toggle] = useSettingCollapse(`fold:${storageKey}`, true);
+  const bodyId = useId();
+  const matched = groupMatched || matchesSettingQuery(query, label, description, hint, keywords);
+  if (searching && !matched) return rows ? <>{children}</> : null;
+  return (
+    <div className="setting-fold">
+      <div className="setting-row">
+        <div className="setting-row__label">
+          <span className="setting-row__title">
+            <button
+              type="button"
+              className="setting-fold__toggle"
+              aria-expanded={!closed}
+              aria-controls={closed ? undefined : bodyId}
+              onClick={searching ? undefined : toggle}
+            >
+              <ChevronDown
+                size={15}
+                aria-hidden
+                className={`setting-group__chevron${closed ? ' setting-group__chevron--collapsed' : ''}`}
+              />
+              <MarkedLabel text={label} query={query} />
+            </button>
+            {hint || description ? (
+              <InfoHint label={`About ${label}`}>
+                <HintContent description={description} hint={hint} />
+              </InfoHint>
+            ) : null}
+          </span>
+        </div>
+        {summary && <span className="setting-fold__summary">{summary}</span>}
+        {action && <div className="setting-row__control">{action}</div>}
+      </div>
+      {!closed && (
+        <div id={bodyId} className="setting-fold__body">
+          <GroupMatchContext.Provider value={matched}>{children}</GroupMatchContext.Provider>
+        </div>
+      )}
     </div>
   );
 };
@@ -227,14 +301,8 @@ export const SettingGroup: React.FC<{
   /** Other words someone might search for this group by. */
   keywords?: string;
   storageKey?: string;
-  /**
-   * Off by default: a chevron on every heading is one more thing to read, and
-   * a settings page is short enough to scroll. Reserved for reference material
-   * rather than choices (the poster legend, the troubleshooting reports).
-   */
-  collapsible?: boolean;
-  /** Whether a collapsible group starts folded before the viewer has chosen. */
-  defaultCollapsed?: boolean;
+  /** For a group that is its whole page: the page's own title is just above. */
+  hideTitle?: boolean;
 }> = ({
   title,
   children,
@@ -242,12 +310,10 @@ export const SettingGroup: React.FC<{
   description,
   keywords,
   storageKey,
-  collapsible = false,
-  defaultCollapsed = false,
+  hideTitle = false,
 }) => {
   const query = useSettingsQuery();
   const key = storageKey || title;
-  const [isCollapsed, toggleCollapse] = useSettingCollapse(key, defaultCollapsed);
   /**
    * More options is remembered per group, closed until opened: someone who
    * opened it once to change a setting is likely to come back for it, and
@@ -264,35 +330,16 @@ export const SettingGroup: React.FC<{
 
   const groupMatched =
     query !== '' && matchesSettingQuery(query, title, description, keywords, hint);
-  const effectiveCollapsed = collapsible && isCollapsed && !query;
 
   return (
     <section
-      className={`setting-group${effectiveCollapsed ? ' setting-group--collapsed' : ''}`}
+      className="setting-group"
       aria-labelledby={headingId}
       data-matched={groupMatched ? '' : undefined}
     >
-      <header className="setting-group__header">
+      <header className={hideTitle ? 'sr-only' : 'setting-group__header'}>
         <h3 id={headingId} className="setting-group__head">
-          {collapsible ? (
-            <button
-              type="button"
-              className="setting-group__toggle"
-              onClick={toggleCollapse}
-              aria-expanded={!effectiveCollapsed}
-            >
-              <ChevronDown
-                size={15}
-                aria-hidden
-                className={`setting-group__chevron${
-                  effectiveCollapsed ? ' setting-group__chevron--collapsed' : ''
-                }`}
-              />
-              {title}
-            </button>
-          ) : (
-            title
-          )}
+          {title}
           {hint || description ? (
             <InfoHint label={`About ${title}`}>
               <HintContent description={description} hint={hint} />
@@ -300,50 +347,30 @@ export const SettingGroup: React.FC<{
           ) : null}
         </h3>
       </header>
-      {!effectiveCollapsed && (
-        <GroupMatchContext.Provider value={groupMatched}>
-          <MoreOptionsContext.Provider value={more}>
-            <div className="setting-group__body">
-              {children}
-              {offersMoreOptions(folded, query !== '') && (
-                <button
-                  type="button"
-                  className="setting-group__more"
-                  aria-expanded={!moreClosed}
-                  onClick={toggleMore}
-                >
-                  <span>{moreClosed ? 'More options' : 'Fewer options'}</span>
-                  <ChevronDown
-                    size={15}
-                    aria-hidden
-                    className={`setting-group__chevron${
-                      moreClosed ? '' : ' setting-group__chevron--open'
-                    }`}
-                  />
-                </button>
-              )}
-            </div>
-          </MoreOptionsContext.Provider>
-        </GroupMatchContext.Provider>
-      )}
+      <GroupMatchContext.Provider value={groupMatched}>
+        <MoreOptionsContext.Provider value={more}>
+          <div className="setting-group__body">
+            {children}
+            {offersMoreOptions(folded, query !== '') && (
+              <button
+                type="button"
+                className="setting-group__more"
+                aria-expanded={!moreClosed}
+                onClick={toggleMore}
+              >
+                <span>{moreClosed ? 'More options' : 'Fewer options'}</span>
+                <ChevronDown
+                  size={15}
+                  aria-hidden
+                  className={`setting-group__chevron${
+                    moreClosed ? '' : ' setting-group__chevron--open'
+                  }`}
+                />
+              </button>
+            )}
+          </div>
+        </MoreOptionsContext.Provider>
+      </GroupMatchContext.Provider>
     </section>
   );
-};
-
-/**
- * A whole panel that is not built from rows, shown or hidden by the search.
- *
- * The connection test, the parts of the app and the troubleshooting reports
- * draw their own layouts, so they cannot filter row by row; they declare what
- * they are about instead.
- */
-export const SettingsSection: React.FC<{
-  keywords: string;
-  children: React.ReactNode;
-}> = ({ keywords, children }) => {
-  const query = useSettingsQuery();
-  if (query && !matchesSettingQuery(query, keywords)) return null;
-  // `display: contents`, so the wrapper exists for the "nothing matched" check
-  // and changes nothing about the layout.
-  return <div className="settings-found">{children}</div>;
 };

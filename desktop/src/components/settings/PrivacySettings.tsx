@@ -45,13 +45,14 @@ function TelemetrySettingsGroup() {
       description="Optional. Pauses in Incognito and adult mode. Never includes searches, titles or links.">
       {sharingOptions.map(([key, label, description]) => (
         <SettingRow key={key} label={label} description={description}
-          hint={telemetry && !telemetry.available[key] ? 'This service is unavailable in this build.' : undefined}>
+          unavailable={!telemetry?.available[key] && !telemetry?.consent[key] && 'This build has no service to send it to.'}>
           <Switch label={label} checked={telemetry?.consent[key] ?? false}
             disabled={pending || !telemetry || (!telemetry.available[key] && !telemetry.consent[key])}
             onChange={(checked) => update(key, checked)} />
         </SettingRow>
       ))}
-      <SettingRow label="Reset analytics identifier" description="Discard queued usage events and start with a new random identifier.">
+      <SettingRow label="Reset analytics identifier" description="Discard queued usage events and start with a new random identifier."
+        unavailable={!telemetry?.available.usage && 'This build has no service to send it to.'}>
         <Button size="compact" disabled={pending || !telemetry} onClick={() => {
           if (api) void save(api.resetTelemetryIdentity(), 'Analytics identifier reset.');
         }}>Reset</Button>

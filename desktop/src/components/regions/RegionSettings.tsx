@@ -1,10 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { RegionAffectedRepository, RegionState } from '../../../electron/cs3/bootstrap';
 import { planRegionReset, type RegionId } from '../../../electron/cs3/regions';
 import { describeError } from '../../utils/errors';
 import { useFlash } from '../../utils/useFlash';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
+import { SettingFold } from '../settings/SettingRow';
 import { Button } from '../ui';
+
+/** Settings' line for the regions: which ones, and the editor under it when opened. */
+export const RegionsSetting: React.FC = () => {
+  const [names, setNames] = useState<string>();
+  const load = useCallback(() => {
+    void window.cloudstream?.getRegions?.().then(({ regions, selected }) =>
+      setNames(regions.filter((region) => selected.includes(region.id)).map((region) => region.label.replace(/ \(.*\)/, '')).join(', '))
+    );
+  }, []);
+  useEffect(load, [load]);
+  return (
+    <SettingFold
+      label="Your regions"
+      summary={names === '' ? 'None chosen' : names}
+      description="Where your films and shows come from."
+      hint="Adding a region sets up its repositories, extensions and providers in the background. Removing one never deletes anything, and anything you switched on or off yourself keeps your choice."
+      keywords="region country language india global asia europe repositories extensions providers onboarding"
+    >
+      <RegionSettings onChanged={load} />
+    </SettingFold>
+  );
+};
 
 /**
  * Changing regions after the first run (PRD-54 §7).
@@ -156,17 +179,28 @@ export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged
           disabled={busy || !changed || selected.length === 0}
           onClick={save}
         >
-          Save regions
+          Save
         </Button>
+        {changed && (
+          <Button
+            size="compact"
+            disabled={busy}
+            onClick={() => {
+              setSelected(state.selected);
+              setCrossRegion(state.crossRegion);
+            }}
+          >
+            Cancel
+          </Button>
+        )}
         <Button
           size="compact"
-          variant="default"
-          loading={busy}
+          variant="ambient"
           disabled={busy || selected.length === 0}
           onClick={resetToRegionDefaults}
           title="Turn on extensions in your regions' languages and turn off the rest. Repositories stay available, video platforms stay as you set them, and no archive is deleted."
         >
-          Apply &amp; reset to region defaults
+          Reset to region defaults
         </Button>
         <Button
           size="compact"

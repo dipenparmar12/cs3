@@ -92,7 +92,7 @@ export const SourceSearchSettings: React.FC = () => {
         label="How to search"
         description="Which sources are asked first when you look for a title or something to play."
         note={strategy === 'reliable' && !keepsScore ? 'Works like Balanced until “Keep score of sources” is on.' : undefined}
-        keywords="strategy balanced reliable random shuffle everything maximum coverage provider order best sources first"
+        keywords="strategy balanced reliable random shuffle everything maximum coverage provider order put the best sources first"
         hint="Sources you always prefer still go first and never-use ones last, whatever you choose here."
       >
         <RadioGroup
@@ -126,7 +126,7 @@ export const SourceSearchSettings: React.FC = () => {
         <SettingRow
           label="Asked at the same time"
           description="How many sources are asked at once, across the whole app."
-          keywords="concurrent provider searches concurrency parallel at once"
+          keywords="concurrent provider searches sources searched at once concurrency parallel"
           hint={`More is faster until your computer or connection is busy; fewer helps on a slow connection. ${atOnce.def} is the default.`}
         >
           <Select

@@ -3,7 +3,7 @@ import { useFlash } from '../utils/useFlash';
 import { Ban, Download, ExternalLink, Headphones, Layers, Minimize2, Pause, PictureInPicture2, Play, Plus, RefreshCw, Rows3, SkipForward, Volume2, VolumeX, Wand2, Zap, X } from 'lucide-react';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
-import { SettingGroup, SettingRow } from './settings/SettingRow';
+import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
 import { Button, ChoiceCards, Select, Switch } from './ui';
 import type { ChoiceCardOption } from './ui';
@@ -523,7 +523,8 @@ export const PlayerSettings: React.FC = () => {
         <SettingRow
           label="Use the high-performance player"
           description="Which videos it takes over from the built-in player."
-          note={nativeAvailable === false ? 'Available once it is installed.' : engineStatus}
+          unavailable={nativeAvailable === false && 'Available once it is installed.'}
+          note={engineStatus}
           keywords="native engine policy automatic always never"
           hint={
             <>
@@ -543,7 +544,6 @@ export const PlayerSettings: React.FC = () => {
             label="Use the high-performance player"
             value={nativePolicy}
             onChange={(value) => handleChangeNativePolicy(value)}
-            disabled={nativeAvailable === false}
             options={[
               { value: 'auto', label: 'Automatic', hint: 'Recommended', icon: <Wand2 size={18} /> },
               { value: 'aggressive', label: 'Whenever it can', icon: <Zap size={18} /> },
@@ -564,9 +564,9 @@ export const PlayerSettings: React.FC = () => {
             {null}
           </SettingRow>
         )}
-      </SettingGroup>
 
-      <NativePlayerSettingsGroup flash={flash} />
+        <OtherPlayersFold flash={flash} />
+      </SettingGroup>
     </div>
   );
 };
@@ -601,7 +601,7 @@ const OpenElsewhereButtonRow: React.FC = () => {
   );
 };
 
-const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({ flash }) => {
+const OtherPlayersFold: React.FC<{ flash: (msg: string) => void }> = ({ flash }) => {
   const [players, setPlayers] = useState<Array<{ id: string; name: string; path?: string }>>([]);
   const [downloads, setDownloads] = useState<
     Array<{ id: string; name: string; url: string; note: string }>
@@ -640,10 +640,12 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
   };
 
   return (
-    <SettingGroup
-      title="Other players"
+    <SettingFold
+      label="Other players"
+      summary={loading ? 'Looking…' : players.map((player) => player.name).join(', ') || 'None found'}
       description="Players on this computer a video can be sent to."
       keywords="platform native external players vlc mpv iina"
+      rows
     >
       <SettingRow
         label="Players on this computer"
@@ -711,6 +713,6 @@ const NativePlayerSettingsGroup: React.FC<{ flash: (msg: string) => void }> = ({
           ))}
         </SettingRow>
       )}
-    </SettingGroup>
+    </SettingFold>
   );
 };

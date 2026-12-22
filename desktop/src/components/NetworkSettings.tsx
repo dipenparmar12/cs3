@@ -274,12 +274,11 @@ export const NetworkSettings: React.FC = () => {
         label="Never fall back to my computer’s settings"
         level="advanced"
         description="Gets past a block completely, but if the service above stops answering, nothing will load."
-        note={usingPrivate ? undefined : 'Needs an encrypted lookup service chosen above.'}
+        unavailable={!usingPrivate && 'Needs an encrypted lookup service chosen above.'}
         keywords="strict secure mode fallback plain dns"
       >
         <Switch
           checked={settings?.dnsMode === 'secure'}
-          disabled={!usingPrivate}
           onChange={(checked) => void save({ dnsMode: checked ? 'secure' : 'automatic' })}
           label="Never fall back to my computer’s settings"
         />

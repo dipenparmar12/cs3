@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
 import {
   Plus, Trash2, Loader2, CheckCircle2, XCircle, RotateCcw, RefreshCw,
-  Activity, ChevronDown, ChevronUp,
+  Activity,
 } from 'lucide-react';
 import type {
   IndexerConfig, IndexerHealth, SourcePreferences,
@@ -10,9 +10,8 @@ import type {
 import { IndexerKind, Resolution } from '../types/torrent';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { InfoHint } from './settings/InfoHint';
-import { SettingGroup, SettingRow } from './settings/SettingRow';
+import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
 import { useSettingsQuery } from './settings/SettingsLevelContext';
-import { useSettingCollapse } from './settings/useSettingCollapse';
 import { Button, Input, Select, Switch } from './ui';
 
 /**
@@ -64,12 +63,7 @@ export const SourceSettings: React.FC = () => {
   const [addonName, setAddonName] = useState('');
   const [addonUrl, setAddonUrl] = useState('');
 
-  /**
-   * The site list starts folded behind its summary and remembers being
-   * opened. A search opens it, so a match inside it is never hidden.
-   */
   const searching = useSettingsQuery() !== '';
-  const [sitesCollapsed, toggleSites] = useSettingCollapse('torrent-site-list', true);
 
   const [torrentMirrors, setTorrentMirrors] = useState(true);
   const [showTorrentAttachment, setShowTorrentAttachment] = useState(false);
@@ -432,9 +426,9 @@ export const SourceSettings: React.FC = () => {
           )
         }
       >
-        <SettingRow
+        <SettingFold
           label="Sites searched"
-          note={
+          summary={
             testingAll && testingProgress ? (
               <span className="indexer-toolbar__progress" aria-live="polite">
                 <Loader2 className="spin" size={13} />
@@ -443,35 +437,24 @@ export const SourceSettings: React.FC = () => {
             ) : configs.length === 0
               ? 'Reading the list…'
               : noneEnabled
-                ? 'None are switched on, so only your extensions are searched.'
-                : `${enabledCount} of ${shownConfigs.length} switched on.`
+                ? 'None on: only your extensions are searched'
+                : `${enabledCount} of ${configs.length} on`
           }
           keywords="indexers list test check working blocked"
+          action={
+            <Button
+              size="compact"
+              icon={Activity}
+              loading={testingAll}
+              onClick={testAllIndexers}
+              disabled={configs.length === 0 || testingAll}
+              title="Checks every site at once"
+            >
+              {testingAll ? 'Testing…' : 'Test all'}
+            </Button>
+          }
         >
-          <Button
-            size="compact"
-            icon={Activity}
-            loading={testingAll}
-            onClick={testAllIndexers}
-            disabled={configs.length === 0 || testingAll}
-            title="Checks every site at once"
-          >
-            {testingAll ? 'Testing…' : 'Test all'}
-          </Button>
-          <Button
-            size="compact"
-            variant="ambient"
-            aria-expanded={!sitesCollapsed}
-            aria-controls="settings-torrent-site-list"
-            icon={sitesCollapsed ? ChevronDown : ChevronUp}
-            onClick={toggleSites}
-          >
-            {sitesCollapsed ? 'Show sites' : 'Hide sites'}
-          </Button>
-        </SettingRow>
-
-        {!sitesCollapsed && (
-          <div id="settings-torrent-site-list" className="indexer-panel">
+          <div className="indexer-panel">
             <div className="indexer-toolbar">
               <div className="indexer-toolbar__actions">
                 <Button
@@ -630,7 +613,7 @@ export const SourceSettings: React.FC = () => {
               </div>
             </details>
           </div>
-        )}
+        </SettingFold>
 
         <SettingRow
           label="Open-torrent button in search"

@@ -11,9 +11,9 @@ import { ExtensionUpdateSettings } from '../components/settings/ExtensionUpdateS
 import { HomeSettings } from '../components/settings/HomeSettings';
 import { ProviderRankingPanel } from '../components/settings/ProviderRankingPanel';
 import { NetworkSettings } from '../components/NetworkSettings';
-import { RegionSettings } from '../components/regions/RegionSettings';
+import { RegionsSetting } from '../components/regions/RegionSettings';
 import { SourceSearchSettings } from '../components/settings/SourceSearchSettings';
-import { SettingGroup, SettingRow, SettingsSection } from '../components/settings/SettingRow';
+import { SettingFold, SettingGroup, SettingRow } from '../components/settings/SettingRow';
 import {
   QuickSettingsPageContent,
   SETTINGS_PAGES,
@@ -29,7 +29,7 @@ import { StartupProfilePanel } from '../components/settings/StartupProfilePanel'
 import { PlaybackTelemetryPanel } from '../components/settings/PlaybackTelemetryPanel';
 import { MediaCompatibilityPanel } from '../components/settings/MediaCompatibilityPanel';
 import { CardStatusLegend } from '../components/settings/CardStatusLegend';
-import { PlayerShortcutsPanel } from '../components/settings/PlayerShortcutsPanel';
+import { PlayerShortcutsFold, PlayerShortcutsPanel } from '../components/settings/PlayerShortcutsPanel';
 import { ExtensionIssuesPanel } from '../components/settings/ExtensionIssuesPanel';
 import { AboutPanel } from '../components/settings/AboutPanel';
 import { AppUpdateSettings } from '../components/settings/AppUpdateSettings';
@@ -70,6 +70,19 @@ interface SettingsViewProps {
 interface Page extends SettingsPageInfo {
   badge?: React.ReactNode;
 }
+
+const Disclaimer: React.FC = () => (
+  <div className="settings-disclaimer">
+    <p>CloudStream 3 Desktop is provided “as is”, without warranty of any kind.</p>
+    <ul>
+      <li>It is a player and an engine. It hosts, stores and distributes no films, series or other content. Sources you add or enable are run by independent third parties, and this project does not vet or endorse them.</li>
+      <li>Do not use it to access, copy or share content you have no legal right to. You are responsible for the sources you add and for the laws where you live.</li>
+      <li>The developers and contributors are not liable for any loss, damage, claim or consequence of using the app or any source it connects to. You use it entirely at your own risk.</li>
+      <li>This is an independent community project, not affiliated with CloudStream, Android, Google, Microsoft or any content provider named in the app.</li>
+    </ul>
+    <p>If you do not accept these terms, do not use, build or distribute this software.</p>
+  </div>
+);
 
 /** The nearest ancestor that scrolls: the app's viewport, or a dialog body. */
 function scrollerOf(node: HTMLElement | null): HTMLElement | null {
@@ -194,8 +207,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
    *
    * A search spans every page, whatever page is open: the point is to find a
    * setting without knowing where it lives. Rows and groups filter themselves
-   * (`SettingRow`), whole panels declare their keywords (`SettingsSection`),
-   * and every page's matches sit under that page's name with a way to open it,
+   * (`SettingRow`, `SettingFold`), and every page's matches sit under that page's name with a way to open it,
    * so a result also teaches where the setting lives.
    */
   const [query, setQuery] = useState('');
@@ -245,7 +257,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
     const check = () =>
       setNothingFound(
         searching &&
-          !root?.querySelector('.setting-row, .setting-group[data-matched], .settings-found')
+          !root?.querySelector('.setting-row, .setting-group[data-matched]')
       );
     check();
     if (!searching || !root) return undefined;
@@ -253,6 +265,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [searching, query]);
+
+  /** All settings, read rather than searched: reference pages show as one line each. */
+  const overview = tab === 'all' && !searching;
 
   /** True on that page, on the one-page view, and for every page while searching. */
   const shows = (id: TabId) => searching || tab === id || tab === 'all';
@@ -456,30 +471,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             keywords="home catalogue catalog rows trending banner surprise random cinemeta anime anilist continue watching"
           >
             <HomeSettings />
-          </SettingGroup>
-
-          <SettingGroup
-            title="Regions"
-            description="Where your films and shows come from."
-            hint="Adding a region sets up its repositories, extensions and providers in the background. Removing one never deletes anything, and anything you switched on or off yourself keeps your choice."
-            keywords="region country language india global asia europe repositories extensions providers onboarding"
-          >
-            <RegionSettings />
-          </SettingGroup>
-
-          {/*
-            What the marks on a poster mean. Reference, not a choice, so it
-            starts folded. It also carries the only control over the visit
-            ledger, the one list this app keeps of what somebody has looked at.
-          */}
-          <SettingGroup
-            title="Marks on posters"
-            description="What the small labels on posters mean."
-            keywords="badge poster card visited watched failed downloaded marks legend label"
-            collapsible
-            defaultCollapsed
-          >
-            <CardStatusLegend />
+            <RegionsSetting />
+            {/* Also carries the only control over the visit ledger, the one
+                list this app keeps of what somebody has looked at. */}
+            <SettingFold
+              label="Marks on posters"
+              description="What the small labels on posters mean."
+              keywords="badge poster card visited watched failed downloaded marks legend label"
+            >
+              <CardStatusLegend />
+            </SettingFold>
           </SettingGroup>
         </>
       )}
@@ -660,9 +661,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
       {page(
         'help',
         <>
-          <SettingsSection keywords="setup repair components install missing ffmpeg ffprobe mpv aria2 aria2c yt-dlp java runtime engine binaries parts">
-            <UnifiedComponentManager />
-          </SettingsSection>
+          <UnifiedComponentManager />
 
           <NetworkSettings />
 
@@ -726,48 +725,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
                 label="Live streaming sources"
               />
             </SettingRow>
-          </SettingGroup>
 
-          {/*
-            Folded, so ffmpeg and mpv are only asked when someone opens it.
-            The answer is cached in the main process until either binary
-            changes, so opening it again is instant.
-          */}
-          <SettingGroup
-            title="Media compatibility"
-            description="Which file types, codecs, subtitles and streaming formats CloudStream can play on this computer, and what is missing."
-            keywords="codec codecs format formats container mkv mp4 hevc h265 av1 vvc dolby atmos truehd dts hdr dolby vision subtitles pgs drm widevine protocol rtsp ffmpeg mpv decoder hardware"
-            collapsible
-            defaultCollapsed
-          >
-            <MediaCompatibilityPanel />
-          </SettingGroup>
+            {/*
+              Closed, so ffmpeg and mpv are only asked when someone opens it.
+              The answer is cached in the main process until either binary
+              changes, so opening it again is instant.
+            */}
+            <SettingFold
+              label="Media compatibility"
+              description="Which file types, codecs, subtitles and streaming formats CloudStream can play on this computer, and what is missing."
+              keywords="codec codecs format formats container mkv mp4 hevc h265 av1 vvc dolby atmos truehd dts hdr dolby vision subtitles pgs drm widevine protocol rtsp ffmpeg mpv decoder hardware"
+            >
+              <MediaCompatibilityPanel />
+            </SettingFold>
 
-          {/*
-            The tally first, then the transcript: one says how many distinct
-            things are wrong, the other what happened most recently. Folded:
-            they are the first thing to ask for when something goes wrong and
-            the last thing anyone reads otherwise.
-          */}
-          <SettingGroup
-            title="Reports for troubleshooting"
-            description="What to send with a bug report: startup times, recent playback, extension problems and the app’s log."
-            keywords="diagnostics logs startup profile slow issues errors extension problems report playback sessions telemetry first frame stalls bug"
-            collapsible
-            defaultCollapsed
-          >
-            <StartupProfilePanel />
-            <PlaybackTelemetryPanel />
-            <ExtensionIssuesPanel />
-            <DiagnosticsPanel />
+            {/*
+              The tally first, then the transcript: one says how many distinct
+              things are wrong, the other what happened most recently. Folded:
+              they are the first thing to ask for when something goes wrong and
+              the last thing anyone reads otherwise.
+            */}
+            <SettingFold
+              label="Reports for troubleshooting"
+              description="What to send with a bug report: startup times, recent playback, extension problems and the app’s log."
+              keywords="diagnostics logs startup profile slow issues errors extension problems report playback sessions telemetry first frame stalls bug"
+            >
+              <StartupProfilePanel />
+              <PlaybackTelemetryPanel />
+              <ExtensionIssuesPanel />
+              <DiagnosticsPanel />
+            </SettingFold>
           </SettingGroup>
         </>
       )}
 
-      {page('shortcuts', <PlayerShortcutsPanel />)}
+      {page(
+        'shortcuts',
+        overview ? (
+          <SettingGroup title="Shortcuts" hideTitle>
+            <PlayerShortcutsFold />
+          </SettingGroup>
+        ) : (
+          <PlayerShortcutsPanel />
+        )
+      )}
 
       {page(
         'about',
+        overview ? (
+          <SettingGroup title="About" hideTitle>
+            <AppUpdateSettings brief />
+            <SettingFold label="Support CloudStream">
+              <SupportSettings
+                cardDismissed={supportCard.dismissed === true}
+                onRestoreCard={supportCard.restore}
+              />
+            </SettingFold>
+            <SettingFold label="About the developer">
+              <DeveloperPanel />
+            </SettingFold>
+            <SettingFold label="Licences and disclaimer">
+              <AboutPanel />
+              <Disclaimer />
+            </SettingFold>
+          </SettingGroup>
+        ) : (
         <>
           <SettingGroup
             title="Support CloudStream"
@@ -799,27 +821,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             title="Licences"
             keywords="about version licence license gpl open source third party notices"
           >
-            <div id="settings-about">
-              <AboutPanel />
-            </div>
+            <AboutPanel />
           </SettingGroup>
           <SettingGroup
             title="Disclaimer"
             description="Use at your own risk. Read this before you use the app."
             keywords="disclaimer terms liability responsibility risk warranty piracy legal sources content"
           >
-            <div className="settings-disclaimer">
-              <p>CloudStream 3 Desktop is provided “as is”, without warranty of any kind.</p>
-              <ul>
-                <li>It is a player and an engine. It hosts, stores and distributes no films, series or other content. Sources you add or enable are run by independent third parties, and this project does not vet or endorse them.</li>
-                <li>Do not use it to access, copy or share content you have no legal right to. You are responsible for the sources you add and for the laws where you live.</li>
-                <li>The developers and contributors are not liable for any loss, damage, claim or consequence of using the app or any source it connects to. You use it entirely at your own risk.</li>
-                <li>This is an independent community project, not affiliated with CloudStream, Android, Google, Microsoft or any content provider named in the app.</li>
-              </ul>
-              <p>If you do not accept these terms, do not use, build or distribute this software.</p>
-            </div>
+            <Disclaimer />
           </SettingGroup>
         </>
+        )
       )}
         </div>
       </div>
