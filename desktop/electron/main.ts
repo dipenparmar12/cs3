@@ -194,7 +194,7 @@ import { CommunityFeedback } from './cs3/community/communityFeedback.ts';
 import { parseEndpoint, SupabaseTransport } from './cs3/community/communityTransport.ts';
 import { languageScore } from './cs3/languageMatch.ts';
 import { exploreProviders, mixProviders, shuffleProviders } from './cs3/searchOrder.ts';
-import { DEFAULT_PROVIDER_ORDER, PROVIDER_ORDER_KEY, providerOrderOf } from '../src/types/api';
+import { DEFAULT_PROVIDER_ORDER, mixOf, PROVIDER_MIX_KEY, PROVIDER_ORDER_KEY, providerOrderOf } from '../src/types/api';
 import { ProviderRecommender } from './cs3/providerRecommendations';
 import { ExternalPlayerService, customPlayerId, validatePlayerPath } from './externalPlayer';
 import {
@@ -1041,7 +1041,7 @@ pluginManager.setSearchOrder((names, type) => {
       (name) => providerAnalytics.getPreference(name),
       Math.random,
       (name) => communityFeedback.standing(name),
-      chosen === 'balanced' ? (neutral) => mixProviders(neutral, facts) : undefined,
+      chosen === 'balanced' ? (neutral) => mixProviders(neutral, facts, mixOf(datastore.getString(PROVIDER_MIX_KEY, '', true))) : undefined,
     );
   }
   const ranked = providerRanking.rank(names);

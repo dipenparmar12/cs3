@@ -47,7 +47,7 @@ async function app(t: TestContext, page: (url: string) => object | undefined = (
   await plugins.listEnabledProviders('Site 1');
   const asked = (method: string, urgent?: boolean) =>
     runtime.asked.filter((call) => call.method === method && call.params.urgent === urgent);
-  return { content, plugins, runtime, asked };
+  return { content, plugins, runtime, asked, datastore };
 }
 
 const film = { mediaUrl: buildExtensionUrl('Site 1', 'https://site.example/film'), titleOverride: 'Film' };
@@ -131,6 +131,35 @@ test('an open page whose site has nothing asks a few others, and Play all of the
   await play;
   assert.equal(new Set(asked('providerSearch', true).map((call) => String(call.params.providers))).size, 19);
   assert.equal(asked('providerSearch', true).length, 19, 'each of them once');
+});
+
+test('with the fallback off, a site that has nothing or stays silent is the end of it', async (t) => {
+  const { content, runtime, asked, datastore } = await app(t);
+  datastore.setString('cs3_source_fallback', 'false', true);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const play = content.getSources(film, undefined, { urgent: true });
+  await settle();
+  t.mock.timers.tick(9_000);
+  await settle();
+  runtime.say({ id: asked('providerLoadLinks', true)[0].id, ok: true, result: nothing });
+  assert.equal((await play).canWiden, true, 'it can still be asked for');
+  assert.equal(asked('providerSearch', true).length, 0);
+});
+
+test('links found before are used, unless that is off', async (t) => {
+  const { content, runtime, asked, datastore } = await app(t);
+  const link = { source: 'Site 1', name: 'Film 1080p', url: 'https://cdn.example/film.mkv', quality: 1080, type: 'VIDEO' };
+  const play = async () => {
+    const run = content.getSources(film, undefined, { urgent: true });
+    await settle();
+    for (const call of asked('providerLoadLinks', true)) runtime.say({ id: call.id, ok: true, result: { json: JSON.stringify({ ok: true, links: [link] }) } });
+    assert.equal((await run).sources.length, 1);
+    return asked('providerLoadLinks', true).length;
+  };
+  assert.equal(await play(), 1);
+  assert.equal(await play(), 1);
+  datastore.setString('cs3_reuse_sources', 'false', true);
+  assert.equal(await play(), 2);
 });
 
 test('Play lifts the limits of the search its page is still running', async (t) => {

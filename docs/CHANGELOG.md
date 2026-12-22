@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `17:20` **feat(settings)** : How to search is one choice (Balanced, Reliable first, Random, Everything), with the mix opened in place, and switches for trying other sources and for using links found before. "Put the best sources first" is now Reliable first; saved choices are kept.
 - `17:14` **feat(sources)** : What another source gave, or that it had nothing, is on that source's own page at once, for episodes as well as films, and neither is asked again. A series page now knows its show: the sources that also listed it are asked first, by its year and IMDb id.
 - `17:09` **fix(torrents)** : One torrent site still searching after 6 s no longer throws away the results of all the others. Seen in the app: 207 links while searching, 10 at the end.
 - `17:06` **perf(search)** : 15 providers are asked at the same time by default, not 8: of 30 asked, 20 had answered after 2.3 s instead of 5.0 to 5.6 s; 24 was no better. A saved number is kept.

@@ -5249,6 +5249,24 @@
   .setting-row__control .ui-select { min-width: 0; width: 100%; }
 }
 
+/* How many sources are asked for which reason, opened under The mix. */
+.source-mix { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0 0 0.9rem; }
+.source-mix__row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(4rem, 14rem) 2.6rem auto 1.4rem auto;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-main);
+}
+.source-mix__bar { height: 4px; border-radius: 2px; background: var(--border-subtle); overflow: hidden; }
+.source-mix__bar > span { display: block; height: 100%; background: var(--text-muted); transition: width 120ms ease; }
+.source-mix__share, .source-mix__places { text-align: right; font-variant-numeric: tabular-nums; }
+.source-mix__share { color: var(--text-muted); }
+.source-mix__places { text-align: center; }
+.source-mix > .ui-button { margin-top: 0.4rem; }
+@media (prefers-reduced-motion: reduce) { .source-mix__bar > span { transition: none; } }
+
 .settings__slider {
   display: flex;
   align-items: center;

@@ -13,6 +13,7 @@ import { HomeSettings } from '../components/settings/HomeSettings';
 import { ProviderRankingPanel } from '../components/settings/ProviderRankingPanel';
 import { NetworkSettings } from '../components/NetworkSettings';
 import { RegionSettings } from '../components/regions/RegionSettings';
+import { SourceSearchSettings } from '../components/settings/SourceSearchSettings';
 import { SettingGroup, SettingRow, SettingsSection } from '../components/settings/SettingRow';
 import {
   QuickSettingsPageContent,
@@ -37,8 +38,7 @@ import { StoragePanel } from '../components/settings/StoragePanel';
 import { BackupPanel } from '../components/settings/BackupPanel';
 import { DeveloperPanel, SupportCard, SupportSettings } from '../components/settings/SupportPanels';
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
-import { Button, Input, SearchInput, Select, Switch } from '../components/ui';
-import { DEFAULT_DISCOVERY_MODE, DEFAULT_PROVIDER_LIMIT, DEFAULT_PROVIDER_ORDER, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, PROVIDER_ORDER_KEY, providerOrderOf, type DiscoveryMode, type ProviderOrder } from '../types/api';
+import { Button, SearchInput, Select, Switch } from '../components/ui';
 import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
 
 /**
@@ -128,46 +128,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
   const [downloadsAtOnce, setDownloadsAtOnce] = useState<number | null>(null);
   const [useLiveStreams, setUseLiveStreams] = useState(true);
   const { message: statusMessage, flash } = useFlash<string>(3000);
-  const [concurrency, setConcurrency] = useState<{
-    value: number;
-    min: number;
-    max: number;
-    def: number;
-  } | null>(null);
-  const [prefetchSources, setPrefetchSources] = useState(true);
-  const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>(DEFAULT_DISCOVERY_MODE);
-  const [providerLimit, setProviderLimit] = useState(String(DEFAULT_PROVIDER_LIMIT));
-  const [providerOrder, setProviderOrder] = useState<ProviderOrder>(DEFAULT_PROVIDER_ORDER);
-
-  const saveProviderLimit = (value: string) => {
-    const next = String(initialProviderLimit(value));
-    setProviderLimit(next);
-    void window.cloudstream?.setSetting(INITIAL_PROVIDER_LIMIT, next);
-  };
-
-  useEffect(() => {
-    void window.cloudstream?.getSetting(INITIAL_PROVIDER_LIMIT, '').then((value) => {
-      setProviderLimit(String(initialProviderLimit(value)));
-    });
-    void window.cloudstream?.getSetting?.(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE).then((value) => {
-      setDiscoveryMode(discoveryModeOf(value));
-    });
-    void window.cloudstream?.getSetting?.(PROVIDER_ORDER_KEY, DEFAULT_PROVIDER_ORDER).then((value) => {
-      setProviderOrder(providerOrderOf(value));
-    });
-  }, []);
-
-  useEffect(() => {
-    void window.cloudstream?.getSourcePrefetchSetting?.().then((response) => {
-      if (response?.ok) setPrefetchSources(response.enabled);
-    });
-  }, []);
-
   useEffect(() => {
     void window.cloudstream
       ?.getSetting('use_live_streaming_sources', 'true')
       .then((value) => setUseLiveStreams(value !== 'false'));
-    void window.cloudstream?.getSearchConcurrency?.().then(setConcurrency);
   }, []);
 
   useEffect(() => {
@@ -224,10 +188,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
     flash(success ? 'Android backup imported.' : 'Could not import that backup. Check it is a CloudStream .txt backup.');
   };
 
-  const handleConcurrency = async (value: number) => {
-    const applied = await window.cloudstream?.setSearchConcurrency?.(value);
-    if (applied) setConcurrency(applied);
-  };
+
 
   /**
    * "Find a setting".
@@ -653,154 +614,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
       {page(
         'sources',
         <>
-          <SettingGroup
-            title="Finding videos"
-            keywords="search mode discovery fallback prefetch preload"
-          >
-            <SettingRow
-              label="Get ready to play in advance"
-              description="Looks for sources while you read a title’s page, so Play starts sooner."
-              keywords="load sources while you read prefetch preload metered data"
-              hint={
-                <>
-                  Results are reused until they expire, and pressing Play during the search joins
-                  it rather than starting a second one, so this never costs more than one search.
-                  Turn it off on a metered connection; Play then starts the search itself.
-                </>
-              }
-            >
-              {/*
-                Opt-out rather than opt-in: the default is what makes Play feel
-                instant. It is offered because opening a detail page is not a
-                commitment to watch, and a metered connection should not pay for it.
-              */}
-              <Switch
-                checked={prefetchSources}
-                onChange={async (checked) => {
-                  const response = await window.cloudstream?.setSourcePrefetchSetting?.(checked);
-                  if (response?.ok) setPrefetchSources(response.enabled);
-                }}
-                label="Get ready to play in advance"
-              />
-            </SettingRow>
-
-            <SettingRow
-              label="Initial provider limit"
-              description="How many providers to check before you scroll for more."
-              keywords="search providers limit infinite scrolling first batch"
-            >
-              <div className="settings__slider">
-                <Select
-                  size="compact"
-                  aria-label="Initial provider limit"
-                  value={providerLimit === 'all' ? 'all' : 'limited'}
-                  options={[
-                    { value: 'limited', label: 'Up to' },
-                    { value: 'all', label: 'All enabled providers' },
-                  ]}
-                  onChange={(event) => saveProviderLimit(event.target.value === 'all' ? 'all' : String(DEFAULT_PROVIDER_LIMIT))}
-                />
-                {providerLimit !== 'all' && (
-                  <Input
-                    type="number" size="compact" min={1} step={1}
-                    aria-label="Maximum providers per initial search"
-                    value={providerLimit}
-                    onChange={(event) => setProviderLimit(event.target.value)}
-                    onBlur={(event) => saveProviderLimit(event.target.value)}
-                    onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-                  />
-                )}
-              </div>
-            </SettingRow>
-
-            <SettingRow
-              label="Find other copies"
-              description="Choose how CloudStream looks for alternative playback sources."
-              keywords="search mode discovery find more sources fallback sequential all providers"
-              hint={
-                <>
-                  Every source (the default) asks all your enabled providers. Best sources first
-                  asks providers in small groups, following Provider order, and stops at the first one
-                  that works; you can keep looking when more providers are available.
-                </>
-              }
-            >
-              <Select
-                size="compact"
-                aria-label="Find other copies"
-                value={discoveryMode}
-                onChange={(event) => {
-                  const next = discoveryModeOf(event.target.value);
-                  setDiscoveryMode(next);
-                  void window.cloudstream?.setSetting?.(DISCOVERY_MODE_KEY, next);
-                }}
-                options={[
-                  { value: 'all', label: 'Every source' },
-                  { value: 'ranked', label: 'Best sources first' },
-                ]}
-              />
-            </SettingRow>
-
-            <SettingRow
-              label="Provider order"
-              description="Which providers get asked first when CloudStream looks for a title or its sources."
-              keywords="balanced mix shuffle random order providers first same providers rotate"
-              hint={
-                <>
-                  Balanced (the default) mixes providers that worked well, that fit your languages,
-                  that you have hardly tried, and random ones, in a new order every search. Shuffle
-                  is random alone. Your order keeps the order of your extensions. Providers
-                  you chose to always prefer still go first, and never-use ones last. When “Put
-                  the best sources first” is on, the scores decide instead.
-                </>
-              }
-            >
-              <Select
-                size="compact"
-                aria-label="Provider order"
-                value={providerOrder}
-                onChange={(event) => {
-                  const next = providerOrderOf(event.target.value);
-                  setProviderOrder(next);
-                  void window.cloudstream?.setSetting?.(PROVIDER_ORDER_KEY, next);
-                }}
-                options={[
-                  { value: 'balanced', label: 'Balanced' },
-                  { value: 'shuffle', label: 'Shuffle every search' },
-                  { value: 'configured', label: 'Your order' },
-                ]}
-              />
-            </SettingRow>
-
-            <SettingRow
-              label="Sources searched at once"
-              level="advanced"
-              description="How many provider searches can run at the same time across the app."
-              keywords="providers concurrency parallel"
-              hint={
-                <>
-                  Raising this past your processor’s core count mostly moves the queue rather than
-                  removing it; lowering it helps on a slow connection, where many simultaneous
-                  searches compete for the same bandwidth. Default is {concurrency?.def ?? 15}.
-                </>
-              }
-            >
-              {concurrency && (
-                <div className="settings__slider">
-                  <input
-                    type="range"
-                    min={concurrency.min}
-                    max={concurrency.max}
-                    step={1}
-                    value={concurrency.value}
-                    onChange={(event) => handleConcurrency(Number(event.target.value))}
-                    aria-label="Sources searched at once"
-                  />
-                  <span>{concurrency.value}</span>
-                </div>
-              )}
-            </SettingRow>
-          </SettingGroup>
+          <SourceSearchSettings />
 
           <ExtensionUpdateSettings />
 
