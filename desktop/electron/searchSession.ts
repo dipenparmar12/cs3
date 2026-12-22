@@ -1,11 +1,17 @@
-import { TvType, type SearchOptions, type SearchResponse } from '../src/types/api.ts';
+import { DEFAULT_PROVIDER_LIMIT, PROVIDER_BATCH_OPTIONS, TvType, type SearchOptions, type SearchResponse } from '../src/types/api.ts';
 import type { CinemetaProvider } from './cinemeta';
 import type { MetadataProvider } from './metadataProvider';
-import type { PluginManager } from './pluginManager';
+import type { PluginManager, ProviderSearchOutcome } from './pluginManager';
 import type { IndexerRegistry } from './torrent/indexerRegistry';
 import type { NativeProviderRegistry } from './cs3/nativeProviderRegistry.ts';
 import { looksLikeWebPage } from './ytdlpSources.ts';
-import { mergeSearchResults, restrictToExact } from './searchMerge.ts';
+import { matchesExact, mergeSearchResults, restrictToExact, withAmbiguity } from './searchMerge.ts';
+import { isRelevant } from '../src/utils/resultGroups.ts';
+import { currentProfileId } from './profiles/profileContext.ts';
+import { isPrivateSession } from './cs3/privacyMode.ts';
+import { discoveryBudget, planDiscoveryWalk, walkDiscovery } from './cs3/discoveryWalk.ts';
+import { applySearchOrder } from './cs3/searchOrder.ts';
+import { orderByViewerTier, type TierInput } from './cs3/community/viewerStanding.ts';
 import {
   GLOBAL_SCOPE_REPORT,
   SearchScopeStore,
@@ -58,6 +64,7 @@ export interface SearchSourceOutcome {
   state: 'pending' | 'ok' | 'failed' | 'unsupported';
   /** Rows this source contributed, before merging. */
   count: number;
+  cached?: boolean;
   latencyMs?: number;
   error?: string;
 }
@@ -70,6 +77,8 @@ export interface SearchSnapshot {
   /** Sources that have answered, out of `total`. */
   settled: number;
   total: number;
+  /** Only providers still available for a continuation, excluding catalogues and indexers. */
+  remainingProviders?: number;
   /** The source that most recently answered, for the progress line. */
   lastSource?: string;
   outcomes: SearchSourceOutcome[];
@@ -78,6 +87,11 @@ export interface SearchSnapshot {
   cancelled: boolean;
   /** Present once done with nothing to show; explains why. */
   emptyReason?: string;
+  /**
+   * Stopped by the app, not the viewer: newer searches needed the room
+   * (`MAX_RUNNING_SEARCHES`). Resume carries on from where it stopped.
+   */
+  stoppedForRoom?: boolean;
 }
 
 interface SessionDependencies {
@@ -86,6 +100,7 @@ interface SessionDependencies {
   cinemeta: CinemetaProvider;
   metadata: MetadataProvider;
   scope: SearchScopeStore;
+  initialLimit?: () => number | 'all';
   /**
    * The built-in providers, searched alongside the extension ones.
    *
@@ -110,14 +125,54 @@ interface SessionDependencies {
    * failing, ~17 times in one day. They are reported `unsupported` without the
    * JVM round trip. Per launch, never persisted: an update may add search.
    */
-  searchUnsupported?: Set<string>;
+  searchUnsupported?: Map<string, string>;
+  /**
+   * True while this search is the one the viewer is looking at. Its provider
+   * requests go to the front of the shared queue, ahead of searches still
+   * running in the Searches window.
+   */
+  isForeground?: (id: string) => boolean;
+  /**
+   * The viewer's thumbs tier for a provider (`cs3/community/viewerStanding.ts`).
+   * Extensions get it through `rankForSearch`; the built-in providers, which
+   * the walk interleaves on their own, get it here.
+   */
+  viewerTier?: (provider: string) => TierInput | undefined;
+}
+
+interface SearchAnswer {
+  outcome: SearchSourceOutcome;
+  rows: SearchResponse[];
+  revision: string;
+  at: number;
+}
+
+// Reuse only completed answers from the retained sessions. A repetition must
+// not extend an answer's lifetime or turn a transient error into a long miss.
+function fresh(answer: SearchAnswer): boolean {
+  const minutes = answer.outcome.state === 'failed' ? 1 : answer.rows.length ? 30 : 10;
+  return Date.now() - answer.at < minutes * 60_000;
 }
 
 /** Free-text title search against indexers caps out well below source discovery. */
 const INDEXER_TITLE_LIMIT = 40;
 
-/** Finished sessions kept around so a late `cancel` is a no-op, not an error. */
-const RETAINED_SESSIONS = 8;
+/**
+ * Finished sessions kept around so a late `cancel` is a no-op, not an error,
+ * and so a search waiting in the Searches window can still be continued.
+ */
+const RETAINED_SESSIONS = 16;
+
+/**
+ * How many searches run at once (concurrent search sessions, Dec 19).
+ *
+ * They share one pool of provider requests (`ProviderSearchQueue`, sized by
+ * the provider concurrency setting), so this bounds the work queued behind
+ * it rather than the load on any site. Starting one more stops the oldest
+ * running search that is not on screen; it keeps its results and can resume.
+ */
+export const MAX_RUNNING_SEARCHES = 4;
+const AUTOMATIC_SEARCH_MS = 45_000;
 
 /**
  * Maximum frequency of search update pushes to the renderer and subscribers.
@@ -135,40 +190,82 @@ export class SearchSession {
   private controller = new AbortController();
 
   private outcomes = new Map<string, SearchSourceOutcome>();
+  private answers = new Map<string, SearchAnswer>();
+  private previous?: Map<string, SearchAnswer>;
+  private readonly profile = currentProfileId();
+  private readonly privateSession = isPrivateSession();
+  private readonly adult: boolean;
+  private readonly natives = new Set<string>();
+  private providerCount = 0;
+  private targetCount = 0;
+  private matchingProviders = 0;
+  private exactFound = false;
   /** Every row every source produced, merged fresh on each snapshot. */
   private collected: SearchResponse[] = [];
   private lastSource: string | undefined;
   private scopeReport: SearchScopeReport = GLOBAL_SCOPE_REPORT;
   private finished = false;
   private cancelled = false;
+  private stoppedForRoom = false;
   private emptyReason: string | undefined;
   private emitTimer: NodeJS.Timeout | null = null;
   private emittedCollectedCount = 0;
+  /** Providers this search may ask, in the order the walk asks them. */
+  private walkOrder: string[] = [];
+  /** Providers handed to a batch, by the main walk or a widening. */
+  private scheduled = new Set<string>();
+  /** Widenings asked for while the search runs; the search ends after them. */
+  private extraWalks: Promise<void>[] = [];
+  private walkInitial = 0;
+  /** How many providers the walk may ask; a widening raises it mid-walk. */
+  private walkLimit = 0;
+  private mainWalking = false;
+  /** The viewer asked for more: nothing automatic cuts this search short now. */
+  private widened = false;
 
-  constructor(id: string, query: string, options: SearchOptions, deps: SessionDependencies) {
+  constructor(id: string, query: string, options: SearchOptions, deps: SessionDependencies, previous?: SearchSession) {
     this.id = id;
     this.query = query;
-    this.options = options;
+    this.options = options.extend && previous
+      ? { exact: previous.options.exact, providers: previous.options.providers, extend: options.extend }
+      : options;
     this.deps = deps;
+    this.adult = deps.plugins.adultContentAllowed();
+    this.previous = previous?.answers;
+    if (options.extend?.count === 'resume') this.targetCount = previous?.targetCount ?? 0;
+  }
+
+  public get belongsToViewer(): boolean {
+    return this.profile === currentProfileId()
+      && this.adult === this.deps.plugins.adultContentAllowed()
+      && this.privateSession === isPrivateSession();
+  }
+
+  public canReuse(query: string, explicit: boolean): boolean {
+    return this.finished && this.query === query && this.belongsToViewer && (!this.privateSession || explicit);
+  }
+
+  public providerResult(name: string): SearchResponse[] | undefined {
+    const answer = this.answers.get(`provider:${name}`);
+    if (!answer || this.natives.has(name) || answer.outcome.state !== 'ok' || !fresh(answer)) return;
+    if (answer.revision === this.revision(name)) return answer.rows;
   }
 
   // --- lifecycle -----------------------------------------------------------
 
   /**
-   * Starts every source, and returns the opening snapshot without waiting.
-   *
-   * The renderer draws from this return value, so it has to describe a search
-   * that has not produced anything yet: zero results, the full source list, and
-   * the scope it is running under.
+   * Send the id before any replies. In particular, a cache-only search can
+   * otherwise emit its terminal snapshot before the IPC response is delivered.
    */
   public begin(): SearchSnapshot {
-    void this.run();
+    setImmediate(() => { if (!this.cancelled) void this.run(); });
     return this.snapshot();
   }
 
-  public cancel(): SearchSnapshot {
+  public cancel(reason?: 'room'): SearchSnapshot {
     if (!this.finished) {
       this.cancelled = true;
+      this.stoppedForRoom = reason === 'room';
       this.finished = true;
       this.controller.abort();
       // Sources still in flight stay `pending`: they were neither asked to stop
@@ -217,18 +314,10 @@ export class SearchSession {
         return;
       }
 
-      /**
-       * Extension providers and built-in ones, in one namespace.
-       *
-       * Native names are appended rather than interleaved so that a global
-       * search asks the extensions first — they are the ones a user installed
-       * deliberately, and on a title they carry the built-ins are the fallback
-       * rather than the answer.
-       */
-      const enabledProviders = [
-        ...(await this.deps.plugins.listEnabledProviders()),
-        ...this.deps.natives.enabledProviderNames(),
-      ];
+      const extensions = await this.deps.plugins.listEnabledProviders();
+      if (this.cancelled) return;
+      for (const name of this.deps.natives.enabledProviderNames()) this.natives.add(name);
+      const enabledProviders = [...new Set([...extensions, ...this.natives])];
       const enabledIndexers = this.deps.registry
         .getConfigs()
         .filter((config) => config.enabled)
@@ -245,20 +334,27 @@ export class SearchSession {
       const providerScope = this.options.providers
         ? SearchScopeStore.override(enabledProviders, this.options.providers)
         : this.deps.scope.resolveProviders(enabledProviders);
-      const indexerScope = this.deps.scope.resolveIndexers(enabledIndexers);
+      const indexerScope = this.options.providers
+        ? SearchScopeStore.override(enabledIndexers, [])
+        : this.deps.scope.resolveIndexers(enabledIndexers);
       this.scopeReport = this.deps.scope.report(providerScope, indexerScope);
 
       const plan = this.plan(providerScope, indexerScope, enabledProviders);
-      for (const source of plan.sources) this.outcomes.set(source.id, source);
-      this.emit(true);
-
-      if (this.controller.signal.aborted) return;
+      this.providerCount = plan.providers.length;
+      this.reuse(plan.providers, plan.sources);
+      for (const source of plan.sources) {
+        const key = `${source.kind}:${source.id}`;
+        if (!this.outcomes.has(key)) this.outcomes.set(key, source);
+      }
 
       await Promise.all([
-        this.runProviders(plan.providers),
-        this.runIndexers(plan.indexers),
+        this.walkProviders(plan.providers),
+        this.runIndexers(plan.indexers.filter((id) => !this.answers.has(`indexer:${id}`))),
         this.runCatalogues(plan.catalogues),
       ]);
+      // A widening asked for mid-search is part of this search: it finishes
+      // when they do. Checked again after each, since one may start another.
+      while (this.extraWalks.length) await this.extraWalks.shift();
     } catch (error) {
       // A failure here is the orchestration failing, not a source: it still has
       // to reach the user as a terminal snapshot rather than a silent stall.
@@ -279,9 +375,9 @@ export class SearchSession {
    *
    * Selecting a source is a strict filter, not a preference:
    *
-   *  - **Nothing selected** is a global search — every enabled provider, plus
+   *  - **Nothing selected** is a global search — any enabled provider, plus
    *    the metadata catalogues that give a title its IMDb id.
-   *  - **Providers selected** asks exactly those, and no catalogues. Adding
+   *  - **Providers selected** asks only those, and no catalogues. Adding
    *    catalogue rows to a scoped search would put back the very sources the
    *    user just excluded, under a different name.
    *  - **Indexers selected** title-searches those indexers. Indexers normally
@@ -310,79 +406,206 @@ export class SearchSession {
 
     const indexerNames = new Map(this.deps.registry.getConfigs().map((c) => [c.id, c.name]));
     const sources: SearchSourceOutcome[] = [
-      ...providers.map((name) => pending(name, name, 'provider')),
       ...indexers.map((id) => pending(id, indexerNames.get(id) ?? id, 'indexer')),
       ...(catalogues
         ? [pending('cinemeta', 'Cinemeta', 'catalogue'), pending('metadata', 'TVmaze + AniList', 'catalogue')]
         : []),
     ];
 
-    return { providers, indexers, catalogues, sources };
+    return { providers: [...new Set(providers)], indexers, catalogues, sources };
+  }
+
+  private revision(name: string): string {
+    return this.natives.has(name) ? this.deps.natives.searchRevision : this.deps.plugins.providerRevision(name);
+  }
+
+  private reuse(names: string[], sources: SearchSourceOutcome[]): void {
+    if (!this.previous) return;
+    const allowed = new Set(sources.map((s) => `${s.kind}:${s.id}`));
+    for (const name of names) allowed.add(`provider:${name}`);
+    for (const [key, answer] of this.previous) {
+      if (!allowed.has(key)) continue;
+      const { outcome } = answer;
+      if (outcome.kind === 'provider' && this.revision(outcome.id) !== answer.revision) continue;
+      if (this.options.extend?.count === 'retry' && outcome.state === 'failed') continue;
+      if (!this.options.extend && !fresh(answer)) continue;
+      this.accept(key, { ...answer, outcome: { ...outcome, cached: true } });
+    }
+  }
+
+  private async walkProviders(names: string[]): Promise<void> {
+    const { plugins, searchUnsupported } = this.deps;
+    const requested = this.options.extend?.count;
+    const configured = this.deps.initialLimit?.() ?? DEFAULT_PROVIDER_LIMIT;
+    const automatic = !requested && configured !== 'all';
+    const { initial } = discoveryBudget(names.length, plugins.searchConcurrency());
+    let covered = 0;
+    const candidates = names.filter((name) => {
+      const key = `provider:${name}`;
+      const answer = this.answers.get(key);
+      if (answer) {
+        if (answer.outcome.state !== 'unsupported') covered++;
+        return false;
+      }
+      if (requested === 'retry') return this.previous?.get(key)?.outcome.state === 'failed';
+      if (!searchUnsupported?.has(name) || searchUnsupported.get(name) !== this.revision(name)) return true;
+      this.record(name, name, 'provider', [], { error: 'This provider does not implement search.' });
+      return false;
+    });
+    this.previous = undefined;
+
+    const enough = () => automatic && (this.exactFound || this.matchingProviders >= 2);
+    let limit = candidates.length;
+    if (typeof requested === 'number') limit = requested;
+    else if (requested === 'scroll') limit = initial * 2;
+    else if (requested === 'resume') limit = Math.max(1, (this.targetCount || (configured === 'all' ? names.length : configured)) - covered);
+    else if (!requested && configured !== 'all') limit = configured - covered;
+    this.targetCount = covered + Math.min(limit, candidates.length);
+    if (enough() || limit <= 0 || candidates.length === 0) {
+      this.emit(true);
+      return;
+    }
+
+    const extensions = candidates.filter((name) => !this.natives.has(name));
+    const ranked = applySearchOrder(extensions, (list) => plugins.rankForSearch(list));
+    // Reserve room for built-in and personal servers even on a large install,
+    // but not for one the viewer's thumbs penalised: it waits at the end.
+    const tierOf = (name: string) => this.deps.viewerTier?.(name);
+    const byTier = orderByViewerTier(candidates.filter((name) => this.natives.has(name)), tierOf);
+    const natives = byTier.filter((name) => tierOf(name)?.tier !== 'penalised');
+    const penalisedNatives = byTier.filter((name) => tierOf(name)?.tier === 'penalised');
+    const order: string[] = [];
+    let native = 0;
+    for (const name of ranked) {
+      order.push(name);
+      if (order.length % initial === initial - 1 && native < natives.length) order.push(natives[native++]);
+    }
+    order.push(...natives.slice(native), ...penalisedNatives);
+    this.walkOrder = order;
+    this.walkInitial = initial;
+    this.walkLimit = limit;
+    this.mainWalking = true;
+    const session = this;
+    let walked: Awaited<ReturnType<typeof walkDiscovery>> | undefined;
+    try {
+      walked = await walkDiscovery({
+        batches: planDiscoveryWalk({ ranked: order, preferred: [], firstBatch: initial }),
+        // Read before every batch, so a widening mid-search moves them.
+        get maximum() { return session.walkLimit; },
+        get budgetMs() { return session.widened || !(automatic || requested === 'scroll') ? Infinity : AUTOMATIC_SEARCH_MS; },
+        now: Date.now,
+        verifiedFound: () => !this.widened && enough(),
+        signal: this.controller.signal,
+        runBatch: (batch) => this.runBatch(batch),
+      });
+    } finally {
+      this.mainWalking = false;
+    }
+    // A widening that landed as the walk was ending still gets its providers.
+    const owed = this.walkLimit - walked.asked.length;
+    if (this.widened && owed > 0) this.startExtraWalk(owed);
+  }
+
+  private firstBatch = true;
+
+  private async runBatch(batch: string[]): Promise<void> {
+    // A widening may already have taken some of these.
+    const fresh = batch.filter((name) => !this.scheduled.has(name));
+    if (!fresh.length) return;
+    for (const name of fresh) {
+      this.scheduled.add(name);
+      this.outcomes.set(`provider:${name}`, pending(name, name, 'provider'));
+    }
+    this.emit(this.firstBatch);
+    this.firstBatch = false;
+    await this.runProviders(fresh);
   }
 
   /**
-   * Asks the scoped providers, whoever owns each one.
+   * Asks more providers while this search is still running (dpn, Dec 18).
    *
-   * The partition is the only place the two lanes differ. Both halves report
-   * through the same `record(…, 'provider', …)` call, so a built-in provider
-   * shows up in the progress list, the per-source outcome and the scope report
-   * exactly as an extension does — including when it fails, which is the half
-   * that matters: a source that answers nothing and says nothing is
-   * indistinguishable from one that was never asked.
+   * Before, "Search more providers" waited for the search to end, then started
+   * a new one. Now the extra providers join the same search, in the order the
+   * walk would have reached them, sharing the same lanes. Nothing already
+   * asked or in flight is asked again, and once the viewer asks for more, the
+   * early stop and time budget of an automatic search no longer cut it short.
    */
+  public widen(count: number | 'all' | 'scroll'): SearchSnapshot {
+    if (this.finished || !this.walkOrder.length) return this.snapshot();
+    const unasked = this.unasked().length;
+    const take = Math.min(unasked, count === 'all' ? unasked : count === 'scroll' ? this.walkInitial * 2 : count);
+    if (take <= 0) return this.snapshot();
+    this.widened = true;
+    this.targetCount += take;
+    if (this.mainWalking) this.walkLimit += take;
+    else this.startExtraWalk(take);
+    return this.snapshot();
+  }
+
+  private unasked(): string[] {
+    return this.walkOrder.filter((name) => !this.scheduled.has(name) && !this.answers.has(`provider:${name}`));
+  }
+
+  private startExtraWalk(count: number): void {
+    const chosen = this.unasked().slice(0, count);
+    if (!chosen.length) return;
+    // Claimed now, so a second widening before this one starts picks others.
+    for (const name of chosen) this.scheduled.add(name);
+    // Started on the next tick: the first batch emits, and a listener that
+    // widens from inside that emit must not re-enter this call.
+    const walk = Promise.resolve().then(() => walkDiscovery({
+      batches: planDiscoveryWalk({ ranked: chosen, preferred: [], firstBatch: this.walkInitial }),
+      maximum: chosen.length,
+      budgetMs: Infinity,
+      now: Date.now,
+      verifiedFound: () => false,
+      signal: this.controller.signal,
+      runBatch: async (batch) => {
+        for (const name of batch) this.scheduled.delete(name);
+        await this.runBatch(batch);
+      },
+    })).then(() => undefined, () => undefined);
+    this.extraWalks.push(walk);
+  }
+
+  public get isRunning(): boolean {
+    return !this.finished && this.walkOrder.length > 0;
+  }
+
   private async runProviders(names: string[]): Promise<void> {
-    if (names.length === 0) return;
-
-    const nativeNames = new Set(this.deps.natives.enabledProviderNames());
-    const natives = names.filter((name) => nativeNames.has(name));
-    const known = this.deps.searchUnsupported;
-    const extensions = names.filter((name) => !nativeNames.has(name) && !known?.has(name));
-    for (const name of names) {
-      if (!nativeNames.has(name) && known?.has(name)) {
-        this.record(name, name, 'provider', [], { error: 'This provider does not implement that operation.' });
-      }
-    }
-
+    const signal = this.controller.signal;
+    const { plugins } = this.deps;
+    const natives = names.filter((name) => this.natives.has(name));
+    const extensions = names.filter((name) => !this.natives.has(name));
+    const revisions = new Map(names.map((name) => [name, this.revision(name)]));
+    const record = (outcome: ProviderSearchOutcome) => {
+      if (this.revision(outcome.provider) !== revisions.get(outcome.provider) || !this.belongsToViewer) return;
+      this.record(outcome.provider, outcome.provider, 'provider', outcome.results, outcome);
+    };
+    // Read at every request, so a search brought into view moves up at once.
+    const front = () => this.deps.isForeground?.(this.id) ?? false;
     await Promise.all([
-      extensions.length > 0
-        ? this.deps.plugins.searchEach(
-            this.query,
-            extensions,
-            (outcome) => {
-              if (outcome.error && classifyFailure(outcome.error) === 'unsupported-operation') {
-                known?.add(outcome.provider);
-              }
-              this.record(outcome.provider, outcome.provider, 'provider', outcome.results, {
-                error: outcome.error,
-                latencyMs: outcome.latencyMs,
-              });
-            },
-            this.controller.signal
-          )
-        : Promise.resolve(),
-      ...natives.map((name) => this.runNativeProvider(name)),
+      extensions.length && plugins.searchEach(this.query, extensions, record, signal, { ranked: true, front }),
+      natives.length && plugins.searchQueue.each(
+        this.query, natives,
+        { adult: this.adult, revision: () => this.deps.natives.searchRevision,
+          enabled: (name) => this.deps.natives.enabledProviderNames().includes(name), front },
+        (name, sharedSignal) => this.runNativeProvider(name, sharedSignal), record, signal,
+      ),
     ]);
   }
 
-  /** One built-in provider, reported the moment it answers. */
-  private async runNativeProvider(name: string): Promise<void> {
+  private async runNativeProvider(name: string, signal: AbortSignal): Promise<ProviderSearchOutcome> {
     const provider = this.deps.natives.byName(name);
     if (!provider || !provider.capabilities().search) {
-      // A provider in scope that cannot answer free text is reported as such,
-      // never as a clean zero — the same reason `runIndexers` surfaces `skipped`.
-      this.record(name, name, 'provider', [], { error: 'does not support text search' });
-      return;
+      return { provider: name, results: [], latencyMs: 0, error: 'This provider does not implement search.' };
     }
     const started = Date.now();
     try {
-      const results = await provider.search(this.query, this.controller.signal);
-      this.record(name, name, 'provider', results, { latencyMs: Date.now() - started });
+      const results = await provider.search(this.query, signal);
+      return { provider: name, results, latencyMs: Date.now() - started };
     } catch (error) {
-      if (this.controller.signal.aborted) return;
-      this.record(name, name, 'provider', [], {
-        error: describeError(error),
-        latencyMs: Date.now() - started,
-      });
+      return { provider: name, results: [], error: describeError(error), latencyMs: Date.now() - started };
     }
   }
 
@@ -453,6 +676,7 @@ export class SearchSession {
     kind: SearchSourceKind,
     run: () => Promise<SearchResponse[]>
   ): Promise<void> {
+    if (this.answers.has(`${kind}:${id}`)) return;
     const started = Date.now();
     try {
       const results = await run();
@@ -476,8 +700,8 @@ export class SearchSession {
     results: SearchResponse[],
     extra: { error?: string; latencyMs?: number } = {}
   ): void {
-    this.collected.push(...results);
-    this.outcomes.set(id, {
+    if (this.cancelled) return;
+    const outcome: SearchSourceOutcome = {
       id,
       name,
       kind,
@@ -489,9 +713,30 @@ export class SearchSession {
       count: results.length,
       latencyMs: extra.latencyMs,
       error: extra.error,
-    });
+    };
+    const revision = kind === 'provider' ? this.revision(id) : '';
+    if (kind === 'provider' && outcome.state === 'unsupported') {
+      this.deps.searchUnsupported?.set(id, revision);
+    }
+    this.accept(`${kind}:${id}`, { outcome, rows: results, revision, at: Date.now() });
     this.lastSource = name;
     this.emit();
+  }
+
+  private accept(key: string, answer: SearchAnswer): void {
+    this.answers.set(key, answer);
+    this.outcomes.set(key, answer.outcome);
+    this.collected.push(...answer.rows);
+    // A catalogue suggestion is never evidence that a provider carries it.
+    if (answer.outcome.kind !== 'provider' || answer.outcome.state !== 'ok' || this.exactFound) return;
+    // Only a confirmed row ends the walk. For a title several works share, a
+    // provider row with no year is a maybe; stopping on it is how a 2008 pick
+    // asked 32 providers, every one reused, and none of them for the 2008 film.
+    const exact = this.options.exact ? withAmbiguity(this.options.exact, this.collected) : { title: this.query };
+    if (answer.rows.some((row) => matchesExact(row, exact))) this.exactFound = true;
+    else if (!this.options.exact && answer.rows.some((row) => isRelevant(row, this.query))) {
+      this.matchingProviders++;
+    }
   }
 
   /**
@@ -504,23 +749,30 @@ export class SearchSession {
    */
   private snapshotResults(): SearchResponse[] {
     const merged = mergeSearchResults(this.collected);
-    return this.options.exact ? restrictToExact(merged, this.options.exact) : merged;
+    const exact = this.options.exact;
+    if (!exact) return merged;
+    // A suggestion's synthetic catalogue row cannot override a restricted scope.
+    return restrictToExact(merged, this.scopeReport.active ? { ...exact, url: undefined } : exact);
   }
 
   public snapshot(): SearchSnapshot {
     const outcomes = [...this.outcomes.values()];
+    const providers = outcomes.filter((outcome) => outcome.kind === 'provider');
+    const remaining = this.providerCount - providers.filter((outcome) => outcome.state !== 'pending').length;
     return {
       id: this.id,
       query: this.query,
       results: this.snapshotResults(),
       settled: outcomes.filter((outcome) => outcome.state !== 'pending').length,
-      total: outcomes.length,
+      total: outcomes.length - providers.length + this.providerCount,
+      remainingProviders: remaining,
       lastSource: this.lastSource,
       outcomes,
       scope: this.scopeReport,
       done: this.finished,
       cancelled: this.cancelled,
       ...(this.emptyReason ? { emptyReason: this.emptyReason } : {}),
+      ...(this.stoppedForRoom ? { stoppedForRoom: true } : {}),
     };
   }
 
@@ -576,6 +828,9 @@ export class SearchSession {
     const outcomes = [...this.outcomes.values()];
     const failed = outcomes.filter((outcome) => outcome.state === 'failed');
     const missing = [...this.scopeReport.missingProviders, ...this.scopeReport.missingIndexers];
+    if (this.providerCount > outcomes.filter((o) => o.kind === 'provider' && o.state !== 'pending').length) {
+      return `No results for “${this.query}” so far. More providers are available.`;
+    }
 
     if (outcomes.length === 0) {
       return this.scopeReport.active
@@ -646,13 +901,28 @@ function webPageRow(pageUrl: string): SearchResponse[] {
 export class SearchSessionManager {
   private sessions = new Map<string, SearchSession>();
   private current: SearchSession | null = null;
+  /** The search on the viewer's screen; its requests go first. */
+  private foregroundId: string | null = null;
   private notifier: ((snapshot: SearchSnapshot) => void) | null = null;
   private nextId = 1;
 
   private deps: Omit<SessionDependencies, 'notify'>;
 
   constructor(deps: Omit<SessionDependencies, 'notify'>) {
-    this.deps = { ...deps, searchUnsupported: deps.searchUnsupported ?? new Set<string>() };
+    this.deps = {
+      ...deps,
+      searchUnsupported: deps.searchUnsupported ?? new Map<string, string>(),
+      isForeground: (id) => id === this.foregroundId,
+    };
+  }
+
+  /**
+   * The viewer brought this search into view (from the Searches window), so
+   * its remaining provider requests go ahead of the others'. An unknown id
+   * clears it: nothing on screen is running.
+   */
+  public focus(id: string | null): void {
+    this.foregroundId = id && this.sessions.has(id) ? id : null;
   }
 
   public setNotifier(notifier: (snapshot: SearchSnapshot) => void): void {
@@ -660,25 +930,90 @@ export class SearchSessionManager {
   }
 
   public start(query: string, options: SearchOptions = {}): SearchSnapshot {
-    this.current?.cancel();
+    query = query.trim();
+    // More providers for a search still running join that search (same id)
+    // instead of cancelling it and starting over.
+    const running = options.extend ? this.sessions.get(options.extend.id) : undefined;
+    const count = options.extend?.count;
+    // Any running search, not only the newest: with several running, the one
+    // on screen may have been started before the ones in the Searches window.
+    if (running?.isRunning && running.query === query && running.belongsToViewer &&
+      (count === 'all' || count === 'scroll' || (typeof count === 'number' && (PROVIDER_BATCH_OPTIONS as readonly number[]).includes(count)))) {
+      return running.widen(count);
+    }
+    const previous = options.extend ? this.sessions.get(options.extend.id)
+      : options.refresh ? undefined : [...this.sessions.values()].reverse().find((s) => s.canReuse(query, false));
+    if (options.extend && (!previous?.canReuse(query, true)
+      || ![...PROVIDER_BATCH_OPTIONS, 'all', 'retry', 'scroll', 'resume'].includes(options.extend.count))) {
+      throw new Error('That search is no longer available. Run it again to use the current sources.');
+    }
+    // A continuation replaces only the search it continues; a concurrent
+    // search replaces nothing. Anything else is the old single search box.
+    if (options.extend && previous !== this.current) {
+      // Left alone: another search is on screen.
+    } else if (!options.concurrent) {
+      this.current?.cancel();
+    }
+    if (options.concurrent || options.extend) this.makeRoom(previous);
 
     const id = `search-${this.nextId++}`;
-    const session = new SearchSession(id, query.trim(), options, {
+    const session = new SearchSession(id, query, options, {
       ...this.deps,
       notify: (snapshot) => this.notifier?.(snapshot),
-    });
+    }, previous);
 
     this.sessions.set(id, session);
     this.current = session;
+    // A new search, or a continuation of the one on screen, is what the viewer is looking at.
+    if (!options.extend || this.foregroundId === previous?.id || this.foregroundId === null) this.foregroundId = id;
     this.sweep();
     return session.begin();
   }
 
+  /** Running searches, oldest first. */
+  public running(): SearchSession[] {
+    return [...this.sessions.values()].filter((session) => !session.isFinished && session.belongsToViewer);
+  }
+
+  /**
+   * Stops the oldest running searches until one more fits under
+   * `MAX_RUNNING_SEARCHES`. Never the one on screen, never the one being
+   * continued; each keeps its results and says it was stopped for room.
+   */
+  private makeRoom(keep?: SearchSession): void {
+    const running = this.running();
+    let excess = running.length - (MAX_RUNNING_SEARCHES - 1);
+    for (const session of running) {
+      if (excess <= 0) break;
+      if (session === keep || session.id === this.foregroundId) continue;
+      session.cancel('room');
+      excess--;
+    }
+  }
+
   public cancel(id: string): SearchSnapshot | null {
     const session = this.sessions.get(id);
-    if (!session) return null;
+    if (!session?.belongsToViewer) return null;
     if (this.current === session) this.current = null;
     return session.cancel();
+  }
+
+  public clearSession(): void {
+    // Every running search, not only the newest: they all belong to the viewer leaving.
+    for (const session of this.sessions.values()) session.cancel();
+    this.current = null;
+    this.foregroundId = null;
+    this.sessions.clear();
+  }
+
+  /** Source discovery supplies a provider already checked against its own scope. */
+  public cachedProviderResult(query: string, name: string): SearchResponse[] | undefined {
+    for (const session of [...this.sessions.values()].reverse()) {
+      if (session.query !== query.trim() || !session.belongsToViewer) continue;
+      const rows = session.providerResult(name);
+      if (rows) return rows;
+    }
+    return undefined;
   }
 
   /** Runs a search to completion, for callers with no use for partial answers. */
@@ -698,7 +1033,8 @@ export class SearchSessionManager {
   private sweep(): void {
     if (this.sessions.size <= RETAINED_SESSIONS) return;
     for (const [id, session] of this.sessions) {
-      if (session.isFinished && id !== this.current?.id) this.sessions.delete(id);
+      if (session.isFinished && id !== this.current?.id && id !== this.foregroundId) this.sessions.delete(id);
+      if (this.sessions.size <= RETAINED_SESSIONS) break;
     }
   }
 }

@@ -2,6 +2,8 @@
 
 # 31 — `.cs3` Drop-In Compatibility (JVM Sidecar)
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 8 file name(s) here that no longer exist in the code, e.g. `library/src/jvmMain/kotlin/com/lagradost/api/Log.kt`, `library/src/jvmMain/kotlin/com/lagradost/api/ContextHelper.jvm.kt`, `library/src/jvmMain/kotlin/com/lagradost/cloudstream3/network/WebViewResolver.jvm.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Generated:** 2026-08-12
 **Baseline:** CloudStream Android commit `a72f9e6c` (4.8.0) · community repositories as vendored in `repositories/` on 2026-08-12
 **Status:** Ratified architecture. Supersedes the "providers must be rewritten" premise in earlier revisions of [27](../PRD/27-plugin-and-extension-architecture.md).

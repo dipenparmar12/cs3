@@ -28,6 +28,8 @@
  * `this.providers`.
  */
 import type { DatastoreManager } from '../datastore.ts';
+import { DefaultOffAllowance } from './defaultOffAllowance.ts';
+import { allowedNativeKey, defaultOffPlatform, defaultOffReason } from '../../src/utils/defaultOff.ts';
 import { DisabledSet } from '../util/disabledSet.ts';
 import { serviceOf, servicesOff } from './sharedServices.ts';
 import { getLogger } from '../logging/logger.ts';
@@ -103,11 +105,20 @@ export interface NativeProviderSummary {
 export class NativeProviderRegistry {
   private readonly datastore: DatastoreManager;
   private readonly disabled: DisabledSet;
+  /** PeerTube is a general video platform: off until the viewer turns it on (`defaultOff.ts`). */
+  private readonly defaultOffAllowed: DefaultOffAllowance;
   private readonly providers = new Map<string, NativeProvider>();
+  private generation = 0;
+
+  /** A server with the same name may have been re-added under a different account. */
+  get searchRevision(): string {
+    return `native:${this.generation}`;
+  }
 
   constructor(datastore: DatastoreManager) {
     this.datastore = datastore;
     this.disabled = new DisabledSet(datastore, DISABLED_KEY);
+    this.defaultOffAllowed = new DefaultOffAllowance(datastore);
     this.rebuild();
   }
 
@@ -119,6 +130,7 @@ export class NativeProviderRegistry {
    * once at construction would not notice an addon being added until a restart.
    */
   private rebuild(): void {
+    this.generation++;
     this.providers.clear();
     const adultAllowed = () => this.adultAllowed();
 
@@ -335,6 +347,7 @@ export class NativeProviderRegistry {
     const offServices = new Set([...this.switchedOffServices(), ...(this.serviceGate?.() ?? [])]);
     return this.all()
       .filter((p) => !off.has(p.id))
+      .filter((p) => !this.heldOffByDefault(p))
       .filter((p) => {
         const service = serviceOf(p.name);
         return !service || !offServices.has(service);
@@ -363,16 +376,29 @@ export class NativeProviderRegistry {
     return servicesOff(this.all().filter((p) => off.has(p.id)).map((p) => p.name));
   }
 
+  /** Turning a video platform on by hand is the viewer's allowance for it, and sticks. */
   public setEnabled(id: string, enabled: boolean): string[] {
-    if (!this.providers.has(id)) return this.disabled.list();
+    const provider = this.providers.get(id);
+    if (!provider) return this.disabled.list();
+    if (enabled && defaultOffPlatform(provider.name, provider.id)) {
+      this.defaultOffAllowed.set([allowedNativeKey(id)], true);
+    }
     return this.disabled.set([id], enabled);
+  }
+
+  private heldOffByDefault(provider: NativeProvider): boolean {
+    return (
+      defaultOffPlatform(provider.name, provider.id) !== null &&
+      !this.defaultOffAllowed.has(allowedNativeKey(provider.id))
+    );
   }
 
   public summaries(): NativeProviderSummary[] {
     const off = new Set(this.disabled.list());
     const allowAdult = this.adultAllowed();
     return this.all().map((p) => {
-      const enabled = !off.has(p.id);
+      const heldOff = this.heldOffByDefault(p);
+      const enabled = !off.has(p.id) && !heldOff;
       const blockedByAdult = Boolean(p.adult) && !allowAdult;
       return {
         id: p.id,
@@ -383,7 +409,9 @@ export class NativeProviderRegistry {
         requiresConfig: Boolean(p.requiresConfig),
         enabled,
         effectivelyEnabled: enabled && !blockedByAdult && !p.requiresConfig,
-        unavailableReason: blockedByAdult
+        unavailableReason: heldOff
+          ? defaultOffReason(defaultOffPlatform(p.name, p.id))
+          : blockedByAdult
           ? 'Adult content is turned off in Settings.'
           : p.requiresConfig
             ? 'Needs to be set up in Settings before it can answer.'

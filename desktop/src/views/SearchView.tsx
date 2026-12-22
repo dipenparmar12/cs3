@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTitleInteractions } from '../components/useTitleInteractions';
+import { Chip } from '../components/ui';
 import { EmptyState } from '../components/EmptyState';
-import type { EntitySuggestion, SearchHistoryEntry, SearchResponse } from '../types/api';
+import { PROVIDER_BATCH_OPTIONS, type EntitySuggestion, type TitleSearchExpansion, type SearchHistoryEntry, type SearchResponse } from '../types/api';
 import { TYPE_TABS, allCount, ownTabRowsBelongInAll, matchesTab, tabsFor } from '../utils/contentTypes';
 import {
   ResultContextMenuProvider,
@@ -9,9 +10,9 @@ import {
   type ResultMenuActions,
 } from '../components/search/ResultContextMenu';
 import { useFlash } from '../utils/useFlash';
-import { groupResults, type ResultGroup, type ResultGroupId } from '../utils/resultGroups';
+import { groupResults, isBareGroup, isFoldedGroup, isRelevant, onlyCatalogueRow, type ResultGroup, type ResultGroupId } from '../utils/resultGroups';
 import type { SearchSnapshot, SearchSourceOutcome } from '../../electron/searchSession';
-import { AlertTriangle, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, Filter, Loader2, MoreHorizontal, RotateCw, Search, SearchX, Server, Target, Trash2, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, Eye, EyeOff, Filter, Loader2, MoreHorizontal, RotateCcw, RotateCw, Search, SearchX, Server, Target, Trash2, Wrench, X } from 'lucide-react';
 import { PosterCard } from '../components/PosterCard';
 import { Poster } from '../components/Poster';
 import { partitionDeadRows } from '../utils/deadRows';
@@ -23,13 +24,22 @@ import { FixProvidersModal } from '../components/FixProvidersModal';
 import { useTitleEnrichment } from '../components/useTitleEnrichment';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { plainMessage } from '../utils/experienceMode';
-import { type SearchUiState } from './searchUiState';
+import {
+  clearHiddenSearchProviders,
+  hideSearchProvider,
+  unhideSearchProvider,
+  type SearchUiState,
+} from './searchUiState';
 import { Button, Menu } from '../components/ui';
+import { InfoHint } from '../components/settings/InfoHint';
 import { filterAdultItems, isSensitiveTitle } from '../utils/adultContent';
 import { useAdultMode } from '../utils/useAdultMode';
 import { useCreditsForQuery } from '../components/search/useCreditsForQuery';
 import { matchReasons, reasonFor, workAsItem } from '../utils/matchReasons';
 import { HomeRow } from '../components/home/HomeRow';
+import { SearchWithMenu } from '../components/search/SearchWithMenu';
+import { useSessionPick } from '../components/search/useSessionPick';
+import { ranOnPick } from '../components/search/sessionSources';
 import type { Filmography } from '../types/filmography';
 
 /** The credited work of the person or company the query names; cards say which credit put them here. */
@@ -44,6 +54,7 @@ interface SearchViewProps {
   onPlayDirectly?: (item: SearchResponse) => void;
   /** Abandons the running search, keeping what it has already found. */
   onCancel?: () => void;
+  onExtend?: (count: TitleSearchExpansion) => void;
   /** Surfaced when the search itself failed, so the user sees a cause not an empty grid. */
   error?: string | null;
   /**
@@ -56,7 +67,7 @@ interface SearchViewProps {
    * they looked at a poster is the kind of thing that makes an app tiring.
    */
   ui: SearchUiState;
-  onUiChange: (next: SearchUiState) => void;
+  onUiChange: React.Dispatch<React.SetStateAction<SearchUiState>>;
   /**
    * Re-run this query against every source, dropping the scope.
    *
@@ -65,6 +76,12 @@ interface SearchViewProps {
    * this the empty screen names a cause and offers no way to act on it.
    */
   onSearchAllSources?: () => void;
+  /**
+   * Runs the current query on these providers and keeps them for searches
+   * until the app restarts; null goes back to the saved sources. Never changes
+   * the saved scope. See `sessionSources.ts`.
+   */
+  onSearchWith?: (providers: string[] | null) => void;
   /**
    * Re-runs the current query unchanged.
    *
@@ -163,6 +180,56 @@ const MoreActions: React.FC<{ onClearResults: () => void }> = ({ onClearResults 
   />
 );
 
+/** Quiet toolbar control to restore providers hidden from the current search. */
+const HiddenProvidersMenu: React.FC<{
+  providers: readonly string[];
+  counts: ReadonlyMap<string, number>;
+  onUnhide: (provider: string) => void;
+  onUnhideAll: () => void;
+}> = ({ providers, counts, onUnhide, onUnhideAll }) => {
+  const totalHidden = providers.reduce((sum, name) => sum + (counts.get(name) ?? 0), 0);
+  const items = providers.map((provider) => {
+    const count = counts.get(provider) ?? 0;
+    return {
+      label: `Show ${provider}`,
+      description: count > 0 ? `${count} hidden result${count === 1 ? '' : 's'}` : 'Hidden in this search',
+      icon: Eye,
+      onSelect: () => onUnhide(provider),
+    };
+  });
+  if (providers.length > 1) {
+    items.push({
+      label: 'Show all hidden',
+      description:
+        totalHidden > 0
+          ? `Restore ${totalHidden} result${totalHidden === 1 ? '' : 's'} from ${providers.length} sources`
+          : `Restore all ${providers.length} hidden sources`,
+      icon: RotateCcw,
+      onSelect: onUnhideAll,
+    });
+  }
+  return (
+    <Menu
+      label="Hidden sources"
+      header="Hidden in this search"
+      trigger={(props) => (
+        <Button
+          {...props}
+          size="compact"
+          variant="ambient"
+          icon={EyeOff}
+          title="Restore results from hidden sources"
+        >
+          Hidden ({providers.length})
+        </Button>
+      )}
+      items={items.map((item, idx) =>
+        providers.length > 1 && idx === items.length - 1 ? { ...item, separatorBefore: true } : item
+      )}
+    />
+  );
+};
+
 /** A row's sources for the Source filter, never empty so every row can be filtered to. */
 function sourcesOf(item: SearchResponse): string[] {
   const names = resultSources(item);
@@ -178,9 +245,13 @@ function describeScope(snapshot: SearchSnapshot | null): string {
   return `${names.slice(0, 3).join(' · ')} +${names.length - 3} more`;
 }
 
-const SourceProgress: React.FC<{ snapshot: SearchSnapshot; onCancel?: () => void }> = ({
+const SourceProgress: React.FC<Pick<SearchViewProps, 'onCancel' | 'onExtend' | 'onRetry'> & {
+  snapshot: SearchSnapshot;
+}> = ({
   snapshot,
   onCancel,
+  onExtend,
+  onRetry,
 }) => {
   /**
    * The bar, the count and the failure tally are for everyone — they are what
@@ -195,39 +266,116 @@ const SourceProgress: React.FC<{ snapshot: SearchSnapshot; onCancel?: () => void
   const technical = useReveal('technical');
   const percent = snapshot.total === 0 ? 0 : Math.round((snapshot.settled / snapshot.total) * 100);
   const failed = snapshot.outcomes.filter((outcome) => outcome.state === 'failed');
+  const remaining = snapshot.remainingProviders ?? 0;
+  const reused = snapshot.outcomes.filter((outcome) => outcome.cached).length;
+  const actions = [];
+  // While the search runs, "remaining" still counts the providers in flight.
+  // Only the ones nobody has asked yet can be added (dpn, Dec 18).
+  const unasked = Math.max(0, snapshot.total - snapshot.outcomes.length);
+  const adding: Array<{ label: string; onSelect: () => void }> = [];
+  if (onExtend && !snapshot.done && !snapshot.cancelled && unasked > 0) {
+    for (const count of PROVIDER_BATCH_OPTIONS) {
+      if (count < unasked) adding.push({ label: `Add ${count} more providers`, onSelect: () => onExtend(count) });
+    }
+    adding.push({
+      label: unasked === 1 ? 'Add the last provider' : `Add all ${unasked} not yet asked`,
+      onSelect: () => onExtend('all'),
+    });
+  }
+  if (onExtend && remaining > 0) {
+    for (const count of PROVIDER_BATCH_OPTIONS) {
+      if (count < remaining) actions.push({ label: `Next ${count} providers`, onSelect: () => onExtend(count) });
+    }
+    actions.push({
+      label: remaining === 1 ? 'Last provider' : `All ${remaining} remaining providers`,
+      onSelect: () => onExtend('all'),
+    });
+  }
+  if (onExtend && failed.length) actions.push({ label: 'Retry failed sources', onSelect: () => onExtend('retry') });
+  if (onRetry) actions.push({ label: 'Refresh results', onSelect: onRetry });
 
   return (
     <div className="search-progress">
-      <div className="search-progress__bar" role="progressbar" aria-valuenow={percent}>
-        <div className="search-progress__fill" style={{ width: `${percent}%` }} />
-      </div>
+      {!snapshot.done && (
+        <div className="search-progress__bar" role="progressbar" aria-label="Sources checked" aria-valuenow={percent}>
+          <div className="search-progress__fill" style={{ width: `${percent}%` }} />
+        </div>
+      )}
 
       <div className="search-progress__line">
         {!snapshot.done && <Loader2 size={12} className="spin" />}
+        {/*
+          Two numbers, and only two: how many sources have been checked out of
+          how many. The rest (answered from memory, the last to answer, the
+          ones that could not be reached) was four figures on one line that
+          even a developer did not read (dpn, Dec 19), so it waits behind the
+          ⓘ. Failures are not lost: the ⓘ lists them and "Retry failed sources"
+          stays in the options menu once the search is done.
+        */}
         <span>
-          {snapshot.settled} of {snapshot.total} source{snapshot.total === 1 ? '' : 's'}
+          {snapshot.settled} of {snapshot.total} source{snapshot.total === 1 ? '' : 's'} checked
         </span>
-        {technical && snapshot.lastSource && !snapshot.done && (
-          <span className="search-progress__last">· {snapshot.lastSource} answered</span>
+        {(reused > 0 || failed.length > 0 || (technical && snapshot.lastSource)) && (
+          <InfoHint label="Search details">
+            <dl className="search-progress__details">
+              {reused > 0 && (
+                <>
+                  <dt>From memory</dt>
+                  <dd>{reused} source{reused === 1 ? '' : 's'} answered from an earlier search</dd>
+                </>
+              )}
+              {technical && snapshot.lastSource && !snapshot.done && (
+                <>
+                  <dt>Last to answer</dt>
+                  <dd>{snapshot.lastSource}</dd>
+                </>
+              )}
+              {failed.length > 0 && (
+                <>
+                  <dt>Not reached</dt>
+                  <dd>
+                    {technical
+                      ? failed.map((outcome) => `${outcome.name}: ${outcome.error ?? 'failed'}`).join('\n')
+                      : `${failed.length} could not be reached. The rest still answered.`}
+                  </dd>
+                </>
+              )}
+            </dl>
+          </InfoHint>
         )}
-        {failed.length > 0 && (
-          <span
-            className="search-progress__failed"
-            title={
-              technical
-                ? failed.map((outcome) => `${outcome.name}: ${outcome.error ?? 'failed'}`).join('\n')
-                : `${failed.length} of the places searched could not be reached. The rest still answered.`
-            }
-          >
-            <AlertTriangle size={11} /> {failed.length} failed
-          </span>
+        {snapshot.cancelled && <span className="search-progress__last">· stopped</span>}
+        {snapshot.cancelled && onExtend && (remaining > 0 || !snapshot.total) && (
+          <Button size="compact" variant="ambient" icon={RotateCw} onClick={() => onExtend('resume')}>
+            Resume
+          </Button>
         )}
-        {snapshot.cancelled && <span className="search-progress__last">· cancelled</span>}
 
+        {snapshot.done && actions.length > 0 && (
+          <Menu
+            label="Search options"
+            align="start"
+            trigger={(props) => (
+              <Button {...props} size="compact" variant="ambient" icon={ChevronDown}>
+                {remaining ? 'Search more providers' : 'Search options'}
+              </Button>
+            )}
+            items={actions}
+          />
+        )}
+        {adding.length > 0 && (
+          <Menu
+            label="Add providers to this search"
+            align="start"
+            trigger={(props) => (
+              <Button {...props} size="compact" variant="ambient" icon={ChevronDown}>
+                Search more providers
+              </Button>
+            )}
+            items={adding}
+          />
+        )}
         {!snapshot.done && onCancel && (
-          <button className="search-progress__cancel" onClick={onCancel}>
-            <X size={11} /> Stop
-          </button>
+          <Button size="compact" variant="ambient" icon={X} onClick={onCancel}>Stop</Button>
         )}
       </div>
     </div>
@@ -313,15 +461,14 @@ const SearchIdle: React.FC<{ onSearch?: (query: string) => void }> = ({ onSearch
           <ul>
             {visibleRecent.map((entry) => (
               <li key={entry.query}>
-                <button
-                  type="button"
-                  className={`search-idle__chip${entry.resultCount === 0 ? ' search-idle__chip--empty' : ''}`}
+                <Chip
+                  className={entry.resultCount === 0 ? 'ui-chip--empty' : undefined}
+                  icon={RotateCw}
                   onClick={() => onSearch(entry.query)}
                   title={entry.resultCount === 0 ? 'Found nothing last time' : `Search for "${entry.query}" again`}
                 >
-                  <RotateCw size={12} aria-hidden="true" />
                   {entry.query}
-                </button>
+                </Chip>
               </li>
             ))}
           </ul>
@@ -341,6 +488,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
   ui,
   onUiChange,
   onSearchAllSources,
+  onSearchWith,
+  onExtend,
   onRetry,
   savedView,
   onSaveResults,
@@ -348,7 +497,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onSearch,
   onOpenEntity,
 }) => {
-  const { sourceFilter, typeTab, openGroups } = ui;
+  const { sourceFilter, typeTab, openGroups, hiddenProviders, showDead } = ui;
   const adult = useAdultMode();
   const named = useCreditsForQuery(search?.query ?? query);
   const credits = named?.credits ?? null;
@@ -356,18 +505,28 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [fixing, setFixing] = useState<string[] | null>(null);
   const missingCount =
     (search?.scope.missingProviders.length ?? 0) + (search?.scope.missingIndexers.length ?? 0);
-  const setSourceFilter = (value: string) => onUiChange({ ...ui, sourceFilter: value });
-  const setTypeTab = (value: string) => onUiChange({ ...ui, typeTab: value });
+  const setSourceFilter = useCallback(
+    (value: string) => onUiChange((current) => ({ ...current, sourceFilter: value })),
+    [onUiChange]
+  );
+  const setTypeTab = useCallback(
+    (value: string) => onUiChange((current) => ({ ...current, typeTab: value })),
+    [onUiChange]
+  );
+  const setShowDead = useCallback(
+    (value: boolean) => onUiChange((current) => ({ ...current, showDead: value })),
+    [onUiChange]
+  );
 
   const onToggleGroup = useCallback(
     (id: ResultGroupId) => {
-      const fallback = id !== 'other';
-      onUiChange({
-        ...ui,
-        openGroups: { ...ui.openGroups, [id]: !(ui.openGroups[id] ?? fallback) },
-      });
+      const fallback = !isFoldedGroup(id);
+      onUiChange((current) => ({
+        ...current,
+        openGroups: { ...current.openGroups, [id]: !(current.openGroups[id] ?? fallback) },
+      }));
     },
-    [ui, onUiChange]
+    [onUiChange]
   );
 
   /**
@@ -381,15 +540,25 @@ export const SearchView: React.FC<SearchViewProps> = ({
    * are both called *Avengers: Endgame*.
    */
   const rawResults = useTitleEnrichment(search?.results ?? []);
-  /** Providers hidden from this search by the card menu; a new query shows them again. */
-  const [hiddenProviders, setHiddenProviders] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => setHiddenProviders(new Set()), [query]);
+  const activeQuery = search?.query || query;
+  const adultSafeResults = useMemo(
+    () => filterAdultItems(rawResults, adult.allowed, adult.adultProviders),
+    [rawResults, adult.allowed, adult.adultProviders]
+  );
+  const hiddenProviderSet = useMemo(() => new Set(hiddenProviders), [hiddenProviders]);
+  const hiddenProviderCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (hiddenProviderSet.size === 0) return counts;
+    for (const item of adultSafeResults) {
+      if (hiddenProviderSet.has(item.apiName)) {
+        counts.set(item.apiName, (counts.get(item.apiName) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [adultSafeResults, hiddenProviderSet]);
   const results = useMemo(
-    () =>
-      filterAdultItems(rawResults, adult.allowed, adult.adultProviders).filter(
-        (item) => !hiddenProviders.has(item.apiName)
-      ),
-    [rawResults, adult.allowed, adult.adultProviders, hiddenProviders]
+    () => adultSafeResults.filter((item) => !hiddenProviderSet.has(item.apiName)),
+    [adultSafeResults, hiddenProviderSet]
   );
   const { message: menuNotice, flash: setMenuNotice } = useFlash<string>(4000);
 
@@ -412,7 +581,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         onSelectMedia(item);
       },
       hideProvider(provider) {
-        setHiddenProviders((current) => new Set([...current, provider]));
+        onUiChange((current) => hideSearchProvider(current, provider));
         setMenuNotice(`Hiding results from ${provider} in this search.`);
       },
       async excludeProvider(provider) {
@@ -431,16 +600,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
           providers: current.filter((name) => name !== provider),
           indexers: options.scope.indexers,
         });
-        setHiddenProviders((now) => new Set([...now, provider]));
+        onUiChange((now) => hideSearchProvider(now, provider));
         setMenuNotice(`${provider} is left out of your searches. Change it under Search sources.`);
       },
       async disableProvider(provider) {
         await window.cloudstream?.setProviderEnabled(provider, false);
-        setHiddenProviders((now) => new Set([...now, provider]));
+        onUiChange((now) => hideSearchProvider(now, provider));
         setMenuNotice(`${provider} is turned off. Turn it back on in Extensions.`);
       },
     }),
-    [setMenuNotice, onSelectMedia]
+    [setMenuNotice, onSelectMedia, onUiChange]
   );
 
   /**
@@ -463,14 +632,25 @@ export const SearchView: React.FC<SearchViewProps> = ({
    * appearing only once it finishes.
    */
   const sourceOptions = useMemo<FacetOption[]>(() => {
-    const counts = new Map<string, number>();
+    const stats = new Map<string, { total: number; matched: number }>();
     for (const item of results) {
-      for (const name of sourcesOf(item)) counts.set(name, (counts.get(name) ?? 0) + 1);
+      const relevant = Boolean(item.isExactMatch || item.isPossibleMatch) || isRelevant(item, activeQuery);
+      for (const name of sourcesOf(item)) {
+        const entry = stats.get(name) ?? { total: 0, matched: 0 };
+        entry.total += 1;
+        if (relevant) entry.matched += 1;
+        stats.set(name, entry);
+      }
     }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([value, count]) => ({ value, label: value, count }));
-  }, [results]);
+    return [...stats.entries()]
+      .sort(
+        (a, b) =>
+          b[1].matched - a[1].matched ||
+          b[1].total - a[1].total ||
+          a[0].localeCompare(b[0])
+      )
+      .map(([value, { total }]) => ({ value, label: value, count: total }));
+  }, [results, activeQuery]);
 
   const filtered = useMemo(
     () =>
@@ -487,11 +667,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
    * Grouped after filtering so the counts on each heading describe what is
    * actually on screen rather than what would be there without the tabs.
    */
-  const groups = useMemo(() => groupResults(filtered, query), [filtered, query]);
+  const groups = useMemo(() => groupResults(filtered, activeQuery), [filtered, activeQuery]);
 
   const running = Boolean(search && !search.done);
   const scopeLabel = describeScope(search);
   const scoped = Boolean(search?.scope.active);
+  const sessionPick = useSessionPick();
+  /** This search ran on the session pick, which the Search with chip already names. */
+  const onPick = Boolean(search && ranOnPick(search.scope, sessionPick));
 
   /*
    * The per-source breakdown lives under the results, closed. "from 12
@@ -500,7 +683,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
    */
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const sourcesRef = useRef<HTMLDetailsElement | null>(null);
-  const showSourceSummary = Boolean(search?.done && !search.cancelled && !savedView && filtered.length > 0);
+  // A saved search shows the sources it recorded when it was saved, if any.
+  const showSourceSummary = Boolean(
+    search?.done && !search.cancelled && filtered.length > 0 && (!savedView || search.outcomes.length > 0)
+  );
   const revealSources = () => {
     setSourcesOpen(true);
     requestAnimationFrame(() =>
@@ -525,14 +711,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
         <h3>{query ? `Searching for "${query}"…` : 'Searching…'}</h3>
         <p>
-          {search
-            ? <>Asking {search.total} source{search.total === 1 ? '' : 's'} · results appear as each one answers</>
+          {search?.total
+            ? <>Checking {search.outcomes.length} of {search.total} sources · results appear as each one answers</>
             : 'Starting the search…'}
         </p>
         {onCancel && (
-          <button className="btn btn-secondary" onClick={onCancel}>
-            <X size={14} /> Stop
-          </button>
+          <Button size="compact" variant="ambient" icon={X} onClick={onCancel}>Stop</Button>
         )}
       </div>
     );
@@ -582,7 +766,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </div>
           )}
           <p className="search-toolbar__meta">
-            {scoped && (
+            {scoped && !onPick && (
               <span className="search-toolbar__scope" title={`Searching only: ${scopeLabel}`}>
                 <Target size={11} aria-hidden /> {scopeLabel}
               </span>
@@ -611,6 +795,23 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
 
         <div className="search-toolbar__actions">
+          {search && onSearchWith && (
+            <SearchWithMenu outcomes={search.outcomes} adultAllowed={adult.allowed} onApply={onSearchWith} />
+          )}
+          {hiddenProviders.length > 0 && (
+            <HiddenProvidersMenu
+              providers={hiddenProviders}
+              counts={hiddenProviderCounts}
+              onUnhide={(provider) => {
+                onUiChange((current) => unhideSearchProvider(current, provider));
+                setMenuNotice(`Showing results from ${provider} again.`);
+              }}
+              onUnhideAll={() => {
+                onUiChange(clearHiddenSearchProviders);
+                setMenuNotice('Showing results from all hidden sources again.');
+              }}
+            />
+          )}
           {sourceOptions.length > 1 && (
             <FacetMenu
               label="Source"
@@ -645,8 +846,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
       ) : null}
 
-      {search && search.total > 0 && (search.settled < search.total || search.cancelled) && (
-        <SourceProgress snapshot={search} onCancel={onCancel} />
+      {search && (search.settled < search.total || search.cancelled ||
+        search.outcomes.some((outcome) => outcome.cached || outcome.state === 'failed')) && (
+        <SourceProgress snapshot={search} onCancel={onCancel} onExtend={onExtend} onRetry={onRetry} />
       )}
 
       {error && <SearchFailure message={error} />}
@@ -709,58 +911,79 @@ export const SearchView: React.FC<SearchViewProps> = ({
       )}
 
       {filtered.length === 0 ? (
-        <div className="search-empty">
-          {sourceFilter !== 'all' || activeTab !== 'all' ? (
-            <>
-              <p>
-                Nothing matched
-                {activeTab !== 'all'
-                  ? ` in ${TYPE_TABS.find((t) => t.id === activeTab)?.label ?? activeTab}`
-                  : ''}
-                {sourceFilter !== 'all' ? ` from ${sourceFilter}` : ''}.
-              </p>
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setSourceFilter('all');
-                  setTypeTab('all');
-                }}
-              >
-                Clear filters
-              </button>
-            </>
-          ) : (
-            /*
-              The reason, plus the one action that can change it.
-              `canWiden` means this title came from a scoped set of providers —
-              the sentence above has just said those had nothing, so offering to
-              ask the rest is the only useful next move, and it existed already
-              with no way to reach it from here.
-            */
-            <EmptyState
-              icon={SearchX}
-              title={running ? 'Still looking…' : 'Nothing found'}
-              description={
-                search?.emptyReason ??
-                (running
-                  ? 'The first sources are still answering. Results appear as each one replies.'
-                  : 'No provider had this title. Try a shorter query, or search every source.')
-              }
-              action={
-                !running && onSearchAllSources
-                  ? { label: 'Search all sources', onClick: onSearchAllSources }
-                  : undefined
-              }
-            />
+        <>
+          <div className="search-empty">
+            {sourceFilter !== 'all' || activeTab !== 'all' || hiddenProviders.length > 0 ? (
+              <>
+                <p>
+                  Nothing matched
+                  {activeTab !== 'all'
+                    ? ` in ${TYPE_TABS.find((t) => t.id === activeTab)?.label ?? activeTab}`
+                    : ''}
+                  {sourceFilter !== 'all' ? ` from ${sourceFilter}` : ''}
+                  {hiddenProviders.length > 0 && sourceFilter === 'all' && activeTab === 'all'
+                    ? ' after hiding providers'
+                    : ''}.
+                </p>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    onUiChange((current) => ({
+                      ...current,
+                      sourceFilter: 'all',
+                      typeTab: 'all',
+                      hiddenProviders: [],
+                    }));
+                  }}
+                >
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              /*
+                The reason, plus the one action that can change it.
+                `canWiden` means this title came from a scoped set of providers —
+                the sentence above has just said those had nothing, so offering to
+                ask the rest is the only useful next move, and it existed already
+                with no way to reach it from here.
+              */
+              <EmptyState
+                icon={SearchX}
+                title={running ? 'Still looking…' : search?.remainingProviders ? 'No matches yet' : 'Nothing found'}
+                description={
+                  search?.emptyReason ??
+                  (running
+                    ? 'The first sources are still answering. Results appear as each one replies.'
+                    : search?.cancelled ? 'Search stopped before all sources answered.' : 'Try a shorter query.')
+                }
+                action={
+                  !running && onPick && onSearchWith
+                    ? { label: 'Search all my sources', onClick: () => onSearchWith(null) }
+                    : !running && scoped && !search?.remainingProviders && onSearchAllSources
+                      ? { label: 'Clear selection and search globally', onClick: onSearchAllSources }
+                      : undefined
+                }
+              />
+            )}
+          </div>
+          {search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) && (
+            <SearchTail key={search.id} loading={running} unasked={Math.max(0, search.total - search.outcomes.length)} rows={search.results.length} onExtend={onExtend} />
           )}
-        </div>
+        </>
       ) : (
         <ResultGrid
           groups={groups}
           openGroups={openGroups}
           onToggleGroup={onToggleGroup}
+          showDead={showDead}
+          onShowDead={() => setShowDead(true)}
           onSelectMedia={onSelectMedia}
           onPlayDirectly={onPlayDirectly}
+          tail={
+            search && !savedView && !error && onExtend && !search.cancelled && Boolean(search.remainingProviders) ? (
+              <SearchTail key={search.id} loading={running} unasked={Math.max(0, search.total - search.outcomes.length)} rows={search.results.length} onExtend={onExtend} />
+            ) : null
+          }
         />
       )}
 
@@ -778,6 +1001,80 @@ export const SearchView: React.FC<SearchViewProps> = ({
   );
 };
 
+/** Listen to the shared viewport once, outside all virtualised card groups.
+ * An initially short list or a filter change alone must never spend a batch. */
+function SearchTail({ loading, unasked, rows, onExtend }: {
+  loading: boolean;
+  /** Providers nobody has asked yet; a running search can still take them. */
+  unasked: number;
+  /** Result count: the list grew, so the tail moved and may ask again. */
+  rows: number;
+  onExtend: NonNullable<SearchViewProps['onExtend']>;
+}) {
+  const tail = useRef<HTMLDivElement>(null);
+  const pending = useRef(false);
+  const requested = useRef(false);
+  // A running search takes more providers too, so the next group is already
+  // answering when the viewer reaches the end.
+  const canFetch = !loading || unasked > 0;
+  useEffect(() => { requested.current = false; }, [rows]);
+  useLayoutEffect(() => {
+    const anchor = tail.current;
+    const viewport = anchor?.closest<HTMLElement>('.view-viewport');
+    if (!anchor || !viewport) return;
+    let previous = viewport.scrollTop;
+    const check = () => {
+      if (!pending.current || requested.current || !canFetch || !viewport.clientHeight) return;
+      const distance = anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().bottom;
+      // Ask once about the last quarter of the list is left (dpn, Dec 18), or
+      // three quarters of a screen on a short list, so the next results have
+      // landed by the time the viewer gets there.
+      if (distance > Math.max(viewport.clientHeight * 0.75, viewport.scrollHeight * 0.25)) return;
+      requested.current = true;
+      onExtend('scroll');
+    };
+    const scroll = () => {
+      pending.current = viewport.scrollTop > previous;
+      previous = viewport.scrollTop;
+      check();
+    };
+    // A wheel gesture at the end of an underfilled page emits no scroll event.
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY) return;
+      pending.current = event.deltaY > 0;
+      check();
+    };
+    viewport.addEventListener('scroll', scroll, { passive: true });
+    viewport.addEventListener('wheel', wheel, { passive: true });
+    check();
+    return () => {
+      viewport.removeEventListener('scroll', scroll);
+      viewport.removeEventListener('wheel', wheel);
+    };
+  }, [canFetch, onExtend]);
+  const loadMore = () => {
+    if (requested.current || loading) return;
+    requested.current = true;
+    onExtend('scroll');
+  };
+  return (
+    <div
+      ref={tail}
+      className="search-progress__line"
+      role="status"
+      style={{ justifyContent: 'center' }}
+    >
+      {loading ? (
+        <><Loader2 size={12} className="spin" /> Checking more providers…</>
+      ) : (
+        <Button size="compact" variant="ambient" icon={ChevronDown} onClick={loadMore}>
+          Load more results
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /**
  * The three groups, each with its own disclosure.
  *
@@ -788,25 +1085,47 @@ const ResultGrid: React.FC<{
   groups: ResultGroup[];
   openGroups: Record<string, boolean>;
   onToggleGroup: (id: ResultGroupId) => void;
+  showDead: boolean;
+  onShowDead: () => void;
   onSelectMedia: (item: SearchResponse) => void;
   onPlayDirectly?: (item: SearchResponse) => void;
-}> = ({ groups, openGroups, onToggleGroup, onSelectMedia, onPlayDirectly }) => {
-  // One group and nothing to separate it from: a heading over the only thing on
-  // screen is a label for the obvious.
-  if (groups.length === 1) {
-    return <Grid items={groups[0].items} onSelectMedia={onSelectMedia} onPlayDirectly={onPlayDirectly} />;
+  /** Infinite-scroll sentinel rendered at the end of matching results, before `other`. */
+  tail?: React.ReactNode;
+}> = ({ groups, openGroups, onToggleGroup, showDead, onShowDead, onSelectMedia, onPlayDirectly, tail }) => {
+  // One matching group and nothing to separate it from: a heading over the only
+  // thing on screen is a label for the obvious. Non-matching (`other`) results
+  // never take this shortcut, so filtering to a noise-only source still keeps
+  // unrelated items collapsed instead of dumping them into the grid.
+  if (isBareGroup(groups)) {
+    return (
+      <>
+        <Grid
+          items={groups[0].items}
+          showDead={showDead}
+          onShowDead={onShowDead}
+          onSelectMedia={onSelectMedia}
+          onPlayDirectly={onPlayDirectly}
+        />
+        {tail}
+      </>
+    );
   }
+
+  const hasOther = groups.some((group) => isFoldedGroup(group.id));
+  /** The infinite-scroll tail goes above the first folded group, so matches stay together. */
+  const tailBefore = groups.find((group) => isFoldedGroup(group.id))?.id;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
       {groups.map((group) => {
         const open = openGroups[group.id] ?? group.defaultOpen;
         return (
-          <section
-            key={group.id}
-            className={group.id === 'other' && !open ? 'search-other' : undefined}
-            style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
-          >
+          <React.Fragment key={group.id}>
+            {group.id === tailBefore && tail}
+            <section
+              className={isFoldedGroup(group.id) && !open ? 'search-other' : undefined}
+              style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+            >
             <div className="search-section">
               <button
                 className="search-group__toggle"
@@ -820,7 +1139,7 @@ const ResultGrid: React.FC<{
                 ) : (
                   <Search size={15} style={{ color: 'var(--text-subtle)' }} />
                 )}
-                <h3 className={group.id === 'other' && open ? 'search-section__muted' : undefined}>
+                <h3 className={isFoldedGroup(group.id) && open ? 'search-section__muted' : undefined}>
                   {group.label}
                 </h3>
                 <span className="search-group__count">{group.items.length}</span>
@@ -828,6 +1147,21 @@ const ResultGrid: React.FC<{
 
               {group.id === 'chosen' && (
                 <span className="chip search-section__chip">Chosen from suggestions</span>
+              )}
+              {group.id === 'chosen' && onlyCatalogueRow(group) && (
+                <span className="search-group__note">
+                  No provider has confirmed this release yet. Opening it looks for sources by title and year.
+                </span>
+              )}
+              {group.id === 'possible' && (
+                <span className="search-group__note">
+                  These sources don&apos;t say which year, so some may be another title with this name.
+                </span>
+              )}
+              {group.id === 'otherWorks' && open && (
+                <span className="search-group__note">
+                  Other titles with this name, not the one you picked.
+                </span>
               )}
               {group.id === 'other' && open && (
                 <span className="search-group__note">
@@ -842,11 +1176,13 @@ const ResultGrid: React.FC<{
               a preview of what is inside and a plain "Show all" is what makes
               these rows (often the same work under another name) reachable.
             */}
-            {group.id === 'other' && !open && (
+            {isFoldedGroup(group.id) && !open && (
               <div className="search-other__body">
                 <p className="search-other__note">
-                  These sources answered with titles that don&apos;t match what you typed. Often the
-                  same film or show under another name, a translation or a related release.
+                  {group.id === 'otherWorks'
+                    ? 'Other titles with this name, from a different year than the one you picked.'
+                    : <>These sources answered with titles that don&apos;t match what you typed. Often the
+                  same film or show under another name, a translation or a related release.</>}
                 </p>
                 <div className="search-other__preview" aria-label="Preview">
                   {[...group.items.filter((i) => i.posterUrl), ...group.items.filter((i) => !i.posterUrl)]
@@ -873,14 +1209,18 @@ const ResultGrid: React.FC<{
               <div id={`group-${group.id}`}>
                 <Grid
                   items={group.items}
+                  showDead={showDead}
+                  onShowDead={onShowDead}
                   onSelectMedia={onSelectMedia}
                   onPlayDirectly={onPlayDirectly}
                 />
               </div>
             )}
           </section>
+          </React.Fragment>
         );
       })}
+      {!hasOther && tail}
     </div>
   );
 };
@@ -1129,9 +1469,11 @@ const VirtualCardGrid: React.FC<VirtualCardGridProps> = ({
 
 const Grid: React.FC<{
   items: SearchResponse[];
+  showDead: boolean;
+  onShowDead: () => void;
   onSelectMedia: (item: SearchResponse) => void;
   onPlayDirectly?: (item: SearchResponse) => void;
-}> = ({ items, onSelectMedia, onPlayDirectly }) => {
+}> = ({ items, showDead, onShowDead, onSelectMedia, onPlayDirectly }) => {
   const outcomes = useTitleOutcomes();
   /**
    * Card states for every row on screen.
@@ -1141,15 +1483,6 @@ const Grid: React.FC<{
    * and one that has to be answered before this list exists.
    */
   const { interactionFor } = useTitleInteractions(items);
-  /**
-   * Per mount, not persisted.
-   *
-   * "Show me the dead ones too" is a decision about this search, not a
-   * preference — and a stored one would leave someone permanently looking at
-   * rows they asked to see once, with nothing on screen saying why the page got
-   * longer.
-   */
-  const [showDead, setShowDead] = useState(false);
   const { visible, hidden } = useMemo(
     () => partitionDeadRows(items, outcomes, { hideDeadRows: !showDead }),
     [items, outcomes, showDead]
@@ -1173,7 +1506,7 @@ const Grid: React.FC<{
         direction. So the count is stated and the rows are one click away.
       */}
       {hidden.length > 0 && (
-        <button type="button" className="search-dead-rows" onClick={() => setShowDead(true)}>
+        <button type="button" className="search-dead-rows" onClick={onShowDead}>
           {hidden.length} result{hidden.length === 1 ? '' : 's'} hidden —{' '}
           {hidden.length === 1 ? 'it had' : 'they had'} no playable source last time. Show{' '}
           {hidden.length === 1 ? 'it' : 'them'} anyway
@@ -1222,7 +1555,7 @@ const SourceSummary: React.FC<{
         <Server size={13} className="search-sources__icon" aria-hidden />
         <span className="search-sources__label">Sources</span>
         <span className="search-sources__stat">
-          {snapshot.outcomes.length} asked
+          {snapshot.settled} checked
         </span>
         <span className="search-sources__stat search-sources__stat--ok">
           {answered} with results
@@ -1277,7 +1610,7 @@ const SourceRow: React.FC<{ outcome: SearchSourceOutcome }> = ({ outcome }) => (
             ? 'not asked'
             : `${outcome.count} result${outcome.count === 1 ? '' : 's'}`}
     </span>
-    {outcome.latencyMs !== undefined && (
+    {outcome.cached ? 'Reused' : outcome.latencyMs !== undefined && (
       <span className="search-sources__latency">{Math.round(outcome.latencyMs / 100) / 10}s</span>
     )}
   </li>

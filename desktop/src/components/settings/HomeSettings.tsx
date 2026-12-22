@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import { AlertTriangle, Check, Loader2, RefreshCw } from 'lucide-react';
 import { SettingMore, SettingRow } from './SettingRow';
+import { InfoHint } from './InfoHint';
 import { useReveal } from '../../utils/ExperienceModeContext';
 import { Button, Input, Select, Switch } from '../ui';
+import { profileStorage } from '../../utils/profileStorage';
+import { HERO_CHANGED_EVENT, readHeroHidden, writeHeroHidden } from '../../utils/homeHero';
 
 /**
  * Where the home screen's catalogue comes from, and whether it works.
@@ -66,6 +69,14 @@ export const HomeSettings: React.FC = () => {
   const [customUrl, setCustomUrl] = useState('');
 
   const [continueWatching, setContinueWatching] = useState(true);
+  // Per person, like the hidden rows: read through the active profile.
+  const [heroShown, setHeroShown] = useState(() => !readHeroHidden(profileStorage));
+  useEffect(() => {
+    // Closing the banner on Home, with quick settings open over it, flips this.
+    const onChanged = () => setHeroShown(!readHeroHidden(profileStorage));
+    window.addEventListener(HERO_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(HERO_CHANGED_EVENT, onChanged);
+  }, []);
 
   const load = useCallback(async (force = false) => {
     setChecking(force);
@@ -118,17 +129,10 @@ export const HomeSettings: React.FC = () => {
     <>
       <SettingRow
         label="Continue watching"
-        description="Shows what you were in the middle of at the top of Home."
+        description="Top of Home: what you were watching."
         keywords="show continue watching row resume"
         hint={
-          <>
-            Turning it off hides the row on the home screen. Nothing is deleted — every watch position
-            is kept, so anything you open still resumes where you left off, and turning
-            this back on restores the row exactly as it was.
-            <br />
-            Off means the rows are never assembled at all, not merely hidden: on a shared
-            machine that is the point of the setting.
-          </>
+          <>Off hides the row and stops building it. Nothing is deleted, and turning it back on restores it.</>
         }
       >
         <Switch
@@ -143,6 +147,25 @@ export const HomeSettings: React.FC = () => {
         />
       </SettingRow>
 
+      <SettingRow
+        label="Trending banner"
+        description="Top of Home: popular titles in turn, with Surprise me."
+        keywords="home banner hero trending now featured carousel surprise random dismiss hide"
+        hint={
+          <>Closing the banner on Home turns this off. Surprise me stays in the Home toolbar either way.</>
+        }
+      >
+        <Switch
+          checked={heroShown}
+          onChange={(checked) => {
+            setHeroShown(checked);
+            writeHeroHidden(profileStorage, !checked);
+            window.dispatchEvent(new Event(HERO_CHANGED_EVENT));
+          }}
+          label="Trending banner"
+        />
+      </SettingRow>
+
       {/*
         One menu for one choice. The cards that compare every catalogue are
         still here, under More options; most people pick once and never
@@ -150,7 +173,7 @@ export const HomeSettings: React.FC = () => {
       */}
       <SettingRow
         label="What Home shows"
-        description={current?.description ?? 'The service whose lists fill the home screen.'}
+        description={current?.description ?? 'Which service fills Home.'}
         note={
           providers === null ? (
             <>
@@ -168,11 +191,7 @@ export const HomeSettings: React.FC = () => {
         }
         keywords="home catalogue catalog provider source cinemeta tmdb anilist rows trending"
         hint={
-          <>
-            The rows adapt to what the chosen service publishes: one that only ranks anime gives
-            an anime home screen rather than five empty headings. A service that is not answering
-            cannot be chosen; it stays listed, marked unavailable.
-          </>
+          <>Rows follow what the service publishes. A service that is not answering stays listed but cannot be chosen.</>
         }
       >
         <Select
@@ -187,23 +206,12 @@ export const HomeSettings: React.FC = () => {
             if (group.length === 0) return null;
             return (
               <optgroup key={key} label={title}>
-                {group.map((provider) => {
-                  const status = provider.health?.status ?? 'unchecked';
-                  const suffix =
-                    status === 'unavailable'
-                      ? ' (unavailable)'
-                      : provider.requiresKey && !provider.selectable
-                        ? ' (needs a key)'
-                        : status === 'degraded'
-                          ? ' (slow)'
-                          : '';
-                  return (
-                    <option key={provider.id} value={provider.id} disabled={!provider.selectable}>
-                      {provider.name}
-                      {suffix}
-                    </option>
-                  );
-                })}
+                {group.map((provider) => (
+                  <option key={provider.id} value={provider.id} disabled={!provider.selectable}>
+                    {provider.name}
+                    {optionSuffix(provider)}
+                  </option>
+                ))}
               </optgroup>
             );
           })}
@@ -226,85 +234,20 @@ export const HomeSettings: React.FC = () => {
         </p>
       )}
 
-      {/* Reference rather than a setting: every catalogue side by side. */}
+      {/*
+        Reference rather than a setting. It used to print every catalogue as a
+        card — eleven cards under three uppercase headings, more than a screen
+        tall. One catalogue at a time now, picked from a menu, with the same
+        facts and a way to use it (dpn, 2026-12-19).
+      */}
       <SettingMore keywords="compare catalogues catalogue list health status">
-        <div className="home-settings__compare">
-          <h4 className="home-settings__compare-title">Compare catalogues</h4>
-          <p className="muted">What each catalogue offers, and whether it is answering right now.</p>
-          {providers === null ? (
-            <p className="muted">
-              <Loader2 size={13} className="spin" /> Checking catalogues…
-            </p>
-          ) : (
-            <div className="home-settings__groups">
-              {categories.map(({ key, title }) => {
-                const group = providers.filter((p) => (p.category ?? 'general') === key);
-                if (group.length === 0) return null;
-                return (
-                  <div key={key} className="home-settings__group">
-                    <h4 className="home-settings__group-title">{title}</h4>
-                    <div className="home-settings__providers">
-                      {group.map((provider) => {
-                        const health = provider.health;
-                        const status = health?.status ?? 'unchecked';
-                        return (
-                          <label
-                            key={provider.id}
-                            className={`home-settings__provider home-settings__provider--${status}${
-                              provider.id === selected ? ' home-settings__provider--selected' : ''
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name="home-provider"
-                              checked={provider.id === selected}
-                              disabled={!provider.selectable}
-                              onChange={() => void choose(provider.id)}
-                            />
-                            <div className="home-settings__provider-body">
-                              <div className="home-settings__provider-head">
-                                <span className="home-settings__provider-title">
-                                  {provider.accent && (
-                                    <span
-                                      className="home-settings__accent-dot"
-                                      style={{ backgroundColor: provider.accent }}
-                                      aria-hidden
-                                    />
-                                  )}
-                                  <strong>{provider.name}</strong>
-                                </span>
-                                <span className={`home-settings__status home-settings__status--${status}`}>
-                                  {STATUS_LABEL[status]}
-                                  {technical && health?.latencyMs !== undefined && status !== 'unavailable'
-                                    ? ` · ${health.latencyMs} ms`
-                                    : ''}
-                                </span>
-                              </div>
-                              <p className="muted">{provider.description}</p>
-                              {health?.reason && (
-                                <p className="home-settings__reason">{health.reason}</p>
-                              )}
-                              <p className="home-settings__catalogs">
-                                {provider.catalogs.map((c) => CATALOG_LABEL[c] ?? c).join(' · ')}
-                                {provider.genres > 0 ? ` · ${provider.genres} genres` : ''}
-                                {/* Item and artwork counts are what "healthy" actually
-                                    means here: a 200 with five blank cards is not a working
-                                    catalogue, and this is where that shows. */}
-                                {technical && health?.items !== undefined
-                                  ? ` · ${health.withArtwork ?? 0}/${health.items} with artwork`
-                                  : ''}
-                              </p>
-                            </div>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <CatalogueCompare
+          providers={providers}
+          selected={selected}
+          categories={categories}
+          technical={technical}
+          onChoose={(id) => void choose(id)}
+        />
       </SettingMore>
 
       <SettingRow
@@ -390,5 +333,131 @@ export const HomeSettings: React.FC = () => {
         </div>
       </SettingRow>
     </>
+  );
+};
+
+/** What a catalogue's menu entry adds after its name, so a refusal is never silent. */
+function optionSuffix(provider: Provider): string {
+  const status = provider.health?.status ?? 'unchecked';
+  if (status === 'unavailable') return ' (unavailable)';
+  if (provider.requiresKey && !provider.selectable) return ' (needs a key)';
+  if (status === 'degraded') return ' (slow)';
+  return '';
+}
+
+/**
+ * Every catalogue's facts, one at a time.
+ *
+ * The menu lists them all, grouped as the "What Home shows" menu is, with the
+ * same suffixes; the card under it says what the picked one publishes and
+ * whether it is answering, and offers it for Home when it can be chosen.
+ */
+const CatalogueCompare: React.FC<{
+  providers: Provider[] | null;
+  selected: string;
+  categories: { key: NonNullable<Provider['category']>; title: string }[];
+  technical: boolean;
+  onChoose: (id: string) => void;
+}> = ({ providers, selected, categories, technical, onChoose }) => {
+  const [viewing, setViewing] = useState<string | null>(null);
+  const shown =
+    providers?.find((provider) => provider.id === (viewing ?? selected)) ?? providers?.[0] ?? null;
+  const answering = providers?.filter((p) => p.health?.status === 'healthy' || p.health?.status === 'degraded').length ?? 0;
+
+  if (providers === null) {
+    return (
+      <p className="catalogue-compare__loading">
+        <Loader2 size={13} className="spin" /> Checking catalogues…
+      </p>
+    );
+  }
+  if (!shown) return null;
+  const health = shown.health;
+  const status = health?.status ?? 'unchecked';
+  const inUse = shown.id === selected;
+
+  return (
+    <section className="catalogue-compare" aria-label="Compare catalogues">
+      <div className="catalogue-compare__bar">
+        <span className="catalogue-compare__title">
+          Compare catalogues
+          <InfoHint label="About comparing catalogues">
+            What each catalogue offers, and whether it is answering right now. Pick one to see
+            its rows; a catalogue that is not answering stays listed with its reason.
+          </InfoHint>
+        </span>
+        <span className="catalogue-compare__count">
+          {answering} of {providers.length} answering
+        </span>
+        <Select
+          size="compact"
+          aria-label="Catalogue to look at"
+          value={shown.id}
+          onChange={(event) => setViewing(event.target.value)}
+        >
+          {categories.map(({ key, title }) => {
+            const group = providers.filter((p) => (p.category ?? 'general') === key);
+            if (group.length === 0) return null;
+            return (
+              <optgroup key={key} label={title}>
+                {group.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                    {provider.id === selected ? ' (in use)' : optionSuffix(provider)}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+        </Select>
+      </div>
+
+      <div
+        className={`catalogue-compare__card catalogue-compare__card--${status}${
+          inUse ? ' catalogue-compare__card--in-use' : ''
+        }`}
+      >
+        <div className="catalogue-compare__head">
+          <span className="catalogue-compare__name">
+            {shown.accent && (
+              <span
+                className="home-settings__accent-dot"
+                style={{ backgroundColor: shown.accent }}
+                aria-hidden
+              />
+            )}
+            <strong>{shown.name}</strong>
+          </span>
+          <span className={`home-settings__status home-settings__status--${status}`}>
+            {STATUS_LABEL[status]}
+            {technical && health?.latencyMs !== undefined && status !== 'unavailable'
+              ? ` · ${health.latencyMs} ms`
+              : ''}
+          </span>
+        </div>
+        <p className="catalogue-compare__desc">{shown.description}</p>
+        {health?.reason && <p className="catalogue-compare__reason">{health.reason}</p>}
+        <p className="catalogue-compare__rows">
+          {shown.catalogs.map((c) => CATALOG_LABEL[c] ?? c).join(' · ')}
+          {shown.genres > 0 ? ` · ${shown.genres} genres` : ''}
+          {/* Item and artwork counts are what "healthy" actually means here:
+              a 200 with five blank cards is not a working catalogue. */}
+          {technical && health?.items !== undefined
+            ? ` · ${health.withArtwork ?? 0}/${health.items} with artwork`
+            : ''}
+        </p>
+        <div className="catalogue-compare__actions">
+          <Button
+            size="compact"
+            variant={inUse ? 'ambient' : 'default'}
+            icon={inUse ? Check : undefined}
+            disabled={inUse || !shown.selectable}
+            onClick={() => onChoose(shown.id)}
+          >
+            {inUse ? 'In use on Home' : 'Use on Home'}
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 };

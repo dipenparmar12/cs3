@@ -2,6 +2,8 @@
 
 # PRD-52 — Custom (user-added) repositories: persistence, identity and parity with bundled repositories
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `electron/customRepositories.test.mts`, `electron/cs3/customRepositories.ts`, `customRepositories.test.mts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 Status: **Proposed — ready to implement.** Every reference below was verified against the code
 on 2026-09-30. Where this document and the code disagree at implementation time, the code wins
 and this document is fixed in the same commit (repo rule, AGENTS.md §13).

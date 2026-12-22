@@ -17,10 +17,11 @@ interface ShortcutCategory {
 const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
     title: 'Playing',
-    note: 'Pause, full screen and closing panels.',
-    keywords: 'play pause space k fullscreen f exit escape',
+    note: 'Pause, mini player, full screen and closing panels.',
+    keywords: 'play pause space k mini player pip collapse expand c fullscreen f exit escape',
     items: [
       { action: 'Play or pause', keys: ['Space', 'K'] },
+      { action: 'Mini player on or off', keys: ['C'] },
       { action: 'Full screen', keys: ['F'] },
       { action: 'Leave full screen or close a panel', keys: ['Esc'] },
     ],
@@ -52,10 +53,9 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
     title: 'Subtitles',
     note: 'Turn them on, switch language, or fix their timing.',
-    keywords: 'subtitles cc captions tracks cycle c v s drawer sync',
+    keywords: 'subtitles cc captions tracks cycle toggle v s drawer sync',
     items: [
-      { action: 'Subtitles on or off', keys: ['C'] },
-      { action: 'Next subtitle language', keys: ['V'] },
+      { action: 'Toggle or cycle subtitles', keys: ['V'] },
       { action: 'Find subtitles or fix timing', keys: ['S'] },
     ],
   },

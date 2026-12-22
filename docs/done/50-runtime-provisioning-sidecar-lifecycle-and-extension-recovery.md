@@ -2,6 +2,8 @@
 
 # PRD-50 — Runtime Provisioning, Sidecar Lifecycle & Extension Recovery Engine
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `runtime-stamp.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 > **Document ID**: `PRD-50-RUNTIME-PROVISIONING-RECOVERY`  
 > **Status**: Active / Implemented  
 > **Scope**: CloudStream 3 Desktop Application (`desktop`)  

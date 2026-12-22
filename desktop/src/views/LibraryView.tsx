@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Chip } from '../components/ui';
 import { useSessionState } from '../utils/useSessionState';
 import type { ResumeTarget } from '../types/player';
+import { savedPlaybackTarget, savedSourceName } from '../utils/savedPlayback';
 import { providerFromAddress } from '../utils/originName';
 import { useTitleInteractions } from '../components/useTitleInteractions';
 import { badgeLabel, badgeTooltip, cardStateFor, primaryBadge } from '../utils/cardState';
@@ -10,7 +12,7 @@ import { SavedSourcesList } from '../components/library/SavedSourcesList';
 import { SavedSearchesList } from '../components/library/SavedSearchesList';
 import { ScreenSearch, ScreenSearchNoMatches } from '../components/ScreenSearch';
 import { useScreenSearch } from '../utils/useScreenSearch';
-import { Button, Dialog, DialogActions, Select, SelectionToolbar, SelectMark } from '../components/ui';
+import { Button, Dialog, DialogActions, Menu, Select, SelectionToolbar, SelectMark } from '../components/ui';
 import { useListSelection } from '../utils/listSelection';
 import { useFlash } from '../utils/useFlash';
 import { matchesScreenQuery } from '../utils/screenSearch';
@@ -28,6 +30,7 @@ import {
   RotateCw,
   Database,
   ExternalLink,
+  Check,
   CheckSquare,
 } from 'lucide-react';
 import type { SearchResponse } from '../types/api';
@@ -478,32 +481,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         />
       </div>
 
-      <div className="library-modes" role="tablist">
-        <button
-          role="tab"
-          aria-selected={mode === 'watching'}
-          className={`chip ${mode === 'watching' ? 'active' : ''}`}
-          onClick={() => setMode('watching')}
-        >
-          <LibraryIcon size={13} /> Watching
+      <nav className="view-tabs" role="tablist" aria-label="Library sections">
+        <button type="button" role="tab" aria-selected={mode === 'watching'} className={'view-tab' + (mode === 'watching' ? ' view-tab--on' : '')} onClick={() => setMode('watching')}>
+          <LibraryIcon size={14} /> Watching
         </button>
-        <button
-          role="tab"
-          aria-selected={mode === 'saved'}
-          className={`chip ${mode === 'saved' ? 'active' : ''}`}
-          onClick={() => setMode('saved')}
-        >
-          <BookmarkCheck size={13} /> Saved pages{visibleBookmarks.length ? ` (${visibleBookmarks.length})` : ''}
+        <button type="button" role="tab" aria-selected={mode === 'saved'} className={'view-tab' + (mode === 'saved' ? ' view-tab--on' : '')} onClick={() => setMode('saved')}>
+          <BookmarkCheck size={14} /> Bookmarks{visibleBookmarks.length ? <span className="view-tab__count">{visibleBookmarks.length}</span> : null}
         </button>
-        <button
-          role="tab"
-          aria-selected={mode === 'searches'}
-          className={`chip ${mode === 'searches' ? 'active' : ''}`}
-          onClick={() => setMode('searches')}
-        >
-          <Search size={13} /> Saved searches{savedSearchCount ? ` (${savedSearchCount})` : ''}
+        <button type="button" role="tab" aria-selected={mode === 'searches'} className={'view-tab' + (mode === 'searches' ? ' view-tab--on' : '')} onClick={() => setMode('searches')}>
+          <Search size={14} /> Saved searches{savedSearchCount ? <span className="view-tab__count">{savedSearchCount}</span> : null}
         </button>
-      </div>
+      </nav>
 
       {mode === 'searches' ? (
         <SavedSearchesList
@@ -529,26 +517,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onRemovePlayback={removeBookmarkPlayback}
           onResumePlayback={
             onResume
-              ? (bookmark, chosen) => {
-                  const playback = chosen ?? bookmark.playback!;
-                  onResume({
-                    title: bookmark.title,
-                    year: bookmark.year,
-                    mediaUrl: bookmark.mediaUrl,
-                    posterUrl: bookmark.posterUrl,
-                    season: playback.season,
-                    episode: playback.episode,
-                    episodeTitle: playback.episodeTitle,
-                    resumeAt: playback.positionSeconds ?? 0,
-                    preferSource: playback.source,
-                    preferences: playback.preferences,
-                    provenance: {
-                      provider: bookmark.origin.provider,
-                      extensionName: bookmark.origin.extensionName,
-                      repositoryName: bookmark.origin.repositoryName,
-                    },
-                  });
-                }
+              ? (bookmark, chosen) => onResume(savedPlaybackTarget(bookmark, chosen ?? bookmark.playback!))
               : undefined
           }
           onSearch={onSearch}
@@ -556,16 +525,20 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       ) : (
         <>
       <div className="library-buckets">
-        {BUCKETS.map(({ status, label }) => (
-          <button
-            key={status}
-            onClick={() => setActiveStatus(status)}
-            className={`chip ${activeStatus === status ? 'active' : ''}`}
-          >
-            {label}
-            {counts[status] ? ` (${counts[status]})` : ''}
-          </button>
-        ))}
+        <div className="type-tabs" role="tablist" aria-label="Show">
+          {BUCKETS.map(({ status, label }) => (
+            <button
+              key={status}
+              type="button"
+              role="tab"
+              aria-selected={activeStatus === status}
+              className={`type-tabs__tab${activeStatus === status ? ' type-tabs__tab--on' : ''}`}
+              onClick={() => setActiveStatus(status)}
+            >
+              {label} <span>{counts[status] ?? 0}</span>
+            </button>
+          ))}
+        </div>
         {!selection.active && entries.length > 0 && (
           <Button
             size="compact"
@@ -701,15 +674,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   {/* In selection mode a press on the poster selects; Play would start a film. */}
                   {!selection.active && (
                     <div className="poster-overlay">
-                      <button
-                        type="button"
-                        className="play-button-overlay"
-                        aria-label={`Play ${entry.title}`}
-                        title={progressByKey.get(entry.key) ? 'Resume' : 'Play'}
-                        onClick={(e) => playEntry(entry, e)}
-                      >
-                        <Play size={17} fill="#fff" />
-                      </button>
+                      <Button variant="ambient" iconOnly icon={Play} className="play-button-overlay" aria-label={`Play ${entry.title}`} title={progressByKey.get(entry.key) ? 'Resume' : 'Play'} onClick={(e) => playEntry(entry, e)} />
                     </div>
                   )}
                   {/*
@@ -719,18 +684,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     actions row out through the card's border.
                   */}
                   {!selection.active && (
-                    <button
-                      type="button"
-                      className="library-card__remove"
-                      aria-label={`Remove ${entry.title} from library`}
-                      title="Remove from library"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        remove(entry);
-                      }}
-                    >
-                      <X size={14} aria-hidden />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={X} className="library-card__remove" aria-label={`Remove ${entry.title} from library`} title="Remove from library" onClick={(e) => { e.stopPropagation(); remove(entry); }} />
                   )}
                   {!selection.active && entry.sources && entry.sources.length > 0 && (
                     <button
@@ -758,41 +712,56 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     <h4 className="poster-title" title={entry.title} onClick={(e) => openEntry(entry, e)}>
                       {entry.title}
                     </h4>
-                    <div className="poster-meta">
-                      {entry.year && <span>{entry.year}</span>}
-                      {entry.userRating != null && (
-                        <span>
-                          <Star size={11} /> {entry.userRating}
-                        </span>
-                      )}
+                    <div className="poster-meta library-card__meta-row">
+                      <span className="library-card__meta-info">
+                        {entry.year && <span>{entry.year}</span>}
+                        {entry.userRating != null && (
+                          <span>
+                            <Star size={11} /> {entry.userRating}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className="library-card__inline-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Menu
+                          align="end"
+                          label={`List status for ${entry.title}`}
+                          trigger={(props) => (
+                            <Button
+                              {...props}
+                              variant="ambient"
+                              size="compact"
+                              icon={BookmarkCheck}
+                              iconOnly
+                                className="library-card__icon-btn"
+                              aria-label={`List status for ${entry.title}: ${BUCKET_LABELS[entry.status]}`}
+                              title={`Status: ${BUCKET_LABELS[entry.status]} — click to move`}
+                            />
+                          )}
+                          items={[
+                            ...BUCKETS.map(({ status, label }) => ({
+                              label,
+                              trailing: entry.status === status ? <Check size={13} aria-hidden="true" /> : undefined,
+                              onSelect: () => void changeStatus(entry, status),
+                            })),
+                            {
+                              label: refreshingKey === entry.key ? 'Refreshing sources…' : 'Refresh sources',
+                              icon: RotateCw,
+                              separatorBefore: true,
+                              disabled: refreshingKey === entry.key,
+                              onSelect: () => void handleRefreshSources(entry),
+                            },
+                          ]}
+                        />
+                      </span>
                     </div>
                     {watched && (
                       <div className="poster-resume">
                         <Clock size={11} /> {watched}
                       </div>
                     )}
-                  </div>
-
-                  <div className="library-card__actions">
-                    <Select
-                      size="compact"
-                      className="library-card__status"
-                      value={entry.status}
-                      onChange={(e) => changeStatus(entry, e.target.value as WatchStatus)}
-                      aria-label={`Status for ${entry.title}`}
-                      options={BUCKETS.map(({ status, label }) => ({ value: status, label }))}
-                    />
-
-                    <Button
-                      variant="ambient"
-                      size="compact"
-                      icon={RotateCw}
-                      iconOnly
-                      loading={refreshingKey === entry.key}
-                      onClick={(e) => handleRefreshSources(entry, e)}
-                      aria-label={`Refresh sources for ${entry.title}`}
-                      title="Refresh sources from enabled providers"
-                    />
                   </div>
                 </div>
               </div>
@@ -897,17 +866,6 @@ function savedPlaybackLabel(bookmark: Bookmark): string {
   return `Resume ${h > 0 ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s).padStart(2, '0')}`;
 }
 
-/** A kept source's button: provider, resolution, and language/audio hint when present. */
-function savedSourceName(playback: SavedPlayback): string {
-  const source = playback.source;
-  const episode = playback.episode !== undefined ? `S${playback.season ?? 1}·E${playback.episode} ` : '';
-  const name = source?.providerName ?? source?.indexerName ?? source?.title ?? 'Saved source';
-  const lang = playback.preferences?.audioLabel ?? playback.preferences?.audioLanguage;
-  const res = source?.resolution ? `${source.resolution}p` : '';
-  const extra = [res, lang].filter(Boolean).join(' · ');
-  return `${episode}${name}${extra ? ` · ${extra}` : ''}`;
-}
-
 function formatSavedTime(timestamp: number): string {
   const diffMs = Math.max(0, Date.now() - timestamp);
   const mins = Math.floor(diffMs / 60_000);
@@ -982,22 +940,33 @@ const SavedPages: React.FC<{
   return (
     <>
       <div className="saved-toolbar">
-        {providers.length > 1 ? (
+        {providers.length > 6 ? (
+          <div className="saved-filters" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Select
+              size="compact"
+              aria-label="Filter saved pages by source"
+              value={providerFilter ?? ''}
+              onChange={(event) => onProviderFilter(event.target.value || null)}
+              options={[
+                { value: '', label: `All sources (${providers.length})` },
+                ...providers.map((provider) => ({ value: provider, label: provider })),
+              ]}
+            />
+            {providerFilter && (
+              <Chip size="compact" selected={true} onClick={() => onProviderFilter(null)} title="Clear source filter">
+                {providerFilter} ×
+              </Chip>
+            )}
+          </div>
+        ) : providers.length > 1 ? (
           <div className="saved-filters">
-            <button
-              className={`chip ${providerFilter === null ? 'active' : ''}`}
-              onClick={() => onProviderFilter(null)}
-            >
+            <Chip size="compact" selected={providerFilter === null} onClick={() => onProviderFilter(null)}>
               All sources
-            </button>
+            </Chip>
             {providers.map((provider) => (
-              <button
-                key={provider}
-                className={`chip ${providerFilter === provider ? 'active' : ''}`}
-                onClick={() => onProviderFilter(provider === providerFilter ? null : provider)}
-              >
+              <Chip size="compact" selected={providerFilter === provider} key={provider} onClick={() => onProviderFilter(provider === providerFilter ? null : provider)}>
                 {provider}
-              </button>
+              </Chip>
             ))}
           </div>
         ) : (
@@ -1106,15 +1075,7 @@ const SavedPages: React.FC<{
                             <Play size={11} /> {savedSourceName(playback)}
                           </Button>
                           {onRemovePlayback && (
-                            <button
-                              type="button"
-                              className="saved-source-pill__remove"
-                              onClick={() => onRemovePlayback(bookmark, playback)}
-                              title="Remove this saved source"
-                              aria-label={`Remove ${savedSourceName(playback)}`}
-                            >
-                              <X size={11} />
-                            </button>
+                            <Button variant="ambient" iconOnly icon={X} className="saved-source-pill__remove" onClick={() => onRemovePlayback(bookmark, playback)} title="Remove this saved source" aria-label={`Remove ${savedSourceName(playback)}`} />
                           )}
                         </span>
                       ))}
@@ -1124,41 +1085,14 @@ const SavedPages: React.FC<{
 
                 <div className="saved-row__actions">
                   {bookmark.playback && onResumePlayback ? (
-                    <button
-                      className="btn btn-primary btn-sm saved-row__resume"
-                      onClick={() => onResumePlayback(bookmark)}
-                      title={savedPlaybackHint(bookmark)}
-                    >
-                      <Play size={13} fill="currentColor" /> {savedPlaybackLabel(bookmark)}
-                    </button>
+                    <Button variant="prominent" size="compact" icon={Play} className="saved-row__resume" onClick={() => onResumePlayback(bookmark)} title={savedPlaybackHint(bookmark)}>{savedPlaybackLabel(bookmark)}</Button>
                   ) : (
-                    <button
-                      className="icon-button"
-                      onClick={() => onOpen(bookmark)}
-                      title="Open this page again"
-                      aria-label={`Open ${bookmark.title}`}
-                    >
-                      <Play size={14} />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={Play} className="icon-button" onClick={() => onOpen(bookmark)} title="Open this page again" aria-label={`Open ${bookmark.title}`} />
                   )}
                   {onSearch && bookmark.origin.searchQuery && (
-                    <button
-                      className="icon-button"
-                      onClick={() => onSearch(bookmark.origin.searchQuery!)}
-                      title={`Search “${bookmark.origin.searchQuery}” again`}
-                      aria-label="Run the original search again"
-                    >
-                      <Search size={14} />
-                    </button>
+                    <Button variant="ambient" iconOnly icon={Search} className="icon-button" onClick={() => onSearch(bookmark.origin.searchQuery!)} title={`Search “${bookmark.origin.searchQuery}” again`} aria-label="Run the original search again" />
                   )}
-                  <button
-                    className="icon-button"
-                    onClick={() => onRemove(bookmark)}
-                    title="Remove from saved pages"
-                    aria-label={`Remove ${bookmark.title}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <Button variant="ambient" iconOnly icon={Trash2} className="icon-button" onClick={() => onRemove(bookmark)} title="Remove from saved pages" aria-label={`Remove ${bookmark.title}`} />
                 </div>
               </li>
             );

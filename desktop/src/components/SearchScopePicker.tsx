@@ -188,6 +188,12 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
     if (refreshKey > 0) void load(false);
   }, [refreshKey, load]);
 
+  const adult = useAdultMode();
+
+  useEffect(() => {
+    void load(false);
+  }, [adult.allowed, load]);
+
   /**
    * Follows the one-time provider load as it runs.
    *
@@ -238,7 +244,6 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
    * owners would let the pills and the checkboxes disagree about what is
    * scoped, which is the disagreement the whole scope model exists to prevent.
    */
-  const adult = useAdultMode();
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [activeProfile, setActiveProfile] = useState<string>('all');
   const [defaultProfile, setDefaultProfile] = useState<string | undefined>();
@@ -958,13 +963,16 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
    */
   const chosen = useMemo<ChosenSource[]>(() => {
     const indexerNames = new Map(indexers.map((indexer) => [indexer.id, indexer.name]));
+    const visibleProviders = [...providers]
+      .filter((name) => adult.allowed || !adult.adultProviders.has(name))
+      .sort();
     return [
-      ...[...providers].sort().map((name) => ({ id: name, label: name, isIndexer: false })),
+      ...visibleProviders.map((name) => ({ id: name, label: name, isIndexer: false })),
       ...[...chosenIndexers]
         .sort()
         .map((id) => ({ id, label: indexerNames.get(id) ?? id, isIndexer: true })),
     ];
-  }, [providers, chosenIndexers, indexers]);
+  }, [providers, chosenIndexers, indexers, adult.allowed, adult.adultProviders]);
 
   const deselect = useCallback(
     (source: ChosenSource) => {

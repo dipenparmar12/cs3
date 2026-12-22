@@ -41,6 +41,8 @@ export interface DownloadTask {
   posterUrl?: string;
   targetFilePath: string;
   link: ExtractorLink;
+  /** Keep protected and multipart declarations out of clear-file recovery without persisting keys. */
+  skipMediaRecovery?: boolean;
   headers: Record<string, string>;
   subtitles?: SubtitleFile[];
   bytesDownloaded: number;

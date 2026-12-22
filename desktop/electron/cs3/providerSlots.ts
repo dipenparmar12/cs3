@@ -16,20 +16,31 @@ export const DEFAULT_PROVIDER_SLOTS = 4;
 export class ProviderSlots {
   private readonly active = new Map<string, number>();
   private readonly waiting = new Map<string, Array<() => void>>();
-  private readonly limit: number;
+  private readonly limit: () => number;
 
-  constructor(limit = DEFAULT_PROVIDER_SLOTS) {
-    this.limit = limit;
+  constructor(limit: number | (() => number) = DEFAULT_PROVIDER_SLOTS) {
+    this.limit = typeof limit === 'number' ? () => limit : limit;
   }
 
-  async run<T>(provider: string, work: () => Promise<T>, options: { urgent?: boolean } = {}): Promise<T> {
-    if (options.urgent || this.inFlight(provider) < this.limit) {
+  /**
+   * `front` waits like anyone else but ahead of every ordinary waiter: the
+   * search the viewer is looking at, while others run in the Searches window.
+   * Front waiters keep their own order among themselves.
+   */
+  async run<T>(provider: string, work: () => Promise<T>, options: { urgent?: boolean; front?: boolean } = {}): Promise<T> {
+    if (options.urgent || this.inFlight(provider) < this.limit()) {
       this.active.set(provider, this.inFlight(provider) + 1);
     } else {
       // Resolved by `release`, which has already counted this caller in.
       await new Promise<void>((granted) => {
         const queue = this.waiting.get(provider) ?? [];
-        queue.push(granted);
+        const entry = Object.assign(granted, { front: Boolean(options.front) });
+        if (entry.front) {
+          const at = queue.findIndex((waiter) => !(waiter as { front?: boolean }).front);
+          queue.splice(at === -1 ? queue.length : at, 0, entry);
+        } else {
+          queue.push(entry);
+        }
         this.waiting.set(provider, queue);
       });
     }
@@ -51,7 +62,8 @@ export class ProviderSlots {
   private release(provider: string): void {
     let count = this.inFlight(provider) - 1;
     const queue = this.waiting.get(provider);
-    while (queue?.length && count < this.limit) {
+    const limit = this.limit();
+    while (queue?.length && count < limit) {
       count++;
       queue.shift()!();
     }

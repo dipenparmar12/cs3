@@ -11,6 +11,7 @@ import type {
 } from '../utils/sourceFilter';
 import { buildFacet, DEFAULT_FILTER_STATE, isFilterActive } from '../utils/sourceFilter';
 import { FacetMenu, type FacetOption } from './FacetMenu';
+import { Button } from './ui';
 
 /**
  * The filter strip above a list of playable sources.
@@ -80,14 +81,7 @@ export const SourceFilterBar: React.FC<SourceFilterBarProps> = ({
           aria-label="Filter sources by text"
         />
         {filterState.searchQuery && (
-          <button
-            type="button"
-            onClick={() => setField('searchQuery', '')}
-            title="Clear search text"
-            aria-label="Clear search text"
-          >
-            <X size={12} />
-          </button>
+          <Button variant="ambient" iconOnly icon={X} onClick={() => setField('searchQuery', '')} title="Clear search text" aria-label="Clear search text" />
         )}
       </div>
 
@@ -158,15 +152,7 @@ export const SourceFilterBar: React.FC<SourceFilterBarProps> = ({
       </span>
 
       {active && (
-        <button
-          type="button"
-          className="source-filter__reset"
-          onClick={() => onChange({ ...DEFAULT_FILTER_STATE })}
-          title="Reset all filters"
-          aria-label="Reset all filters"
-        >
-          <RotateCcw size={12} />
-        </button>
+        <Button variant="ambient" iconOnly icon={RotateCcw} className="source-filter__reset" onClick={() => onChange({ ...DEFAULT_FILTER_STATE })} title="Reset all filters" aria-label="Reset all filters" />
       )}
     </div>
   );

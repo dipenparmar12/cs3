@@ -1,5 +1,7 @@
 # Providers, Repositories → Extensions → Providers
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `plugins.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 The authoritative description of the chain and of how a provider is chosen, ranked, gated and explained.
 Runtime mechanics are in [extensions.md](extensions.md); repository mechanics in [repositories.md](repositories.md).
 

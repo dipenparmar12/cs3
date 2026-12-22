@@ -19,8 +19,10 @@
  */
 import assert from 'node:assert/strict';
 import {
+  extractSizeBytes,
   formatBytes,
   formatCompactBytes,
+  resolveSourceSize,
   formatDownloadSize,
   formatEta,
   formatEtaDuration,
@@ -266,6 +268,32 @@ test('formatEtaDuration formats transfer durations in human-friendly hour/min/se
 });
 
 // --- runner ----------------------------------------------------------------
+
+test('extractSizeBytes reads sizes from titles and URLs without false positives', () => {
+  assert.equal(extractSizeBytes('HubCloud [2.03 GB] 1080p'), 2_030_000_000);
+  assert.equal(extractSizeBytes('Pixeldrain - 650 MB'), 650_000_000);
+  assert.equal(extractSizeBytes('Server 1 (420MiB)'), 420 * 1024 * 1024);
+  assert.equal(
+    extractSizeBytes('OkRU', 'https://cdn.example/Movie.2026.1080p.1.8GB.mkv'),
+    1_800_000_000
+  );
+  assert.equal(
+    extractSizeBytes('Stream', 'https://rr1.googlevideo.com/videoplayback?clen=1456789012&mime=video/mp4'),
+    1_456_789_012
+  );
+  assert.equal(
+    extractSizeBytes('Stream', 'https://cdn.example/stream?filesize=750MB'),
+    750_000_000
+  );
+  // Must not false-match hex hashes, bit-depth, or tiny values.
+  assert.equal(extractSizeBytes('Movie 10bit x265', 'https://cdn.example/a850mb3f9c/index.m3u8'), 0);
+  assert.equal(extractSizeBytes('Clip 128 KB'), 0);
+  assert.equal(extractSizeBytes('', ''), 0);
+
+  // resolveSourceSize prefers explicit sizeBytes over extracted fallback.
+  assert.equal(resolveSourceSize({ sizeBytes: 5_000_000_000, title: 'Movie [1.5 GB]' }), 5_000_000_000);
+  assert.equal(resolveSourceSize({ sizeBytes: 0, title: 'Movie [1.5 GB]' }), 1_500_000_000);
+});
 
 let failed = 0;
 for (const [name, fn] of tests) {

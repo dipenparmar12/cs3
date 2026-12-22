@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Loader2, Paperclip, Eye, EyeOff, X, Square, Trash2, VenetianMask, Code2 } from 'lucide-react';
+import { Search, Loader2, Paperclip, Eye, EyeOff, X, Square, Trash2, VenetianMask, Code2, SlidersHorizontal } from 'lucide-react';
 import { usePrivacy } from '../utils/usePrivacy';
 import { isAdultMedia, isSensitiveTitle } from '../utils/adultContent';
 import { EMERGENCY_BLUR_KEY_LABEL } from '../utils/emergencyBlur';
 import { setAdultVisualBlurred, useAdultMode } from '../utils/useAdultMode';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { SearchScopePicker } from './SearchScopePicker';
+import { useSessionPick } from './search/useSessionPick';
+import { describePick, setSessionPick } from './search/sessionSources';
 import type {
   EntitySuggestion,
   ExactMedia,
@@ -21,6 +23,7 @@ import { useSessionState } from '../utils/useSessionState';
 import type { SavedSearchSummary } from '../../electron/savedSearches';
 import { mergeHistoryAndSaved } from '../utils/searchHistoryMerge';
 import { ProfileMenu } from './profiles/ProfileMenu';
+import { exactFromSuggestion, pickedQueryText } from '../utils/pickedTitle';
 import { Button } from './ui';
 
 interface NavbarProps {
@@ -47,6 +50,8 @@ interface NavbarProps {
   /** Fired when the scope picker closes having changed the scope. */
   onScopeChange?: () => void;
   onOpenInspector?: () => void;
+  /** Opens quick settings over the current screen (Ctrl+Shift+,). */
+  onOpenQuickSettings?: () => void;
   /**
    * The query the app believes is running, when it was not typed here.
    *
@@ -112,6 +117,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isSearching = false,
   onScopeChange,
   onOpenInspector,
+  onOpenQuickSettings,
   externalQuery,
   onOpenSavedSearch,
   contentContext = true,
@@ -123,6 +129,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [query, setQuery] = useState('');
   const { active: incognito, setActive: setIncognito } = usePrivacy();
   const adult = useAdultMode();
+  const sessionPick = useSessionPick();
   const [showTorrentAttachment, setShowTorrentAttachment] = useState(false);
 
   useEffect(() => {
@@ -307,7 +314,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     (text: string, exact?: ExactMedia) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      setQuery(trimmed);
+      // A pinned search keeps its year on show: the box reads "Dashavatar 2008",
+      // not the bare title, while providers are still asked for the title.
+      setQuery(exact ? pickedQueryText(trimmed, exact.year) : trimmed);
       setSuggestOpen(false);
       setHighlightedKey(null);
       inputRef.current?.blur();
@@ -345,16 +354,11 @@ export const Navbar: React.FC<NavbarProps> = ({
    */
   const pickSuggestion = useCallback(
     (suggestion: SearchSuggestion) => {
-      runSearch(suggestion.title, {
-        title: suggestion.title,
-        year: suggestion.year,
-        type: suggestion.type,
-        imdbId: suggestion.imdbId,
-        url: suggestion.url,
-        posterUrl: suggestion.posterUrl,
-      });
+      // Every row the catalogues returned, hidden ones included: a namesake the
+      // viewer cannot see still makes a year-less provider row ambiguous.
+      runSearch(suggestion.title, exactFromSuggestion(suggestion, suggestions));
     },
-    [runSearch]
+    [runSearch, suggestions]
   );
 
   const pickEntity = useCallback(
@@ -551,19 +555,19 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         {query.length > 0 && (
-          <button
-            type="button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={X}
+            className="search-bar__clear"
             onMouseDown={(e) => {
               // Keep focus on the input so typing or clearing feels instant
               e.preventDefault();
             }}
             onClick={handleClear}
-            className="search-bar__clear"
             title="Clear search (Esc)"
             aria-label="Clear search"
-          >
-            <X size={15} />
-          </button>
+          />
         )}
 
         {showTorrentAttachment && !query.trim() && !isSearching && (
@@ -585,7 +589,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             variant="ambient"
             icon={Trash2}
             onClick={onClearResults}
-            className="search-bar__clear-results-btn"
+              className="search-bar__clear-results-btn"
             title="Clear these results"
           >
             Clear
@@ -657,6 +661,22 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Right-side navigation controls */}
       <div className="navbar__actions">
+        {/* Sources picked with "Search with" for this run of the app only.
+            Shown here so the saved scope's label never hides a narrower search. */}
+        {sessionPick && (
+          <span className="session-pick" title={`Searches use only: ${sessionPick.join(', ')}. Resets when CS3 restarts.`}>
+            <span className="session-pick__label">Searching {describePick(sessionPick)}</span>
+            <button
+              type="button"
+              className="session-pick__clear"
+              aria-label="Stop searching only these sources"
+              onClick={() => setSessionPick(null)}
+            >
+              <X size={12} />
+            </button>
+          </span>
+        )}
+
         {/* Source Scope Selector */}
         <SearchScopePicker onScopeChange={onScopeChange} />
 
@@ -703,15 +723,28 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Developer UI Inspector trigger (developer mode only) */}
         {isDeveloper && onOpenInspector && (
-          <button
-            type="button"
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={Code2}
+              className="navbar-control-btn navbar-inspector-btn"
             onClick={onOpenInspector}
-            className="btn btn-secondary navbar-control-btn navbar-inspector-btn"
             title="Open Developer Inspector Drawer"
             aria-label="Open Developer Inspector"
-          >
-            <Code2 size={15} />
-          </button>
+          />
+        )}
+
+        {/* Subtitles, playback, appearance and privacy without leaving the screen. */}
+        {onOpenQuickSettings && (
+          <Button
+            variant="ambient"
+            iconOnly
+            icon={SlidersHorizontal}
+            className="navbar-control-btn navbar-quick-settings-btn"
+            onClick={onOpenQuickSettings}
+            title="Quick settings (Ctrl+Shift+,)"
+            aria-label="Quick settings"
+          />
         )}
 
         {/* Viewer Profile switcher & settings */}

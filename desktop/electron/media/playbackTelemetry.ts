@@ -44,6 +44,7 @@ export type InspectionStrategyType =
   | 'progressive';
 
 export interface PlaybackTelemetryRecord {
+  recovery?: 'download-range' | 'download-transport';
   // ── Identity & provenance ────────────────────────────────
   sessionId: string;
   sourceId: string;
@@ -144,6 +145,7 @@ export function generateCapabilityFingerprint(details: {
  * `engineAttachMs` is the prepare's wall time outside the probe.
  */
 export function sessionTelemetry(input: {
+  recovery?: PlaybackTelemetryRecord['recovery'];
   sessionId: string;
   url: string;
   strategy: PlaybackStrategyType;
@@ -168,6 +170,7 @@ export function sessionTelemetry(input: {
   const sourceFingerprint = createHash('sha256').update(input.url).digest('hex').slice(0, 16);
   return {
     sessionId: input.sessionId,
+    ...(input.recovery ? { recovery: input.recovery } : {}),
     sourceId: sourceFingerprint,
     sourceFingerprint,
     timestamp: Date.now(),

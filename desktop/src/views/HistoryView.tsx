@@ -747,7 +747,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
             >
               <HistoryIcon size={24} />
             </div>
-            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#fff' }}>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)' }}>
               No history found
             </h3>
             <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '380px' }}>
@@ -760,9 +760,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   : 'Your playback and download attempts will appear here as you discover and stream media.'}
             </p>
             {appliedQuery.trim() && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSearchQuery('')}>
-                Clear find
-              </button>
+              <Button size="compact" onClick={() => setSearchQuery('')}>Clear find</Button>
             )}
           </div>
         )}
@@ -829,7 +827,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                         height: '62px',
                         borderRadius: '6px',
                         overflow: 'hidden',
-                        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                        backgroundColor: 'var(--surface-subtle)',
                         flexShrink: 0,
                         display: 'flex',
                         alignItems: 'center',
@@ -866,9 +864,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           onClick={(e) => openMetadataPage(item, e)}
                           title="Click to view media metadata & episodes"
                           style={{
-                            fontWeight: 700,
+                            fontWeight: 600,
                             fontSize: '0.94rem',
-                            color: '#fff',
+                            color: 'var(--text-main)',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -876,8 +874,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                             cursor: 'pointer',
                             textDecoration: 'none',
                           }}
-                          onMouseEnter={(e) => (e.currentTarget.style.color = '#60a5fa')}
-                          onMouseLeave={(e) => (e.currentTarget.style.color = '#fff')}
+                          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-light)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-main)')}
                         >
                           {group.title}
                         </span>
@@ -970,10 +968,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                             style={{
                               padding: '0.05rem 0.35rem',
                               borderRadius: '3px',
-                              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                              backgroundColor: 'var(--surface-subtle)',
                               fontSize: '0.68rem',
-                              fontWeight: 700,
-                              color: '#fff',
+                              fontWeight: 600,
+                              color: 'var(--text-main)',
                             }}
                           >
                             {item.source.quality}
@@ -1078,8 +1076,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 {isExpanded && (
                   <div
                     style={{
-                      borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                      backgroundColor: 'rgba(0, 0, 0, 0.22)',
+                      borderTop: '1px solid var(--border-color)',
+                      backgroundColor: 'var(--surface-subtle)',
                       padding: '0.75rem 1rem 0.85rem 1.75rem',
                       display: 'flex',
                       flexDirection: 'column',
@@ -1118,7 +1116,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                               alignItems: 'center',
                               justifyContent: 'space-between',
                               padding: '0.45rem 0.75rem',
-                              backgroundColor: 'rgba(255, 255, 255, 0.025)',
+                              backgroundColor: 'var(--surface-subtle)',
                               borderRadius: '6px',
                               border: '1px solid rgba(255, 255, 255, 0.05)',
                               gap: '0.75rem',
@@ -1135,7 +1133,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                                 <SubIcon size={14} />
                               </div>
 
-                              <span style={{ color: '#fff', fontWeight: 600 }}>
+                              <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>
                                 {actionDesc}
                               </span>
 
@@ -1165,10 +1163,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                                   style={{
                                     padding: '0.02rem 0.3rem',
                                     borderRadius: '3px',
-                                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                                    backgroundColor: 'var(--surface-subtle)',
                                     fontSize: '0.65rem',
-                                    fontWeight: 700,
-                                    color: '#fff',
+                                    fontWeight: 600,
+                                    color: 'var(--text-main)',
                                   }}
                                 >
                                   {subEvent.source.quality}
@@ -1195,31 +1193,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                               </span>
 
                               {/* Direct play for this specific sub-event */}
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={(e) => handlePlayMedia(subEvent, e)}
-                                title="Play this stream"
-                                style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}
-                              >
-                                <Play size={11} fill="currentColor" />
-                                <span>Play</span>
-                              </button>
+                              <Button variant="ambient" size="compact" icon={Play} onClick={(e) => handlePlayMedia(subEvent, e)} title="Play this stream" style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}><span>Play</span></Button>
 
                               {/* Inspect this specific sub-event */}
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setInspectingItem(subEvent);
-                                }}
-                                title="Inspect technical details for this visit"
-                                style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}
-                              >
-                                <Code2 size={11} />
-                                <span>Inspect</span>
-                              </button>
+                              <Button variant="ambient" size="compact" icon={Code2} onClick={(e) => { e.stopPropagation(); setInspectingItem(subEvent); }} title="Inspect technical details for this visit" style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}><span>Inspect</span></Button>
 
                               {/* Delete single sub-event */}
                               <button
@@ -1338,9 +1315,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                         onClick={(e) => openMetadataPage(item, e)}
                         title="Click to view media metadata & episodes"
                         style={{
-                          fontWeight: 700,
+                          fontWeight: 600,
                           fontSize: '0.92rem',
-                          color: '#fff',
+                          color: 'var(--text-main)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -1348,8 +1325,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           cursor: 'pointer',
                           textDecoration: 'none',
                         }}
-                        onMouseEnter={(e) => (e.currentTarget.style.color = '#60a5fa')}
-                        onMouseLeave={(e) => (e.currentTarget.style.color = '#fff')}
+                        onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-light)')}
+                        onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-main)')}
                       >
                         {item.title}
                       </span>
@@ -1420,10 +1397,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           style={{
                             padding: '0.05rem 0.35rem',
                             borderRadius: '3px',
-                            backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                            backgroundColor: 'var(--surface-subtle)',
                             fontSize: '0.68rem',
-                            fontWeight: 700,
-                            color: '#fff',
+                            fontWeight: 600,
+                            color: 'var(--text-main)',
                           }}
                         >
                           {item.source.quality}
@@ -1459,42 +1436,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                     ) : null}
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={(e) => handlePlayMedia(item, e)}
-                    title="Play stream directly from history"
-                    style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', gap: '0.3rem' }}
-                  >
-                    <Play size={13} fill="currentColor" />
-                    <span>Play</span>
-                  </button>
+                  <Button variant="prominent" size="compact" icon={Play} onClick={(e) => handlePlayMedia(item, e)} title="Play stream directly from history" style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem', gap: '0.3rem' }}><span>Play</span></Button>
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={(e) => handleRefreshSource(item, e)}
-                    disabled={isRefreshing}
-                    title="Re-check enabled providers and discover fresh sources"
-                    style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}
-                  >
-                    <RotateCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
-                    <span>Refresh</span>
-                  </button>
+                  <Button size="compact" icon={RotateCw} onClick={(e) => handleRefreshSource(item, e)} disabled={isRefreshing} title="Re-check enabled providers and discover fresh sources" style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}><span>Refresh</span></Button>
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setInspectingItem(item);
-                    }}
-                    title="Inspect raw provider metadata, direct links, and diagnostics"
-                    style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}
-                  >
-                    <Code2 size={13} />
-                    <span>Inspect</span>
-                  </button>
+                  <Button size="compact" icon={Code2} onClick={(e) => { e.stopPropagation(); setInspectingItem(item); }} title="Inspect raw provider metadata, direct links, and diagnostics" style={{ padding: '0.35rem 0.55rem', fontSize: '0.75rem', gap: '0.3rem' }}><span>Inspect</span></Button>
 
                   <button
                     type="button"
@@ -1518,7 +1464,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
             position: 'fixed',
             inset: 0,
             zIndex: 9999,
-            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            backgroundColor: 'var(--smoke-backdrop)',
             backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
@@ -1528,14 +1474,15 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
           onClick={() => setInspectingItem(null)}
         >
           <div
+            className="material"
             style={{
               width: '100%',
               maxWidth: '750px',
               maxHeight: '90vh',
-              backgroundColor: '#141822',
+              backgroundColor: 'var(--surface-overlay)',
               borderRadius: 'var(--radius-lg)',
               border: '1px solid var(--border-color)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.85)',
+              boxShadow: 'var(--shadow-lg)',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
@@ -1570,7 +1517,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   <Terminal size={18} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-main)' }}>
                     Provider Raw Data & Source Diagnostics
                   </h3>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-subtle)' }}>
@@ -1629,7 +1576,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#fff' }}>
+                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)' }}>
                       {inspectingItem.title}
                     </h4>
                     {inspectingItem.year && (
@@ -1647,7 +1594,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                         padding: '0.12rem 0.45rem',
                         borderRadius: '10px',
                         backgroundColor: STATUS_CONFIG[inspectingItem.status]?.bg || 'rgba(255,255,255,0.05)',
-                        color: STATUS_CONFIG[inspectingItem.status]?.text || '#fff',
+                        color: STATUS_CONFIG[inspectingItem.status]?.text || 'var(--text-main)',
                         border: `1px solid ${STATUS_CONFIG[inspectingItem.status]?.border || 'transparent'}`,
                       }}
                     >
@@ -1679,11 +1626,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   <span>Provider & Source Origin</span>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', backgroundColor: 'rgba(0, 0, 0, 0.25)', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', backgroundColor: 'var(--surface-sunken)', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
                     <div>
                       <span style={{ color: 'var(--text-subtle)' }}>Provider Name:</span>{' '}
-                      <strong style={{ color: '#fff' }}>{inspectingItem.source?.providerName || inspectingItem.source?.indexerName || 'Direct / Unknown'}</strong>
+                      <strong style={{ color: 'var(--text-main)' }}>{inspectingItem.source?.providerName || inspectingItem.source?.indexerName || 'Direct / Unknown'}</strong>
                     </div>
                     <div>
                       <span style={{ color: 'var(--text-subtle)' }}>Resolution / Quality:</span>{' '}
@@ -1702,14 +1649,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   {inspectingItem.source?.sourceName && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Release Name:</span>{' '}
-                      <span style={{ color: '#fff', wordBreak: 'break-all' }}>{inspectingItem.source.sourceName}</span>
+                      <span style={{ color: 'var(--text-main)', wordBreak: 'break-all' }}>{inspectingItem.source.sourceName}</span>
                     </div>
                   )}
 
                   {inspectingItem.source?.directUrl && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Direct Source Link:</span>
-                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'rgba(0, 0, 0, 0.4)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: '#93c5fd', fontFamily: 'monospace' }}>
+                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: 'var(--accent-light)', fontFamily: 'monospace' }}>
                         {inspectingItem.source.directUrl}
                       </div>
                     </div>
@@ -1718,7 +1665,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   {inspectingItem.source?.magnet && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Magnet URI:</span>
-                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'rgba(0, 0, 0, 0.4)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: '#fbcfe8', fontFamily: 'monospace' }}>
+                      <div style={{ marginTop: '0.2rem', padding: '0.4rem 0.6rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', wordBreak: 'break-all', fontSize: '0.74rem', color: 'var(--accent-light)', fontFamily: 'monospace' }}>
                         {inspectingItem.source.magnet}
                       </div>
                     </div>
@@ -1732,7 +1679,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                   {inspectingItem.source?.directHeaders && Object.keys(inspectingItem.source.directHeaders).length > 0 && (
                     <div style={{ paddingTop: '0.35rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <span style={{ color: 'var(--text-subtle)' }}>Request Headers:</span>
-                      <pre style={{ margin: '0.25rem 0 0 0', padding: '0.4rem', backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: '4px', fontSize: '0.72rem', color: '#d1d5db', overflowX: 'auto' }}>
+                      <pre style={{ margin: '0.25rem 0 0 0', padding: '0.4rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', fontSize: '0.72rem', color: 'var(--text-main)', overflowX: 'auto' }}>
                         {JSON.stringify(inspectingItem.source.directHeaders, null, 2)}
                       </pre>
                     </div>
@@ -1747,11 +1694,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                     <AlertTriangle size={14} />
                     <span>Failure Diagnosis & Stack Trace</span>
                   </h5>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#fff' }}>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-main)' }}>
                     {inspectingItem.failureReason}
                   </p>
                   {inspectingItem.diagnostics?.details && (
-                    <pre style={{ margin: '0.5rem 0 0 0', padding: '0.5rem', backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: '4px', fontSize: '0.75rem', color: '#fca5a5', overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
+                    <pre style={{ margin: '0.5rem 0 0 0', padding: '0.5rem', backgroundColor: 'var(--surface-base)', borderRadius: '4px', fontSize: '0.75rem', color: 'var(--status-error)', overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
                       {inspectingItem.diagnostics.details}
                     </pre>
                   )}
@@ -1775,14 +1722,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           padding: '0.5rem 0.75rem',
-                          backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                          backgroundColor: 'var(--surface-subtle)',
                           borderRadius: '4px',
-                          border: '1px solid rgba(255, 255, 255, 0.06)',
+                          border: '1px solid var(--border-subtle)',
                           fontSize: '0.75rem',
                         }}
                       >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem', minWidth: 0, flex: 1 }}>
-                          <span style={{ color: '#fff', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <span style={{ color: 'var(--text-main)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {src.title || src.sourceName}
                           </span>
                           <span style={{ color: 'var(--text-subtle)' }}>
@@ -1790,19 +1737,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                           </span>
                         </div>
                         {src.directUrl && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => {
-                              navigator.clipboard.writeText(src.directUrl!);
-                              setCopiedText('url');
-                            }}
-                            title="Copy link"
-                            style={{ fontSize: '0.7rem', padding: '0.2rem 0.4rem' }}
-                          >
-                            <Copy size={11} />
-                            <span>{copiedText === 'url' ? 'Copied' : 'Link'}</span>
-                          </button>
+                          <Button variant="ambient" size="compact" icon={Copy} onClick={() => { navigator.clipboard.writeText(src.directUrl!); setCopiedText('url'); }} title="Copy link" style={{ fontSize: '0.7rem', padding: '0.2rem 0.4rem' }}><span>{copiedText === 'url' ? 'Copied' : 'Link'}</span></Button>
                         )}
                       </div>
                     ))}
@@ -1819,53 +1754,25 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onSelectMedia, onPlayD
                 justifyContent: 'space-between',
                 padding: '1rem 1.4rem',
                 borderTop: '1px solid var(--border-color)',
-                backgroundColor: 'rgba(0,0,0,0.25)',
+                backgroundColor: 'var(--surface-subtle)',
               }}
             >
               <Button
                 size="compact"
                 variant="ambient"
                 icon={Trash2}
-                className="btn--danger-text"
+                  className="btn--danger-text"
                 onClick={() => handleDeleteItem(inspectingItem.id)}
               >
                 Delete record
               </Button>
 
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => openMetadataPage(inspectingItem)}
-                  title="Navigate to full media synopsis & seasons page"
-                >
-                  <ExternalLink size={13} />
-                  <span>Metadata Page</span>
-                </button>
+                <Button size="compact" icon={ExternalLink} onClick={() => openMetadataPage(inspectingItem)} title="Navigate to full media synopsis & seasons page"><span>Metadata Page</span></Button>
 
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleRefreshSource(inspectingItem)}
-                  disabled={refreshingSourceId === inspectingItem.id}
-                  title="Re-query enabled providers for fresh links"
-                >
-                  <RotateCw size={13} className={refreshingSourceId === inspectingItem.id ? 'animate-spin' : ''} />
-                  <span>Refresh Sources</span>
-                </button>
+                <Button size="compact" icon={RotateCw} onClick={() => handleRefreshSource(inspectingItem)} disabled={refreshingSourceId === inspectingItem.id} title="Re-query enabled providers for fresh links"><span>Refresh Sources</span></Button>
 
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    handlePlayMedia(inspectingItem);
-                    setInspectingItem(null);
-                  }}
-                  title="Start streaming now"
-                >
-                  <Play size={13} fill="currentColor" />
-                  <span>Play Media Now</span>
-                </button>
+                <Button variant="prominent" size="compact" icon={Play} onClick={() => { handlePlayMedia(inspectingItem); setInspectingItem(null); }} title="Start streaming now"><span>Play Media Now</span></Button>
               </div>
             </div>
           </div>

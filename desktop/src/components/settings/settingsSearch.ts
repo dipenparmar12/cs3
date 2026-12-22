@@ -131,3 +131,46 @@ export function matchesSettingQuery(query: string, ...texts: unknown[]): boolean
   const haystack = fold(texts.map(textOf).join(' '));
   return words.every((word) => wordFound(haystack, word));
 }
+
+/**
+ * Where in `text` the query was found, as [start, end) ranges, merged and in
+ * order: the typed words (and their plain stems) anywhere, synonyms only at
+ * the start of a word — the same test `matchesSettingQuery` uses.
+ *
+ * For marking the match in a row's label, so a result shows why it is there
+ * ("cc" lights up "Captions"). Empty when nothing in `text` itself matched
+ * (the row was found by its explanation or keywords), and when folding
+ * changed the text's length, where positions in the folded text would not
+ * line up with the label.
+ */
+export function matchRanges(text: string, query: string): Array<[number, number]> {
+  const words = fold(query)
+    .replace(/[’']/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  const haystack = fold(text);
+  if (words.length === 0 || haystack.length !== text.length) return [];
+  const ranges: Array<[number, number]> = [];
+  const collect = (needle: string, atWordStart: boolean) => {
+    if (!needle) return;
+    const pattern = new RegExp(atWordStart ? `(^|[^a-z0-9])(${escape(needle)})` : `()(${escape(needle)})`, 'g');
+    for (const match of haystack.matchAll(pattern)) {
+      const start = (match.index ?? 0) + match[1].length;
+      ranges.push([start, start + needle.length]);
+    }
+  };
+  for (const word of words) {
+    for (const form of stems(word)) {
+      collect(form, false);
+      for (const synonym of SYNONYMS.get(form) ?? []) collect(synonym, true);
+    }
+  }
+  ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: Array<[number, number]> = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push([range[0], range[1]]);
+  }
+  return merged;
+}

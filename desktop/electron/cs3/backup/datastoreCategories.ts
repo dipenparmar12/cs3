@@ -72,6 +72,9 @@ const OWNED_KEYS = new Set([
   'cs3_disabled_providers', // extensionSwitches
   'cs3_disabled_extensions', // extensionSwitches
   'cs3_disabled_repositories', // extensionSwitches
+  'cs3_uninstalled_extensions', // extensionSwitches
+  'cs3_bulk_excluded_extensions', // extensionSwitches
+  'cs3_default_off_allowed', // extensionSwitches
   'torrent_indexer_configs', // indexers
   'torrent_indexer_configs_version', // indexers
 ]);
@@ -80,6 +83,7 @@ const OWNED_KEYS = new Set([
 const EXCLUDED_KEYS = new Set([
   'source_cache_v1',
   'media_inspection_v1',
+  'media_recovery_v1',
   'torrent_http_metadata_cache',
   'torrent_cache_path',
   'download_directory',
@@ -123,7 +127,7 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     label: 'Source preferences',
     description: 'How sources are found and ranked.',
     group: 'sources',
-    keys: ['torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode'],
+    keys: ['torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode', 'cs3_initial_provider_limit', 'cs3_provider_order'],
   },
   {
     id: 'extensionPrefs',
@@ -264,6 +268,8 @@ const KEY_LABELS: Record<string, string> = {
   prefetch_sources_on_detail: 'Load sources while you read',
   cs3_provider_search_concurrency: 'Providers searched at once',
   cs3_discovery_mode: 'Search mode',
+  cs3_initial_provider_limit: 'Initial provider limit',
+  cs3_provider_order: 'Provider order',
   extension_update_settings: 'Extension updates',
   cs3_adult_content_mode: 'Adult content',
   cs3_adult_content_enabled: 'Adult content (older setting)',

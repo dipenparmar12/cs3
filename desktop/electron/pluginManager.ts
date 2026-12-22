@@ -1,6 +1,7 @@
 import { ProviderCooldown } from './cs3/providerCooldown.ts';
 import { localOutage } from './cs3/localOutage.ts';
 import { ProviderSlots } from './cs3/providerSlots.ts';
+import { ProviderSearchQueue } from './cs3/providerSearchQueue.ts';
 import { serviceOf, servicesOff } from './cs3/sharedServices.ts';
 import fs from 'fs';
 // Address helpers live in a pure module so they can be tested; this file
@@ -29,6 +30,7 @@ import { PluginCompatibilityAnalyzer } from './pluginAnalyzer';
 import { fetchBuffer, fetchJson } from './torrent/http';
 import type { DatastoreManager } from './datastore';
 import { DisabledSet } from './util/disabledSet';
+import { DefaultOffAllowance } from './cs3/defaultOffAllowance.ts';
 import { SidecarSupervisor } from './cs3/sidecarSupervisor';
 import type { SandboxStatus } from './cs3/extensionSandbox.ts';
 import { isTransportFailure, providerLatencyMs, type RpcResult } from './cs3/rpcResult.ts';
@@ -99,6 +101,16 @@ import {
 } from './cs3/providerRecovery.js';
 import { describeError } from '../src/utils/errors.ts';
 import {
+  allowedExtensionKey,
+  allowedProviderKey,
+  defaultOffPlatform,
+  defaultOffReason,
+  extensionHeldOff,
+  isDefaultOffExtension,
+  providerHeldOffIn,
+} from '../src/utils/defaultOff.ts';
+import {
+  isAdultMedia,
   isSensitiveRow,
   isSensitiveRowLabel,
   isSensitiveTitle,
@@ -240,6 +252,11 @@ export interface ProviderTreeProvider {
   repositoryName: string;
   /** Whether the provider declares upstream's NSFW `TvType`. */
   adult: boolean;
+  /**
+   * Set while it is a video platform the viewer has not turned on
+   * (`src/utils/defaultOff.ts`): why its switch is off though nobody turned it off.
+   */
+  defaultOff?: string;
 }
 
 export interface ProviderTreeExtension {
@@ -252,6 +269,8 @@ export interface ProviderTreeExtension {
   enabled: boolean;
   /** False when its repository is switched off, whatever its own state. */
   effectivelyEnabled: boolean;
+  /** Set while it is a video platform the viewer has not turned on; the reason, for the switch. */
+  defaultOff?: string;
   /** Provenance — who wrote it, what version is on disk, where it came from. */
   version?: number;
   authors?: string[];
@@ -395,6 +414,8 @@ const SETTINGS_KEY_DISABLED_PROVIDERS = 'cs3_disabled_providers';
  */
 const SETTINGS_KEY_DISABLED_REPOSITORIES = 'cs3_disabled_repositories';
 const SETTINGS_KEY_DISABLED_EXTENSIONS = 'cs3_disabled_extensions';
+const SETTINGS_KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
+const SETTINGS_KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
 /** Shared with `BootstrapService`; both read the one user decision. */
 const SETTINGS_KEY_ADULT_ENABLED = 'cs3_adult_content_enabled';
 
@@ -853,6 +874,19 @@ function describeRegistered(raw: unknown): CachedProvider[] {
   return out;
 }
 
+export interface StagedPluginArtifact {
+  plugin: SitePlugin;
+  repoUrl: string;
+  artifact: {
+    url: string;
+    hash?: string;
+    lane: 'jar' | 'cs3';
+    declaredSize?: number;
+  };
+  buffer: Buffer;
+  digest: string;
+}
+
 export class PluginManager {
   private pluginsDir: string;
   private analyzer = new PluginCompatibilityAnalyzer();
@@ -887,6 +921,10 @@ export class PluginManager {
   private readonly disabledProviders: DisabledSet;
   private readonly disabledRepositories: DisabledSet;
   private readonly disabledExtensions: DisabledSet;
+  private readonly uninstalledExtensions: DisabledSet;
+  private readonly bulkExcludedExtensions: DisabledSet;
+  /** Video platforms the viewer turned on; everything else of that kind is off (`defaultOff.ts`). */
+  private readonly defaultOffAllowed: DefaultOffAllowance;
 
   private providers = new Map<string, ExtensionProvider>();
   /** Names an extension tried to register that another extension already held. */
@@ -929,6 +967,8 @@ export class PluginManager {
    * which is what it was before. See `cs3/searchOrder.ts`.
    */
   private searchOrder: ((names: string[]) => string[]) | null = null;
+  /** Whether measured scores, not just the viewer's pins, order a search. Off by default. */
+  private searchOrderScored: () => boolean = () => false;
 
   /**
    * How many searches are running, so the warm-up can stay out of their way.
@@ -941,6 +981,7 @@ export class PluginManager {
    * should not be the reason one is slow.
    */
   private liveSearches = 0;
+  readonly searchQueue = new ProviderSearchQueue(() => this.searchConcurrency());
 
   /** In-flight activations, so two concurrent searches load a plugin once. */
   private readonly activating = new Map<string, Promise<boolean>>();
@@ -973,6 +1014,9 @@ export class PluginManager {
     this.disabledProviders = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_PROVIDERS);
     this.disabledRepositories = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_REPOSITORIES);
     this.disabledExtensions = new DisabledSet(datastore, SETTINGS_KEY_DISABLED_EXTENSIONS);
+    this.uninstalledExtensions = new DisabledSet(datastore, SETTINGS_KEY_UNINSTALLED_EXTENSIONS);
+    this.bulkExcludedExtensions = new DisabledSet(datastore, SETTINGS_KEY_BULK_EXCLUDED_EXTENSIONS);
+    this.defaultOffAllowed = new DefaultOffAllowance(datastore);
     this.sidecar = sidecar ?? new SidecarSupervisor();
     this.pluginsDir = app
       ? path.join(app.getPath('userData'), 'extensions')
@@ -1450,6 +1494,9 @@ export class PluginManager {
     plugins: SitePlugin[];
     skipped: number;
     alreadyInstalled: number;
+    userExcluded: number;
+    /** Video platforms left out because the viewer has not turned them on (`defaultOff.ts`). */
+    defaultOff: number;
   }> {
     let result: RepositoryFetchResult;
     try {
@@ -1463,20 +1510,48 @@ export class PluginManager {
         plugins: [],
         skipped: 0,
         alreadyInstalled: 0,
+        userExcluded: 0,
+        defaultOff: 0,
+      };
+    }
+
+    if (this.disabledRepositories.has(repoUrl) || this.disabledRepositories.has(result.repositoryUrl)) {
+      return {
+        ok: true,
+        message: `${result.name}: skipped because this repository is turned off`,
+        name: result.name,
+        repositoryUrl: result.repositoryUrl,
+        plugins: [],
+        skipped: 0,
+        alreadyInstalled: 0,
+        userExcluded: result.plugins.length,
+        defaultOff: 0,
       };
     }
 
     const adultAllowed = options.adultAllowed ?? false;
     const wanted = result.plugins.filter(
-      (plugin) =>
-        adultAllowed || !(plugin.tvTypes ?? []).some((t) => String(t).toUpperCase() === 'NSFW')
+      (plugin) => adultAllowed || providerAdultKind(plugin.tvTypes) !== 'adult'
     );
     const skipped = result.plugins.length - wanted.length;
     const targets = options.limit ? wanted.slice(0, options.limit) : wanted;
     // Already installed is not a failure and not work: re-downloading an
     // archive the user already has would make "install the rest of this
     // repository" cost as much as installing all of it.
-    const plugins = targets.filter((plugin) => !this.installedPlugins.has(plugin.internalName));
+    const notInstalled = targets.filter((plugin) => !this.installedPlugins.has(plugin.internalName));
+    const alreadyInstalled = targets.length - notInstalled.length;
+    // Respect explicit user decisions: never reinstall or re-enable extensions
+    // the user disabled, uninstalled, or excluded from bulk install.
+    const plugins = notInstalled.filter(
+      (plugin) =>
+        !this.disabledExtensions.has(plugin.internalName) &&
+        !this.uninstalledExtensions.has(plugin.internalName) &&
+        !this.bulkExcludedExtensions.has(plugin.internalName)
+    );
+    const userExcluded = notInstalled.length - plugins.length;
+    // Video platforms are left out of every bulk install until turned on.
+    const wantedPlugins = plugins.filter((plugin) => !extensionHeldOff(plugin, this.defaultOffAllowed));
+    const defaultOff = plugins.length - wantedPlugins.length;
 
     this.installedRepoUrls.add(result.repositoryUrl);
     clearRemovedRepository(this.datastore, result.repositoryUrl);
@@ -1484,12 +1559,14 @@ export class PluginManager {
 
     return {
       ok: true,
-      message: `${result.name}: ${plugins.length} to install`,
+      message: `${result.name}: ${wantedPlugins.length} to install`,
       name: result.name,
       repositoryUrl: result.repositoryUrl,
-      plugins,
+      plugins: wantedPlugins,
       skipped,
-      alreadyInstalled: targets.length - plugins.length,
+      alreadyInstalled,
+      userExcluded,
+      defaultOff,
     };
   }
 
@@ -1612,21 +1689,19 @@ export class PluginManager {
     return turn;
   }
 
-  public async installPlugin(
+  /**
+   * Downloads and verifies an extension archive without touching disk or the
+   * JVM, so downloads can run concurrently and even ahead of installation.
+   */
+  public async downloadPluginArtifact(
     plugin: SitePlugin,
     repositoryUrl?: string
-  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+  ): Promise<{ ok: true; staged: StagedPluginArtifact } | { ok: false; message: string }> {
     if (!plugin.url) return { ok: false, message: 'Plugin has no download URL.' };
 
     const repoUrl = repositoryUrl ?? plugin.repositoryUrl ?? 'unknown-repository';
-    const target = this.installPathFor(repoUrl, plugin.internalName);
-    // Unique, because a temp file left by a failed attempt can itself be held
-    // by an antivirus scan, and a fixed name would then fail every retry.
-    const tempPath = `${target}.${process.pid}.${Date.now()}.tmp`;
 
     try {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-
       this.notifyInstallProgress({
         internalName: plugin.internalName,
         name: plugin.name,
@@ -1736,19 +1811,6 @@ export class PluginManager {
           }
 
           if (expected && expected !== digest) {
-            /**
-             * Who published the hash, and how far off it was.
-             *
-             * The message used to be one sentence about "the download", which is
-             * the one explanation that is almost never right: measured on a real
-             * install, 61 consecutive mismatches were a *mirror index* pointing
-             * `url` at another repository's artifacts while publishing its own
-             * stale hashes and sizes. Sixty identical rows blaming the transfer
-             * gave the reader nothing to act on; naming the index — and the size
-             * it claimed against the size that arrived — identifies that in one
-             * line, and a genuinely corrupted download looks different because
-             * the sizes agree.
-             */
             const publisher = hostOf(plugin.repositoryUrl) ?? 'the repository';
             const sizes =
               artifact.declaredSize && artifact.declaredSize !== buffer.length
@@ -1768,6 +1830,42 @@ export class PluginManager {
           }
         }
       }
+
+      return {
+        ok: true,
+        staged: { plugin, repoUrl, artifact, buffer, digest },
+      };
+    } catch (error) {
+      this.notifyInstallProgress({
+        internalName: plugin.internalName,
+        name: plugin.name,
+        step: 'error',
+        percent: 0,
+        message: `Download failed`,
+      });
+      return {
+        ok: false,
+        message: describeError(error),
+      };
+    }
+  }
+
+  /**
+   * Places a previously downloaded & verified archive into place, analyses it
+   * and loads it into the JVM. Serialised via `oneAtATime` so provider
+   * registration never overlaps.
+   */
+  public async installStagedPlugin(
+    staged: StagedPluginArtifact
+  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    const { plugin, repoUrl, artifact, buffer, digest } = staged;
+    const target = this.installPathFor(repoUrl, plugin.internalName);
+    // Unique, because a temp file left by a failed attempt can itself be held
+    // by an antivirus scan, and a fixed name would then fail every retry.
+    const tempPath = `${target}.${process.pid}.${Date.now()}.tmp`;
+
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
 
       // Downloads may overlap; placing the archive and loading it may not. See
       // `oneAtATime` — this is what makes the background job queue safe.
@@ -1809,6 +1907,8 @@ export class PluginManager {
           // plugin later; a repository's plugin list does not always carry it.
           meta: { ...plugin, repositoryUrl: repoUrl },
         });
+        this.uninstalledExtensions.set([plugin.internalName], true);
+        this.bulkExcludedExtensions.set([plugin.internalName], true);
         this.persist();
         // Only now that the record names the new archive can the old one go.
         this.sweepDisplacedArchives();
@@ -1858,6 +1958,15 @@ export class PluginManager {
     }
   }
 
+  public async installPlugin(
+    plugin: SitePlugin,
+    repositoryUrl?: string
+  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    const downloaded = await this.downloadPluginArtifact(plugin, repositoryUrl);
+    if (!downloaded.ok) return downloaded;
+    return this.installStagedPlugin(downloaded.staged);
+  }
+
   /**
    * Uninstall as a background job: under the same lock as an install's place-
    * and-load step, so an `unload` never lands in the middle of another
@@ -1888,6 +1997,7 @@ export class PluginManager {
       if (record.filePath) this.rememberDisplaced(record.filePath);
     }
     this.installedPlugins.delete(internalName);
+    this.uninstalledExtensions.set([internalName], false);
     this.persist();
 
     // An uninstalled extension must not keep a stored "disabled" decision.
@@ -2313,6 +2423,23 @@ export class PluginManager {
     return [...this.providers.keys()];
   }
 
+  private readonly revisions = new WeakMap<ExtensionProvider, { record: PluginData | undefined; id: string }>();
+
+  /** Stable across launches. Installation and hydration replace the record or provider. */
+  public providerRevision(name: string): string {
+    const provider = this.providers.get(name);
+    if (!provider) return '';
+    const record = this.installedPlugins.get(provider.pluginInternalName);
+    const known = this.revisions.get(provider);
+    if (known && known.record === record) return known.id;
+    const id = crypto.createHash('sha256').update(JSON.stringify([
+      this.sidecar.getProvisioner().generation, name, provider.pluginInternalName, provider.mainUrl,
+      record?.meta?.repositoryUrl, record?.version, record?.meta?.fileHash, record?.meta?.jarHash,
+    ])).digest('hex');
+    this.revisions.set(provider, { record, id });
+    return id;
+  }
+
   /** Everything known about the providers installed extensions registered. */
   public getProviders(): ExtensionProvider[] {
     return [...this.providers.values()];
@@ -2345,6 +2472,7 @@ export class PluginManager {
     const disabledExtensions = new Set(this.getDisabledExtensions());
     const disabledRepositories = new Set(this.getDisabledRepositories());
     const allowAdult = this.adultAllowed();
+    const allowedByViewer = this.defaultOffAllowed.snapshot();
 
     const byExtension = new Map<string, ExtensionProvider[]>();
     for (const provider of this.providers.values()) {
@@ -2387,12 +2515,15 @@ export class PluginManager {
         byRepo.set(repoId, repo);
       }
 
-      const extensionEnabled = !disabledExtensions.has(record.internalName);
+      const extensionIdentity = { internalName: record.internalName, name: record.meta?.name };
+      const extensionHeld = extensionHeldOff(extensionIdentity, allowedByViewer);
+      const extensionEnabled = !disabledExtensions.has(record.internalName) && !extensionHeld;
       const extensionEffective = extensionEnabled && repo.enabled;
 
       const providers: ProviderTreeProvider[] = (byExtension.get(record.internalName) ?? []).map(
         (provider) => {
-          const ownEnabled = !disabled.has(provider.name);
+          const held = providerHeldOffIn(extensionIdentity, provider.name, allowedByViewer);
+          const ownEnabled = !disabled.has(provider.name) && !held;
           const adult = isAdultProvider(provider);
           return {
             id: provider.name,
@@ -2411,6 +2542,13 @@ export class PluginManager {
             repositoryId: repoId,
             repositoryName: repo.name,
             adult,
+            ...(held
+              ? {
+                  defaultOff: defaultOffReason(
+                    defaultOffPlatform(record.internalName, record.meta?.name, provider.name)
+                  ),
+                }
+              : {}),
           };
         }
       );
@@ -2428,6 +2566,9 @@ export class PluginManager {
         providers,
         enabled: extensionEnabled,
         effectivelyEnabled: extensionEffective,
+        ...(extensionHeld
+          ? { defaultOff: defaultOffReason(defaultOffPlatform(record.internalName, record.meta?.name)) }
+          : {}),
         version: record.version ?? record.meta?.version,
         authors: record.meta?.authors,
         description: record.meta?.description,
@@ -2445,22 +2586,29 @@ export class PluginManager {
 
     // With 18+ off, adult-only content is hidden rather than greyed out: an
     // adult-only provider, an extension made only of them, and a repository
-    // left with nothing else (or catalogued as adult). Mixed extensions stay,
-    // their 18+ rows screened downstream. An extension with no providers yet
-    // is kept — absence of evidence is not an adult verdict.
+    // left with nothing else. Mixed repositories and mixed extensions stay,
+    // with their adult-only extensions/providers hidden and 18+ rows screened
+    // downstream. An extension with no providers yet falls back to its declared
+    // tvTypes — absence of evidence is not an adult verdict.
     if (!allowAdult) {
       for (const [repoId, repo] of byRepo) {
         const had = repo.extensions.length;
         repo.extensions = repo.extensions.flatMap((ext) => {
-          if (ext.providers.length === 0) return [ext];
+          if (ext.providers.length === 0) {
+            const meta = this.installedPlugins.get(ext.internalName)?.meta;
+            return providerAdultKind(meta?.tvTypes) === 'adult' ? [] : [ext];
+          }
           const shown = ext.providers.filter((p) => providerAdultKind(p.supportedTypes) !== 'adult');
           if (shown.length === 0) return [];
           if (shown.length === ext.providers.length) return [ext];
           const tvTypes = [...new Set(shown.flatMap((p) => p.supportedTypes))].sort();
-          return [{ ...ext, providers: shown, tvTypes }];
+          const enabledProviderCount = shown.filter((provider) => provider.effectivelyEnabled).length;
+          return [{ ...ext, providers: shown, tvTypes, enabledProviderCount }];
         });
         const catalogued = findOfficialRepository(repo.url);
-        if ((had > 0 && repo.extensions.length === 0) || catalogued?.adult === true) byRepo.delete(repoId);
+        if ((had > 0 && repo.extensions.length === 0) || (had === 0 && catalogued?.adult === true)) {
+          byRepo.delete(repoId);
+        }
       }
     }
 
@@ -3436,6 +3584,16 @@ export class PluginManager {
     return this.enabledProviderNames();
   }
 
+  /**
+   * The same list without waiting: `undefined` until providers have loaded.
+   *
+   * For answers that must not block, such as a card's Ready mark; an empty
+   * list before loading would read as "every provider is off".
+   */
+  public enabledProvidersIfLoaded(): string[] | undefined {
+    return this.providersLoaded ? this.enabledProviderNames() : undefined;
+  }
+
   private adultGate: (() => boolean) | null = null;
   /** Per-launch backoff for providers that keep answering "not now". */
   private readonly cooldown = new ProviderCooldown(Date.now, localOutage);
@@ -3487,21 +3645,43 @@ export class PluginManager {
     return provider ? providerAdultKind(provider.supportedTypes) : 'none';
   }
 
+  /** Whether an installed extension provides only 18+ adult content. */
+  public isAdultOnlyExtension(internalName: string): boolean {
+    let hasProviders = false;
+    for (const provider of this.providers.values()) {
+      if (provider.pluginInternalName !== internalName) continue;
+      hasProviders = true;
+      if (!isAdultOnlyProvider(provider)) return false;
+    }
+    if (hasProviders) return true;
+    const record = this.installedPlugins.get(internalName);
+    return providerAdultKind(record?.meta?.tvTypes) === 'adult';
+  }
+
   /**
    * Explicit 18+ titles, removed while adult content is off.
+   *
+   * - Adult-only provider: returns nothing.
+   * - Mixed provider (e.g. 9kMovies): strips explicit 18+ titles mixed into general rows.
+   * - General provider: drops only definitively adult items (`adult: true`, `NSFW` type,
+   *   adult-only platforms); ambiguous title words are kept visible and blurred in the UI.
    */
   private withoutAdultTitles<T extends { name: string; type?: string; adult?: boolean }>(
     provider: string,
     items: T[]
   ): T[] {
     if (this.adultAllowed()) return items;
-    if (this.providerAdultKind(provider) === 'adult') return [];
-    return items.filter(
-      (item) =>
-        !item.adult &&
-        String(item.type ?? '').toUpperCase() !== 'NSFW' &&
-        !isSensitiveTitle(item.name)
-    );
+    const kind = this.providerAdultKind(provider);
+    if (kind === 'adult') return [];
+    if (kind === 'mixed') {
+      return items.filter(
+        (item) =>
+          !item.adult &&
+          String(item.type ?? '').toUpperCase() !== 'NSFW' &&
+          !isSensitiveTitle(item.name)
+      );
+    }
+    return items.filter((item) => !isAdultMedia(item));
   }
 
   /**
@@ -3514,25 +3694,9 @@ export class PluginManager {
    * a single decision covers all of them; enforcing the cascade at each call
    * site would be five places to forget it.
    */
-  private enabledProviderNames(): string[] {
-    const disabled = new Set(this.getDisabledProviders());
-    const disabledExtensions = new Set(this.getDisabledExtensions());
-    const disabledRepositories = new Set(this.getDisabledRepositories());
-    const allowAdult = this.adultAllowed();
-    // Off anywhere is off everywhere: the built-in Internet Archive switched
-    // off also withdraws an extension's provider of the same service.
-    const offServices = new Set([...servicesOff(disabled), ...(this.serviceGate?.() ?? [])]);
-
-    return [...this.providers.values()]
-      .filter((provider) => !disabled.has(provider.name))
-      .filter((provider) => {
-        const service = serviceOf(provider.name);
-        return !service || !offServices.has(service);
-      })
-      .filter((provider) => !disabledExtensions.has(provider.pluginInternalName))
-      .filter((provider) => !disabledRepositories.has(this.repositoryIdOf(provider.pluginInternalName)))
-      .filter((provider) => allowAdult || !isAdultOnlyProvider(provider))
-      .map((provider) => provider.name);
+  private enabledProviderNames(only?: string[]): string[] {
+    const names = only ? [...new Set(only)] : [...this.providers.keys()];
+    return names.filter((name) => this.isProviderEnabled(name));
   }
 
   /**
@@ -3575,24 +3739,90 @@ export class PluginManager {
     return this.disabledRepositories.set(repositoryIds, enabled);
   }
 
+  /**
+   * One extension's own switch. Turning a video platform on here is the
+   * viewer's allowance for it (`defaultOff.ts`): it sticks, and nothing that
+   * works on many items at once can give or take it.
+   */
   public setExtensionEnabled(internalName: string, enabled: boolean): string[] {
+    if (enabled) {
+      const record = this.installedPlugins.get(internalName);
+      if (isDefaultOffExtension({ internalName, name: record?.meta?.name })) {
+        this.defaultOffAllowed.set([allowedExtensionKey(internalName)], true);
+      }
+    }
     return this.disabledExtensions.set([internalName], enabled);
   }
 
+  /**
+   * Many at once — Enable all, a region reset. Never turns a video platform
+   * on: those stay off until switched on one by one (`defaultOff.ts`).
+   */
   public setExtensionsEnabled(internalNames: string[], enabled: boolean): string[] {
     return this.disabledExtensions.set(internalNames, enabled);
   }
 
+  /**
+   * Video platforms the viewer has turned on, as `ext:` / `provider:` /
+   * `native:` keys (`src/utils/defaultOff.ts`).
+   */
+  public getDefaultOffAllowed(): string[] {
+    return this.defaultOffAllowed.list();
+  }
+
+  /**
+   * Turns video platforms on or back to their default, by key. For an explicit
+   * choice on those items alone (the Excluded tab's Restore, onboarding's
+   * review); also lifts the viewer's own off switch for an allowed item, since
+   * "turn this on" means on.
+   */
+  public setDefaultOffAllowed(keys: string[], allowed: boolean): string[] {
+    const stored = this.defaultOffAllowed.set(keys, allowed);
+    if (allowed) {
+      const extensions = keys.filter((key) => key.startsWith('ext:')).map((key) => key.slice(4));
+      const providers = keys.filter((key) => key.startsWith('provider:')).map((key) => key.slice(9));
+      if (extensions.length > 0) this.disabledExtensions.set(extensions, true);
+      if (providers.length > 0) this.disabledProviders.set(providers, true);
+    }
+    return stored;
+  }
+
+  /** Whether `provider` is a video platform the viewer has not turned on. */
+  private heldOffByDefault(provider: ExtensionProvider): boolean {
+    return providerHeldOffIn(
+      { internalName: provider.pluginInternalName, name: provider.pluginName },
+      provider.name,
+      this.defaultOffAllowed
+    );
+  }
+
+  /**
+   * Whether the viewer has kept an extension out of installs — switched off,
+   * uninstalled, or left out of a bulk install. Read by "download everything".
+   */
+  public isExcludedByViewer(internalName: string): boolean {
+    return (
+      this.disabledExtensions.has(internalName) ||
+      this.uninstalledExtensions.has(internalName) ||
+      this.bulkExcludedExtensions.has(internalName)
+    );
+  }
+
+  /** Remembers extensions the viewer chose to leave out of installs (onboarding's review). */
+  public addBulkExcluded(internalNames: string[]): void {
+    if (internalNames.length > 0) this.bulkExcludedExtensions.set(internalNames, false);
+  }
+
   public isProviderEnabled(name: string): boolean {
     const provider = this.providers.get(name);
-    if (!provider) return false;
-    const disabled = new Set(this.getDisabledProviders());
-    const disabledExtensions = new Set(this.getDisabledExtensions());
-    const disabledRepositories = new Set(this.getDisabledRepositories());
-    if (disabled.has(provider.name)) return false;
-    if (disabledExtensions.has(provider.pluginInternalName)) return false;
-    if (disabledRepositories.has(this.repositoryIdOf(provider.pluginInternalName))) return false;
-    if (!this.adultAllowed() && isAdultOnlyProvider(provider)) return false;
+    if (!provider || this.disabledProviders.has(name)) return false;
+    if (this.disabledExtensions.has(provider.pluginInternalName)) return false;
+    if (this.heldOffByDefault(provider)) return false;
+    if (this.disabledRepositories.has(this.repositoryIdOf(provider.pluginInternalName))) return false;
+    if (isAdultOnlyProvider(provider) && !this.adultAllowed()) return false;
+    // Off anywhere is off everywhere, including a shared built-in service.
+    const service = serviceOf(name);
+    if (service && (this.switchedOffServices().has(service) || this.serviceGate?.().has(service))) return false;
     return true;
   }
 
@@ -3600,6 +3830,13 @@ export class PluginManager {
     if (enabled) {
       const provider = this.providers.get(name);
       if (provider) {
+        // Turning one on by hand is the viewer's allowance for it, and for its
+        // extension when that is a video platform (`defaultOff.ts`).
+        const allow = [allowedProviderKey(name)];
+        if (isDefaultOffExtension({ internalName: provider.pluginInternalName, name: provider.pluginName })) {
+          allow.push(allowedExtensionKey(provider.pluginInternalName));
+        }
+        this.defaultOffAllowed.set(allow, true);
         // Also unblock parent extension and repository if they were disabled
         this.disabledExtensions.set([provider.pluginInternalName], true);
         const repoId = this.repositoryIdOf(provider.pluginInternalName);
@@ -3611,7 +3848,10 @@ export class PluginManager {
     return this.disabledProviders.set([name], enabled);
   }
 
-  /** Bulk toggle, so enabling a whole repository is one write not twenty. */
+  /**
+   * Bulk toggle, so enabling a whole repository is one write not twenty. Like
+   * `setExtensionsEnabled`, never turns a video platform on.
+   */
   public setProvidersEnabled(names: string[], enabled: boolean): string[] {
     return this.disabledProviders.set(names, enabled);
   }
@@ -3649,15 +3889,21 @@ export class PluginManager {
    * is what keeps the extensions screen authoritative over the scope picker.
    */
   /** The enabled providers (narrowed to `only`), best first: the order a search asks them in. */
-  public rankForSearch(only?: string[]): string[] {
-    return applySearchOrder(this.narrowToEnabled(only), this.searchOrder);
+  public setSearchOrderScored(scored: () => boolean): void {
+    this.searchOrderScored = scored;
   }
 
-  public narrowToEnabled(only?: string[]): string[] {
-    const enabled = this.enabledProviderNames();
-    if (!only) return enabled;
-    const wanted = new Set(only);
-    return enabled.filter((name) => wanted.has(name));
+  /** True only when the viewer let analytics shape ranking (Settings); the default is the configured order. */
+  public isSearchOrderScored(): boolean {
+    try {
+      return this.searchOrderScored();
+    } catch {
+      return false;
+    }
+  }
+
+  public rankForSearch(only?: string[]): string[] {
+    return applySearchOrder(this.enabledProviderNames(only), this.searchOrder);
   }
 
   /**
@@ -3679,9 +3925,9 @@ export class PluginManager {
   public async searchEach(
     query: string,
     only: string[] | undefined,
-    onProvider: (outcome: ProviderSearchOutcome) => void,
+    onProvider: (outcome: ProviderSearchOutcome) => void | Promise<void>,
     signal?: AbortSignal,
-    options: { ignoreCooldown?: boolean } = {}
+    options: { ignoreCooldown?: boolean; ranked?: boolean; front?: () => boolean } = {}
   ): Promise<void> {
     await this.ensureProvidersLoaded();
     if (signal?.aborted) return;
@@ -3695,14 +3941,15 @@ export class PluginManager {
      * not spent on one that answers in three hundred milliseconds, and the app
      * has been measuring which is which all along without using it here.
      */
-    const ordered = applySearchOrder(this.narrowToEnabled(only), this.searchOrder);
+    const ordered = options.ranked ? this.enabledProviderNames(only) : this.rankForSearch(only);
     // A provider paused after repeated rate limits or timeouts is reported, not
     // asked; an exhaustive search (the viewer's "ask everyone") still asks it.
     const { ask: targets, cooling } = options.ignoreCooldown
       ? { ask: ordered, cooling: [] }
       : this.cooldown.partition(ordered);
     for (const entry of cooling) {
-      onProvider({
+      if (signal?.aborted) return;
+      await onProvider({
         provider: entry.provider,
         results: [],
         latencyMs: 0,
@@ -3713,25 +3960,24 @@ export class PluginManager {
     if (targets.length === 0) return;
 
     this.liveSearches += 1;
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < targets.length) {
-        if (signal?.aborted) return;
-        const name = targets[next++];
-        const outcome = await this.searchOne(query, name);
-        this.cooldown.record(name, outcome.error);
-        // A cancelled search must not keep mutating the caller's snapshot;
-        // the reply that was already in flight is simply dropped.
-        if (signal?.aborted) return;
-        onProvider(outcome);
-      }
-    };
-
-    // Read per search, not cached: changing it in settings takes effect on the
-    // next search rather than the next launch.
-    const lanes = Math.min(this.searchConcurrency(), targets.length);
     try {
-      await Promise.all(Array.from({ length: lanes }, worker));
+      await this.searchQueue.each(
+        query,
+        targets,
+        {
+          adult: this.adultAllowed(),
+          revision: (name) => this.providerRevision(name),
+          enabled: (name) => this.isProviderEnabled(name),
+          front: options.front,
+        },
+        async (name, sharedSignal) => {
+          const outcome = await this.searchOne(query, name);
+          if (outcome && !sharedSignal.aborted) this.cooldown.record(name, outcome.error);
+          return outcome;
+        },
+        onProvider,
+        signal,
+      );
     } finally {
       // In a `finally`, because a cancelled search still has to release the
       // warm-up — otherwise the first abandoned search stops it for the session.
@@ -3770,7 +4016,7 @@ export class PluginManager {
   }
 
   /** One provider's answer, as an outcome rather than a throw. */
-  private async searchOne(query: string, name: string): Promise<ProviderSearchOutcome> {
+  private async searchOne(query: string, name: string): Promise<ProviderSearchOutcome | null> {
     const started = Date.now();
     /**
      * Loaded now, if it is not already — this is where the cost is paid.
@@ -3786,6 +4032,7 @@ export class PluginManager {
      * `false` here would replace that explanation with silence.
      */
     await this.ensureProviderActive(name);
+    if (!this.isProviderEnabled(name)) return null;
     const response = await this.providerCall(name, 'providerSearch', { query, providers: [name] });
     const latencyMs = providerLatencyMs(started, response);
 
@@ -4062,7 +4309,7 @@ export class PluginManager {
 
   public async searchAll(query: string, only?: string[]): Promise<SearchResponse[]> {
     const out: SearchResponse[] = [];
-    await this.searchEach(query, only, (outcome) => out.push(...outcome.results));
+    await this.searchEach(query, only, (outcome) => { out.push(...outcome.results); });
     return out;
   }
 

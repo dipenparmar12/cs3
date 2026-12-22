@@ -218,6 +218,8 @@ body {
 
 /* Navbar Styles */
 .navbar {
+  position: relative;
+  z-index: 40;
   height: 64px;
   background-color: var(--bg-sidebar);
   border-bottom: 1px solid var(--border-color);
@@ -299,7 +301,7 @@ body {
   background: transparent;
   border: none;
   outline: none;
-  color: #fff;
+  color: var(--text-main);
   font-size: 0.85rem;
   font-family: inherit;
 }
@@ -343,7 +345,7 @@ body {
   font-weight: 500;
   border-radius: var(--radius-md);
   background-color: rgba(239, 68, 68, 0.15);
-  color: #fca5a5;
+  color: var(--status-error);
   border: 1px solid rgba(239, 68, 68, 0.35);
   cursor: pointer;
   transition: var(--transition);
@@ -385,9 +387,9 @@ body {
   background: var(--bg-card);
   border-radius: var(--radius-md);
   overflow: visible;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-subtle);
   cursor: pointer;
-  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 140ms var(--ease-standard), background-color 140ms var(--ease-standard), box-shadow 140ms var(--ease-standard);
   display: flex;
   flex-direction: column;
 }
@@ -396,17 +398,26 @@ body {
 .poster-card:focus-visible,
 .poster-card--active-hover {
   z-index: 10;
-  transform: translateY(-4px);
-  border-color: rgba(59, 130, 246, 0.5);
-  box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.7);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.poster-card:active {
+  transform: scale(0.985);
+  transition-duration: 80ms;
 }
 
 .poster-container {
   position: relative;
   width: 100%;
   padding-top: 145%;
-  background: #151922;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-md);
   overflow: hidden;
+}
+
+.poster-container:has(.poster-image--empty) {
+  box-shadow: none !important;
 }
 
 .poster-container img {
@@ -416,12 +427,6 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s ease;
-}
-
-.poster-card:hover .poster-container img,
-.poster-card:focus-visible .poster-container img {
-  transform: scale(1.05);
 }
 
 /*
@@ -446,7 +451,7 @@ body {
 }
 
 .poster-card:hover .poster-overlay,
-.poster-card:focus-visible .poster-overlay {
+.poster-card:focus-within .poster-overlay {
   opacity: 1;
 }
 
@@ -454,18 +459,27 @@ body {
   width: 38px;
   height: 38px;
   border-radius: var(--radius-full);
-  background: var(--accent-primary);
-  border: none;
+  background: rgba(15, 20, 30, 0.74);
+  backdrop-filter: blur(10px) saturate(1.15);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
+  padding-left: 2px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   cursor: pointer;
   user-select: none;
-  transition: transform 0.15s ease;
+  transition: transform var(--duration-fast) var(--ease-standard),
+              background-color var(--duration-fast) var(--ease-standard),
+              color var(--duration-fast) var(--ease-standard),
+              border-color var(--duration-fast) var(--ease-standard);
 }
 .play-button-overlay:hover {
-  transform: scale(1.1);
+  transform: scale(1.08);
+  background: rgba(255, 255, 255, 0.95);
+  color: #0f172a;
+  border-color: #ffffff;
 }
 
 .poster-badge {
@@ -590,8 +604,9 @@ body {
 }
 
 .chip.active {
-  background: var(--accent-primary);
-  color: #fff;
+  background: var(--control-selected-bg);
+  color: var(--text-main);
+  font-weight: 500;
   border-color: var(--accent-primary);
 }
 
@@ -615,29 +630,38 @@ select:focus {
 
 select option,
 select optgroup {
-  background-color: #161b26 !important;
-  color: #f3f4f6 !important;
+  background-color: var(--bg-card) !important;
+  color: var(--text-main) !important;
   padding: 0.5rem 0.75rem;
 }
 
 select option:hover,
 select option:focus,
 select option:checked {
-  background-color: #1e2535 !important;
-  color: #60a5fa !important;
+  background-color: var(--bg-card-hover) !important;
+  color: var(--accent-light) !important;
 }
 
 /* The "best match" badge. Was an emoji plus six inline declarations: emoji
    render differently on every platform, do not inherit colour, and sat oddly
    beside a consistent lucide icon set everywhere else in the app. */
+/* Now a single glyph in a small dark disc: it keeps the fact without being
+   the loudest thing on a grid where most rows are the title searched for. The
+   shape is the signal (a target), the accent tint only supports it. */
 .poster-badge--match {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  background: var(--accent-primary);
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.4);
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border-color: rgba(255, 255, 255, 0.16);
+  /* The disc is dark glass over artwork in every theme, so the glyph is the
+     light accent in every theme too (light mode's accent read as dark-on-dark). */
+  color: #8fb8ff;
+  cursor: help;
 }
 
 /*
@@ -661,9 +685,11 @@ select option:checked {
 }
 
 .view-skeleton__bar {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--skeleton-base);
   border-radius: 6px;
   height: 1.25rem;
+  position: relative;
+  overflow: hidden;
 }
 
 .view-skeleton__bar--title {
@@ -679,8 +705,25 @@ select option:checked {
 
 .view-skeleton__card {
   aspect-ratio: 2 / 3;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 10px;
+  background: var(--skeleton-base);
+  border-radius: 8px;
+  position: relative;
+  overflow: hidden;
+}
+
+.view-skeleton__bar::after,
+.view-skeleton__card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, var(--skeleton-shine) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: cs3-shimmer 1.4s var(--ease-standard) infinite;
+}
+
+@keyframes cs3-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
 }
 
 /*
@@ -712,7 +755,7 @@ select option:checked {
 }
 
 .startup-profile__mark--bad dd {
-  color: #ff9a8b;
+  color: var(--status-error);
 }
 
 .startup-profile__heading {
@@ -764,6 +807,98 @@ select option:checked {
   background: rgba(255, 120, 100, 0.08);
 }
 
+/*
+ * Media compatibility (Help & repair). A long reference list scanned for the
+ * badge colour, so the badge sits in its own column and the detail wraps
+ * under the label instead of being cut off: the detail is the useful part
+ * ("Needs decoder vvc").
+ */
+.media-compat__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.media-compat__toolbar .startup-profile__marks {
+  flex: 1 1 18rem;
+  margin: 0.5rem 0;
+}
+
+.media-compat__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+
+.media-compat__search {
+  margin-left: auto;
+  min-width: 12rem;
+}
+
+.media-compat__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.media-compat__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+  align-items: baseline;
+  padding: 0.4rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+}
+
+.media-compat__row:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.media-compat__priority {
+  margin-left: 0.5rem;
+  font-size: 0.7rem;
+  color: var(--text-subtle);
+}
+
+.media-compat__detail {
+  grid-column: 1 / -1;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.media-compat__badge {
+  font-size: 0.72rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.media-compat__badge--good {
+  color: var(--status-success);
+  background: var(--status-success-bg);
+}
+
+.media-compat__badge--attention {
+  color: var(--status-warning);
+  background: var(--status-warning-bg);
+}
+
+.media-compat__badge--bad {
+  color: var(--status-error);
+  background: var(--status-error-bg);
+}
+
 /* Incognito (PRD-52): a subtle accent, never a theme change. */
 .navbar--incognito {
   box-shadow: inset 0 -2px 0 rgba(168, 85, 247, 0.55);
@@ -796,15 +931,16 @@ select option:checked {
   box-shadow: var(--control-focus-ring);
 }
 .navbar__incognito--on {
-  background: rgba(168, 85, 247, 0.16);
-  border-color: rgba(168, 85, 247, 0.45);
-  color: #e9d5ff;
+  background: var(--incognito-bg);
+  border-color: var(--incognito-border);
+  color: var(--incognito-text);
+  font-weight: 600;
   box-shadow: 0 0 10px rgba(168, 85, 247, 0.15);
 }
 .navbar__incognito--on:hover {
-  background: rgba(168, 85, 247, 0.24);
-  border-color: rgba(168, 85, 247, 0.65);
-  color: #ffffff;
+  background: var(--incognito-bg-hover);
+  border-color: var(--incognito-border-hover);
+  color: var(--incognito-text-hover);
 }
 .navbar__incognito-icon {
   flex-shrink: 0;
@@ -812,14 +948,14 @@ select option:checked {
 }
 .navbar__incognito--on .navbar__incognito-icon {
   opacity: 1;
-  color: #d8b4fe;
+  color: var(--incognito-icon);
 }
 .navbar__incognito-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background-color: #c084fc;
-  box-shadow: 0 0 6px #c084fc;
+  background-color: var(--incognito-dot);
+  box-shadow: 0 0 6px var(--incognito-dot);
   flex-shrink: 0;
 }
 @media (max-width: 1100px) {
@@ -878,7 +1014,7 @@ body:has(:fullscreen) .app-container--incognito::after {
 .scroll-to-top:focus-visible {
   opacity: 1;
   background: rgba(30, 30, 36, 0.9);
-  color: #fff;
+  color: var(--text-main);
   transform: translateY(-1px);
 }
 
@@ -1019,7 +1155,7 @@ body:has(:fullscreen) .app-container--incognito::after {
   border: 0;
   border-radius: 999px;
   background: rgba(59, 130, 246, 0.16);
-  color: #93c5fd;
+  color: var(--accent-light);
   cursor: pointer;
 }
 .variant-chip__play:hover,

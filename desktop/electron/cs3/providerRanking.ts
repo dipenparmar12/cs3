@@ -9,6 +9,8 @@ import { PRIOR_RATE, PRIOR_WEIGHT, ProviderAnalytics } from './providerAnalytics
 import { languageScore } from './languageMatch.ts';
 import { rightContentRate } from './validationCounts.ts';
 import { orderProviders } from './searchOrder.ts';
+import type { CommunityProviderAggregate, ViewerStanding } from '../../src/types/community.ts';
+import { communityCriterion, viewerCriterion, type LocalVotes } from './community/communityScore.ts';
 
 /**
  * Turns measured behaviour into an order.
@@ -106,6 +108,24 @@ export interface RankingContext {
    * the viewer, not a measurement of them.
    */
   viewerLanguages?: () => string[] | null;
+  /**
+   * The viewer's own thumbs up/down for a provider (`cs3/community`). A
+   * declaration by the viewer, like their languages, not a measurement.
+   */
+  viewerVotes?: (provider: string) => LocalVotes | undefined;
+  /**
+   * The same thumbs after fading, with the tier they put the provider in
+   * (`cs3/community/viewerStanding.ts`). The tier orders searches whether or
+   * not scores do; the faded counts are what the criterion scores.
+   */
+  viewerStanding?: (provider: string) => ViewerStanding | undefined;
+  /**
+   * Other viewers' ratings, from the shared service (issue #38). Only answers
+   * while the viewer has chosen to let them count; `undefined` otherwise.
+   */
+  community?: (provider: string, extensionInternalName?: string) => CommunityProviderAggregate | undefined;
+  /** Whether the viewer has turned community ratings on. */
+  communityEnabled?: () => boolean;
 }
 
 
@@ -420,6 +440,48 @@ const CRITERIA: CriterionDefinition[] = [
           };
     },
   },
+  {
+    /**
+     * The viewer's own verdict. Weighted near playback success: it is the one
+     * signal that says whether the source was what they wanted, which no
+     * counter can see (a link that plays an advert counts as a success).
+     */
+    id: 'viewer-rating',
+    label: 'Your ratings',
+    description:
+      'Your own thumbs up or down on sources from this provider. One thumbs-down lowers it ' +
+      'without burying it, and each thumb counts half after 90 days, so it can climb back if ' +
+      'the site improves. Two or more net thumbs-down ask it after other providers in every search.',
+    defaultWeight: 1.2,
+    minSamples: 1,
+    available: true,
+    evaluate(record, _analytics, context) {
+      return viewerCriterion(context.viewerVotes?.(record.provider), context.viewerStanding?.(record.provider));
+    },
+  },
+  {
+    /**
+     * What other viewers found, from the shared ratings. Off until the viewer
+     * turns it on, and weighted below everything measured here: local evidence
+     * about this viewer's network and region should win when it exists.
+     */
+    id: 'community-approval',
+    label: 'Other viewers’ ratings',
+    description:
+      'How other CloudStream 3 Desktop viewers rated this provider over the last 90 days, ' +
+      'counting each installation once. Used only when you turn on community ratings, and only ' +
+      'once enough installations have rated it.',
+    defaultWeight: 0.6,
+    // The aggregate applies its own thresholds (installations, votes, plays).
+    minSamples: 0,
+    available: true,
+    evaluate(record, _analytics, context) {
+      if (!context.community || !context.communityEnabled?.()) {
+        return { score: null, samples: 0, detail: 'Community ratings are off.' };
+      }
+      return communityCriterion(context.community(record.provider, record.extensionInternalName));
+    },
+  },
 ];
 
 export class ProviderRanking {
@@ -571,7 +633,7 @@ export class ProviderRanking {
    * Orders providers best-first.
    *
    * A user's explicit choice wins outright — pinned providers lead and blocked
-   * ones trail — because the measurements are noisy scrapes of third-party
+   * ones trail, and the viewer's thumbs tiers sit just inside them — because the measurements are noisy scrapes of third-party
    * sites and someone who knows their region's best source should not have to
    * argue with a running average. Ties fall back to name so the order is stable
    * between renders; an ordering that shuffles on every search reads as a bug.
@@ -579,14 +641,21 @@ export class ProviderRanking {
   public rank(providers: string[]): string[] {
     const settings = this.analytics.getSettings();
     const applyScores = settings.enabled && settings.applyToRanking;
+    // The viewer's thumbs are a declaration, like a pin: they order searches
+    // in both modes, not only when scores do.
+    const tier = (provider: string) => {
+      const standing = this.context.viewerStanding?.(provider);
+      return { tier: standing?.tier ?? null, tierPoints: standing?.points ?? 0 };
+    };
     if (!applyScores) {
       return orderProviders(providers, false, (provider) => ({
         preference: this.analytics.getPreference(provider),
         score: 0,
         confidence: 0,
+        ...tier(provider),
       }));
     }
-    return orderProviders(providers, true, (provider) => this.score(provider));
+    return orderProviders(providers, true, (provider) => ({ ...this.score(provider), ...tier(provider) }));
   }
 }
 

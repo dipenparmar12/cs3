@@ -1,7 +1,6 @@
 import type { ContentService, SourceQuery } from '../contentService';
 import type { DatastoreManager } from '../datastore';
 import { describeError } from '../../src/utils/errors.ts';
-import type { TorrentResult } from '../../src/types/torrent.ts';
 
 /**
  * Starts looking for sources while the viewer is still reading the synopsis.
@@ -22,25 +21,15 @@ import type { TorrentResult } from '../../src/types/torrent.ts';
  *
  * - **Nothing runs until the page has been open for {@link SETTLE_MS}.** Paging
  *   through six titles fires zero scrapes, not six.
- * - **Nothing runs when the cache can already answer.** That check is a `peek`,
- *   so it neither writes nor promotes the entry.
+ * - Only getSources can decide whether cached links still qualify in this
+ *   scope. A raw cache peek can include expired or disabled providers.
  * - **One at a time.** A new target supersedes the previous one rather than
  *   running beside it.
  * - **It can be switched off**, and says what it costs. Someone on a metered
  *   connection should not have to discover this by watching their data go.
  *
- * ## Why it is safe to race with Play
- *
- * `ContentService.getSources` shares in-flight runs, so pressing Play during a
- * prefetch **joins** it — inheriting its progress so far — rather than starting
- * a second identical scrape. Without that this feature would be actively
- * harmful, and the sharing is the reason it is worth having rather than an
- * optimisation on top of it.
- *
- * Results are not held here. They go into `SourceCache`, which already expires
- * per source — magnets never, provider links on the deadline in their URL — so
- * "reuse unless expired" is a property of the cache and not a second policy
- * invented in this file.
+ * Prefetch never upgrades to a wider search. Its source count reflects
+ * candidates, not verified playback. Actual links stay in the source cache.
  */
 
 /** How long a detail page must stay open before its sources are worth fetching. */
@@ -63,8 +52,6 @@ export interface PrefetchState {
   settled?: number;
   total?: number;
   reason?: string;
-  /** Discovered sources carried directly so the UI can display them immediately. */
-  sources?: TorrentResult[];
 }
 
 export class SourcePrefetcher {
@@ -133,20 +120,6 @@ export class SourcePrefetcher {
     this.cancel();
     this.current = { key, request };
 
-    // Already known, so there is nothing to fetch and the viewer should be told
-    // Play will be instant.
-    if (this.content.hasFreshSources(request)) {
-      const cached = this.content.peekCachedSources(request.mediaUrl, request.season, request.episode);
-      this.emit(request, {
-        status: 'ready',
-        count: cached.length,
-        fromCache: true,
-        sources: cached,
-      });
-      this.current = null;
-      return;
-    }
-
     this.emit(request, { status: 'waiting', count: 0, fromCache: false });
 
     this.timer = setTimeout(() => {
@@ -173,7 +146,6 @@ export class SourcePrefetcher {
             fromCache: false,
             settled: progress.settled,
             total: progress.totalRelevant,
-            sources: progress.results,
           });
         },
         {
@@ -200,9 +172,8 @@ export class SourcePrefetcher {
       this.emit(request, {
         status: response.sources.length > 0 ? 'ready' : 'empty',
         count: response.sources.length,
-        fromCache: false,
+        fromCache: Boolean(response.fromCache),
         reason: response.sources.length === 0 ? response.emptyReason : undefined,
-        sources: response.sources,
       });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -216,8 +187,10 @@ export class SourcePrefetcher {
         reason: describeError(error),
       });
     } finally {
-      if (this.controller === controller) this.controller = null;
-      if (this.current?.key === key) this.current = null;
+      if (this.controller === controller) {
+        this.controller = null;
+        this.current = null;
+      }
     }
   }
 
@@ -228,7 +201,7 @@ export class SourcePrefetcher {
    */
   public forget(request: SourceQuery): void {
     if (this.current?.key === SourcePrefetcher.keyOf(request)) this.cancel();
-    this.emit(request, { status: 'idle', count: 0, fromCache: false, sources: [] });
+    this.emit(request, { status: 'idle', count: 0, fromCache: false });
   }
 
   /**

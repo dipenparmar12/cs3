@@ -1,0 +1,1017 @@
+/* ===========================================================================
+   CS3 Modern Appearance System — Classic & Glass × Dark & Light
+   F4: Material & Luminance Elevation  |  F5: Optical Typography & Geometry
+   F6: Motion & Transitions            |  F7: WCAG AA Accent & Status Tokens
+   Loaded after index.css, sources.css, profiles.css and ui.css.
+   =========================================================================== */
+
+:root {
+  /* Disabled controls stay legible: 0.45 left white-on-pale and grey-on-grey text
+     unreadable in the light palette. */
+  --control-disabled-opacity: 0.6;
+
+  /* F5: Optical font stack (bundled Inter + Windows Segoe UI Variable, zero network fetch) */
+  --font-family: "Segoe UI Variable Text", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  /* F5: Harmonized radius system (dialog 12, card 8, control 6, inner/chip 4) */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --control-radius: 6px;
+  --control-radius-compact: 6px;
+
+  /* F6: Calibrated motion curves & durations */
+  --duration-fast: 140ms;
+  --duration-normal: 200ms;
+  --duration-slow: 280ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decelerate: cubic-bezier(0, 0, 0, 1);
+  --ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --transition: background-color var(--duration-fast) var(--ease-standard),
+                border-color var(--duration-fast) var(--ease-standard),
+                color var(--duration-fast) var(--ease-standard);
+
+  /* F7: WCAG AA calibrated text, accent & semantic status tokens (Dark baseline) */
+  --text-main: #edeff4;
+  --text-primary: var(--text-main);
+  --text-muted: #a8b0bd;
+  --text-subtle: #9aa3b3; /* 4.5:1 or better on every dark surface, incl. selected chips */
+  --text-on-accent: #ffffff;
+  --text-on-media: #f8fafc;
+
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-light: #6ea8ff;
+  --accent-subtle: rgba(110, 168, 255, 0.13);
+  --control-selected-bg: var(--accent-subtle);
+  --control-focus-ring: 0 0 0 2px #8fb8ff;
+
+  --status-success: #34d399;
+  --status-success-bg: rgba(52, 211, 153, 0.12);
+  --status-warning: #fbbf24;
+  --status-warning-bg: rgba(251, 191, 36, 0.12);
+  --status-error: #f87171;
+  --status-error-bg: rgba(248, 113, 113, 0.12);
+
+  /* F2: Appearance-aware skeleton & empty-poster tokens (Dark) */
+  --skeleton-base: rgba(255, 255, 255, 0.055);
+  --skeleton-shine: rgba(255, 255, 255, 0.055);
+
+  /* F4: Elevation, glass material & noise tokens (Dark baseline) */
+  --shell-solid: var(--bg-sidebar);
+  --shell-tint: rgba(22, 27, 34, 0.78);
+  --shell-blur: 20px;
+  --overlay-solid: #1d242e;
+  --overlay-tint: rgba(29, 36, 46, 0.86);
+  --overlay-blur: 28px;
+  --popover-solid: #242c38;
+  --popover-tint: rgba(36, 44, 56, 0.90);
+  --popover-blur: 24px;
+  --edge-top: rgba(255, 255, 255, 0.07);
+  --edge-bottom: rgba(0, 0, 0, 0.35);
+  --smoke-backdrop: rgba(8, 10, 16, 0.45);
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 22px -6px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 18px 40px -10px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.35);
+
+  --sidebar-width-expanded: 240px;
+  --sidebar-width-compact: 64px;
+  --media-scrim: linear-gradient(180deg, rgba(10, 14, 22, 0.22) 0%, rgba(10, 14, 22, 0.84) 100%);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+  --incognito-text: #e9d5ff;
+  --incognito-text-hover: #ffffff;
+  --incognito-bg: rgba(168, 85, 247, 0.16);
+  --incognito-bg-hover: rgba(168, 85, 247, 0.24);
+  --incognito-border: rgba(168, 85, 247, 0.45);
+  --incognito-border-hover: rgba(168, 85, 247, 0.65);
+  --incognito-icon: #d8b4fe;
+  --incognito-dot: #c084fc;
+}
+
+/* ===========================================================================
+   1. Light Palette (Classic Light & Glass Light base)
+   =========================================================================== */
+:root[data-appearance="light"] {
+  color-scheme: light;
+
+  --bg-dark: #f4f5f7;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f4f9;
+  --bg-sidebar: #edf0f5;
+  --bg-input: #ffffff;
+
+  --surface-base: var(--bg-dark);
+  --surface-sunken: #eceff4;
+  --surface-raised: var(--bg-card);
+  --surface-hover: var(--bg-card-hover);
+  --surface-overlay: #ffffff;
+  --surface-subtle: rgba(15, 23, 42, 0.04);
+
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-light: #1d4ed8;
+  --accent-subtle: rgba(37, 99, 235, 0.10);
+
+  --text-main: #1a212b;
+  --text-primary: var(--text-main);
+  --text-muted: #4a5568;
+  --text-subtle: #505c6c; /* 4.5:1 or better on every light surface, incl. selected chips */
+
+  --status-success: #047857;
+  --status-success-bg: rgba(4, 120, 87, 0.12);
+  --status-warning: #b45309;
+  --status-warning-bg: rgba(180, 83, 9, 0.12);
+  --status-error: #dc2626;
+  --status-error-bg: rgba(220, 38, 38, 0.12);
+
+  --border-color: #d8dee8;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-default: var(--border-color);
+  --border-strong: rgba(15, 23, 42, 0.16);
+
+  --skeleton-base: rgba(15, 23, 42, 0.065);
+  --skeleton-shine: rgba(15, 23, 42, 0.055);
+
+  /* Light mode uses soft layered shadows, never muddy dark ones */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 1px 3px rgba(15, 23, 42, 0.06), 0 10px 24px -8px rgba(15, 23, 42, 0.14);
+  --shadow-lg: 0 2px 6px rgba(15, 23, 42, 0.06), 0 16px 36px -10px rgba(15, 23, 42, 0.18);
+
+  --control-bg: #ffffff;
+  --control-bg-hover: #f3f5f9;
+  --control-bg-active: #e7ecf3;
+  --control-border: #cbd5e1;
+  --control-border-hover: #94a3b8;
+  --control-text: var(--text-main);
+  --control-placeholder: #5f6b7a;
+  --control-focus-ring: 0 0 0 2px #2563eb;
+  --control-ambient-hover: rgba(15, 23, 42, 0.05);
+  --control-ambient-active: rgba(15, 23, 42, 0.09);
+  --control-selected-bg: var(--accent-subtle);
+
+  --shell-solid: #edf0f5;
+  --shell-tint: rgba(255, 255, 255, 0.80);
+  --overlay-solid: #ffffff;
+  --overlay-tint: rgba(255, 255, 255, 0.88);
+  --popover-solid: #ffffff;
+  --popover-tint: rgba(255, 255, 255, 0.92);
+  --edge-top: rgba(255, 255, 255, 0.88);
+  --edge-bottom: rgba(15, 23, 42, 0.08);
+  --smoke-backdrop: rgba(15, 23, 42, 0.32);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.32);
+  --incognito-text: #6b21a8;
+  --incognito-text-hover: #4c1d95;
+  --incognito-bg: rgba(126, 34, 206, 0.13);
+  --incognito-bg-hover: rgba(126, 34, 206, 0.2);
+  --incognito-border: rgba(126, 34, 206, 0.6);
+  --incognito-border-hover: rgba(126, 34, 206, 0.8);
+  --incognito-icon: #7e22ce;
+  --incognito-dot: #9333ea;
+}
+
+:root[data-appearance="light"] .ui-dialog {
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-lg);
+}
+
+:root[data-appearance="light"] .ui-dialog__foot {
+  background: rgba(15, 23, 42, 0.025);
+}
+
+:root[data-appearance="light"] .ui-dialog__close:hover {
+  background: var(--control-ambient-hover);
+}
+
+/* ===========================================================================
+   1b. Contextual Media Isolation — Video Player & Cinematic Hero (§3.2, §10.2, §11.1)
+   Both surfaces sit on dark media/video backdrops and must stay high-contrast
+   dark even when the main application uses the Light appearance.
+   =========================================================================== */
+.player,
+.player-panel,
+.trailer-popup,
+.detail-hero {
+  color-scheme: dark;
+  --bg-dark: #0a0d14;
+  --bg-sidebar: #0f131c;
+  --bg-card: #151b26;
+  --bg-card-hover: #1d2534;
+  --bg-input: #141a24;
+  --surface-base: #0a0d14;
+  --surface-sunken: #0e121a;
+  --surface-raised: #151b26;
+  --surface-hover: #1d2534;
+  --surface-overlay: #181f2c;
+  --surface-subtle: rgba(255, 255, 255, 0.06);
+  --overlay-solid: #181f2c;
+  --overlay-tint: rgba(24, 31, 44, 0.94);
+  --popover-solid: #1a2230;
+  --popover-tint: rgba(26, 34, 48, 0.95);
+  --text-main: #f1f5f9;
+  --text-primary: #f1f5f9;
+  --text-muted: #c2cbd9;
+  --text-subtle: #96a2b6;
+  --border-color: rgba(255, 255, 255, 0.14);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-default: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --control-bg: rgba(22, 28, 40, 0.86);
+  --control-bg-hover: rgba(34, 43, 60, 0.94);
+  --control-bg-active: rgba(44, 56, 78, 0.98);
+  --control-border: rgba(255, 255, 255, 0.16);
+  --control-border-hover: rgba(255, 255, 255, 0.30);
+  --control-text: #f1f5f9;
+  --control-placeholder: #96a2b6;
+  --control-ambient-hover: rgba(255, 255, 255, 0.10);
+  --control-ambient-active: rgba(255, 255, 255, 0.16);
+  --control-selected-bg: rgba(59, 130, 246, 0.24);
+  --accent-light: #7cb2ff;
+  --accent-subtle: rgba(110, 168, 255, 0.20);
+  --status-error: #f87171;
+  --status-success: #34d399;
+  --status-warning: #fbbf24;
+  --skeleton-base: rgba(255, 255, 255, 0.08);
+  --skeleton-shine: rgba(255, 255, 255, 0.07);
+  color: #f1f5f9;
+}
+
+/* Guarantee crisp dark scrim on Detail Hero across all themes so white hero text always passes WCAG AA */
+.detail-hero {
+  background-color: #101520;
+}
+
+.detail-hero__body h1 {
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+}
+
+/* The back button sits over whatever the hero shows, light or dark: it carries its own solid pill. */
+.detail-hero .detail-view__back {
+  color: #f8fafc;
+  background: rgba(12, 16, 24, 0.82);
+  border-color: rgba(255, 255, 255, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.detail-hero .detail-view__back:hover,
+.detail-hero .detail-view__back:focus-visible {
+  background: rgba(12, 16, 24, 0.94);
+}
+
+.detail-hero .detail-nav__link {
+  color: rgba(241, 245, 249, 0.82);
+}
+
+.detail-hero .detail-nav__link:hover,
+.detail-hero .detail-nav__link--active {
+  color: #ffffff;
+}
+
+/* Ensure detail hero missing-poster box is a calm dark slate instead of pitch black */
+.detail-hero .detail-poster,
+.detail-hero .detail-art__frame {
+  background: #1a2130;
+}
+
+/* ===========================================================================
+   2. Glass Visual Style — Luminance Elevation (Dark) & Soft Depth (Light)
+   =========================================================================== */
+:root[data-style="glass"][data-appearance="dark"] {
+  --bg-dark: #0e1116;          /* Layer 0: Canvas */
+  --bg-sidebar: #161b22;       /* Layer 1: Shell / Card / Row */
+  --bg-card: #161b22;
+  --bg-card-hover: #1c222b;
+  --bg-input: #191f28;
+  --surface-overlay: #1d242e;  /* Layer 2: Dialog / Inspector */
+  --surface-sunken: #12161d;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --shell-solid: #161b22;
+  --shell-tint: rgba(22, 27, 34, 0.78);
+  --overlay-solid: #1d242e;
+  --overlay-tint: rgba(29, 36, 46, 0.86);
+  --popover-solid: #242c38;
+  --popover-tint: rgba(36, 44, 56, 0.90);
+}
+
+:root[data-style="glass"][data-appearance="light"] {
+  --bg-dark: #f5f6f8;          /* Layer 0: Canvas */
+  --bg-sidebar: #fbfbfc;       /* Layer 1: Shell / Card / Row */
+  --bg-card: #fbfbfc;
+  --bg-card-hover: #f3f5f8;
+  --bg-input: #ffffff;
+  --surface-overlay: #ffffff;  /* Layer 2/3: Dialog / Popover */
+  --surface-sunken: #eff1f5;
+  --border-color: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-strong: rgba(15, 23, 42, 0.13);
+
+  --shell-solid: #fbfbfc;
+  --shell-tint: rgba(255, 255, 255, 0.80);
+  --overlay-solid: #ffffff;
+  --overlay-tint: rgba(255, 255, 255, 0.88);
+  --popover-solid: #ffffff;
+  --popover-tint: rgba(255, 255, 255, 0.92);
+}
+
+/* Reduced transparency lowers blur radius cleanly */
+:root[data-style="glass"][data-material="reduced"] {
+  --shell-blur: 8px;
+  --overlay-blur: 10px;
+  --popover-blur: 8px;
+}
+
+/* Shared material surfaces in Glass (Shell, Dialogs, Popovers — NEVER per-card).
+   NOTE: Never apply backdrop-filter directly to .navbar or .sidebar! A CSS
+   backdrop-filter creates a containing block for position:fixed descendants
+   (e.g. Search Source modal, Profile PIN dialog, StreamingServicePicker),
+   clipping them inside the 64px navbar or 240px sidebar. Instead, paint the
+   frosted material on a ::before layer behind the shell's children. */
+:root[data-style="glass"] .sidebar,
+:root[data-style="glass"] .navbar {
+  background: var(--shell-solid);
+  border-color: var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--edge-top);
+}
+
+:root[data-style="glass"] .ui-dialog,
+:root[data-style="glass"] .ssp,
+:root[data-style="glass"] .scope-modal__panel {
+  background: var(--overlay-solid);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--edge-top),
+              inset 0 -1px 0 var(--edge-bottom),
+              var(--shadow-lg);
+  position: relative;
+}
+
+:root[data-style="glass"] .ui-menu__list,
+:root[data-style="glass"] .hover-menu__list,
+:root[data-style="glass"] .hover-preview-popup,
+:root[data-style="glass"] .source-export__menu,
+:root[data-style="glass"] .ott-side-menu {
+  background: var(--popover-solid);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--edge-top),
+              inset 0 -1px 0 var(--edge-bottom),
+              var(--shadow-md);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  :root[data-style="glass"][data-material="full"] .sidebar,
+  :root[data-style="glass"][data-material="full"] .navbar,
+  :root[data-style="glass"][data-material="reduced"] .sidebar,
+  :root[data-style="glass"][data-material="reduced"] .navbar {
+    background: var(--shell-tint);
+  }
+
+  :root[data-style="glass"][data-material="full"] .ui-dialog,
+  :root[data-style="glass"][data-material="reduced"] .ui-dialog,
+  :root[data-style="glass"][data-material="full"] .ssp,
+  :root[data-style="glass"][data-material="reduced"] .ssp,
+  :root[data-style="glass"][data-material="full"] .scope-modal__panel,
+  :root[data-style="glass"][data-material="reduced"] .scope-modal__panel {
+    background: var(--overlay-tint);
+    backdrop-filter: blur(var(--overlay-blur)) saturate(1.08);
+  }
+
+  :root[data-style="glass"][data-material="full"] .ui-menu__list,
+  :root[data-style="glass"][data-material="full"] .hover-menu__list,
+  :root[data-style="glass"][data-material="full"] .hover-preview-popup,
+  :root[data-style="glass"][data-material="full"] .source-export__menu,
+  :root[data-style="glass"][data-material="full"] .ott-side-menu {
+    background: var(--popover-tint);
+    backdrop-filter: blur(var(--popover-blur)) saturate(1.08);
+  }
+
+  /* Subtle frosted monochrome noise on elevated Glass dialogs only */
+  :root[data-style="glass"][data-material="full"] .ui-dialog::after,
+  :root[data-style="glass"][data-material="full"] .ssp::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    mix-blend-mode: overlay;
+    opacity: 0.5;
+    background: var(--noise);
+  }
+
+  /* Smoke modal backdrop */
+  :root[data-style="glass"][data-material="full"] .modal-overlay,
+  :root[data-style="glass"][data-material="full"] .ui-modal-backdrop,
+  :root[data-style="glass"][data-material="full"] .ssp-backdrop {
+    background: var(--smoke-backdrop);
+    backdrop-filter: blur(4px);
+  }
+}
+
+/* Glass poster-first media cards: no fill, no double hover container, and a
+   hairline at the edge. Without any edge, neighbouring cards ran together into
+   one sheet of posters and captions (dpn, Dec 19); the line sits at the
+   theme's quietest border so it separates cards without drawing a grid. */
+:root[data-style="glass"] .poster-card {
+  background: transparent;
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-style="glass"] .poster-card:hover,
+:root[data-style="glass"] .poster-card:focus-visible,
+:root[data-style="glass"] .poster-card:focus-within,
+:root[data-style="glass"] .poster-card--active-hover {
+  background: transparent;
+  border-color: var(--border-color);
+  box-shadow: none;
+  transform: translateY(-2px);
+}
+
+:root[data-style="glass"] .poster-card:hover .poster-container:not(:has(.poster-image--empty)),
+:root[data-style="glass"] .poster-card:focus-visible .poster-container:not(:has(.poster-image--empty)) {
+  box-shadow: var(--shadow-md);
+}
+
+/* ===========================================================================
+   3. F6 Motion & Transitions (Root-scoped theme switch + dialog/popover enter)
+   =========================================================================== */
+:root.theme-ready body,
+:root.theme-ready .sidebar,
+:root.theme-ready .navbar,
+:root.theme-ready .main-content {
+  transition: background-color var(--duration-normal) var(--ease-standard),
+              color var(--duration-normal) var(--ease-standard),
+              border-color var(--duration-normal) var(--ease-standard);
+}
+
+@keyframes cs3-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cs3-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ui-dialog,
+.ssp {
+  animation: cs3-dialog-enter var(--duration-normal) var(--ease-decelerate);
+}
+
+.hover-menu__list,
+.source-export__menu,
+.ott-side-menu {
+  animation: cs3-popover-enter var(--duration-fast) var(--ease-decelerate);
+  transform-origin: top;
+}
+
+/* Unified tactile button press */
+.btn {
+  transition: transform 80ms var(--ease-accelerate),
+              background-color var(--duration-fast) var(--ease-standard),
+              border-color var(--duration-fast) var(--ease-standard),
+              color var(--duration-fast) var(--ease-standard),
+              box-shadow var(--duration-fast) var(--ease-standard);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Focus ring with crisp visibility */
+:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
+}
+
+/* Subtle modern scrollbars */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: content-box;
+}
+
+/* ===========================================================================
+   4. Accessibility: Reduced Motion, Solid Material & Forced Colors
+   =========================================================================== */
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-motion="reduced"] .ui-dialog::after,
+:root[data-motion="reduced"] .ssp::after,
+:root[data-material="solid"] .ui-dialog::after,
+:root[data-material="solid"] .ssp::after {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .sidebar,
+  .navbar,
+  .ui-dialog,
+  .ssp,
+  .modal-overlay {
+    backdrop-filter: none !important;
+    background: Canvas !important;
+    color: CanvasText !important;
+    border-color: ButtonBorder !important;
+  }
+}
+
+/* ===========================================================================
+   5. Adaptive / Collapsible Sidebar (F3 + F9)
+   =========================================================================== */
+.sidebar {
+  transition: width 180ms var(--ease-standard), min-width 180ms var(--ease-standard);
+}
+
+.sidebar__header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.sidebar__collapse-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--control-radius-compact);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.sidebar__collapse-btn:hover {
+  background: var(--control-ambient-hover);
+  color: var(--text-main);
+}
+
+.nav-item {
+  position: relative;
+  font-weight: 450;
+}
+
+.nav-item:hover {
+  background-color: var(--control-ambient-hover) !important;
+  color: var(--text-main) !important;
+}
+
+.nav-item--active {
+  background-color: var(--accent-subtle) !important;
+  color: var(--text-main) !important;
+  font-weight: 500 !important;
+}
+
+.nav-item--active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+}
+
+.sidebar--compact {
+  width: var(--sidebar-width-compact) !important;
+  min-width: var(--sidebar-width-compact) !important;
+  padding-left: 0.45rem !important;
+  padding-right: 0.45rem !important;
+}
+
+.sidebar--compact .sidebar__header-row {
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.sidebar--compact .sidebar-brand-text,
+.sidebar--compact .sidebar-label,
+.sidebar--compact .sidebar-section-label,
+.sidebar--compact .sidebar-sandbox-label {
+  display: none;
+}
+
+.sidebar--compact .nav-item,
+.sidebar--compact .sidebar-ott-item {
+  justify-content: center;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  position: relative;
+}
+
+.sidebar--compact .nav-item .nav-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 0.65rem;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+}
+
+/* Resizable sidebar edge: drag to set the width, click to collapse or
+   expand. The hit area straddles the border so it is easy to grab; the
+   visible line only shows on hover, focus or while dragging. */
+.sidebar__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 8px;
+  z-index: 30;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.sidebar__resize-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.sidebar__resize:hover .sidebar__resize-line,
+.sidebar--resizing .sidebar__resize-line {
+  opacity: 0.55;
+}
+
+.sidebar__resize:focus-visible .sidebar__resize-line {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--control-focus-ring);
+}
+
+/* No width animation while the edge follows the pointer. */
+.sidebar.sidebar--resizing {
+  transition: none !important;
+}
+
+body.is-resizing-sidebar,
+body.is-resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* Narrow widths: labels shorten instead of wrapping. */
+.sidebar .sidebar-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collapsed: every service is listed, so the column scrolls. Keep the
+   scrollbar thin so the icons stay centred. */
+.sidebar--compact nav {
+  scrollbar-width: thin;
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
+}
+
+.sidebar--compact nav::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar--compact nav::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--border-subtle);
+}
+
+:root[data-motion="reduced"] .sidebar__resize-line {
+  transition: none;
+}
+
+/* F9: Contrast-safe neutral OTT mark with 2px brand indicator */
+.sidebar-ott-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: var(--surface-raised);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+  border-left: 2.5px solid var(--ott-brand-accent, var(--accent-primary));
+  flex: 0 0 auto;
+}
+
+/* ===========================================================================
+   6. Shared Horizontal Rail — Full-height clickable edge zones (44px wide)
+   with vertically-centered circular chevron pills
+   =========================================================================== */
+.h-rail {
+  position: relative;
+}
+
+.h-rail__edge-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.92;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.h-rail__edge-zone--prev {
+  left: -6px;
+  background: linear-gradient(to right, var(--bg-dark) 0%, transparent 100%);
+}
+
+.h-rail__edge-zone--next {
+  right: -6px;
+  background: linear-gradient(to left, var(--bg-dark) 0%, transparent 100%);
+}
+
+.h-rail__edge-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--overlay-solid);
+  color: var(--text-main);
+  box-shadow: var(--shadow-md);
+  transition: transform var(--duration-fast) var(--ease-standard),
+              background-color var(--duration-fast) var(--ease-standard),
+              box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.h-rail__edge-zone:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.h-rail__edge-zone:hover:not(:disabled) .h-rail__edge-pill {
+  background: var(--surface-hover);
+  box-shadow: var(--shadow-lg);
+  transform: scale(1.06);
+}
+
+.h-rail__edge-zone:active:not(:disabled) .h-rail__edge-pill {
+  transform: scale(0.95);
+}
+
+.h-rail__edge-zone:focus-visible {
+  outline: none;
+}
+
+.h-rail__edge-zone:focus-visible .h-rail__edge-pill {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
+}
+
+.h-rail__edge-zone--hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  :root[data-style="glass"][data-material="full"] .h-rail__edge-pill,
+  :root[data-style="glass"][data-material="reduced"] .h-rail__edge-pill {
+    background: var(--popover-tint);
+    backdrop-filter: blur(12px) saturate(1.08);
+  }
+}
+
+.h-rail__track {
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.h-rail__track:hover,
+.h-rail__track:focus-within {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.h-rail__track::-webkit-scrollbar,
+.home-rail::-webkit-scrollbar,
+.credit-rail::-webkit-scrollbar,
+.video-rail::-webkit-scrollbar {
+  height: 6px;
+}
+
+.h-rail__track::-webkit-scrollbar-thumb,
+.home-rail::-webkit-scrollbar-thumb,
+.credit-rail::-webkit-scrollbar-thumb,
+.video-rail::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.h-rail__track:hover::-webkit-scrollbar-thumb,
+.h-rail__track:focus-within::-webkit-scrollbar-thumb,
+.home-rail:hover::-webkit-scrollbar-thumb,
+.credit-rail:hover::-webkit-scrollbar-thumb,
+.video-rail:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+/* ===========================================================================
+   9. Shared aliases — names used by older components, resolved per scope
+   Custom properties resolve on the element that declares them, so each alias
+   follows the palette of its own scope (app, player, trailer, hero). Undefined
+   names used to fall back to `inherit` or transparent, which is how text went
+   invisible on one palette and not the other.
+   =========================================================================== */
+:root,
+.player,
+.player-panel,
+.trailer-popup,
+.detail-hero {
+  --text: var(--text-main);
+  --text-normal: var(--text-main);
+  --text-h: var(--text-main);
+  --text-secondary: var(--text-muted);
+  --control-muted: var(--text-subtle);
+  --border: var(--border-color);
+  --surface-2: var(--surface-sunken);
+  --bg-elevated: var(--bg-card);
+  --bg-hover: var(--control-ambient-hover);
+  --status-danger: var(--status-error);
+  --danger: var(--status-error);
+  --success: var(--status-success);
+  --warning: var(--status-warning);
+  --accent: var(--accent-primary);
+  --accent-color: var(--accent-primary);
+  --accent-bg: var(--accent-subtle);
+  --accent-border: var(--accent-primary);
+  --shadow: var(--shadow-md);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* ===========================================================================
+   10. Modern style — ambient art behind the shell
+   A blurred, static colour field sits behind the whole app. It is decoration
+   only: it never carries information, is never animated, and the surfaces
+   above it stay readable on their own. Classic draws none of it.
+   =========================================================================== */
+:root[data-style="glass"][data-appearance="dark"] {
+  --ambient-art:
+    radial-gradient(38% 42% at 16% 20%, rgba(99, 102, 241, 0.30), transparent 70%),
+    radial-gradient(32% 40% at 84% 14%, rgba(14, 165, 233, 0.20), transparent 70%),
+    radial-gradient(42% 46% at 72% 90%, rgba(168, 85, 247, 0.18), transparent 70%),
+    radial-gradient(30% 36% at 6% 86%, rgba(20, 184, 166, 0.14), transparent 70%);
+}
+
+:root[data-style="glass"][data-appearance="light"] {
+  --ambient-art:
+    radial-gradient(38% 42% at 16% 20%, rgba(129, 140, 248, 0.20), transparent 70%),
+    radial-gradient(32% 40% at 84% 14%, rgba(56, 189, 248, 0.16), transparent 70%),
+    radial-gradient(42% 46% at 72% 90%, rgba(244, 114, 182, 0.13), transparent 70%),
+    radial-gradient(30% 36% at 6% 86%, rgba(45, 212, 191, 0.12), transparent 70%);
+}
+
+:root[data-style="glass"] body::before {
+  content: "";
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ambient-art);
+  filter: blur(56px) saturate(1.1);
+}
+
+/* Let the ambient field show through the app frame and the page canvas. */
+:root[data-style="glass"] .app-container,
+:root[data-style="glass"] .main-content {
+  background-color: transparent;
+}
+
+/* Disabled primary actions: a neutral control with readable text. Opacity alone
+   turned white-on-blue into pale blue on a pale surface (light palette). */
+.btn-primary:disabled,
+.btn-primary[aria-disabled='true'] {
+  background: var(--control-bg-active);
+  border-color: var(--control-border);
+  color: var(--text-subtle);
+  opacity: 1;
+}
+
+/* The home banner sits on artwork in both palettes too, so its secondary and
+   ambient buttons take the detail hero's glass look rather than the page's
+   light-palette surfaces, which read as pale boxes on a dark picture. */
+.home-hero .btn.home-hero__secondary,
+.home-hero .btn.home-hero__dismiss,
+.home-hero .btn.home-hero__step {
+  background: rgba(12, 15, 23, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+  box-shadow: none;
+}
+.home-hero .btn.home-hero__dismiss,
+.home-hero .btn.home-hero__step {
+  border-color: transparent;
+  background: rgba(12, 15, 23, 0.35);
+}
+.home-hero .btn.home-hero__secondary:hover:not(:disabled),
+.home-hero .btn.home-hero__secondary:focus-visible,
+.home-hero .btn.home-hero__dismiss:hover:not(:disabled),
+.home-hero .btn.home-hero__dismiss:focus-visible,
+.home-hero .btn.home-hero__step:hover:not(:disabled),
+.home-hero .btn.home-hero__step:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+
+/* Detail hero actions use the shared Button (components/ui) for focus, disabled
+   and icon handling. The hero sits on a dark media backdrop in both palettes,
+   so its glass look is scoped here and outranks the shared ghost/secondary
+   surfaces it inherits from `.btn`. */
+.detail-hero .btn.detail-icon {
+  background: rgba(12, 15, 23, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+  box-shadow: none;
+}
+.detail-hero .btn.detail-icon:hover:not(:disabled),
+.detail-hero .btn.detail-icon:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: var(--text-main);
+}
+.detail-hero .btn.detail-icon--on {
+  color: #93c5fd;
+  border-color: rgba(147, 197, 253, 0.55);
+  background: rgba(59, 130, 246, 0.2);
+}
+.detail-hero .btn.detail-cta {
+  height: 46px;
+  padding: 0 1.1rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  color: var(--text-main);
+  font-size: 0.92rem;
+  font-weight: 600;
+  box-shadow: none;
+}
+.detail-hero .btn.detail-cta:hover:not(:disabled),
+.detail-hero .btn.detail-cta:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--text-main);
+}
