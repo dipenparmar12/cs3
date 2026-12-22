@@ -31,6 +31,7 @@ import { SourceLease, type ResolvedSource } from './sourceLease.ts';
 import { completedContainer, fileRevision, recoveryReason, type DownloadSource, type Receipt } from './completedMedia.ts';
 import { drmFromProvider } from '../cs3/providerLinks.ts';
 import { describeError } from '../../src/utils/errors.ts';
+import { pictureReplaced } from '../../src/utils/mediaSanity.ts';
 import { inspectionKey, type InspectionStore } from './inspectionStore.ts';
 import { recoveryKey } from './recoveryHistory.ts';
 import { statSync } from 'node:fs';
@@ -196,7 +197,7 @@ export class PlaybackEngine {
     this.compatibility = deps.compatibility ?? process.env.CS3_MEDIA_COMPATIBILITY === '1';
     this.inspector = new MediaInspector(
       () => deps.transcoder.resolveFfprobe(),
-      (url, signal) => deps.fetchText(url, MANIFEST_SNIFF_BYTES, signal),
+      (url, signal, bytes = MANIFEST_SNIFF_BYTES) => deps.fetchText(url, bytes, signal),
       deps.fetchBytes ?? null
     );
   }
@@ -371,7 +372,7 @@ export class PlaybackEngine {
         try {
           const model = await measure(owner, current);
           owner.throwIfAborted();
-          if (!current() || model.languagesUnverified || model.failure || model.requiresEmeDecryption || isPrivateSession()) return model;
+          if (!current() || pictureReplaced(model.metadata) || model.languagesUnverified || model.failure || model.requiresEmeDecryption || isPrivateSession()) return model;
           if (this.cache.size >= MAX_CACHED_CAPABILITIES) {
             const oldest = this.cache.keys().next().value;
             if (oldest !== undefined) this.cache.delete(oldest);
@@ -548,8 +549,8 @@ export class PlaybackEngine {
 
     // A playlist whose segments could not be read is a guess, not a measurement
     // (see `InspectionResult.segmentsUnread`); keeping it would answer "one
-    // language" for this source on every later prepare.
-    if (current() && !remembered && !inspection.recovered && measurementKey && inspection.metadata &&
+    // language" for this source on every later prepare. A notice passes, too.
+    if (!pictureReplaced(inspection.metadata) && current() && !remembered && !inspection.recovered && measurementKey && inspection.metadata &&
         !inspection.segmentsUnread && privateSession === isPrivateSession()) {
       store?.write(
         measurementKey,

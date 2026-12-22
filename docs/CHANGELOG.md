@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `17:32` **fix(playback)** : A "too many requests" notice sent in place of the picture is told by the title's own sound under it, never shown, and the next source plays (NetMirror: the film 13.4 s after Play). The site is not asked again at once, and after two notices others are asked together with it. [Write-up](./issues/2026-12-22-provider-notice-too-many-requests.md)
 - `17:24` **fix(subtitles)** : A play asks its site once, not twice: the subtitles come from the answer that gave the playing link (also when that is another source than the page's), and the site is asked only when there was none.
 - `17:22` **fix(ranking)** : How often a site played the wrong thing is kept after a restart; it was saved but never read back. A search counts for a site only when a row is what was searched for, and every result counts half after 30 days.
 - `17:20` **feat(settings)** : How to search is one choice (Balanced, Reliable first, Random, Everything), with the mix opened in place, and switches for trying other sources and for using links found before. "Put the best sources first" is now Reliable first; saved choices are kept.

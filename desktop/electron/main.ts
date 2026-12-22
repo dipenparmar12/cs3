@@ -190,6 +190,7 @@ import { DiagnosticsLog } from './cs3/diagnostics';
 import { ProviderAnalytics } from './cs3/providerAnalytics';
 import { localOutage } from './cs3/localOutage.ts';
 import { ProviderRanking } from './cs3/providerRanking';
+import { oftenWrong } from './cs3/validationCounts';
 import { CommunityFeedback } from './cs3/community/communityFeedback.ts';
 import { parseEndpoint, SupabaseTransport } from './cs3/community/communityTransport.ts';
 import { languageScore } from './cs3/languageMatch.ts';
@@ -1076,6 +1077,7 @@ contentService.setProviderStanding((name) => {
   const { score, confidence } = providerRanking.score(name);
   return { score, confidence };
 });
+contentService.setOftenWrong((name) => oftenWrong(providerAnalytics.get(name)));
 downloadService.setAnalytics(providerAnalytics);
 // Stream failures are otherwise invisible: the request succeeded, and the break
 // happens minutes later with nothing watching.

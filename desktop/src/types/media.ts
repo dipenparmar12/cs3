@@ -104,6 +104,8 @@ export interface MediaMetadata {
   formatName: string;
   formatLongName?: string;
   durationSeconds?: number;
+  /** A playlist whose sound is a stream of its own: how long that is. */
+  soundSeconds?: number;
   bitrate?: number;
   sizeBytes?: number;
   video: VideoStreamMetadata | null;

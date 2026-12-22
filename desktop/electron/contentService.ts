@@ -453,6 +453,13 @@ export class ContentService {
     this.viewerTier = lookup;
   }
 
+  /** Sites whose links lately were mostly something else (`cs3/validationCounts.ts`). */
+  private oftenWrong: (provider: string) => boolean = () => false;
+
+  public setOftenWrong(lookup: (provider: string) => boolean): void {
+    this.oftenWrong = lookup;
+  }
+
   public setProviderStanding(lookup: (provider: string) => ProviderStanding | null): void {
     this.providerStanding = lookup;
   }
@@ -1922,8 +1929,9 @@ export class ContentService {
           clearTimeout(silence);
           asking(results, { firstAt });
         });
+      // Nobody waits for a site whose links are mostly something else.
       const silent = othersIfEmpty && !skip && !cutShort
-        ? [new Promise<null>((resolve) => { silence = setTimeout(resolve, SILENT_MS, null); })]
+        ? [this.oftenWrong(origin) ? null : new Promise<null>((resolve) => { silence = setTimeout(resolve, SILENT_MS, null); })]
         : [];
       const answer = await Promise.race([own, ...silent]).finally(() => clearTimeout(silence));
       options.signal?.throwIfAborted();
@@ -2265,7 +2273,7 @@ export class ContentService {
             const languages = source.parsed.languages;
             const languageFits = !preferences.preferredLanguages.length || !languages.length || source.parsed.isMultiAudio ||
               languages.some((lang) => preferences.preferredLanguages.includes(lang));
-            if (candidate.matched && languageFits) satisfactory = true;
+            if (candidate.matched && languageFits && !this.oftenWrong(name)) satisfactory = true;
           }
           if (before !== hashes.size) report(whole || before === 0);
         };

@@ -135,6 +135,18 @@ test('a viewer pick whose provider no longer offers the release stops without st
   assert.match(stopped?.error ?? '', /not been tried/);
 });
 
+test('a pick that was something else is not asked for again at once', async () => {
+  const { service, refreshed } = content({ refreshAnswer: () => [hub(others[2].title)] });
+  const manager = new PlaybackSessionManager(service);
+  const id = play(manager);
+  await tick();
+  await manager.selectSource(id, others[2].infoHash!);
+  await manager.skipCurrentSource(id, 'The site sent a 10 min notice', 'confirmed-mismatch', others[2].infoHash);
+  assert.deepEqual(refreshed, []);
+  assert.equal(manager.get(id)?.phase, 'error');
+  assert.match(manager.get(id)?.error ?? '', /notice/);
+});
+
 test('"Play now" from that error walks the sources not yet tried', async () => {
   const { service, offered } = content({ refreshAnswer: () => [] });
   const manager = new PlaybackSessionManager(service);

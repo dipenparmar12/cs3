@@ -71,6 +71,14 @@ test('before playback, nothing unmeasured or merely short is refused', () => {
   assert.equal(wrongMediaBeforePlay({ sourceSeconds: 116 * 60, expectedSeconds: 120 * 60 }), null);
 });
 
+test('a notice in place of the picture is told by the sound under it, also for an episode or an unknown title', () => {
+  const notice = { sourceSeconds: 10 * 60, soundSeconds: 45 * 60 };
+  assert.match(wrongMediaBeforePlay(notice)!, /10 min notice/);
+  assert.match(wrongMediaBeforePlay({ ...notice, expectedSeconds: 45 * 60 })!, /10 min notice/);
+  assert.equal(wrongMediaBeforePlay({ sourceSeconds: 22 * 60, soundSeconds: 22 * 60 + 3 }), null);
+  assert.equal(wrongMediaBeforePlay({ sourceSeconds: 10 * 60 }), null);
+});
+
 test('the reason states both lengths', () => {
   assert.match(wrongMediaReason(45, 136 * 60), /45 s clip, not the 136 min title/);
 });

@@ -3603,6 +3603,25 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setAudioNeedsComponents(Boolean(response.needsComponents));
       conversionSession.current = response.sessionId;
 
+      /*
+       * A clip the probe already measured is skipped before it is attached, as
+       * the after-start check below would skip it a few seconds in. Only where
+       * a skip goes somewhere: without a session the after-start check says so.
+       */
+      const clip = skipRef.current
+        ? wrongMediaBeforePlay({
+            sourceSeconds: response.capability?.metadata?.durationSeconds,
+            soundSeconds: response.capability?.metadata?.soundSeconds,
+            expectedSeconds: expectedSecondsRef.current,
+          })
+        : null;
+      if (clip) {
+        sanityCheckedFor.current = streamUrl;
+        notify('That source was not the title — trying the next one', 'info');
+        skipRef.current?.(clip, 'confirmed-mismatch');
+        return;
+      }
+
       /**
        * The engine's pick, overridden by the language the viewer keeps choosing.
        *
@@ -3670,23 +3689,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (response.capability?.failure?.dead) {
         skipRef.current?.(response.capability.failure.reason, verdictForProbeFailure(response.capability.failure));
         return;
-      }
-
-      /*
-       * A clip the probe already measured is skipped before it is attached, as
-       * the after-start check below would skip it a few seconds in. Only where
-       * a skip goes somewhere: without a session the after-start check says so.
-       */
-      const clip = skipRef.current
-        ? wrongMediaBeforePlay({
-            sourceSeconds: response.capability?.metadata?.durationSeconds,
-            expectedSeconds: expectedSecondsRef.current,
-          })
-        : null;
-      if (clip) {
-        sanityCheckedFor.current = streamUrl;
-        notify('That source was not the title — trying the next one', 'info');
-        skipRef.current?.(clip, 'confirmed-mismatch');
       }
     })();
 

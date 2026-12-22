@@ -133,6 +133,26 @@ test('an open page whose site has nothing asks a few others, and Play all of the
   assert.equal(asked('providerSearch', true).length, 19, 'each of them once');
 });
 
+test('a link from a site that mostly sends something else does not end the search', async (t) => {
+  const link = { source: 'Site 1', name: 'Film 1080p', url: 'https://cdn.example/notice.m3u8', quality: 1080, type: 'M3U8' };
+  const othersAsked = async (wrong: boolean) => {
+    const { content, runtime, asked } = await app(t);
+    content.setOftenWrong((name) => wrong && name === 'Site 1');
+    void content.getSources({ ...film, mediaUrl: buildExtensionUrl('Site 1', `https://site.example/${wrong}`) }, undefined, { urgent: true, browsing: true });
+    await settle();
+    runtime.say({ id: asked('providerLoadLinks', true)[0].id, ok: true, result: { json: JSON.stringify({ ok: true, links: [link] }) } });
+    await settle();
+    for (let i = 0; i < 8; i++) {
+      for (const call of asked('providerSearch', true)) runtime.say({ id: call.id, ok: true, result: { byProvider: { [String(call.params.providers)]: JSON.stringify({ ok: true, results: [] }) } } });
+      await settle();
+    }
+    assert.equal(asked('providerLoadLinks', true).length, 1, 'the site itself is asked once');
+    return asked('providerSearch', true).length;
+  };
+  assert.equal(await othersAsked(false), 0);
+  assert.ok((await othersAsked(true)) > 7, 'and more than the first group');
+});
+
 test('with the fallback off, a site that has nothing or stays silent is the end of it', async (t) => {
   const { content, runtime, asked, datastore } = await app(t);
   datastore.setString('cs3_source_fallback', 'false', true);
