@@ -77,7 +77,7 @@ test('a guide that fails leaves the channels, and is not asked for again at once
   for (let i = 0; i < 3; i++) {
     const answer = await page(provider);
     assert.equal(answer.channels.length, 2);
-    assert.ok(!answer.guidePending);
+    assert.ok(!answer.pending);
   }
   assert.equal(asked, 1);
 });

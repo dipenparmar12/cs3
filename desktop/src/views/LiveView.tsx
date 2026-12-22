@@ -106,7 +106,7 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
   }, [kind, text, country, language, category, source, limit, attempt, setPage]);
 
   useEffect(() => {
-    if (!page?.guidePending) return;
+    if (!page?.pending) return;
     const timer = window.setTimeout(() => setAttempt((n) => n + 1), 4_000);
     return () => window.clearTimeout(timer);
   }, [page]);

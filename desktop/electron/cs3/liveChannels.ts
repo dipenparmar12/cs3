@@ -4,6 +4,10 @@ import type { LiveChannel, LiveOption, LivePage, LiveQuery } from '../../src/typ
 const plain = (text: string): string =>
   text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
+/** One channel under one name, whatever quality or note a list adds to it: `Rai 1 (1080p) [Geo-blocked]`. */
+export const channelKey = (name: string): string =>
+  plain(name.replace(/[([][^)\]]*[)\]]/g, '')).replace(/[^\p{L}\p{N}+]/gu, '') || plain(name);
+
 function count(values: Iterable<string>): LiveOption[] {
   const counts = new Map<string, number>();
   for (const value of values) if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -69,6 +73,6 @@ export function mergeLivePages(pages: LivePage[], query: LiveQuery): LivePage {
     countries: sum((page) => page.countries),
     languages: sum((page) => page.languages),
     categories: sum((page) => page.categories),
-    guidePending: pages.some((page) => page.guidePending),
+    pending: pages.some((page) => page.pending),
   };
 }

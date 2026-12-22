@@ -48,8 +48,8 @@ export interface LivePage {
   countries: LiveOption[];
   languages: LiveOption[];
   categories: LiveOption[];
-  /** The programme guide is still on its way; asking again later brings it. */
-  guidePending?: boolean;
+  /** A programme guide or a source is still being read; asking again later brings it. */
+  pending?: boolean;
   /** The source answered for, and the ones to choose from when there are several. */
   source?: string;
   sources?: Array<{ id: string; name: string }>;

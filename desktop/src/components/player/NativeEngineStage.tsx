@@ -176,7 +176,8 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   const reportSnapshot = useEffectEvent((snapshot: MpvSnapshot) => {
     onSnapshot(snapshot);
 
-    if (snapshot.state === 'error' && snapshot.error) {
+    // A late one describes the source before this, which has been left already.
+    if (snapshot.state === 'error' && snapshot.error && (!snapshot.url || snapshot.url === url)) {
       setOpenError(snapshot.error);
       onError?.(snapshot.error);
       return;

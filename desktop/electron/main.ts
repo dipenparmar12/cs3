@@ -232,6 +232,7 @@ import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
 import type { LiveQuery } from '../src/types/live';
 import { isStreamAddress } from './media/networkStream.ts';
+import { refusedLink } from './media/responseEvidence.ts';
 import type { DownloadTask } from '../src/types/download';
 import { DownloadState } from '../src/types/download';
 import type { SitePlugin } from '../src/types/plugin';
@@ -5139,14 +5140,7 @@ async function describeUnreadableSource(url: string, signal?: AbortSignal): Prom
     }
 
     if (response.status >= 400) {
-      return {
-        status: response.status,
-        dead: true,
-        reason:
-          response.status === 404 || response.status === 410
-            ? `This link no longer exists (HTTP ${response.status}). It has probably expired — try another source.`
-            : `The source refused this request (HTTP ${response.status}). The link may have expired, or need credentials this app does not have.`,
-      };
+      return refusedLink(response.status);
     }
 
     return {

@@ -32,12 +32,12 @@ cs3/
 │   ├── release/        distribution.md — signing, notarisation, release gating.
 │   ├── CHANGELOG.md    Chronological day-by-day project change log (1–2 lines per change; update every session).
 │   └── troubleshooting/
-├── repositories/       26 git submodules: vendored community extension corpus (not checked out by default).
+├── repositories/       72 git submodules: community extension sources, for reading (not checked out by default).
 │   └── _cloudstream_ref_android/   Upstream Android source, pinned at eb962b4f (tag `pre-release`; descends from a72f9e6c, the v4.8.0 commit the PRDs cite; checked 2026-10-23).
 ```
 
 - Submodules are empty in a fresh clone (including cloud/CI). Never claim you verified something against Android source unless you initialised the submodule.
-- Do not run `git submodule update --init --recursive` casually: 27 repos over SSH, usually fails without a key, uses much disk.
+- Do not run `git submodule update --init --recursive` casually: 72 repos, about 400 MB; the first 29 are over SSH, which needs a key. Without one: `git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init --depth 1 --jobs 6 <paths>`. `CuxPlug`, `Pitipitii` and `FStream` no longer answer (2026-12-23), so name the paths you want.
 - For Android questions read `docs/docs_cs3/` and the file:line citations in `docs/PRD/` first.
 - Architecture review skill: `.claude/skills/cs3-architecture-simplifier/SKILL.md` (standard, output format, anti-patterns). Read it before reviewing or refactoring.
 
@@ -256,7 +256,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 | `cs3/nativeProviders/types.ts` | `NativeProvider` interface and `cs3native://` addressing. Pure. |
 | `cs3/nativeProviders/internetArchive.ts` | About 52,000 public-domain films, documentaries and classic TV. The query form is measured, not designed (`fn:extensions`, "The native provider lane"). |
 | `cs3/nativeProviders/peerTube.ts` | Federated video via SepiaSearch. A video's files live on its **own** instance, not the search host. |
-| `cs3/nativeProviders/iptvOrg.ts` | 17,230 free-to-air live streams from the open iptv-org dataset; about 70% answer. |
+| `cs3/nativeProviders/iptvOrg.ts` | 17,230 free-to-air live streams from the open iptv-org dataset; about 70% answer. Free-TV's playlist is folded in as spare addresses and extra channels, less what iptv-org's takedown list names (`iptvIndex.ts` `addPlaylist`). |
 | `cs3/nativeProviders/radioBrowser.ts` | Radio stations from the open Radio Browser directory, asked per country, name, language and genre (300 most played). Not part of a title search. |
 | `cs3/nativeProviders/stremioAddon.ts` | Any Stremio addon, by manifest URL. `idPrefixes` is a hard constraint: an addon 500s on an id it does not speak. |
 | `cs3/nativeProviders/jellyfin.ts` | The user's own Jellyfin or Emby server. The key travels as a header, never in a URL, and never reaches the renderer. |
@@ -364,6 +364,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 | `src/utils/dropSupport.ts` | Whether a drag is something CS3 opens, from MIME types alone (all a page sees before a drop). Media, torrent and unknown-type files, or a link → overlay. Images, documents, plain text and drags started inside the app → nothing. The drop decides by file name. A dropped `http(s)` link becomes a search. Pure, tested. |
 | `src/components/player/bufferedRanges.ts` | Buffer bar draws **every** buffered range (`<video>.buffered`, or mpv `demuxer-cache-state`/`seekable-ranges` → `MpvSnapshot.bufferedRanges`); cleared on a new source or engine. Pure, tested. |
 | `electron/cs3/nativeProviders/yourChannels.ts` | What the viewer adds on the Live screen: each playlist is a native provider (`channelPlaylist.ts` reads M3U, PLS and bare lists), one address plays through `stream-address`, and `tvGuide.ts` reads the XMLTV guide a playlist names. `electron/media/networkStream.ts` is the closed list of non-web schemes, which go to mpv unmeasured and unproxied. |
+| `electron/cs3/extensionChannels.ts` | Channels of the viewer's own extensions (`TvType.Live`) on the Live screen: home-page rows read once in the background, three extensions at a time, kept 10 min. Beside other sources only the channels those lack are shown. |
 | `electron/cs3/liveChannels.ts` | One page of a channel list: country, language, category and name together, and the choices left beside them. A native provider offers its list through `live()`; `src/views/LiveView.tsx` is the screen. |
 | `src/components/player/liveState.ts` | What a broadcast allows: is it live (the playlist decides, the page only where it is silent), what can be rewound, how far behind, when to open a broken stream again (at once, 5 s, 15 s, then the channel's next stream). |
 | `src/components/player/playerOsd.ts` | One in-place indicator for keyboard volume, seek, speed and subtitle feedback; a run of seeks adds up (`+16s · 1:16 / 10:00`). Toasts are for things that happened, not for key presses. Shift+←/→ = 3 s (`FINE_SKIP_SECONDS`, mirrored in mpv's `NATIVE_KEY_BINDINGS`). Pure, tested. |

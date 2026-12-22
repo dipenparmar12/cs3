@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EVIDENCE_LIMIT, unexpectedResponse } from './responseEvidence.ts';
+import { EVIDENCE_LIMIT, unexpectedResponse, refusedInProbe } from './responseEvidence.ts';
 
 const base = new URL('https://cdn.example/video/poster.jpg');
 const hls = '#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\n0.ts\n#EXT-X-ENDLIST';
@@ -86,4 +86,15 @@ test('envelopes cannot supply executable instructions, redirect targets, duplica
     '{"data":[' + quoted + ']}', '{"manifest":' + quoted + '} trailing junk',
     JSON.stringify({ manifest: hls + ' '.repeat(EVIDENCE_LIMIT) }),
   ]) assert.match(String(await evidence(raw)), /^(unsupported|invalid)-manifest$/);
+});
+
+test('a refusal ffprobe named through our proxy is the answer; anything else is asked about', () => {
+  const said = (error: string) => refusedInProbe(error)?.status;
+  assert.equal(said('http://127.0.0.1:62046/stream/ab: Server returned 403 Forbidden (access denied)'), 403);
+  assert.match(refusedInProbe('http://127.0.0.1:1/stream/ab: Server returned 404 Not Found')!.reason, /no longer exists/);
+  // Another client may be let in where ffprobe was not, and these codes do not say which.
+  assert.equal(said('http://cdn.example/a.m3u8: Server returned 403 Forbidden (access denied)'), undefined);
+  assert.equal(said('http://127.0.0.1:1/stream/ab: Server returned 5XX Server Error reply'), undefined);
+  assert.equal(said('http://127.0.0.1:1/stream/ab: Server returned 4XX Client Error, but not one of 40{0,1,3,4}'), undefined);
+  assert.equal(refusedInProbe(undefined), null);
 });

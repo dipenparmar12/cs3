@@ -65,7 +65,8 @@ import type {
   NativeProvider,
 } from './nativeProviders/types.ts';
 import { parseNativeAddress } from './nativeProviders/types.ts';
-import { mergeLivePages } from './liveChannels.ts';
+import { channelKey, mergeLivePages } from './liveChannels.ts';
+import type { ExtensionSource, LiveSource } from './extensionChannels.ts';
 import type { LiveAdded, LivePage, LiveQuery } from '../../src/types/live.ts';
 import { describeError } from '../../src/utils/errors.ts';
 
@@ -423,7 +424,18 @@ export class NativeProviderRegistry {
 
   /** Live TV & radio is a beta the viewer turns on; until then its sources answer nothing. */
   private waitsForLive(provider: NativeProvider): boolean {
-    return Boolean(provider.liveKinds) && this.datastore.getString(LIVE_BETA_KEY, '', true) !== 'on';
+    return Boolean(provider.liveKinds) && !this.liveOn();
+  }
+
+  private liveOn(): boolean {
+    return this.datastore.getString(LIVE_BETA_KEY, '', true) === 'on';
+  }
+
+  /** The viewer's own extensions that carry channels (`cs3/extensionChannels.ts`). */
+  private extensionChannels: () => ExtensionSource[] = () => [];
+
+  public setExtensionChannels(sources: () => ExtensionSource[]): void {
+    this.extensionChannels = sources;
   }
 
   /** The enabled providers themselves, for callers that need to invoke them. */
@@ -531,11 +543,20 @@ export class NativeProviderRegistry {
 
   /** The channels or stations of every enabled source that has them, as one list. */
   public async live(query: LiveQuery, signal: AbortSignal): Promise<LivePage> {
-    const all = this.enabledProviders().filter((p) => p.live && p.liveKinds?.includes(query.kind));
+    const own = this.enabledProviders().filter(
+      (p): p is NativeProvider & LiveSource => Boolean(p.live && p.liveKinds?.includes(query.kind))
+    );
+    const extensions = query.kind === 'tv' && this.liveOn() ? this.extensionChannels() : [];
+    const all = [...own, ...extensions];
     const chosen = all.filter((p) => p.id === query.source);
-    const sources = chosen.length > 0 ? chosen : all;
-    const settled = await Promise.allSettled(sources.map((p) => p.live!(query, signal)));
+    const asked = <T extends { id: string }>(sources: T[]) =>
+      chosen.length > 0 ? sources.filter((p) => p.id === query.source) : sources;
+    // Every name is needed to tell what the extensions add to it.
+    const names = asked(extensions).length > 0 ? { ...query, limit: Infinity } : query;
+    const settled = await Promise.allSettled(asked(own).map((p) => p.live(names, signal)));
     const pages = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    const listed = new Set(pages.flatMap((page) => page.channels.map((channel) => channelKey(channel.name))));
+    pages.push(...asked(extensions).map((p) => p.live(query, listed)));
     const failure = settled.find((result) => result.status === 'rejected');
     if (pages.length === 0 && failure) throw failure.reason;
     return {

@@ -42,6 +42,7 @@ import { currentProfileId } from '../profiles/profileContext.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { redactUrl } from '../logging/redact.ts';
 import { isNetworkStream } from './networkStream.ts';
+import { refusedInProbe } from './responseEvidence.ts';
 import {
   PlaybackTelemetryStore,
   sessionTelemetry,
@@ -608,7 +609,8 @@ export class PlaybackEngine {
        * HTTP request answers it: a reported failure turned out to be a plain 404
        * while the message on screen was still speculating about codecs.
        */
-      const failure = inspection.failure ?? await this.deps.describeUnreadable(resolvedUrl, signal);
+      const failure = inspection.failure ?? refusedInProbe(inspection.error) ??
+        await this.deps.describeUnreadable(resolvedUrl, signal);
       signal?.throwIfAborted();
       this.deps.diagnostics.record({
         level: 'error',
