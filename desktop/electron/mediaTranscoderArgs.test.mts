@@ -38,10 +38,10 @@ test('the audio input reconnects after a dropped connection, like the video inpu
   const args = transcoder.buildArgs(session, 0);
   const audio = optionsBefore(args, session.audioUrl!);
   assert.ok(audio.includes('-reconnect'), `audio input options: ${audio.join(' ')}`);
-  assert.ok(audio.includes('-reconnect_streamed'));
-  assert.ok(audio.includes('-reconnect_at_eof'));
   const video = args.slice(0, args.indexOf(session.url));
   assert.ok(video.includes('-reconnect'));
+  // Either of these asks again at the end of a file, for ever (`inputOptionsFor`).
+  assert.ok(!args.includes('-reconnect_streamed') && !args.includes('-reconnect_at_eof'));
 });
 
 test('a seek is applied to both inputs, so the audio starts where the video does', () => {

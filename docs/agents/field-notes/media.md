@@ -711,6 +711,16 @@ Things that will bite:
 - **Hiding the picture is quick only once it is up.** `vid=no` answers in 13 to 50 ms on a running film
   and in 370 to 550 ms while the video window is still opening, on two builds of 0.42.0. The privacy
   check in `mpvEngine.test.mts` therefore lets 0.3 s of film pass first.
+- **ffmpeg was told to ask again at the end of every file (2026-12-22).** `-reconnect_at_eof` and
+  `-reconnect_streamed` (since 2026-08-14). From a site that ignores `Range` the second answer is the
+  whole file again. Through the real proxy, 40 ms a request, stopped after 12 s:
+
+  | Input | Both options, 9.1 | Both options, 7.1 | `-reconnect 1` only, both |
+  |---|---|---|---|
+  | playlist | never opens, 207 requests | not measured | 0.2 s, 2 requests |
+  | 20 s film, length stated | starts over, 156 downloads | starts over, 178 downloads | 0.1 to 0.4 s, 1 request |
+  | 20 s film, `Range` honoured | 0.1 s | 8.2 s | 0.1 to 0.4 s |
+  | connection cut every 600 KB | whole film | whole film, 8.8 s | whole film, 1.0 s |
 - **mpv is a child process with its own window** and is wired into `before-quit`. Without
   that it outlives the app and keeps playing with nothing left on screen to stop it.
 

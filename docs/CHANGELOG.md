@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `15:32` **fix(media)** : ffmpeg no longer asks a site again at the end of every file. From a site that ignores `Range`, a playlist opens in 0.2 s with 2 requests (never, after 207) and a 20 s film is downloaded once (156 times). It still reconnects after a drop.
 - `15:30` **fix(dependencies)** : The high-performance player installs again: mpv's own pinned release (66 MB, digest checked, also in the installer) replaces a daily build that exits 0xC0000139 on an older graphics driver. A copy that does not start is deleted, not called ready, and its film goes to the built-in player. Recommended by default: ticked in the first-run set-up, listed under Parts of the app.
 - `14:25` **feat(settings)** : Settings opens on All settings, now the first tab, at its top; the other tabs narrow it to one page, and a notice that leads to a page does so for one visit. Tabs take arrow keys, Home and End (`utils/tabKeys.ts`); page and group titles nest for screen readers. The Support strip moved from General to All settings. A 1024 px window no longer scrolls sideways.
 - `14:25` **docs(roadmap)** : Settings plan and screens (five steps), with measurements: 3 settings in the first view, 12,471 px, 9 rows that cannot be used.

@@ -31,6 +31,7 @@ import {
   detectExtensionPicky,
   detectToneMapSupport,
   hlsDemuxerOptions,
+  inputOptionsFor,
   toneMapFilters,
 } from './mediaInspector.ts';
 import { runTool } from './runTool.ts';
@@ -913,6 +914,34 @@ test('a real JPEG and a mislabeled login page are never sent to the transcoder',
     } finally {
       proxy.shutdown();
     }
+  }
+});
+
+/*
+ * "Too many requests, stop abuse": ffmpeg was told to reconnect at the end of
+ * a file, and a site that ignores `Range` answers that from the top. A film was
+ * downloaded again and again, and a playlist was asked for without ever opening.
+ */
+test('a film and a playlist are each asked for once, from a site that ignores Range', async () => {
+  const film = fs.readFileSync(synthesise('once.mkv', ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac']));
+  const dir = path.join(WORK, 'once');
+  generateHls(dir);
+  const calls: string[] = [];
+  const proxy = new MediaProxy(async source => {
+    calls.push(path.basename(source));
+    const body = source.endsWith('.mkv') ? film : fs.readFileSync(path.join(dir, path.basename(source)));
+    return new Response(body, { headers: { 'Content-Type': source.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4', 'Content-Length': String(body.length) } });
+  });
+  try {
+    for (const [name, transport] of [['film.mkv', 'progressive'], ['index.m3u8', 'hls']] as const) {
+      calls.length = 0;
+      const url = await proxy.wrap(`https://site.example/${name}`);
+      const read = await runTool(FFMPEG!, ['-v', 'error', ...inputOptionsFor(url, transport), '-i', url, '-c', 'copy', '-f', 'null', '-'], 10_000);
+      assert.ok(read.ok, `${name}: ${read.timedOut ? `still asking after ${calls.length} requests` : read.stderr}`);
+      assert.equal(calls.filter(call => call === name).length, 1);
+    }
+  } finally {
+    proxy.shutdown();
   }
 });
 
