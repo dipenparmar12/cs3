@@ -5894,7 +5894,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onEnded={() => {
             if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
           }}
-          onError={(message) => setError(message)}
+          onError={(message) => {
+            setError(message);
+            // No engine is left to try this link with, so the next link gets its turn.
+            if (!hasStartedRef.current) skipRef.current?.(message);
+          }}
           onOpenFailed={(message) => {
             if (inAppFor.current === streamUrl) setError(message);
             else forceTranscodeRef.current?.({ inApp: true, asMeasured: true });

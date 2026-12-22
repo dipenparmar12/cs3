@@ -100,6 +100,14 @@ test('a series is not the film of the same name', () => {
   assert.equal(kind(film('Fargo', 1996), { name: 'Fargo', type: TvType.TvSeries }), 'mismatch');
 });
 
+test('a live channel is found on other channel lists, never among films', () => {
+  const info = { title: 'Info', type: TvType.Live };
+  assert.equal(judgeProviderHit(info, { name: 'Info (720p)', type: TvType.Live }).kind, 'match');
+  assert.equal(judgeProviderHit(info, { name: 'Info', type: TvType.Movie }).kind, 'mismatch');
+  assert.equal(judgeProviderHit(info, { name: 'Info', type: TvType.Anime }).kind, 'mismatch');
+  assert.equal(judgeProviderHit({ title: 'One', type: TvType.Movie }, { name: 'One', type: TvType.Live }).kind, 'mismatch');
+});
+
 test('another season page is refused, the right one kept', () => {
   assert.equal(kind(show('Mirzapur', 3), { name: 'Mirzapur Season 2 (2020) Hindi', type: TvType.TvSeries }), 'mismatch');
   assert.equal(kind(show('Mirzapur', 3), { name: 'Mirzapur Season 3 (2024) Hindi', type: TvType.TvSeries }), 'match');

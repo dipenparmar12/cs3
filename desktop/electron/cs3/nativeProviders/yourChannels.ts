@@ -174,7 +174,7 @@ export class PlaylistProvider implements NativeProvider {
     const guide = await this.guide.get(AbortSignal.timeout(GUIDE_WAIT_MS)).catch((error: unknown) =>
       (error as Error)?.name === 'TimeoutError' ? 'pending' : null
     );
-    if (guide === 'pending') return { ...page, guidePending: true };
+    if (guide === 'pending') return { ...page, pending: true };
     const guideIds = new Map(entries.map((entry) => [entry.name, entry.guideId?.toLowerCase() ?? '']));
     const now = Date.now();
     return {
