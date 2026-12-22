@@ -82,6 +82,15 @@ test('queries with a trailing year still reject items from a different year', ()
   assert.deepEqual(groups[1].items.map((row) => row.year), [1984]);
 });
 
+test('words are joined whole: a name hidden across two words is not a match', () => {
+  const found = (name: string, query: string) => groupResults([item(name, 'ProviderA', { year: 2011 })], query)[0]?.id === 'matches';
+  assert.equal(found('Un Año Sin Televisión', 'Sintel'), false);
+  assert.equal(found('Spider-Man 2', 'Spiderman'), true);
+  assert.equal(found('Spiderman 2', 'Spider-Man'), true);
+  assert.equal(found('Wall E', 'Walle'), true);
+  assert.equal(found('Marvel Spider-Man Miles Morales', 'spiderman morales'), true);
+});
+
 test('compound and accented spellings match their spaced or diacritic titles', () => {
   const spider = groupResults(
     [
