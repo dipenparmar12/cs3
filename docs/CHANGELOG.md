@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `17:06` **perf(search)** : 15 providers are asked at the same time by default, not 8: of 30 asked, 20 had answered after 2.3 s instead of 5.0 to 5.6 s; 24 was no better. A saved number is kept.
+- `17:06` **fix(sources)** : An open page now names its title when it looks for sources, so an episode's page can ask other providers and Play joins its search instead of starting a second one.
 - `17:04` **feat(sources)** : When the source a title was opened from has nothing, or is silent for 8 s, three others that showed the title and three from the mix are asked together, then the rest. The open page does it before Play too: six at a time, at most 18 or 45 s, stopping at a good source; Play joins that search and lifts its limits.
 - `16:59` **perf(search)** : One steady queue in place of groups that waited for their slowest: a free place takes the next provider at once (`walkDiscovery`). A search asks 30 providers, all 30 (it stopped at about 10 when one had the title), and goes on to 90 or 45 s only while none has it. Looking for sources, known addresses get 8 s before the others are asked too.
 - `16:54` **feat(search)** : Balanced provider order, the new default: every 15 providers asked are 4 that proved reliable, 4 random, 3 that fit your languages or the kind of title, 2 that worked this week and 2 hardly tried, in a new order each search (`mixProviders`). Shuffle and Your order stay; a saved choice is kept.

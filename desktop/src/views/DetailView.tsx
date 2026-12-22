@@ -1369,6 +1369,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
   const playMediaUrl = playTarget?.mediaUrl;
   const playSeason = playTarget?.season;
   const playEpisode = playTarget?.episode;
+  // The title Play sends too: it names the search both of them share.
+  const playTitle = detail?.name;
 
   useEffect(() => {
     if (!playMediaUrl) return;
@@ -1376,11 +1378,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
       mediaUrl: playMediaUrl,
       season: playSeason,
       episode: playEpisode,
+      titleOverride: playTitle,
     });
     return () => {
       void window.cloudstream?.cancelSourcePrefetch?.();
     };
-  }, [playMediaUrl, playSeason, playEpisode]);
+  }, [playMediaUrl, playSeason, playEpisode, playTitle]);
 
   useEffect(() => {
     setPrefetch(null);
