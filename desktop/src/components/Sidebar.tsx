@@ -17,15 +17,28 @@ import {
   SlidersHorizontal,
   Trash2,
   Tv,
+  type LucideIcon,
 } from 'lucide-react';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
+import { useLiveBeta } from '../utils/useLiveBeta';
 import { useAppearance } from '../theme/AppearanceContext';
 import type { SidebarDragResult } from '../theme/appearanceModel';
 import { SidebarResizeHandle } from './SidebarResizeHandle';
 import { StreamingServicePicker } from './StreamingServicePicker';
 import appIconUrl from '../assets/app-icon.svg';
 import { Button } from './ui';
+
+interface NavItem {
+  id: ActiveTab;
+  label: string;
+  icon: LucideIcon;
+  /** A word beside the label, for a screen that is not finished. */
+  tag?: string;
+  badge?: number;
+  activity?: number;
+  warnBadge?: string;
+}
 
 /**
  * The `ott:` arm is a template literal rather than a fixed union because the
@@ -323,10 +336,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   }, [activeTab, unavailable]);
 
-  const navItems = [
+  const [live] = useLiveBeta();
+  const navItems: NavItem[] = [
     { id: 'home' as ActiveTab, label: 'Home', icon: Home },
     { id: 'search' as ActiveTab, label: 'Search', icon: Search },
-    { id: 'live' as ActiveTab, label: 'Live TV & radio', icon: Tv },
+    ...(live === 'on' ? [{ id: 'live' as ActiveTab, label: 'Live TV & radio', icon: Tv, tag: 'Beta' }] : []),
     { id: 'library' as ActiveTab, label: 'Library', icon: Film },
     { id: 'history' as ActiveTab, label: 'History', icon: History },
     { id: 'downloads' as ActiveTab, label: 'Downloads', icon: Download, badge: downloadCount },
@@ -422,7 +436,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className={isActive ? 'nav-item nav-item--active' : 'nav-item'}
               onClick={() => setActiveTab(item.id)}
               title={isCompact ? item.label : undefined}
-              aria-label={item.label}
+              aria-label={item.tag ? `${item.label}, ${item.tag}` : item.label}
               aria-current={isActive ? 'page' : undefined}
               style={{
                 display: 'flex',
@@ -482,6 +496,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Trash2 size={13} />
                 </span>
               )}
+              {item.tag && <span className="nav-badge nav-tag">{item.tag}</span>}
               {item.badge !== undefined && item.badge > 0 && (
                 <span
                   className="nav-badge"

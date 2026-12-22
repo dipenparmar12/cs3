@@ -12,6 +12,7 @@ import { HomeSettings } from '../components/settings/HomeSettings';
 import { ProviderRankingPanel } from '../components/settings/ProviderRankingPanel';
 import { NetworkSettings } from '../components/NetworkSettings';
 import { RegionsSetting } from '../components/regions/RegionSettings';
+import { LiveBetaSetting } from '../components/live/LiveBeta';
 import { SourceSearchSettings } from '../components/settings/SourceSearchSettings';
 import { SettingFold, SettingGroup, SettingRow } from '../components/settings/SettingRow';
 import {
@@ -549,6 +550,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
               <CardStatusLegend />
             </SettingFold>
           </SettingGroup>
+          <LiveBetaSetting />
         </>
       )}
 

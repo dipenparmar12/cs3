@@ -73,6 +73,8 @@ const log = getLogger().child('provider', { component: 'native' });
 
 const DISABLED_KEY = 'cs3_disabled_native_providers';
 const ADULT_KEY = 'cs3_adult_content_enabled';
+const LIVE_BETA_KEY = 'live_beta';
+const LIVE_BETA_OFF = 'Live TV & radio is a beta. Turn it on in Settings → General.';
 const ADDONS_KEY = 'cs3_stremio_addons';
 const PLAYLISTS_KEY = 'cs3_playlists';
 const SERVERS_KEY = 'cs3_media_servers';
@@ -409,7 +411,7 @@ export class NativeProviderRegistry {
     const offServices = new Set([...this.switchedOffServices(), ...(this.serviceGate?.() ?? [])]);
     return this.all()
       .filter((p) => !off.has(p.id))
-      .filter((p) => !this.heldOffByDefault(p))
+      .filter((p) => !this.heldOffByDefault(p) && !this.waitsForLive(p))
       .filter((p) => {
         const service = serviceOf(p.name);
         return !service || !offServices.has(service);
@@ -417,6 +419,11 @@ export class NativeProviderRegistry {
       .filter((p) => allowAdult || !p.adult)
       .filter((p) => !p.requiresConfig)
       .map((p) => p.name);
+  }
+
+  /** Live TV & radio is a beta the viewer turns on; until then its sources answer nothing. */
+  private waitsForLive(provider: NativeProvider): boolean {
+    return Boolean(provider.liveKinds) && this.datastore.getString(LIVE_BETA_KEY, '', true) !== 'on';
   }
 
   /** The enabled providers themselves, for callers that need to invoke them. */
@@ -470,9 +477,11 @@ export class NativeProviderRegistry {
         adult: Boolean(p.adult),
         requiresConfig: Boolean(p.requiresConfig),
         enabled,
-        effectivelyEnabled: enabled && !blockedByAdult && !p.requiresConfig,
+        effectivelyEnabled: enabled && !blockedByAdult && !p.requiresConfig && !this.waitsForLive(p),
         unavailableReason: heldOff
           ? defaultOffReason(defaultOffPlatform(p.name, p.id))
+          : this.waitsForLive(p)
+          ? LIVE_BETA_OFF
           : blockedByAdult
           ? 'Adult content is turned off in Settings.'
           : p.requiresConfig
@@ -570,6 +579,7 @@ export class NativeProviderRegistry {
     if (this.disabled.has(provider.id) || this.heldOffByDefault(provider)) {
       return `${provider.name} is switched off. Turn it on under Extensions → Built-in sources.`;
     }
+    if (this.waitsForLive(provider)) return LIVE_BETA_OFF;
     if (provider.adult && !this.adultAllowed()) {
       return `${provider.name} carries adult content, which is turned off in Settings.`;
     }
