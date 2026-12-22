@@ -185,6 +185,8 @@ Now in the [provider search plan](./2026-12-22-provider-search-plan.md), with a 
 - Ticks survive a search, a fold and a region change.
 - It works with the keyboard alone, and the controls fit one row at 1024 px.
 
+**Built 2026-12-23.** `narrowReview`, `selectable` and `setTicked` in `regionReviewModel.ts`. Run on a new profile at 1024 px: opened, searched, "Select all 2 shown" ticked by keys alone; a row ticked under "Not selected" stays where it is until the filter changes. Opening the list scrolls it to the top of the dialog. The dialog is left by "Not now" or "Continue" only: Escape or a click beside it would have answered for the viewer.
+
 ### 4.7 One Extensions tab
 
 The [wireframes](./2026-12-22-extensions-wireframes.md) are the specification. The joined list already exists (`buildInventory` in `inventoryView.ts`) and Installed already shows every repository from it, so this is mostly screen work. Steps, each shippable:

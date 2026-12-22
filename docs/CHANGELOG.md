@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `01:38` **feat(onboarding)** : the first-run extension list has a search, a filter, one tick for all that is shown, and languages that fold.
 - `01:34` **fix(player)** : a link its server refuses is left at once instead of after up to 12 s, and the next link is tried when mpv was the last player to fail.
 - `01:34` **feat(live)** : channels from your installed extensions are on the Live screen, and Free-TV's list joins the built-in one; a channel that fails is looked for on your other channel lists, never among films.
 - `01:02` **feat(library)** : one film saved from several providers is one card, with every language and quality to pick from; the player's Save menu lists them all.

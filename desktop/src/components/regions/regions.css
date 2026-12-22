@@ -230,6 +230,16 @@
   color: var(--text-muted);
 }
 
+/* The first-run questions are left by a choice, so there is nothing for a close button to do. */
+.region-onboarding .ui-dialog__close { display: none; }
+
+/* One row: search, filter, and "Expand all" at the far end. */
+.region-review__tools { display: flex; align-items: center; gap: 0.5rem; }
+.region-review__tools > :first-child { flex: 1 1 14rem; min-width: 0; max-width: 22rem; }
+.region-review__filter { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.region-review__filter-menu { max-height: 20rem; overflow-y: auto; }
+.region-review__expand { margin-left: auto; white-space: nowrap; }
+
 /* Scrolls on its own, so the dialog's footer stays in reach. */
 .region-review__body {
   display: flex;
@@ -250,7 +260,7 @@
   position: sticky;
   top: -0.6rem;
   padding: 0.15rem 0;
-  background: var(--bg-card);
+  background: var(--surface-overlay);
   z-index: 1;
 }
 .region-review__group-label { display: inline-flex; align-items: baseline; gap: 0.45rem; font-weight: 600; font-size: 0.82rem; }
