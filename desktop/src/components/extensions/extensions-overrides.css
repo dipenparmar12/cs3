@@ -149,3 +149,45 @@
 .ext-inspector__title .facet-glyph { align-self: center; }
 .ext-inspector__status { border: 1px solid var(--border-subtle, var(--border-color)); border-radius: var(--radius-md, 10px); padding: 0.55rem 0.65rem 0.55rem 0.8rem; }
 .ext-chip--icon { display: inline-flex; align-items: center; gap: 0.3rem; }
+
+/* ---- Repository drill-down ------------------------------------------------ */
+/* A count that opens what it counts: it keeps reading as a number (tabular, the
+   cell's own colour) and shows it opens on hover and focus. */
+.ext-count-link {
+  padding: 0 0.15rem; margin: 0 -0.15rem; border: none; border-radius: var(--radius-sm, 6px); background: none;
+  color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer;
+  text-decoration: underline dotted var(--text-subtle); text-underline-offset: 3px;
+}
+.ext-count-link:hover { color: var(--accent-light); text-decoration: underline solid; }
+.ext-count-link:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+
+/* A row only listed by its repository (not installed) reads a step quieter than an installed one. */
+.ext-row--listed .dt__open, .ext-row--listed .dt__title-text { font-weight: 500; color: var(--text-muted); }
+
+/* The dialog keeps one height while its table filters, so the frame never jumps;
+   the table scrolls inside it. With details open, they sit beside the table. */
+.ext-drill .ui-dialog__body { overflow: hidden; gap: 0.6rem; }
+.ext-drill__title { display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.ext-drill__bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.ext-drill__count { margin-left: 0.3rem; font-variant-numeric: tabular-nums; color: var(--text-subtle); font-weight: 500; }
+.ext-view-switch button[aria-pressed="true"] .ext-drill__count { color: var(--text-muted); }
+.ext-view-switch button:disabled { opacity: 0.5; cursor: default; }
+.ext-drill__switch { display: inline-flex; align-items: center; }
+.ext-drill__main {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem;
+  height: min(62vh, 640px); min-height: 18rem;
+}
+.ext-drill__main--details { grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem); }
+.ext-drill__table { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ext-drill__details { min-width: 0; min-height: 0; display: flex; animation: ext-pane-in 160ms ease-out; }
+.ext-drill__details > .ext-inspector { flex: 1; box-shadow: none; }
+@keyframes ext-pane-in { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
+:root[data-motion="reduced"] .ext-drill__details { animation-name: ui-fade-in !important; animation-duration: 140ms !important; }
+@media (max-width: 900px) {
+  .ext-drill__main--details { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+/* Details in a dialog: the dialog's heading and close button stand in for the panel's frame. */
+.ext-details-dialog .ui-dialog__body { padding-top: 0; }
+.ext-inspector--dialog { height: auto; max-height: none; overflow: visible; padding: 0; border: none; background: transparent; box-shadow: none; }
+.ext-inspector--dialog .ext-inspector__nav { min-height: 0; }

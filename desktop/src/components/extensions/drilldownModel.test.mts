@@ -1,0 +1,229 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { buildInventory } from './inventoryView.ts';
+import {
+  canOpenRepository,
+  drilldownCounts,
+  extensionFacts,
+  extensionLinesFor,
+  extensionStatus,
+  heldOffNote,
+  listingForRow,
+  planExtensionBulk,
+  planProviderBulk,
+  providerLinesFor,
+  providerStatus,
+  readDetailsPlacement,
+  readInstalledView,
+} from './drilldownModel.ts';
+import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin.ts';
+
+const REPO_URL = 'https://raw.githubusercontent.com/owner/repo-a/main/plugins.json';
+
+function plugin(name: string, patch: Partial<SitePlugin> = {}): SitePlugin {
+  return { url: `https://example.test/${name}.cs3`, status: 1, version: 2, name, internalName: name, ...patch } as SitePlugin;
+}
+
+function tree(patch: Partial<ProviderTreeRepository> = {}): ProviderTreeRepository[] {
+  return [
+    {
+      url: REPO_URL,
+      name: 'Repo A',
+      extensions: [
+        {
+          internalName: 'AnimeExt',
+          name: 'Anime Ext',
+          language: 'en',
+          providers: [
+            { name: 'Gogo', supportedTypes: ['Anime'], enabled: true, effectivelyEnabled: true },
+            { name: 'Zoro', supportedTypes: ['Anime'], enabled: false, effectivelyEnabled: false },
+          ],
+        },
+        { internalName: 'OffExt', name: 'Off Ext', enabled: false, providers: [{ name: 'Quiet', supportedTypes: [], enabled: true, effectivelyEnabled: false }] },
+        { internalName: 'BrokenExt', name: 'Broken Ext', providers: [], unavailableReason: 'failed to load' },
+      ],
+      ...patch,
+    },
+  ];
+}
+
+function rowsFor(repositories: ProviderTreeRepository[], listings?: Map<string, SitePlugin[] | null>) {
+  return buildInventory({
+    tree: repositories,
+    official: [],
+    installedRepositories: [REPO_URL],
+    installedNames: new Set(repositories.flatMap((r) => r.extensions.map((e) => e.internalName))),
+    listings,
+    adultAllowed: true,
+    filters: { query: '', tags: new Set(), languages: new Set(), categories: new Set(), status: 'all', includeUnavailable: true },
+  }).repositories;
+}
+
+test('installed view: repositories unless the viewer chose extensions', () => {
+  assert.equal(readInstalledView(null), 'repositories', 'never chose');
+  assert.equal(readInstalledView(''), 'repositories');
+  assert.equal(readInstalledView('cards'), 'repositories', 'a value this build does not know');
+  assert.equal(readInstalledView('extensions'), 'extensions', 'a saved choice is kept');
+  assert.equal(readInstalledView('repositories'), 'repositories');
+});
+
+test('details open in the side panel unless the viewer chose a dialog', () => {
+  assert.equal(readDetailsPlacement(null), 'panel');
+  assert.equal(readDetailsPlacement('sheet'), 'panel');
+  assert.equal(readDetailsPlacement('dialog'), 'dialog');
+});
+
+test('a repository with nothing installed and no list has nothing to open', () => {
+  const [row] = rowsFor(tree({ extensions: [] }));
+  assert.deepEqual(extensionLinesFor([row]), [], 'vacuous: no lines');
+  assert.deepEqual(providerLinesFor([row]), []);
+  assert.equal(canOpenRepository(row, undefined), false);
+  assert.equal(canOpenRepository(row, []), false, 'an empty list opens onto nothing either');
+  assert.equal(canOpenRepository(row, [plugin('New')]), true, 'a list with something in it does');
+});
+
+test('installed lines come first, then what the list offers that is not installed, once each', () => {
+  const [row] = rowsFor(tree());
+  const listing = [plugin('AnimeExt'), plugin('NewExt'), plugin('ElsewhereExt'), plugin('NewExt')];
+  const lines = extensionLinesFor([row], {
+    listing,
+    installedNames: new Set(['AnimeExt', 'OffExt', 'BrokenExt', 'ElsewhereExt']),
+    leftOut: new Set(['NewExt']),
+  });
+  assert.deepEqual(
+    lines.map((l) => extensionFacts(l).internalName),
+    ['AnimeExt', 'OffExt', 'BrokenExt', 'NewExt'],
+    'installed in tree order; a listed one installed from another repository is not offered again; no duplicates'
+  );
+  const listed = lines[3];
+  assert.equal(listed.entry, null);
+  assert.equal(listed.plugin?.name, 'NewExt');
+  assert.equal(extensionStatus(listed), 'Left out', 'the viewer left it out of bulk installs');
+  assert.equal(extensionFacts(listed).version, 2, 'facts come from the list when nothing is installed');
+});
+
+test('a listing is only merged into one repository at a time', () => {
+  const rows = rowsFor([...tree(), { url: 'https://example.test/b.json', name: 'Repo B', extensions: [] }]);
+  const lines = extensionLinesFor(rows, { listing: [plugin('NewExt')] });
+  assert.equal(lines.some((l) => l.entry === null), false, 'a list belongs to one repository; across several it would be misfiled');
+});
+
+test('adult-only extensions are not offered while adult content is off', () => {
+  const [row] = rowsFor(tree());
+  const lines = extensionLinesFor([row], { listing: [plugin('Nsfw', { tvTypes: ['NSFW'] as never })], adultAllowed: false });
+  assert.equal(lines.some((l) => l.entry === null), false);
+});
+
+test('an extension status explains a switch that looks on but asks nothing', () => {
+  const [row] = rowsFor(tree());
+  const byName = new Map(extensionLinesFor([row]).map((l) => [extensionFacts(l).internalName, l]));
+  assert.equal(extensionStatus(byName.get('AnimeExt')!), 'On');
+  assert.equal(extensionStatus(byName.get('OffExt')!), 'Off');
+  assert.equal(extensionStatus(byName.get('BrokenExt')!), 'Unavailable');
+  const [offRow] = rowsFor(tree({ enabled: false } as Partial<ProviderTreeRepository>));
+  assert.equal(offRow.installedRepository?.enabled, false);
+  const anime = extensionLinesFor([offRow]).find((l) => extensionFacts(l).internalName === 'AnimeExt')!;
+  assert.equal(extensionStatus(anime), 'Repository off');
+});
+
+test('sources: every one under a repository, or one extension\'s, with the switch above them named', () => {
+  const [row] = rowsFor(tree());
+  const all = providerLinesFor([row]);
+  assert.deepEqual(all.map((l) => l.provider.name), ['Gogo', 'Zoro', 'Quiet']);
+  assert.deepEqual(providerLinesFor([row], 'AnimeExt').map((l) => l.provider.name), ['Gogo', 'Zoro']);
+  assert.deepEqual(providerLinesFor([row], 'Missing'), [], 'an extension that is gone has no sources');
+  const status = Object.fromEntries(all.map((l) => [l.provider.name, providerStatus(l)]));
+  assert.deepEqual(status, { Gogo: 'On', Zoro: 'Off', Quiet: 'Extension off' });
+  assert.equal(new Set(all.map((l) => l.key)).size, all.length, 'keys are unique');
+});
+
+test('the drill-down repeats the counts of the cell that opened it', () => {
+  const listing = [plugin('AnimeExt'), plugin('OffExt'), plugin('BrokenExt'), plugin('NewExt')];
+  const [row] = rowsFor(tree(), new Map([[REPO_URL, listing]]));
+  const counts = drilldownCounts(row, listing);
+  assert.equal(counts.installed, row.installedCount);
+  assert.equal(counts.listed, row.listedCount);
+  assert.equal(counts.sourcesOn, row.enabledProviderCount);
+  assert.equal(counts.sources, row.providerCount);
+  assert.equal(listingForRow(row, new Map([[REPO_URL, listing]])), listing, 'found under the address it is fetched from');
+  assert.equal(listingForRow(row, new Map()), undefined, 'never read is not the same as empty');
+  assert.equal(listingForRow(row, new Map([[REPO_URL, null]])), null);
+});
+
+test('video platforms off by default: bulk Install and Turn on pass them by, their own row does not', () => {
+  const youtube = {
+    internalName: 'YoutubeProvider',
+    name: 'YouTube',
+    enabled: false,
+    defaultOff: 'Off by default (YouTube). Turn it on to include it in search.',
+    providers: [
+      { name: 'YouTube', supportedTypes: [], enabled: false, effectivelyEnabled: false, defaultOff: 'Off by default (YouTube).' },
+    ],
+  };
+  const [row] = rowsFor(tree({ extensions: [...tree()[0].extensions, youtube] } as Partial<ProviderTreeRepository>));
+  const listing = [plugin('NewExt'), plugin('DailymotionProvider', { name: 'Dailymotion' }), plugin('PeerTube')];
+
+  const none = extensionLinesFor([row], { listing });
+  const byName = new Map(none.map((l) => [extensionFacts(l).internalName, l]));
+  assert.equal(extensionStatus(byName.get('YoutubeProvider')!), 'Off by default', 'installed: the tree says so');
+  assert.equal(extensionStatus(byName.get('DailymotionProvider')!), 'Off by default', 'listed: decided by name');
+  assert.equal(extensionStatus(byName.get('PeerTube')!), 'Off by default');
+  assert.equal(extensionStatus(byName.get('NewExt')!), 'Not installed');
+
+  const plan = planExtensionBulk(none);
+  assert.deepEqual(plan.install.map((l) => extensionFacts(l).internalName), ['NewExt'], 'bulk Install leaves the platforms out');
+  assert.deepEqual(plan.turnOn, ['OffExt'], 'bulk Turn on passes YouTube by; the viewer\'s own off extension still comes on');
+  assert.equal(plan.heldOff, 3);
+  assert.match(heldOffNote(plan.heldOff), /3 video platforms stay off/);
+  assert.match(heldOffNote(1), /^1 video platform stays off/);
+
+  const allowed = extensionLinesFor([row], { listing, defaultOffAllowed: new Set(['ext:PeerTube']) });
+  assert.equal(
+    extensionStatus(allowed.find((l) => extensionFacts(l).internalName === 'PeerTube')!),
+    'Not installed',
+    'one the viewer turned on is an ordinary row again'
+  );
+  assert.deepEqual(planExtensionBulk([]), { install: [], turnOn: [], turnOff: [], heldOff: 0 }, 'vacuous');
+
+  const sources = providerLinesFor([row]);
+  const yt = sources.find((l) => l.provider.name === 'YouTube')!;
+  assert.equal(providerStatus(yt), 'Off by default');
+  const sourcePlan = planProviderBulk(sources);
+  assert.deepEqual(sourcePlan.turnOn, ['Zoro'], 'bulk Turn on passes the platform\'s source by');
+  assert.equal(sourcePlan.heldOff, 1);
+});
+
+/*
+ * Wiring pinned by reading the source (tests here run under plain Node, no
+ * JSX). Each was checked to fail with the change reverted.
+ */
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('the tables\' shared actions only change with the data a row draws from', () => {
+  const screen = read('./ExtensionsScreen.tsx');
+  // A new object every render rebuilt every table's columns, and each table re-scrolled to its revealed row.
+  assert.match(screen, /const tableActions = useMemo<ExtensionTableActions>\(/);
+  assert.match(screen, /handlersRef\.current = tableHandlers;/);
+  const deps = screen.slice(screen.indexOf('const tableActions = useMemo'), screen.indexOf('const drillRow ='));
+  assert.doesNotMatch(deps, /\[[^\]]*jobs\.snapshot[^\]]*\]\s*\);/, 'job progress must not rebuild the columns');
+});
+
+test('dialogs: only the newest answers Escape, and an open menu inside one closes first', () => {
+  const dialog = read('../ui/Dialog.tsx');
+  assert.match(dialog, /if \(!isTopDialog\(token\)\) return;/, 'a confirmation over the drill-down closes alone');
+  assert.match(dialog, /querySelector\('\[data-popover\]'\)\) return;/, 'a column menu inside a dialog closes alone');
+  assert.match(dialog, /\(escape\.current \?\? close\.current\)\(\)/, 'the drill-down closes its details pane first');
+});
+
+test('the details pane inside a dialog leaves Escape to the dialog', () => {
+  const inspector = read('./EntityInspector.tsx');
+  assert.match(inspector, /if \(placement !== 'panel'\) return;/);
+});
+
+test('a repository list that lands after the tree updates the counts it feeds', () => {
+  const screen = read('./ExtensionsScreen.tsx');
+  // The listings map is filled in place; keyed on its identity alone, "2 of 4" stayed "2" until the next refresh.
+  const inventory = screen.slice(screen.indexOf('const inventoryAll = useMemo'), screen.indexOf('const inventoryRef'));
+  assert.match(inventory, /catalogListings, listingsSize,/);
+});
