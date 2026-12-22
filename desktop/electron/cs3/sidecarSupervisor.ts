@@ -43,11 +43,20 @@ const CALL_TIMEOUT_MS = 60_000;
  */
 export type HostCallHandler = (
   method: string,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  call: CallScope
 ) => Promise<unknown>;
 
+/** Who waits for a call. What the runtime asks for while serving it inherits this. */
+export interface CallScope {
+  /** A viewer does, so it goes ahead of the app's own work. */
+  urgent?: boolean;
+  /** Nobody does any more once this is aborted: the call is stopped. */
+  signal?: AbortSignal;
+}
+
 /** One pending JSON-RPC call. */
-interface Pending {
+interface Pending extends CallScope {
   resolve: (value: RpcResult) => void;
   timer: NodeJS.Timeout;
   method: string;
@@ -570,7 +579,8 @@ export class SidecarSupervisor {
     }
 
     try {
-      const result = await handler(method, params);
+      const { urgent, signal } = this.pending.get(String(params.forCall)) ?? {};
+      const result = await handler(method, params, { urgent, signal });
       reply((result ?? { ok: false, error: `${method} produced no answer.` }) as Record<string, unknown>);
     } catch (error) {
       reply({ ok: false, error: describeError(error) });
@@ -602,8 +612,15 @@ export class SidecarSupervisor {
     method: string,
     params: Record<string, unknown> = {},
     timeoutMs = CALL_TIMEOUT_MS,
-    options: { onPart?: (json: string) => void } = {}
+    options: CallScope & { onPart?: (json: string) => void } = {}
   ): Promise<RpcResult> {
+    const { onPart, urgent, signal } = options;
+    const cancelled: RpcResult = {
+      ok: false,
+      errorKind: 'CANCELLED',
+      error: `${method} was cancelled: nobody was waiting for it any more.`,
+    };
+    if (signal?.aborted) return cancelled;
     if (!this.proc || this.proc.killed) {
       return {
         ok: false,
@@ -613,9 +630,24 @@ export class SidecarSupervisor {
     }
 
     const id = String(this.nextId++);
-    const payload = `${JSON.stringify({ id, method, params: { ...params, timeoutMs } })}\n`;
+    const payload = `${JSON.stringify({ id, method, params: { ...params, timeoutMs, urgent } })}\n`;
 
-    return new Promise<RpcResult>((resolve) => {
+    return new Promise<RpcResult>((settle) => {
+      const resolve = (result: RpcResult) => {
+        signal?.removeEventListener('abort', stop);
+        settle(result);
+      };
+      // The answer comes now; the runtime is told so it lets go of the site.
+      const stop = () => {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        try {
+          this.proc?.stdin.write(`${JSON.stringify({ method: 'cancel', params: { id } })}\n`);
+        } catch {
+          // Gone already, and the call with it.
+        }
+        resolve(cancelled);
+      };
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve({
@@ -627,7 +659,8 @@ export class SidecarSupervisor {
       // The host waits slightly longer than the sidecar's own deadline so a
       // clean in-process timeout, which names the plugin, wins the race.
 
-      this.pending.set(id, { resolve, timer, method, onPart: options.onPart });
+      this.pending.set(id, { resolve, timer, method, onPart, urgent, signal });
+      signal?.addEventListener('abort', stop, { once: true });
 
       try {
         this.proc!.stdin.write(payload);

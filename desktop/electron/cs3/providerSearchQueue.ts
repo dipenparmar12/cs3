@@ -28,6 +28,8 @@ export class ProviderSearchQueue {
       enabled?: (name: string) => boolean;
       /** True while the caller is the search on screen; read at every request. */
       front?: () => boolean;
+      /** The open title's own search: it waits for no other. */
+      urgent?: boolean;
     },
     search: (name: string, signal: AbortSignal) => Promise<ProviderSearchOutcome | null>,
     onProvider: (answer: ProviderSearchOutcome) => void | Promise<void>,
@@ -45,7 +47,7 @@ export class ProviderSearchQueue {
           key, '', () => true,
           (_, sharedSignal) => this.slots.run('search', async () =>
             sharedSignal.aborted || !current() ? null : search(name, sharedSignal),
-          { front: context.front?.() ?? false }),
+          { front: context.front?.() ?? false, urgent: context.urgent }),
           { signal },
         );
         if (answer && !signal?.aborted && current()) await onProvider(answer);

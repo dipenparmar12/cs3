@@ -31,7 +31,7 @@ import { fetchBuffer, fetchJson } from './torrent/http';
 import type { DatastoreManager } from './datastore';
 import { DisabledSet } from './util/disabledSet';
 import { DefaultOffAllowance } from './cs3/defaultOffAllowance.ts';
-import { SidecarSupervisor } from './cs3/sidecarSupervisor';
+import { SidecarSupervisor, type CallScope } from './cs3/sidecarSupervisor';
 import type { SandboxStatus } from './cs3/extensionSandbox.ts';
 import { isTransportFailure, providerLatencyMs, type RpcResult } from './cs3/rpcResult.ts';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
@@ -3879,7 +3879,7 @@ export class PluginManager {
     only: string[] | undefined,
     onProvider: (outcome: ProviderSearchOutcome) => void | Promise<void>,
     signal?: AbortSignal,
-    options: { ignoreCooldown?: boolean; ranked?: boolean; front?: () => boolean } = {}
+    options: { ignoreCooldown?: boolean; ranked?: boolean; front?: () => boolean; urgent?: boolean } = {}
   ): Promise<void> {
     this.ensureProvidersLoaded();
     if (signal?.aborted) return;
@@ -3921,9 +3921,10 @@ export class PluginManager {
           revision: (name) => this.providerRevision(name),
           enabled: (name) => this.isProviderEnabled(name),
           front: options.front,
+          urgent: options.urgent,
         },
         async (name, sharedSignal) => {
-          const outcome = await this.searchOne(query, name);
+          const outcome = await this.searchOne(query, name, { urgent: options.urgent, signal: sharedSignal });
           if (outcome && !sharedSignal.aborted) this.cooldown.record(name, outcome.error);
           return outcome;
         },
@@ -3967,8 +3968,8 @@ export class PluginManager {
     };
   }
 
-  /** One provider's answer, as an outcome rather than a throw. */
-  private async searchOne(query: string, name: string): Promise<ProviderSearchOutcome | null> {
+  /** One provider's answer, as an outcome rather than a throw. Null when it was stopped. */
+  private async searchOne(query: string, name: string, call: CallScope): Promise<ProviderSearchOutcome | null> {
     const started = Date.now();
     /**
      * Loaded now, if it is not already — this is where the cost is paid.
@@ -3985,7 +3986,8 @@ export class PluginManager {
      */
     await this.ensureProviderActive(name);
     if (!this.isProviderEnabled(name)) return null;
-    const response = await this.providerCall(name, 'providerSearch', { query, providers: [name] });
+    const response = await this.providerCall(name, 'providerSearch', { query, providers: [name] }, call);
+    if (call.signal?.aborted) return null;
     const latencyMs = providerLatencyMs(started, response);
 
     if (!response.ok) {
@@ -4503,18 +4505,24 @@ export class PluginManager {
    *   what the viewer asked for. What a guess must never do is move a score.
    * @param options.onLinks
    *   Gets the links found so far, while the site is still being asked.
+   * @param options.signal
+   *   Stops the request once every caller of it has given up; what the site
+   *   had given by then is the answer.
    */
   public async loadLinksDetailed(
     url: string,
-    options: { speculative?: boolean; onLinks?: (links: ExtractorLink[]) => void } = {}
+    options: CallScope & { speculative?: boolean; onLinks?: (links: ExtractorLink[]) => void } = {}
   ): Promise<{ links: ExtractorLink[]; diagnosis?: SourceDiagnosis }> {
     // One provider request per handle at a time (Content Validation PRD
     // Phase 4): the detail page's prefetch and a Play press, or two episodes'
     // walks, ask for the same links within seconds, and each extra call is one
     // more chance of a rate limit. Callers get their own copy of the list.
-    const key = `${options.speculative === true ? 's' : 'f'}|${url}`;
+    const { speculative = false, urgent = !speculative } = options;
+    const key = `${speculative ? 's' : 'f'}|${url}`;
     const result = await this.linksInFlight.run(
-      key, '', () => true, (emit) => this.loadLinksOnce(url, options.speculative === true, emit), { onProgress: options.onLinks }
+      key, '', () => true,
+      (emit, signal) => this.loadLinksOnce(url, speculative, emit, { urgent, signal }),
+      { onProgress: options.onLinks, signal: options.signal }
     );
     return { ...result, links: [...result.links] };
   }
@@ -4533,14 +4541,14 @@ export class PluginManager {
     provider: string,
     method: string,
     params: Record<string, unknown>,
-    options: { urgent?: boolean; onPart?: (json: string) => void } = {}
+    options: CallScope & { onPart?: (json: string) => void } = {}
   ): Promise<RpcResult> {
     const asked = Date.now();
     return this.providerSlots.run(
       provider,
       async () => {
         const waited = Date.now() - asked;
-        const response = await this.sidecar.call(method, params, PROVIDER_CALL_TIMEOUT_MS, { onPart: options.onPart });
+        const response = await this.sidecar.call(method, params, PROVIDER_CALL_TIMEOUT_MS, options);
         return waited > 0 ? { ...response, queuedMs: (response.queuedMs ?? 0) + waited } : response;
       },
       options
@@ -4550,7 +4558,8 @@ export class PluginManager {
   private async loadLinksOnce(
     url: string,
     speculative: boolean,
-    onLinks: (links: ExtractorLink[]) => void
+    onLinks: (links: ExtractorLink[]) => void,
+    call: CallScope
   ): Promise<{ links: ExtractorLink[]; diagnosis?: SourceDiagnosis }> {
     const ref = parseExtensionUrl(url);
     if (!ref) {
@@ -4575,7 +4584,7 @@ export class PluginManager {
       'providerLoadLinks',
       { provider: ref.provider, data: ref.target, stream: true },
       {
-        urgent: !speculative,
+        ...call,
         onPart: (json) => {
           const link = safeParse(json);
           if (link) found.add(link);
@@ -4673,6 +4682,8 @@ export class PluginManager {
     if (!parsed?.ok && found.links.length > 0) {
       return some(found.links, `, then: ${response.error ?? parsed?.error ?? 'no answer'}`);
     }
+    // Stopped before it gave any: that says nothing about the site.
+    if (call.signal?.aborted) return { links: [] };
 
     if (!response.ok) {
       const error = response.error ?? 'The extension runtime did not answer.';

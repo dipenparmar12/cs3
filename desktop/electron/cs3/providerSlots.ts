@@ -13,13 +13,30 @@
  */
 export const DEFAULT_PROVIDER_SLOTS = 4;
 
+interface Waiter {
+  start: () => void;
+  urgent: boolean;
+  /** Ahead of every ordinary waiter: urgent, or `front`. */
+  ahead: boolean;
+}
+
 export class ProviderSlots {
   private readonly active = new Map<string, number>();
-  private readonly waiting = new Map<string, Array<() => void>>();
+  private readonly waiting = new Map<string, Waiter[]>();
   private readonly limit: () => number;
+  private readonly extra: number;
 
-  constructor(limit: number | (() => number) = DEFAULT_PROVIDER_SLOTS) {
+  /**
+   * `extra` is how far over the limit urgent work may go. Past that it waits
+   * too, ahead of the rest: one title can ask for a dozen browser pages.
+   */
+  constructor(limit: number | (() => number) = DEFAULT_PROVIDER_SLOTS, extra = Infinity) {
     this.limit = typeof limit === 'number' ? () => limit : limit;
+    this.extra = extra;
+  }
+
+  private room(urgent: boolean): number {
+    return this.limit() + (urgent ? this.extra : 0);
   }
 
   /**
@@ -28,19 +45,16 @@ export class ProviderSlots {
    * Front waiters keep their own order among themselves.
    */
   async run<T>(provider: string, work: () => Promise<T>, options: { urgent?: boolean; front?: boolean } = {}): Promise<T> {
-    if (options.urgent || this.inFlight(provider) < this.limit()) {
+    const urgent = Boolean(options.urgent);
+    if (this.inFlight(provider) < this.room(urgent)) {
       this.active.set(provider, this.inFlight(provider) + 1);
     } else {
       // Resolved by `release`, which has already counted this caller in.
-      await new Promise<void>((granted) => {
+      await new Promise<void>((start) => {
         const queue = this.waiting.get(provider) ?? [];
-        const entry = Object.assign(granted, { front: Boolean(options.front) });
-        if (entry.front) {
-          const at = queue.findIndex((waiter) => !(waiter as { front?: boolean }).front);
-          queue.splice(at === -1 ? queue.length : at, 0, entry);
-        } else {
-          queue.push(entry);
-        }
+        const entry = { start, urgent, ahead: urgent || Boolean(options.front) };
+        const at = entry.ahead ? queue.findIndex((waiter) => !waiter.ahead) : -1;
+        queue.splice(at === -1 ? queue.length : at, 0, entry);
         this.waiting.set(provider, queue);
       });
     }
@@ -62,10 +76,9 @@ export class ProviderSlots {
   private release(provider: string): void {
     let count = this.inFlight(provider) - 1;
     const queue = this.waiting.get(provider);
-    const limit = this.limit();
-    while (queue?.length && count < limit) {
+    while (queue?.length && count < this.room(queue[0].urgent)) {
       count++;
-      queue.shift()!();
+      queue.shift()!.start();
     }
     if (!queue?.length) this.waiting.delete(provider);
     if (count > 0) this.active.set(provider, count);

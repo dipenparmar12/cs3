@@ -36,6 +36,22 @@ test('prefetch publishes only scope-checked counts and never widens or sends raw
   assert.ok(states.every((state) => !('sources' in state)));
 });
 
+test('the open page is waited for; the next episode is not, yet', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const urgent: unknown[] = [];
+  const prefetch = new SourcePrefetcher({
+    getSources: async (_query: SourceQuery, _progress: unknown, options: { urgent?: boolean }) => {
+      urgent.push(options.urgent);
+      return { sources: [] };
+    },
+  } as unknown as ContentService, enabled);
+  prefetch.schedule(request);
+  t.mock.timers.tick(1500);
+  prefetch.schedule({ ...request, episode: 3, background: true });
+  t.mock.timers.tick(1500);
+  assert.deepEqual(urgent, [true, false]);
+});
+
 test('a cancelled run cannot clear a newer prefetch for the same episode', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const states: PrefetchState[] = [];

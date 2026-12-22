@@ -21,6 +21,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkPlayList
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.PlayListItem
 import java.util.function.Consumer
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -76,7 +77,8 @@ object ProviderBridge {
 
     private inline fun guarded(timeoutMs: Long, crossinline body: suspend () -> String): String =
         try {
-            runBlocking { withTimeout(timeoutMs) { body() } }
+            // A provider changes threads as it works; the call it works for goes along.
+            runBlocking(HostBridge.forCall.asContextElement()) { withTimeout(timeoutMs) { body() } }
         } catch (t: Throwable) {
             when {
                 notImplemented(t) -> json {

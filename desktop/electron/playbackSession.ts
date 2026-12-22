@@ -581,6 +581,7 @@ export class PlaybackSessionManager {
           bypassCache: saved || options.bypassCache,
           autoWiden: saved ? false : undefined,
           signal: controller.signal,
+          urgent: true,
         }
       );
 
@@ -977,7 +978,7 @@ export class PlaybackSessionManager {
           session.sources = this.keepPinned(session, this.mergeSources(progress.results, kept));
           this.emit(session);
         },
-        { bypassCache: true, autoWiden: false }
+        { bypassCache: true, autoWiden: false, urgent: true }
       );
       if (session.disposed) return 0;
       // Nothing came back: that is not the provider withdrawing its sources, so
@@ -1009,12 +1010,8 @@ export class PlaybackSessionManager {
    * found what they want and the remaining scrapes are pure cost. So the list is
    * left exactly as it stands and the search is simply declared over.
    *
-   * One honest limitation. `IndexerRegistry.search` takes no abort signal, so an
-   * indexer request already on the wire runs to its own timeout rather than
-   * being torn down — the app stops *listening* immediately, which is what the
-   * viewer asked for, but a scrape in flight still finishes in the background.
-   * Threading a signal through every adapter is a bigger change than this
-   * button justifies, and the timeouts are seconds.
+   * The requests themselves stop a few seconds later, unless the title's page
+   * still wants them (`LEAVE_GRACE_MS` in `contentService.ts`).
    */
   public cancelDiscovery(sessionId: string): PlaybackSnapshot | null {
     const session = this.sessions.get(sessionId);

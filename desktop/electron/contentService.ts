@@ -62,6 +62,7 @@ import { ProviderAttemptStore, reusablePage, type ProviderAttempt } from './cs3/
 import { currentProfileId } from './profiles/profileContext.ts';
 import { isPrivateSession } from './cs3/privacyMode.ts';
 import { ProviderSlots } from './cs3/providerSlots.ts';
+import type { CallScope } from './cs3/sidecarSupervisor';
 import { localOutage } from './cs3/localOutage.ts';
 import { hardRejectReason } from './torrent/ranker.ts';
 import { createHash } from 'node:crypto';
@@ -200,6 +201,12 @@ export interface SourceQuery {
 /** Providers asked at once when cached links have gone stale, and how long each gets. */
 const STALE_REFRESH_CONCURRENCY = 3;
 const STALE_REFRESH_TIMEOUT_MS = 15_000;
+
+/** How long a title's search goes on after its page and player have closed. */
+const LEAVE_GRACE_MS = 5_000;
+
+/** Pages and link requests read at once, and as many again for the open title. */
+const EXTRACTIONS = 4;
 
 export interface SourceResponse {
   fromCache?: boolean;
@@ -1329,7 +1336,7 @@ export class ContentService {
     base: string,
     season: number | undefined,
     episode: number | undefined,
-    signal?: AbortSignal
+    { signal, urgent }: CallScope
   ): Promise<boolean> {
     return refreshUntilFirst(
       providers,
@@ -1337,7 +1344,7 @@ export class ContentService {
         const refresh = { ...request, onlyOrigin: provider, season, episode };
         this.expiredRefreshAt.set(this.sourceKey(refresh, false), Date.now());
         const bound = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(STALE_REFRESH_TIMEOUT_MS)]);
-        const answer = await this.getSources(refresh, undefined, { bypassCache: true, autoWiden: false, signal: bound });
+        const answer = await this.getSources(refresh, undefined, { bypassCache: true, autoWiden: false, signal: bound, urgent });
         return answer.sources.length > 0;
       },
       STALE_REFRESH_CONCURRENCY,
@@ -1353,7 +1360,7 @@ export class ContentService {
    * see {@link SharedDiscovery}, which owns the refcounted cancellation.
    */
   private inFlightSources = new SharedDiscovery<SourceResponse, SearchProgress>();
-  private readonly extractionSlots = new ProviderSlots(4);
+  private readonly extractionSlots = new ProviderSlots(EXTRACTIONS, EXTRACTIONS);
   private readonly extracting = new SharedDiscovery<{ sources: TorrentResult[]; diagnosis?: SourceDiagnosis }, { sources: TorrentResult[]; firstAt: number }>();
 
   public async getSources(
@@ -1364,6 +1371,11 @@ export class ContentService {
       /** Set by an explicit refresh, which must not be answered from cache. */
       bypassCache?: boolean;
       signal?: AbortSignal;
+      /**
+       * A viewer is waiting for this title: in the player, or on its open page.
+       * Its requests go ahead of the app's other work in every queue.
+       */
+      urgent?: boolean;
       /**
        * Whether an empty `origin` answer may widen itself. Defaults to true.
        *
@@ -1396,8 +1408,14 @@ export class ContentService {
           signal: AbortSignal.any([signal, this.discoveryLifetime.signal]),
           autoWiden,
           escalated: options.escalated,
+          urgent: options.urgent,
         }),
-      { onProgress, signal: options.signal }
+      {
+        onProgress,
+        signal: options.signal,
+        // A viewer may come straight back. A refresh of one provider has a limit of its own.
+        graceMs: options.urgent && !request.onlyOrigin ? LEAVE_GRACE_MS : 0,
+      }
     );
   }
 
@@ -1426,9 +1444,8 @@ export class ContentService {
   private async runDiscovery(
     request: SourceQuery,
     onProgress?: (progress: SearchProgress) => void,
-    options: {
+    options: CallScope & {
       bypassCache?: boolean;
-      signal?: AbortSignal;
       autoWiden?: boolean;
       escalated?: boolean;
     } = {}
@@ -1439,6 +1456,7 @@ export class ContentService {
       season: request.season,
       episode: request.episode,
       bypassCache: Boolean(options.bypassCache),
+      urgent: options.urgent,
     });
     // What has arrived so far, so a run that is cancelled or cut short still
     // leaves its findings behind rather than only a run that finishes.
@@ -1523,9 +1541,8 @@ export class ContentService {
   private async discover(
     request: SourceQuery,
     onProgress?: (progress: SearchProgress) => void,
-    options: {
+    options: CallScope & {
       bypassCache?: boolean;
-      signal?: AbortSignal;
       autoWiden?: boolean;
       escalated?: boolean;
     } = {}
@@ -1612,7 +1629,7 @@ export class ContentService {
         options.signal?.throwIfAborted();
         if (stale.length) {
           onProgress?.({ results: [], settled: 0, totalRelevant: stale.length, lastIndexerName: `Refreshing ${stale[0]}`, done: false });
-          if (await this.refreshStaleFirst(request, stale, base, season, episode, options.signal)) {
+          if (await this.refreshStaleFirst(request, stale, base, season, episode, options)) {
             ({ narrow, broad, buckets } = peekBuckets());
           }
         }
@@ -1804,7 +1821,7 @@ export class ContentService {
       if (!skip) asking([], { provisional: true });
       const { sources: raw, diagnosis } = skip
         ? { sources: [], diagnosis: undefined }
-        : await this.extensionSources(base, season, episode, options.signal, (found, firstAt) => {
+        : await this.extensionSources(base, season, episode, options, (found, firstAt) => {
           const results = found.filter(permitted);
           if (results.length) asking(results, { firstAt });
         });
@@ -2176,7 +2193,7 @@ export class ContentService {
           if (before !== hashes.size) report(whole || before === 0);
         };
         try {
-          const res = await this.extensionSources(candidate.url, season, episode, options.signal, (found) => take(found));
+          const res = await this.extensionSources(candidate.url, season, episode, options, (found) => take(found));
           if (options.signal?.aborted) return;
           if (candidate.matched && (res.sources.length || !page)) page = reusablePage(name, candidate.url);
           const kind = res.diagnosis?.kind;
@@ -2219,7 +2236,8 @@ export class ContentService {
           latestIndexerProgress = progress;
           report(changed);
         },
-        (id) => askIndexers && allowedIndexers.has(id)
+        (id) => askIndexers && allowedIndexers.has(id),
+        options.signal
       ),
       walkDiscovery({
         batches: selection.batches,
@@ -2241,7 +2259,7 @@ export class ContentService {
             ...direct,
             search.length && this.plugins.searchEach(wanted.title, search, async (result) => {
               if (!result.cooling) await collect(result.provider, result.results, result.error);
-            }, options.signal, { ranked: true, ignoreCooldown: Boolean(onlyOrigin || request.continuation === 'retry') }),
+            }, options.signal, { ranked: true, ignoreCooldown: Boolean(onlyOrigin || request.continuation === 'retry'), urgent: options.urgent }),
           ]);
         },
       }),
@@ -2517,10 +2535,10 @@ export class ContentService {
    */
   private extensionSources(
     url: string,
-    season?: number,
-    episode?: number,
-    signal?: AbortSignal,
-    onSources?: (sources: TorrentResult[], firstAt: number) => void
+    season: number | undefined,
+    episode: number | undefined,
+    { signal, urgent }: CallScope,
+    onSources: (sources: TorrentResult[], firstAt: number) => void
   ) {
     signal?.throwIfAborted();
     const provider = parseExtensionUrl(url)?.provider;
@@ -2530,21 +2548,21 @@ export class ContentService {
       this.extractionSlots.run('links', async () => {
         sharedSignal.throwIfAborted();
         let firstAt: number | undefined;
-        const result = await this.extractLinks(url, season, episode, sharedSignal, (sources) => emit({ sources, firstAt: firstAt ??= Date.now() }));
+        const result = await this.extractLinks(url, season, episode, { signal: sharedSignal, urgent }, (sources) => emit({ sources, firstAt: firstAt ??= Date.now() }));
         sharedSignal.throwIfAborted();
         return result;
-      }), { signal, onProgress: (found) => onSources?.(found.sources, found.firstAt) });
+      }, { urgent }), { signal, onProgress: (found) => onSources(found.sources, found.firstAt) });
   }
 
   private async extractLinks(
     url: string,
     season: number | undefined,
     episode: number | undefined,
-    signal: AbortSignal,
+    { signal, urgent = false }: CallScope,
     onSources: (sources: TorrentResult[]) => void
   ): Promise<{ sources: TorrentResult[]; diagnosis?: SourceDiagnosis }> {
     const resolved = await this.resolveExtensionTarget(url, season, episode);
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     if (resolved === null) {
       const provider = parseExtensionUrl(url)?.provider;
       const which = `${season !== undefined ? `season ${season} ` : ''}episode ${episode}`;
@@ -2590,8 +2608,8 @@ export class ContentService {
     // The handle that produced `links`, kept so an expired link can be asked for again.
     let linksHandle = named ?? target;
     const onLinks = (found: ExtractorLink[]) => onSources(this.sourcesFrom(found, linksHandle, providerName));
-    let attempt = await this.plugins.loadLinksDetailed(linksHandle, { speculative, onLinks });
-    signal.throwIfAborted();
+    let attempt = await this.plugins.loadLinksDetailed(linksHandle, { speculative, onLinks, urgent, signal });
+    signal?.throwIfAborted();
     let links = attempt.links;
     let diagnosis = attempt.diagnosis;
 
@@ -2622,9 +2640,9 @@ export class ContentService {
         if (detail?.dataUrl && detail.dataUrl !== linksHandle) {
           // The retry's verdict replaces the first one: the first address was
           // never the playable handle, so its failure describes the wrong thing.
-          signal.throwIfAborted();
+          signal?.throwIfAborted();
           linksHandle = detail.dataUrl;
-          attempt = await this.plugins.loadLinksDetailed(linksHandle, { onLinks });
+          attempt = await this.plugins.loadLinksDetailed(linksHandle, { onLinks, urgent, signal });
           links = attempt.links;
           diagnosis = attempt.diagnosis;
         }
@@ -3311,7 +3329,7 @@ export class ContentService {
    * the user back to a source list would defeat the point.
    */
   public async autoPlay(request: SourceQuery): Promise<AutoStreamResult & { query: SourceResponse['query'] }> {
-    const found = await this.getSources(request);
+    const found = await this.getSources(request, undefined, { urgent: true });
     if (found.sources.length === 0) {
       throw new Error(found.emptyReason ?? 'No sources found for this episode.');
     }

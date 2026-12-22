@@ -1423,6 +1423,8 @@ export interface CloudStreamElectronAPI {
     season?: number;
     episode?: number;
     titleOverride?: string;
+    /** Nobody is waiting for it yet: the next episode, while this one plays. */
+    background?: boolean;
   }) => Promise<Envelope>;
   /** Abandons the pending prefetch; safe to call when there is none. */
   cancelSourcePrefetch: () => Promise<Envelope>;

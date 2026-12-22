@@ -578,7 +578,9 @@ export class IndexerRegistry {
      * top of `enabled`, never instead of it, and reported as a skip reason so
      * "0 sources" never looks like an outage when it was a filter.
      */
-    inScope?: (indexerId: string) => boolean
+    inScope?: (indexerId: string) => boolean,
+    /** Stops the requests still running once nobody waits for the answer. */
+    signal?: AbortSignal
   ): Promise<AggregateSearchResult> {
     const preferences = rankContext?.preferences ?? this.getPreferences();
     const outcomes: AggregateSearchResult['indexerOutcomes'] = [];
@@ -705,7 +707,8 @@ export class IndexerRegistry {
          * designated dead.
          */
         const budget = timeoutFor(this.circuitFor(config.id).observation, TIMEOUT_CEILING_MS);
-        const raw = await adapter.search(query, AbortSignal.timeout(budget));
+        const deadline = AbortSignal.timeout(budget);
+        const raw = await adapter.search(query, signal ? AbortSignal.any([signal, deadline]) : deadline);
         const latency = Date.now() - started;
 
         const normalised = raw
@@ -724,6 +727,8 @@ export class IndexerRegistry {
         report(config.name, true);
         return normalised;
       } catch (error) {
+        // Stopped by us, which says nothing about the indexer.
+        if (signal?.aborted) return [] as TorrentResult[];
         const latency = Date.now() - started;
         this.recordFailure(config.id, error, latency);
         outcomes.push({

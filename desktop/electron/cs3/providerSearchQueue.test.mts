@@ -87,3 +87,21 @@ test('waits for link extraction before ending the batch but releases the RPC slo
   await first;
   assert.deepEqual(order, ['A', 'C', 'links:A', 'B', 'links:B']);
 });
+
+test('the open title is searched for at once, whatever else is being searched for', async () => {
+  const queue = new ProviderSearchQueue(() => 2);
+  const started: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const run = (query: string) => async (name: string) => {
+    started.push(`${query}:${name}`);
+    if (query === 'other') await held;
+    return answer(name);
+  };
+  const others = queue.each('other', ['A', 'B', 'C'], context, run('other'), () => {});
+  await tick();
+  await queue.each('mine', ['A', 'B', 'C'], { ...context, urgent: true }, run('mine'), () => {});
+  assert.deepEqual(started, ['other:A', 'other:B', 'mine:A', 'mine:B', 'mine:C']);
+  release();
+  await others;
+});

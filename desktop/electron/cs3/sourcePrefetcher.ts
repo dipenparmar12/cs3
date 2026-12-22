@@ -24,7 +24,8 @@ import { describeError } from '../../src/utils/errors.ts';
  * - Only getSources can decide whether cached links still qualify in this
  *   scope. A raw cache peek can include expired or disabled providers.
  * - **One at a time.** A new target supersedes the previous one rather than
- *   running beside it.
+ *   running beside it. The open page's own is asked ahead of the app's other
+ *   work; the next episode's (`background`) waits its turn.
  * - **It can be switched off**, and says what it costs. Someone on a metered
  *   connection should not have to discover this by watching their data go.
  *
@@ -53,6 +54,9 @@ export interface PrefetchState {
   total?: number;
   reason?: string;
 }
+
+/** `background`: nobody is waiting for it yet, as with the next episode. */
+export type PrefetchRequest = SourceQuery & { background?: boolean };
 
 export class SourcePrefetcher {
   private content: ContentService;
@@ -103,7 +107,7 @@ export class SourcePrefetcher {
    * it with the same target while that one is already running is a no-op, so a
    * re-render cannot restart the work.
    */
-  public schedule(request: SourceQuery): void {
+  public schedule(request: PrefetchRequest): void {
     if (!this.isEnabled()) {
       this.emit(request, {
         status: 'disabled',
@@ -129,7 +133,7 @@ export class SourcePrefetcher {
     this.timer.unref?.();
   }
 
-  private async run(request: SourceQuery, key: string): Promise<void> {
+  private async run(request: PrefetchRequest, key: string): Promise<void> {
     const controller = new AbortController();
     this.controller = controller;
 
@@ -150,6 +154,7 @@ export class SourcePrefetcher {
         },
         {
           signal: controller.signal,
+          urgent: !request.background,
           /**
            * The one caller that must not widen itself.
            *

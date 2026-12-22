@@ -224,7 +224,7 @@ import { WebViewHost, PARTITION as WEBVIEW_PARTITION, type WebViewResolveRequest
 import { CLEARANCE_COOKIE, ClearanceService } from './cs3/clearance.ts';
 import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
-import { SourcePrefetcher } from './cs3/sourcePrefetcher';
+import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
 import type { DownloadTask } from '../src/types/download';
 import { DownloadState } from '../src/types/download';
@@ -598,9 +598,9 @@ const clearance = new ClearanceService({
   },
   userAgent: () => webViewHost.userAgent(),
 });
-pluginManager.getSidecar().setHostCallHandler(async (method, params) => {
+pluginManager.getSidecar().setHostCallHandler(async (method, params, call) => {
   if (method === 'webview.resolve') {
-    return webViewHost.resolve(params as unknown as WebViewResolveRequest);
+    return webViewHost.resolve(params as unknown as WebViewResolveRequest, call);
   }
   if (method === 'clearance.get') {
     return clearance.get(String(params.url ?? ''), { solve: params.solve !== false });
@@ -3517,7 +3517,7 @@ ipcMain.handle(
  * waiting for an answer. Progress arrives on `sources:prefetch` and the results
  * land in the source cache, where Play finds them.
  */
-ipcMain.handle('sources:prefetch', async (_, request: SourceQuery) => {
+ipcMain.handle('sources:prefetch', async (_, request: PrefetchRequest) => {
   try {
     sourcePrefetcher.schedule(request);
     return { ok: true };
@@ -4411,7 +4411,7 @@ ipcMain.handle('api:loadMedia', async (_, url: string) => {
 
 ipcMain.handle('api:getSources', async (_, request: SourceQuery) => {
   try {
-    return { ok: true, ...(await contentService.getSources(request)) };
+    return { ok: true, ...(await contentService.getSources(request, undefined, { urgent: true })) };
   } catch (error) {
     return {
       ...fail(error),
@@ -8176,7 +8176,7 @@ ipcMain.handle(
           episode: record.episode,
         },
         undefined,
-        { bypassCache: true }
+        { bypassCache: true, urgent: true }
       );
 
       const replacement = pickReplacement(record.source, discovered.sources);
@@ -8259,7 +8259,7 @@ ipcMain.handle(
       const result = await contentService.getSources(
         { mediaUrl, titleOverride: title, season, episode },
         undefined,
-        { bypassCache: true }
+        { bypassCache: true, urgent: true }
       );
       const key = canonicalKey(title, year);
       const stored = result.sources.map(torrentResultToStoredSource);
