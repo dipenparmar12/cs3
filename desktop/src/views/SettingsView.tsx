@@ -781,7 +781,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
                 <>
                   Raising this past your processor’s core count mostly moves the queue rather than
                   removing it; lowering it helps on a slow connection, where many simultaneous
-                  searches compete for the same bandwidth. Default is {concurrency?.def ?? 8}.
+                  searches compete for the same bandwidth. Default is {concurrency?.def ?? 15}.
                 </>
               }
             >

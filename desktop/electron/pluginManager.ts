@@ -693,8 +693,11 @@ export interface ProviderSearchOutcome {
  * machine with thirty providers installed, the extra parallelism is real.
  * Lowering it helps a slow connection, where thirty simultaneous scrapes
  * contend for bandwidth and every one of them gets slower.
+ *
+ * 15 since 2026-12-22: of 30 asked (634 installed, 12 cores), 20 had answered
+ * after 2.3 s, against 5.0 to 5.6 s with 8, and 1.8 to 4.0 s with 24.
  */
-const DEFAULT_PROVIDER_SEARCH_CONCURRENCY = 8;
+const DEFAULT_PROVIDER_SEARCH_CONCURRENCY = 15;
 const MIN_PROVIDER_SEARCH_CONCURRENCY = 1;
 const MAX_PROVIDER_SEARCH_CONCURRENCY = 32;
 const SETTINGS_KEY_SEARCH_CONCURRENCY = 'cs3_provider_search_concurrency';
