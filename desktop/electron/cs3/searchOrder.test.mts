@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  applySearchOrder, DEFAULT_MIX, mixProviders, orderProviders, shuffleProviders, type MixFacts, type ProviderOrderInput,
+  applySearchOrder, mixProviders, orderProviders, shuffleProviders, type MixFacts, type ProviderOrderInput,
 } from './searchOrder.ts';
+import { DEFAULT_MIX } from '../../src/types/api.ts';
 
 test('applySearchOrder uses the ranking when it answers with the same set', () => {
   const targets = ['Slow', 'Fast', 'Middling'];

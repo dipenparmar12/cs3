@@ -237,7 +237,7 @@ export function initialProviderLimit(value: string): number | 'all' {
 }
 
 /**
- * How a play looks for sources (Settings → Find other copies).
+ * How a play looks for sources (Settings → Keep looking after the first good source).
  *
  * `all` asks every enabled provider; `ranked` walks them in ranked batches and
  * stops at the first verified source. Every provider is the default: the
@@ -255,7 +255,7 @@ export function discoveryModeOf(value: string | null | undefined): DiscoveryMode
 }
 
 /**
- * Which providers a search asks first (Settings → Sources → Provider order).
+ * Which providers a search asks first (Settings → Sources → How to search).
  *
  * `balanced`, the default, deals a new order on every search from providers that
  * proved reliable, fit the viewer or the title, worked lately or are little
@@ -270,6 +270,30 @@ export function discoveryModeOf(value: string | null | undefined): DiscoveryMode
 export const PROVIDER_ORDER_KEY = 'cs3_provider_order';
 export type ProviderOrder = 'balanced' | 'shuffle' | 'configured';
 export const DEFAULT_PROVIDER_ORDER: ProviderOrder = 'balanced';
+
+/** How many of every so many providers are asked for which reason. */
+export type ProviderMix = Record<'reliable' | 'random' | 'fits' | 'recent' | 'fresh', number>;
+export const DEFAULT_MIX: ProviderMix = { reliable: 4, random: 4, fits: 3, recent: 2, fresh: 2 };
+export const PROVIDER_MIX_KEY = 'cs3_provider_mix';
+export const MAX_MIX_PLACES = 10;
+
+/** The saved mix, or the default when it is not whole. */
+export function mixOf(value: string): ProviderMix {
+  try {
+    const saved = JSON.parse(value) as ProviderMix;
+    const kinds = Object.keys(DEFAULT_MIX) as Array<keyof ProviderMix>;
+    if (kinds.every((kind) => Number.isInteger(saved[kind]) && saved[kind] >= 0 && saved[kind] <= MAX_MIX_PLACES) &&
+      kinds.some((kind) => saved[kind] > 0)) return saved;
+  } catch {
+    // Never saved.
+  }
+  return DEFAULT_MIX;
+}
+
+/** Ask others when the source a title was opened from has nothing. On unless 'false'. */
+export const SOURCE_FALLBACK_KEY = 'cs3_source_fallback';
+/** Answer from links found before. On unless 'false'. */
+export const REUSE_SOURCES_KEY = 'cs3_reuse_sources';
 
 export function providerOrderOf(value: string | null | undefined): ProviderOrder {
   return value === 'configured' || value === 'shuffle' ? value : 'balanced';

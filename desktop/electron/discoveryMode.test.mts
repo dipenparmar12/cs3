@@ -32,9 +32,9 @@ const tests: Array<[string, () => Promise<void> | void]> = [
     // this reads the source, as ipcSurface.test.mts does for channels.
     const content = readFileSync(new URL('./contentService.ts', import.meta.url), 'utf8');
     assert.match(content, /discoveryModeOf\(this\.settings\.getString\(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE/);
-    const settings = readFileSync(new URL('../src/views/SettingsView.tsx', import.meta.url), 'utf8');
-    assert.match(settings, /getSetting\?\.\(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE\)/);
-    for (const [name, text] of [['contentService.ts', content], ['SettingsView.tsx', settings]]) {
+    const settings = readFileSync(new URL('../src/components/settings/SourceSearchSettings.tsx', import.meta.url), 'utf8');
+    assert.match(settings, /getSetting\(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE\)/);
+    for (const [name, text] of [['contentService.ts', content], ['SourceSearchSettings.tsx', settings]]) {
       assert.doesNotMatch(text, /'cs3_discovery_mode',\s*'ranked'/, `${name} defaults to the ranked walk again`);
     }
   }],

@@ -1,3 +1,4 @@
+import { DEFAULT_MIX, type ProviderMix } from '../../src/types/api.ts';
 import { orderByViewerTier, type TierInput } from './community/viewerStanding.ts';
 
 /**
@@ -163,10 +164,6 @@ function shuffled(names: string[], random: () => number): string[] {
   return result;
 }
 
-/** How many of every so many providers are asked for which reason. */
-export type ProviderMix = Record<'reliable' | 'random' | 'fits' | 'recent' | 'fresh', number>;
-export const DEFAULT_MIX: ProviderMix = { reliable: 4, random: 4, fits: 3, recent: 2, fresh: 2 };
-
 /** What a mix needs to know of one provider. */
 export interface MixFacts {
   /** Observations of any kind. */
@@ -230,7 +227,7 @@ export function mixProviders(
 }
 
 /**
- * A new order for every search (Settings → Provider order: Balanced, Shuffle).
+ * A new order for every search (Settings → How to search: Balanced, Random).
  *
  * Pinned providers still lead and blocked ones still trail, each group in the
  * order it came; only the neutral middle is dealt afresh (`deal`). Providers the

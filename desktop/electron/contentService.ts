@@ -1,4 +1,4 @@
-import { DEFAULT_DISCOVERY_MODE, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, TvType, type ExactMedia, type ExtractorLink, type SearchExpansion, type SearchOptions, type SearchResponse } from '../src/types/api';
+import { DEFAULT_DISCOVERY_MODE, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, REUSE_SOURCES_KEY, SOURCE_FALLBACK_KEY, TvType, type ExactMedia, type ExtractorLink, type SearchExpansion, type SearchOptions, type SearchResponse } from '../src/types/api';
 import type {
   IndexerQuery,
   ParsedRelease,
@@ -1446,8 +1446,8 @@ export class ContentService {
   ): Promise<SourceResponse> {
     // Search all providers is the exhaustive walk, chosen once in Settings.
     if (!request.continuation && !request.exhaustive && this.discoveryMode() === 'all') request = { ...request, exhaustive: true };
-    const bypass = Boolean(options.bypassCache || request.continuation || request.onlyOrigin);
     const autoWiden = options.autoWiden ?? true;
+    const bypass = Boolean(options.bypassCache || request.continuation || request.onlyOrigin) || (autoWiden && !this.isOn(REUSE_SOURCES_KEY));
     options.signal?.throwIfAborted();
     // Play joins the search its page started, which then goes on without the page's limits.
     const watched = autoWiden && !options.browsing ? watchKey(request) : undefined;
@@ -1898,7 +1898,7 @@ export class ContentService {
         scopeUsed: 'origin',
         sourceCount: 0,
         canWiden: true,
-        allowed: Boolean(options.autoWiden),
+        allowed: Boolean(options.autoWiden) && this.isOn(SOURCE_FALLBACK_KEY),
         hasTitle:
           Boolean(request.titleOverride) ||
           !looksLikeLinksHandle(parseExtensionUrl(base)?.target ?? ''),
@@ -2404,7 +2404,7 @@ export class ContentService {
           scopeUsed,
           sourceCount: 0,
           canWiden: plan.canWiden,
-          allowed: Boolean(options.autoWiden),
+          allowed: Boolean(options.autoWiden) && this.isOn(SOURCE_FALLBACK_KEY),
           hasTitle: Boolean(title),
         })
       ) {
@@ -3100,10 +3100,15 @@ export class ContentService {
    * Search mode (Playback Source Resolution PRD §4.4): `ranked` walks providers
    * in ranked batches inside a budget and stops at the first verified source;
    * `all` asks every provider every time, as a second Find more sources does.
-   * A fallback strategy, separate from "Providers searched at once".
+   * "Keep looking after the first good source" in Settings.
    */
   private discoveryMode(): 'ranked' | 'all' {
     return discoveryModeOf(this.settings.getString(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE, true));
+  }
+
+  /** A switch under Settings → Finding videos that is on until it is turned off. */
+  private isOn(key: string): boolean {
+    return this.settings.getString(key, 'true', true) !== 'false';
   }
 
   public getProviderAttempts(): ProviderAttemptStore {
