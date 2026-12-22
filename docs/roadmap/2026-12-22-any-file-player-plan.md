@@ -19,7 +19,7 @@
 2. A video given at start, or to an app that is already open, plays.
 3. A row in Settings that puts CloudStream on Windows' own list of players and opens that page. Windows asks the viewer; the app never takes a file type by itself, and the installer does not either.
 4. Every sample played again, and the compatibility page says what was played and when.
-5. Network streams (RTSP, RTMP, SRT, UDP, Icecast, MMS) come with live TV, which needs the same door.
+5. Network streams (RTSP, RTMP, SRT, UDP, Icecast) open from `+ Add` on the Live screen (built 2026-12-22, see the live TV plan). MMS and RTP go the same way and have not been tried.
 
 Left out: disc images and protected discs, Widevine, PlayReady and FairPlay (no licence to decode them).
 

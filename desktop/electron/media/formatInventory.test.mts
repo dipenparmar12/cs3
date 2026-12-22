@@ -185,7 +185,7 @@ test('not-integrated outranks a present decoder', () => {
 test('a protocol found only through mpv still counts', () => {
   // ffmpeg lists RTSP as a demuxer, not a protocol; mpv lists rtsp://.
   const rtsp = decideFormat(entry('rtsp'), [emptyInventory('ffmpeg'), mpv037], null);
-  assert.equal(rtsp.status, 'unverified');
+  assert.equal(rtsp.status, 'ready');
   assert.deepEqual(rtsp.foundIn, ['mpv:rtsp']);
 });
 

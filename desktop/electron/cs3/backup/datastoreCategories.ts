@@ -120,7 +120,7 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     label: 'Built-in sources and media servers',
     description: 'Stremio add-ons, Jellyfin and Emby servers, and which built-in sources are on.',
     group: 'sources',
-    keys: ['cs3_stremio_addons', 'cs3_media_servers', 'cs3_disabled_native_providers'],
+    keys: ['cs3_stremio_addons', 'cs3_media_servers', 'cs3_playlists', 'cs3_disabled_native_providers'],
   },
   {
     id: 'sourcePrefs',
@@ -263,6 +263,7 @@ const KEY_LABELS: Record<string, string> = {
   cs3_source_profiles: 'Search profiles',
   cs3_stremio_addons: 'Stremio add-ons',
   cs3_media_servers: 'Media servers',
+  cs3_playlists: 'Channel playlists',
   cs3_disabled_native_providers: 'Built-in sources switched off',
   torrent_source_preferences: 'Torrent source preferences',
   prefetch_sources_on_detail: 'Load sources while you read',

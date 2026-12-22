@@ -37,6 +37,16 @@ import type { SearchResponse, SubtitleFile, TvType } from '../../src/types/api.t
 import { InternetArchiveProvider } from './nativeProviders/internetArchive.ts';
 import { IptvOrgProvider } from './nativeProviders/iptvOrg.ts';
 import { RadioBrowserProvider } from './nativeProviders/radioBrowser.ts';
+import {
+  addressEntry,
+  PlaylistProvider,
+  playlistId,
+  playlistName,
+  readPlaylist,
+  StreamAddressProvider,
+  type StoredPlaylist,
+} from './nativeProviders/yourChannels.ts';
+import { isNetworkStream, isStreamAddress } from '../media/networkStream.ts';
 import { PeerTubeProvider } from './nativeProviders/peerTube.ts';
 import {
   StremioAddonProvider,
@@ -56,7 +66,7 @@ import type {
 } from './nativeProviders/types.ts';
 import { parseNativeAddress } from './nativeProviders/types.ts';
 import { mergeLivePages } from './liveChannels.ts';
-import type { LivePage, LiveQuery } from '../../src/types/live.ts';
+import type { LiveAdded, LivePage, LiveQuery } from '../../src/types/live.ts';
 import { describeError } from '../../src/utils/errors.ts';
 
 const log = getLogger().child('provider', { component: 'native' });
@@ -64,6 +74,7 @@ const log = getLogger().child('provider', { component: 'native' });
 const DISABLED_KEY = 'cs3_disabled_native_providers';
 const ADULT_KEY = 'cs3_adult_content_enabled';
 const ADDONS_KEY = 'cs3_stremio_addons';
+const PLAYLISTS_KEY = 'cs3_playlists';
 const SERVERS_KEY = 'cs3_media_servers';
 
 /**
@@ -113,6 +124,7 @@ export class NativeProviderRegistry {
   private readonly providers = new Map<string, NativeProvider>();
   private generation = 0;
   private directory: string | undefined;
+  private readonly addresses = new StreamAddressProvider();
 
   /** A server with the same name may have been re-added under a different account. */
   get searchRevision(): string {
@@ -149,6 +161,8 @@ export class NativeProviderRegistry {
       new PeerTubeProvider({ adultAllowed }),
       new IptvOrgProvider({ adultAllowed, directory: this.directory }),
       new RadioBrowserProvider(),
+      this.addresses,
+      ...this.storedPlaylists().map((stored) => new PlaylistProvider(stored, this.directory)),
     ]) {
       this.providers.set(provider.id, provider);
     }
@@ -291,9 +305,46 @@ export class NativeProviderRegistry {
     return record;
   }
 
+  private storedPlaylists(): StoredPlaylist[] {
+    const raw = this.datastore.getObject<StoredPlaylist[]>(PLAYLISTS_KEY, []) ?? [];
+    return Array.isArray(raw) ? raw.filter((p) => p?.localId && p?.name && p?.source) : [];
+  }
+
+  /**
+   * Adds a playlist of channels, or answers with the channel to play when the
+   * address holds only one. `source` is an address, or a file the viewer chose.
+   */
+  public async addLive(source: string): Promise<LiveAdded> {
+    const file = !isStreamAddress(source);
+    const playlist = isNetworkStream(source) ? null : await readPlaylist(source);
+    if (!playlist || playlist.entries.length === 1) {
+      if (!playlist && file) throw new Error('This file does not hold a list of channels.');
+      return { channel: this.addresses.channel(playlist?.entries[0] ?? addressEntry(source)) };
+    }
+
+    const localId = playlistId(source);
+    const existing = this.storedPlaylists();
+    if (existing.some((p) => p.localId === localId)) throw new Error('This playlist has already been added.');
+    // The name is what the rest of the app tells sources apart by.
+    const wanted = playlistName(playlist, source);
+    const taken = new Set([...this.providers.values()].map((p) => p.name));
+    let name = wanted;
+    for (let n = 2; taken.has(name); n++) name = `${wanted} ${n}`;
+
+    this.datastore.setObject(PLAYLISTS_KEY, [...existing, { localId, name, source, addedAt: Date.now() }]);
+    this.rebuild();
+    const added = this.providers.get(localId);
+    if (added instanceof PlaylistProvider) added.keep(playlist);
+    return { playlist: { id: localId, name } };
+  }
+
+  /** Forgets an add-on or a playlist. */
   public removeAddon(localId: string): void {
+    const provider = this.providers.get(localId);
+    if (provider instanceof PlaylistProvider) provider.forget();
     const remaining = this.storedAddons().filter((a) => a.localId !== localId);
     this.datastore.setObject(ADDONS_KEY, remaining);
+    this.datastore.setObject(PLAYLISTS_KEY, this.storedPlaylists().filter((p) => p.localId !== localId));
     // The disabled entry goes with it, or re-adding the same addon later comes
     // back switched off with nothing on screen explaining why.
     this.disabled.set([localId], true);
@@ -471,12 +522,18 @@ export class NativeProviderRegistry {
 
   /** The channels or stations of every enabled source that has them, as one list. */
   public async live(query: LiveQuery, signal: AbortSignal): Promise<LivePage> {
-    const sources = this.enabledProviders().filter((p) => p.live && p.liveKinds?.includes(query.kind));
+    const all = this.enabledProviders().filter((p) => p.live && p.liveKinds?.includes(query.kind));
+    const chosen = all.filter((p) => p.id === query.source);
+    const sources = chosen.length > 0 ? chosen : all;
     const settled = await Promise.allSettled(sources.map((p) => p.live!(query, signal)));
     const pages = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
     const failure = settled.find((result) => result.status === 'rejected');
     if (pages.length === 0 && failure) throw failure.reason;
-    return mergeLivePages(pages, query);
+    return {
+      ...mergeLivePages(pages, query),
+      source: chosen[0]?.id ?? '',
+      sources: all.length > 1 ? all.map((p) => ({ id: p.id, name: p.name })) : [],
+    };
   }
 
   /**

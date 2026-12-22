@@ -230,6 +230,7 @@ import { DiscoveryService } from './cs3/discovery';
 import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
 import type { LiveQuery } from '../src/types/live';
+import { isStreamAddress } from './media/networkStream.ts';
 import type { DownloadTask } from '../src/types/download';
 import { DownloadState } from '../src/types/download';
 import type { SitePlugin } from '../src/types/plugin';
@@ -7176,6 +7177,27 @@ ipcMain.handle('live:channels', async (_event, query: LiveQuery) => {
       .getNativeProviders()
       .live({ ...query, country: query.country ?? app.getLocaleCountryCode() }, AbortSignal.timeout(90_000));
     return { ok: true, page };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+/** Without an address, asks for a file. Only a file chosen there is ever read. */
+ipcMain.handle('live:add', async (_event, address?: string) => {
+  try {
+    let source = address?.trim();
+    if (source === undefined) {
+      const result = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Choose a playlist',
+        properties: ['openFile'],
+        filters: [{ name: 'Playlists', extensions: ['m3u', 'm3u8', 'pls', 'txt'] }],
+      });
+      source = result.filePaths[0];
+      if (!source) return { ok: true };
+    } else if (!isStreamAddress(source)) {
+      return { ok: false, error: 'Enter an address that starts with http, rtsp, rtmp, srt, udp, rtp or mms.' };
+    }
+    return { ok: true, added: await contentService.getNativeProviders().addLive(source) };
   } catch (error) {
     return fail(error);
   }

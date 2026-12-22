@@ -41,6 +41,7 @@ import { isPrivateSession } from '../cs3/privacyMode.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { redactUrl } from '../logging/redact.ts';
+import { isNetworkStream } from './networkStream.ts';
 import {
   PlaybackTelemetryStore,
   sessionTelemetry,
@@ -333,6 +334,16 @@ export class PlaybackEngine {
      * with the English verdict — `HLS_NATIVE`, which plays only the first —
      * so picking Hindi reattached the same English stream (measured, 2 ms).
      */
+    if (isNetworkStream(originUrl)) {
+      const ready = this.deps.nativeEngine().available;
+      return {
+        ...this.unmeasured(originUrl, 'progressive', 'A broadcast address, opened by the native engine (mpv).'),
+        supportsRangeRequests: false,
+        directPlayable: false,
+        requiredStrategy: 'NATIVE_MPV',
+        failure: ready ? null : { dead: true, reason: 'This address needs mpv. Install it from Settings → Help.' },
+      };
+    }
     const privateSession = isPrivateSession();
     const measurementKey = inspectionKey(originUrl, effectiveHeaders, !!request.isM3u8, !!request.isDash, this.compatibility);
     const cacheKey = JSON.stringify([

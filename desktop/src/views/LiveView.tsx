@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, RadioTower, Tv } from 'lucide-react';
+import { Loader2, Plus, RadioTower, Tv } from 'lucide-react';
 import { Button, Chip, SearchInput, Select } from '../components/ui';
+import { AddLiveDialog } from '../components/live/AddLiveDialog';
 import { ChannelCard } from '../components/live/ChannelCard';
 import { countryName, categoryLabel, LEADING_CATEGORIES } from '../components/live/liveLabels';
 import type { LiveChannel, LiveKind, LivePage } from '../types/live';
@@ -35,6 +36,8 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
   const [text, setText] = useSessionState(`live.${kind}.text`, '');
   const [language, setLanguage] = useSessionState(`live.${kind}.language`, '');
   const [category, setCategory] = useSessionState(`live.${kind}.category`, '');
+  const [source, setSource] = useSessionState(`live.${kind}.source`, '');
+  const [adding, setAdding] = useState(false);
   const [limit, setLimit] = useSessionState(`live.${kind}.limit`, PAGE);
   /** `undefined` until the saved choice is read; `null` when there is none, which asks for the viewer's own. */
   const [country, setCountry] = useState<string | null | undefined>(undefined);
@@ -87,6 +90,7 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
         country: country ?? undefined,
         language,
         category,
+        source,
         limit,
       });
       if (cancelled) return;
@@ -97,7 +101,7 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [kind, text, country, language, category, limit, attempt, setPage]);
+  }, [kind, text, country, language, category, source, limit, attempt, setPage]);
 
   const narrow = (change: () => void) => {
     change();
@@ -109,6 +113,13 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
       setCountry(next);
       setLanguage('');
       void window.cloudstream?.setSetting(COUNTRY_KEY, next);
+    });
+
+  const chooseSource = (next: string) =>
+    narrow(() => {
+      setSource(next);
+      setLanguage('');
+      setCategory('');
     });
 
   const isFavourite = (channel: LiveChannel) => favourites.some((f) => f.url === channel.url);
@@ -177,18 +188,44 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
             onChange={(value) => narrow(() => setText(value))}
             label={`Find a ${what}`}
           />
+          <Button icon={Plus} onClick={() => setAdding(true)}>Add</Button>
         </div>
       </div>
 
+      {adding && (
+        <AddLiveDialog
+          onClose={() => setAdding(false)}
+          onAdded={({ playlist, channel }) => {
+            setAdding(false);
+            if (channel) onPlay(channel, [channel]);
+            if (playlist) {
+              if (kind !== 'tv') onKind('tv');
+              else chooseSource(playlist.id);
+            }
+          }}
+        />
+      )}
+
       <div className="live-filters">
-        <Select
+        {(page?.sources?.length ?? 0) > 0 && (
+          <Select
+            aria-label="Source"
+            value={page?.source ?? ''}
+            onChange={(e) => chooseSource(e.target.value)}
+            options={[
+              { value: '', label: 'Every source' },
+              ...page!.sources!.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
+          />
+        )}
+        {(countries.length > 0 || !page) && <Select
           aria-label="Country"
           value={text ? '' : (country ?? page?.country ?? '')}
           disabled={Boolean(text)}
           title={text ? 'A name is looked for in every country' : undefined}
           onChange={(e) => chooseCountry(e.target.value)}
           options={[{ value: '', label: 'Every country' }, ...countries]}
-        />
+        />}
         <Select
           aria-label="Language"
           value={language}

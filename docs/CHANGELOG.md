@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `22:50` **feat(live)** : add your own channel playlist (address or file), or play a stream address: http, rtsp, rtmp, srt, udp.
+- `22:50` **perf(player)** : a live MPEG-TS stream starts about 3 s sooner.
 - `22:30` **feat(live)** : radio stations by country, language and genre, beside television; the player shows the station when there is no picture.
 - `22:30` **fix(live)** : a channel opens the stream that works from anywhere, not the tallest one; MP3, AAC and FLAC streams play without conversion.
 - `22:07` **feat(live)** : Live TV screen: channels by country, language, category and name, favourites and recent; next, previous and channel list in the player (#95)
