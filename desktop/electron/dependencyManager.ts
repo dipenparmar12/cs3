@@ -2,7 +2,7 @@
  * Centralized background dependency manager & smart reminder persistence.
  *
  * Lives in the Electron main process independent of every renderer screen so
- * users can finish onboarding, browse, search, or watch while optional tools
+ * users can finish onboarding, browse, search, or watch while the helper tools
  * (`aria2c`, `yt-dlp`, `ffmpeg`/`ffprobe`, `mpv`) download, extract, verify,
  * and configure themselves asynchronously.
  *
@@ -68,7 +68,7 @@ const META: Record<OptionalDependencyId, DependencyMeta> = {
     id: 'mpv',
     title: 'High-performance player',
     technicalName: 'mpv',
-    benefit: 'Hardware-accelerated native playback for 4K, HEVC 10-bit, HDR, and lossless audio.',
+    benefit: 'Plays 4K, HDR and surround sound at full quality, using your graphics card (66 MB).',
   },
 };
 
@@ -527,6 +527,8 @@ export class DependencyManager {
   private saveReminderPrefs(prefs: DependencyReminderPrefs): DependencyReminderPrefs {
     const clean = normalizeReminderPrefs(prefs);
     this.store.setObject(PREFS_KEY, clean);
+    // Turning reminders off also settles the missing-parts badge.
+    this.emitSnapshotThrottled();
     return clean;
   }
 

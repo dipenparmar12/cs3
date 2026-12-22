@@ -375,7 +375,8 @@ try {
   // The app's own path: what the renderer sends when the verdict changes.
   await engine.setVideoEnabled(true);
   await engine.setPaused(false);
-  await waitFor((s) => s.state === 'playing' && s.positionSeconds > frozenAt, 8000, 'reveal to bring the film back');
+  // 0.3 s of film first: a hide that interrupts the video window still opening waits ~450 ms for it.
+  await waitFor((s) => s.state === 'playing' && s.positionSeconds > frozenAt + 0.3, 8000, 'reveal to bring the film back');
   const shownAgain = !(await videoHidden());
   check('revealing brings the picture back and the film moves on', () => {
     assert.equal(shownAgain, true);
@@ -444,9 +445,13 @@ try {
   } catch {
     /* Windows holds the file briefly after mpv exits; the temp dir is disposable */
   }
-  /** mpv is spawned detached from this script's stdio; make sure none survive. */
+  /** Make sure none of ours survive. Ours only: by name, this closed the film someone was watching. */
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/F', '/IM', 'mpv.exe'], { stdio: 'ignore', windowsHide: true });
+    const ours = `Get-CimInstance Win32_Process -Filter "Name='mpv.exe' AND ParentProcessId=${process.pid}"`;
+    spawnSync('powershell', ['-NoProfile', '-Command', `${ours} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
   }
 }
 

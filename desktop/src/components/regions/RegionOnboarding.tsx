@@ -58,21 +58,12 @@ export const RegionOnboarding: React.FC = () => {
     [optionalMissing, selectedDeps]
   );
 
-  // Pre-select recommended download tools once on first load; user can uncheck any or click Not now.
+  // Every tool is recommended, so each starts ticked once; anyone can untick one or press Not now.
   useEffect(() => {
     if (depsInitialized || depItems.length === 0) return;
     setDepsInitialized(true);
-    const defaults = depItems
-      .filter(
-        (item) =>
-          item.canInstallInApp &&
-          item.state !== 'ready' &&
-          !isDependencyBusy(item.state) &&
-          item.id !== 'mpv'
-      )
-      .map((item) => item.id);
-    setSelectedDeps(new Set(defaults));
-  }, [depItems, depsInitialized]);
+    setSelectedDeps(new Set(optionalMissing.map((item) => item.id)));
+  }, [depItems, depsInitialized, optionalMissing]);
 
   const toggleDep = (id: OptionalDependencyId) => {
     setSelectedDeps((prev) => {
@@ -122,7 +113,7 @@ export const RegionOnboarding: React.FC = () => {
         downloadAll: review?.downloadAll,
       });
       if (!result.ok) throw new Error(result.error);
-      // Mark onboarding completed and kick off any user-selected optional tools
+      // Mark onboarding completed and kick off any user-selected tools
       // asynchronously in the background without holding this dialog open.
       await api.updateDependencyReminderPrefs?.({
         onboardingSeen: true,
@@ -200,12 +191,15 @@ export const RegionOnboarding: React.FC = () => {
         </div>
 
         {optionalMissing.length > 0 && (
-          <section className="region-onboarding__deps" aria-label="Optional download and playback tools">
+          <section className="region-onboarding__deps" aria-label="Recommended download and playback tools">
             <div className="region-onboarding__deps-head">
               <strong>
-                <Download size={14} aria-hidden /> Optional tools (downloaded in the background)
+                <Download size={14} aria-hidden /> Recommended tools
               </strong>
-              <span>Skip or choose what you want — you can start using the app immediately.</span>
+              <span>
+                Downloaded in the background while you use the app. Without them some videos lose sound or
+                quality, and some downloads fail.
+              </span>
             </div>
             <ul className="region-onboarding__deps-list">
               {optionalMissing.map((item) => (

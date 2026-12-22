@@ -6,10 +6,11 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `15:30` **fix(dependencies)** : The high-performance player installs again: mpv's own pinned release (66 MB, digest checked, also in the installer) replaces a daily build that exits 0xC0000139 on an older graphics driver. A copy that does not start is deleted, not called ready, and its film goes to the built-in player. Recommended by default: ticked in the first-run set-up, listed under Parts of the app.
 - `14:25` **feat(settings)** : Settings opens on All settings, now the first tab, at its top; the other tabs narrow it to one page, and a notice that leads to a page does so for one visit. Tabs take arrow keys, Home and End (`utils/tabKeys.ts`); page and group titles nest for screen readers. The Support strip moved from General to All settings. A 1024 px window no longer scrolls sideways.
 - `14:25` **docs(roadmap)** : Settings plan and screens (five steps), with measurements: 3 settings in the first view, 12,471 px, 9 rows that cannot be used.
 - `13:56` **perf(extensions)** : First loads run behind the app (`cs3/coldLoads.ts`): each extension once, only what is on, most used first, slow ones last. Extensions, the source picker and search no longer wait for them (1,335 installed: rows in 0.45 s, a search within 2 s; it was the whole pass, 816 s and more); rows read "Getting ready", and sources stay listed after a runtime update.
-- `13:56` **fix(dependencies)** : A newly installed mpv gets 30 s, and a second try, to pass its final check (was 10 s, once).
+- `13:56` **fix(dependencies)** : A newly installed mpv gets 30 s, and a second try, to pass its final check (was 10 s, once). Not the cause; undone at 15:30.
 - `13:12` **docs(roadmap)** : Viewer experience plan and Extensions wireframes (start-up, player window, exclusions, fallback and reuse, random search, onboarding picker, one Extensions tab), with first-run measurements: every extension was loaded three times on a 1,335-extension profile. No code changed.
 
 ## 2026-12-19

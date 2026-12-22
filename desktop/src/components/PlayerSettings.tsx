@@ -498,10 +498,10 @@ export const PlayerSettings: React.FC = () => {
         {nativeAvailable === false && (
           <SettingRow
             label="Install the high-performance player"
-            description="About 32 MB, kept in CloudStream’s own folder. Nothing else on your computer changes."
+            description="Recommended. 66 MB, kept in CloudStream’s own folder. Nothing else on your computer changes."
             note={nativeProgress ?? undefined}
             keywords="install mpv"
-            hint="A portable build of mpv. No existing mpv configuration is used or changed. Not part of “install all components”: someone who only watches ordinary HD videos never needs it."
+            hint="A portable copy of mpv. No existing mpv configuration is used or changed. Without it these videos are converted while you watch, which loses quality and can stutter."
           >
             <Button
               size="compact"

@@ -21,7 +21,7 @@ import { PrivacyMode, resetPrivacyModeForTests } from '../cs3/privacyMode.ts';
 import { InspectionStore, inspectionKey } from './inspectionStore.ts';
 import type { DatastoreManager } from '../datastore.ts';
 import type { BinaryDownloader } from '../binaryDownloader.ts';
-import type { HostEncodeCapability } from '../../src/types/media.ts';
+import type { HostEncodeCapability, MediaMetadata } from '../../src/types/media.ts';
 
 const PLAYLIST = [
   '#EXTM3U',
@@ -360,6 +360,38 @@ test('a session is recorded once, when the next one replaces it or it is closed'
   assert.equal(records[1].terminalState, 'user-abort');
   assert.equal(records[1].selectedStrategy, 'REMUX_CONTAINER');
   assert.equal(records[1].sessionId, hindi.sessionId);
+});
+
+/*
+ * mpv could not start (a missing library), so every film with surround sound
+ * stopped at 0:00: asked again without it, the engine still answered "mpv".
+ */
+test('a film mpv could not open is prepared for the built-in player, without a full re-encode', async () => {
+  const url = 'https://cdn.example/film.mkv';
+  const kept = new Map<string, unknown>();
+  const inspections = new InspectionStore({
+    getObject: (key: string, fallback: unknown) => kept.get(key) ?? fallback,
+    setObject: (key: string, value: unknown) => kept.set(key, value),
+  } as unknown as DatastoreManager);
+  inspections.write(inspectionKey(url, {}, false, false, true)!, {
+    formatName: 'matroska,webm', video: { index: 0, codec: 'h264', width: 1280, height: 536,
+      bitDepth: 8, pixelFormat: 'yuv420p', frameRate: 24, isHdr: false, isInterlaced: false },
+    audio: [{ index: 1, codec: 'aac', channels: 6, language: 'hin', isDefault: true }], subtitles: [],
+  } as unknown as MediaMetadata, 'progressive', { type: 'none' });
+  const proxy = new MediaProxy(async () => { throw Error('No extra request expected'); });
+  const transcoder = new MediaTranscoder({ resolveBinary: () => process.execPath } as unknown as BinaryDownloader);
+  transcoder.hostCapability = async () => GPU;
+  transcoder.createSession = async () => 'http://127.0.0.1/media/film';
+  opened.push(proxy, transcoder);
+  const playback = new PlaybackEngine({
+    proxy, transcoder, inspections, compatibility: true, nativeEngine: () => ({ available: true, policy: 'auto' }),
+    diagnostics: { record() {} }, fetchText: async () => null, describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
+  });
+  playback.setCapabilities({ video: { h264: true, vp9: true, av1: true, hevc: false, hevc10: false } });
+  assert.equal((await playback.prepare({ url })).capability.requiredStrategy, 'NATIVE_MPV');
+  const inApp = await playback.prepare({ url, avoidNativeEngine: true });
+  assert.equal(inApp.capability.requiredStrategy, 'AUDIO_TRANSCODE');
+  assert.ok(inApp.sessionId, 'it is converted, not handed back to mpv');
 });
 
 const REPORT = { firstFrameMs: 400, playbackSeconds: 90, seekCount: 2, stallCount: 1, stallTotalMs: 1200 };

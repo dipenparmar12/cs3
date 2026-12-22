@@ -31,7 +31,7 @@ See [downloading.md §8](../architecture/downloading.md). **Owner:** `PlaybackEn
 
 ## MPV failure
 * **Owner:** `media/mpvEngine.ts`, `mpv:*`, `binaryDownloader.setupMpv`; tests `bun run test native` (needs mpv).
-* **Causes:** mpv missing (`components:getStatus`; bundled under `resources/media/`), `mpv.exe` vs `mpv.com` (console front-end needed for diagnostics), concurrent open/stop race (serialised on one queue), a user's own `mpv.conf` (we pass `--no-config`), hwdec fallback (`hwdec-current`).
+* **Causes:** mpv missing (`components:getStatus`; bundled under `resources/media/`), mpv does not start on this computer (the install says so with the exit code, e.g. 0xC0000139: a library function Windows or the graphics driver lacks; that copy is deleted), `mpv.exe` vs `mpv.com` (console front-end needed for diagnostics), concurrent open/stop race (serialised on one queue), a user's own `mpv.conf` (we pass `--no-config`), hwdec fallback (`hwdec-current`).
 * **Sequence:** Settings → Help & repair → test → `mpv:status` → log records with scope `mpv` (e.g. `engine_failed`) → hand-run `mpv.com --hwdec=help`.
 
 ## Subtitle failure

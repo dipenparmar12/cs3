@@ -1688,7 +1688,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * forced pass does not consult the probe — this runs precisely when the probe
    * has already been wrong about something.
    */
-  const forceTranscodeRef = useRef<((options?: { inApp?: boolean }) => void) | null>(null);
+  const forceTranscodeRef = useRef<((options?: { inApp?: boolean; asMeasured?: boolean }) => void) | null>(null);
   const forcedFor = useRef<string | null>(null);
   /** The URL "Play in this window" already converted, so a second press is a no-op. */
   const inAppFor = useRef<string | null>(null);
@@ -3721,7 +3721,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * nothing in them to match on.
    */
   useEffect(() => {
-    forceTranscodeRef.current = (options?: { inApp?: boolean }) => {
+    forceTranscodeRef.current = (options) => {
       /*
        * `inApp` is the native engine's "Play in this window": convert for the
        * built-in player and never route back to mpv. It used to call this same
@@ -3729,6 +3729,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
        * already run for this URL — usually it is how mpv was reached — and
        * (b) would have sent the stream straight back to mpv anyway. Allowed
        * once per URL, like the automatic retry.
+       *
+       * `asMeasured`: mpv could not open the stream, which says nothing about
+       * the stream. Its inspection stands, and only what the built-in player
+       * needs is converted.
        */
       const inApp = Boolean(options?.inApp);
       const guard = inApp ? inAppFor : forcedFor;
@@ -3756,8 +3760,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             preferredAudioLanguage: wantedAudioLanguage(),
             // The cached verdict is the one that was wrong; measure again and then
             // override it anyway.
-            refresh: true,
-            force: true,
+            refresh: !options?.asMeasured,
+            force: !options?.asMeasured,
             // "Play in this window": convert for the element, never back to mpv.
             avoidNativeEngine: inApp,
           });
@@ -5667,6 +5671,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
           }}
           onError={(message) => setError(message)}
+          onOpenFailed={(message) => {
+            if (inAppFor.current === streamUrl) setError(message);
+            else forceTranscodeRef.current?.({ inApp: true, asMeasured: true });
+          }}
           /* The engine is playing. Whatever raised the panel — this engine's own
              earlier attempt, or the rung of the ladder that handed the source
              here — has been answered by the film being on screen. */

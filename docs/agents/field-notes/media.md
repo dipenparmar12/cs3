@@ -696,8 +696,21 @@ Things that will bite:
 - **`mpv.com` ships beside `mpv.exe`.** `mpv.exe` is a GUI-subsystem binary whose stdout
   goes nowhere, so without the console front-end `--version` and `--hwdec=help` return
   empty and every diagnostic about the engine is blank.
-- **The 7z archive needs bsdtar.** Windows' own `tar.exe` is libarchive and reads 7z;
-  PowerShell's `Expand-Archive` does not, so `extractZip`'s fallback cannot rescue this one.
+- **A rolling mpv build is not a dependency (2026-12-22).** The app and the installer both took
+  the newest daily build. The one of 2026-12-21 imports `vkGetPhysicalDeviceProperties2`, which a
+  2017 driver's `vulkan-1.dll` (1.0.61, GeForce GT 730) lacks: it exits 0xC0000139 in 0.6 s, before
+  it can print. The backup address was a 404, because that site keeps about 30 days. Now mpv's own
+  v0.42.0 `mingw32-full` release: Windows' own libraries only, 66 MB to fetch, 160 MB on disk, first
+  start 0.45 s, the 27 checks of `mpvEngine.test.mts` pass. The smaller `msvc` release (29 MB)
+  needs the Visual C++ runtime, which a clean Windows lacks.
+- **A dead copy was worse than none.** The failed install left `mpv.exe` in `bin`, where copies are
+  used because they exist: after a restart it was "ready" and was given every 4K, HEVC, HDR and
+  surround-sound video. One viewer's log: all 6 links handed to it, of two films, stopped at 0:00, 48
+  failed starts, four per attempt. Now a failed `mpv:open` goes to the built-in player (first picture
+  10 s after Play, one of those films) and the copy is deleted.
+- **Hiding the picture is quick only once it is up.** `vid=no` answers in 13 to 50 ms on a running film
+  and in 370 to 550 ms while the video window is still opening, on two builds of 0.42.0. The privacy
+  check in `mpvEngine.test.mts` therefore lets 0.3 s of film pass first.
 - **mpv is a child process with its own window** and is wired into `before-quit`. Without
   that it outlives the app and keeps playing with nothing left on screen to stop it.
 

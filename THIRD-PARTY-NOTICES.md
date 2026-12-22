@@ -40,7 +40,7 @@ directory on first use. None is modified.
 | Component | Licence | Notes |
 |---|---|---|
 | **FFmpeg / ffprobe** | **GPL-3.0** | The bundled Windows builds are the GPL-licensed variants (`BtbN/FFmpeg-Builds` `*-gpl` and `gyan.dev` "essentials"), **not** the LGPL builds. They include GPL-only components such as x264. This is compatible with the application's own GPL-3.0 licence, and it is the reason the distinction is stated here rather than left as "FFmpeg". |
-| **mpv** | GPL-2.0-or-later | Windows builds from [`zhongfly/mpv-winbuild`](https://github.com/zhongfly/mpv-winbuild). On Linux and macOS mpv is deliberately *not* bundled — the distribution's own package is the one wired to that platform's VA-API or VideoToolbox. A distribution package should depend on `mpv`. |
+| **mpv** | GPL-2.0-or-later | The Windows build is mpv's own release ([`mpv-player/mpv`](https://github.com/mpv-player/mpv), `mingw32-full`). On Linux and macOS mpv is deliberately *not* bundled — the distribution's own package is the one wired to that platform's VA-API or VideoToolbox. A distribution package should depend on `mpv`. |
 | **aria2** | GPL-2.0-or-later (with OpenSSL exception) | [`aria2/aria2`](https://github.com/aria2/aria2) release builds. |
 | **yt-dlp** | Unlicense | [`yt-dlp/yt-dlp`](https://github.com/yt-dlp/yt-dlp). Updated independently of app releases on purpose: its extractors break when a site changes, so a newer downloaded copy is preferred over the bundled one. |
 | **OpenJDK (jlink runtime image)** | GPL-2.0 with Classpath Exception | A trimmed JRE produced by `jlink` for the extension sidecar. The Classpath Exception is what permits linking without extending GPL terms to the linked code. |

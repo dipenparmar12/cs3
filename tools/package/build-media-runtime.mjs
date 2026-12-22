@@ -83,7 +83,7 @@ function readFlag(name) {
  * `members` maps a name we resolve at runtime to a predicate over the paths
  * inside the archive, because every publisher lays theirs out differently:
  * gyan and BtbN both nest the tools one directory down, under a versioned
- * folder and then `bin`, while the mpv Windows build puts `mpv.exe` at the
+ * folder and then `bin`, while mpv's Windows release puts `mpv.exe` at the
  * archive root beside `mpv.com`. Matching on a suffix rather than a full path
  * is what survives the version number changing.
  *
@@ -110,14 +110,11 @@ const SOURCES = {
     },
     mpv: {
       required: true,
-      archive: 'mpv.7z',
-      // Resolved from the GitHub release API when reachable; this is the floor.
+      archive: 'mpv.zip',
+      // The build the app downloads too; why this one is in `binarySources.ts`.
       mirrors: [
-        'https://github.com/zhongfly/mpv-winbuild/releases/download/2026-08-18-e7191f2a65/mpv-x86_64-20260818-git-e7191f2a65.7z',
-        'https://ghproxy.net/https://github.com/zhongfly/mpv-winbuild/releases/download/2026-08-18-e7191f2a65/mpv-x86_64-20260818-git-e7191f2a65.7z',
+        'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip',
       ],
-      release: 'https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest',
-      releaseAsset: (name) => /^mpv-x86_64-\d/.test(name) && !/debug|dev/.test(name),
       members: {
         'mpv.exe': (p) => /(^|\/)mpv\.exe$/i.test(p),
         // Not an executable we resolve; without it mpv prints nothing to stdout.
@@ -414,58 +411,18 @@ async function download(mirrors, target, archiveName, legacyName = null) {
 }
 
 /**
- * Resolves the newest asset from a GitHub release, falling back to the pinned
- * mirrors. Pinned URLs go stale — the fallback exists so a build still works
- * when the API is rate-limited or unreachable, not as the normal path.
- */
-async function resolveMirrors(component, cacheName) {
-  if (!component.release) return component.mirrors;
-  // If we already have a valid cached archive for this component, reuse it rather than
-  // querying GitHub API for continuously rolling git tags.
-  if (!REFRESH && fs.existsSync(CACHE_DIR)) {
-    const hasCached = fs
-      .readdirSync(CACHE_DIR)
-      .some(
-        (file) =>
-          file.endsWith(`-${cacheName}`) &&
-          fs.statSync(path.join(CACHE_DIR, file)).size > 1024 * 1024
-      );
-    if (hasCached) {
-      return component.mirrors;
-    }
-  }
-
-  try {
-    const response = await fetch(component.release, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cloudstream-desktop-packager' },
-    });
-    if (response.ok) {
-      const release = await response.json();
-      const asset = (release.assets ?? []).find((candidate) =>
-        component.releaseAsset(candidate.name ?? '')
-      );
-      if (asset?.browser_download_url) return [asset.browser_download_url, ...component.mirrors];
-    }
-  } catch {
-    /* the pinned mirrors below are exactly for this */
-  }
-  return component.mirrors;
-}
-
-/**
  * Unpacks whatever the publisher chose to ship.
  *
- * `tar` is bsdtar on Windows and macOS and reads zip and 7z; on Linux it is GNU
- * tar and reads neither, so `unzip` and `7z` are tried first there. A build
- * machine that has none of them gets told which one to install rather than a
- * confusing extraction error.
+ * `tar` is bsdtar on Windows and macOS and reads zip; on Linux it is GNU tar
+ * and does not, so `unzip` is tried first there. A build machine that has
+ * neither gets told which one to install rather than a confusing extraction
+ * error.
  */
 /**
- * Windows ships a libarchive `tar` in System32 that reads 7z; a Git or MSYS
+ * Windows ships a libarchive `tar` in System32 that reads zip; a Git or MSYS
  * install puts GNU tar - which does not - earlier on PATH. `has('tar')`
- * therefore answers yes for a binary that cannot open the archive, and the
- * mpv download fails with "install 7z or bsdtar" on a machine that has had a
- * capable extractor all along. Name the System32 copy explicitly.
+ * therefore answers yes for a binary that cannot open the archive. Name the
+ * System32 copy explicitly.
  */
 function bsdTar() {
   if (process.platform !== 'win32') return 'tar';
@@ -477,26 +434,17 @@ function extract(archive, dest) {
   fs.mkdirSync(dest, { recursive: true });
   const attempts = archive.endsWith('.tar.xz')
     ? [[bsdTar(), ['-xJf', archive, '-C', dest]]]
-    : archive.endsWith('.7z')
-      ? [
-          ['7z', ['x', '-y', `-o${dest}`, archive]],
-          ['7za', ['x', '-y', `-o${dest}`, archive]],
-          [bsdTar(), ['-xf', archive, '-C', dest]],
-        ]
-      : [
-          ['unzip', ['-qo', archive, '-d', dest]],
-          [bsdTar(), ['-xf', archive, '-C', dest]],
-        ];
+    : [
+        ['unzip', ['-qo', archive, '-d', dest]],
+        [bsdTar(), ['-xf', archive, '-C', dest]],
+      ];
 
   for (const [command, commandArgs] of attempts) {
     if (!has(command)) continue;
     const result = run(command, commandArgs);
     if (result.status === 0) return true;
   }
-  fail(
-    `Could not unpack ${path.basename(archive)}. Install one of: ` +
-      (archive.endsWith('.7z') ? '7z, or bsdtar' : 'unzip, or bsdtar')
-  );
+  fail(`Could not unpack ${path.basename(archive)}. Install one of: unzip, or bsdtar`);
   return false;
 }
 
@@ -530,8 +478,7 @@ async function stage(name, component) {
    * zips were both `ffmpeg.zip`.
    */
   const cacheName = `${key}-${component.archive}`;
-  const mirrors = await resolveMirrors(component, cacheName);
-  if (!(await download(mirrors, archive, cacheName, component.archive))) {
+  if (!(await download(component.mirrors, archive, cacheName, component.archive))) {
     return { name, staged: [], failed: `every mirror for ${name} was unreachable` };
   }
 

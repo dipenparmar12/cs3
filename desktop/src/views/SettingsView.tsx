@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronRight,
@@ -61,6 +61,8 @@ type TabId = SettingsTabId;
 interface SettingsViewProps {
   hasBinaries?: boolean;
   onOpenBinarySetup?: () => void;
+  /** Parts of the app that need setting up, as the sidebar counts them. */
+  missingComponentCount?: number;
   /** Which pane to open on, for a deep link from the application menu. */
   initialTab?: TabId;
 }
@@ -79,7 +81,7 @@ function scrollerOf(node: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingComponentCount = 0 }) => {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'all');
   const supportCard = useSupportCardDismissed();
   /**
@@ -126,7 +128,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   const [downloadsAtOnce, setDownloadsAtOnce] = useState<number | null>(null);
   const [useLiveStreams, setUseLiveStreams] = useState(true);
   const { message: statusMessage, flash } = useFlash<string>(3000);
-  const [missingComponentCount, setMissingComponentCount] = useState<number>(0);
   const [concurrency, setConcurrency] = useState<{
     value: number;
     min: number;
@@ -162,24 +163,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     });
   }, []);
 
-  const checkComponentStatus = useCallback(async () => {
-    try {
-      const res = await window.cloudstream?.getComponentStatus?.();
-      if (res && typeof res.missingCount === 'number') {
-        setMissingComponentCount(res.missingCount);
-      }
-    } catch {
-      // Best effort
-    }
-  }, []);
-
   useEffect(() => {
     void window.cloudstream
       ?.getSetting('use_live_streaming_sources', 'true')
       .then((value) => setUseLiveStreams(value !== 'false'));
     void window.cloudstream?.getSearchConcurrency?.().then(setConcurrency);
-    void checkComponentStatus();
-  }, [checkComponentStatus]);
+  }, []);
 
   useEffect(() => {
     void window.cloudstream?.getDeleteDownloadPreference().then((response) => {
@@ -333,7 +322,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
   const open = (id: TabId) => {
     setQuery('');
     setTab(id);
-    if (id === 'help') void checkComponentStatus();
     // The view scrolls inside the app's viewport, not inside this content
     // column: `content.scrollTo` did nothing, so a page picked from the header
     // while far down the last one opened scrolled to the same depth.

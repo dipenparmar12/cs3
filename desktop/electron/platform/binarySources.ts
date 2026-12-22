@@ -220,6 +220,24 @@ export function mpvMacMirrors(arch: string): BinaryMirror[] {
   return [];
 }
 
+/**
+ * mpv's own Windows release, pinned: one 160 MB program that needs only what
+ * Windows has. The daily builds used before import a `vulkan-1.dll` function an
+ * older graphics driver lacks (GT 730, 2017 driver: exit 0xC0000139), so they
+ * downloaded and never started, and their pages are deleted after about a month.
+ * The digest is GitHub's own for the asset. `tools/package/build-media-runtime.mjs`
+ * packages the same build.
+ */
+const MPV_WIN_ZIP = 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip';
+const MPV_WIN_ZIP_SHA256 = 'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd';
+
+export function mpvWindowsMirrors(): BinaryMirror[] {
+  return [
+    { url: MPV_WIN_ZIP, sha256: MPV_WIN_ZIP_SHA256 },
+    { url: `${PROXY}${MPV_WIN_ZIP}`, sha256: MPV_WIN_ZIP_SHA256 },
+  ];
+}
+
 /** What to tell someone whose platform installs this through its package manager. */
 export function installHint(tool: 'mpv' | 'ffmpeg' | 'aria2c', platform: string): string {
   const pkg = tool === 'aria2c' ? 'aria2' : tool;
