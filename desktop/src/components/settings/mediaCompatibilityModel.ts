@@ -1,7 +1,7 @@
 import type { FormatCategory, FormatStatus, FormatSupportEntry, FormatSupportReport } from '../../types/media.ts';
 
 /**
- * Words and grouping for Settings → Help & repair → Media compatibility.
+ * Words and grouping for Settings → Help → Media compatibility.
  *
  * Pure and in a `.ts` so Node can test it (type stripping cannot load JSX).
  * The panel only lays this out.

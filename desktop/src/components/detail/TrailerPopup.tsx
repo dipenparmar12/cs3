@@ -292,7 +292,7 @@ export const TrailerPopup: React.FC<{
           setStage({
             phase: 'error',
             message: resolved?.needsComponents
-              ? 'Direct streaming needs yt-dlp. Settings → Help & repair can install it.'
+              ? 'Direct streaming needs yt-dlp. Settings → Help can install it.'
               : (resolved?.error ?? 'That trailer could not be opened in the player.'),
             needsComponents: resolved?.needsComponents,
           });

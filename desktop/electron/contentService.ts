@@ -373,7 +373,7 @@ function catalogueDetail(detail: CinemetaDetail, base: string): MetadataDetail {
 
 function catalogueMiss(imdbId: string): Error {
   return new Error(
-    `The catalogue has no entry for ${imdbId}. It may have been removed, or Cinemeta may be unreachable from this network — Settings → Help & repair can test that.`
+    `The catalogue has no entry for ${imdbId}. It may have been removed, or Cinemeta may be unreachable from this network — Settings → Help can test that.`
   );
 }
 
@@ -732,7 +732,7 @@ export class ContentService {
       return {
         ok: false,
         needsComponents: true,
-        error: 'Playing trailers needs yt-dlp. Settings → Help & repair can install it.',
+        error: 'Playing trailers needs yt-dlp. Settings → Help can install it.',
       };
     }
 

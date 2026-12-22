@@ -4880,55 +4880,13 @@
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
-  max-width: 1080px;
-  /* The window is at least 960px wide but the view beside the app's own
-     sidebar can be much narrower, so the layout answers to its own width,
-     not the window's. */
+  /* The view beside the app's own sidebar can be much narrower than the
+     window, so the layout answers to its own width. */
   container: settings / inline-size;
 }
-.settings__head {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0 0.7rem;
-}
-.settings__head h2 {
-  margin: 0;
-  font-size: var(--text-xl, 1.35rem);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--text-main);
-}
-.settings__head p {
-  margin: 0;
-  font-size: var(--text-xs, 0.72rem);
-  color: var(--text-subtle);
-}
 
-/*
- * Navigation down the side, content beside it. Sticky, so a destination is
- * always one click away. Below ~860px the list folds above the content as
- * wrapping pills.
- */
-.settings__layout {
-  display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
-  gap: 2.25rem;
-  align-items: start;
-}
-.settings__nav {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-.settings__nav-list { display: flex; flex-direction: column; gap: 0.1rem; }
-.settings__nav-divider {
-  height: 1px;
-  margin: 0.55rem 0.7rem;
-  background: var(--border-subtle);
-}
+/* One entry in the list of pages: quick settings draws it as is, the Settings
+   screen as a tab (`.settings__nav` in ui.css). */
 .settings__nav-item {
   display: flex;
   align-items: center;
@@ -4950,12 +4908,7 @@
 .settings__nav-label { flex: 1; min-width: 0; }
 .settings__nav-item:hover { color: var(--text-main); background: var(--control-ambient-hover); }
 .settings__nav-item:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
-.settings__nav-item--on {
-  color: var(--text-main);
-  font-weight: 600;
-  background: var(--control-selected-bg);
-}
-.settings__nav-item--on svg { color: var(--accent-light); opacity: 1; }
+.settings__nav-item--on { color: var(--text-main); background: var(--control-bg-active); }
 .settings__nav-badge {
   display: inline-flex;
   align-items: center;
@@ -4974,16 +4927,16 @@
 .settings__content {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 1.25rem;
   min-width: 0;
-  max-width: 780px;
+  max-width: 800px;
   container: settings-content / inline-size;
 }
 .settings-found { display: contents; }
-.settings__page { display: flex; flex-direction: column; gap: 2rem; min-width: 0; }
+.settings__page,
+.settings__groups { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }
 
-/* What this page is for, in one line, above its groups. */
-.settings__page-head { display: flex; flex-direction: column; gap: 0.3rem; }
+/* A page's name: over its groups in quick settings, a divider on All settings. */
 .settings__page-head h2,
 .settings__section {
   margin: 0;
@@ -4991,13 +4944,6 @@
   font-weight: 650;
   color: var(--text-main);
 }
-.settings__page-head p { margin: 0; font-size: var(--text-sm, 0.78rem); color: var(--text-muted); line-height: 1.5; }
-/* On the one-page view, a page title is a divider between areas. */
-.settings__section {
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border-subtle);
-}
-.settings__section:first-of-type { padding-top: 0; border-top: none; }
 
 .settings__find-note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 .settings__find-note:empty { display: none; }
@@ -5051,39 +4997,6 @@
   display: none;
 }
 
-/*
- * Narrow: the page list becomes one scrolling strip above the page, with the
- * title and search on one line. Sized against the settings view itself.
- */
-@container settings (max-width: 760px) {
-  .settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-  .settings__nav {
-    position: static;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 0.75rem 1rem;
-  }
-  .settings__head { padding: 0; }
-  .settings__head p { display: none; }
-  .settings__nav-list {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    gap: 0.3rem;
-    overflow-x: auto;
-    padding-bottom: 0.25rem;
-    scrollbar-width: thin;
-  }
-  .settings__nav-divider { width: 1px; height: auto; margin: 0.3rem 0.15rem; flex: 0 0 auto; }
-  .settings__nav-item {
-    width: auto;
-    flex: 0 0 auto;
-    white-space: nowrap;
-    border-radius: 999px;
-    padding: 0.35rem 0.75rem;
-  }
-}
-
 /* Confirmation after a change: fixed at the foot of the window, so it never
    pushes the page about. */
 .settings__flash {
@@ -5102,17 +5015,17 @@
   font-size: 0.82rem;
 }
 
-/* A group: title and one line of purpose above, its settings in one card. */
-.setting-group { display: flex; flex-direction: column; gap: 0.6rem; }
+/* A group: a small quiet title above, its settings in one card. */
+.setting-group { display: flex; flex-direction: column; gap: 0.35rem; }
 .setting-group__header { display: flex; flex-direction: column; gap: 0.2rem; padding: 0 0.15rem; }
 .setting-group__head {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   margin: 0;
-  font-size: var(--text-md, 0.94rem);
+  font-size: 0.8rem;
   font-weight: 600;
-  color: var(--text-main);
+  color: var(--text-muted);
 }
 .setting-group__description {
   margin: 0;
@@ -5153,7 +5066,7 @@
   align-items: center;
   gap: 0.35rem;
   margin: 0 -1.1rem;
-  padding: 0.7rem 1.1rem;
+  padding: 0.5rem 1.1rem;
   border: none;
   border-top: 1px solid var(--border-subtle);
   border-radius: 0 0 12px 12px;
@@ -5180,10 +5093,11 @@
 .setting-group__body {
   display: flex;
   flex-direction: column;
-  padding: 0.15rem 1.1rem;
+  padding: 0 1.1rem;
   background: var(--bg-card);
-  border: 1px solid var(--border-color);
   border-radius: 12px;
+  /* The lit row follows the card's corners. */
+  overflow: clip;
 }
 
 .setting-row {
@@ -5191,8 +5105,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 1.5rem;
-  min-height: 3.4rem;
-  padding: 0.8rem 0;
+  min-height: 2.75rem;
+  padding: 0.35rem 0;
+}
+/* The ⓘ is taller than the words beside it: it must not move them. */
+:is(.setting-row__title, .setting-group__head) .hint__button { width: 1.5rem; min-width: 0; height: 1.5rem; min-height: 0; margin-block: -0.2rem; }
+/* Lit from edge to edge under the pointer; its name works its switch. */
+.setting-group__body .setting-row { margin-inline: -1.1rem; padding-inline: 1.1rem; }
+.setting-group__body .setting-row:hover { background: var(--surface-subtle); }
+.setting-row:has(> .setting-row__control > .ui-switch:not(:disabled)) .setting-row__title { cursor: pointer; }
+
+/* The ⓘ shows for the row in use. Touch has nothing to point with: always. */
+@media (hover: hover) {
+  .settings__content :is(.setting-row, .setting-group__head) .hint__button { opacity: 0; }
+  .settings__content :is(.setting-row, .setting-group__head):is(:hover, :focus-within) .hint__button,
+  .settings__content .hint__button[aria-expanded='true'] { opacity: 1; }
 }
 .setting-row + .setting-row { border-top: 1px solid var(--border-subtle); }
 .setting-row--stacked { flex-direction: column; align-items: stretch; gap: 0.65rem; }
@@ -5208,7 +5135,6 @@
   align-items: center;
   gap: 0.4rem;
   font-size: 0.875rem;
-  font-weight: 500;
   color: var(--text-main);
 }
 /* The words a settings search found, marked in the label (SettingRow). */
@@ -5287,13 +5213,9 @@
   display: flex;
   align-items: center;
   gap: 0.85rem;
-  padding: 0.7rem 0.6rem 0.7rem 1rem;
-  border: 1px solid rgba(236, 72, 153, 0.22);
-  border-radius: 12px;
-  background: linear-gradient(90deg, rgba(236, 72, 153, 0.08), transparent 70%);
 }
 .support-strip__icon { flex: 0 0 auto; color: #f472b6; }
-.support-strip__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.support-strip__text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.5rem; }
 .support-strip__text strong { font-size: 0.85rem; font-weight: 600; color: var(--text-main); }
 .support-strip__text span { font-size: 0.76rem; color: var(--text-muted); }
 .support-strip__actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
@@ -9683,28 +9605,6 @@ video::cue {
 .about-panel__env dd { margin: 0; color: var(--text-muted); }
 
 .about-panel__actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-
-/*
- * The section heading that only appears on the "All settings" view.
- *
- * On a single tab the heading would repeat what the tab already says. On the
- * everything view it is the only thing separating Connection from Downloads, so
- * it is deliberately heavier than a group title and sticks while its section
- * scrolls past.
- */
-.settings__section {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 1.6rem 0 0.3rem;
-  padding: 0.5rem 0 0.45rem;
-  font-size: var(--text-lg, 1.1rem);
-  font-weight: 650;
-  color: var(--text-main);
-  background: var(--bg-dark);
-  border-bottom: 1px solid var(--border-color);
-}
-.settings__section:first-of-type { margin-top: 0.4rem; }
 
 /* --- backup and restore --------------------------------------------------- */
 
@@ -14925,7 +14825,6 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   gap: 0.75rem;
   padding: 1rem 1.1rem;
   background: var(--bg-card);
-  border: 1px solid var(--border-color);
   border-radius: 12px;
 }
 .settings__content .settings-group__header {

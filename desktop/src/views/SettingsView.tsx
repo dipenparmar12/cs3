@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronRight,
-  List,
   Crosshair,
   SearchX,
 } from 'lucide-react';
@@ -49,7 +48,7 @@ import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrenc
  * come from, what the app keeps, and — in one place — everything for when
  * something is wrong (missing parts, sites that will not load, the reports a
  * bug needs). Connection and Advanced used to be pages of their own; both were
- * only ever opened because something was broken, so they live in Help & repair.
+ * only ever opened because something was broken, so they live in Help.
  *
  * `all` is a view, not a page: every page's groups, in order, with a heading
  * before each — no second copy of any control, so the two cannot disagree. It
@@ -89,7 +88,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
    * settings exist on this screen — every setting is always reachable, the
    * fine-tuning ones under each group's More options (`settingsLevel.ts`). It
    * still decides what the player, the source lists and every error message
-   * say, so it lives in Help & repair, beside the reports it is for.
+   * say, so it lives in Help, beside the reports it is for.
    */
   const mode = useExperienceMode();
   const setMode = useSetExperienceMode();
@@ -275,8 +274,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
       : entry
   );
   const pageFor = (id: TabId) => pages.find((page) => page.id === id);
-  const tabs: Array<Omit<Page, 'id' | 'description'> & { id: TabId }> = [
-    { id: 'all', label: 'All settings', icon: <List size={16} /> },
+  const tabs: Array<Pick<Page, 'label' | 'badge'> & { id: TabId }> = [
+    { id: 'all', label: 'All settings' },
     ...pages,
   ];
 
@@ -344,12 +343,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
         <h2 className="settings__section">{page.label}</h2>
       );
     }
-    return (
-      <div className="settings__page-head">
-        <h2>{page.label}</h2>
-        <p>{page.description}</p>
-      </div>
-    );
+    // The tab already says it; a screen reader still gets page, group in order.
+    return <h2 className="sr-only">{page.label}</h2>;
   };
 
   /** One page's content, wrapped so a search can drop a page with no matches. */
@@ -357,7 +352,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
     shows(id) ? (
       <section className="settings__page" data-page={id} aria-label={pageFor(id)?.label}>
         {pageHeading(id)}
-        {children}
+        <div className="settings__groups">{children}</div>
       </section>
     ) : null;
 
@@ -393,7 +388,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
           >
             {tabs.map((entry) => (
               <React.Fragment key={entry.id}>
-                {entry.divider && <div className="settings__nav-divider" role="presentation" />}
                 <button
                   type="button"
                   role="tab"
@@ -406,7 +400,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
                   }`}
                   onClick={() => open(entry.id)}
                 >
-                  {entry.icon}
                   <span className="settings__nav-label">{entry.label}</span>
                   {entry.badge}
                 </button>
@@ -594,7 +587,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
           <SettingRow
             label="Download programs"
             level="advanced"
-            description="The two programs that do the downloading. Checked and installed in Help & repair."
+            description="The two programs that do the downloading. Checked and installed in Help."
             keywords="aria2c yt-dlp tools binaries"
             hint={
               <>
@@ -605,7 +598,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             }
           >
             <Button size="compact" onClick={() => open('help')}>
-              Open Help &amp; repair
+              Open Help
             </Button>
           </SettingRow>
         </SettingGroup>

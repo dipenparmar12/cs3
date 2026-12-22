@@ -367,6 +367,9 @@ body {
 }
 
 .view-viewport {
+  /* Words hidden for screen readers are placed inside it. Placed in the window,
+     they made the page thousands of pixels tall and it could scroll away. */
+  position: relative;
   flex: 1;
   overflow-y: auto;
   padding: 1.5rem 2rem;

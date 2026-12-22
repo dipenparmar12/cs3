@@ -286,7 +286,7 @@ export const FAILURE_KIND_LABELS: Record<FailureKind, { label: string; hint: str
   },
   'runtime-down': {
     label: 'Extension runtime stopped',
-    hint: 'The app’s extension runtime was not running, so the provider was never asked. Not the provider’s fault, and not counted against it. Settings → Help & repair shows the runtime.',
+    hint: 'The app’s extension runtime was not running, so the provider was never asked. Not the provider’s fault, and not counted against it. Settings → Help shows the runtime.',
   },
   'resource-leak': {
     label: 'Connection leaked',

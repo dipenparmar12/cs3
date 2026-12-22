@@ -1036,11 +1036,10 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ranking__badge--good { color: var(--accent-light); }
 
 /* ---- Settings: one navigation, not two sidebars --------------------------
-   The page list is a single horizontal strip at every width, title and search
-   on one line above it. The window's sidebar is the only column down the side,
-   so the settings page no longer draws a second one. The pills wrap onto as
-   many rows as the width needs, so every label is visible with no scrolling. */
-.settings__layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+   The page list is one line of underlined tabs, title and search on one line
+   above it. The window's sidebar is the only column down the side. Where the
+   tabs do not fit they wrap, so every label is visible with no scrolling. */
+.settings__layout { display: flex; flex-direction: column; gap: 1rem; }
 /*
  * The header (title, search, page strip) stays on top while the page scrolls.
  *
@@ -1063,9 +1062,9 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(200px, 260px);
   align-items: center;
-  gap: 0.55rem 1rem;
+  gap: 0.3rem 1rem;
   margin-top: calc(-1 * var(--settings-viewport-pad));
-  padding: calc(var(--settings-viewport-pad) + 0.4rem) 0 0.6rem;
+  padding: calc(var(--settings-viewport-pad) + 0.2rem) 0 0;
   background: none;
   border-bottom: none;
 }
@@ -1112,73 +1111,50 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 /* All settings: each page's title sticks just under the header,
    never under it (it stuck at the same top and covered the header's text). */
 .settings__section {
+  position: sticky;
   top: calc(var(--settings-nav-h) - var(--settings-viewport-pad));
   z-index: 10;
+  padding: 0.6rem 0 0.4rem;
+  background: var(--bg-dark);
 }
-:root[data-style="glass"] .settings__section { background: var(--shell-solid); }
-@supports (backdrop-filter: blur(1px)) {
-  :root[data-style="glass"][data-material="full"] .settings__section,
-  :root[data-style="glass"][data-material="reduced"] .settings__section {
-    background: var(--shell-tint);
-    backdrop-filter: blur(var(--shell-blur)) saturate(1.08);
-  }
-}
+/* Modern has a picture behind the page, on which a filled title is a bar. */
+:root[data-style="glass"] .settings__section { position: static; background: none; }
 /* Jumping to a page or a search result lands below the header, not under it. */
 .settings__content :is(.settings__page, .settings__section, .setting-group) {
   scroll-margin-top: calc(var(--settings-nav-h) + 0.75rem);
 }
-.settings__head { padding: 0; display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
-.settings__head h2 { font-size: 1.25rem; margin: 0; }
-.settings__head p { margin: 0; font-size: 0.78rem; color: var(--text-subtle); white-space: nowrap; }
-.settings__find { width: 100%; justify-self: end; }
-.settings__nav-list {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-}
-.settings__nav-divider { width: 1px; height: 1.2rem; margin: 0 0.25rem; flex: 0 0 auto; background: var(--border-color); }
-.settings__nav-item {
+.settings__head { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+.settings__head h2 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; color: var(--text-main); }
+.settings__head p { margin: 0; font-size: 0.78rem; color: var(--text-subtle); }
+.settings__nav-list { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 0.15rem; }
+.settings__nav .settings__nav-item {
   width: auto;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
   gap: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
   white-space: nowrap;
-  border-radius: var(--radius-full);
-  padding: 0.32rem 0.75rem;
-  font-size: 0.83rem;
-  color: var(--text-muted);
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
 }
-.settings__nav-item:hover { color: var(--text-main); background: var(--surface-subtle); }
-.settings__nav-item--on {
-  color: var(--text-main);
-  background: var(--accent-bg);
-  border-color: var(--accent-primary);
-}
-.settings__nav-label { flex: 0 0 auto; min-width: 0; }
-.settings__content { max-width: 960px; }
-.settings__page { gap: 1.5rem; }
+.settings__nav .settings__nav-item--on { border-bottom-color: var(--accent-primary); }
 .settings__page-head p { display: none; }
 
-/* A narrow view keeps the page strip to one scrolling line, so the header
-   that stays on top never grows to three rows of pills. */
-@container settings (max-width: 760px) {
+/* A wide window: two columns inside each page, read down the left one first. */
+@container settings (min-width: 1500px) {
+  .settings__content { max-width: none; }
+  .settings__groups { display: block; columns: 2; column-gap: 1.5rem; }
+  .settings__groups :is(.setting-group, .settings-group, .diag) { break-inside: avoid; }
+  .settings__groups > * { margin-bottom: 1.1rem; }
+}
+@container settings (max-width: 560px) {
   .settings__nav { grid-template-columns: minmax(0, 1fr); }
-  .settings__find { justify-self: stretch; }
-  /* Positioned, so the hidden words in the Help badge scroll with it, not with the window. */
-  .settings__nav-list { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.2rem; }
+  .settings__head p { display: none; }
 }
 
 /* ---- Settings rows: compact, one control language -------------------------
    Two or three choices in a row are one segmented control, the same height as
-   a menu or a switch beside them. Icon cards stacked icon-over-label made each
-   row twice as tall as its neighbours (Appearance, Playback). */
+   a menu or a switch beside them. Words only, and the chosen one is filled in
+   grey: blue is left for switches that are on and for the one main button. */
 .setting-row__control .choice-cards { gap: 0; flex-wrap: nowrap; }
 .setting-row__control .choice-card {
   position: relative;
@@ -1186,15 +1162,21 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   flex-direction: row;
   gap: 0.35rem;
   padding: 0.32rem 0.7rem;
+  border-width: 1px;
   border-radius: 0;
-  margin-left: -1.5px;
+  margin-left: -1px;
 }
 .setting-row__control .choice-card:first-child { border-radius: var(--radius-md) 0 0 var(--radius-md); margin-left: 0; }
 .setting-row__control .choice-card:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
 .setting-row__control .choice-card:only-child { border-radius: var(--radius-md); }
-.setting-row__control .choice-card--on { z-index: 1; }
+.setting-row__control .choice-card--on {
+  z-index: 1;
+  background: var(--control-bg-active);
+  border-color: var(--control-border-hover);
+  box-shadow: none;
+}
 .setting-row__control .choice-card__label { font-size: 0.78rem; }
-.setting-row__control .choice-card__icon svg { width: 15px; height: 15px; }
+.setting-row__control .choice-card__icon { display: none; }
 @container settings-content (max-width: 540px) {
   .setting-row__control .choice-cards { flex-wrap: wrap; }
 }

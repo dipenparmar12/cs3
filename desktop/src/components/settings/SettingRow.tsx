@@ -146,6 +146,14 @@ export const HintContent: React.FC<{ description?: React.ReactNode; hint?: React
   </>
 );
 
+/** A click on a setting's name works its switch, a target 20 px high otherwise. */
+function pressSwitch(event: React.MouseEvent<HTMLElement>) {
+  event.currentTarget
+    .closest('.setting-row')
+    ?.querySelector<HTMLButtonElement>(':scope > .setting-row__control > [role="switch"]')
+    ?.click();
+}
+
 export const SettingRow: React.FC<SettingRowProps> = (props) => {
   const { label, description, hint, note, children, stacked = false, level = 'basic' } = props;
   const query = useSettingsQuery();
@@ -164,7 +172,8 @@ export const SettingRow: React.FC<SettingRowProps> = (props) => {
   return (
     <div className={`setting-row${stacked ? ' setting-row--stacked' : ''}`}>
       <div className="setting-row__label">
-        <span className="setting-row__title">
+        {/* For the pointer only: the switch itself has the name and the keyboard. */}
+        <span className="setting-row__title" onClick={pressSwitch}>
           <MarkedLabel text={label} query={query} />
           {explains && (
             <InfoHint label={`About ${label}`}>
@@ -205,7 +214,7 @@ export const SettingMore: React.FC<{ keywords: string; children: React.ReactNode
  * card, and — when any row is folded — a More options line at the foot of the
  * card.
  *
- * No icon. The side list already says which page this is, and an icon on
+ * No icon. The tab already says which page this is, and an icon on
  * every group heading is decoration the eye has to step over to read it.
  */
 export const SettingGroup: React.FC<{

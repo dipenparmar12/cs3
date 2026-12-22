@@ -636,7 +636,7 @@ const torrentEngine = new TorrentEngine({
    * A getter, not a value. Read once at construction this would need a restart
    * to take effect, and a privacy switch that only applies next launch is one
    * the user has to be told about to trust. Consulted per magnet instead, so
-   * Settings → Help & repair → Sites that will not load stops the very next request.
+   * Settings → Help → Sites that will not load stops the very next request.
    */
   httpMetadataCache: () => datastore.getBool('torrent_http_metadata_cache', true, true),
 });
@@ -5247,7 +5247,7 @@ ipcMain.handle('media:getPlaybackDiagnostics', async (_, sessionId?: string) => 
 /**
  * What this machine's ffmpeg and mpv can read, format by format (issue #64).
  *
- * Settings → Help & repair → Media compatibility. Asked only when that panel
+ * Settings → Help → Media compatibility. Asked only when that panel
  * opens and remembered per binary, so it costs launch nothing. See
  * `media/formatCatalog.ts` for the table and `media/formatInventory.ts` for how
  * a row is decided.
@@ -6255,7 +6255,7 @@ ipcMain.handle('download:enqueue', async (_, task: DownloadTask) => {
 ipcMain.handle('download:request', async (_, task: DownloadTask) => {
   try {
     if (privacyMode.isActive() && !privacyMode.getState().settings.allowDownloads) {
-      return { ok: false, error: 'Downloads are turned off in Incognito.', action: 'refused', message: 'Downloads are turned off in Incognito. Change this in Settings → Privacy & safety.' };
+      return { ok: false, error: 'Downloads are turned off in Incognito.', action: 'refused', message: 'Downloads are turned off in Incognito. Change this in Settings → Privacy.' };
     }
     return await downloadService.request(task);
   } catch (error) {
