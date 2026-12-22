@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `20:26` **fix(trailers)** : trailers play to the end: from YouTube's HLS ladder, since its separate files answer 403 partway; in the original language, not a dub
+- `20:26` **perf(trailers)** : the trailer's page is read before the press; first picture 2.1–2.5 s after it, was 6.9 s
 - `20:00` **feat(settings)** : Less on the page: regions, torrent sites, source scores, other players, parts of the app, reports, keys and licences are one line with their value and open in place. A setting that cannot be used here is not drawn; a search finds it and says why. All settings is 44 % shorter.
 - `20:00` **fix(settings)** : Reinstall replaces the app's own copy of a part. It did nothing when the part was already there.
 - `17:43` **feat(settings)** : A calmer page: one line of text tabs with shorter names, 44 px rows, small group titles, boxes without an outline, a grey fill for the chosen option, the ⓘ on the row in use, two columns on a wide window. A setting's name works its switch.

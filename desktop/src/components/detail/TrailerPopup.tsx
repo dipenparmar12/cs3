@@ -64,6 +64,7 @@ type Stage =
       url: string;
       isHls: boolean;
       duration?: number;
+      audioLanguage?: string;
       subtitles?: Array<{ name: string; url: string }>;
       sessionId?: string;
     }
@@ -106,6 +107,8 @@ export const TrailerPopup: React.FC<{
 
   // Playback & UI state
   const [isPlaying, setIsPlaying] = useState(false);
+  /** A picture has been shown for this entry; until then the wait is named. */
+  const [started, setStarted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -156,6 +159,18 @@ export const TrailerPopup: React.FC<{
     elementDuration ||
     0;
   durationRef.current = duration;
+
+  const videoUrl = video?.url;
+  const failPlayback = useCallback((detail: string) => {
+    void window.cloudstream?.recordDiagnostic?.({
+      level: 'warn',
+      stage: 'playback',
+      url: videoUrl,
+      message: `Trailer stopped at ${Math.round(currentTimeRef.current)} of ${Math.round(durationRef.current)} s`,
+      detail,
+    });
+    setStage({ phase: 'error', message: 'This trailer could not be played in the player.' });
+  }, [videoUrl]);
 
   const isLiveConversion = stage.phase === 'ready' && !stage.isHls && isLiveConversionUrl(stage.url);
 
@@ -269,6 +284,7 @@ export const TrailerPopup: React.FC<{
     let opened = '';
 
     setStage({ phase: 'resolving' });
+    setStarted(false);
     setCountdown(null);
     setCurrentTime(0);
     setElementDuration(0);
@@ -337,6 +353,7 @@ export const TrailerPopup: React.FC<{
           url: prepared.playbackUrl,
           isHls: strategy === 'HLS_NATIVE' || prepared.capability.transport === 'hls',
           duration: resolved.durationSeconds || video.durationSeconds,
+          audioLanguage: resolved.audioLanguage,
           subtitles: resolved.subtitles,
           sessionId: opened,
         });
@@ -366,7 +383,10 @@ export const TrailerPopup: React.FC<{
 
     let hls: Hls | null = null;
     if (stage.isHls && Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true });
+      hls = new Hls({
+        enableWorker: true,
+        ...(stage.audioLanguage ? { audioPreference: { lang: stage.audioLanguage } } : {}),
+      });
       let hlsRecoveries = 0;
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal || !hls) return;
@@ -381,19 +401,15 @@ export const TrailerPopup: React.FC<{
             return;
           }
         }
-        setStage({
-          phase: 'error',
-          message: 'This trailer could not be played in the player.',
-        });
+        failPlayback(`${data.type} ${data.details}`);
       });
       hls.loadSource(stage.url);
       hls.attachMedia(element);
     } else {
       element.src = stage.url;
     }
-    void element.play().catch(() => {
-      /* Autoplay can be refused by browser policy. */
-    });
+    // Autoplay can be refused by browser policy: then the Play button is what is next.
+    void element.play().catch(() => setStarted(true));
 
     return () => {
       hls?.destroy();
@@ -402,7 +418,12 @@ export const TrailerPopup: React.FC<{
         element.load();
       }
     };
-  }, [stage]);
+  }, [stage, failPlayback]);
+
+  // The next one is read while this one plays, so autoplay moves on without a wait.
+  useEffect(() => {
+    if (isPlaying && next) void window.cloudstream?.prefetchPromoVideo?.(next.url);
+  }, [isPlaying, next]);
 
   // Synchronize text tracks mode with subtitlesEnabled
   useEffect(() => {
@@ -597,11 +618,8 @@ export const TrailerPopup: React.FC<{
       }
     }
 
-    setStage({
-      phase: 'error',
-      message: 'This trailer could not be played in the player.',
-    });
-  }, [duration, handleEnded, stage, restartConversionAt]);
+    failPlayback(videoRef.current?.error?.message || 'the video element reported an error');
+  }, [duration, handleEnded, stage, restartConversionAt, failPlayback]);
 
   const handleVolumeChange = useCallback((newVol: number) => {
     const element = videoRef.current;
@@ -903,7 +921,9 @@ export const TrailerPopup: React.FC<{
             ref={videoRef}
             className="trailer-popup__video"
             playsInline
+            poster={video.thumbnailUrl}
             onPlay={() => setIsPlaying(true)}
+            onPlaying={() => setStarted(true)}
             onPause={() => setIsPlaying(false)}
             onTimeUpdate={handleTimeUpdate}
             onSeeked={handleSeeked}
@@ -954,7 +974,7 @@ export const TrailerPopup: React.FC<{
           )}
 
           {/* Center Play button when paused */}
-          {stage.phase === 'ready' && !isPlaying && countdown === null && (
+          {stage.phase === 'ready' && started && !isPlaying && countdown === null && (
             <Button variant="ambient" iconOnly icon={Play} className="trailer-popup__center-play" onClick={togglePlay} aria-label="Play" />
           )}
 
@@ -1093,7 +1113,7 @@ export const TrailerPopup: React.FC<{
             </div>
           </div>
 
-          {stage.phase === 'resolving' && (
+          {(stage.phase === 'resolving' || (stage.phase === 'ready' && !started)) && (
             <div className="trailer-popup__overlay" role="status">
               <Loader2 size={20} className="spin" />
               <span>Getting the trailer…</span>

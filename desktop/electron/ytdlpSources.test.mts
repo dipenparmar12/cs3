@@ -40,6 +40,15 @@ test('a video-only format is never offered', () => {
   assert.equal(rows.length, 0);
 });
 
+test('an HLS rung without sound is offered once, as the master playlist that has it', () => {
+  const rung = (height: number) => ({ url: `https://cdn/${height}.m3u8`, manifest_url: 'https://cdn/master.m3u8', protocol: 'm3u8_native', height, vcodec: 'avc1', acodec: 'none' });
+  const audio = { url: 'https://cdn/a.m3u8', manifest_url: 'https://cdn/master.m3u8', protocol: 'm3u8_native', vcodec: 'none' };
+  const rows = mapYtDlpInfo(info([rung(720), rung(1080), audio]), PAGE);
+  assert.deepEqual(rows.map((row) => row.directUrl), ['https://cdn/master.m3u8']);
+  const silent = mapYtDlpInfo(info([{ ...rung(1080), manifest_url: undefined }]), PAGE);
+  assert.equal(silent.length, 0);
+});
+
 test('an audio-only format is never offered', () => {
   const rows = mapYtDlpInfo(
     info([{ url: 'https://cdn/a.m4a', protocol: 'https', vcodec: 'none', acodec: 'mp4a', height: 0 }]),
@@ -206,6 +215,40 @@ test('pickPromoStream prioritises H.264 over AV1 for seamless hardware decoding'
   assert.equal(picked.vcodec, 'h264');
   assert.equal(picked.acodec, 'aac');
   assert.equal(picked.height, 1080);
+});
+
+/** What YouTube lists: one small file with both tracks, a pair, and an HLS ladder. */
+const youtubeFormats: YtDlpInfo['formats'] = [
+  { url: 'https://cdn/18.mp4', protocol: 'https', ext: 'mp4', height: 360, vcodec: 'avc1.42001E', acodec: 'mp4a.40.2' },
+  { url: 'https://cdn/137.mp4', protocol: 'https', ext: 'mp4', height: 1080, vcodec: 'avc1.640028', acodec: 'none' },
+  { url: 'https://cdn/140-de.m4a', protocol: 'https', ext: 'm4a', vcodec: 'none', acodec: 'mp4a.40.2', tbr: 129.511, language: 'de-DE', language_preference: -1 },
+  { url: 'https://cdn/140-en.m4a', protocol: 'https', ext: 'm4a', vcodec: 'none', acodec: 'mp4a.40.2', tbr: 129.509, language: 'en-US', language_preference: 10 },
+  { url: 'https://cdn/270.m3u8', manifest_url: 'https://cdn/master.m3u8', protocol: 'm3u8_native', ext: 'mp4', height: 1080, vcodec: 'avc1.640028', acodec: 'none' },
+];
+
+test('a trailer plays from the HLS ladder, which is served to the end, in its own language', () => {
+  const picked = pickPromoStream(info(youtubeFormats, { language: 'en-US' }), true);
+  assert.equal(picked?.url, 'https://cdn/master.m3u8');
+  assert.equal(picked?.isM3u8, true);
+  assert.equal(picked?.audioUrl, undefined);
+  assert.equal(picked?.audioLanguage, 'en-US');
+});
+
+test('one file with both tracks is kept when the HLS ladder is no taller', () => {
+  const picked = pickPromoStream(
+    info([
+      { url: 'https://cdn/1080.mp4', protocol: 'https', ext: 'mp4', height: 1080, vcodec: 'avc1', acodec: 'mp4a.40.2' },
+      { url: 'https://cdn/hls.m3u8', manifest_url: 'https://cdn/master.m3u8', protocol: 'm3u8_native', height: 1080, vcodec: 'avc1', acodec: 'none' },
+    ]),
+    true
+  );
+  assert.equal(picked?.url, 'https://cdn/1080.mp4');
+});
+
+test('without an HLS ladder the pair takes the original audio, not a dub', () => {
+  const picked = pickPromoStream(info(youtubeFormats!.slice(0, 4)), true);
+  assert.equal(picked?.url, 'https://cdn/137.mp4');
+  assert.equal(picked?.audioUrl, 'https://cdn/140-en.m4a');
 });
 
 test('pickPromoStream respects MAX_PROMO_HEIGHT cap', () => {

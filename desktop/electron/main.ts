@@ -4491,6 +4491,15 @@ ipcMain.handle('videos:resolve', async (_, pageUrl: string) => {
   }
 });
 
+ipcMain.handle('videos:prefetch', async (_, pageUrl: string) => {
+  try {
+    const url = await contentService.prefetchPromoVideo(pageUrl);
+    if (url) await playbackEngine.inspect({ url, isM3u8: true, avoidNativeEngine: true });
+  } catch {
+    // Only a head start: the press reads it again and says what went wrong.
+  }
+});
+
 ipcMain.handle('metadata:clearCache', async () => {
   try {
     return { ok: true, cleared: metadataEnrichment.clear() };
