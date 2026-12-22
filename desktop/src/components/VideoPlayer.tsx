@@ -313,6 +313,8 @@ export type PlaybackPhase = 'searching' | 'starting' | 'playing' | 'error';
  *  enough not to write on every timeupdate tick (which fires ~4x/second). */
 /** A broadcast that sends nothing for this long is opened again. */
 const LIVE_STALL_MS = 20_000;
+/** A broadcast with no picture after this long is slower than it plays; it would never catch up. */
+const LIVE_START_MS = 15_000;
 const PROGRESS_SAVE_INTERVAL_MS = 5_000;
 
 /** "42%", "Paused", "Done" — what the download button says about this video. */
@@ -3000,6 +3002,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (live && nativeEnded) onLiveBreak('The channel stopped sending.');
   }, [live, nativeEnded]);
 
+  const onNoLiveStart = useEffectEvent(() => {
+    const reason = 'This stream is too slow to play.';
+    if (skipRef.current) skipRef.current(reason);
+    else setError(reason);
+  });
+  const awaitingLiveStart = live && prepared?.ok === true && !hasStartedPlayback && !error;
+  useEffect(() => {
+    if (!awaitingLiveStart) return;
+    const timer = window.setTimeout(() => onNoLiveStart(), LIVE_START_MS);
+    return () => window.clearTimeout(timer);
+  }, [awaitingLiveStart, prepared]);
+
   useEffect(() => {
     if (!live || !hasStartedPlayback || !(isWaitingForBuffer || isMpvBuffering)) return;
     const timer = window.setTimeout(() => onLiveBreak('The channel stopped sending.'), LIVE_STALL_MS);
@@ -3610,6 +3624,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * and not stalled), or when the user has intentionally paused the video.
    */
   const isBuffering = useMemo(() => {
+    // Asked to play and no frame yet: without this the screen is black and silent.
+    if (!hasStartedPlayback && isPlaying && !isNativeEngine && prepared?.ok && !error) {
+      return true;
+    }
+
     // If actively playing and not stalled, we are delivering frames — NEVER show buffer overlay
     if (isPlaying && !isWaitingForBuffer && !isMpvBuffering) {
       return false;
@@ -3644,6 +3663,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isNativeEngine,
     currentTime,
     stats,
+    prepared,
   ]);
 
   /**

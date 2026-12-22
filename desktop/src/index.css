@@ -432,6 +432,13 @@ body {
   object-fit: cover;
 }
 
+/* A channel's logo, whole. The ground is mid-tone: logos come drawn for black and for white. */
+.poster-container img.poster--logo {
+  object-fit: contain;
+  padding: 12%;
+  background: #5b6475;
+}
+
 /*
  * Play sits in the bottom-right corner rather than the middle of the poster.
  *

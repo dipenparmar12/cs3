@@ -40,7 +40,7 @@ Your M3U ─┘    load, loadLinks)  ──────────────�
 ## 3. Work
 
 1. **The player knows live** (built). No invented length, percentage, resume, "watched" or download. A LIVE mark; Go live when behind; skip only inside what can be rewound. After a break it reconnects at the live edge a few times, then tries the channel's next stream, then says the channel is not answering.
-2. **A list worth browsing.** Logos, languages, one row per language of a channel; kept on disk so it is there at once and refreshed behind the screen.
+2. **A list worth browsing** (built). Logos, languages, one row per language of a channel; kept on disk so it is there at once and refreshed behind the screen.
 3. **Live TV screen**, and next/previous channel in the player.
 4. **Radio**: stations by country and genre, and a sound-only player that shows the station.
 5. **Your own**: add a playlist (address or file), open a stream address (http, rtsp, rtmp, srt, udp, mms, icecast).
@@ -51,6 +51,8 @@ Left out, and why: *Upcoming events and reminders*: no open source publishes the
 ### Results
 
 **Step 1**, played in the app with France 24 (HLS, 80 s rewind window), 2026-12-22: Live mark at the edge, `-0:47` and Go live after skipping back, Go live returns to the edge. The network cut for 25 s: same stream, picture back 12 s after the network. The network cut for 60 s: back at the live edge by itself. Found and fixed on the way: a channel was given a film's year, poster and downloaded subtitles; films played by mpv were never written to History. Not tried: a live DASH channel, a break inside mpv.
+
+**Step 2**, 2026-12-22: "France 24" is four rows (Arabic, English, French, Spanish) with their logos; found 3.4 s after the search on a first start and 0.9–1.4 s after a restart (24 s before). English played after 7.7 s. 57 of 60 logos sampled over the list load; the others are gone from their hosts. Found and fixed on the way: a stream slower than it plays kept a black screen for good; now the wait is shown and the next stream is tried after 15 s (checked by slowing the network).
 
 ## 4. Screens
 

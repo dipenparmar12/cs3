@@ -243,6 +243,7 @@ export const PosterCard: React.FC<PosterCardProps> = React.memo(({
         <Poster
           src={item?.posterUrl}
           title={titleText}
+          className={item?.type === 'Live' ? 'poster--logo' : undefined}
           sensitive={isAdult}
           uncertainSensitive={isUncertainAdult}
           itemKey={item?.url || item?.name}
