@@ -23,6 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { MediaProxy } from './mediaProxy.ts'
 import { SourceLease } from './media/sourceLease.ts'
+import { FRONT_ONLY_HEADER } from './media/mediaInspector.ts'
 
 const MPD_RELATIVE = `<?xml version="1.0"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static">
@@ -148,6 +149,7 @@ const endless = { pulls: 0, cancelled: false, aborted: false }
 
 const RANGE_HONOURING = 'https://cdn.origin.test/seekable.mkv'
 const RANGE_IGNORING = 'https://cdn.origin.test/unseekable.mkv'
+const MATROSKA = 'https://cdn.origin.test/film-by-its-bytes'
 const FILE_SIZE = 1_000_000
 
 const stubFetch = (async (
@@ -191,6 +193,10 @@ const stubFetch = (async (
       })
     }
     return new Response('denied', { status: 403, headers: new Headers({ 'Content-Length': '6' }) })
+  }
+
+  if (url === MATROSKA) {
+    return new Response(Buffer.from('\x1a\x45\xdf\xa3FILM', 'latin1'), { status: 206, headers: new Headers({ 'Content-Length': '8', 'Content-Range': 'bytes 0-7/8' }) })
   }
 
   if (url === RANGE_HONOURING || url === RANGE_IGNORING) {
@@ -588,6 +594,25 @@ test('an origin that ignores ranges is reported unseekable rather than silently'
   // multi-gigabyte link never arrives.
   assert.equal(res.headers.get('accept-ranges'), 'none')
   await res.arrayBuffer()
+})
+
+test('a first look at a Matroska file is not offered a way to the end of it', async () => {
+  const wrapped = await proxy.wrap(MATROSKA, {})
+  const ask = (headers: Record<string, string>) => fetch(wrapped, { headers })
+  const look = await ask({ Range: 'bytes=0-', [FRONT_ONLY_HEADER]: '1' })
+  assert.deepEqual([look.status, look.headers.get('accept-ranges'), look.headers.get('content-range')], [200, 'none', null])
+  assert.equal(Buffer.from(await look.arrayBuffer()).toString('latin1'), '\x1a\x45\xdf\xa3FILM', 'and loses no byte')
+  // The player that follows on the same address still seeks.
+  const player = await ask({ Range: 'bytes=0-' })
+  assert.deepEqual([player.status, player.headers.get('accept-ranges')], [206, 'bytes'])
+  await player.arrayBuffer()
+})
+
+test('any other file keeps its seeking on the first look', async () => {
+  const wrapped = await proxy.wrap(RANGE_HONOURING, {})
+  const look = await fetch(wrapped, { headers: { Range: 'bytes=0-', [FRONT_ONLY_HEADER]: '1' } })
+  assert.deepEqual([look.status, look.headers.get('accept-ranges')], [206, 'bytes'])
+  assert.equal(await look.text(), 'BODY-FROM-OFFSET')
 })
 
 test('byte-zero data is never served as though it were a mid-file range', async () => {
