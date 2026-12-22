@@ -47,6 +47,8 @@ Fixed by the request:
 - Minimising never separates mpv. Only "Open in separate mpv window" does. This overrides P1 of the [window-focus note](../issues/2026-12-21-01%20Diagnose%20Window%20Focus%20Issue.md), which proposed a detached mpv.
 - An excluded item is skipped by every bulk and automatic action.
 - A fallback asks the next three providers that showed the same title, plus three random ones.
+- The small floating player keeps appearing over other apps on Alt+Tab, on by default (confirmed 2026-12-22).
+- Updating turned-off extensions and repositories is asked, never assumed: "Update all" asks, and a setting holds the default, on or off (decided 2026-12-22).
 
 Chosen here, easy to change:
 
@@ -57,7 +59,7 @@ Chosen here, easy to change:
 | A counts as "not responding" after | 8 s | A keeps running, and its late answer still counts |
 | Fallback on a title page stops at | 18 providers or 45 s | It runs on every page that comes up empty, so it needs a limit |
 | New name for "Hidden" | Excluded | The tab's own empty message already uses it |
-| Turning an extension off | Excludes it; it is updated when turned back on | One rule to remember, and no third state beside on and off |
+| "Update turned-off extensions too" starts as | Off | Same as every other bulk action; an extension is updated anyway when it is turned back on |
 
 ## 4. Items
 
@@ -116,12 +118,14 @@ Linux and macOS are not covered: mpv can be embedded on Windows only (`electron/
 
 **Rule.** Everything listed under Excluded is left alone by every bulk and automatic action: not installed, not updated, not turned on, not searched. Only an action on that one item changes it.
 
+**One exception, and only when the viewer says so:** updating what is turned off. "Update all" asks "Also update 12 that are turned off?" when there are any, for extensions and for repositories. The tick starts from the setting "Update turned-off extensions too" (off by default). Automatic updates have nobody to ask, so they follow the setting. An updated extension stays off. Extensions you excluded by name or uninstalled are never part of the question.
+
 | Action | Today (read in code) | After |
 |---|---|---|
 | Install the rest, Install missing | Skips excluded items | Same |
 | Select all, then Install N | **Installs the ones you left out** (`src/components/extensions/drilldownModel.ts:248`) | Skips them and says how many |
-| Update all | **Includes turned-off extensions** (`src/components/ExtensionUpdates.tsx:333`) | Skips them |
-| Automatic updates | **Include turned-off extensions** (`electron/cs3/extensionUpdater.ts:631`) | Skip them |
+| Update all | **Includes turned-off extensions** without saying so (`src/components/ExtensionUpdates.tsx:333`) | Asks; the setting is the default answer |
+| Automatic updates | **Include turned-off extensions** (`electron/cs3/extensionUpdater.ts:631`) | Follow the setting: skipped unless it is on |
 | Automatic install of newly published extensions | **Does not check for a turned-off repository or a video platform** (`electron/cs3/newExtensions.ts:43`) | Skips both |
 | Changing regions | Skips excluded extensions, but **adds back a repository you removed** (`electron/cs3/bootstrap.ts:683`) | Leaves it out |
 | Download every repository | Skips excluded extensions, but **adds back removed repositories and installs from turned-off ones** (`bootstrap.ts:964`) | Skips both |
@@ -139,12 +143,14 @@ Related faults:
 2. An installed extension is excluded by turning it off. One that is not installed has "Exclude", today's "Leave out". There is nothing else to learn.
 3. Installing, including or turning on one item by hand clears its mark. An update no longer does (`pluginManager.ts:1910` clears it on every successful install).
 4. Turning an extension on installs any update that was skipped.
-5. The "Hidden" tab is renamed "Excluded".
+5. One setting, "Update turned-off extensions too", read by the updater, not by the screen, so a background check and the button cannot disagree.
+6. The "Hidden" tab is renamed "Excluded".
 
 **Done when**
 
 - One test runs every reason against every action in the table.
-- After Update all, an excluded extension keeps its version.
+- After Update all with the question left unticked, a turned-off extension keeps its version. Ticked, it gets the new one and stays off.
+- With the setting off, an automatic run updates nothing that is turned off; with it on, it does.
 - After a region change, a removed repository is still removed.
 
 ### 4.4 Automatic fallback and reuse

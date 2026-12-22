@@ -77,7 +77,8 @@ A filter of the same table, not a tab. The banner's `[See]` opens it.
 ```text
    All   Installed 128   Not installed 412   [ Updates 4 ]
 
- 4 updates. 2 more skipped: you excluded them (i)             [Update 4]
+ 4 updates                                                    [Update 4]
+ [ ] Also update 12 that are turned off (i)
 
    Extension               Version        From
  --------------------------------------------------------------------------
@@ -88,6 +89,21 @@ A filter of the same table, not a tab. The banner's `[See]` opens it.
      AnimeX                "The download did not finish."       [Try again]
  > Skipped versions (2)
 ```
+
+Ticking the box changes the button to `[Update 16]`. The box is there only when something turned off has an update. `[Update all]` in the banner asks the same thing first:
+
+```text
+ +--------------------------------------------------------+
+ | Update 4 extensions?                                   |
+ |                                                        |
+ | [ ] Also update 12 that are turned off (i)             |
+ |     They stay off.                                     |
+ |                                                        |
+ |                               [Cancel]   [Update 4]    |
+ +--------------------------------------------------------+
+```
+
+The tick starts from the setting in screen 10. With nothing turned off waiting, there is no question and the update starts at once.
 
 ## 5. Several selected
 
@@ -106,7 +122,7 @@ The bar appears with the first tick. Each button says how many it changes and is
 ```text
    Extensions   [ Excluded 3 ]   Built-in
 
- Bulk and automatic installs and updates skip everything here.
+ Bulk and automatic actions skip everything here. (i)
 
  [ Search                                         ]  [Filters]
 
@@ -199,6 +215,10 @@ One line under the buttons. It replaces "No sources found".
    Provider order                                          [Random v]  (i)
    Try other providers when a title has no sources         (on)        (i)
 
+ Extension updates
+   When there are updates          [Install them automatically v]      (i)
+   Update turned-off extensions too                        (off)       (i)
+
  While you do other things
    When you minimise the player                                        (i)
      [In the app]   [Picture-in-picture]   [Audio only]
@@ -258,6 +278,6 @@ Counted from the code, not timed. Typing is not counted.
 | Task | Today | After |
 |---|---|---|
 | Install one extension you know by name | 3 (Browse, open the repository, Install) | 1 |
-| Update everything | 2 (Updates, Update all) | 1 |
+| Update everything | 2 (Updates, Update all) | 1, or 2 when something turned off is waiting |
 | Turn one extension off by name | 2 (Extensions view, switch) | 1 |
 | Keep an extension you turned off from being updated | Not possible; Ignore covers one version | 0, it already is |
