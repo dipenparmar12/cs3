@@ -202,7 +202,7 @@ export const ExtensionsTable: React.FC<{
   const [notesOpen, setNotesOpen] = useState(false);
   // The viewer's thumbs from the player: a badge only where they move a source.
   const standings = useViewerStandings();
-  const hasNotes = lines.some((l) => l.entry !== null && l.entry.providers.length === 0);
+  const hasNotes = lines.some((l) => l.entry !== null && l.entry.providers.length === 0 && !l.entry.extension.notLoaded);
 
   const columns = useMemo<DataColumn<ExtensionLine>[]>(
     () => [
@@ -230,7 +230,7 @@ export const ExtensionsTable: React.FC<{
         first: 'desc',
         value: (l) => (l.entry ? sourcesOnFor(l.entry) : null),
         render: (l) =>
-          !l.entry ? (
+          !l.entry || l.entry.extension.notLoaded ? (
             '—'
           ) : l.entry.providers.length === 0 ? (
             <Note>{l.entry.extension.unavailableReason ?? 'None registered'}</Note>
@@ -290,6 +290,8 @@ export const ExtensionsTable: React.FC<{
             <span className="ext-status">
               {status === 'Off by default' ? (
                 <Badge title={extension.defaultOff}>Off by default</Badge>
+              ) : status === 'Getting ready' ? (
+                <Badge title="It is starting for the first time. You can search and play meanwhile.">{status}</Badge>
               ) : status === 'On' || status === 'Off' ? null : (
                 <Badge tone="warning">{status}</Badge>
               )}
@@ -678,7 +680,13 @@ export const RepositoriesTable: React.FC<{
           const s = repositoryState(r);
           return r.installed ? (
             <span className="ext-status">
-              {s.tone === 'warning' ? <Badge tone="warning">{s.label}</Badge> : null}
+              {s.tone === 'warning' ? (
+                <Badge tone="warning">{s.label}</Badge>
+              ) : s.label === 'Getting ready' ? (
+                <Badge title="Its extensions are starting for the first time. You can search and play meanwhile.">
+                  {s.label}
+                </Badge>
+              ) : null}
               <Toggle
                 on={r.installedRepository?.enabled !== false}
                 label={`Ask ${r.name} providers when searching`}

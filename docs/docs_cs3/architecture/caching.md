@@ -15,7 +15,7 @@ behind the viewer.** All paths are under Electron's `userData` unless noted.
 | Discovery (home) | `cs3/discovery.ts` | `cs3-discovery-cache.json` | section | 6 h TTL, 30 d offline | stale-while-revalidate; `discover:invalidated` push |
 | Provider catalogues | `cs3/catalogueCache.ts` | `cs3-catalogue-cache.json` | provider + row + page | ≤120 catalogs / 160 pages | answered from cache unless `refresh`; successes only |
 | Repository listings | `cs3/repositoryListingCache.ts` | `cs3-repository-listings.json` | repo address as used | ≤80 | revalidate behind the viewer |
-| Provider registry | `cs3/providerRegistry.ts` | `cs3-provider-registry.json` | `size:mtime:RUNTIME_GENERATION` | until archive/generation changes | rewritten on load; failed activation withdraws the row |
+| Provider registry | `cs3/providerRegistry.ts` | `cs3-provider-registry.json` | `size:mtime:RUNTIME_GENERATION` | until archive/generation changes | rewritten on load; failed activation withdraws the row; a row from an earlier generation still lists the sources until its archive has loaded again |
 | Extended metadata | `metadata/enrichmentService.ts` | `cs3-metadata-cache.json` | IMDb/AniList id | see file | push-refill as sources land |
 | Ratings / related | ratings & related services | `cs3-ratings-cache.json`, `cs3-related-media-cache.json` | title | see files | `ratings:refresh` |
 | Probe findings | `media/inspectionStore.ts` | datastore | **origin** URL + headers (never loopback) | persistent | verdict always recomputed |
@@ -66,7 +66,7 @@ an offline banner states it once instead of thirty provider errors.
 ## 7. Invalidation cheat-sheet
 | Event | What is invalidated |
 |---|---|
-| Sidecar/shim/bridge change | bump `RUNTIME_GENERATION` → provider registry rows and translations drop |
+| Sidecar/shim/bridge change | bump `RUNTIME_GENERATION` → every archive loads again (old rows list the sources meanwhile) and translations drop |
 | Archive replaced | registry row (size/mtime changed) |
 | Home catalogue switched | `discover:invalidated` |
 | `loadProviders(force)` | registry cache cleared |

@@ -23,6 +23,10 @@ function fixture(size: number) {
     onUpdate: (_snapshot: SearchSnapshot) => {},
     /** While set, every provider waits for it: searches stay running. */
     gate: null as Promise<void> | null,
+    /** Extensions still to load, one batch each time a search waits for more. */
+    loading: [] as string[][],
+    waits: 0,
+    stillLoading: false,
   };
   let active = 0;
   const search = async (provider: string) => {
@@ -44,6 +48,14 @@ function fixture(size: number) {
   const manager = new SearchSessionManager({
     plugins: {
       listEnabledProviders: async () => state.providers,
+      whenMoreProviders: async () => {
+        state.waits++;
+        await tick();
+        const next = state.loading.shift();
+        if (next) state.providers = [...state.providers, ...next];
+        return next !== undefined;
+      },
+      getProviderLoadProgress: () => ({ loaded: 3, total: 705, running: state.stillLoading, providers: 0 }),
       adultContentAllowed: () => state.adult,
       searchConcurrency: concurrency,
       providerRevision: revision,
@@ -384,4 +396,42 @@ test('a built-in provider the viewer penalised is asked after every extension, n
   assert.ok(n0 > lastExtension, `N0 at ${n0}, last extension at ${lastExtension}`);
   assert.ok(state.calls.indexOf('N1') < lastExtension, 'a neutral built-in keeps its reserved lane');
   assert.equal(new Set(state.calls).size, 33, 'nothing is dropped');
+});
+
+test('extensions that finish loading join the search already running', async () => {
+  const { state, start } = fixture(0);
+  state.loading = [['A1', 'A2'], ['B1'], ['C1']];
+  state.matches.set('B1', 'ABC');
+  const result = await start();
+  assert.deepEqual([...state.calls].sort(), ['A1', 'A2', 'B1'], 'B1 had the title, so C1 is not waited for');
+  assert.equal(result.results[0].apiName, 'B1');
+  assert.equal(result.total - (result.remainingProviders ?? 0), result.settled);
+});
+
+test('a search with its answer or its number of providers waits for no extension', async () => {
+  const found = fixture(20);
+  found.state.loading = [['A1']];
+  found.state.matches.set('P20', 'ABC');
+  await found.start();
+  assert.equal(found.state.waits, 0);
+
+  const full = fixture(DEFAULT_PROVIDER_LIMIT);
+  full.state.loading = [['A1']];
+  await full.start();
+  assert.equal(full.state.waits, 0);
+  assert.equal(full.state.calls.length, DEFAULT_PROVIDER_LIMIT);
+});
+
+test('extensions that load later stay inside the search\'s own scope', async () => {
+  const { state, start } = fixture(0);
+  state.loading = [['A1', 'A2']];
+  await start({ providers: ['A2'] });
+  assert.deepEqual(state.calls, ['A2']);
+});
+
+test('finding nothing while extensions load says so instead of a flat no', async () => {
+  const { state, start } = fixture(0);
+  state.stillLoading = true;
+  const result = await start();
+  assert.match(result.emptyReason ?? '', /still getting ready \(3 of 705\)/);
 });

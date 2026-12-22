@@ -1,6 +1,6 @@
 # Viewer experience plan: start-up, player window, search, Extensions
 
-**Status:** proposed 2026-12-22, nothing built. **Screens:** [wireframes](./2026-12-22-extensions-wireframes.md). **Progress:** [ROADMAP](./ROADMAP.md) §2.
+**Status:** agreed 2026-12-22; ROADMAP §2 says what is built. **Screens:** [wireframes](./2026-12-22-extensions-wireframes.md). **Progress:** [ROADMAP](./ROADMAP.md) §2.
 
 Seven pieces of work from the owner's request of 2026-12-22, in the order to build them. Each ships on its own. Section 2 holds the measurements, section 3 the choices, section 4 the items.
 
@@ -33,12 +33,21 @@ One Windows PC, development build, 2026-12-22, from the app's own log, provider 
 | The slowest 8 | 341 s, 42% of the total. Five spent it in their own start-up code; three of those logged failed connections |
 | Translating, and starting (approximate) | 464 s and 351 s |
 
-Two things wait for that whole pass (read in code):
+The Extensions screen and every title search waited for that whole pass. It happens whenever no saved registration can be reused: a first run, a lost registry, or an app update that raises `RUNTIME_GENERATION` (`electron/cs3/runtimeProvisioner.ts:245`). On this PC the extension runtime was set up only after the installs had finished, so nothing had been saved.
 
-- The Extensions screen. `extension:getProviderTree` answers only after it (`electron/main.ts:7484`), so "Reading what is installed…" stays up the entire time.
-- A title search, before it asks any extension (`electron/searchSession.ts:317`).
+**After item 1**, the same 1,335 extensions with nothing saved, in the built app:
 
-It happens whenever no saved registration can be reused: a first run, a lost registry, or an app update that raises `RUNTIME_GENERATION` (`electron/cs3/runtimeProvisioner.ts:245`). On this PC the extension runtime was set up only after the installs had finished, so nothing had been saved.
+| What | Before | After |
+|---|---|---|
+| Click on Extensions until its rows show | the whole pass (816 s had loaded 798 of them) | 0.45 s |
+| Results for a title | after the same pass | within 2 s, with 634 extensions still to load |
+| Extensions loaded | 1,335, three times each | 705, once each |
+| 1, 10, 30 and 50 sources ready after | the pass | 1.7 s, 5 s, 31 s, 53 s |
+| Next launch, after the first was cut short | from the beginning | 156 extensions with their sources at once; it went on with the other 522 |
+
+The pass itself is not faster. It takes about 1 s per extension, so some 12 minutes for 705 (worked out from 160 extensions and from the first minute, not timed to the end). Nothing waits for it, and it does not slow a search: sources that were ready answered in 0.3 to 1.8 s while it ran.
+
+Two ideas gained nothing. Loading three times cost little (160 extensions: 181 s three times over, 154 and 179 s once), and translating the next extension while the current one starts was no faster (182 and 187 s), so it was not built.
 
 ## 3. Choices
 
@@ -65,23 +74,21 @@ Chosen here, easy to change:
 
 ### 4.1 Start-up
 
-**Change**
+**Built** (`electron/cs3/coldLoads.ts`, `pluginManager.ts`)
 
-1. **Load each extension once.** `loadProviders()` (`electron/pluginManager.ts:3869`) forgets the pass in progress whenever no provider has registered yet, so every caller in the first seconds starts another full pass. Reproduced with the real class and a fake runtime: three callers, 5 extensions, 15 loads. Keep the running pass; start one only when none is running.
-2. **Do not make the screen wait.** `extension:getProviderTree` answers from the install records and loads behind the answer, as `search:getScopeOptions(false)` already does. The tree already lists extensions that have no providers yet (`pluginManager.ts:2470`).
-3. **Always load in the background**, first run included; today a first run waits (`pluginManager.ts:3113-3130`). A search started meanwhile asks the providers that are ready and takes in others as they load, until it reaches its number.
-4. **Load what can be used first:** turned-on extensions, most used first. A turned-off one loads when it is turned on. On the measured PC that is 705 loads instead of 1,335.
-5. **Slow ones last.** Save each load time in the registry and put anything over 10 s at the end of the next full pass. The runtime holds one lock while an extension starts (`PluginHost.java:513`), so a slow one blocks whatever is behind it.
-6. **Then measure.** If the background pass is still too slow, translate the next extension while the current one starts. Translation has its own lock (`DexTranslator.java:241`), so the two can overlap.
+1. **Each extension is loaded once.** Whoever needs the sources while the pass runs joins it. It used to start another.
+2. **Nothing waits for it**, first run included. Extensions and the source picker show what is installed and known; a row says "Getting ready" until its extension has loaded.
+3. **A search takes in extensions that load while it runs**, until it has its answer, its number of providers, or 45 s.
+4. **Only what is turned on is loaded**, most used first. Turning something on loads it next, without a restart.
+5. **Slow ones go last.** One that ever took over 10 s waits behind the rest: the runtime holds one lock while an extension starts (`PluginHost.java:513`).
+6. **An app update hides nothing.** When it changes the extension runtime, the sources known before stay listed while their extensions load again.
+7. **mpv's final check** allows 30 s instead of 10 and is repeated once. It had failed twice on this PC, the first time about 11 s after the file was written.
 
-Seen in the same log: the app's own mpv download failed its final check twice, the first time about 11 s after the file was written. The check allows 10 s (`electron/binaryDownloader.ts:253`), so a slow first start of a new 125 MB program is the likely cause; not proven. Allow 30 s and retry once.
+**Checked**
 
-**Done when**
-
-- With 1,335 extensions and an empty registry, Extensions shows its rows within 0.5 s of opening, and a search answers without waiting for the pass.
-- Three callers, 5 extensions, 5 loads. The test fails today with 15.
-- A turned-off extension is not loaded; turning it on brings its sources without a restart.
-- The same profile is measured before and after, and the numbers are written into section 2.
+- In the built app, on a throwaway profile with these 1,335 extensions: the numbers in section 2, no error in the window, and a clean quit in the middle of the pass.
+- Three callers, 5 extensions, 5 loads (15 before).
+- A turned-off extension is not loaded. Turned on, it had its source 11 s later, right after a launch.
 
 ### 4.2 Player window
 
@@ -112,7 +119,7 @@ With mpv, the "Picture-in-picture" minimise style and the Picture-in-Picture but
 - "Open in separate mpv window" and back still work.
 - `electron/codeRules.test.mts` fails if anything puts the main window on top again.
 
-Linux and macOS are not covered: mpv can be embedded on Windows only (`electron/main.ts:5286`), so there it always has its own window.
+Linux and macOS are not covered: mpv can be embedded on Windows only (`electron/main.ts:5280`), so there it always has its own window.
 
 ### 4.3 Excluded means excluded
 
@@ -123,7 +130,7 @@ Linux and macOS are not covered: mpv can be embedded on Windows only (`electron/
 | Action | Today (read in code) | After |
 |---|---|---|
 | Install the rest, Install missing | Skips excluded items | Same |
-| Select all, then Install N | **Installs the ones you left out** (`src/components/extensions/drilldownModel.ts:248`) | Skips them and says how many |
+| Select all, then Install N | **Installs the ones you left out** (`src/components/extensions/drilldownModel.ts:250`) | Skips them and says how many |
 | Update all | **Includes turned-off extensions** without saying so (`src/components/ExtensionUpdates.tsx:333`) | Asks; the setting is the default answer |
 | Automatic updates | **Include turned-off extensions** (`electron/cs3/extensionUpdater.ts:631`) | Follow the setting: skipped unless it is on |
 | Automatic install of newly published extensions | **Does not check for a turned-off repository or a video platform** (`electron/cs3/newExtensions.ts:43`) | Skips both |
@@ -134,14 +141,14 @@ Linux and macOS are not covered: mpv can be embedded on Windows only (`electron/
 Related faults:
 
 - **Setup's choices look like yours.** Extensions in other languages are turned off in the same list as the ones you turned off (`bootstrap.ts:1030`). They fill the Hidden tab, about 630 rows on the measured PC, and adding that language later does not turn them on, because setup skips anything that is off (`bootstrap.ts:897`). They get their own list, shown as one line, and adding a language turns them on.
-- **Adding a removed repository back installs nothing.** Removing it marks each of its extensions as uninstalled by you, and adding it back does not clear the marks (`pluginManager.ts:1590`, `:2000`, `:1386`). Record one decision, for the repository.
+- **Adding a removed repository back installs nothing.** Removing it marks each of its extensions as uninstalled by you, and adding it back does not clear the marks (`pluginManager.ts:1608`, `:2023`, `:1404`). Record one decision, for the repository.
 - **A button says the opposite of what it does.** Browse's remove button promises "installed extensions stay until you uninstall them" (`src/components/extensions/RepositoryCatalog.tsx:793`), but removing a repository uninstalls them. Correct the text first.
 
 **Change**
 
 1. One pure function, `exclusionOf(extension, repository)` in `electron/cs3/exclusions.ts`, returns the reason or nothing. Every bulk and automatic path asks it, and a queued job asks again when it starts.
 2. An installed extension is excluded by turning it off. One that is not installed has "Exclude", today's "Leave out". There is nothing else to learn.
-3. Installing, including or turning on one item by hand clears its mark. An update no longer does (`pluginManager.ts:1910` clears it on every successful install).
+3. Installing, including or turning on one item by hand clears its mark. An update no longer does (`pluginManager.ts:1928` clears it on every successful install).
 4. Turning an extension on installs any update that was skipped.
 5. One setting, "Update turned-off extensions too", read by the updater, not by the screen, so a background check and the button cannot disagree.
 6. The "Hidden" tab is renamed "Excluded".
@@ -195,16 +202,17 @@ A has none, fails, or is still silent after 8 s:
 
 ### 4.5 Random search
 
-**Today** (read in code). The order is already shuffled by default, but a search stops early: it asks about 10 providers and ends when one has the exact title or two have something relevant (`electron/searchSession.ts:457`, `electron/cs3/discoveryWalk.ts:22`). The setting says 80 (`src/types/api.ts:228`), which is rarely reached. Built-in providers are not shuffled, so the same ones come first every time.
+**Today** (read in code). The order is already shuffled by default, but a search stops early: it asks about 10 providers and ends when one has the exact title or two have something relevant (`electron/searchSession.ts:463`, `electron/cs3/discoveryWalk.ts:22`). The setting says 80 (`src/types/api.ts:228`), which is rarely reached. Built-in providers are not shuffled, so the same ones come first every time.
 
 **Change**
 
 1. Each new title asks 30 random providers, all 30. Results appear as they arrive.
 2. If none of them has the title, it goes on in groups of 30, up to 90 providers or 45 s. The first 30 always finish.
 3. The 30 are: pinned providers, then up to 10 liked ones picked at random, then random ones. Disliked ones only when the others run out, excluded ones never. Built-in providers are shuffled with the rest.
-4. "Initial provider limit" becomes "Providers per search": 10, 20, 30 (default), 50, 100, All. A saved choice is kept.
-5. The results say how many were asked, "30 of 705 providers", beside "Ask 30 more".
-6. The same title searched again within 30 minutes shows the saved answers, as today.
+4. A slow provider holds up nobody. Today a group of 8 waits for its slowest: one search stood still for 40 s on two slow sites while 93 sources were waiting to be asked (measured 2026-12-22).
+5. "Initial provider limit" becomes "Providers per search": 10, 20, 30 (default), 50, 100, All. A saved choice is kept.
+6. The results say how many were asked, "30 of 705 providers", beside "Ask 30 more".
+7. The same title searched again within 30 minutes shows the saved answers, as today.
 
 **Done when**
 
@@ -249,7 +257,7 @@ The [wireframes](./2026-12-22-extensions-wireframes.md) are the specification. T
 
 ## 5. Documents to correct with the code
 
-- `AGENTS.md:514` says a result found by the wider search "is offered, never auto-started". `playbackSession.ts` starts it, both on a first Play and after a failed one (read in code). Correct with item 4.
+- `AGENTS.md:515` says a result found by the wider search "is offered, never auto-started". `playbackSession.ts` starts it, both on a first Play and after a failed one (read in code). Correct with item 4.
 - The help texts in `PlayerSettings.tsx` describe pinning the whole window. Rewrite with item 2.
 
 ## 6. How this fits the older documents
@@ -264,8 +272,8 @@ The [wireframes](./2026-12-22-extensions-wireframes.md) are the specification. T
 
 ## 7. Not checked
 
-- Nothing in section 4 has been run in the app. The faults in items 2 to 5 come from reading the code; only the repeated loading was reproduced.
-- The measurements are from a development build. React runs effects twice there, so a packaged build may start fewer than three passes, and its runtime is set up differently on a first run.
+- Items 2 to 7 have not been run in the app. Their faults come from reading the code.
+- The "before" numbers are from a development build, the "after" ones from a production build run from the source folder. No installer was built.
 - Whether the whole-window pin also happens with default settings.
-- Why the mpv check failed.
+- Why the mpv check failed. It now allows 30 s and is repeated once; whether that was the cause is not proven.
 - Anything on Linux or macOS.

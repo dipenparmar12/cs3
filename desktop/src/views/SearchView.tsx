@@ -588,8 +588,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
         // Scope selections are provider names. Leaving one out of "everything"
         // means selecting every other enabled provider, which the sources menu
         // then shows as a hand-picked set.
-        const options = await window.cloudstream?.getSearchScopeOptions(false);
+        const options = await window.cloudstream?.getSearchScopeOptions();
         if (!options?.ok) return;
+        if (options.progress.running && options.scope.providers.length === 0) {
+          // "Every other provider" is not known yet, and the rest would be left out too.
+          setMenuNotice('Your extensions are still getting ready. Try this again when they are done.');
+          return;
+        }
         const disabled = new Set(options.disabledProviders);
         const names = options.repositories
           .flatMap((repo) => repo.extensions.flatMap((ext) => ext.providers))

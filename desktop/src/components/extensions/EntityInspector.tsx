@@ -29,7 +29,7 @@ import {
 } from './inspectorModel';
 import type { InventoryRepositoryRow } from './inventoryView';
 import type { ExtensionJob } from './useExtensionJobs';
-import type { SitePlugin } from '../../types/plugin';
+import type { ProviderTreeExtension, SitePlugin } from '../../types/plugin';
 import { languageLabel, tagLabel } from './useExtensionFilters';
 import { categoryIcon, contentIcon, languageIcon } from './facetIcons';
 import { ViewerRatingBadge, ViewerRatingSection } from './viewerRating';
@@ -46,6 +46,10 @@ const CATALOG_FILTERS = {
 const working = (job: ExtensionJob | null) =>
   job !== null && (job.state === 'queued' || job.state === 'running');
 
+/** What to say in place of an extension's providers when it has none to list. */
+const noProvidersText = (extension: ProviderTreeExtension) =>
+  extension.notLoaded ? 'Not loaded yet' : (extension.unavailableReason ?? 'No providers registered');
+
 function extensionState(
   resolution: InspectorResolution,
   row: InventoryRepositoryRow
@@ -58,6 +62,7 @@ function extensionState(
     return { label: 'Off (repository off)', tone: 'warning' };
   }
   if (treeExtension.effectivelyEnabled === false) return { label: 'Blocked', tone: 'warning' };
+  if (treeExtension.notLoaded) return { label: 'Getting ready', tone: 'neutral' };
   if (extension.providers.length === 0) return { label: 'No providers', tone: 'warning' };
   const enabled = extension.providers.filter(
     (provider) => provider.enabled !== false && provider.effectivelyEnabled !== false
@@ -381,7 +386,7 @@ export const EntityInspector: React.FC<{
                     <strong>{installedExtension.name}</strong>
                     <span>
                       {providers.length === 0
-                        ? installedExtension.unavailableReason ?? 'No providers registered'
+                        ? noProvidersText(installedExtension)
                         : providers.map((entry) => entry.name).join(', ')}
                     </span>
                   </button>
@@ -525,8 +530,8 @@ export const EntityInspector: React.FC<{
                 })}
               </ul>
             ) : (
-              <p className="ext-inspector__warn">
-                {treeExtension.unavailableReason ?? 'No providers registered'}
+              <p className={treeExtension.notLoaded ? 'ext-inspector__meta' : 'ext-inspector__warn'}>
+                {noProvidersText(treeExtension)}
               </p>
             )}
           </section>

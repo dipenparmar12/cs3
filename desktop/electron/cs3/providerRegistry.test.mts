@@ -111,7 +111,54 @@ test('a runtime upgrade invalidates every row', () => {
 
     const after = new ProviderRegistryCache({ file: store, generation: 8 });
     assert.equal(after.read('Aniworld', file), null);
-    assert.equal(after.size, 0);
+    // Still a description to list and search by until it has loaded again...
+    assert.deepEqual(after.readPrevious('Aniworld', file), PROVIDERS);
+    // ...but only of the same bytes.
+    fs.writeFileSync(file, 'a different archive');
+    assert.equal(after.readPrevious('Aniworld', file), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a failure under the previous runtime describes nothing', () => {
+  const dir = scratch();
+  try {
+    const file = archive(dir);
+    const store = path.join(dir, 'r.json');
+    const before = new ProviderRegistryCache({ file: store, generation: 7 });
+    before.recordFailure('Aniworld', file, { reason: 'missing class' });
+    before.flush();
+
+    const after = new ProviderRegistryCache({ file: store, generation: 8 });
+    assert.equal(after.readFailure('Aniworld', file), null);
+    assert.equal(after.readPrevious('Aniworld', file), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a slow load is remembered across a runtime upgrade, answered or not', () => {
+  const dir = scratch();
+  try {
+    const file = archive(dir);
+    const store = path.join(dir, 'r.json');
+    const before = new ProviderRegistryCache({ file: store, generation: 7 });
+    before.recordLoadTime('Slow', 84_000);
+    before.write('Slow', file, PROVIDERS);
+    // Quick once its translation is cached; still slow when that is dropped.
+    before.recordLoadTime('Slow', 900);
+    before.recordLoadTime('Silent', 60_000);
+    before.recordLoadTime('Quick', 300);
+    before.flush();
+
+    const after = new ProviderRegistryCache({ file: store, generation: 8 });
+    assert.equal(after.isSlow('Slow'), true);
+    assert.equal(after.isSlow('Silent'), true);
+    assert.equal(after.isSlow('Quick'), false);
+    // One that never answered is not described by its time.
+    assert.equal(after.read('Silent', file), null);
+    assert.equal(after.readPrevious('Silent', file), null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

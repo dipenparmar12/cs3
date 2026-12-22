@@ -51,6 +51,7 @@ import { AddRepositoryDialog } from './AddRepositoryDialog';
 import { BulkConfirmDialog } from './BulkConfirmDialog';
 import { BulkInstallDialog } from './BulkInstallDialog';
 import { ExcludedTab } from './ExcludedTab';
+import { ExtensionLoadNotice } from './ExtensionLoadNotice';
 import { buildExcludedEntries, type ExcludedEntry } from './excludedModel';
 import {
   filterTree,
@@ -977,6 +978,7 @@ export const ExtensionsScreen: React.FC<{
         />
       </header>
 
+      <ExtensionLoadNotice atLastRead={state.progress} />
       {state.error ? <p className="ext-error">{state.error}</p> : null}
       {bulkNotice ? <p className="ext-error" role="status">{bulkNotice}</p> : null}
       {exportNotice ? <p className="ext-notice">{exportNotice}</p> : null}

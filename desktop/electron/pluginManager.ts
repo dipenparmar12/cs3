@@ -39,6 +39,7 @@ import { clearRemovedRepository, recordRemovedRepository } from './cs3/repositor
 import { getIssueLog } from './cs3/extensionIssues';
 import { scopedLogger } from './logging/logger';
 import { ProviderRegistryCache, type CachedProvider } from './cs3/providerRegistry';
+import { ColdLoads } from './cs3/coldLoads.ts';
 import { applySearchOrder } from './cs3/searchOrder.ts';
 import { classifyFailure, FAILURE_KIND_LABELS } from './cs3/failureTaxonomy';
 import { mapProviderLink } from './cs3/providerLinks';
@@ -293,6 +294,8 @@ export interface ProviderTreeExtension {
    * name scoped the search to a provider that has never existed.
    */
   unavailableReason?: string;
+  /** It has not loaded once yet: it is waiting its turn, or for its switch. */
+  notLoaded?: boolean;
 }
 
 /** One node of the repository → extension → provider tree. Exactly three levels. */
@@ -932,8 +935,23 @@ export class PluginManager {
 
   /** Provider name to the extension that registered it. See the key's comment. */
   private providerOrigins = new Map<string, { internalName: string; pluginName: string }>();
+  /** True once the installed archives have been read from disk. Loading them may still be running. */
   private providersLoaded = false;
-  private providersLoading: Promise<void> | null = null;
+  /** Installed archives that have not loaded once yet, and the pass that loads them. */
+  private readonly cold = new ColdLoads({
+    isOn: (name) => this.isExtensionOn(name),
+    startRuntime: () => this.startRuntime(),
+    load: (name) => this.loadInBackground(name),
+    progress: ({ current, ...rest }) =>
+      this.emitLoadProgress({
+        ...rest,
+        current: current && (this.installedPlugins.get(current)?.meta?.name ?? current),
+      }),
+  });
+  /** Why the extension runtime will not start, while it will not. */
+  private runtimeProblem: string | null = null;
+  /** How often a provider has been used, supplied by `main.ts`: what is used most loads first. */
+  private providerUsage: (providerName: string) => number = () => 0;
 
   /**
    * What each archive registered last time, so a launch does not have to ask.
@@ -992,10 +1010,10 @@ export class PluginManager {
    * Loading runs DEX translation and each plugin's own `load()`, serially,
    * across every installed archive — on a bootstrapped install that is a
    * hundred and seventy of them and it takes minutes. Nothing reported that,
-   * so every consumer that waits on `loadProviders()` looked frozen, and the
-   * search scope picker in particular appeared to be permanently empty until
-   * the user happened to run a search and wait long enough for the same load to
-   * finish underneath it. The work was always fine; its silence was the bug.
+   * so every consumer of the provider list looked frozen, and the search scope
+   * picker in particular appeared to be permanently empty until the user
+   * happened to run a search and wait long enough for the same load to finish
+   * underneath it. The work was always fine; its silence was the bug.
    */
   private loadProgress: ProviderLoadProgress = {
     loaded: 0,
@@ -1916,10 +1934,13 @@ export class PluginManager {
         // Translate and classify now rather than on first use: DROP-2 requires
         // translation to happen once at install time, and a plugin's tier has to
         // be known before the user is told whether it works.
-        const runtime = await this.inspect(plugin.internalName, installedPath);
+        // One that is off (another language, a video platform) waits for its switch.
+        const on = this.isExtensionOn(plugin.internalName);
+        const runtime = on ? await this.inspect(plugin.internalName, installedPath) : null;
 
         // Into the running JVM now, so the extension answers without a restart.
-        await this.reloadInstalledExtension(plugin.internalName);
+        if (on) await this.reloadInstalledExtension(plugin.internalName);
+        else this.cold.add(plugin.internalName);
 
         this.notifyInstallProgress({
           internalName: plugin.internalName,
@@ -1932,9 +1953,11 @@ export class PluginManager {
         return {
           ok: true,
           report,
-          message: runtime
-            ? `${plugin.name} installed and verified. ${runtime.reason}`
-            : `${plugin.name} installed and verified. The extension runtime is unavailable, so it could not be analysed.`,
+          message: `${plugin.name} installed and verified. ${
+            !on
+              ? 'It is switched off, and loads when you switch it on.'
+              : (runtime?.reason ?? 'The extension runtime is unavailable, so it could not be analysed.')
+          }`,
         };
       });
     } catch (error) {
@@ -2015,11 +2038,7 @@ export class PluginManager {
     this.registry?.forget(internalName);
     this.liveInJvm.delete(internalName);
     this.providersLoaded = false;
-    for (const [pName, provider] of [...this.providers.entries()]) {
-      if (provider.pluginInternalName === internalName) {
-        this.providers.delete(pName);
-      }
-    }
+    this.dropProviders(internalName);
     void this.sidecar.call('unload', { pluginId: internalName });
     return true;
   }
@@ -2051,8 +2070,14 @@ export class PluginManager {
     this.registry?.forget(internalName);
     this.runtimeReports.delete(internalName);
     this.providerNameClashes.delete(internalName);
-    for (const [name, provider] of [...this.providers.entries()]) {
-      if (provider.pluginInternalName === internalName) this.providers.delete(name);
+    this.dropProviders(internalName);
+  }
+
+  /** Forgets what an extension registered, except the names in `keep`. */
+  private dropProviders(internalName: string, keep: CachedProvider[] = []): void {
+    for (const [name, provider] of this.providers) {
+      if (provider.pluginInternalName !== internalName) continue;
+      if (!keep.some((entry) => entry.name === name)) this.providers.delete(name);
     }
   }
 
@@ -2317,13 +2342,38 @@ export class PluginManager {
   }
 
   /**
-   * Whether the provider registry reflects what is installed.
+   * Whether the provider registry has an answer: false until the install
+   * records are read, and on a first run until something has registered.
    *
    * Lets a caller tell "no providers" from "not asked yet", which is the whole
    * difference between an empty source list and a loading one.
    */
   public providersReady(): boolean {
-    return this.providersLoaded;
+    return this.providersLoaded && (this.providers.size > 0 || !this.cold.running);
+  }
+
+  /**
+   * True when another extension has finished loading and brought providers;
+   * false when none is left to wait for, `ms` has passed or `signal` aborts.
+   */
+  public whenMoreProviders(ms: number, signal: AbortSignal): Promise<boolean> {
+    if (!this.cold.running || signal.aborted || ms <= 0) return Promise.resolve(false);
+    const before = this.providers.size;
+    return new Promise((resolve) => {
+      const settle = (more: boolean) => {
+        stop();
+        clearTimeout(timer);
+        signal.removeEventListener('abort', giveUp);
+        resolve(more);
+      };
+      const giveUp = () => settle(false);
+      const stop = this.onProviderLoadProgress((progress) => {
+        if (progress.providers > before) settle(true);
+        else if (!progress.running) settle(false);
+      });
+      const timer = setTimeout(giveUp, ms);
+      signal.addEventListener('abort', giveUp);
+    });
   }
 
   public getProviderLoadProgress(): ProviderLoadProgress {
@@ -2442,6 +2492,7 @@ export class PluginManager {
 
   /** Everything known about the providers installed extensions registered. */
   public getProviders(): ExtensionProvider[] {
+    this.ensureProvidersLoaded();
     return [...this.providers.values()];
   }
 
@@ -2468,6 +2519,7 @@ export class PluginManager {
    * made this quadratic in the exact case it has to stay fast for.
    */
   public getProviderTree(): ProviderTreeRepository[] {
+    this.ensureProvidersLoaded();
     const disabled = new Set(this.getDisabledProviders());
     const disabledExtensions = new Set(this.getDisabledExtensions());
     const disabledRepositories = new Set(this.getDisabledRepositories());
@@ -2578,9 +2630,11 @@ export class PluginManager {
         repositoryName: repo.name,
         tvTypes,
         enabledProviderCount: providers.filter((provider) => provider.effectivelyEnabled).length,
-        ...(providers.length === 0
-          ? { unavailableReason: this.explainNoProviders(record.internalName) }
-          : {}),
+        ...(providers.length > 0
+          ? {}
+          : this.notLoadedYet(record.internalName) && (this.cold.running || !extensionEffective)
+            ? { notLoaded: true }
+            : { unavailableReason: this.explainNoProviders(record.internalName) }),
       });
     }
 
@@ -2918,7 +2972,7 @@ export class PluginManager {
      * checked against the one predicate the rest of the app uses, rather than
      * inferred from the steps having run.
      */
-    const enabled = await this.listEnabledProviders();
+    const enabled = await this.listEnabledProviders(provider);
     if (!enabled.includes(provider)) {
       return {
         ok: false,
@@ -2995,6 +3049,14 @@ export class PluginManager {
       if (report?.reason) {
         return `${name} comes from ${origin.pluginName}, which did not load: ${report.reason}`;
       }
+      if (this.notLoadedYet(origin.internalName)) {
+        if (!this.isExtensionOn(origin.internalName)) {
+          return `${name} comes from ${origin.pluginName}, which is switched off. Turn it back on in Extensions.`;
+        }
+        return this.cold.running
+          ? `${name} comes from ${origin.pluginName}, which is still getting ready. Try again in a moment.`
+          : `${name} comes from ${origin.pluginName}, which did not load: ${this.explainNoProviders(origin.internalName)}`;
+      }
       return `${name} comes from ${origin.pluginName}, which loaded but no longer registers it — the extension has probably changed. Search again to find this title elsewhere.`;
     }
 
@@ -3008,9 +3070,15 @@ export class PluginManager {
     }
     const report = this.runtimeReports.get(internalName);
     if (report?.reason) return report.reason;
-    return this.providersLoaded
-      ? 'This extension loaded but registered no providers.'
-      : 'This extension has not been loaded yet.';
+    return this.notLoadedYet(internalName)
+      ? (this.runtimeProblem ??
+          'The extension runtime stopped answering before this extension loaded. Restart the app to try again.')
+      : 'This extension loaded but registered no providers.';
+  }
+
+  /** Installed, but nobody knows yet what it provides: it waits, or is loading now. */
+  private notLoadedYet(internalName: string): boolean {
+    return this.cold.has(internalName) || this.activating.has(internalName);
   }
 
   // --- provider execution --------------------------------------------------
@@ -3027,32 +3095,34 @@ export class PluginManager {
    * of it, and loading concurrently saves 1.4x while mis-attributing 176
    * providers to the wrong extension.
    *
-   * So the pass is now in two halves:
+   * So it is now in two halves:
    *
-   *  1. **Hydrate.** Every archive whose registration is already recorded — same
-   *     bytes, same runtime generation — is described from disk. No sidecar, no
-   *     JVM, no class loading. This is enough for the scope picker, the
-   *     extensions tree, the enable cascade, `cs3ext://` addressing and the
-   *     adult gate, which is almost everything the app does with providers.
-   *  2. **Load what is not recorded.** A first run, a new install, or a runtime
-   *     upgrade still pays the real cost — once, for those archives only.
+   *  1. **Hydrate**, here, at once. Every archive whose registration is already
+   *     recorded is described from disk. No sidecar, no JVM, no class loading.
+   *     This is enough for the scope picker, the extensions tree, the enable
+   *     cascade, `cs3ext://` addressing and the adult gate, which is almost
+   *     everything the app does with providers. One recorded under an earlier
+   *     runtime is described the same way, and loaded again behind.
+   *  2. **Load what is not recorded**, behind (`coldLoads.ts`). A first run, a
+   *     new install or a runtime upgrade still pays the real cost — once, only
+   *     for what is switched on, and with nobody waiting for it: a first run
+   *     used to hold every search and the Extensions screen for the whole pass
+   *     (816 s for 798 extensions on one PC, 2026-12-22).
    *
    * Making a *call* is what needs a live plugin, and {@link activate} does that
-   * on demand for the handful a search actually asks.
-   *
-   * The sidecar is not even started when everything hydrates. That is the
-   * point: an install with nothing new to load reaches a usable search scope
-   * without a JVM in the picture at all.
+   * on demand for the handful a search actually asks. The sidecar is not even
+   * started when everything hydrates.
    */
-  private async ensureProvidersLoaded(): Promise<void> {
-    if (this.providersLoaded) return this.providersLoading ?? undefined;
-    if (this.providersLoading) return this.providersLoading;
+  private ensureProvidersLoaded(): void {
+    if (this.providersLoaded) return;
+    this.providersLoaded = true;
+    // Recomputed from scratch each time: an uninstall can resolve a clash,
+    // and a stale entry would keep blaming an extension that is now fine.
+    this.providerNameClashes.clear();
 
-    this.providersLoading = (async () => {
-      // Recomputed from scratch each pass: an uninstall can resolve a clash,
-      // and a stale entry would keep blaming an extension that is now fine.
-      this.providerNameClashes.clear();
-
+    const cold: string[] = [];
+    for (const record of this.installedPlugins.values()) {
+      const { internalName, filePath } = record;
       /**
        * An installed record whose archive is not on disk any more.
        *
@@ -3063,198 +3133,60 @@ export class PluginManager {
        * archive goes missing for ordinary reasons: a half-finished uninstall, a
        * cleaned `%APPDATA%`, an install copied between machines.
        */
-      const pending: Array<PluginData & { meta: SitePlugin }> = [];
-      for (const record of this.installedPlugins.values()) {
-        if (record.filePath && fs.existsSync(record.filePath)) {
-          pending.push(record);
-          continue;
-        }
-        this.runtimeReports.set(record.internalName, {
+      if (!filePath || !fs.existsSync(filePath)) {
+        this.runtimeReports.set(internalName, {
           tier: 'T4_BLOCKED',
-          reason: record.filePath
-            ? `Its archive is missing from disk (${record.filePath}). Reinstall the extension.`
+          reason: filePath
+            ? `Its archive is missing from disk (${filePath}). Reinstall the extension.`
             : 'No archive is recorded for this extension. Reinstall it.',
           translated: false,
           failureKind: 'ARCHIVE_MISSING',
         });
+        continue;
       }
-      /**
-       * Half of the pass, and on a warm install all of it.
-       *
-       * Every archive whose registration is already recorded is described from
-       * disk here. What is left in `cold` is a first run, a new install, or an
-       * archive whose bytes or runtime generation moved — and only those pay
-       * the JVM.
-       */
-      const cold: Array<PluginData & { meta: SitePlugin }> = [];
-      let hydrated = 0;
-      for (const record of pending) {
-        // A load that failed for reasons of its own is reported from the record
-        // rather than paid for again — see `ProviderRegistryCache.recordFailure`.
-        const failed = this.registry?.readFailure(record.internalName, record.filePath);
-        if (failed) {
-          this.runtimeReports.set(record.internalName, {
-            tier: 'T4_BLOCKED',
-            reason: failed.reason,
-            translated: false,
-            failureKind: failed.kind,
-          });
-          continue;
-        }
-        const cached = this.registry?.read(record.internalName, record.filePath);
-        if (!cached) {
-          cold.push(record);
-          continue;
-        }
-        this.registerProviders(record, cached);
-        hydrated += 1;
-      }
-
-      /**
-       * A warm install does not wait for its new archives.
-       *
-       * Everything recorded is already addressable, and that is what a search,
-       * the scope picker and the extensions screen need. Holding all of them
-       * until an archive nobody has asked for yet finishes loading put one
-       * extension's worst case — StreamPlay's translation ran past its deadline
-       * and into an `OutOfMemoryError` — in front of every search. The new
-       * archives load behind, through `activate`, and their providers appear as
-       * each one registers.
-       *
-       * A first run has nothing hydrated, so it still waits: there is nothing
-       * else to search with.
-       */
-      if (cold.length > 0 && hydrated > 0) {
-        this.providersLoaded = true;
-        this.publishProvenance();
-        void this.loadColdInBackground(cold);
-        return;
-      }
-
-      if (cold.length === 0) {
-        /**
-         * Nothing to load, so nothing starts the JVM.
-         *
-         * The sidecar is spawned by `activate` when a provider is first called.
-         * Starting it here "to be ready" would put a 2.7s process launch back
-         * on the path this whole change exists to clear, for an install that
-         * may never search.
-         */
-        this.providersLoaded = true;
-        this.publishProvenance();
-        this.emitLoadProgress({ loaded: 0, total: 0, running: false, current: undefined });
-        return;
-      }
-
-      const started = await this.sidecar.ensureStarted();
-      if (!started) {
-        /**
-         * The runtime is unavailable, and that has to be said out loud.
-         *
-         * This used to return silently. Every installed extension then reported
-         * zero providers with no reason attached, which the extensions screen
-         * rendered as a permanent "JVM sidecar is initializing providers…"
-         * spinner — a message that is not merely unhelpful but wrong: nothing
-         * was initializing and nothing ever would. The actual cause on the
-         * machine where this was found was a `JAVA_HOME` pointing at Java 17,
-         * one sentence that would have ended the investigation immediately.
-         *
-         * Only the archives that actually needed the JVM are blamed. Reporting
-         * every installed extension as blocked — which is what this did before
-         * hydration existed — would now be wrong as well as unhelpful: the
-         * hydrated ones are addressable and their providers will answer as soon
-         * as the runtime comes back.
-         */
-        const status = await this.sidecar.status();
-        const reason =
-          status.reason ?? 'The extension runtime is not available, so providers cannot be loaded.';
-        for (const record of cold) {
-          this.runtimeReports.set(record.internalName, {
-            tier: 'T4_BLOCKED',
-            reason,
-            translated: false,
-            failureKind: 'SIDECAR_UNAVAILABLE',
-          });
-        }
-        // Leave providersLoaded false so retry occurs once runtime is ready
-        this.providersLoaded = false;
-        this.emitLoadProgress({ running: false, current: undefined });
-        return;
-      }
-
-      // Clear any transient sidecar unavailable reports from prior cold starts
-      for (const [name, report] of this.runtimeReports.entries()) {
-        if (report.failureKind === 'SIDECAR_UNAVAILABLE') {
-          this.runtimeReports.delete(name);
-        }
-      }
-
-      this.emitLoadProgress({ loaded: 0, total: cold.length, running: true });
-
-      for (const record of cold) {
-        this.emitLoadProgress({ current: record.meta?.name ?? record.internalName });
-
-        const response = await this.sidecar.call('load', {
-          pluginId: record.internalName,
-          path: record.filePath,
+      // A load that failed for reasons of its own is reported from the record
+      // rather than paid for again — see `ProviderRegistryCache.recordFailure`.
+      const failed = this.registry?.readFailure(internalName, filePath);
+      if (failed) {
+        this.runtimeReports.set(internalName, {
+          tier: 'T4_BLOCKED',
+          reason: failed.reason,
+          translated: false,
+          failureKind: failed.kind,
         });
-        // Reported per archive rather than at the end. Consumers that wait on
-        // this — the scope picker most visibly — can then show a list that
-        // fills in, instead of nothing followed by everything.
-        this.emitLoadProgress({ loaded: this.loadProgress.loaded + 1 });
-
-        if (!response.ok) {
-          // A plugin that will not load is a per-plugin outcome, not a search
-          // failure: the other providers still work and the reason is kept for
-          // the extension manager to show.
-          const reason = response.error ?? 'The extension runtime could not load this plugin.';
-          this.runtimeReports.set(record.internalName, {
-            tier: 'T4_BLOCKED',
-            reason,
-            translated: false,
-            failureKind: response.errorKind,
-          });
-          /**
-           * And counted, because the report above lives only in memory.
-           *
-           * `runtimeReports` is rebuilt from scratch on every load pass, so a
-           * plugin that has failed to load on twenty consecutive launches looks
-           * exactly like one failing for the first time — and this is the most
-           * actionable category there is, the one where the fix is ours. It
-           * also never reaches the stderr reader as a tagged line: the host
-           * learns it from a failed reply, not from something the JVM printed.
-           */
-          getIssueLog()?.recordPluginFailure({
-            plugin: record.meta?.name ?? record.internalName,
-            reason,
-            kind: response.errorKind,
-            tier: 'T4_BLOCKED',
-          });
-          if (!isTransportFailure(response)) {
-            this.registry?.recordFailure(record.internalName, record.filePath, {
-              reason,
-              kind: response.errorKind,
-            });
-          }
-          continue;
-        }
-
-        // Successfully loaded plugin into sidecar; remove any old failure report
-        this.runtimeReports.delete(record.internalName);
-        this.markLive(record.internalName);
-
-        const described = describeRegistered(response.result?.providers);
-        this.registry?.write(record.internalName, record.filePath, described);
-        this.registerProviders(record, described);
+        continue;
       }
-      this.providersLoaded = true;
-      this.publishProvenance();
-      this.emitLoadProgress({ running: false, current: undefined });
-    })().finally(() => {
-      this.providersLoading = null;
-    });
+      const recorded = this.registry?.read(internalName, filePath);
+      if (!recorded) cold.push(internalName);
+      const described = recorded ?? this.registry?.readPrevious(internalName, filePath);
+      if (described) this.registerProviders(record, described);
+    }
 
-    return this.providersLoading;
+    this.cold.reset(this.inLoadOrder(cold));
+    this.publishProvenance();
+    void this.cold.start();
+    // Said when nothing loads, too: the sidebar and the Extensions screen re-read on it.
+    if (!this.cold.running) this.emitLoadProgress({ loaded: 0, total: 0, running: false, current: undefined });
+  }
+
+  /** Most used first. One known to be slow goes last: it holds up everything behind it. */
+  private inLoadOrder(internalNames: string[]): string[] {
+    const used = new Map<string, number>();
+    for (const [provider, { internalName }] of this.loadProviderOrigins()) {
+      used.set(internalName, Math.max(used.get(internalName) ?? 0, this.providerUsage(provider)));
+    }
+    const slow = (name: string) => Number(this.registry?.isSlow(name) ?? false);
+    return internalNames.sort((a, b) => slow(a) - slow(b) || (used.get(b) ?? 0) - (used.get(a) ?? 0));
+  }
+
+  /** Starts the extension runtime, and keeps the reason when it will not start. */
+  private async startRuntime(): Promise<boolean> {
+    const started = await this.sidecar.ensureStarted();
+    this.runtimeProblem = started
+      ? null
+      : ((await this.sidecar.status()).reason ??
+        'The extension runtime is not available, so providers cannot be loaded.');
+    return started;
   }
 
   /**
@@ -3330,10 +3262,21 @@ export class PluginManager {
   }
 
   public async ensureProviderActive(providerName: string): Promise<boolean> {
-    await this.ensureProvidersLoaded();
+    this.ensureProvidersLoaded();
     const provider = this.providers.get(providerName);
     if (!provider) return false;
     return this.activate(provider.pluginInternalName);
+  }
+
+  /**
+   * Loads the extension behind a provider now, ahead of the pass, when it has
+   * not loaded once yet: a saved title can name one on a first run.
+   */
+  private async loadOwnerIfCold(providerName: string): Promise<void> {
+    this.ensureProvidersLoaded();
+    if (this.providers.has(providerName)) return;
+    const owner = this.loadProviderOrigins().get(providerName)?.internalName;
+    if (owner && this.notLoadedYet(owner) && this.isExtensionOn(owner)) await this.activate(owner);
   }
 
   /**
@@ -3364,23 +3307,19 @@ export class PluginManager {
     if (this.registry?.readFailure(internalName, record.filePath)) return false;
 
     const run = (async (): Promise<boolean> => {
-      const started = await this.sidecar.ensureStarted();
-      if (!started) {
-        const status = await this.sidecar.status();
-        this.runtimeReports.set(internalName, {
-          tier: 'T4_BLOCKED',
-          reason:
-            status.reason ?? 'The extension runtime is not available, so providers cannot be loaded.',
-          translated: false,
-          failureKind: 'SIDECAR_UNAVAILABLE',
-        });
+      if (!(await this.startRuntime())) {
+        // Not this archive's doing: it waits, and loads once the runtime is back.
+        this.cold.add(internalName);
         return false;
       }
+      this.cold.remove(internalName);
 
+      const askedAt = Date.now();
       const response = await this.sidecar.call('load', {
         pluginId: internalName,
         path: record.filePath,
       });
+      this.registry?.recordLoadTime(internalName, Date.now() - askedAt);
 
       if (!response.ok) {
         const reason = response.error ?? 'The extension runtime could not load this plugin.';
@@ -3414,9 +3353,7 @@ export class PluginManager {
             reason,
             kind: response.errorKind,
           });
-          for (const [name, provider] of [...this.providers.entries()]) {
-            if (provider.pluginInternalName === internalName) this.providers.delete(name);
-          }
+          this.dropProviders(internalName);
           this.publishProvenance();
         }
         return false;
@@ -3435,6 +3372,7 @@ export class PluginManager {
        */
       const described = describeRegistered(response.result?.providers);
       this.registry?.write(internalName, record.filePath, described);
+      this.dropProviders(internalName, described);
       this.registerProviders(record, described);
       this.publishProvenance();
       return true;
@@ -3449,30 +3387,23 @@ export class PluginManager {
   }
 
   /**
-   * Archives with no recorded registration, loaded behind a usable app.
-   *
-   * Through `activate`, so a search that asks for one of these meanwhile joins
-   * the load instead of starting a second, and so a failure is recorded the
-   * same way however the load was reached. Serial for the reason everything
-   * here is: overlapping loads mis-attribute providers.
+   * One load of the background pass (`coldLoads.ts`). Through `activate`, so a
+   * search that asks for the same archive joins the load instead of starting a
+   * second. False only when the runtime gave no answer.
    */
-  private async loadColdInBackground(cold: Array<PluginData & { meta: SitePlugin }>): Promise<void> {
-    this.emitLoadProgress({ loaded: 0, total: cold.length, running: true });
-    let loaded = 0;
-    for (const record of cold) {
-      this.emitLoadProgress({ current: record.meta?.name ?? record.internalName });
-      try {
-        await this.activate(record.internalName);
-      } catch (error) {
-        logger.warn('extension_cold_load_failed', {
-          plugin: record.internalName,
-          error: describeError(error),
-        });
-      }
-      loaded += 1;
-      this.emitLoadProgress({ loaded });
+  private async loadInBackground(internalName: string): Promise<boolean> {
+    try {
+      return (await this.activate(internalName)) || !this.wentUnanswered(internalName);
+    } catch (error) {
+      logger.warn('extension_cold_load_failed', { plugin: internalName, error: describeError(error) });
+      return true;
     }
-    this.emitLoadProgress({ running: false, current: undefined });
+  }
+
+  /** Whether the last load failed because the runtime did not answer, not because it refused. */
+  private wentUnanswered(internalName: string): boolean {
+    const errorKind = this.runtimeReports.get(internalName)?.failureKind;
+    return Boolean(errorKind) && isTransportFailure({ ok: false, errorKind });
   }
 
   /**
@@ -3489,13 +3420,13 @@ export class PluginManager {
    * user is actually doing — a warm-up that competes with a live search for the
    * sidecar's worker pool has made things worse, not better.
    */
-  public async warmProviders(
-    options: { signal?: AbortSignal; usage?: (providerName: string) => number } = {}
-  ): Promise<void> {
-    const { signal, usage } = options;
+  public async warmProviders(options: { signal?: AbortSignal } = {}): Promise<void> {
+    const { signal } = options;
     // A new process holds none of the archives the last one displaced.
     this.sweepDisplacedArchives();
-    await this.ensureProvidersLoaded();
+    this.ensureProvidersLoaded();
+    // What that pass loads is warm already, and two at once would slow each other.
+    await this.cold.start();
 
     /**
      * Only what a search could actually ask, most-used first.
@@ -3510,7 +3441,7 @@ export class PluginManager {
     const byArchive = new Map<string, number>();
     for (const provider of this.providers.values()) {
       if (!enabled.has(provider.name)) continue;
-      const score = usage?.(provider.name) ?? 0;
+      const score = this.providerUsage(provider.name);
       byArchive.set(
         provider.pluginInternalName,
         Math.max(byArchive.get(provider.pluginInternalName) ?? 0, score)
@@ -3535,8 +3466,7 @@ export class PluginManager {
        * fourteen minutes on the install that found it. Whatever a search asks
        * for still loads on demand once the runtime recovers.
        */
-      if (!loaded && this.runtimeReports.get(internalName)?.failureKind &&
-          isTransportFailure({ ok: false, errorKind: this.runtimeReports.get(internalName)?.failureKind })) {
+      if (!loaded && (this.runtimeProblem || this.wentUnanswered(internalName))) {
         transportFailures += 1;
         if (transportFailures >= 3) return;
       } else if (loaded) {
@@ -3576,11 +3506,13 @@ export class PluginManager {
   /**
    * Providers the user has left switched on; all of them by default.
    *
-   * Loading must have happened first, or this reports an empty registry rather
-   * than an empty selection — a distinction the scope layer cannot make.
+   * On a first run extensions are still loading, and this answers with those
+   * that have. `needed` is a provider the caller cannot do without: its
+   * extension is loaded first when it has not been yet.
    */
-  public async listEnabledProviders(): Promise<string[]> {
-    await this.ensureProvidersLoaded();
+  public async listEnabledProviders(needed?: string): Promise<string[]> {
+    this.ensureProvidersLoaded();
+    if (needed) await this.loadOwnerIfCold(needed);
     return this.enabledProviderNames();
   }
 
@@ -3591,7 +3523,7 @@ export class PluginManager {
    * list before loading would read as "every provider is off".
    */
   public enabledProvidersIfLoaded(): string[] | undefined {
-    return this.providersLoaded ? this.enabledProviderNames() : undefined;
+    return this.providersReady() ? this.enabledProviderNames() : undefined;
   }
 
   private adultGate: (() => boolean) | null = null;
@@ -3699,6 +3631,15 @@ export class PluginManager {
     return names.filter((name) => this.isProviderEnabled(name));
   }
 
+  /** Whether an extension may be used at all: its own switch, its repository's, and the adult gate. */
+  private isExtensionOn(internalName: string): boolean {
+    const meta = this.installedPlugins.get(internalName)?.meta;
+    if (this.disabledExtensions.has(internalName)) return false;
+    if (this.disabledRepositories.has(this.repositoryIdOf(internalName))) return false;
+    if (extensionHeldOff({ internalName, name: meta?.name }, this.defaultOffAllowed)) return false;
+    return this.adultAllowed() || providerAdultKind(meta?.tvTypes) !== 'adult';
+  }
+
   /**
    * The repository an extension came from, as the id the tree uses.
    *
@@ -3732,11 +3673,16 @@ export class PluginManager {
    * as the toggle springing back instead of as a lie on screen.
    */
   public setRepositoryEnabled(repositoryId: string, enabled: boolean): string[] {
-    return this.disabledRepositories.set([repositoryId], enabled);
+    return this.setRepositoriesEnabled([repositoryId], enabled);
   }
 
   public setRepositoriesEnabled(repositoryIds: string[], enabled: boolean): string[] {
-    return this.disabledRepositories.set(repositoryIds, enabled);
+    const stored = this.disabledRepositories.set(repositoryIds, enabled);
+    if (enabled) {
+      const ids = new Set(repositoryIds);
+      this.cold.loadFirst([...this.installedPlugins.keys()].filter((name) => ids.has(this.repositoryIdOf(name))));
+    }
+    return stored;
   }
 
   /**
@@ -3751,7 +3697,7 @@ export class PluginManager {
         this.defaultOffAllowed.set([allowedExtensionKey(internalName)], true);
       }
     }
-    return this.disabledExtensions.set([internalName], enabled);
+    return this.setExtensionsEnabled([internalName], enabled);
   }
 
   /**
@@ -3759,7 +3705,9 @@ export class PluginManager {
    * on: those stay off until switched on one by one (`defaultOff.ts`).
    */
   public setExtensionsEnabled(internalNames: string[], enabled: boolean): string[] {
-    return this.disabledExtensions.set(internalNames, enabled);
+    const stored = this.disabledExtensions.set(internalNames, enabled);
+    if (enabled) this.cold.loadFirst(internalNames);
+    return stored;
   }
 
   /**
@@ -3781,7 +3729,7 @@ export class PluginManager {
     if (allowed) {
       const extensions = keys.filter((key) => key.startsWith('ext:')).map((key) => key.slice(4));
       const providers = keys.filter((key) => key.startsWith('provider:')).map((key) => key.slice(9));
-      if (extensions.length > 0) this.disabledExtensions.set(extensions, true);
+      if (extensions.length > 0) this.setExtensionsEnabled(extensions, true);
       if (providers.length > 0) this.disabledProviders.set(providers, true);
     }
     return stored;
@@ -3838,10 +3786,10 @@ export class PluginManager {
         }
         this.defaultOffAllowed.set(allow, true);
         // Also unblock parent extension and repository if they were disabled
-        this.disabledExtensions.set([provider.pluginInternalName], true);
+        this.setExtensionsEnabled([provider.pluginInternalName], true);
         const repoId = this.repositoryIdOf(provider.pluginInternalName);
         if (repoId && repoId !== SIDELOADED_REPOSITORY_ID) {
-          this.disabledRepositories.set([repoId], true);
+          this.setRepositoriesEnabled([repoId], true);
         }
       }
     }
@@ -3857,25 +3805,23 @@ export class PluginManager {
   }
 
   /**
-   * Public entry point for loading providers, used by the extension manager.
+   * Loads whatever waits to be loaded, behind the caller: the runtime has just
+   * been set up, or adult content switched on.
    *
-   * `force` now means something stronger than it did. Hydration answers from a
-   * cache, so merely clearing `providersLoaded` would re-read the same
-   * descriptions and change nothing — which is the opposite of what a caller
-   * asking to reload wants. The cache and the live set are dropped too, so the
-   * next pass genuinely re-asks the JVM.
+   * `force` loads everything again. Hydration answers from a cache, so merely
+   * clearing `providersLoaded` would re-read the same descriptions and change
+   * nothing. The cache and the live set are dropped too, so the JVM is
+   * genuinely asked again.
    */
-  public async loadProviders(force = false): Promise<void> {
-    if (force || this.providers.size === 0) {
-      this.providersLoaded = false;
-      this.providersLoading = null;
-    }
+  public loadProviders(force = false): void {
     if (force) {
       this.registry?.clear();
       this.liveInJvm.clear();
       this.providers.clear();
+      this.providersLoaded = false;
     }
-    await this.ensureProvidersLoaded();
+    this.ensureProvidersLoaded();
+    void this.cold.start();
   }
 
   /**
@@ -3891,6 +3837,10 @@ export class PluginManager {
   /** The enabled providers (narrowed to `only`), best first: the order a search asks them in. */
   public setSearchOrderScored(scored: () => boolean): void {
     this.searchOrderScored = scored;
+  }
+
+  public setProviderUsage(usage: (providerName: string) => number): void {
+    this.providerUsage = usage;
   }
 
   /** True only when the viewer let analytics shape ranking (Settings); the default is the configured order. */
@@ -3929,7 +3879,7 @@ export class PluginManager {
     signal?: AbortSignal,
     options: { ignoreCooldown?: boolean; ranked?: boolean; front?: () => boolean } = {}
   ): Promise<void> {
-    await this.ensureProvidersLoaded();
+    this.ensureProvidersLoaded();
     if (signal?.aborted) return;
 
     /*
@@ -4350,6 +4300,7 @@ export class PluginManager {
      */
     const speculative = looksLikeLinksHandle(ref.target);
 
+    await this.loadOwnerIfCold(ref.provider);
     if (!this.isProviderEnabled(ref.provider)) {
       throw new Error(
         `The extension provider "${ref.provider}" is currently disabled. Enable it to view this content.`

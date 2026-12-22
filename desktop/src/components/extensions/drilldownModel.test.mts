@@ -121,6 +121,13 @@ test('an extension status explains a switch that looks on but asks nothing', () 
   assert.equal(extensionStatus(byName.get('AnimeExt')!), 'On');
   assert.equal(extensionStatus(byName.get('OffExt')!), 'Off');
   assert.equal(extensionStatus(byName.get('BrokenExt')!), 'Unavailable');
+  const waiting = byName.get('BrokenExt')!;
+  const notLoaded = (enabled: boolean) => ({
+    ...waiting,
+    entry: { providers: [], extension: { ...waiting.entry!.extension, unavailableReason: undefined, notLoaded: true, enabled } },
+  });
+  assert.equal(extensionStatus(notLoaded(true)), 'Getting ready');
+  assert.equal(extensionStatus(notLoaded(false)), 'Off', 'off is why it has not loaded');
   const [offRow] = rowsFor(tree({ enabled: false } as Partial<ProviderTreeRepository>));
   assert.equal(offRow.installedRepository?.enabled, false);
   const anime = extensionLinesFor([offRow]).find((l) => extensionFacts(l).internalName === 'AnimeExt')!;

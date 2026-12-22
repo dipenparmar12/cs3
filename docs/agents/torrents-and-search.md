@@ -218,7 +218,7 @@ Real `tree`/`treeitem` with roving focus via `aria-activedescendant`, arrows ste
 
 **`stateOf`'s vacuous case is the tested one**: a row with **no members** must read `off`, never `on` — an extension that registered nothing would otherwise draw as ticked, advertising a scope that queries nothing.
 
-The picker's menu-open fetch used to load **every installed extension into the sidecar first** (minutes of DEX translation, no progress shown); searching "fixed" it only because search awaited the same load. Now `getSearchScopeOptions(false)` on mount (instant, from what's already registered) vs `(true)` on open (pays the cost with visible progress via `extension:providerLoadProgress`).
+The picker's fetch used to load **every installed extension into the sidecar first** (minutes of DEX translation, no progress shown); searching "fixed" it only because search awaited the same load. `getSearchScopeOptions()` now always answers at once with what is registered, and the picker reads it again as extensions load (`extension:providerLoadProgress`).
 
 ### 8.8 Prefetch, and sharing in-flight work
 

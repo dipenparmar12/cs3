@@ -1040,6 +1040,10 @@ pluginManager.setSearchOrder((names) => {
     return record && providerAnalytics.totalSamples(record) > 0 ? 'known' : 'new';
   });
 });
+pluginManager.setProviderUsage((name) => {
+  const record = providerAnalytics.get(name);
+  return record ? providerAnalytics.totalSamples(record) : 0;
+});
 pluginManager.setSearchOrderScored(() => {
   const settings = providerAnalytics.getSettings();
   return settings.enabled && settings.applyToRanking;
@@ -2635,13 +2639,7 @@ app.whenReady().then(async () => {
     lane: 'extensions',
     // The providers people actually use load first; a search before the pass
     // finishes then usually finds its archives already live.
-    run: () =>
-      pluginManager.warmProviders({
-        usage: (name) => {
-          const record = providerAnalytics.get(name);
-          return record ? providerAnalytics.totalSamples(record) : 0;
-        },
-      }),
+    run: () => pluginManager.warmProviders(),
   });
 
   background.add({
@@ -4292,9 +4290,7 @@ ipcMain.handle('runtime:provision', async () => {
     const provisioner = pluginManager.getSidecar().getProvisioner();
     const ready = await provisioner.provisionRuntime();
     if (ready) {
-      await pluginManager.loadProviders().catch((err) => {
-        console.warn('[runtime:provision] Post-provision provider load failed:', err);
-      });
+      pluginManager.loadProviders();
     }
     return { ok: ready, ready };
   } catch (error) {
@@ -4347,9 +4343,7 @@ ipcMain.handle('runtime:repair', async () => {
       // `force`, because hydration answers from disk: without it the reload
       // re-reads the same provider descriptions and the repair changes nothing
       // observable, which is the opposite of what the caller asked for.
-      await pluginManager.loadProviders(true).catch((err) => {
-        console.warn('[runtime:repair] Post-repair provider load failed:', err);
-      });
+      pluginManager.loadProviders(true);
     }
     return { ok: ready, ready };
   } catch (error) {
@@ -6839,6 +6833,8 @@ ipcMain.handle('search:setConcurrency', async (_, value: number) => ({
 bootstrap.onAdultChange(() => {
   const state = bootstrap.adultState();
   BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('adult:changed', state));
+  // Switched on, extensions that were never loaded because of it load now.
+  pluginManager.loadProviders();
 });
 
 /**
@@ -7436,15 +7432,15 @@ ipcMain.handle('extension:getInstalledPlugins', async () => {
 // --- provider selection ---------------------------------------------------
 
 /**
- * Loads plugins if needed so the provider list is real rather than empty.
+ * The providers known so far.
  *
  * One `.cs3` commonly registers several providers, and which ones it registers
  * is only knowable by running its `load()`. There is no manifest to read them
- * from — so the list cannot be built without loading.
+ * from — so on a first run this list grows as extensions load
+ * (`extension:providerLoadProgress`).
  */
 ipcMain.handle('extension:getProviders', async () => {
   try {
-    await pluginManager.loadProviders();
     const providers = bootstrap.isAdultAllowed()
       ? pluginManager.getProviders()
       : pluginManager
@@ -7481,10 +7477,10 @@ ipcMain.handle(
  */
 ipcMain.handle('extension:getProviderTree', async () => {
   try {
-    await pluginManager.loadProviders();
     return {
       ok: true,
       tree: pluginManager.getProviderTree(),
+      progress: pluginManager.getProviderLoadProgress(),
       disabled: pluginManager.getDisabledProviders(),
       disabledExtensions: pluginManager.getDisabledExtensions(),
       disabledRepositories: pluginManager.getDisabledRepositories(),
@@ -7493,6 +7489,7 @@ ipcMain.handle('extension:getProviderTree', async () => {
     return {
       ...fail(error),
       tree: [],
+      progress: pluginManager.getProviderLoadProgress(),
       disabled: [],
       disabledExtensions: [],
       disabledRepositories: [],
@@ -7505,22 +7502,12 @@ ipcMain.handle('extension:getProviderTree', async () => {
 /**
  * Everything the scope picker needs to draw itself, in one call.
  *
- * `ensureLoaded` is the whole design here. Which providers an archive registers
- * is only knowable by running it, and running all of them takes minutes on a
- * bootstrapped install — so this used to load them unconditionally and the
- * picker had nothing to show until that finished. Since nothing said so, it
- * simply looked empty, and the only thing that appeared to fix it was running a
- * search: that awaited the very same load, and by the time the user reopened
- * the menu it had completed.
- *
- * Two calls instead of one. The picker asks with `ensureLoaded: false` when it
- * mounts, which answers instantly from whatever is already registered, and with
- * `true` when the user opens it — paying the cost at the moment there is a
- * menu open to show progress in.
+ * Answers at once with what is known. Which providers an archive registers is
+ * only knowable by running it, and a first run takes minutes over that, so
+ * `progress` says how far it has got and the picker fills in as it goes.
  */
-ipcMain.handle('search:getScopeOptions', async (_, ensureLoaded = true) => {
+ipcMain.handle('search:getScopeOptions', async () => {
   try {
-    if (ensureLoaded) await pluginManager.loadProviders();
     return {
       ok: true,
       repositories: pluginManager.getProviderTree(),
