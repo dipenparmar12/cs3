@@ -13,12 +13,11 @@ Seven pieces of work from the owner's request of 2026-12-22, in the order to bui
 | 1 | Start-up (§4.1) | Extensions opens at once. The long "Reading what is installed…" is gone | M |
 | 2 | Player window (§4.2) | Alt+Tab works normally. mpv stays in the mini player | S |
 | 3 | Excluded means excluded (§4.3) | No bulk or background action touches an excluded extension. "Hidden" becomes "Excluded" | M |
-| 4 | Automatic fallback and reuse (§4.4) | No sources on A? The app tries B, C, D and three random providers, and B's page keeps what was found | L |
-| 5 | Random search (§4.5) | Every new title asks 30 random providers | M |
+| 4, 5 | Fallback, reuse and random search | Now the [provider search plan](./2026-12-22-provider-search-plan.md) | L |
 | 6 | Onboarding picker (§4.6) | Search, filter, select all, expand all | S |
 | 7 | One Extensions tab (§4.7) | Installed, Browse and Updates are one tab with one button per row | L |
 
-Item 3 comes before 7 because the new tab uses its rule. Items 4 and 5 share the random pick.
+Item 3 comes before 7 because the new tab uses its rule.
 
 ## 2. Measurements
 
@@ -160,65 +159,9 @@ Related faults:
 - With the setting off, an automatic run updates nothing that is turned off; with it on, it does.
 - After a region change, a removed repository is still removed.
 
-### 4.4 Automatic fallback and reuse
+### 4.4 Automatic fallback and reuse, 4.5 Random search
 
-**Today** (read in code). On a title page nothing falls back: with no sources on A it says "No sources found". The wider search starts only on Play or Choose sources. It asks the other providers that showed the title, then the rest in random groups of 10, by default until every enabled provider has been asked (`electron/contentService.ts:1377`). What it finds for B is kept on B's page for films only, not for episodes, and "B had nothing" is not remembered there (`contentService.ts:2115`).
-
-**Change: who is asked**
-
-```text
-Results for "The Odyssey":  A  B  C  D  E            You open A.
-
-A has sources                  ->  done, nobody else is asked
-A has none, fails, or is still silent after 8 s:
-
-  Group 1    B  C  D  + 3 random providers
-  Group 2    E        + 5 random providers      only if group 1 found nothing
-  Group 3               6 random providers      only if group 2 found nothing
-  Stop       after 18 providers or 45 s, and offer "Try more providers"
-```
-
-- B, C and D are the next providers on screen that showed the same title, going back to the top of the list when it ends. When fewer are left, random ones fill the group.
-- "Same title" keeps today's strict test: the same IMDb id, or the same title with years at most one apart (`electron/cs3/searchSiblings.ts`). A random provider is searched for the title first and passes the same test.
-- Random means turned on and not yet asked for this title. Disliked providers come last.
-- A late answer from A still counts and is listed first. Every source shows its provider's name.
-- Pressing Play during a group joins it. After the groups, Play carries on as Settings → Find other copies says.
-- The page never starts playing by itself. After Play, the best source found starts, as today.
-- When "Get ready to play in advance" is off, nothing is asked until Play.
-
-**Change: reuse**
-
-- One record per title, and per episode, keeps what each provider answered: its sources, or "nothing", and when. It extends `SourceCache`; nothing existing is cleared.
-- Opening B shows B's sources first, then the others. B is not asked again while its answer is fresh (today's times: 6 h for sources, 24 h for none; `electron/cs3/providerAttempts.ts:58`).
-- Going back to the results does not search again.
-- Only "Check again" asks again. An expired link is renewed when it is about to play, by its own provider only.
-
-**Done when**
-
-- Five providers, A empty: exactly B, C, D and three random ones are asked, each once.
-- A silent: the group starts at 8 s, and A's late answer appears.
-- Back, open B: no provider is called and B's sources are on screen. The same for an episode.
-- Over 1,000 picks, no excluded provider is chosen.
-
-### 4.5 Random search
-
-**Today** (read in code). The order is already shuffled by default, but a search stops early: it asks about 10 providers and ends when one has the exact title or two have something relevant (`electron/searchSession.ts:463`, `electron/cs3/discoveryWalk.ts:22`). The setting says 80 (`src/types/api.ts:228`), which is rarely reached. Built-in providers are not shuffled, so the same ones come first every time.
-
-**Change**
-
-1. Each new title asks 30 random providers, all 30. Results appear as they arrive.
-2. If none of them has the title, it goes on in groups of 30, up to 90 providers or 45 s. The first 30 always finish.
-3. The 30 are: pinned providers, then up to 10 liked ones picked at random, then random ones. Disliked ones only when the others run out, excluded ones never. Built-in providers are shuffled with the rest.
-4. A slow provider holds up nobody. Today a group of 8 waits for its slowest: one search stood still for 40 s on two slow sites while 93 sources were waiting to be asked (measured 2026-12-22).
-5. "Initial provider limit" becomes "Providers per search": 10, 20, 30 (default), 50, 100, All. A saved choice is kept.
-6. The results say how many were asked, "30 of 705 providers", beside "Ask 30 more".
-7. The same title searched again within 30 minutes shows the saved answers, as today.
-
-**Done when**
-
-- Over 1,000 searches with 200 providers, neutral ones are picked about equally often, pinned ones always, excluded ones never.
-- A search that finds the exact title early still asks all 30.
-- The first result comes no later than today on the same PC, from the search log.
+Now in the [provider search plan](./2026-12-22-provider-search-plan.md), with a mix of reliable, random, fitting, recent and new providers in place of a random pick.
 
 ### 4.6 Onboarding picker
 
