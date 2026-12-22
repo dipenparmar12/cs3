@@ -225,7 +225,10 @@ export const PROVIDER_BATCH_OPTIONS = [10, 20, 50, 100] as const;
 export type SearchExpansion = (typeof PROVIDER_BATCH_OPTIONS)[number] | 'all' | 'retry';
 export type TitleSearchExpansion = SearchExpansion | 'scroll' | 'resume';
 export const INITIAL_PROVIDER_LIMIT = 'cs3_initial_provider_limit';
-export const DEFAULT_PROVIDER_LIMIT = 80;
+/** How many providers every search asks, all of them. */
+export const DEFAULT_PROVIDER_LIMIT = 30;
+/** How far a search goes on by itself while none of them has the title. */
+export const PROVIDERS_WITHOUT_A_MATCH = 90;
 
 export function initialProviderLimit(value: string): number | 'all' {
   if (value === 'all') return value;

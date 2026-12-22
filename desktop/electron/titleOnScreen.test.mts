@@ -18,7 +18,6 @@ const { ContentService } = await import('./contentService.ts');
 const { DatastoreManager } = await import('./datastore.ts');
 const { PluginManager, buildExtensionUrl } = await import('./pluginManager.ts');
 const { SidecarSupervisor } = await import('./cs3/sidecarSupervisor.ts');
-const { discoveryBudget } = await import('./cs3/discoveryWalk.ts');
 
 const sites = Array.from({ length: 20 }, (_, i) => `Site ${i + 1}`);
 /** Lets everything that can run without an answer or a timer do so. */
@@ -65,10 +64,10 @@ test('Play is asked for at once while another search holds every place', async (
   const [own] = asked('providerLoadLinks', true);
   assert.ok(own, 'the site the title was opened from');
 
-  // It has nothing: the first group of the others is asked, all of it at once.
+  // It has nothing: the others are asked, as many at once as the setting says.
   runtime.say({ id: own.id, ok: true, result: { json: JSON.stringify({ ok: true, links: [] }) } });
   await settle();
-  assert.equal(asked('providerSearch', true).length, discoveryBudget(sites.length, plugins.searchConcurrency()).initial);
+  assert.equal(asked('providerSearch', true).length, plugins.searchConcurrency());
   assert.equal(asked('providerSearch').length, taken, 'the other search got no further meanwhile');
 });
 

@@ -2159,7 +2159,7 @@ export class ContentService {
     let extensionsSettled = 0;
     let latestIndexerProgress: SearchProgress | undefined;
     let lastPush = -Infinity;
-    const planned = Math.min(selection.limit, selection.batches.reduce((sum, batch) => sum + batch.length, 0));
+    const planned = Math.min(selection.limit, selection.names.length);
     const report = (changed = false) => {
       if (!onProgress || options.signal?.aborted) return;
       const now = Date.now();
@@ -2266,27 +2266,22 @@ export class ContentService {
         options.signal
       ),
       walkDiscovery({
-        batches: selection.batches,
+        names: selection.names,
+        first: selection.first,
+        headStartMs: selection.headStartMs,
+        lanes: this.plugins.searchConcurrency(),
         maximum: selection.limit,
-        verifiedFound: () => selection.automatic && satisfactory,
+        enough: () => selection.automatic && satisfactory,
         budgetMs: selection.automatic ? WALK_BUDGET_MS : Infinity,
         now: Date.now,
         signal: options.signal,
-        runBatch: async (batch) => {
-          const direct: Promise<void>[] = [];
-          const search: string[] = [];
+        ask: async (name) => {
           const refresh = onlyOrigin || request.continuation === 'retry' || (options.bypassCache && !request.continuation);
-          for (const name of batch) {
-            const hits = routes.has(name) ? [] : refresh ? undefined : this.searches.cachedProviderResult(wanted.title, name);
-            if (hits) direct.push(collect(name, hits));
-            else search.push(name);
-          }
-          await Promise.all([
-            ...direct,
-            search.length && this.plugins.searchEach(wanted.title, search, async (result) => {
-              if (!result.cooling) await collect(result.provider, result.results, result.error);
-            }, options.signal, { ranked: true, ignoreCooldown: Boolean(onlyOrigin || request.continuation === 'retry'), urgent: options.urgent }),
-          ]);
+          const hits = routes.has(name) ? [] : refresh ? undefined : this.searches.cachedProviderResult(wanted.title, name);
+          if (hits) return collect(name, hits);
+          await this.plugins.searchEach(wanted.title, [name], async (result) => {
+            if (!result.cooling) await collect(result.provider, result.results, result.error);
+          }, options.signal, { ranked: true, ignoreCooldown: Boolean(onlyOrigin || request.continuation === 'retry'), urgent: options.urgent });
         },
       }),
     ]);

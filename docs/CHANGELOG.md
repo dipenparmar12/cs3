@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `16:59` **perf(search)** : One steady queue in place of groups that waited for their slowest: a free place takes the next provider at once (`walkDiscovery`). A search asks 30 providers, all 30 (it stopped at about 10 when one had the title), and goes on to 90 or 45 s only while none has it. Looking for sources, known addresses get 8 s before the others are asked too.
 - `16:54` **feat(search)** : Balanced provider order, the new default: every 15 providers asked are 4 that proved reliable, 4 random, 3 that fit your languages or the kind of title, 2 that worked this week and 2 hardly tried, in a new order each search (`mixProviders`). Shuffle and Your order stay; a saved choice is kept.
 - `16:52` **perf(sources)** : A site's page is read once: the episode list, or a film's link address, stays in the page cache for the next step, and is read again only for an episode it does not have. The search across the others no longer waits (up to a minute) for the page of the site that just had nothing: 3 s at most.
 - `16:50` **docs(roadmap)** : Provider search plan and Settings screen, from the owner's PRD: a mix of who is asked, a steady queue, 3 + 3 fallback, reuse for episodes, ranking by what plays. Replaces two items of the viewer plan and one step of the title on screen plan.

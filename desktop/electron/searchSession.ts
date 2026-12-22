@@ -1,4 +1,4 @@
-import { DEFAULT_PROVIDER_LIMIT, PROVIDER_BATCH_OPTIONS, TvType, type SearchOptions, type SearchResponse } from '../src/types/api.ts';
+import { DEFAULT_PROVIDER_LIMIT, PROVIDER_BATCH_OPTIONS, PROVIDERS_WITHOUT_A_MATCH, TvType, type SearchOptions, type SearchResponse } from '../src/types/api.ts';
 import type { CinemetaProvider } from './cinemeta';
 import type { MetadataProvider } from './metadataProvider';
 import type { PluginManager, ProviderSearchOutcome } from './pluginManager';
@@ -9,7 +9,7 @@ import { matchesExact, mergeSearchResults, restrictToExact, withAmbiguity } from
 import { isRelevant } from '../src/utils/resultGroups.ts';
 import { currentProfileId } from './profiles/profileContext.ts';
 import { isPrivateSession } from './cs3/privacyMode.ts';
-import { discoveryBudget, planDiscoveryWalk, walkDiscovery } from './cs3/discoveryWalk.ts';
+import { discoveryBudget, walkDiscovery } from './cs3/discoveryWalk.ts';
 import { applySearchOrder } from './cs3/searchOrder.ts';
 import { orderByViewerTier, type TierInput } from './cs3/community/viewerStanding.ts';
 import {
@@ -212,14 +212,13 @@ export class SearchSession {
   private emittedCollectedCount = 0;
   /** Providers this search may ask, in the order the walk asks them. */
   private walkOrder: string[] = [];
-  /** Providers handed to a batch, by the main walk or a widening. */
+  /** Providers asked, or promised, by the main walk or a widening. */
   private scheduled = new Set<string>();
   /** Widenings asked for while the search runs; the search ends after them. */
   private extraWalks: Promise<void>[] = [];
   private walkInitial = 0;
-  /** How many providers the walk may ask; a widening raises it mid-walk. */
-  private walkLimit = 0;
-  private mainWalking = false;
+  /** How many providers the main walk still has to ask. */
+  private walkOwed = 0;
   /** The viewer asked for more: nothing automatic cuts this search short now. */
   private widened = false;
 
@@ -460,14 +459,13 @@ export class SearchSession {
     });
     this.previous = undefined;
 
-    const enough = () => automatic && this.foundEnough();
     let limit = candidates.length;
     if (typeof requested === 'number') limit = requested;
     else if (requested === 'scroll') limit = initial * 2;
     else if (requested === 'resume') limit = Math.max(1, (this.targetCount || (configured === 'all' ? names.length : configured)) - covered);
     else if (!requested && configured !== 'all') limit = configured - covered;
     this.targetCount = covered + Math.min(limit, candidates.length);
-    if (enough() || limit <= 0 || candidates.length === 0) {
+    if ((automatic && this.foundEnough()) || limit <= 0 || candidates.length === 0) {
       this.emit(true);
       return;
     }
@@ -489,27 +487,24 @@ export class SearchSession {
     order.push(...natives.slice(native), ...penalisedNatives);
     this.walkOrder = order;
     this.walkInitial = initial;
-    this.walkLimit = limit;
-    this.mainWalking = true;
-    const session = this;
-    let walked: Awaited<ReturnType<typeof walkDiscovery>> | undefined;
-    try {
-      walked = await walkDiscovery({
-        batches: planDiscoveryWalk({ ranked: order, preferred: [], firstBatch: initial }),
-        // Read before every batch, so a widening mid-search moves them.
-        get maximum() { return session.walkLimit; },
-        get budgetMs() { return session.widened || !(automatic || requested === 'scroll') ? Infinity : AUTOMATIC_SEARCH_MS; },
-        now: Date.now,
-        verifiedFound: () => !this.widened && enough(),
-        signal: this.controller.signal,
-        runBatch: (batch) => this.runBatch(batch),
-      });
-    } finally {
-      this.mainWalking = false;
-    }
-    // A widening that landed as the walk was ending still gets its providers.
-    const owed = this.walkLimit - walked.asked.length;
-    if (this.widened && owed > 0) this.startExtraWalk(owed);
+    this.walkOwed = Math.min(limit, order.length);
+    await walkDiscovery({
+      names: order,
+      // All of these, also once one has the title: the others may have a better
+      // copy. Only when none has it does the search go on by itself.
+      first: limit,
+      maximum: automatic ? Math.max(limit, PROVIDERS_WITHOUT_A_MATCH - covered) : limit,
+      lanes: plugins.searchConcurrency(),
+      budgetMs: AUTOMATIC_SEARCH_MS,
+      now: Date.now,
+      enough: () => this.widened || this.foundEnough(),
+      signal: this.controller.signal,
+      ask: (name) => {
+        if (this.walkOwed > 0) this.walkOwed--;
+        else if (!this.scheduled.has(name)) this.targetCount++;
+        return this.ask(name);
+      },
+    });
   }
 
   /**
@@ -524,7 +519,8 @@ export class SearchSession {
     const configured = this.deps.initialLimit?.() ?? DEFAULT_PROVIDER_LIMIT;
     while (!this.cancelled && !this.options.extend && Date.now() < until) {
       const asked = [...this.outcomes.values()].filter((o) => o.kind === 'provider' && o.state !== 'unsupported').length;
-      const room = configured === 'all' ? Infinity : this.foundEnough() ? 0 : configured - asked;
+      const room = configured === 'all' ? Infinity
+        : this.foundEnough() ? 0 : Math.max(configured, PROVIDERS_WITHOUT_A_MATCH) - asked;
       if (room <= 0) return false;
 
       const known = new Set(this.walkOrder);
@@ -547,19 +543,16 @@ export class SearchSession {
     return this.exactFound || this.matchingProviders >= 2;
   }
 
-  private firstBatch = true;
+  private firstAsked = false;
 
-  private async runBatch(batch: string[]): Promise<void> {
-    // A widening may already have taken some of these.
-    const fresh = batch.filter((name) => !this.scheduled.has(name));
-    if (!fresh.length) return;
-    for (const name of fresh) {
-      this.scheduled.add(name);
-      this.outcomes.set(`provider:${name}`, pending(name, name, 'provider'));
-    }
-    this.emit(this.firstBatch);
-    this.firstBatch = false;
-    await this.runProviders(fresh);
+  private async ask(name: string): Promise<void> {
+    // A widening may already have taken it.
+    if (this.scheduled.has(name)) return;
+    this.scheduled.add(name);
+    this.outcomes.set(`provider:${name}`, pending(name, name, 'provider'));
+    this.emit(!this.firstAsked);
+    this.firstAsked = true;
+    await this.runProvider(name);
   }
 
   /**
@@ -573,13 +566,12 @@ export class SearchSession {
    */
   public widen(count: number | 'all' | 'scroll'): SearchSnapshot {
     if (this.finished || !this.walkOrder.length) return this.snapshot();
-    const unasked = this.unasked().length;
+    const unasked = this.unasked().length - this.walkOwed;
     const take = Math.min(unasked, count === 'all' ? unasked : count === 'scroll' ? this.walkInitial * 2 : count);
     if (take <= 0) return this.snapshot();
     this.widened = true;
     this.targetCount += take;
-    if (this.mainWalking) this.walkLimit += take;
-    else this.startExtraWalk(take);
+    this.startExtraWalk(take);
     return this.snapshot();
   }
 
@@ -588,22 +580,23 @@ export class SearchSession {
   }
 
   private startExtraWalk(count: number): void {
-    const chosen = this.unasked().slice(0, count);
+    const chosen = this.unasked().slice(this.walkOwed, this.walkOwed + count);
     if (!chosen.length) return;
     // Claimed now, so a second widening before this one starts picks others.
     for (const name of chosen) this.scheduled.add(name);
     // Started on the next tick: the first batch emits, and a listener that
     // widens from inside that emit must not re-enter this call.
     const walk = Promise.resolve().then(() => walkDiscovery({
-      batches: planDiscoveryWalk({ ranked: chosen, preferred: [], firstBatch: this.walkInitial }),
-      maximum: chosen.length,
+      names: chosen,
+      first: chosen.length,
+      lanes: this.deps.plugins.searchConcurrency(),
       budgetMs: Infinity,
       now: Date.now,
-      verifiedFound: () => false,
+      enough: () => false,
       signal: this.controller.signal,
-      runBatch: async (batch) => {
-        for (const name of batch) this.scheduled.delete(name);
-        await this.runBatch(batch);
+      ask: (name) => {
+        this.scheduled.delete(name);
+        return this.ask(name);
       },
     })).then(() => undefined, () => undefined);
     this.extraWalks.push(walk);
@@ -613,27 +606,23 @@ export class SearchSession {
     return !this.finished && this.walkOrder.length > 0;
   }
 
-  private async runProviders(names: string[]): Promise<void> {
+  private async runProvider(name: string): Promise<void> {
     const signal = this.controller.signal;
     const { plugins } = this.deps;
-    const natives = names.filter((name) => this.natives.has(name));
-    const extensions = names.filter((name) => !this.natives.has(name));
-    const revisions = new Map(names.map((name) => [name, this.revision(name)]));
+    const revision = this.revision(name);
     const record = (outcome: ProviderSearchOutcome) => {
-      if (this.revision(outcome.provider) !== revisions.get(outcome.provider) || !this.belongsToViewer) return;
+      if (this.revision(name) !== revision || !this.belongsToViewer) return;
       this.record(outcome.provider, outcome.provider, 'provider', outcome.results, outcome);
     };
     // Read at every request, so a search brought into view moves up at once.
     const front = () => this.deps.isForeground?.(this.id) ?? false;
-    await Promise.all([
-      extensions.length && plugins.searchEach(this.query, extensions, record, signal, { ranked: true, front }),
-      natives.length && plugins.searchQueue.each(
-        this.query, natives,
-        { adult: this.adult, revision: () => this.deps.natives.searchRevision,
-          enabled: (name) => this.deps.natives.enabledProviderNames().includes(name), front },
-        (name, sharedSignal) => this.runNativeProvider(name, sharedSignal), record, signal,
-      ),
-    ]);
+    if (!this.natives.has(name)) return plugins.searchEach(this.query, [name], record, signal, { ranked: true, front });
+    await plugins.searchQueue.each(
+      this.query, [name],
+      { adult: this.adult, revision: () => this.deps.natives.searchRevision,
+        enabled: () => this.deps.natives.enabledProviderNames().includes(name), front },
+      (_, sharedSignal) => this.runNativeProvider(name, sharedSignal), record, signal,
+    );
   }
 
   private async runNativeProvider(name: string, signal: AbortSignal): Promise<ProviderSearchOutcome> {
