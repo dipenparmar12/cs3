@@ -12,6 +12,7 @@
  */
 import assert from 'node:assert/strict';
 import {
+  canStart,
   censusPeers,
   classifyPeer,
   diagnoseSwarm,
@@ -180,6 +181,14 @@ test('a healthy swarm gets a plain sentence rather than a complaint', () => {
 test('no peers yet reads as looking, not as a failure', () => {
   const line = summariseSwarm(diagnoseSwarm({ ...base, ageMs: 1_000 }), base.census);
   assert.equal(line, 'Looking for peers');
+});
+
+test('a torrent is handed to the player once its swarm delivers, not once its head is complete', () => {
+  const MB = 1024 * 1024;
+  assert.equal(canStart({ isPlayable: false, downloaded: MB, peers: 3 }), true);
+  assert.equal(canStart({ isPlayable: true, downloaded: 1000, peers: 0 }), true, 'a small file, ready');
+  assert.equal(canStart({ isPlayable: false, downloaded: 32 * 1024, peers: 3 }), false, 'a trickle');
+  assert.equal(canStart({ isPlayable: false, downloaded: 5 * MB, peers: 0 }), false, 'everyone left');
 });
 
 // --- runner ----------------------------------------------------------------

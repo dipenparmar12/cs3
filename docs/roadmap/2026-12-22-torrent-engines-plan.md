@@ -39,12 +39,12 @@ Looked at and left out: ThePirateBay+ (address gone), StremThru Torz (404), BTDi
 
 ## 2. Work
 
-Steps 1 to 3 are built. Step 4 is next.
+All four steps are built.
 
 1. Add the four engines and nekoBT, on by default. Read seeders and names the way Comet and Meteor write them.
 2. Take out what is gone. Turn off by default what never answered. **A choice the viewer made themselves stays**: only an engine nobody touched follows the new default.
 3. Sites searched shows engines that work first; the others are behind "Show hidden sites", which says when they were tested.
-4. A torrent as first choice waited 28 s. Measure where the time goes, then shorten it.
+4. A torrent as first choice waited 28 s. Built 2026-12-22: the app waited up to 25 s for the first 4 MB in order, then accepted any source with data arriving. It now hands over once 1 MB has arrived (`canStart`); the player already shows progress and gives up on a swarm that stops. Same open film, first picture: 15.7, 12.2 and 8.4 s against 22.1 and 25.2 s. Tried and dropped: marking the opening pieces critical (no gain). Not the cause of the rest: five of six candidates for one old film delivered under 4 MB in 40 s, which is the swarm.
 
 ## 3. Screen: Settings → Sources → Torrents → Sites searched
 

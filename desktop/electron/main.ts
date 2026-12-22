@@ -38,6 +38,7 @@ const endServiceGraph = startup.span('constructServices');
 
 import { app, BrowserWindow, ipcMain, dialog, Menu, net, powerMonitor, screen, session, shell } from 'electron';
 import { byteStringHeaders, isElectronHeaderByteStringError } from './util/headerBytes.ts';
+import { isClosedTorrentPeerError } from './torrent/closedPeer.ts';
 import { SMOKE_LAUNCH_KEY, prepareSmokeTest, runSmokeTest, smokeTestRequested } from './smokeTest.ts';
 import { appMayUse } from './security/permissions.ts';
 import { BackupService } from './cs3/backupService.ts';
@@ -1560,6 +1561,11 @@ function installProcessGuards(): void {
         message: 'Recovered from a response header Electron could not read',
         detail: error.stack,
       });
+      return;
+    }
+
+    if (isClosedTorrentPeerError(error)) {
+      logger.warn('torrent', 'peer_after_close', { error: error.message });
       return;
     }
 
