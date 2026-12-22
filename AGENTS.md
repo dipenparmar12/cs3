@@ -674,3 +674,31 @@ Built and verified in this pass; the rest is in `docs/roadmap/ROADMAP.md`.
 - **PRD 40.1:** `sourceLease.ts` refreshes an expired extension link from the same provider handle (2026-10-28; not run against a real expiry); `playbackTelemetry.ts` records one session each, with the element's runtime report; shown in Settings → Help & repair → Reports for troubleshooting → Playback sessions (H2 in the roadmap).
 - **Search results at scale:** coalesced emissions, stable card keys and a virtualised grid (`searchVirtualGrid.ts`) are built; measured 2026-10-23 in the built app (scratch profile, 17 extensions, query "batman": 247 titles from 17 sources): streaming in, 2 long tasks totalling 182 ms (worst 91 ms) over about 20 s; scrolling the whole grid (11,840 px, 99 frames) frame p50 17 ms, p95 36 ms, max 54 ms (1 frame over 50 ms), 0 long tasks, at most 42 posters mounted, about 1,030 DOM nodes. Measure with `--disable-renderer-backgrounding --disable-backgrounding-occluded-windows`: a hidden window gets no animation frames, so the virtual window never moves. Not measured at thousands of rows. Research: `docs/roadmap/2026-10-High-Performance Search Results and Large-Scale Rendering.md` §5–§7.
 - **Docs:** all PRDs are filed under `docs/done/`, `docs/roadmap/` or `docs/PRD/` (reference). Links checked: the 12 that pointed at upstream Android files now link to GitHub at the submodule commit (2026-10-23).
+
+<!-- gortex:communities:start -->
+## Community Skills
+
+| Area | Description | Explore |
+|------|-------------|---------|
+| Utils 44 Dirs | 8168 symbols | `analyze(operation:"communities", id:"community-751")` |
+| Cloudstream3 Extractors 452 Dirs | 5392 symbols | `analyze(operation:"communities", id:"community-2851")` |
+| Electron Cs3 30 Dirs | 4977 symbols | `analyze(operation:"communities", id:"community-725")` |
+| Ui Settings 102 Dirs | 4253 symbols | `analyze(operation:"communities", id:"community-2288")` |
+| Com Javpoint 340 Dirs | 3751 symbols | `analyze(operation:"communities", id:"community-1859")` |
+| Hadenough Settings 67 Dirs | 3031 symbols | `analyze(operation:"communities", id:"community-2435")` |
+| Cloudstream3 Extractors 191 Dirs | 2085 symbols | `analyze(operation:"communities", id:"community-1851")` |
+| Cloudstream3 Extractors 108 Dirs | 1583 symbols | `analyze(operation:"communities", id:"community-1979")` |
+| Com Kraptor 471 Dirs | 1230 symbols | `analyze(operation:"communities", id:"community-1980")` |
+| Electron 8 Dirs | 1090 symbols | `analyze(operation:"communities", id:"community-636")` |
+| Lagradost Sync 28 Dirs | 972 symbols | `analyze(operation:"communities", id:"community-2236")` |
+| Hadenough Catalog 17 Dirs | 902 symbols | `analyze(operation:"communities", id:"community-2404")` |
+| Ui Player 56 Dirs | 734 symbols | `analyze(operation:"communities", id:"community-1865")` |
+| Android Webkit 27 Dirs | 574 symbols | `analyze(operation:"communities", id:"community-2792")` |
+| Ui Player 10 Dirs | 538 symbols | `analyze(operation:"communities", id:"community-1737")` |
+| Package 14 Dirs | 501 symbols | `analyze(operation:"communities", id:"community-2853")` |
+| Syncproviders Providers 7 Dirs | 495 symbols | `analyze(operation:"communities", id:"community-1618")` |
+| Electron 9 Dirs Downloadservice | 471 symbols | `analyze(operation:"communities", id:"community-270")` |
+| Electron 9 Dirs Emit | 421 symbols | `analyze(operation:"communities", id:"community-9")` |
+| Utils 7 Dirs Push | 421 symbols | `analyze(operation:"communities", id:"community-953")` |
+
+<!-- gortex:communities:end -->

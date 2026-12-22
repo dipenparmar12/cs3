@@ -1281,9 +1281,7 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .dt__facets { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; padding: 0.1rem 0; }
 .dt__facet { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.74rem; color: var(--text-subtle); }
 .dt__facet .dt__filter { width: 11rem; }
-.dt__list, .dt__cards { list-style: none; margin: 0; padding: 0; }
-.dt__item { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); }
-.dt__item:last-child { border-bottom: none; }
+.dt__cards { list-style: none; margin: 0; padding: 0; }
 .dt__item-title { flex: 0 1 18rem; min-width: 8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dt__item-meta { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.9rem; font-size: 0.78rem; color: var(--text-muted); }
 .dt__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.65rem; padding: 0.65rem; }
@@ -1291,10 +1289,9 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .dt__card > .ui-checkbox, .dt__card > label { position: absolute; left: 0.65rem; top: 0.75rem; }
 .dt__card .dt__item-meta { flex-direction: column; align-items: flex-start; gap: 0.15rem; }
 .dt__card .dt__item-field em { font-style: normal; color: var(--text-subtle); margin-right: 0.4rem; }
-.dt__item.dt__row--picked, .dt__card.dt__row--picked { background: var(--accent-bg); }
+.dt__card.dt__row--picked { background: var(--accent-bg); }
 /* The open row (its details are showing), as the table marks it. */
 .dt__card.dt__row--active { border-color: var(--accent-primary); box-shadow: inset 0 0 0 1px var(--accent-primary); }
-.dt__item.dt__row--active { box-shadow: inset 3px 0 0 var(--accent-primary); }
 .dt__empty { padding: 1.5rem; text-align: center; color: var(--text-subtle); margin: 0; }
 .dt__note { display: block; max-width: 11rem; padding: 0; border: 0; background: none; font: inherit; font-size: 0.76rem; color: var(--text-subtle); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dt__note:hover { color: var(--text-muted); }
@@ -1413,22 +1410,9 @@ textarea:focus-visible { outline: none; }
   background: var(--surface-subtle); color: var(--text-muted); font-size: 0.72rem; line-height: 1.45; white-space: nowrap;
 }
 
-/* ---- DataTable list and card views --------------------------------------- */
-/* The list is one grid; each row takes its tracks (subgrid), so switches and
-   buttons sit in the same column on every row whatever the text before them. */
-.dt__list { display: grid; align-items: center; column-gap: 0.9rem; }
-.dt__list > .dt__item {
-  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
-  gap: 0; column-gap: inherit; min-height: 2.75rem; padding: 0.4rem 0.75rem;
-}
+/* ---- DataTable card view ------------------------------------------------- */
 .dt__item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dt__item-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; color: var(--text-muted); }
-.dt__item-cell--end { justify-self: end; overflow: visible; }
-.dt__item-cell--check { display: inline-flex; }
 .dt__clickable { cursor: pointer; }
-.dt__item.dt__clickable:hover { background: var(--surface-subtle); }
-.dt__peek { opacity: 0.55; }
-.dt__item:hover .dt__peek, .dt__peek:focus-visible { opacity: 1; }
 
 /* Cards: a head line (tick, title, the switch or action) and a few quiet facts. */
 .dt__card { padding: 0.75rem 0.85rem; transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease; }
@@ -1512,7 +1496,7 @@ textarea:focus-visible { outline: none; }
 .dt__disclose--open svg { transform: rotate(90deg); }
 .dt__disclose--open { color: var(--text-main); }
 .dt__info { opacity: 0.45; }
-.dt__row:hover .dt__info, .dt__item:hover .dt__info, .dt__info:focus-visible, .dt__row--active .dt__info { opacity: 1; }
+.dt__row:hover .dt__info, .dt__info:focus-visible, .dt__row--active .dt__info { opacity: 1; }
 .dt__disclose:not(.dt__disclose--none):hover, .dt__info:hover { color: var(--text-main); background: var(--control-ambient-hover, var(--bg-card-hover)); }
 .dt__disclose:focus-visible, .dt__info:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
 
@@ -1520,16 +1504,15 @@ textarea:focus-visible { outline: none; }
    with a hairline on the left that ties them to the row above. */
 .dt__row--expanded td { border-bottom-color: transparent; }
 .dt__expansion > td { padding: 0 0.75rem 0.75rem 2.6rem !important; background: var(--surface-subtle); border-bottom: 1px solid var(--border-color); }
-.dt__expansion-body, .dt__item-expansion {
+.dt__expansion-body {
   display: flex; flex-direction: column; min-width: 0; max-height: 26rem; padding: 0.5rem 0 0 0.75rem;
   border-left: 2px solid var(--accent-primary); animation: dt-expand-in 160ms ease-out;
 }
-.dt__item-expansion { grid-column: 1 / -1; padding-bottom: 0.5rem; margin-top: 0.35rem; cursor: default; }
 /* A table inside a row stays a table: its own bar, its own scroll, no second card around it. */
-.dt__expansion-body .dt, .dt__item-expansion .dt { flex: 1; min-height: 0; }
-.dt__expansion-body .dt__scroll, .dt__item-expansion .dt__scroll { max-height: 18rem; }
+.dt__expansion-body .dt { flex: 1; min-height: 0; }
+.dt__expansion-body .dt__scroll { max-height: 18rem; }
 @keyframes dt-expand-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-:root[data-motion="reduced"] .dt__expansion-body, :root[data-motion="reduced"] .dt__item-expansion { animation-name: ui-fade-in !important; animation-duration: 140ms !important; }
+:root[data-motion="reduced"] .dt__expansion-body { animation-name: ui-fade-in !important; animation-duration: 140ms !important; }
 :root[data-motion="reduced"] .dt__disclose svg { transition: none; }
 
 /* The resize handle sits on the heading's right edge; the faint separators appear when the
