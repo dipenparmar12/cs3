@@ -14,6 +14,12 @@ tags: [WIP, enhancement, platform]
 - **Created:** 2026-12-12
 - **Tags:** `WIP` `enhancement` `platform`
 
+## Update 2026-12-22: checked against the code
+
+In the code: `electron/dependencyManager.ts` with its page in Settings. Changed today: a newly installed mpv gets 30 s for its final check, and mpv comes from its own release.
+
+Left: Apple Silicon and Linux were not run.
+
 ## Summary
 
 Cross-platform binary downloads and Apple Silicon FFmpeg bundling are committed (99060b7). A background dependency manager with reminders is described as implemented; the remainder needs checking.

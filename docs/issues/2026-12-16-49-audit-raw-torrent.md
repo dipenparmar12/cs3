@@ -3,8 +3,8 @@ issue: 49
 url: https://github.com/dipenparmar12/cs3/issues/49
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, bug, torrent, audit]
+status: completed
+tags: [completed, bug, torrent, audit]
 ---
 
 # #49 Audit Raw Torrent providers
@@ -12,7 +12,7 @@ tags: [to-do, bug, torrent, audit]
 - **Issue:** [#49](https://github.com/dipenparmar12/cs3/issues/49)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `bug` `torrent` `audit`
+- **Tags:** `completed` `bug` `torrent` `audit`
 
 ## Update, 2026-12-22: engines audited again
 

@@ -1,6 +1,6 @@
 # Torrent engines plan and screen
 
-**Status:** in progress, 2026-12-22. What is built is in [ROADMAP](./ROADMAP.md) §2. Follows [issue #49](../issues/2026-12-16-49-audit-raw-torrent.md): keep what works, note what was taken out and why, add reliable replacements.
+**Status:** built 2026-12-22, all four steps. Status is kept in [ROADMAP](./ROADMAP.md) §2. Follows [issue #49](../issues/2026-12-16-49-audit-raw-torrent.md): keep what works, note what was taken out and why, add reliable replacements.
 
 ## 1. Measured, 2026-12-22
 

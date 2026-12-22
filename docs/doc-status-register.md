@@ -1,19 +1,19 @@
 # Documentation status register
 
-Generated 2026-12-17 from every git-tracked Markdown file (209 files). Each row says what kind of document it is and how many file names it cites that do not exist in this repository. Code is the source of truth; a document with missing names is kept as written, annotated with a status banner, so the history stays readable.
+Generated 2026-12-17 (209 files); 14 rows added 2026-12-22, when the 36 documents whose subject had changed also got a dated note. Each row says what kind of document it is and how many file names it cites that do not exist in this repository. Code is the source of truth; a document with missing names is kept as written, annotated with a status banner, so the history stays readable.
 
 Categories: active (kept current), prd-reference, built-prd, proposal, issue, audit, field-note, upstream.
 
 | Category | Meaning |
 |---|---|
-| active | Kept current; fix when code changes (21 files) |
+| active | Kept current; fix when code changes (24 files) |
 | prd-reference | Android-era spec; desktop status lives in ROADMAP (31 files) |
 | field-note | Dated post-mortem (5 files) |
 | audit | Dated audit, history (4 files) |
 | upstream | Android app reference; describes upstream code (34 files) |
 | built-prd | Built feature spec, history (25 files) |
-| issue | Filed issue, history (28 files) |
-| proposal | Plan; may describe files never built (61 files) |
+| issue | Filed issue, history (30 files) |
+| proposal | Plan; may describe files never built (70 files) |
 
 ## Active files that still cite names
 
@@ -35,10 +35,46 @@ These names are correct. They are files the build or the app generates at run ti
 |---|---|---:|---|
 | .agents/skills/cs3-architecture-simplifier/SKILL.md | active | 0 |  |
 | .claude/skills/cs3-architecture-simplifier/SKILL.md | active | 0 |  |
+| .github/copilot-instructions.md | active | 0 |  |
 | .github/release-notes.md | active | 0 |  |
 | AGENTS.md | active | 11 | causes.json, extractors.json, dist-electron/preload.cjs, cs3-link-stamp.json, runtime-stamp.json |
 | CLAUDE.md | active | 11 | causes.json, extractors.json, dist-electron/preload.cjs, cs3-link-stamp.json, runtime-stamp.json |
+| PRIVACY.md | active | 0 |  |
+| README.md | active | 0 |  |
+| THIRD-PARTY-NOTICES.md | active | 0 |  |
 | desktop/README.md | active | 0 |  |
+| docs/CHANGELOG.md | active | 3 | BulkActionBar.tsx, SourceTree.tsx, ProvenancePanel.tsx |
+| docs/PRD/00-index.md | prd-reference | 0 |  |
+| docs/PRD/01-executive-summary.md | prd-reference | 1 | app/.../ui/player/UpdatedMatroskaExtractor.kt |
+| docs/PRD/02-system-architecture.md | prd-reference | 2 | WebViewResolver.jvm.kt, manifest.json |
+| docs/PRD/03-feature-specifications.md | prd-reference | 36 | app/.../utils/BiometricAuthenticator.kt, app/.../ui/home/HomeViewModel.kt, HomeFragment.kt, ui/search/SearchSuggestionApi.kt, ui/search/SyncSearchViewModel.kt |
+| docs/PRD/04-utility-specifications.md | prd-reference | 19 | library/.../MainAPI.kt, app/.../utils/downloader/DownloadFileManagement.kt, SubtitleHelperPlatform.kt, library/.../utils/SubtitleHelper.kt, library/src/webMain/.../SubtitleHelperPlatform.web.kt |
+| docs/PRD/05-library-dependencies.md | prd-reference | 0 |  |
+| docs/PRD/06-data-models.md | prd-reference | 0 |  |
+| docs/PRD/07-apis-and-contracts.md | prd-reference | 1 | manifest.json |
+| docs/PRD/08-ui-and-interactions.md | prd-reference | 0 |  |
+| docs/PRD/09-user-workflows.md | prd-reference | 0 |  |
+| docs/PRD/10-user-personas.md | prd-reference | 0 |  |
+| docs/PRD/11-security-and-compliance.md | prd-reference | 0 |  |
+| docs/PRD/12-performance-and-limits.md | prd-reference | 0 |  |
+| docs/PRD/13-testing-and-qa.md | prd-reference | 1 | hash-vectors.json |
+| docs/PRD/14-deployment-and-ci.md | prd-reference | 6 | pull_request.yml, prerelease.yml, build_to_archive.yml, instrumented-tests.yml, generate_dokka.yml |
+| docs/PRD/15-upgrade-and-modernization.md | prd-reference | 0 |  |
+| docs/PRD/16-implementation-plan.md | prd-reference | 1 | hash-vectors.json |
+| docs/PRD/17-acceptance-criteria.md | prd-reference | 0 |  |
+| docs/PRD/18-technical-reference.md | prd-reference | 1 | MainAPI.kt |
+| docs/PRD/19-development-history.md | prd-reference | 0 |  |
+| docs/PRD/20-limitations-and-constraints.md | prd-reference | 5 | app/.../utils/CastHelper.kt, app/.../ui/player/PlayerGestureHelper.kt, app/.../utils/TvChannelUtils.kt, app/.../ui/player/UpdatedMatroskaExtractor.kt, app/.../ui/player/PreviewGenerator.kt |
+| docs/PRD/21-open-issues-and-assumptions.md | prd-reference | 5 | BackupUtils.kt, ResultViewModel2.kt, RepositoryManager.kt, MainAPI.kt, CustomSubtitleDecoderFactory.kt |
+| docs/PRD/22-contributor-guide.md | prd-reference | 11 | app/.../utils/BackupUtils.kt, app/.../ui/result/ResultViewModel2.kt, library/.../MainAPI.kt, library/.../utils/ExtractorApi.kt, app/.../plugins/RepositoryManager.kt |
+| docs/PRD/24-feature-parity-matrix.md | prd-reference | 0 |  |
+| docs/PRD/25-data-portability-and-migration.md | prd-reference | 0 |  |
+| docs/PRD/26-electron-desktop-requirements.md | prd-reference | 0 |  |
+| docs/PRD/27-plugin-and-extension-architecture.md | prd-reference | 1 | manifest.json |
+| docs/PRD/28-media-playback-requirements.md | prd-reference | 1 | Torrent.kt |
+| docs/PRD/29-platform-compatibility.md | prd-reference | 0 |  |
+| docs/PRD/30-migration-test-cases.md | prd-reference | 0 |  |
+| docs/PRD/init.md | prd-reference | 0 |  |
 | docs/agents/design-system.md | active | 0 |  |
 | docs/agents/doc-code-conflicts.md | active | 4 | RepositoryManager.kt, cs3ArchiveLoader.ts, jvmProviderBridge.ts, mpvSurface.ts |
 | docs/agents/extensions.md | active | 5 | manifest.json, plugins.json, master/repo.json, builds/repo.json, builds/plugins.json |
@@ -54,7 +90,9 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/audits/2026-10-14-cs3-codebase-audit-report.md | audit | 1 | cs3_datastore.json |
 | docs/audits/2026-12-end-to-end-audit-requirements.md | audit | 1 | dist-electron/preload.cjs |
 | docs/audits/application-reliability-2026-12-06.md | audit | 0 |  |
-| docs/CHANGELOG.md | active | 3 | BulkActionBar.tsx, SourceTree.tsx, ProvenancePanel.tsx |
+| docs/doc-status-register.md | active | 11 | causes.json, extractors.json, runtime-stamp.json, cs3-catalogue-cache.json, dist-electron/preload.cjs |
+| docs/docs_cs3/README.md | upstream | 0 |  |
+| docs/docs_cs3/VERIFICATION.md | upstream | 1 | manifest.json |
 | docs/docs_cs3/ai/coding-agent-guide.md | upstream | 0 |  |
 | docs/docs_cs3/android/01_executive_summary_and_purpose.md | upstream | 0 |  |
 | docs/docs_cs3/android/02_architecture_and_modules.md | upstream | 4 | APIRepository.kt, AuthRepo.kt, MainAPI.kt, BasePlugin.kt |
@@ -83,16 +121,14 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/docs_cs3/development/conventions.md | upstream | 0 |  |
 | docs/docs_cs3/development/setup.md | upstream | 0 |  |
 | docs/docs_cs3/development/testing.md | upstream | 0 |  |
-| docs/docs_cs3/README.md | upstream | 0 |  |
 | docs/docs_cs3/ui/components.md | upstream | 1 | BulkActionBar.tsx |
 | docs/docs_cs3/ui/overview.md | upstream | 0 |  |
 | docs/docs_cs3/ui/screens.md | upstream | 0 |  |
 | docs/docs_cs3/ui/wireframes.md | upstream | 0 |  |
-| docs/docs_cs3/VERIFICATION.md | upstream | 1 | manifest.json |
 | docs/done/2026-10-051-App-updates-prd-info.md | built-prd | 0 |  |
 | docs/done/2026-10-052-Fast Application Startup and Persistent Extension Data Cache.md | built-prd | 0 |  |
-| docs/done/2026-10-052-hide only the NSFW-adult related extensions.md | built-prd | 0 |  |
 | docs/done/2026-10-052-Multi-Source Media Ratings in Details View.md | built-prd | 0 |  |
+| docs/done/2026-10-052-hide only the NSFW-adult related extensions.md | built-prd | 0 |  |
 | docs/done/2026-10-06-On-Demand Movie Reviews, Explanations and Related Media.md | built-prd | 0 |  |
 | docs/done/2026-10-Advanced Metadata Search for Actors-Directors-Writers-Producers-and-Studios.md | built-prd | 0 |  |
 | docs/done/2026-10-Comprehensive NSFW Content Privacy and Visibility Protection.md | built-prd | 0 |  |
@@ -142,37 +178,8 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/issues/2026-12-16-53-need-to-fix-this.md | issue | 0 |  |
 | docs/issues/2026-12-16-54-bypass-auth-and-bot-gaurds-by-cookies-and-user.md | issue | 0 |  |
 | docs/issues/2026-12-16-56-extension-management-bulk-installation-user-exclusions.md | issue | 0 |  |
-| docs/PRD/00-index.md | prd-reference | 0 |  |
-| docs/PRD/01-executive-summary.md | prd-reference | 1 | app/.../ui/player/UpdatedMatroskaExtractor.kt |
-| docs/PRD/02-system-architecture.md | prd-reference | 2 | WebViewResolver.jvm.kt, manifest.json |
-| docs/PRD/03-feature-specifications.md | prd-reference | 36 | app/.../utils/BiometricAuthenticator.kt, app/.../ui/home/HomeViewModel.kt, HomeFragment.kt, ui/search/SearchSuggestionApi.kt, ui/search/SyncSearchViewModel.kt |
-| docs/PRD/04-utility-specifications.md | prd-reference | 19 | library/.../MainAPI.kt, app/.../utils/downloader/DownloadFileManagement.kt, SubtitleHelperPlatform.kt, library/.../utils/SubtitleHelper.kt, library/src/webMain/.../SubtitleHelperPlatform.web.kt |
-| docs/PRD/05-library-dependencies.md | prd-reference | 0 |  |
-| docs/PRD/06-data-models.md | prd-reference | 0 |  |
-| docs/PRD/07-apis-and-contracts.md | prd-reference | 1 | manifest.json |
-| docs/PRD/08-ui-and-interactions.md | prd-reference | 0 |  |
-| docs/PRD/09-user-workflows.md | prd-reference | 0 |  |
-| docs/PRD/10-user-personas.md | prd-reference | 0 |  |
-| docs/PRD/11-security-and-compliance.md | prd-reference | 0 |  |
-| docs/PRD/12-performance-and-limits.md | prd-reference | 0 |  |
-| docs/PRD/13-testing-and-qa.md | prd-reference | 1 | hash-vectors.json |
-| docs/PRD/14-deployment-and-ci.md | prd-reference | 6 | pull_request.yml, prerelease.yml, build_to_archive.yml, instrumented-tests.yml, generate_dokka.yml |
-| docs/PRD/15-upgrade-and-modernization.md | prd-reference | 0 |  |
-| docs/PRD/16-implementation-plan.md | prd-reference | 1 | hash-vectors.json |
-| docs/PRD/17-acceptance-criteria.md | prd-reference | 0 |  |
-| docs/PRD/18-technical-reference.md | prd-reference | 1 | MainAPI.kt |
-| docs/PRD/19-development-history.md | prd-reference | 0 |  |
-| docs/PRD/20-limitations-and-constraints.md | prd-reference | 5 | app/.../utils/CastHelper.kt, app/.../ui/player/PlayerGestureHelper.kt, app/.../utils/TvChannelUtils.kt, app/.../ui/player/UpdatedMatroskaExtractor.kt, app/.../ui/player/PreviewGenerator.kt |
-| docs/PRD/21-open-issues-and-assumptions.md | prd-reference | 5 | BackupUtils.kt, ResultViewModel2.kt, RepositoryManager.kt, MainAPI.kt, CustomSubtitleDecoderFactory.kt |
-| docs/PRD/22-contributor-guide.md | prd-reference | 11 | app/.../utils/BackupUtils.kt, app/.../ui/result/ResultViewModel2.kt, library/.../MainAPI.kt, library/.../utils/ExtractorApi.kt, app/.../plugins/RepositoryManager.kt |
-| docs/PRD/24-feature-parity-matrix.md | prd-reference | 0 |  |
-| docs/PRD/25-data-portability-and-migration.md | prd-reference | 0 |  |
-| docs/PRD/26-electron-desktop-requirements.md | prd-reference | 0 |  |
-| docs/PRD/27-plugin-and-extension-architecture.md | prd-reference | 1 | manifest.json |
-| docs/PRD/28-media-playback-requirements.md | prd-reference | 1 | Torrent.kt |
-| docs/PRD/29-platform-compatibility.md | prd-reference | 0 |  |
-| docs/PRD/30-migration-test-cases.md | prd-reference | 0 |  |
-| docs/PRD/init.md | prd-reference | 0 |  |
+| docs/issues/2026-12-21-01 Diagnose Window Focus Issue.md | issue | 0 |  |
+| docs/issues/2026-12-22-provider-notice-too-many-requests.md | issue | 0 |  |
 | docs/release/distribution.md | active | 2 | CS3-sbom.cdx.json, runtime-stamp.json |
 | docs/roadmap/2026-10- Intelligent Content Validation, Source Verification, and Provider Reliability System.md | proposal | 0 |  |
 | docs/roadmap/2026-10- Metadata-Aware Search, People Discovery, and Intelligent Autocomplete.md | proposal | 0 |  |
@@ -188,29 +195,38 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/roadmap/2026-10-EXT Torrents Integration as a Built-In CS3 Source.md | proposal | 6 | extTo.ts, extToParser.ts, torrent/indexers/extToParser.ts, torrent/indexers/extTo.ts, extToParser.test.mts |
 | docs/roadmap/2026-10-High-Performance Search Results and Large-Scale Rendering.md | proposal | 1 | mergebench.mts |
 | docs/roadmap/2026-10-Intelligent Provider Fallback, Source Selection Memory, and Next-Episode Continuity.md | proposal | 0 |  |
-| docs/roadmap/2026-10-meta-info-search-v2.md | proposal | 0 |  |
 | docs/roadmap/2026-10-Playback-Source-Resolution-Priority-Match-Verification-and-Viewer-Feedback-2.md | proposal | 8 | electron/cs3/requestScheduler.ts, workMatch.ts, feedbackStore.ts, electron.d.ts, electron/cs3/workMatch.ts |
 | docs/roadmap/2026-10-Playback-Source-Resolution-Priority-Match-Verification-and-Viewer-Feedback.md | proposal | 4 | provider-scores.json, electron/cs3/workMatch.ts, electron/cs3/requestScheduler.ts, electron/cs3/feedbackStore.ts |
-| docs/roadmap/2026-10-providers-support-testing.md | proposal | 10 | cs3-extension-issues.json, cs3-provider-analytics.json, cs3-provider-registry.json, cs3-pan-provider-test-matrix.json, cs3-comprehensive-streaming-suite-report.json |
 | docs/roadmap/2026-10-Renderer-Data-Layer-and-Fetch-Patterns.md | proposal | 0 |  |
-| docs/roadmap/2026-10-search-sources-panel-ui-ux.md | proposal | 0 |  |
-| docs/roadmap/2026-10-Torrent and Magnet Link Support, Playback Resolution, and History Persistence.md | proposal | 0 |  |
 | docs/roadmap/2026-10-Torrent Streaming Optimization, Storage Management, and Torrent File Export.md | proposal | 0 |  |
-| docs/roadmap/2026-11-desktop-beyond-android.md | proposal | 2 | torrent/indexers/extTo.ts, extToParser.ts |
+| docs/roadmap/2026-10-Torrent and Magnet Link Support, Playback Resolution, and History Persistence.md | proposal | 0 |  |
+| docs/roadmap/2026-10-meta-info-search-v2.md | proposal | 0 |  |
+| docs/roadmap/2026-10-providers-support-testing.md | proposal | 10 | cs3-extension-issues.json, cs3-provider-analytics.json, cs3-provider-registry.json, cs3-pan-provider-test-matrix.json, cs3-comprehensive-streaming-suite-report.json |
+| docs/roadmap/2026-10-search-sources-panel-ui-ux.md | proposal | 0 |  |
 | docs/roadmap/2026-11-Enterprise UI and UX Design Standard.md | proposal | 0 |  |
+| docs/roadmap/2026-11-desktop-beyond-android.md | proposal | 2 | torrent/indexers/extTo.ts, extToParser.ts |
 | docs/roadmap/2026-11-settings-navigation-and-ux-redesign-prd.md | proposal | 3 | settingsRegistry.ts, ContextualSettingsModal.tsx, TopMenuBar.tsx |
 | docs/roadmap/2026-11-subtitle-module-ux-redesign-prd.md | proposal | 1 | SubtitleOverlay.tsx |
 | docs/roadmap/2026-11-system-native-runtime-and-utility-resolution-prd.md | proposal | 2 | userData/tool-probes.json, src/types/electron.d.ts |
 | docs/roadmap/2026-11-unified-movie-and-tv-trailer-discovery-search-and-playback.md | proposal | 3 | trailerSeekAccumulator.ts, desktop/src/views/TrailerSearchView.tsx, TrailerCard.tsx |
-| docs/roadmap/2026-12-15 cs3-extensions-workspace-v2.md | proposal | 3 | SourceTree.tsx, ProvenancePanel.tsx, BulkActionBar.tsx |
 | docs/roadmap/2026-12-15 Intelligent Provider Discovery, Persistent Source Cache and Adaptive Search Architecture.md | proposal | 0 |  |
-| docs/roadmap/2026-12-16 cs3-modern-appearance-and-glass-theme-prd.md | proposal | 0 |  |
+| docs/roadmap/2026-12-15 cs3-extensions-workspace-v2.md | proposal | 3 | SourceTree.tsx, ProvenancePanel.tsx, BulkActionBar.tsx |
 | docs/roadmap/2026-12-16 CS3-PRD-Universal-Media-Compatibility.md | proposal | 0 |  |
+| docs/roadmap/2026-12-16 cs3-modern-appearance-and-glass-theme-prd.md | proposal | 0 |  |
 | docs/roadmap/2026-12-16-session-summary.md | proposal | 0 |  |
 | docs/roadmap/2026-12-17-apex-predator-master-prd-review.md | proposal | 0 |  |
 | docs/roadmap/2026-12-17-ui-ux-polish-audit.md | proposal | 0 |  |
+| docs/roadmap/2026-12-18-source-recovery-handoff.md | proposal | 1 | .test.mts |
+| docs/roadmap/2026-12-21 cs3-performance-scalability-prd.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-extensions-wireframes.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-provider-search-plan.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-settings-plan.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-title-on-screen-first-plan.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-torrent-engines-plan.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-viewer-experience-plan.md | proposal | 3 | windowManager.ts, windowPolicy.ts, electron/cs3/exclusions.ts |
 | docs/roadmap/2026-12-Community-Source-Ratings-and-Product-Analytics.md | proposal | 4 | provider-ratings.json, .github/workflows/ratings.yml, data/provider-ratings.json, ratings.yml |
 | docs/roadmap/2026-12-extensions-manager-redesign-review.md | proposal | 4 | SourceTree.tsx, BulkActionBar.tsx, src/components/extensions/inventoryModel.ts, cs3/extensionIntent.ts |
+| docs/roadmap/2026-12-extensions-screen-ux-plan.md | proposal | 1 | InventoryList.tsx |
 | docs/roadmap/2026-12-full-app-audit-register.md | proposal | 2 | cs3_datastore.json, .info.json |
 | docs/roadmap/2026-12-web-server-deployment-and-supabase-architecture-prd.md | proposal | 1 | docker-compose.yml |
 | docs/roadmap/38-multi-provider-streaming-matrix-and-test-spec.md | proposal | 0 |  |
@@ -223,10 +239,10 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/roadmap/45-new-source-integration-movies-series-documentaries.md | proposal | 2 | channels.json, api.strem.io/addonscollection.json |
 | docs/roadmap/53-research-platform-catalogue-discovery.md | proposal | 4 | plugins.json, electron/cs3/platformIndex.ts, platformIndex.test.mts, platformIndex.ts |
 | docs/roadmap/55-media-sources-discovery-ux-trailer-and-provider-verification.md | proposal | 17 | electron/metadata/recommendations.ts, DiscoverView.tsx, SearchBar.tsx, electron/navigation/deepLinkClassifier.ts, cs3_datastore.json |
+| docs/roadmap/ROADMAP.md | proposal | 1 | provider-ratings.json |
 | docs/roadmap/android-parity.md | proposal | 1 | source_priority/QualityDataHelper.kt |
 | docs/roadmap/docs-audit-2026-10-20.md | proposal | 5 | cs3ArchiveLoader.ts, jvmProviderBridge.ts, electron/cs3ArchiveLoader.ts, mpvSurface.ts, SettingsLevel.tsx |
 | docs/roadmap/product-hardening-backlog.md | proposal | 6 | src/components/Modal.tsx, src/utils/useWindowedRows.ts, src/i18n/en.json, .test.mts, electron/cs3ArchiveLoader.ts |
-| docs/roadmap/ROADMAP.md | proposal | 1 | provider-ratings.json |
 | docs/roadmap/support_ext_to.md | proposal | 0 |  |
 | docs/roadmap/support_libmpv.md | proposal | 0 |  |
 | docs/roadmap/universal_playback.md | proposal | 0 |  |
@@ -237,8 +253,6 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/roadmap/unverified/40-CloudStream 3 Desktop Universal Media Compatibility and Adaptive Playback Engine PRD.md | proposal | 0 |  |
 | docs/troubleshooting/chromium-lock-and-cache-errors.md | active | 1 | .cs3-owned.json |
 | docs/troubleshooting/completed-media-recovery.md | active | 0 |  |
-| PRIVACY.md | active | 0 |  |
-| README.md | active | 0 |  |
 | sidecar/README.md | active | 1 | manifest.json |
-| THIRD-PARTY-NOTICES.md | active | 0 |  |
+| tools/community/README.md | active | 0 |  |
 | tools/dex-spike/README.md | active | 0 |  |

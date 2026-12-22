@@ -3,8 +3,8 @@ issue: 52
 url: https://github.com/dipenparmar12/cs3/issues/52
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, bug]
+status: completed
+tags: [completed, bug]
 ---
 
 # #52 Volume consistency UI bug
@@ -12,7 +12,13 @@ tags: [to-do, bug]
 - **Issue:** [#52](https://github.com/dipenparmar12/cs3/issues/52)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `bug`
+- **Tags:** `completed` `bug`
+
+## Update 2026-12-22: checked against the code
+
+Built: playback no longer starts silent; Settings, Playback has "last volume" or "muted" (`player/startVolume.ts`).
+
+Left: nothing known.
 
 ## Summary
 

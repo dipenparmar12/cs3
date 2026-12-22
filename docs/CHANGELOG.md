@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `21:09` **docs** : 27 issue notes and 9 plans carry a dated status checked against the code; the document register is complete again (223 files)
 - `21:05` **fix(torrents)** : a torrent starts once data is arriving instead of waiting up to 25 s for its opening 4 MB
 - `21:05` **fix(torrents)** : closing a torrent while a peer was still connecting could close the whole app
 - `20:53` **feat(torrents)** : Meteor, TorrentsDB, Peerflix and nekoBT added, Comet at its new address; KnightCrawler, AnimeTosho and AniDex are gone and taken out; eight engines that answered on no address are off by default (your own choices stay)

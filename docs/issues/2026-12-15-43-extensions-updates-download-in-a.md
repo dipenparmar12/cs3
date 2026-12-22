@@ -3,8 +3,8 @@ issue: 43
 url: https://github.com/dipenparmar12/cs3/issues/43
 created: 2026-12-15
 github_state: open
-status: WIP
-tags: [WIP, enhancement]
+status: completed
+tags: [completed, enhancement]
 ---
 
 # #43 Extensions updates/download in a background
@@ -12,7 +12,13 @@ tags: [WIP, enhancement]
 - **Issue:** [#43](https://github.com/dipenparmar12/cs3/issues/43)
 - **GitHub state:** open
 - **Created:** 2026-12-15
-- **Tags:** `WIP` `enhancement`
+- **Tags:** `completed` `enhancement`
+
+## Update 2026-12-22: checked against the code
+
+Built: updates download side by side and load one at a time (`cs3/extensionJobs.ts`); 5 at once by default, 1 to 20 by choice.
+
+Left: nothing known.
 
 ## Summary
 

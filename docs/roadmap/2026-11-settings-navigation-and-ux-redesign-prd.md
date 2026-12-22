@@ -1,5 +1,7 @@
 # PRD: Settings Navigation and User Experience Redesign
 
+> **Update 2026-12-22.** Settings was rebuilt to the [settings plan](./2026-12-22-settings-plan.md), all five steps. Where this PRD differs, that plan is what the code does. Open work: [ROADMAP](./ROADMAP.md) §2.
+
 > **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `settingsRegistry.ts`, `ContextualSettingsModal.tsx`, `TopMenuBar.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
 
 **Document Status:** Ready for Review  

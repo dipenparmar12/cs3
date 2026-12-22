@@ -14,6 +14,12 @@ tags: [WIP, enhancement, prd]
 - **Created:** 2026-11-11
 - **Tags:** `WIP` `enhancement` `prd`
 
+## Update 2026-12-22: checked against the code
+
+Theme: a calmer Settings. All five steps of the [settings plan](../roadmap/2026-12-22-settings-plan.md) are built: opens on All settings, less on the page, one plain name for each setting, old names still found, a mark and Reset on what you changed. Checked in the app at five window sizes.
+
+Left: touch and a screen reader were not tried.
+
 ## Summary
 
 Redesign settings navigation: an in-window top menu bar, settings opened as a contextual panel over the current screen, a reorganised information architecture and one settings search.

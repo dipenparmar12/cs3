@@ -14,6 +14,12 @@ tags: [WIP, enhancement, prd]
 - **Created:** 2026-12-12
 - **Tags:** `WIP` `enhancement` `prd`
 
+## Update 2026-12-22: checked against the code
+
+In the code: `electron/telemetry/`, each kind of report behind its own consent.
+
+Left: not checked today against a live Sentry or Analytics account.
+
 ## Summary
 
 Add Sentry (errors, performance, releases) and Google Analytics 4 (usage, screens, features) with strict privacy rules and user consent.

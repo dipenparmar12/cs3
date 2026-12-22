@@ -3,8 +3,8 @@ issue: 39
 url: https://github.com/dipenparmar12/cs3/issues/39
 created: 2026-12-14
 github_state: open
-status: to-do
-tags: [to-do, enhancement, performance]
+status: WIP
+tags: [WIP, enhancement, performance]
 ---
 
 # #39 Task: Optimize Player Seeking, Timeline Navigation and Playback Responsiveness
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, performance]
 - **Issue:** [#39](https://github.com/dipenparmar12/cs3/issues/39)
 - **GitHub state:** open
 - **Created:** 2026-12-14
-- **Tags:** `to-do` `enhancement` `performance`
+- **Tags:** `WIP` `enhancement` `performance`
+
+## Update 2026-12-22: checked against the code
+
+In the code: one seek controller for the bar, keys and buttons (`player/seekController.ts`), with fixes for dragging and the arrow keys. Changed today: the first look at a Matroska file is one request, not three.
+
+Left: the comparison with VLC and mpv on their own that this issue asks for.
 
 ## Summary
 

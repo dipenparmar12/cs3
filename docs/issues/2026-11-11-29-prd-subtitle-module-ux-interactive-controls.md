@@ -3,8 +3,8 @@ issue: 29
 url: https://github.com/dipenparmar12/cs3/issues/29
 created: 2026-11-11
 github_state: open
-status: to-do
-tags: [to-do, enhancement, prd]
+status: WIP
+tags: [WIP, enhancement, prd]
 ---
 
 # #29 PRD: Subtitle Module UX & Interactive Controls Redesign
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, prd]
 - **Issue:** [#29](https://github.com/dipenparmar12/cs3/issues/29)
 - **GitHub state:** open
 - **Created:** 2026-11-11
-- **Tags:** `to-do` `enhancement` `prd`
+- **Tags:** `WIP` `enhancement` `prd`
+
+## Update 2026-12-22: checked against the code
+
+Theme: subtitles by hand. In the code: a timing slider (`player/SubtitleSyncSlider.tsx`), the panel and the overlay. Changed today: a subtitle site is asked once per play.
+
+Left: drag to position and the live preview were not checked against this document.
 
 ## Summary
 

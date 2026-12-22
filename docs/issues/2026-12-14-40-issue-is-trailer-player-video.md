@@ -3,8 +3,8 @@ issue: 40
 url: https://github.com/dipenparmar12/cs3/issues/40
 created: 2026-12-14
 github_state: open
-status: to-do
-tags: [to-do, bug, needs-info]
+status: completed
+tags: [completed, bug, needs-info]
 ---
 
 # #40 Issue is trailer player video/audio
@@ -12,7 +12,7 @@ tags: [to-do, bug, needs-info]
 - **Issue:** [#40](https://github.com/dipenparmar12/cs3/issues/40)
 - **GitHub state:** open
 - **Created:** 2026-12-14
-- **Tags:** `to-do` `bug` `needs-info`
+- **Tags:** `completed` `bug` `needs-info`
 
 ## Summary
 

@@ -14,6 +14,12 @@ tags: [to-do, enhancement, provider]
 - **Created:** 2026-12-16
 - **Tags:** `to-do` `enhancement` `provider`
 
+## Update 2026-12-22: checked against the code
+
+Not started.
+
+Left: the site's terms come first.
+
 ## Summary
 
 Add the e15.extraflix.mobi site as a low-priority desktop provider, as a test case for writing a new provider from the Android CloudStream guide.

@@ -14,6 +14,12 @@ tags: [to-do, audit, prd]
 - **Created:** 2026-12-08
 - **Tags:** `to-do` `audit` `prd`
 
+## Update 2026-12-22: checked against the code
+
+Not run as one audit. Its subjects are followed in ROADMAP §2.
+
+Left: whether to keep it beside #31 and #33.
+
 ## Summary
 
 Application-wide audit PRD: 36 sections covering correctness, architecture, data, concurrency, network, UX, accessibility, security, build and docs, with a finding template (AUDIT-XXXX).

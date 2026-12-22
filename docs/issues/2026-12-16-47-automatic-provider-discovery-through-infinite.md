@@ -3,8 +3,8 @@ issue: 47
 url: https://github.com/dipenparmar12/cs3/issues/47
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, enhancement, search]
+status: completed
+tags: [completed, enhancement, search]
 ---
 
 # #47 Automatic Provider Discovery Through Infinite Scrolling
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, search]
 - **Issue:** [#47](https://github.com/dipenparmar12/cs3/issues/47)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `enhancement` `search`
+- **Tags:** `completed` `enhancement` `search`
+
+## Update 2026-12-22: checked against the code
+
+Built: the end of the results asks more providers as you scroll, and how many are asked first is a setting (30 by default, [provider search plan](../roadmap/2026-12-22-provider-search-plan.md)).
+
+Left: nothing known.
 
 ## Summary
 

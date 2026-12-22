@@ -14,6 +14,12 @@ tags: [to-do, enhancement, architecture]
 - **Created:** 2026-12-06
 - **Tags:** `to-do` `enhancement` `architecture`
 
+## Update 2026-12-22: checked against the code
+
+Not started. No web server or browser version is in the code.
+
+Left: everything; the scope decision comes first.
+
 ## Summary
 
 Run CS3 in any browser: a web shim for `window.cloudstream`, Supabase Postgres for user state, and a hosted Node + Java sidecar backend on a VPS.

@@ -1,5 +1,7 @@
 # **CS3: Intelligent Provider Discovery, Persistent Source Cache and Adaptive Search Architecture**
 
+> **Update 2026-12-22.** The core is built: who is asked, in what order and how many at once follow the [provider search plan](./2026-12-22-provider-search-plan.md); the first good link plays while the rest are looked for ([title on screen first](./2026-12-22-title-on-screen-first-plan.md)). Open work: [ROADMAP](./ROADMAP.md) §2.
+
 The problem is not the number of providers installed in CS3. The problem is how we decide which providers to execute, when to execute them, how much work to perform, and how effectively we reuse previously discovered information.
 
 With 1,000 or more providers, automatic fallback should no longer mean searching every enabled provider whenever a particular provider fails.
