@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   buildInventory,
   EXTENSION_VIEW_STORAGE_KEY,
-  readBrowseView,
   readStoredExtensionView,
   storeExtensionView,
 } from './inventoryView.ts';
@@ -232,9 +231,11 @@ test('the remembered view rejects unknown values and survives unavailable storag
     getItem: (key: string) => memory.get(key) ?? null,
     setItem: (key: string, value: string) => void memory.set(key, value),
   };
-  storeExtensionView(storage, 'repositories');
-  assert.equal(memory.get(EXTENSION_VIEW_STORAGE_KEY), 'repositories');
-  assert.equal(readStoredExtensionView(storage), 'repositories');
+  storeExtensionView(storage, 'installed');
+  assert.equal(memory.get(EXTENSION_VIEW_STORAGE_KEY), 'installed');
+  assert.equal(readStoredExtensionView(storage), 'installed');
+  memory.set(EXTENSION_VIEW_STORAGE_KEY, 'repositories');
+  assert.equal(readStoredExtensionView(storage), 'available', 'the old Browse tab opens what is not installed');
   storeExtensionView(storage, 'excluded');
   assert.equal(readStoredExtensionView(storage), 'excluded');
   memory.set(EXTENSION_VIEW_STORAGE_KEY, 'sources');
@@ -541,12 +542,21 @@ test('mixed repositories stay visible when adult is off, hiding only adult-only 
   assert.equal(revealed.repositories[0].listedCount, 3);
 });
 
-test('Browse opens on the table unless the viewer picked a view, cards included', () => {
-  assert.equal(readBrowseView(null), 'table', 'never chose');
-  assert.equal(readBrowseView(undefined), 'table');
-  assert.equal(readBrowseView(''), 'table');
-  assert.equal(readBrowseView('grid'), 'table', 'a value this build does not know');
-  assert.equal(readBrowseView('cards'), 'cards', 'a saved choice of cards is kept');
-  assert.equal(readBrowseView('list'), 'table', 'retired list view falls back to table');
-  assert.equal(readBrowseView('table'), 'table');
+test('a repository added by its address is listed with nothing installed, and one only looked at is not added', () => {
+  const added = 'https://raw.githubusercontent.com/someone/mine/main/plugins.json';
+  const looked = 'https://raw.githubusercontent.com/someone/maybe/main/plugins.json';
+  const { repositories } = buildInventory({
+    tree: [],
+    official: [official({})],
+    installedRepositories: [added],
+    lookedAt: [looked, added],
+    installedNames: new Set(),
+    listings: new Map([[added, [plugin('One')]], [looked, [plugin('Two')]]]),
+    adultAllowed: true,
+    filters: NONE,
+  });
+  const byUrl = new Map(repositories.map((row) => [row.fetchUrl, row]));
+  assert.equal(repositories.length, 3);
+  assert.deepEqual([byUrl.get(added)!.name, byUrl.get(added)!.installed, byUrl.get(added)!.userAdded, byUrl.get(added)!.listedCount], ['someone/mine', true, true, 1]);
+  assert.deepEqual([byUrl.get(looked)!.installed, byUrl.get(looked)!.userAdded], [false, false]);
 });

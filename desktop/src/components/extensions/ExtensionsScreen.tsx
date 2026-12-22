@@ -1,52 +1,27 @@
 /**
- * The extensions manager.
- *
- * Three tabs, split by the question each answers:
- *
- * - **Sources** — what do I have? The repository → extension → provider tree,
- *   with the enable cascade visible at every level.
- * - **Repositories** — what could I add? The verified catalogue, plus any URL.
- * - **Extensions** — what does this repository offer? Install and uninstall.
- *
- * There is deliberately no fourth "Providers" tab. A flattened re-listing of the
- * tree's leaves carries its own filter and selection state, so toggling a
- * provider in one view does not update the other — two screens disagreeing about
- * which sources a search will ask.
- *
- * ## Where the pieces come from
- *
- * `primitives`, `BulkActionBar`, `ProvenancePanel`, `CompatibilityReport`
- * and `useExtensionFilters` are the original components. (`FilterBar`, the
- * chip drawer above Browse, was replaced on 2026-12-18 by `ExtensionFilterMenus`
- * in the table's Filters row, so every tab filters with the same menus.)
- * The container and the three views were reconstructed on 2026-08-21 after an
- * unanchored `extensions/` ignore rule meant they were never committed and
- * `App.tsx` imported a module no clone contained. Where the two overlapped the
- * originals won — `Toggle` carrying a `suppressedReason` says something the
- * reconstruction's plain switch could not.
+ * The extensions manager: one table over every repository and extension,
+ * installed or not (`buildInventory`), with filters for what to show. Rows show
+ * by repository or by extension; a repository opens in place. "Updates" is a
+ * filter too, and a line above the table says when some wait. Excluded and the
+ * built-in sources are tabs of their own.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Boxes,
   Check,
-  Download,
   Eye,
   EyeOff,
   FileDown,
   Globe,
   Info,
-  Server,
   Loader2,
   MoreHorizontal,
   Plus,
   RefreshCw,
 } from 'lucide-react';
 import { useExtensionCatalog } from './useExtensionCatalog';
-import { useExtensionFilters } from './useExtensionFilters';
-import { CategoryMenu, ContentMenu, ExtensionFilterMenus, LanguageMenu, StateMenu } from './ExtensionFilterMenus';
-import { browseFilterCount } from './extensionFacets';
 import { ExtensionUpdates } from '../ExtensionUpdates';
-import { Button, Dialog, Menu } from '../ui';
+import { Button, Chip, Dialog, Menu } from '../ui';
 import { AddRepositoryDialog } from './AddRepositoryDialog';
 import { BulkConfirmDialog } from './BulkConfirmDialog';
 import { BulkInstallDialog } from './BulkInstallDialog';
@@ -60,8 +35,6 @@ import {
   NO_FILTER,
 } from './bulkSelection';
 import { BuiltInSources } from './BuiltInSources';
-import { RepositoryCatalog } from './RepositoryCatalog';
-import { ExtensionCatalog } from './ExtensionCatalog';
 import { JobsTray } from './JobsTray';
 import { useExtensionJobs, useOnJobsSettled } from './useExtensionJobs';
 import type { SitePlugin } from '../../types/plugin';
@@ -71,7 +44,7 @@ import { describeError } from '../../utils/errors';
 import { AdultContentSetting } from '../AdultContentSetting';
 import { RegionSettings } from '../regions/RegionSettings';
 import { useAdultState } from '../../utils/useAdultMode';
-import { useCatalogListings } from './useCatalogListings';
+import { rememberListing, useCatalogListings } from './useCatalogListings';
 import {
   describeExclusions,
   planCatalogInstall,
@@ -79,6 +52,7 @@ import {
 } from './catalogInstall';
 import {
   buildInventory,
+  identityOf,
   readStoredExtensionView,
   storeExtensionView,
   type InventoryRepositoryRow,
@@ -94,11 +68,15 @@ import { RepositoryDrilldown } from './RepositoryDrilldown';
 import {
   DETAILS_PLACEMENT_KEY,
   INSTALLED_VIEW_KEY,
+  extensionLinesFor,
   listingForRow,
+  searchLines,
   readDetailsPlacement,
   readInstalledView,
   type DetailsPlacement,
   type DrilldownView,
+  type ExtensionLine,
+  type ShowFilter,
   type InstalledListView,
 } from './drilldownModel';
 import { profileStorage } from '../../utils/profileStorage';
@@ -117,22 +95,14 @@ import {
   type InspectorTarget,
 } from './inspectorModel';
 
-/**
- * Task views of one inventory:
- * - **All** — installed and available repositories, with install/enabled filters and bulk actions
- * - **Available** — the repository catalogue and custom addresses
- * - **Updates** — maintenance for installed extensions
- * - **Excluded** — repositories, extensions and providers disabled, uninstalled or excluded by the user
- * - **Built-in Sources** — native scrapers, Stremio addons, and media servers
- */
-export type ExtensionsTab = 'all' | 'repositories' | 'updates' | 'excluded' | 'builtin';
+/** A tab, or on the Extensions tab the filter it stands on. */
+export type ExtensionsTab = ShowFilter | 'excluded' | 'builtin';
 type Tab = ExtensionsTab;
 
-const TABS: Array<{ id: Tab; label: string; hint: string; advanced?: boolean }> = [
-  { id: 'all', label: 'Installed', hint: 'Your repositories and extensions: turn on, off, update or remove' },
-  { id: 'repositories', label: 'Browse', hint: 'Find extensions in repositories and add the ones you want' },
-  { id: 'updates', label: 'Updates', hint: 'Extensions with a newer version' },
-  { id: 'excluded', label: 'Excluded', hint: 'Turned off, removed, or left out of searches' },
+const TABS: Array<{ id: Tab; label: string; hint: string }> = [
+  { id: 'all', label: 'Extensions', hint: 'Every repository and extension: install, turn on or off, update or remove' },
+  { id: 'excluded', label: 'Excluded', hint: 'Turned off, removed, or left out: bulk and automatic actions skip them' },
+  { id: 'builtin', label: 'Built-in', hint: 'Sources that ship inside the app: switch them on or off' },
 ];
 
 const ALL_INVENTORY_FILTERS = {
@@ -145,9 +115,7 @@ const ALL_INVENTORY_FILTERS = {
 };
 
 function storedView(): Tab {
-  const view = readStoredExtensionView(typeof window !== 'undefined' ? window.localStorage : null) ?? 'all';
-  // Built-in sources open a dialog; they are never a place to come back to.
-  return view === 'builtin' ? 'all' : view;
+  return readStoredExtensionView(typeof window !== 'undefined' ? window.localStorage : null) ?? 'all';
 }
 
 export const ExtensionsScreen: React.FC<{
@@ -155,7 +123,6 @@ export const ExtensionsScreen: React.FC<{
   initialTab?: ExtensionsTab;
 }> = ({ initialTab }) => {
   const { state, busy, refresh, actions, browseRepository, peekRepository } = useExtensionCatalog();
-  const browseToken = useRef(0);
   const adult = useAdultState();
   const [adultOpen, setAdultOpen] = useState(false);
   const [regionsOpen, setRegionsOpen] = useState(false);
@@ -164,8 +131,12 @@ export const ExtensionsScreen: React.FC<{
   const jobs = useExtensionJobs();
   // The tree is re-read, never predicted, once background work lands.
   useOnJobsSettled(jobs.snapshot, () => void refresh());
-  const [tab, setTabState] = useState<Tab>(() => (initialTab === 'builtin' ? 'all' : initialTab) ?? storedView());
-  const [builtInOpen, setBuiltInOpen] = useState(false);
+  const [tab, setTabState] = useState<Tab>(() => initialTab ?? storedView());
+  /** The filter over the table, or null on the other two tabs. */
+  const show: ShowFilter | null = tab === 'excluded' || tab === 'builtin' ? null : tab;
+  const [query, setQuery] = useState('');
+  // The box answers every key at once; the table follows.
+  const find = useDeferredValue(query);
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
     storeExtensionView(typeof window !== 'undefined' ? window.localStorage : null, next);
@@ -173,7 +144,8 @@ export const ExtensionsScreen: React.FC<{
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
   const [updateCounts, setUpdateCounts] = useState<UpdateCounts>(NO_UPDATE_COUNTS);
-  // Stable, and a no-op when the numbers match: the Updates tab reports from an effect (updateCounts.ts).
+  // Stable, and a no-op when the numbers match: the updates panel reports from an effect (updateCounts.ts).
+  const [updatesReady, setUpdatesReady] = useState<ReadonlySet<string>>(new Set());
   const reportUpdateCounts = useCallback(
     (counts: UpdateCounts) => setUpdateCounts((prev) => settleUpdateCounts(prev, counts)),
     []
@@ -183,70 +155,55 @@ export const ExtensionsScreen: React.FC<{
     const api = window.cloudstream;
     if (!api) return;
 
-    const loadCounts = async () => {
-      try {
-        const [cached, ignored] = await Promise.all([
-          api.getCachedExtensionUpdates().catch(() => []),
-          api.getIgnoredExtensionUpdates?.().catch(() => ({})) ?? {},
-        ]);
-        const safeCached = Array.isArray(cached) ? cached : [];
-        const ignoredMap: Record<string, unknown> = (ignored as Record<string, unknown>) ?? {};
-        const pending = safeCached.filter((u) => !u.ignored && !ignoredMap[u.internalName]).length;
-        const ignoredCount = Object.keys(ignoredMap).length;
-        setUpdateCounts((prev) => settleUpdateCounts(prev, { pending, ignored: ignoredCount }));
-      } catch {
-        // Ignore background tally error
-      }
+    const loadUpdates = async () => {
+      const [cached, ignored] = await Promise.all([
+        api.getCachedExtensionUpdates().catch(() => []),
+        api.getIgnoredExtensionUpdates?.().catch(() => ({})) ?? {},
+      ]);
+      const skipped: Record<string, unknown> = (ignored as Record<string, unknown>) ?? {};
+      const waiting = (Array.isArray(cached) ? cached : []).filter((u) => !u.ignored && !skipped[u.internalName]);
+      setUpdatesReady(new Set(waiting.map((u) => u.internalName)));
     };
 
-    void loadCounts();
+    void loadUpdates();
 
     return api.onExtensionUpdateEvent?.((event) => {
-      if (event === 'extension:updateCheckFinished') {
-        void loadCounts();
+      if (event === 'extension:updateCheckFinished' || event === 'extension:ignoredUpdatesChanged') {
+        void loadUpdates();
       } else if (event === 'extension:repositoriesSynced') {
         void refresh();
       }
     });
-  }, [refresh, adult.allowed]);
-
-  const [browsing, setBrowsing] = useState<{ name: string; url: string } | null>(null);
-  const [plugins, setPlugins] = useState<SitePlugin[]>([]);
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const [browseError, setBrowseError] = useState<string | null>(null);
-  const [browseLoading, setBrowseLoading] = useState(false);
+  }, [refresh, adult.allowed, state.installedPlugins]);
 
   const installedNames = useMemo(
     () => new Set(state.installedPlugins.map((plugin) => plugin.internalName)),
     [state.installedPlugins]
   );
 
-  const filters = useExtensionFilters(
-    state.tree,
-    plugins,
-    state.official,
-    installedNames,
-    adult.allowed
-  );
-
-  const [reviewingBulkInstall, setReviewingBulkInstall] = useState(false);
+  const [installPlan, setInstallPlan] = useState<CatalogInstallPlan | null>(null);
+  /** Opened with "Look first": listed like the rest, but not added. */
+  const [lookedAt, setLookedAt] = useState<string[]>([]);
   /**
-   * The stored plugin lists, so a Browse search reaches extensions nobody has
-   * installed, "Install all" can act on them (`catalogInstall.ts`), and a card
-   * can say how many extensions its repository lists.
+   * The stored plugin lists, so the table holds what nobody has installed yet and
+   * a repository says how many it lists: the catalogue's, and those of addresses
+   * the viewer added or is looking at. Reading is a peek, no fetch.
    */
+  const listed = useMemo(() => {
+    const known = new Set(state.official.map((repository) => repository.rawRepoUrl));
+    return [
+      ...state.official,
+      ...[...state.installedRepositories, ...lookedAt]
+        .filter((address) => !known.has(address))
+        .map((address) => ({ rawRepoUrl: address, url: address })),
+    ];
+  }, [state.official, state.installedRepositories, lookedAt]);
   /*
    * One module-level map the hook fills in place, so its identity never
    * changes: what reads it also keys on `listingsSize`, or a list that lands
    * after the tree left Installed saying "2" where it now knows "2 of 4".
    */
-  const catalogListings = useCatalogListings(
-    state.official,
-    // Browse reads them always: a card says how many extensions a repository
-    // lists. Reading is a peek at what the main process already holds, no fetch.
-    tab === 'all' || tab === 'excluded' || tab === 'repositories',
-    adult.allowed
-  );
+  const catalogListings = useCatalogListings(listed, tab !== 'builtin', adult.allowed);
   const listingsSize = catalogListings.size;
   const activeTargets = useMemo(
     () =>
@@ -379,13 +336,14 @@ export const ExtensionsScreen: React.FC<{
         tree: state.tree,
         official: state.official,
         installedRepositories: state.installedRepositories,
+        lookedAt,
         installedNames,
         listings: catalogListings,
         adultAllowed: adult.allowed,
         filters: ALL_INVENTORY_FILTERS,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.tree, state.official, state.installedRepositories, installedNames, catalogListings, listingsSize, adult.allowed]
+    [state.tree, state.official, state.installedRepositories, lookedAt, installedNames, catalogListings, listingsSize, adult.allowed]
   );
   const inventoryRef = useRef(inventoryAll);
   inventoryRef.current = inventoryAll;
@@ -536,15 +494,6 @@ export const ExtensionsScreen: React.FC<{
     [jobs, state.installedPlugins]
   );
 
-  const installMissingFromRow = useCallback(
-    (row: InventoryRepositoryRow) => {
-      void jobs.enqueue([
-        { kind: 'installRepository', url: row.fetchUrl || row.url, name: row.name },
-      ]);
-    },
-    [jobs]
-  );
-
   const removeInventoryRepository = useCallback(
     (row: InventoryRepositoryRow) => {
       const id = row.installedRepository?.id ?? row.installedRepository?.url ?? row.fetchUrl;
@@ -561,6 +510,7 @@ export const ExtensionsScreen: React.FC<{
   const showInInventory = useCallback((target: InspectorTarget) => {
     setDrill(null);
     setTab('all');
+    setQuery('');
     setListView(target.kind === 'repository' ? 'repositories' : 'extensions');
     setTableReveal({
       key:
@@ -573,8 +523,6 @@ export const ExtensionsScreen: React.FC<{
     if (detailsPlacement === 'dialog') closeInspector();
   }, [detailsPlacement, closeInspector, setListView, setTab]);
 
-  const displayedRepositories = inventoryAll.repositories;
-
   const setExtensionsOnOff = useCallback(
     async (names: string[], enabled: boolean) => {
       const api = window.cloudstream;
@@ -585,51 +533,35 @@ export const ExtensionsScreen: React.FC<{
     [refresh]
   );
 
-  /**
-   * Installed's "Install the rest…": everything not yet installed from the
-   * repositories in the list. It used to read Browse's search text, which
-   * Installed does not show, so a word typed in Browse quietly shrank this
-   * plan on another tab. Installed's own search narrows its table, not this.
-   */
-  const allInstallPlan = useMemo(() => {
-    const repositories = displayedRepositories.map((row) => {
-      let plugins: SitePlugin[] | null = null;
-      for (const address of [row.fetchUrl, ...row.aliases]) {
-        if (address && catalogListings.has(address)) {
-          plugins = catalogListings.get(address) ?? null;
-          break;
-        }
+  /** What installing these would do. The exclusions are `planCatalogInstall`'s, the same for every bulk install. */
+  const planInstall = useCallback(
+    (lines: readonly ExtensionLine[], unread: readonly InventoryRepositoryRow[] = []) => {
+      const byRow = new Map<InventoryRepositoryRow, SitePlugin[] | null>(unread.map((row) => [row, null]));
+      for (const line of lines) {
+        if (line.plugin) byRow.set(line.row, [...(byRow.get(line.row) ?? []), line.plugin]);
       }
-      return {
-        url: row.fetchUrl || row.url,
-        name: row.name,
-        matchedItself: true,
-        plugins,
-        disabled: Boolean(row.installed && row.installedRepository?.enabled === false),
-      };
-    });
-    return planCatalogInstall({
-      repositories,
-      query: '',
-      installed: installedNames,
-      active: activeTargets,
-      adultAllowed: adult.allowed,
-      disabledExtensions: disabledExtensionsSet,
-      uninstalledExtensions: uninstalledSet,
-      bulkExcludedExtensions: bulkExcludedSet,
-      defaultOffAllowed: defaultOffAllowedSet,
-    });
-  }, [
-    displayedRepositories,
-    catalogListings,
-    installedNames,
-    activeTargets,
-    adult.allowed,
-    disabledExtensionsSet,
-    uninstalledSet,
-    bulkExcludedSet,
-    defaultOffAllowedSet,
-  ]);
+      return planCatalogInstall({
+        repositories: [...byRow].map(([row, offered]) => ({
+          url: row.fetchUrl || row.url,
+          name: row.name,
+          matchedItself: true,
+          plugins: offered,
+          disabled: Boolean(row.installed && row.installedRepository?.enabled === false),
+        })),
+        query: '',
+        installed: installedNames,
+        active: activeTargets,
+        adultAllowed: adult.allowed,
+        disabledExtensions: disabledExtensionsSet,
+        uninstalledExtensions: uninstalledSet,
+        bulkExcludedExtensions: bulkExcludedSet,
+        defaultOffAllowed: defaultOffAllowedSet,
+      });
+    },
+    [installedNames, activeTargets, adult.allowed, disabledExtensionsSet, uninstalledSet, bulkExcludedSet, defaultOffAllowedSet]
+  );
+
+  const reviewInstall = useCallback((plan: CatalogInstallPlan) => setInstallPlan(plan), []);
 
   const installFrom = useCallback(
     (chosen: SitePlugin[], repositoryUrl: string) => {
@@ -657,7 +589,7 @@ export const ExtensionsScreen: React.FC<{
   }, [jobs.snapshot]);
 
   /**
-   * Uninstalls asked for by name — a row's own button, or Browse's selection —
+   * Uninstalls asked for by name — a row's own button, or a selection —
    * through the same confirmation and the same queue as the bulk one. Planned
    * over the unfiltered tree: these were named explicitly, not selected through
    * a filter.
@@ -666,7 +598,7 @@ export const ExtensionsScreen: React.FC<{
 
   useEffect(() => {
     // Inside a dialog (the drill-down, or details shown as a dialog) the dialog owns Escape.
-    if (!inspectedTarget || addingRepository || adultOpen || regionsOpen || reviewingBulkInstall || namedUninstall || drill || detailsPlacement === 'dialog') return;
+    if (!inspectedTarget || addingRepository || adultOpen || regionsOpen || installPlan || namedUninstall || drill || detailsPlacement === 'dialog') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         closeInspector();
@@ -674,7 +606,7 @@ export const ExtensionsScreen: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedTarget, addingRepository, adultOpen, regionsOpen, reviewingBulkInstall, namedUninstall, drill, detailsPlacement, closeInspector]);
+  }, [inspectedTarget, addingRepository, adultOpen, regionsOpen, installPlan, namedUninstall, drill, detailsPlacement, closeInspector]);
   const namedPlan = useMemo(
     () =>
       namedUninstall
@@ -683,80 +615,23 @@ export const ExtensionsScreen: React.FC<{
     [namedUninstall, state.tree, busyExtensions]
   );
 
-  /**
-   * Open a repository's extension list without leaving the page.
-   *
-   * This used to `setTab('extensions')`, which answered "what does this
-   * repository offer?" by throwing away the list the question was asked from —
-   * the scroll position, the filter chips and the neighbouring repositories
-   * being compared against. Comparing two catalogues meant three tab switches
-   * per comparison. The list now opens as a full-width panel directly under the
-   * card, so the answer appears next to the question.
-   */
-  const browse = useCallback(
-    async (repository: { name: string; url: string }) => {
-      const token = ++browseToken.current;
-      const current = () => token === browseToken.current;
-      setTab('repositories');
-      setBrowsing(repository);
-      setBrowseError(null);
-
-      // Show the stored listing at once; the fetch below only refreshes it.
-      const cached = await peekRepository(repository.url).catch(() => null);
-      if (!current()) return;
-      if (cached) {
-        setBrowsing({ name: cached.name || repository.name, url: cached.repositoryUrl });
-        setPlugins(cached.plugins ?? []);
-        setWarnings(cached.warnings ?? []);
-        setBrowseLoading(false);
-      } else {
-        setPlugins([]);
-        setWarnings([]);
-        setBrowseLoading(true);
-      }
-
+  /** "Look first": its list is read and shown like any other repository's, and nothing is added. */
+  const lookAt = useCallback(
+    async (address: string): Promise<string | null> => {
       try {
-        const result = await browseRepository(repository.url);
-        if (!current()) return;
-        setBrowsing({ name: result.name || repository.name, url: result.repositoryUrl });
-        setPlugins(result.plugins ?? []);
-        setWarnings(result.warnings ?? []);
+        const result = await browseRepository(address);
+        rememberListing(result.repositoryUrl, result.plugins ?? []);
+        setLookedAt((current) => [...current, result.repositoryUrl]);
+        setTab('all');
+        setListView('repositories');
+        // By owner and name: the list may know the same repository under another address.
+        setQuery(identityOf(result.repositoryUrl));
+        return null;
       } catch (error) {
-        // A failed refresh must not replace a listing that is already on screen.
-        if (current() && !cached) setBrowseError(describeError(error));
-      } finally {
-        if (current()) setBrowseLoading(false);
+        return describeError(error);
       }
     },
-    [browseRepository, peekRepository]
-  );
-
-  // Re-peek an open repository drawer when adult content toggles so hidden
-  // 18+-only extensions disappear or reappear immediately.
-  useEffect(() => {
-    if (!browsing?.url) return;
-    let live = true;
-    void peekRepository(browsing.url)
-      .then((cached) => {
-        if (live && cached) {
-          setPlugins(cached.plugins ?? []);
-          setWarnings(cached.warnings ?? []);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [adult.allowed, browsing?.url, peekRepository]);
-
-  const install = useCallback(
-    (chosen: SitePlugin[]) => {
-      if (!browsing) return;
-      void jobs.enqueue(
-        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl: browsing.url, bulk: chosen.length > 1 }))
-      );
-    },
-    [jobs, browsing]
+    [browseRepository, setListView, setTab]
   );
 
   /*
@@ -766,6 +641,13 @@ export const ExtensionsScreen: React.FC<{
    * row draws from; a new object on every render would rebuild every table's
    * columns, and each table re-finds its revealed row when its columns change.
    */
+  const lineOptions = {
+    installedNames,
+    leftOut: bulkExcludedSet,
+    defaultOffAllowed: defaultOffAllowedSet,
+    adultAllowed: adult.allowed,
+    updates: updatesReady,
+  };
   const tableHandlers = {
     jobFor: (target: string) => jobs.jobFor(target),
     listingFor: (row: InventoryRepositoryRow) => listingForRow(row, catalogListings),
@@ -783,7 +665,15 @@ export const ExtensionsScreen: React.FC<{
     setProvidersEnabled: (names: string[], enabled: boolean) => void actions.setProvidersEnabled(names, enabled),
     toggleRepository: toggleInventoryRepository,
     addRepository: addInventoryRepository,
-    installMissing: installMissingFromRow,
+    installRepository: (row: InventoryRepositoryRow) => {
+      const lines = extensionLinesFor([row], { ...lineOptions, listingFor: (one) => listingForRow(one, catalogListings) });
+      const plan = planInstall(lines, row.listedCount === null ? [row] : []);
+      if (plan.items.length + plan.unread.length > 0) return reviewInstall(plan);
+      const why = describeExclusions(plan.excluded);
+      setBulkNotice(`Nothing to install from ${row.name}${why ? `: ${why}` : ''}.`);
+    },
+    reviewInstall,
+    update: (internalName: string) => void jobs.enqueue([{ kind: 'update', internalName }]),
     removeRepository: removeInventoryRepository,
   };
   const handlersRef = useRef(tableHandlers);
@@ -791,10 +681,7 @@ export const ExtensionsScreen: React.FC<{
   const tableActions = useMemo<ExtensionTableActions>(
     () => ({
       busy,
-      installedNames,
-      leftOut: bulkExcludedSet,
-      defaultOffAllowed: defaultOffAllowedSet,
-      adultAllowed: adult.allowed,
+      ...lineOptions,
       selectedTarget: inspectedTarget,
       jobFor: (target) => handlersRef.current.jobFor(target),
       listingFor: (row) => handlersRef.current.listingFor(row),
@@ -811,13 +698,30 @@ export const ExtensionsScreen: React.FC<{
       setProvidersEnabled: (names, enabled) => handlersRef.current.setProvidersEnabled(names, enabled),
       toggleRepository: (row, enabled) => handlersRef.current.toggleRepository(row, enabled),
       addRepository: (row) => handlersRef.current.addRepository(row),
-      installMissing: (row) => handlersRef.current.installMissing(row),
+      installRepository: (row) => handlersRef.current.installRepository(row),
+      reviewInstall,
+      update: (name) => handlersRef.current.update(name),
+      planInstall,
       removeRepository: (row) => handlersRef.current.removeRepository(row),
     }),
     // `catalogListings` is one map filled in place; `listingsSize` changes when a listing lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [busy, installedNames, bulkExcludedSet, defaultOffAllowedSet, adult.allowed, inspectedTarget, listingsSize]
+    [busy, installedNames, bulkExcludedSet, defaultOffAllowedSet, adult.allowed, updatesReady, planInstall, reviewInstall, inspectedTarget, listingsSize]
   );
+  /** Everything the search leaves, for the numbers on the filters. */
+  const allLines = useMemo(
+    () => extensionLinesFor(inventoryAll.repositories, tableActions),
+    [inventoryAll.repositories, tableActions]
+  );
+  const foundLines = useMemo(() => searchLines(allLines, find), [allLines, find]);
+  const foundInstalled = foundLines.filter((line) => line.entry !== null).length;
+  const filters: Array<{ id: ShowFilter; label: string; count?: number }> = [
+    { id: 'all', label: 'All', count: find ? foundLines.length : undefined },
+    { id: 'installed', label: 'Installed', count: foundInstalled },
+    { id: 'available', label: 'Not installed', count: foundLines.length - foundInstalled },
+    { id: 'updates', label: 'Updates', count: updateCounts.pending },
+  ];
+  const search = { value: query, onChange: setQuery, label: 'Search extensions and repositories' };
 
   const drillRow = drill ? inventoryAll.repositories.find((row) => row.key === drill.key) ?? null : null;
   // A repository removed while its drill-down is open closes it.
@@ -888,7 +792,7 @@ export const ExtensionsScreen: React.FC<{
   }, []);
 
   return (
-    <div className={`ext-screen${tab === 'all' || tab === 'repositories' ? ' ext-screen--fill' : ''}`}>
+    <div className={`ext-screen${show !== null && show !== 'updates' ? ' ext-screen--fill' : ''}`}>
       <header className="ext-header">
         <div className="ext-header__title">
           <Boxes size={18} />
@@ -901,7 +805,7 @@ export const ExtensionsScreen: React.FC<{
             </>
           ) : (
             <>
-              {inventoryAll.repositoryCount} repositories · {inventoryAll.installedCount} installed ·{' '}
+              {inventoryAll.repositoryCount} repositories · {installedNames.size} installed ·{' '}
               <strong>{inventoryAll.enabledProviderCount}</strong> of {inventoryAll.providerCount} providers enabled
             </>
           )}
@@ -955,11 +859,6 @@ export const ExtensionsScreen: React.FC<{
               icon: adult.allowed ? Eye : EyeOff,
               onSelect: () => setAdultOpen(true),
             },
-            {
-              label: 'Built-in sources',
-              icon: Server,
-              onSelect: () => setBuiltInOpen(true),
-            },
             // Ticked like the Update settings menu's choices: the chosen one carries the check.
             {
               heading: 'Open details in',
@@ -994,101 +893,62 @@ export const ExtensionsScreen: React.FC<{
 
       <nav className="ext-tabs" role="tablist">
         {TABS.map((entry) => {
-          const isUpdatesTab = entry.id === 'updates';
-          const isExcludedTab = entry.id === 'excluded';
+          const on = entry.id === (show === null ? tab : 'all');
           return (
             <button
               key={entry.id}
               type="button"
               role="tab"
-              aria-selected={tab === entry.id}
-              className={`ext-tab${tab === entry.id ? ' ext-tab--on' : ''}`}
+              aria-selected={on}
+              className={`ext-tab${on ? ' ext-tab--on' : ''}`}
               onClick={() => setTab(entry.id)}
               title={entry.hint}
             >
               <div className="ext-tab__head">
                 <span className="ext-tab__label">{entry.label}</span>
-                {isUpdatesTab && updateCounts.pending > 0 && (
-                  <span className="ext-tab__badge ext-tab__badge--accent">
-                    {updateCounts.pending}
-                  </span>
-                )}
-                {isExcludedTab && excludedByViewer > 0 && (
-                  <span className="ext-tab__count">
-                    {excludedByViewer}
-                  </span>
+                {entry.id === 'excluded' && excludedByViewer > 0 && (
+                  <span className="ext-tab__count">{excludedByViewer}</span>
                 )}
               </div>
             </button>
           );
         })}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={false}
-          aria-haspopup="dialog"
-          className="ext-tab"
-          onClick={() => setBuiltInOpen(true)}
-          title="Sources that ship inside the app: switch them on or off"
-        >
-          <div className="ext-tab__head">
-            <span className="ext-tab__label">Built-in</span>
-          </div>
-        </button>
       </nav>
 
-      {tab === 'all' ? (
-        <ExtensionTablesProvider value={tableActions}>
+      {show !== null ? (
+        <>
           <div className="ext-installed-bar">
-            <span className="ext-view-switch" role="group" aria-label="List view">
-              <button
-                type="button"
-                aria-pressed={listView === 'repositories'}
-                onClick={() => setListView('repositories')}
-                title="Every repository, installed or not. Open a row, or click a count, to see what it holds."
-              >
-                Repositories
-              </button>
-              <button
-                type="button"
-                aria-pressed={listView === 'extensions'}
-                onClick={() => setListView('extensions')}
-                title="Every installed extension in one table"
-              >
-                Extensions
-              </button>
-            </span>
-            <span className="ext-installed-bar__count">
-              {listView === 'extensions'
-                ? `${inventoryAll.installedCount} installed`
-                : `${inventoryAll.repositoryCount} repositories`}
-              {inventoryAll.uncheckedCount > 0 ? ` · ${inventoryAll.uncheckedCount} not checked yet` : ''}
+            <span className="ext-show" role="group" aria-label="Show">
+              {filters.map((filter) => (
+                <Chip key={filter.id} size="compact" selected={filter.id === show} count={filter.count} onClick={() => setTab(filter.id)}>
+                  {filter.label}
+                </Chip>
+              ))}
             </span>
             <span className="ext-installed-bar__spacer" />
-            {allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0 ? (
-              <Button
-                size="compact"
-                variant="ambient"
-                icon={Download}
-                onClick={() => setReviewingBulkInstall(true)}
-                title={[
-                  allInstallPlan.items.length > 0
-                    ? `Install ${allInstallPlan.items.length} extension${allInstallPlan.items.length === 1 ? '' : 's'}`
-                    : null,
-                  allInstallPlan.unread.length > 0
-                    ? `read & install ${allInstallPlan.unread.length} unchecked ${allInstallPlan.unread.length === 1 ? 'repository' : 'repositories'}`
-                    : null,
-                  describeExclusions(allInstallPlan.excluded)
-                    ? `Skipped: ${describeExclusions(allInstallPlan.excluded)}`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              >
-                Install the rest…
-              </Button>
-            ) : null}
+            {show === 'updates' ? null : (
+              <>
+                <span className="ext-installed-bar__count" id="ext-show-by">Show by</span>
+                <span className="ext-view-switch" role="group" aria-labelledby="ext-show-by">
+                  {(['repositories', 'extensions'] as const).map((view) => (
+                    <button key={view} type="button" aria-pressed={listView === view} onClick={() => setListView(view)}>
+                      {view === 'repositories' ? 'Repository' : 'Extension'}
+                    </button>
+                  ))}
+                </span>
+              </>
+            )}
           </div>
+          <ExtensionUpdates
+            onUpdated={() => void refresh()}
+            onCountsChange={reportUpdateCounts}
+            onSee={show === 'updates' ? undefined : () => setTab('updates')}
+          />
+        </>
+      ) : null}
+
+      {show !== null && show !== 'updates' ? (
+        <ExtensionTablesProvider value={tableActions}>
           <div
             className={`ext-workspace${inspector && !drillRow && detailsPlacement === 'panel' ? ' ext-workspace--inspecting' : ''}`}
           >
@@ -1099,18 +959,20 @@ export const ExtensionsScreen: React.FC<{
                 </p>
               ) : listView === 'extensions' ? (
                 <ExtensionsTable
-                  rows={displayedRepositories}
-                  emptyMessage={
-                    inventoryAll.repositoryCount === 0
-                      ? 'No repositories yet. Add one, or open Browse to choose from the catalogue.'
-                      : 'Nothing installed yet. Open Browse to add extensions.'
-                  }
+                  rows={inventoryAll.repositories}
+                  show={show}
+                  search={search}
+                  query={find}
+                  emptyMessage={show === 'installed' ? 'Nothing installed yet. Choose Not installed to see what there is.' : 'Everything is installed.'}
                   reveal={tableReveal}
                 />
               ) : (
                 <RepositoriesTable
-                  rows={displayedRepositories}
-                  emptyMessage="No repositories yet. Add one, or open Browse to choose from the catalogue."
+                  rows={inventoryAll.repositories}
+                  show={show}
+                  search={search}
+                  query={find}
+                  emptyMessage="No repositories yet. Add one by its address."
                   reveal={tableReveal}
                 />
               )}
@@ -1156,12 +1018,12 @@ export const ExtensionsScreen: React.FC<{
         />
       ) : null}
 
-      {reviewingBulkInstall && (allInstallPlan.items.length > 0 || allInstallPlan.unread.length > 0) ? (
+      {installPlan ? (
         <BulkInstallDialog
-          plan={allInstallPlan}
-          onCancel={() => setReviewingBulkInstall(false)}
+          plan={installPlan}
+          onCancel={() => setInstallPlan(null)}
           onConfirm={(chosen, excludedNames) => {
-            setReviewingBulkInstall(false);
+            setInstallPlan(null);
             installMatching(chosen, excludedNames);
           }}
         />
@@ -1184,91 +1046,13 @@ export const ExtensionsScreen: React.FC<{
         />
       ) : null}
 
-      {tab === 'repositories' ? (
-        <RepositoryCatalog
-          listings={catalogListings}
-          activeTargets={activeTargets}
-          uninstalledExtensions={uninstalledSet}
-          bulkExcludedExtensions={bulkExcludedSet}
-          defaultOffAllowed={defaultOffAllowedSet}
-          onInstallMatching={installMatching}
-          onRetryJobs={(ids) => ids.forEach((id) => void jobs.retry(id))}
-          official={state.official}
-          installed={state.installedRepositories}
-          adultAllowed={adult.allowed}
-          filters={filters.state}
-          search={{ value: filters.query, onChange: filters.setQuery }}
-          filterControls={<ExtensionFilterMenus filters={filters} />}
-          menus={{
-            state: (place) => <StateMenu filters={filters} place={place} />,
-            language: (place) => <LanguageMenu filters={filters} place={place} />,
-            category: (place) => <CategoryMenu filters={filters} place={place} />,
-            content: <ContentMenu filters={filters} />,
-          }}
-          filterCount={browseFilterCount(filters)}
-          onClearFilters={filters.reset}
-          busy={busy}
-          jobFor={jobs.jobFor}
-          jobsForRepository={jobs.jobsForRepository}
-          tree={state.tree}
-          expandedUrl={browsing?.url ?? null}
-          onBrowse={(repository) => void browse(repository)}
-          onCollapse={() => setBrowsing(null)}
-          available={
-            browsing && !browseLoading && plugins.length > 0
-              ? {
-                  total: plugins.length,
-                  missing: plugins.filter((plugin) => !installedNames.has(plugin.internalName)).length,
-                }
-              : null
-          }
-          renderExpanded={(query) => (
-            <ExtensionCatalog
-              repository={browsing}
-              plugins={plugins}
-              warnings={warnings}
-              installedNames={installedNames}
-              filters={query ? { ...filters.state, query } : filters.state}
-              loading={browseLoading}
-              error={browseError}
-              busy={busy}
-              jobFor={(internalName) => jobs.jobFor(`ext:${internalName}`)}
-              embedded
-              onInstall={install}
-              onUninstall={(names) => setNamedUninstall(names)}
-              onCancelJob={(id) => void jobs.cancel(id)}
-              onRetryJob={(id) => void jobs.retry(id)}
-            />
-          )}
-          onRemove={(url) => void actions.removeRepository(url)}
-          onAdd={(url, name) => void jobs.enqueue([{ kind: 'addRepository', url, name }])}
-          onInstallAll={(url, name) => void jobs.enqueue([{ kind: 'installRepository', url, name }])}
-        />
-      ) : null}
-
-      {builtInOpen ? (
-        <Dialog size="lg" icon={<Server size={18} />} title="Built-in sources" onClose={() => setBuiltInOpen(false)}>
-          <BuiltInSources />
-        </Dialog>
-      ) : null}
-
-      {tab === 'updates' ? (
-        <ExtensionUpdates
-          onUpdated={() => void refresh()}
-          onCountsChange={reportUpdateCounts}
-        />
-      ) : null}
-
+      {tab === 'builtin' ? <BuiltInSources /> : null}
 
       {addingRepository && (
         <AddRepositoryDialog
           knownAddresses={[...state.installedRepositories, ...state.official.map(repo => repo.rawRepoUrl)]}
           onAdd={(url) => void jobs.enqueue([{ kind: 'addRepository', url }])}
-          onBrowse={(url) => {
-            // Looking is Browse's job: show it there, opened under its row.
-            setTab('repositories');
-            void browse({ name: url, url });
-          }}
+          onLook={lookAt}
           onClose={() => setAddingRepository(false)}
         />
       )}

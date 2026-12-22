@@ -89,7 +89,7 @@ export interface InventorySnapshot {
 
 const EMPTY_PLUGINS = new Map<string, SitePlugin[] | null>();
 
-function identityOf(url: string | undefined): string {
+export function identityOf(url: string | undefined): string {
   if (!url) return '';
   return repositoryIdentity(url) || canonicalRepoAddress(url);
 }
@@ -126,6 +126,8 @@ export function buildInventory(input: {
   tree: readonly ProviderTreeRepository[];
   official: readonly OfficialRepository[];
   installedRepositories?: readonly string[];
+  /** Addresses the viewer is looking at without having added them. */
+  lookedAt?: readonly string[];
   installedNames?: ReadonlySet<string>;
   listings?: ReadonlyMap<string, SitePlugin[] | null>;
   adultAllowed: boolean;
@@ -193,14 +195,22 @@ export function buildInventory(input: {
     }
   }
 
+  // Added by its address and nothing installed from it yet, or only being looked at:
+  // neither the catalogue nor the tree knows it.
+  for (const address of [...(installedRepositories ?? []), ...(input.lookedAt ?? [])]) {
+    const key = identityOf(address);
+    if (key && !rows.has(key)) slotFor(key).aliases.add(address);
+  }
+
   const built: InventoryRepositoryRow[] = [];
 
   for (const slot of rows.values()) {
     const { official: repoOfficial, installedRepository: repoInstalled } = slot;
     const aliases = [...slot.aliases];
-    const name = repoOfficial?.name ?? repoInstalled?.name ?? aliases[0] ?? 'Repository';
+    const catalogued = repoOfficial ?? repoInstalled;
+    const name = catalogued?.name ?? slot.key;
     const fetchUrl =
-      repoOfficial?.rawRepoUrl ?? repoInstalled?.url ?? repoOfficial?.url ?? '';
+      repoOfficial?.rawRepoUrl ?? repoInstalled?.url ?? repoOfficial?.url ?? aliases[0] ?? '';
     const url = repoOfficial?.url ?? repoInstalled?.url ?? fetchUrl;
     const description = repoOfficial?.description ?? repoInstalled?.description;
     const category = repoOfficial?.category ?? repoInstalled?.category;
@@ -433,7 +443,7 @@ export function buildInventory(input: {
       language,
       verified,
       bundled: repoOfficial?.bundled ?? repoInstalled?.bundled,
-      userAdded: repoInstalled?.userAdded,
+      userAdded: catalogued ? repoInstalled?.userAdded : addedInSettings,
       adult,
       installedCount,
       providerCount,
@@ -469,7 +479,8 @@ export const EXTENSION_VIEW_STORAGE_KEY = 'cs3_extensions_view';
 
 export const STORED_EXTENSION_VIEWS = [
   'all',
-  'repositories',
+  'installed',
+  'available',
   'updates',
   'excluded',
   'builtin',
@@ -482,6 +493,8 @@ export function readStoredExtensionView(storage: Pick<Storage, 'getItem'> | null
     const value = storage?.getItem(EXTENSION_VIEW_STORAGE_KEY);
     // Installed (`sources`) was merged into All; map legacy stored values cleanly.
     if (value === 'sources') return 'all';
+    // Browse was a tab of its own until December 2026.
+    if (value === 'repositories') return 'available';
     if (value && (STORED_EXTENSION_VIEWS as readonly string[]).includes(value)) {
       return value as StoredExtensionView;
     }
@@ -502,13 +515,3 @@ export function storeExtensionView(
   }
 }
 
-export type BrowseView = 'cards' | 'table';
-
-/**
- * Browse opens on the table, like every other tab on the Extensions screen. A
- * view the viewer picked is kept, cards included; only "never chose" (or a
- * value this build does not know) reads as table.
- */
-export function readBrowseView(saved: string | null | undefined): BrowseView {
-  return saved === 'cards' || saved === 'table' ? saved : 'table';
-}

@@ -1,9 +1,9 @@
 /**
  * The extensions screen's filters, defined once.
  *
- * Installed, Browse and Hidden each filter by the same things — language,
+ * Extensions and Excluded filter by the same things — language,
  * content type, category, repository, status — and they used to spell them
- * three ways: Browse's chips said "English" and "TV Series" while the Installed
+ * three ways: one tab's chips said "English" and "TV Series" while the Installed
  * tables offered the raw `en` and `TvSeries`, and a column that held several
  * values ("Anime, Movies") could only be filtered with a free-text box, which
  * read as a second search field. Every tab now takes its labels, its choices
@@ -98,7 +98,7 @@ export function languageLabel(code: string): string {
 
 /**
  * The code behind a display label, for drawing its flag: table filters hold
- * labels ("Hindi"), Browse's menus hold codes ("hi"), and a flag needs the code.
+ * labels ("Hindi"), indexes hold codes ("hi"), and a flag needs the code.
  * Unknown labels come back as written, lower-cased, which is already the code
  * for anything `languageLabel` could only spell as its code ("GU" → "gu").
  */
@@ -124,27 +124,6 @@ export function contentChoices(tvTypes: readonly string[] | null | undefined, ad
       .map((tag) => String(tag))
       .filter((tag) => tag !== '' && (adultAllowed || !isAdultTag(tag)))
       .map(tagLabel)
-  );
-}
-
-/**
- * Browse's state choices: one menu, one answer, worded as the State column and
- * the Installed tab's repository table word them. "All" is the menu's own row.
- */
-export const BROWSE_STATE_OPTIONS: ReadonlyArray<{ value: 'installed' | 'available'; label: string }> = [
-  { value: 'installed', label: 'In your list' },
-  { value: 'available', label: 'Not added' },
-];
-
-/** How many of Browse's menus are set, for the Filters button. The table counts the search itself. */
-export function browseFilterCount(filters: {
-  status: string;
-  languages: ReadonlySet<string>;
-  categories: ReadonlySet<string>;
-  tags: ReadonlySet<string>;
-}): number {
-  return (
-    (filters.status !== 'all' ? 1 : 0) + filters.languages.size + filters.categories.size + filters.tags.size
   );
 }
 

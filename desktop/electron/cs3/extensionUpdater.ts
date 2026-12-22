@@ -153,7 +153,7 @@ export interface UpdateSettings {
   autoInstall: boolean;
   /** Automatically install newly published extensions from repositories already in use. */
   autoInstallNewExtensions: boolean;
-  /** Dynamically sync the live CloudStream community repository directory into Browse. */
+  /** Dynamically sync the live CloudStream community repository directory into the catalogue. */
   syncCommunityDirectory: boolean;
   /** Automatically add newly discovered community repositories from the directory. */
   autoAddRepositories: boolean;
@@ -260,6 +260,28 @@ function normaliseHash(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/** The entry as published now, all of it: its language and content types are what filters read. */
+function takePublished(plugin: SitePlugin, fresh: SitePlugin, update: AvailableUpdate): void {
+  const known = { ...plugin };
+  Object.assign(plugin, fresh, {
+    status: plugin.status,
+    version: Number(fresh.version ?? update.availableVersion),
+    repositoryUrl: update.repositoryUrl,
+  });
+  fillDetails(plugin, known);
+}
+
+/** Until 2026-12-23 an update dropped these from the installed record. Says whether any came back. */
+function fillDetails(meta: SitePlugin, published: SitePlugin): boolean {
+  let filled = false;
+  for (const key of ['language', 'tvTypes', 'description', 'iconUrl'] as const) {
+    if (meta[key] !== undefined || published[key] === undefined) continue;
+    Object.assign(meta, { [key]: published[key] });
+    filled = true;
+  }
+  return filled;
+}
+
 export class ExtensionUpdater {
   private datastore: DatastoreManager;
   private plugins: PluginManager;
@@ -336,6 +358,8 @@ export class ExtensionUpdater {
 
   private buildPluginCandidate(update: AvailableUpdate): SitePlugin {
     return {
+      // The notice carries no language or content types; what is installed does.
+      ...this.plugins.getInstalledPluginRecords().find((record) => record.internalName === update.internalName)?.meta,
       url: update.downloadUrl,
       status: 1,
       version: update.availableVersion,
@@ -371,14 +395,7 @@ export class ExtensionUpdater {
         try {
           const repo = await this.plugins.fetchRepository(update.repositoryUrl);
           const fresh = repo.plugins.find((p) => p.internalName === update.internalName);
-          if (fresh) {
-            plugin.fileHash = fresh.fileHash;
-            plugin.url = fresh.url;
-            plugin.version = Number(fresh.version ?? update.availableVersion);
-            plugin.jarUrl = fresh.jarUrl;
-            plugin.jarHash = fresh.jarHash;
-            plugin.jarFileSize = fresh.jarFileSize;
-          }
+          if (fresh) takePublished(plugin, fresh, update);
         } catch {
           // Proceed with cached update metadata rather than blocking the download.
         }
@@ -723,6 +740,7 @@ export class ExtensionUpdater {
     );
 
     const ignoredMap = this.getIgnoredUpdates();
+    let healed = false;
 
     fetched.forEach((outcome, index) => {
       const repoUrl = repoUrls[index];
@@ -741,6 +759,7 @@ export class ExtensionUpdater {
         if (!local) continue;
 
         const isOwnRepository = local.meta?.repositoryUrl === repoUrl;
+        if (isOwnRepository && fillDetails(local.meta, remote)) healed = true;
 
         /**
          * "Marked as not working **by its maintainer**" is a quotation, so it
@@ -861,6 +880,8 @@ export class ExtensionUpdater {
         });
       }
     });
+
+    if (healed) this.plugins.persist();
 
     const updates = this.markTurnedOff([...candidates.values()].sort((a, b) => a.name.localeCompare(b.name)));
 
@@ -1118,14 +1139,7 @@ export class ExtensionUpdater {
       try {
         const repo = await this.plugins.fetchRepository(update.repositoryUrl);
         const fresh = repo.plugins.find((p) => p.internalName === internalName);
-        if (fresh) {
-          plugin.fileHash = fresh.fileHash;
-          plugin.url = fresh.url;
-          plugin.version = Number(fresh.version ?? update.availableVersion);
-          plugin.jarUrl = fresh.jarUrl;
-          plugin.jarHash = fresh.jarHash;
-          plugin.jarFileSize = fresh.jarFileSize;
-        }
+        if (fresh) takePublished(plugin, fresh, update);
       } catch {
         // Proceed without a hash rather than blocking the update.
       }

@@ -1194,7 +1194,10 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
    Scrolls inside itself with a sticky header; the page around it never has to. */
 .dt { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-height: 0; min-width: 0; }
 .dt__bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.dt__search { flex: 0 1 320px; min-width: 200px; }
+.dt__search { flex: 100 1 200px; max-width: 320px; }
+/* In a narrow table the two quiet buttons keep their icon and their title. */
+.dt--tight .dt__word { display: none; }
+.dt--tight .dt__title-cell .dt__open { white-space: normal; overflow-wrap: anywhere; }
 .dt__spacer { flex: 1; }
 .dt__muted { color: var(--text-subtle); font-size: 0.78rem; }
 .dt__selection {

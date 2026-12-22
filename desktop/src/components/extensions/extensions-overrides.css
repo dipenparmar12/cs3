@@ -1,6 +1,5 @@
 /* Extensions-screen overrides of the shared design system. Loaded after extensions.css (a lazy chunk, which otherwise wins at equal specificity). */
 
-
 /* Built-in sources: one line per source; details behind the eye. */
 .ext-builtin__info { width: 1.5rem; height: 1.5rem; min-height: 0; margin-left: 0.25rem; vertical-align: middle; }
 .ext-builtin__more { margin-top: 0.4rem; font-size: 0.8rem; }
@@ -48,33 +47,13 @@
 /* The table draws the card (tick box, picked and open states, the click that
    opens it); this is its body: name and state, two lines about it, then one
    quiet footer with languages, category and how many are installed. */
-.ext-browse-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.ext-browse-card__head { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
-.ext-browse-card__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-primary, var(--text-main)); }
-.ext-browse-card__spacer { flex: 1; }
-.ext-browse-card .ext-card__description {
-  margin: 0; color: var(--text-muted); font-size: 0.8rem; line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  min-height: calc(2 * 1.45em);
-}
-.ext-browse-card__foot {
-  display: flex; align-items: center; gap: 0.6rem; margin-top: auto; padding-top: 0.45rem;
-  border-top: 1px solid var(--border-subtle, var(--border-color));
-  font-size: 0.74rem; color: var(--text-subtle); min-width: 0;
-}
-.ext-browse-card__foot .facet-cell { flex: 0 1 auto; }
-.ext-browse-card__counts { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ext-card__state--in { color: var(--status-success); font-weight: 500; }
-.dt__card:has(> .ext-browse-card) { min-height: 9.5rem; }
 
 /* One status per row: the switch says on or off; a word appears only when
    something needs a look (mixed, failed, no providers). */
 .ext-status { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.5rem; }
 
 /* ---- Browse side panel ---------------------------------------------------- */
-.ext-drawer__intro { display: flex; flex-direction: column; gap: 0.45rem; padding: 0 1rem 0.75rem; }
-.ext-drawer__description { margin: 0; color: var(--text-muted); font-size: 0.84rem; line-height: 1.5; }
-.ext-drawer__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; font-size: 0.76rem; color: var(--text-subtle); }
+
 .ext-drawer__status {
   padding: 0.65rem 1rem; gap: 0.6rem;
   border-top: 1px solid var(--border-subtle, var(--border-color));
@@ -90,15 +69,12 @@
 /* Reduced motion still fades the panel in (no slide), so it never just pops up. */
 :root[data-motion="reduced"] .ext-drawer,
 :root[data-motion="reduced"] .ext-drawer-backdrop { animation: ui-fade-in 160ms ease-out !important; }
-@media (prefers-reduced-motion: reduce) {
-  .ext-drawer, .ext-drawer-backdrop { animation: ui-fade-in 160ms ease-out !important; }
-}
 
 /* The drawer's picker: one quiet row per extension, a header that changes with the selection. */
 .ext-list__toolbar { gap: 0.6rem; padding: 0.5rem 0.75rem; position: sticky; top: 0; z-index: 2; background: var(--bg-card); border: 1px solid var(--border-subtle, var(--border-color)); border-radius: var(--radius-md, 10px); }
 /* Sticky bars sit on an opaque surface. The old translucent wash let rows
    scroll visibly underneath; the shadow covers the scroller's top padding. */
-.ext-drawer__body .ext-list__toolbar { box-shadow: 0 -0.6rem 0 0 var(--bg-card); }
+
 .ext-list__count { font-size: 0.82rem; color: var(--text-muted); }
 .ext-item { padding: 0.7rem 0.75rem; }
 .ext-item__description { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; margin: 0.1rem 0 0; color: var(--text-muted); font-size: 0.82rem; }
@@ -107,13 +83,14 @@
 /* Drawer picker: the avatar column is gone, so the row is check | text | action.
    The old four-column grid pushed the text into the 2rem avatar track. */
 .ext-item { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
-.ext-drawer .ext-panel--embedded { max-height: none; overflow: visible; padding: 0; }
+
 .ext-item__avatar { display: none; }
 
 /* Installed: one calm row above the table. */
 .ext-installed-bar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .ext-installed-bar__count { font-size: 0.8rem; color: var(--text-muted); }
 .ext-installed-bar__spacer { flex: 1; }
+.ext-show { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
 
 .ext-excluded--table { display: flex; flex-direction: column; height: calc(100vh - 15rem); min-height: 22rem; }
 
@@ -140,7 +117,6 @@
 .ext-workspace.ext-workspace--inspecting { grid-template-columns: minmax(0, 1fr) minmax(19rem, 25rem); }
 .ext-workspace__main .dt__table td:nth-child(3), .ext-workspace__main .dt__table th:nth-child(3) { min-width: 8rem; }
 .ext-updates__table { display: flex; flex-direction: column; min-height: 14rem; max-height: 60vh; }
-.ext-browse__table .dt__cards { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
 
 /* ---- Installed side panel ------------------------------------------------- */
 /* Kind as a quiet eyebrow in the top bar (was its own line), the status strip
@@ -153,13 +129,6 @@
 /* ---- Repository drill-down ------------------------------------------------ */
 /* A count that opens what it counts: it keeps reading as a number (tabular, the
    cell's own colour) and shows it opens on hover and focus. */
-.ext-count-link {
-  padding: 0 0.15rem; margin: 0 -0.15rem; border: none; border-radius: var(--radius-sm, 6px); background: none;
-  color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer;
-  text-decoration: underline dotted var(--text-subtle); text-underline-offset: 3px;
-}
-.ext-count-link:hover { color: var(--accent-light); text-decoration: underline solid; }
-.ext-count-link:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
 
 /* A row only listed by its repository (not installed) reads a step quieter than an installed one. */
 .ext-row--listed .dt__open, .ext-row--listed .dt__title-text { font-weight: 500; color: var(--text-muted); }

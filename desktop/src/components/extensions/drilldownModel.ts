@@ -11,6 +11,8 @@ import type { ProviderTreeProvider, SitePlugin } from '../../types/plugin.ts';
 import type { InventoryExtensionRow, InventoryRepositoryRow } from './inventoryView.ts';
 import { isAdultOnlyPlugin } from './catalogInstall.ts';
 import { extensionHeldOff, type AllowedKeys } from '../../utils/defaultOff.ts';
+import { matchesGlobal, type ModelColumn } from '../../utils/tableModel.ts';
+import { languageChoices } from './extensionFacets.ts';
 
 /** One extension in a table: installed (its place in the tree) or only listed by its repository. */
 export interface ExtensionLine {
@@ -28,6 +30,8 @@ export interface ExtensionLine {
    * own Install or switch is how it comes on.
    */
   heldOff: boolean;
+  /** Installed, and a newer version is waiting. */
+  updateReady: boolean;
 }
 
 /** One source (provider) in a table, with the extension and repository it came through. */
@@ -78,7 +82,9 @@ export function listingForRow(
 
 export interface ExtensionLineOptions {
   /** The repository's stored list: what it offers beyond what is installed. One repository only. */
-  listing?: readonly SitePlugin[] | null;
+  listingFor?: (row: InventoryRepositoryRow) => readonly SitePlugin[] | null | undefined;
+  /** Names with a newer version waiting. */
+  updates?: ReadonlySet<string>;
   /** Every installed extension, from any repository: a listed one installed elsewhere is not offered again. */
   installedNames?: ReadonlySet<string>;
   leftOut?: ReadonlySet<string>;
@@ -95,7 +101,7 @@ export function extensionLinesFor(
   rows: readonly InventoryRepositoryRow[],
   options: ExtensionLineOptions = {}
 ): ExtensionLine[] {
-  const { listing, installedNames, leftOut, adultAllowed = true } = options;
+  const { listingFor, installedNames, leftOut, updates, adultAllowed = true } = options;
   const allowed = options.defaultOffAllowed ?? new Set<string>();
   const out: ExtensionLine[] = [];
   const seen = new Set<string>();
@@ -111,12 +117,12 @@ export function extensionLinesFor(
         leftOut: leftOut?.has(name) ?? false,
         // The main process says so on the tree; the renderer never re-decides an installed one.
         heldOff: Boolean(entry.extension.defaultOff),
+        updateReady: updates?.has(name) ?? false,
       });
     }
   }
-  if (rows.length === 1 && listing) {
-    const row = rows[0];
-    for (const plugin of listing) {
+  for (const row of rows) {
+    for (const plugin of listingFor?.(row) ?? []) {
       const name = plugin.internalName;
       if (!name || seen.has(name)) continue;
       if (installedNames?.has(name)) continue;
@@ -129,10 +135,64 @@ export function extensionLinesFor(
         plugin,
         leftOut: leftOut?.has(name) ?? false,
         heldOff: extensionHeldOff(plugin, allowed),
+        updateReady: false,
       });
     }
   }
   return out;
+}
+
+/** The filters above the table. "Updates" draws the updates list instead of rows. */
+export type ShowFilter = 'all' | 'installed' | 'available' | 'updates';
+
+export const lineShown = (line: ExtensionLine, show: ShowFilter): boolean =>
+  show === 'installed' ? line.entry !== null : show === 'available' ? line.entry === null : true;
+
+/** A search finds an extension by its own name, its sources, its language or its repository. */
+const LINE_TEXT: ModelColumn<ExtensionLine>[] = [
+  {
+    id: 'text',
+    value: (line) => {
+      const facts = extensionFacts(line);
+      const sources = line.entry?.providers.map((provider) => provider.name) ?? [];
+      return [facts.name, facts.internalName, line.row.name, ...languageChoices(facts.language), ...sources].join(' ');
+    },
+  },
+];
+
+export const searchLines = (lines: readonly ExtensionLine[], query: string): ExtensionLine[] =>
+  lines.filter((line) => matchesGlobal(line, LINE_TEXT, query));
+
+const REPOSITORY_TEXT: ModelColumn<InventoryRepositoryRow>[] = [
+  { id: 'text', value: (row) => [row.name, row.key, row.url, row.description, row.official?.shortcode].filter(Boolean).join(' ') },
+];
+
+/** More matches than this and nothing opens by itself: a page of open rows is not an answer. */
+const OPEN_AT_MOST = 8;
+
+/**
+ * The repositories a filter and a search leave. `inside` are those found only
+ * by what they hold, whose rows then show just the matches; `open` are the
+ * ones to open by themselves.
+ */
+export function findRepositories(
+  rows: readonly InventoryRepositoryRow[],
+  linesOf: (row: InventoryRepositoryRow) => readonly ExtensionLine[],
+  show: ShowFilter,
+  query: string
+): { rows: InventoryRepositoryRow[]; inside: ReadonlySet<string>; open: ReadonlySet<string> } {
+  const inside = new Set<string>();
+  const found = rows.filter((row) => {
+    if (show === 'installed' && !row.installed) return false;
+    const lines = linesOf(row).filter((line) => lineShown(line, show));
+    // One whose list could not be read may still have something to install.
+    if (show === 'available' && lines.length === 0 && row.listedCount !== null) return false;
+    if (matchesGlobal(row, REPOSITORY_TEXT, query)) return true;
+    if (searchLines(lines, query).length === 0) return false;
+    inside.add(row.key);
+    return true;
+  });
+  return { rows: found, inside, open: inside.size > OPEN_AT_MOST ? new Set() : inside };
 }
 
 /** Every source under these repositories, or under one extension of them. */
@@ -194,7 +254,8 @@ export type ExtensionStatus =
   | 'Repository off'
   | 'Getting ready'
   | 'Nothing on'
-  | 'Unavailable'
+  | 'Not working'
+  | 'Update ready'
   | 'Not installed'
   | 'Excluded'
   | 'Off by default';
@@ -202,10 +263,11 @@ export type ExtensionStatus =
 export function extensionStatus(line: ExtensionLine): ExtensionStatus {
   if (!line.entry) return line.leftOut ? 'Excluded' : line.heldOff ? 'Off by default' : 'Not installed';
   const { extension, providers } = line.entry;
-  if (extension.unavailableReason) return 'Unavailable';
+  if (extension.unavailableReason) return 'Not working';
   if (line.heldOff) return 'Off by default';
   if (line.row.installedRepository?.enabled === false) return 'Repository off';
   if (extension.enabled === false) return 'Off';
+  if (line.updateReady) return 'Update ready';
   if (extension.notLoaded) return 'Getting ready';
   if (providers.length > 0 && sourcesOnFor(line.entry) === 0) return 'Nothing on';
   return 'On';
@@ -235,11 +297,6 @@ export function drilldownCounts(
     sourcesOn: row.enabledProviderCount,
     sources: row.providerCount,
   };
-}
-
-/** Whether a repository row has anything to open in place. */
-export function canOpenRepository(row: InventoryRepositoryRow, listing?: readonly SitePlugin[] | null): boolean {
-  return row.extensions.length > 0 || (listing?.length ?? 0) > 0;
 }
 
 /**

@@ -19,7 +19,7 @@ const OPTIONS = JOB_CONCURRENCY_CHOICES.map((count) => ({
 
 /**
  * Settings → Sources → Finding videos: how many extensions install or update side
- * by side. The same stored value as the Updates tab's Update settings menu,
+ * by side. The same stored value as the Updates filter's settings menu,
  * so changing either changes both; the queue takes a change at once.
  */
 export const ExtensionUpdateSettings: React.FC = () => {
@@ -77,7 +77,7 @@ export const ExtensionUpdateSettings: React.FC = () => {
         keywords="parallel concurrent simultaneous concurrency queue one by one update install extensions plugins"
         hint={
           <>
-            Also set from the Extensions screen’s Updates tab, and used when installing several
+            Also set from the Extensions screen, under Updates, and used when installing several
             extensions together, such as a whole repository. Most come from the same few sites and
             are set up one after another, so a higher number mostly adds waiting; the most is 20.
           </>
