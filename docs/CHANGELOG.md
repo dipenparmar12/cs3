@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `21:58` **fix(dependencies)** : A newly installed mpv gets 30 s, and a second try, to pass its final check (was 10 s, once).
 - `21:14` **docs(roadmap)** : Viewer experience plan and Extensions wireframes (start-up, player window, exclusions, fallback and reuse, random search, onboarding picker, one Extensions tab), with first-run measurements: every extension was loaded three times on a 1,335-extension profile. No code changed.
 
 ## 2026-12-19
