@@ -7,7 +7,7 @@ import {
 import type {
   IndexerConfig, IndexerHealth, SourcePreferences,
 } from '../types/torrent';
-import { IndexerKind, Resolution } from '../types/torrent';
+import { DEFAULT_SOURCE_PREFERENCES, IndexerKind, Resolution } from '../types/torrent';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { InfoHint } from './settings/InfoHint';
 import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
@@ -277,6 +277,10 @@ export const SourceSettings: React.FC = () => {
     setPrefs(next);
     await window.cloudstream.saveSourcePreferences(patch);
   };
+  const resetOf = (key: keyof SourcePreferences) =>
+    prefs !== null &&
+    prefs[key] !== DEFAULT_SOURCE_PREFERENCES[key] &&
+    (() => void updatePrefs({ [key]: DEFAULT_SOURCE_PREFERENCES[key] }));
 
   const healthFor = (id: string) => health.find((h) => h.id === id);
 
@@ -296,6 +300,7 @@ export const SourceSettings: React.FC = () => {
         >
           <SettingRow
             label="Preferred quality"
+            onReset={resetOf('preferredResolution')}
             description="Shown first when there is a choice."
             keywords="resolution preferred"
           >
@@ -310,6 +315,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Lowest quality allowed"
+            onReset={resetOf('minResolution')}
             description="Anything below this is hidden."
             keywords="minimum quality resolution"
           >
@@ -324,6 +330,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Hide cinema recordings"
+            onReset={resetOf('excludeLowQualitySources')}
             description="Copies filmed in a cinema (CAM, TS, screener). Usually unwatchable."
             keywords="cam ts screener rips low quality"
           >
@@ -336,6 +343,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Prefer the most compatible format"
+            onReset={resetOf('preferH264')}
             description="Turn on if some videos will not play."
             keywords="prefer h264 hevc x265 codec compatibility"
             hint="Ranks H.264 releases above HEVC/x265, which some computers cannot decode."
@@ -370,6 +378,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Prefer HDR"
+            onReset={resetOf('preferHDR')}
             level="advanced"
             description="Brighter, richer picture. Only useful on an HDR screen."
             keywords="hdr high dynamic range"
@@ -383,6 +392,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Minimum seeders"
+            onReset={resetOf('minSeeders')}
             level="advanced"
             description="Hides torrents shared by fewer people than this. Few seeders means slow or stuck."
             keywords="seeders peers minimum"
@@ -617,6 +627,7 @@ export const SourceSettings: React.FC = () => {
 
         <SettingRow
           label="Open-torrent button in search"
+          onReset={showTorrentAttachment && (() => void toggleTorrentAttachment(false))}
           description="Adds a button to open .torrent files from the search bar."
           keywords="torrent file attachment button search bar paperclip"
         >
@@ -633,6 +644,7 @@ export const SourceSettings: React.FC = () => {
         */}
         <SettingRow
           label="Fetch torrent details from public mirrors"
+          onReset={!torrentMirrors && (() => void toggleTorrentMirrors(true))}
           level="advanced"
           description="Usually saves 5–30 seconds before a torrent starts playing."
           keywords="itorrents btcache metadata magnet faster privacy"

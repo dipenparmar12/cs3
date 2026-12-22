@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronRight,
   Crosshair,
+  MoreHorizontal,
   SearchX,
 } from 'lucide-react';
 import { UnifiedComponentManager } from '../components/UnifiedComponentManager';
@@ -21,6 +22,8 @@ import {
 } from '../components/settings/settingsPages';
 import { useExperienceMode, useSetExperienceMode } from '../utils/ExperienceModeContext';
 import { SettingsQueryProvider } from '../components/settings/SettingsLevelContext';
+import { CHANGED_QUERY } from '../components/settings/settingsSearch';
+import { useSettingCollapse } from '../components/settings/useSettingCollapse';
 import { useFlash } from '../utils/useFlash';
 import { tabAfterKey } from '../utils/tabKeys';
 import { DiagnosticsPanel } from '../components/settings/DiagnosticsPanel';
@@ -36,8 +39,8 @@ import { StoragePanel } from '../components/settings/StoragePanel';
 import { BackupPanel } from '../components/settings/BackupPanel';
 import { DeveloperPanel, SupportCard, SupportSettings } from '../components/settings/SupportPanels';
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
-import { Button, SearchInput, Select, Switch } from '../components/ui';
-import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
+import { Button, Menu, SearchInput, Select, Switch } from '../components/ui';
+import { DEFAULT_DOWNLOAD_CONCURRENCY, DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrency';
 
 /**
  * The settings pages, in the order a viewer reaches for them.
@@ -158,6 +161,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
   }, []);
 
   // The series download panel sets the same value; the main process clamps it.
+  const changeLiveStreams = (on: boolean) => {
+    setUseLiveStreams(on);
+    void window.cloudstream?.setSetting('use_live_streaming_sources', on);
+  };
+
   const handleChangeDownloadsAtOnce = async (value: number) => {
     setDownloadsAtOnce(value);
     const reply = await window.cloudstream?.setDownloadConcurrency?.(value);
@@ -209,8 +217,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
    * (`SettingRow`, `SettingFold`), and every page's matches sit under that page's name with a way to open it,
    * so a result also teaches where the setting lives.
    */
-  const [query, setQuery] = useState('');
-  const searching = query.trim() !== '';
+  const [typed, setTyped] = useState('');
+  // "Only what I changed" is a search too, with the field left empty.
+  const [onlyChanged, setOnlyChanged] = useState(false);
+  const [resettingAll, setResettingAll] = useState(false);
+  const [changedCount, setChangedCount] = useState(0);
+  const [unexplained, toggleExplained] = useSettingCollapse('explanations', true);
+  const query = onlyChanged ? CHANGED_QUERY : typed.trim();
+  const searching = query !== '';
+  const setQuery = (next: string) => {
+    setTyped(next);
+    setOnlyChanged(false);
+    setResettingAll(false);
+  };
+  const showChanged = (reset: boolean) => {
+    setTyped('');
+    setOnlyChanged(true);
+    setResettingAll(reset);
+  };
+  /** Every setting on the page by its own Reset, so what is listed is what is reset. */
+  const resetAll = async () => {
+    for (const button of content.current?.querySelectorAll<HTMLButtonElement>('.setting-row__reset') ?? []) {
+      button.click();
+      // A setting saved together with others reads what the last one left.
+      await new Promise((done) => setTimeout(done));
+    }
+    setResettingAll(false);
+    flash('Every setting is back to its default.');
+  };
   const content = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [nothingFound, setNothingFound] = useState(false);
@@ -253,11 +287,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
   // stood above the very row it said was missing.
   useLayoutEffect(() => {
     const root = content.current;
-    const check = () =>
+    const check = () => {
       setNothingFound(
         searching &&
           !root?.querySelector('.setting-row, .setting-group[data-matched]')
       );
+      setChangedCount(root?.querySelectorAll('.setting-row__reset').length ?? 0);
+    };
     check();
     if (!searching || !root) return undefined;
     const observer = new MutationObserver(check);
@@ -371,7 +407,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
     ) : null;
 
   return (
-    <SettingsQueryProvider query={query.trim()}>
+    <SettingsQueryProvider query={query} explain={!unexplained}>
     <div ref={root} className={`settings${searching ? ' settings--searching' : ''}`}>
       <div className="settings__layout">
         {/*
@@ -390,8 +426,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             label="Find a setting"
             placeholder="Find a setting"
             shortcut="Ctrl F"
-            value={query}
+            value={typed}
             onChange={setQuery}
+          />
+          <Menu
+            label="Settings options"
+            items={[
+              { label: 'Only what I changed', onSelect: () => showChanged(false) },
+              { label: 'Explain every setting', checked: !unexplained, onSelect: toggleExplained },
+              { label: 'Reset everything…', separatorBefore: true, onSelect: () => showChanged(true) },
+            ]}
+            trigger={(props) => (
+              <Button {...props} size="compact" variant="ambient" iconOnly icon={MoreHorizontal} aria-label="Settings options" />
+            )}
           />
 
           <div
@@ -430,19 +477,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
           aria-labelledby={searching ? undefined : `settings-tab-${tab}`}
           className="settings__content"
         >
-      {searching ? (
+      {onlyChanged ? (
+        <div className="settings__changed" role="status">
+          <span>
+            <strong>
+              {changedCount === 0
+                ? 'Nothing changed: every setting is at its default.'
+                : resettingAll
+                  ? `Reset ${changedCount === 1 ? 'this setting' : `these ${changedCount} settings`}?`
+                  : `Only what I changed: ${changedCount} ${changedCount === 1 ? 'setting' : 'settings'}`}
+            </strong>{' '}
+            {resettingAll && changedCount > 0 && 'Your library, history and extensions stay as they are.'}
+          </span>
+          {resettingAll && changedCount > 0 && (
+            <Button size="compact" variant="destructive" onClick={() => void resetAll()}>
+              Reset all
+            </Button>
+          )}
+          <Button size="compact" onClick={() => setQuery('')}>
+            {resettingAll && changedCount > 0 ? 'Cancel' : 'Show all'}
+          </Button>
+        </div>
+      ) : searching ? (
         <p className="settings__find-note" role="status">
           {nothingFound ? null : (
             <>
-              Settings matching <strong>“{query.trim()}”</strong>, by page.
+              Settings matching <strong>“{query}”</strong>, by page.
             </>
           )}
         </p>
       ) : null}
-      {nothingFound ? (
+      {nothingFound && !onlyChanged ? (
         <div className="settings__find-empty" role="status">
           <SearchX size={22} aria-hidden />
-          <strong>Nothing matches “{query.trim()}”.</strong>
+          <strong>Nothing matches “{query}”.</strong>
           <span>Try another word, such as “subtitle size”, “download folder” or “blocked sites”.</span>
           <Button size="compact" onClick={() => setQuery('')}>
             Clear the search
@@ -495,16 +563,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
         <SettingGroup title="Downloading" keywords="downloads offline save">
           <SettingRow
             label="Download folder"
+            onReset={!downloadDirIsDefault && (() => void handleSelectDirectory(true))}
             description={downloadDirIsDefault ? 'Where new downloads are saved. This is the default folder.' : 'Where new downloads are saved.'}
             note={downloadDir || undefined}
             keywords="downloads folder location path directory save open"
             hint="Existing downloads stay where they are; this only affects new ones."
           >
-            {!downloadDirIsDefault && (
-              <Button size="compact" variant="ambient" onClick={() => void handleSelectDirectory(true)}>
-                Use default
-              </Button>
-            )}
             <Button
               size="compact"
               variant="ambient"
@@ -519,6 +583,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
 
           <SettingRow
             label="When you press Download"
+            onReset={confirmDownloads !== 'immediate' && (() => void handleChangeConfirmPreference('immediate'))}
             description="Start straight away, or first see the size, language and where it will be saved."
             keywords="confirm ask before downloading"
             hint={
@@ -545,6 +610,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
 
           <SettingRow
             label="Downloads at once"
+            onReset={downloadsAtOnce !== null && downloadsAtOnce !== DEFAULT_DOWNLOAD_CONCURRENCY && (() => void handleChangeDownloadsAtOnce(DEFAULT_DOWNLOAD_CONCURRENCY))}
             description="How many files download at the same time. The rest wait their turn."
             keywords="parallel concurrent simultaneous queue one by one series episodes"
             hint="Also set from a series' Download episodes panel. One at a time finishes each episode sooner; more at once can be faster overall on a quick connection."
@@ -565,6 +631,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
 
           <SettingRow
             label="When you remove a download"
+            onReset={deletePreference !== 'ask' && (() => void handleChangeDeletePreference('ask'))}
             description="Removing it from the list can also delete the file from your computer."
             keywords="delete behaviour file keep"
             hint={
@@ -679,6 +746,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
           >
             <SettingRow
               label="Show technical details"
+              onReset={mode === 'developer' && (() => setMode('standard'))}
               description="Adds diagnostics, logs and source details across the app. Nothing is switched off either way."
               keywords="developer mode"
               hint={
@@ -712,6 +780,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             )}
             <SettingRow
               label="Live streaming sources"
+              onReset={!useLiveStreams && (() => changeLiveStreams(true))}
               level="advanced"
               description="Off replaces every real source with offline demo videos."
               keywords="demo offline developers testing"
@@ -719,10 +788,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             >
               <Switch
                 checked={useLiveStreams}
-                onChange={(checked) => {
-                  setUseLiveStreams(checked);
-                  void window.cloudstream?.setSetting('use_live_streaming_sources', checked);
-                }}
+                onChange={changeLiveStreams}
                 label="Live streaming sources"
               />
             </SettingRow>

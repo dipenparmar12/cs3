@@ -223,6 +223,11 @@ export const PlayerSettings: React.FC = () => {
     }
   };
 
+  const changeControlLayout = (layout: PlayerControlLayout) => {
+    setControlLayout(layout);
+    void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
+  };
+
   const handleChangeDefaultAspect = async (val: string) => {
     setDefaultAspect(val);
     await window.cloudstream?.setSetting('default_aspect_ratio', val);
@@ -259,6 +264,7 @@ export const PlayerSettings: React.FC = () => {
       <SettingGroup title="When a video starts" keywords="playback defaults">
         <SettingRow
           label="Picture fit"
+          onReset={defaultAspect !== AspectRatioMode.Fit && (() => void handleChangeDefaultAspect(AspectRatioMode.Fit))}
           description="How the picture fills the player."
           keywords="default video scaling aspect ratio zoom stretch"
         >
@@ -273,6 +279,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Playback speed"
+          onReset={defaultSpeed !== '1' && (() => void handleChangeDefaultSpeed('1'))}
           description="The speed every video starts at."
           keywords="default playback speed"
         >
@@ -290,17 +297,14 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Player controls"
+          onReset={controlLayout !== 'overlay' && (() => changeControlLayout('overlay'))}
           description="Over the picture, or in their own bars above and below it."
           keywords="player control layout overlay dedicated"
         >
           <ChoiceCards<string>
             label="Player controls"
             value={controlLayout}
-            onChange={(value) => {
-              const layout = value === 'dedicated' ? 'dedicated' : 'overlay';
-              setControlLayout(layout);
-              void window.cloudstream?.setSetting(PLAYER_CONTROL_LAYOUT_KEY, layout);
-            }}
+            onChange={(value) => changeControlLayout(value === 'dedicated' ? 'dedicated' : 'overlay')}
             options={[
               { value: 'overlay', label: 'Over the picture', icon: <Layers size={18} /> },
               { value: 'dedicated', label: 'In their own bars', icon: <Rows3 size={18} /> },
@@ -310,6 +314,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Mouse wheel over the video"
+          onReset={wheelAction !== 'volume' && (() => void saveFloating({ wheelAction: 'volume' }))}
           description="What scrolling does while the pointer is on the picture."
           keywords="scrolling scroll action volume seek"
           hint="Scrolling changes the volume by 5% a step, or skips back and forward through the video."
@@ -327,6 +332,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Volume when a video starts"
+          onReset={startVolume !== 'last' && (() => void saveFloating({ startVolume: 'last' }))}
           description="Start at the volume you left the last video on, or start every video muted."
           keywords="volume start startup muted mute remember last level sound"
           hint="Muted keeps your last volume, so unmuting brings it back."
@@ -350,6 +356,7 @@ export const PlayerSettings: React.FC = () => {
       >
         <SettingRow
           label="Subtitles button"
+          onReset={!showSubtitlesControl && (() => void handleToggleSubtitles(true))}
           description="Pick, search for and sync subtitles."
           keywords="subtitles selector"
         >
@@ -362,6 +369,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Speed button"
+          onReset={showSpeedControl && (() => void handleToggleSpeed(false))}
           description="Watch slower or faster, from 0.5× to 2×."
           keywords="playback speed selector"
         >
@@ -374,6 +382,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Picture and layout"
+          onReset={showAspectControl && (() => void handleToggleAspect(false))}
           description="Change how the picture fits and where the controls sit while watching."
           keywords="display settings menu aspect ratio scaling"
         >
@@ -393,6 +402,7 @@ export const PlayerSettings: React.FC = () => {
       >
         <SettingRow
           label="When you minimise the player"
+          onReset={floatingMode !== 'mini' && (() => void saveFloating({ floatingMode: 'mini' }))}
           description="Where the video goes when you shrink the player to do something else."
           hint={
             <>
@@ -417,6 +427,7 @@ export const PlayerSettings: React.FC = () => {
         {floatingMode === 'mini' && (
           <SettingRow
             label="Float above other apps while you are away"
+            onReset={!floatWhenAway && (() => void saveFloating({ floatWhenAway: true }))}
             description="Keeps the small window in view when you switch to another app."
             hint={
               <>
@@ -436,6 +447,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Keep CloudStream above other windows"
+          onReset={alwaysOnTop && (() => void saveFloating({ alwaysOnTop: false }))}
           description="Pins the app on top while the player is minimised, until you close the player."
           hint="Works for every kind of video, because it moves the window rather than the picture. It switches itself off when you close the player, so the window never stays pinned by accident."
         >
@@ -448,6 +460,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="When the picture is hidden"
+          onReset={backgroundPlayback !== 'continue' && (() => void saveFloating({ backgroundPlayback: 'continue' }))}
           level="advanced"
           description="Keep playing, play sound only, or pause until you come back."
           keywords="background audio only pause"
@@ -522,6 +535,7 @@ export const PlayerSettings: React.FC = () => {
 
         <SettingRow
           label="Use the high-performance player"
+          onReset={nativePolicy !== 'auto' && (() => void handleChangeNativePolicy('auto'))}
           description="Which videos it takes over from the built-in player."
           unavailable={nativeAvailable === false && 'Available once it is installed.'}
           note={engineStatus}
@@ -583,18 +597,20 @@ const OpenElsewhereButtonRow: React.FC = () => {
       ?.getSetting('player_show_native_player_btn', 'false')
       .then((value) => setShowNativeButton(value === 'true'));
   }, []);
+  const change = (shown: boolean) => {
+    setShowNativeButton(shown);
+    void window.cloudstream?.setSetting('player_show_native_player_btn', shown);
+  };
   return (
     <SettingRow
       label="Open in another player"
+      onReset={showNativeButton && (() => change(false))}
       description="Sends the video to VLC or another player on this computer."
       keywords="button to open in another app native player external vlc"
     >
       <Switch
         checked={showNativeButton}
-        onChange={(checked) => {
-          setShowNativeButton(checked);
-          void window.cloudstream?.setSetting('player_show_native_player_btn', checked);
-        }}
+        onChange={change}
         label="Open in another player button"
       />
     </SettingRow>

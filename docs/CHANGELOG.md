@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `20:40` **feat(settings)** : a dot on what you changed, Reset for one setting, and a `...` menu: Only what I changed, Explain every setting, Reset everything (asks first)
 - `20:31` **feat(settings)** : one plain name for each setting, old names still found; Look, Finding videos, Downloads and Back up and restore take in the groups that repeated them
 - `20:28` **feat(extensions)** : Internet Archive is off until the viewer turns it on, like YouTube, Dailymotion, PeerTube and Twitch; a saved title from it names the switch
 - `20:26` **fix(trailers)** : trailers play to the end: from YouTube's HLS ladder, since its separate files answer 403 partway; in the original language, not a dub

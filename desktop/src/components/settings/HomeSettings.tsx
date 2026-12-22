@@ -7,6 +7,7 @@ import { useReveal } from '../../utils/ExperienceModeContext';
 import { Button, Input, Select, Switch } from '../ui';
 import { profileStorage } from '../../utils/profileStorage';
 import { HERO_CHANGED_EVENT, readHeroHidden, writeHeroHidden } from '../../utils/homeHero';
+import { MetadataSource } from '../../types/metadata';
 
 /**
  * Where the home screen's catalogue comes from, and whether it works.
@@ -103,6 +104,17 @@ export const HomeSettings: React.FC = () => {
     setMessage({ text, bad });
   };
 
+  const changeContinueWatching = async (shown: boolean) => {
+    const response = await window.cloudstream?.setContinueWatchingEnabled?.(shown);
+    if (response?.ok) setContinueWatching(response.enabled);
+  };
+
+  const changeHero = (shown: boolean) => {
+    setHeroShown(shown);
+    writeHeroHidden(profileStorage, !shown);
+    window.dispatchEvent(new Event(HERO_CHANGED_EVENT));
+  };
+
   const choose = async (id: string) => {
     const response = await window.cloudstream?.selectHomeProvider?.(id);
     if (response?.ok) {
@@ -129,6 +141,7 @@ export const HomeSettings: React.FC = () => {
     <>
       <SettingRow
         label="Continue watching"
+        onReset={!continueWatching && (() => void changeContinueWatching(true))}
         description="Top of Home: what you were watching."
         keywords="show continue watching row resume"
         hint={
@@ -149,6 +162,7 @@ export const HomeSettings: React.FC = () => {
 
       <SettingRow
         label="Trending banner"
+        onReset={!heroShown && (() => changeHero(true))}
         description="Top of Home: popular titles in turn, with Surprise me."
         keywords="home banner hero trending now featured carousel surprise random dismiss hide"
         hint={
@@ -157,11 +171,7 @@ export const HomeSettings: React.FC = () => {
       >
         <Switch
           checked={heroShown}
-          onChange={(checked) => {
-            setHeroShown(checked);
-            writeHeroHidden(profileStorage, !checked);
-            window.dispatchEvent(new Event(HERO_CHANGED_EVENT));
-          }}
+          onChange={changeHero}
           label="Trending banner"
         />
       </SettingRow>
@@ -173,6 +183,7 @@ export const HomeSettings: React.FC = () => {
       */}
       <SettingRow
         label="What Home shows"
+        onReset={selected !== '' && selected !== MetadataSource.Cinemeta && (() => void choose(MetadataSource.Cinemeta))}
         description={current?.description ?? 'Which service fills Home.'}
         note={
           providers === null ? (

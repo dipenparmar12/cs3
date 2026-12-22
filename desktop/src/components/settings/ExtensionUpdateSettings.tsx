@@ -49,6 +49,7 @@ export const ExtensionUpdateSettings: React.FC = () => {
   return (
     <SettingRow
       label="Extension updates at once"
+      onReset={atOnce !== null && atOnce !== DEFAULT_JOB_CONCURRENCY && (() => void change(DEFAULT_JOB_CONCURRENCY))}
       description="How many extensions update at the same time. The rest wait their turn."
       keywords="parallel concurrent simultaneous concurrency queue one by one update install extensions plugins"
       hint={

@@ -741,6 +741,7 @@ export const UnifiedComponentManager: React.FC = () => {
 
       <SettingRow
         label="Use the app’s own copies"
+        onReset={preferBundled && !envOverride && (() => void handleTogglePreferBundled(false))}
         level="advanced"
         description="Normally the app uses tools already on your computer. Turn this on only if those are broken."
         note={envOverride ? 'Controlled by CS3_PREFER_BUNDLED in the environment.' : undefined}
@@ -756,6 +757,7 @@ export const UnifiedComponentManager: React.FC = () => {
 
       <SettingRow
         label="Remind me about missing tools"
+        onReset={reminderPrefs?.enabled === false && (() => void handleToggleReminders(true))}
         level="advanced"
         description="Shows a quiet reminder after a while if optional download or playback tools are still not installed. Never interrupts playback."
         keywords="reminder notification"
@@ -770,6 +772,7 @@ export const UnifiedComponentManager: React.FC = () => {
 
       <SettingRow
         label="Reminder frequency"
+        onReset={reminderPrefs !== null && reminderPrefs.intervalDays !== 7 && (() => void handleChangeReminderInterval(7))}
         level="advanced"
         description="How long to wait before recommending missing tools again."
         unavailable={!reminderPrefs?.enabled && 'Needs “Remind me about missing tools”.'}

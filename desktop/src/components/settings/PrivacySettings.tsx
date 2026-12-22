@@ -104,6 +104,7 @@ export const PrivacySettings: React.FC<{
         </SettingRow>
         <SettingRow
           label="Stay in Incognito next time"
+          onReset={settings?.rememberPreference === true && (() => update({ rememberPreference: false }))}
           description="Off means every launch starts in normal mode."
           keywords="start in incognito if I left it on remember"
         >
@@ -111,6 +112,7 @@ export const PrivacySettings: React.FC<{
         </SettingRow>
         <SettingRow
           label="Allow downloads"
+          onReset={settings?.allowDownloads === false && (() => update({ allowDownloads: true }))}
           level="advanced"
           description="Files you download in Incognito are kept afterwards."
           keywords="incognito downloads"
@@ -119,6 +121,7 @@ export const PrivacySettings: React.FC<{
         </SettingRow>
         <SettingRow
           label="Allow saving pages"
+          onReset={settings?.allowExplicitSaves === false && (() => update({ allowExplicitSaves: true }))}
           level="advanced"
           description="A page you save on purpose is kept; pages you only open are not."
           keywords="incognito saving pages bookmarks"

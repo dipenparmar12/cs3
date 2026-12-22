@@ -1060,7 +1060,7 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   z-index: 20;
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(200px, 260px);
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 260px) auto;
   align-items: center;
   gap: 0.3rem 1rem;
   margin-top: calc(-1 * var(--settings-viewport-pad));

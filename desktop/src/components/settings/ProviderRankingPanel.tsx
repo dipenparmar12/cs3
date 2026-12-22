@@ -128,6 +128,7 @@ export const ProviderRankingPanel: React.FC = () => {
       >
         <SettingRow
           label="Keep score of sources"
+          onReset={settings?.enabled === false && (() => void updateSettings({ enabled: true }))}
           description="Only counts: answered, how fast, whether it played. Stays on this computer."
           hint="No titles, no searches and no viewing history are recorded, and nothing is sent anywhere — this file never leaves your machine."
         >
@@ -139,6 +140,7 @@ export const ProviderRankingPanel: React.FC = () => {
         </SettingRow>
         <SettingRow
           label="Turn good sources back on"
+          onReset={settings?.autoEnableProven === true && (() => void updateSettings({ autoEnableProven: false }))}
           level="advanced"
           unavailable={!settings?.enabled && 'Needs “Keep score of sources”.'}
           description="Switches a source you turned off back on once it proves reliable."

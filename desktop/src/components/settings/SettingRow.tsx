@@ -1,13 +1,15 @@
 import React, { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { Button } from '../ui';
 import { InfoHint } from './InfoHint';
 import {
   offersMoreOptions,
   rowVisible,
+  useSettingsExplained,
   useSettingsQuery,
   type RowLevel,
 } from './SettingsLevelContext';
-import { matchesSettingQuery, matchRanges } from './settingsSearch';
+import { CHANGED_QUERY, matchesSettingQuery, matchRanges } from './settingsSearch';
 import { useSettingCollapse } from './useSettingCollapse';
 
 // The two contexts a group gives its rows. Private to this file: only
@@ -85,6 +87,11 @@ interface SettingRowProps {
    * a search still finds it, and shows this in place of the note.
    */
   unavailable?: string | false;
+  /**
+   * Puts this one setting back to its default. Given only while it differs from
+   * it: the row then carries a dot, and offers Reset when pointed at or focused.
+   */
+  onReset?: false | (() => void);
   /** Other words someone might search for this by. */
   keywords?: string;
 }
@@ -97,7 +104,8 @@ function rowMatches(query: string, props: Partial<SettingRowProps>): boolean {
     props.description,
     props.note,
     props.hint,
-    props.keywords
+    props.keywords,
+    props.onReset ? CHANGED_QUERY : ''
   );
 }
 
@@ -151,6 +159,14 @@ export const HintContent: React.FC<{ description?: React.ReactNode; hint?: React
   </>
 );
 
+/** Resets, and hands the keyboard to the setting's own control: the button is about to go. */
+function pressReset(event: React.MouseEvent<HTMLElement>, reset: () => void) {
+  event.currentTarget.parentElement
+    ?.querySelector<HTMLElement>(':is(button, select, input, [tabindex="0"]):not(.setting-row__reset, :disabled)')
+    ?.focus({ preventScroll: true });
+  reset();
+}
+
 /** A click on a setting's name works its switch, a target 20 px high otherwise. */
 function pressSwitch(event: React.MouseEvent<HTMLElement>) {
   event.currentTarget
@@ -160,9 +176,10 @@ function pressSwitch(event: React.MouseEvent<HTMLElement>) {
 }
 
 export const SettingRow: React.FC<SettingRowProps> = (props) => {
-  const { label, description, hint, children, stacked = false, level = 'basic', unavailable } = props;
+  const { label, description, hint, children, stacked = false, level = 'basic', unavailable, onReset } = props;
   const note = unavailable || props.note;
   const query = useSettingsQuery();
+  const explainAll = useSettingsExplained();
   const groupMatched = useContext(GroupMatchContext);
   const moreOpen = useFoldedRegistration(unavailable ? 'basic' : level);
   const visible = rowVisible(level, {
@@ -174,24 +191,38 @@ export const SettingRow: React.FC<SettingRowProps> = (props) => {
   if (!visible) return null;
   // A search result is read rather than scanned: there the description stays
   // in view, because it is often why the row matched.
-  const searching = query !== '';
-  const explains = Boolean(hint || (description && !searching));
+  const explained = explainAll || (query !== '' && query !== CHANGED_QUERY);
+  const explains = Boolean(hint || (description && !explained));
   return (
     <div className={`setting-row${stacked ? ' setting-row--stacked' : ''}`}>
       <div className="setting-row__label">
         {/* For the pointer only: the switch itself has the name and the keyboard. */}
         <span className="setting-row__title" onClick={pressSwitch}>
+          {onReset && <span className="setting-row__changed" role="img" aria-label="Changed" />}
           <MarkedLabel text={label} query={query} />
           {explains && (
             <InfoHint label={`About ${label}`}>
-              <HintContent description={searching ? undefined : description} hint={hint} />
+              <HintContent description={explained ? undefined : description} hint={hint} />
             </InfoHint>
           )}
         </span>
-        {description && searching && <span className="setting-row__description">{description}</span>}
+        {description && explained && <span className="setting-row__description">{description}</span>}
         {note && <span className="setting-row__note">{note}</span>}
       </div>
-      <div className="setting-row__control">{children}</div>
+      <div className="setting-row__control">
+        {onReset && (
+          <Button
+            size="compact"
+            variant="ambient"
+            className="setting-row__reset"
+            aria-label={`Reset ${label}`}
+            onClick={(event) => pressReset(event, onReset)}
+          >
+            Reset
+          </Button>
+        )}
+        {children}
+      </div>
     </div>
   );
 };
@@ -223,6 +254,7 @@ export const SettingFold: React.FC<{
   const groupMatched = useContext(GroupMatchContext);
   const [closed, toggle] = useSettingCollapse(`fold:${storageKey}`, true);
   const bodyId = useId();
+  const explained = useSettingsExplained();
   const matched = groupMatched || matchesSettingQuery(query, label, description, hint, keywords);
   if (searching && !matched) return rows ? <>{children}</> : null;
   return (
@@ -244,12 +276,13 @@ export const SettingFold: React.FC<{
               />
               <MarkedLabel text={label} query={query} />
             </button>
-            {hint || description ? (
+            {hint || (description && !explained) ? (
               <InfoHint label={`About ${label}`}>
-                <HintContent description={description} hint={hint} />
+                <HintContent description={explained ? undefined : description} hint={hint} />
               </InfoHint>
             ) : null}
           </span>
+          {description && explained && <span className="setting-row__description">{description}</span>}
         </div>
         {summary && <span className="setting-fold__summary">{summary}</span>}
         {action && <div className="setting-row__control">{action}</div>}

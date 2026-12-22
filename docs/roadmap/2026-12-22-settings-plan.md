@@ -313,5 +313,5 @@ At 1024×768 it is one column, the tabs take two lines, and the search stays bes
 ## 7. Not checked yet
 
 - A release build, where sharing and app updates may be available and more rows are usable.
-- Windows scaling at 125% and 150%, a real screen reader, touch.
+- A real screen reader, touch.
 - Whether 800 px suits translations; the app is in English only today.
