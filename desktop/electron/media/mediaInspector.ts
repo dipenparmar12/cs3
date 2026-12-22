@@ -163,6 +163,13 @@ const BITMAP_SUBTITLE_CODECS = new Set([
   'hdmv_pgs_subtitle', 'pgssub', 'dvd_subtitle', 'dvdsub', 'dvb_subtitle', 'dvbsub', 'xsub',
 ]);
 
+/**
+ * Asks our proxy to serve a Matroska file as one that cannot be sought. Its
+ * header names every track, yet ffprobe also reads the index at the end and
+ * comes back: three requests to the site for one look.
+ */
+export const FRONT_ONLY_HEADER = 'X-Cs3-Front-Only';
+
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
@@ -1223,7 +1230,7 @@ export class MediaInspector {
       currentProbeSize = PROBE_SIZE_PROGRESSIVE;
     }
 
-    let probeRun = await this.executeFfprobe(ffprobe, url, transport, currentProbeSize, { signal });
+    let probeRun = await this.executeFfprobe(ffprobe, url, transport, currentProbeSize, { signal, front: true });
     let meta = probeRun.rawOutput ? parseProbeOutput(probeRun.rawOutput) : null;
     let incomplete = isMetadataIncomplete(meta);
 
@@ -1306,7 +1313,7 @@ export class MediaInspector {
     url: string,
     transport: MediaTransport,
     probeSize: number,
-    { signal, extraArgs = [], singleAttemptMs }: { signal?: AbortSignal; extraArgs?: string[]; singleAttemptMs?: number },
+    { signal, extraArgs = [], singleAttemptMs, front }: { signal?: AbortSignal; extraArgs?: string[]; singleAttemptMs?: number; front?: boolean },
   ): Promise<{ ok: boolean; rawOutput: string | null; error?: string; timedOut: boolean; parseMs: number }> {
     const parseStart = Date.now();
     const argsFor = (sequential: boolean) => [
@@ -1319,6 +1326,8 @@ export class MediaInspector {
       ...(sequential ? ['-seekable', '0'] : []),
       ...extraArgs,
       ...(singleAttemptMs === undefined ? inputOptionsFor(url, transport) : []),
+      // Only our own proxy understands this, so only it is told.
+      ...(front && /^http:\/\/127\.0\.0\.1:\d+\/stream\//.test(url) ? ['-headers', `${FRONT_ONLY_HEADER}: 1\r\n`] : []),
       url,
     ];
     const timeoutMs = singleAttemptMs ?? currentProbeConfig.probeTimeoutMs;

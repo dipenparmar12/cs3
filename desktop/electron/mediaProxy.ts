@@ -55,6 +55,7 @@ import { describeError } from '../src/utils/errors.ts'
  */
 
 import { mayServeLocalFile } from './security/localFiles.ts'
+import { FRONT_ONLY_HEADER } from './media/mediaInspector.ts'
 
 /** The path with links and junctions resolved, or as given when it does not exist (yet). */
 function realPathOf(p: string): string {
@@ -1605,7 +1606,18 @@ export class MediaProxy {
         }
       }
 
-      res.writeHead(upstream.status, headers)
+      let status = upstream.status
+      if (req.headers[FRONT_ONLY_HEADER.toLowerCase()] && status === 206 && requestedOffset === 0) {
+        const peeked = await bufferHead(body, 4)
+        body = peeked.body
+        // Matroska only: an MP4 may keep its track list at the end.
+        if (Buffer.from(peeked.head).toString('hex') === '1a45dfa3') {
+          status = 200
+          delete headers['content-range']
+          headers['Accept-Ranges'] = 'none'
+        }
+      }
+      res.writeHead(status, headers)
 
       await this.stream(
         new Response(body, { status: upstream.status, headers: upstream.headers }),
