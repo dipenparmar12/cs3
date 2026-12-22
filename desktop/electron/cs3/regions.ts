@@ -126,7 +126,7 @@ export function regionalLanguages(selection: readonly RegionId[]): string[] {
  * `uk` reads as English: in this corpus it is how the UK repositories tag
  * British English (44 of 44 extensions read on 2026-12-19), not Ukrainian.
  */
-const LANGUAGE_ALIASES: Record<string, string> = {
+export const LANGUAGE_ALIASES: Record<string, string> = {
   eng: 'en', english: 'en', uk: 'en', gb: 'en', us: 'en',
   hin: 'hi', hindi: 'hi', hidhi: 'hi', tamil: 'ta', tam: 'ta', telugu: 'te', tel: 'te',
   malayalam: 'ml', mal: 'ml', kannada: 'kn', kan: 'kn', bengali: 'bn', bangla: 'bn', ben: 'bn',

@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `01:02` **feat(library)** : one film saved from several providers is one card, with every language and quality to pick from; the player's Save menu lists them all.
 - `00:57` **feat(live)** : Live TV & radio is a beta: off until you say yes, asked once, with a switch in Settings → General.
 
 ## 2026-12-22
