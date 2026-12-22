@@ -55,6 +55,7 @@ import {
   findChannel,
   joinChannels,
   languageOf,
+  parseQuality,
   type ChannelRow,
   type RawChannel,
   type RawFeed,
@@ -281,21 +282,13 @@ export class IptvOrgProvider implements NativeProvider {
         quality: parseQuality(stream.quality),
         // Nearly every iptv-org stream is HLS; the few that are not are
         // progressive and the engine classifies from the body regardless.
-        linkType: stream.url!.includes('.m3u8') ? ('M3U8' as const) : ('VIDEO' as const),
+        linkType: stream.url!.includes('.m3u8') ? 'M3U8' : stream.url!.includes('.mpd') ? 'DASH' : 'VIDEO',
         // Only attach headers when the dataset actually supplied them —
         // an empty map would push 94% of these through the proxy for nothing.
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
       };
     });
   }
-}
-
-/** `1080p`, `720p`, `480i`… to the vertical resolution the ranker sorts on. */
-export function parseQuality(quality: string | null | undefined): number {
-  if (!quality) return 0;
-  const match = String(quality).match(/(\d{3,4})\s*[pi]?/i);
-  const n = match ? Number(match[1]) : 0;
-  return Number.isFinite(n) ? n : 0;
 }
 
 export { SECTIONS as IPTV_SECTIONS };

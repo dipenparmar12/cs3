@@ -3020,7 +3020,9 @@ export class ContentService {
             ...release,
             resolution: (link.quality || release.resolution) as ParsedRelease['resolution'],
           },
-          score: link.quality || 0,
+          // A channel's streams come with the ones that open from anywhere first,
+          // which a sharper one that does not must not overtake.
+          score: provider.liveKinds ? links.length - index : link.quality || 0,
           scoreReasons: [`Supplied directly by ${provider.name}`, describeLinkShape(link)],
           fileIndex: index,
         } satisfies TorrentResult;

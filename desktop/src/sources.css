@@ -2839,6 +2839,14 @@
 
 .player__buttons { position: relative; display: flex; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
 .player__time { font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* Sound with no picture: a station's or an album's own, and its name. */
+.player__sound {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1rem; padding: 1rem; color: #fff; pointer-events: none;
+}
+.player__sound img { width: min(30vh, 40%); max-height: 45%; border-radius: 10px; object-fit: contain; }
+.player__sound p { max-width: 80%; margin: 0; font-size: 1.1rem; text-align: center; }
+.player--mini .player__sound p { display: none; }
 .player__live { display: inline-flex; align-items: center; gap: 0.6rem; }
 .player__live-mark { display: inline-flex; align-items: center; gap: 0.4rem; color: #fff; }
 .player__live-mark::before { content: ''; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--danger, #ef4444); }
