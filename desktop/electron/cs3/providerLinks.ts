@@ -155,6 +155,20 @@ export function mapProviderLink(
 }
 
 /**
+ * Links with no address are not links. This happens when an extractor
+ * half-succeeds — it built the result object and failed to fill it — and it
+ * used to reach the player as a source that could never load.
+ *
+ * A playlist link is the one exception, and it is not a special case so much
+ * as a different shape: `ExtractorLinkPlayList` carries no top-level URL at
+ * all, because the parts *are* the address. Judging it by `link.url` alone
+ * discarded every multi-part title as malformed.
+ */
+export function hasAddress(link: ExtractorLink): boolean {
+  return /^https?:\/\//i.test(link.url) || link.url.startsWith('magnet:') || (link.playlist?.length ?? 0) > 0;
+}
+
+/**
  * Whether this link is a torrent rather than an HTTP stream.
  *
  * `ExtractorLinkType.TORRENT` and `MAGNET` are ordinary results on Android —

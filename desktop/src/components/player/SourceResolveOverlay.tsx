@@ -108,6 +108,11 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   onBack,
 }) => {
   const isDeveloper = useIsDeveloper();
+  const stage = {
+    restoring,
+    asked: totalIndexers,
+    asking: lastIndexerName?.startsWith('Asking ') ? lastIndexerName : undefined,
+  };
   const coverage = searchDone && providerCoverage(walk);
   const expansion = searchDone && (
     <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
@@ -152,8 +157,11 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
     return (
       <div className="player__overlay player__overlay--simple">
         {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
-        <p>{stageLabel(phase, sources.length, false, { tried, restoring, searched })}</p>
-        <span className="muted">{heading}</span>
+        <p>{stageLabel(phase, sources.length, false, { ...stage, tried })}</p>
+        <span className="muted">
+          {heading}
+          {phase === 'starting' && tried === 0 && sources.length > 0 && ` · ${sources.length} link${sources.length === 1 ? '' : 's'}`}
+        </span>
         {refreshingOrigin ? (
           // The provider that played before is asked first: say so, because a
           // known source being refreshed is not "searching" and not stuck.
@@ -172,7 +180,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
               : 'Looking for alternative sources…'}
           </span>
         ) : null}
-        {phase === 'searching' && totalIndexers > 0 && !searchDone && (
+        {phase === 'searching' && totalIndexers > 1 && !searchDone && (
           // The climbing count is what says the app is working rather than stuck.
           <span className="muted">Checked {searched} of {totalIndexers} places</span>
         )}
@@ -239,7 +247,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
     <div className="player__overlay">
       {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
 
-      <p>{stageLabel(phase, sources.length, true, { restoring, searched })}</p>
+      <p>{stageLabel(phase, sources.length, true, stage)}</p>
       {refreshingOrigin && <span className="muted"><RefreshCw size={12} /> Refreshing {refreshingOrigin}…</span>}
 
       <span className="muted">

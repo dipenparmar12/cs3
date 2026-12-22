@@ -12,16 +12,17 @@
  * the same fact at a coarser grain.
  *
  * Two stages of the recovery spec (section 9) are named here too: the saved
- * sources are read before any provider is asked, and a resume starts the
- * release that played last time before anything else.
+ * sources are read before any provider is asked (`asked` is 0 until then), and
+ * a resume starts the release that played last time before anything else. When
+ * one provider is asked, `asking` names it: "Asking <provider>".
  */
 export function stageLabel(
   phase: 'searching' | 'starting',
   sourceCount: number,
   isDeveloper: boolean,
-  options: { tried?: number; restoring?: boolean; searched?: number } = {}
+  options: { tried?: number; restoring?: boolean; asked?: number; asking?: string } = {}
 ): string {
-  const { tried = 0, restoring = false, searched } = options;
+  const { tried = 0, restoring = false, asked, asking } = options;
   if (phase === 'starting') {
     if (restoring && tried === 0) {
       return isDeveloper ? 'Restoring previously played source…' : 'Starting where you left off…';
@@ -38,7 +39,7 @@ export function stageLabel(
       ? `${sourceCount} source${sourceCount === 1 ? '' : 's'} found`
       : `${sourceCount} link${sourceCount === 1 ? '' : 's'} found`;
   }
-  // Before the first provider answers, the saved sources are what is being read.
-  if (searched === 0) return isDeveloper ? 'Checking cached sources…' : 'Checking saved links…';
+  if (asking) return `${asking}…`;
+  if (asked === 0) return isDeveloper ? 'Checking cached sources…' : 'Checking saved links…';
   return isDeveloper ? 'Searching for sources…' : 'Finding links…';
 }

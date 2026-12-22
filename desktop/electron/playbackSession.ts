@@ -53,6 +53,12 @@ const MAX_AUTO_ADVANCES = 2;
 // run that has found good sources keeps going until the list is used up, so
 // the cap only bounds searches that keep coming back empty-handed.
 const MAX_AUTO_RECOVERIES = 4;
+/**
+ * How long a first link waits for a better one, from when the site gave it. One
+ * of the preferred quality starts at once: a site gives its first after about a
+ * second, and its last up to a minute later.
+ */
+const BETTER_LINK_WAIT_MS = 2_000;
 /** Providers with stale rows asked, at most, before a session reports failure. */
 const MAX_STALE_RECOVERY_PROVIDERS = 3;
 
@@ -532,6 +538,12 @@ export class PlaybackSessionManager {
           excludeHashes: [...session.unplayable],
         }
       : saved ? { ...session.request, onlyOrigin: session.resume?.origin } : session.request;
+    let betterLink: NodeJS.Timeout | undefined;
+    // Also after "Stop search", which keeps what was found.
+    const startBest = () => {
+      if (session.disposed || session.started || session.discovery !== controller) return;
+      void this.beginStream(session, this.preferResumed(session, this.nextCandidates(session)));
+    };
     try {
       const response = await this.content.getSources(
         request,
@@ -554,11 +566,14 @@ export class PlaybackSessionManager {
           // not started: that provider gets the first attempt (#80).
           if (options.autoStartWhenDone && !session.started && !progress.provisional) {
             if (this.startResumedRelease(session)) return;
-            // Start playback as soon as the first usable candidates arrive
-            // instead of waiting for every slower provider to finish; discovery
-            // continues in the background so more sources appear live.
+            // Start playback as soon as a good candidate arrives instead of
+            // waiting for every slower provider to finish; discovery continues
+            // in the background so more sources appear live.
             if (!saved && !session.resume?.sameRelease && untried.length > 0) {
-              void this.beginStream(session, this.preferResumed(session, untried));
+              const wanted = this.content.getPreferences().preferredResolution;
+              const waited = Date.now() - (progress.firstAt ?? Date.now());
+              if ((untried[0].parsed?.resolution ?? 0) >= wanted || waited >= BETTER_LINK_WAIT_MS) startBest();
+              else betterLink ??= setTimeout(startBest, BETTER_LINK_WAIT_MS - waited);
             }
           }
         },
@@ -1212,9 +1227,15 @@ export class PlaybackSessionManager {
     if (session.sourceStates.get(infoHash)?.state === 'played') return;
     const source = session.sources.find((row) => row.infoHash === infoHash);
     if (!source) return;
-    if (session.automatic && !session.searchDone) this.pauseDiscovery(session);
     session.sourceStates.set(infoHash, { state: 'played' });
     const { mediaUrl, season, episode } = session.request;
+    if (!session.searchDone) {
+      // What a search finds is saved when it ends, and the mark below is made on a saved row.
+      this.content.getCache().write(mediaUrl, [source], season, episode);
+      // Other providers need not be asked any more. The one site this title was
+      // opened from is let finish: its other links are what the list offers.
+      if (session.automatic && session.totalIndexers > 1) this.pauseDiscovery(session);
+    }
     this.content.getCache().recordSuccess(mediaUrl, infoHash, season, episode);
     this.content.confirmPlayback(source, session.startedAt ? Date.now() - session.startedAt : 0);
     this.emit(session);

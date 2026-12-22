@@ -238,6 +238,8 @@ export interface SearchProgress {
    * the opened provider gets the first attempt.
    */
   provisional?: boolean;
+  /** When the first of these links came, while one site gives them one by one. */
+  firstAt?: number;
 }
 
 export class IndexerRegistry {

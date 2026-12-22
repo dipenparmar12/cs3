@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 
 /**
  * The JVM sidecar's entry point: a line-delimited JSON-RPC server over stdio.
@@ -167,7 +168,7 @@ public final class Main {
         long timeout = params.get("timeoutMs") instanceof Number n
                 ? n.longValue() : DEFAULT_TIMEOUT_MS;
 
-        RpcLanes.Submitted<Map<String, Object>> call = lanes.submit(method, () -> dispatch(method, params));
+        RpcLanes.Submitted<Map<String, Object>> call = lanes.submit(method, () -> dispatch(id, method, params));
         Future<Map<String, Object>> future = call.future;
         waiters.execute(() -> {
             Map<String, Object> reply = new LinkedHashMap<>();
@@ -286,7 +287,7 @@ public final class Main {
         return "PLUGIN_ERROR";
     }
 
-    private Map<String, Object> dispatch(String method, Map<String, Object> params) throws Exception {
+    private Map<String, Object> dispatch(Object id, String method, Map<String, Object> params) throws Exception {
         return switch (method) {
             case "ping" -> Map.of(
                     "pong", true,
@@ -374,8 +375,13 @@ public final class Main {
             case "providerLoad" -> Map.of("json", host.loadFromProvider(
                     str(params, "provider"), str(params, "url"), timeoutFor(params)));
 
-            case "providerLoadLinks" -> Map.of("json", host.loadLinksFromProvider(
-                    str(params, "provider"), str(params, "data"), timeoutFor(params)));
+            // `stream`: each link also goes out by itself, as {"partOf": id, "json": link}, before the reply.
+            case "providerLoadLinks" -> {
+                Consumer<String> onLink = Boolean.TRUE.equals(params.get("stream"))
+                        ? link -> emit(Map.of("partOf", id, "json", link)) : null;
+                yield Map.of("json", host.loadLinksFromProvider(
+                        str(params, "provider"), str(params, "data"), timeoutFor(params), onLink));
+            }
 
             case "providerMainPageSections" -> Map.of("json",
                     host.mainPageSectionsFromProvider(str(params, "provider")));

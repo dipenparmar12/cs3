@@ -76,8 +76,9 @@ function content(options: { widened?: boolean; refreshAnswer?: () => TorrentResu
       offered.push(tried.map((c) => c.infoHash!));
       return { handle: { infoHash: tried[0].infoHash!, url: 'http://127.0.0.1/x', files: [] }, source: tried[0], attempts: [] };
     },
+    getPreferences: () => ({ preferredResolution: 0 }),
     getEngine: () => ({ stopStream: async () => {} }),
-    getCache: () => ({ recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
+    getCache: () => ({ write: () => {}, recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
   } as unknown as ContentService;
   return { service, offered, refreshed };
 }
@@ -167,8 +168,9 @@ test("a viewer pick that fails to start at all also gets its provider's fresh li
       }
       return { handle: { infoHash: candidates[0].infoHash!, url: 'http://127.0.0.1/x', files: [] }, source: candidates[0], attempts: [] };
     },
+    getPreferences: () => ({ preferredResolution: 0 }),
     getEngine: () => ({ stopStream: async () => {} }),
-    getCache: () => ({ recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
+    getCache: () => ({ write: () => {}, recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
   } as unknown as ContentService;
   const manager = new PlaybackSessionManager(service);
   const id = play(manager);

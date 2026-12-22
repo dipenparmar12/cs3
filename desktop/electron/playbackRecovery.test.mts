@@ -102,8 +102,9 @@ function stubContent(scenario: Scenario) {
       }
       return { handle: { infoHash: winner.infoHash, url: 'http://127.0.0.1/x', files: [] }, source: winner, attempts: [] };
     },
+    getPreferences: () => ({ preferredResolution: 0 }),
     getEngine: () => ({ stopStream: async () => {} }),
-    getCache: () => ({ recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
+    getCache: () => ({ write: () => {}, recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
     clearCachedOrigin: () => {},
     confirmPlayback: () => {},
   } as unknown as ContentService;

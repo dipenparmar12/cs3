@@ -12,9 +12,11 @@ const tests: Array<[string, () => void]> = [
   ['once it failed, the walk is counted instead', () => {
     assert.equal(stageLabel('starting', 3, false, { restoring: true, tried: 1 }), 'Trying link 2 of 3…');
   }],
-  ['the saved sources are read before any provider answers', () => {
-    assert.equal(stageLabel('searching', 0, true, { searched: 0 }), 'Checking cached sources…');
-    assert.equal(stageLabel('searching', 0, true, { searched: 2 }), 'Searching for sources…');
+  ['the saved sources are read before any provider is asked, and one that is asked is named', () => {
+    assert.equal(stageLabel('searching', 0, true, { asked: 0 }), 'Checking cached sources…');
+    assert.equal(stageLabel('searching', 0, true, { asked: 12 }), 'Searching for sources…');
+    assert.equal(stageLabel('searching', 0, false, { asked: 1, asking: 'Asking Studio' }), 'Asking Studio…');
+    assert.equal(stageLabel('searching', 3, false, { asked: 1, asking: 'Asking Studio' }), '3 links found');
     assert.equal(stageLabel('searching', 0, false), 'Finding links…');
   }],
   ['unchanged stages', () => {

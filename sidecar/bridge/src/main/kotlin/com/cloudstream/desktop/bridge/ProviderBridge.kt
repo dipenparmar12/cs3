@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkPlayList
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.PlayListItem
+import java.util.function.Consumer
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -177,9 +178,19 @@ object ProviderBridge {
      * boolean is recorded as `reportedSuccess` because a provider can return
      * false having already emitted usable links, and discarding those would
      * throw away a working stream.
+     *
+     * `onLink` gets each link the moment the site gives it. A site's first link
+     * comes after about a second, its last up to a minute later, and a call that
+     * runs out of time returns none of them.
      */
     @JvmStatic
-    fun loadLinks(provider: Any, data: String, timeoutMs: Long): String = guarded(timeoutMs) {
+    @JvmOverloads
+    fun loadLinks(
+        provider: Any,
+        data: String,
+        timeoutMs: Long,
+        onLink: Consumer<String>? = null,
+    ): String = guarded(timeoutMs) {
         val api = provider as MainAPI
         val links = mutableListOf<ExtractorLink>()
         val subtitles = mutableListOf<SubtitleFile>()
@@ -188,7 +199,11 @@ object ProviderBridge {
             data,
             false,
             { subtitle -> synchronized(subtitles) { subtitles += subtitle } },
-            { link -> synchronized(links) { links += link } }
+            { link ->
+                synchronized(links) { links += link }
+                // A listener's trouble is not the provider's: it must not end its search for more.
+                runCatching { onLink?.accept(encodeLink(link)) }
+            }
         )
 
         json {

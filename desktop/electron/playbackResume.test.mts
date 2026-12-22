@@ -60,8 +60,9 @@ function walkingContent(options: { widened?: boolean } = {}) {
       const winner = tried[0];
       return { handle: { infoHash: winner.infoHash!, url: 'http://127.0.0.1/x', files: [] }, source: winner, attempts: [] };
     },
+    getPreferences: () => ({ preferredResolution: 0 }),
     getEngine: () => ({ stopStream: async () => {} }),
-    getCache: () => ({ recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
+    getCache: () => ({ write: () => {}, recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
   } as unknown as ContentService;
   return { content, offered, settle: () => settle() };
 }
@@ -121,8 +122,9 @@ test('a saved link that turns out dead waits for the search, then starts the sam
       offered.push(candidates.map((c) => c.infoHash!));
       return { handle: { infoHash: candidates[0].infoHash!, url: 'http://127.0.0.1/x', files: [] }, source: candidates[0], attempts: [] };
     },
+    getPreferences: () => ({ preferredResolution: 0 }),
     getEngine: () => ({ stopStream: async () => {} }),
-    getCache: () => ({ recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
+    getCache: () => ({ write: () => {}, recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
   } as unknown as ContentService;
   const dead = { ...saved, infoHash: 'direct:saved-yesterday' } as TorrentResult;
   const manager = new PlaybackSessionManager(content);
@@ -147,8 +149,9 @@ test('when the list already holds the same release, a dead saved link moves to i
       offered.push(candidates.map((c) => c.infoHash!));
       return { handle: { infoHash: candidates[0].infoHash!, url: 'http://127.0.0.1/x', files: [] }, source: candidates[0], attempts: [] };
     },
+    getPreferences: () => ({ preferredResolution: 0 }),
     getEngine: () => ({ stopStream: async () => {} }),
-    getCache: () => ({ recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
+    getCache: () => ({ write: () => {}, recordSuccess: () => {}, recordFailure: () => {}, invalidate: () => {} }),
   } as unknown as ContentService;
   const dead = { ...saved, infoHash: 'direct:saved-yesterday' } as TorrentResult;
   const manager = new PlaybackSessionManager(content);

@@ -5754,7 +5754,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </span>
           </div>
         )}
-        {!isResolving && !showMini && sourceSession && !sourceSession.searchDone && (
+        {!isResolving && !showMini && sourceSession && !sourceSession.searchDone && sourceSession.totalIndexers > 1 && (
           <button
             type="button"
             className="player__discovery-pill"

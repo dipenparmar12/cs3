@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * Loads translated CloudStream plugins, reproducing Android's load sequence.
@@ -678,9 +679,12 @@ public final class PluginHost {
         return callBridge("load", requireProvider(providerName), url, timeoutMs);
     }
 
-    public String loadLinksFromProvider(String providerName, String data, long timeoutMs)
-            throws Exception {
-        return callBridge("loadLinks", requireProvider(providerName), data, timeoutMs);
+    /** {@code onLink} gets each link as the site gives it, in the form the answer lists them; may be null. */
+    public String loadLinksFromProvider(
+            String providerName, String data, long timeoutMs, Consumer<String> onLink) throws Exception {
+        Method m = bridge().getMethod(
+                "loadLinks", Object.class, String.class, long.class, Consumer.class);
+        return String.valueOf(m.invoke(null, requireProvider(providerName), data, timeoutMs, onLink));
     }
 
     /**

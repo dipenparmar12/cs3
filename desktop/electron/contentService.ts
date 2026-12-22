@@ -643,8 +643,13 @@ export class ContentService {
     const origin = this.linkOrigins.get(url);
     if (!origin) return undefined;
     return async () => {
-      const { links } = await this.plugins.loadLinksDetailed(origin.handle);
-      const fresh = pickRefreshedLink(origin, links);
+      // Taken the moment the site gives it: the picture stands still meanwhile.
+      const fresh = await new Promise<ReturnType<typeof pickRefreshedLink>>((resolve, reject) => {
+        const look = (links: ExtractorLink[]) => pickRefreshedLink(origin, links);
+        this.plugins
+          .loadLinksDetailed(origin.handle, { onLinks: (links) => { const link = look(links); if (link) resolve(link); } })
+          .then(({ links }) => resolve(look(links)), reject);
+      });
       if (!fresh) throw new Error('The provider no longer offers this link.');
       this.linkOrigins.remember(fresh.url, origin);
       return fresh;
@@ -1349,7 +1354,7 @@ export class ContentService {
    */
   private inFlightSources = new SharedDiscovery<SourceResponse, SearchProgress>();
   private readonly extractionSlots = new ProviderSlots(4);
-  private readonly extracting = new SharedDiscovery<{ sources: TorrentResult[]; diagnosis?: SourceDiagnosis }, never>();
+  private readonly extracting = new SharedDiscovery<{ sources: TorrentResult[]; diagnosis?: SourceDiagnosis }, { sources: TorrentResult[]; firstAt: number }>();
 
   public async getSources(
     request: SourceQuery,
@@ -1534,7 +1539,8 @@ export class ContentService {
 
     // Hash opaque provider handles. They can contain credentials and must never
     // appear in attempt history or diagnostics.
-    const identity = createHash('sha256').update(JSON.stringify([base, season, episode])).digest('hex');
+    const identityOf = (page: string) => createHash('sha256').update(JSON.stringify([page, season, episode])).digest('hex');
+    const identity = identityOf(base);
     const revision = (name: string) => this.plugins.providerRevision(name);
     const { answers, pages } = this.attempts.forDiscovery(identity, revision);
     const preferences = this.getPreferences();
@@ -1562,6 +1568,8 @@ export class ContentService {
      * Only a provider the viewer still has enabled and in scope counts.
      */
     const selectedProvider = origin && !request.onlyOrigin && (await providers()).includes(origin) ? origin : undefined;
+    /** What the cache has of a list that was cut short, for when asking for the rest gives nothing. */
+    let cutShort: (() => SourceResponse) | undefined;
     if (!options.bypassCache) {
       const peekBuckets = () => {
         const narrow = this.cache.peek(base, season, episode);
@@ -1629,6 +1637,9 @@ export class ContentService {
         const prior = selectedProvider ? answers.get(selectedProvider) : undefined;
         const askSelectedFirst = Boolean(selectedProvider) && requestedScope === 'origin' &&
           !sources.some(fromSelected) && (!prior || prior.outcome === 'sources');
+        // Its page was left, or the player closed, while it was still answering:
+        // what it gave by then is saved, but its answer never came to an end.
+        const unfinished = Boolean(selectedProvider) && requestedScope === 'origin' && !prior && sources.some(fromSelected);
         // The selected provider's own sources lead. Then evidence outranks
         // discovery order: what played last, then whatever has played before,
         // then the rest as they were ordered.
@@ -1643,39 +1654,44 @@ export class ContentService {
           .map((source) => (proven(source) > 0 ? { ...source, lifecycle: 'previously-played' as const } : source));
         sources.splice(0, sources.length, ...judged);
         sources.sort((a, b) => lead(b) - lead(a));
-        if (sources.length && askSelectedFirst) {
+        if (sources.length && (askSelectedFirst || unfinished)) {
           // The rows are listed now and the opened provider is asked behind
           // them: a source list that opens empty and spinning while usable
           // links sit in the cache is what made a Ready title look like it was
-          // searching from scratch. Provisional, so nothing starts from them
-          // before that provider has had its turn (#80).
+          // searching from scratch. Another provider's rows are provisional, so
+          // nothing starts from them before the opened one has had its turn (#80).
           onProgress?.({
             results: sources,
             settled: 0,
             totalRelevant: 1,
             lastIndexerName: `Asking ${selectedProvider}`,
             done: false,
-            provisional: true,
+            provisional: askSelectedFirst,
+            firstAt: 0,
           });
         }
         if (sources.length && !askSelectedFirst) {
           const hasBroad = broad.fresh.some((s) => seen.has(s.infoHash));
           const coverage = providerCoverage(eligible, answers);
+          const fromCache = (): SourceResponse => {
+            onProgress?.({ results: sources, settled: 1, totalRelevant: 1, lastIndexerName: 'Cached sources', done: true });
+            return {
+              sources, filtered: [], indexerOutcomes: [],
+              query: { title: request.titleOverride ?? '', season, episode },
+              scopeUsed: hasBroad ? 'all' : requestedScope,
+              fromCache: true,
+              widenedAutomatically: hasBroad && requestedScope === 'origin' && !narrow.fresh.some((s) => seen.has(s.infoHash)),
+              canWiden: !standalone && (coverage.remaining > 0 || (!hasBroad && eligibleIndexers.size > 0)),
+              walk: { ...coverage, asked: 0, stoppedBy: coverage.remaining ? 'verified' : 'finished' },
+            };
+          };
           // Refresh the rest in the background; the last provider that played
           // goes first. The next ask gets the new links.
           for (const name of (await staleProviders()).slice(0, 4)) {
             if (names.has(name)) this.refreshExpired(request, name, base, season, episode);
           }
-          onProgress?.({ results: sources, settled: 1, totalRelevant: 1, lastIndexerName: 'Cached sources', done: true });
-          return {
-            sources, filtered: [], indexerOutcomes: [],
-            query: { title: request.titleOverride ?? '', season, episode },
-            scopeUsed: hasBroad ? 'all' : requestedScope,
-            fromCache: true,
-            widenedAutomatically: hasBroad && requestedScope === 'origin' && !narrow.fresh.some((s) => seen.has(s.infoHash)),
-            canWiden: !standalone && (coverage.remaining > 0 || (!hasBroad && eligibleIndexers.size > 0)),
-            walk: { ...coverage, asked: 0, stoppedBy: coverage.remaining ? 'verified' : 'finished' },
-          };
+          if (!unfinished) return fromCache();
+          cutShort = fromCache;
         }
       }
     }
@@ -1782,11 +1798,19 @@ export class ContentService {
       // but a quick-play straight from a search row does not.
       const prior = answers.get(origin);
       const skip = !options.bypassCache && prior && prior.outcome !== 'sources';
+      const asking = (results: TorrentResult[], more: Partial<SearchProgress>) => onProgress?.({
+        results, settled: 0, totalRelevant: 1, lastIndexerName: `Asking ${origin}`, done: false, ...more,
+      });
+      if (!skip) asking([], { provisional: true });
       const { sources: raw, diagnosis } = skip
         ? { sources: [], diagnosis: undefined }
-        : await this.extensionSources(base, season, episode, options.signal);
+        : await this.extensionSources(base, season, episode, options.signal, (found, firstAt) => {
+          const results = found.filter(permitted);
+          if (results.length) asking(results, { firstAt });
+        });
       options.signal?.throwIfAborted();
       const sources = raw.filter(permitted);
+      if (!sources.length && cutShort) return cutShort();
       if (!skip && !['runtime-down', 'runtime-unavailable', 'cancelled'].includes(diagnosis?.kind ?? '')) {
         this.attempts.record([{
           work: canonicalKey(request.titleOverride ?? '', undefined), identity, provider: origin,
@@ -2138,14 +2162,9 @@ export class ContentService {
       let failure = error ? classifyFailure(error) : undefined;
       for (const candidate of candidates) {
         if (options.signal?.aborted) return;
-        try {
-          const res = await this.extensionSources(candidate.url, season, episode, options.signal);
-          if (options.signal?.aborted) return;
-          if (candidate.matched && (res.sources.length || !page)) page = reusablePage(name, candidate.url);
-          const kind = res.diagnosis?.kind;
-          if (kind && kind !== 'no-links' && kind !== 'links-unusable' && kind !== 'filtered-out') failure = kind;
+        const take = (found: TorrentResult[], whole = false) => {
           const before = hashes.size;
-          for (const source of res.sources) {
+          for (const source of found) {
             if (!permitted(source) || hashes.has(source.infoHash)) continue;
             hashes.add(source.infoHash);
             fromExtensions.push(source);
@@ -2154,12 +2173,20 @@ export class ContentService {
               languages.some((lang) => preferences.preferredLanguages.includes(lang));
             if (candidate.matched && languageFits) satisfactory = true;
           }
+          if (before !== hashes.size) report(whole || before === 0);
+        };
+        try {
+          const res = await this.extensionSources(candidate.url, season, episode, options.signal, (found) => take(found));
+          if (options.signal?.aborted) return;
+          if (candidate.matched && (res.sources.length || !page)) page = reusablePage(name, candidate.url);
+          const kind = res.diagnosis?.kind;
+          if (kind && kind !== 'no-links' && kind !== 'links-unusable' && kind !== 'filtered-out') failure = kind;
+          take(res.sources, true);
           produced ||= res.sources.length > 0;
           if (keepPerProvider && candidate.matched && candidate.url !== base) {
             const own = res.sources.filter(permitted);
             if (own.length) perProvider.set(candidate.url, [...(perProvider.get(candidate.url) ?? []), ...own]);
           }
-          if (before !== hashes.size) report(true);
         } catch (cause) {
           if (options.signal?.aborted) return;
           failure = classifyFailure(describeError(cause));
@@ -2177,9 +2204,12 @@ export class ContentService {
         detail: mismatch ? 'Answered with “' + wrong + '”' : failure,
       };
       answered.push(answer);
+      // The same whole answer, for when that provider's own page is opened.
+      for (const { url } of candidates) if (perProvider.has(url)) answered.push({ ...answer, identity: identityOf(url) });
       answers.set(name, { ...answer, at: Date.now() });
     };
 
+    report(true);
     const [outcome, walked] = await Promise.all([
       this.registry.search(
         indexerQuery,
@@ -2481,26 +2511,37 @@ export class ContentService {
    * Ordered by the quality the provider declared, descending, which is the only
    * signal available — there is no swarm health to weigh and no release name to
    * parse, so the ranker's usual inputs do not exist here.
+   *
+   * `onSources` gets what the provider has given so far while it is still asked,
+   * and when the first of it came.
    */
-  private extensionSources(url: string, season?: number, episode?: number, signal?: AbortSignal) {
+  private extensionSources(
+    url: string,
+    season?: number,
+    episode?: number,
+    signal?: AbortSignal,
+    onSources?: (sources: TorrentResult[], firstAt: number) => void
+  ) {
     signal?.throwIfAborted();
     const provider = parseExtensionUrl(url)?.provider;
     const revision = provider && this.plugins.providerRevision(provider);
     const key = JSON.stringify([currentProfileId(), isPrivateSession(), url, revision, season, episode]);
-    return this.extracting.run(key, '', () => true, (_, sharedSignal) =>
+    return this.extracting.run(key, '', () => true, (emit, sharedSignal) =>
       this.extractionSlots.run('links', async () => {
         sharedSignal.throwIfAborted();
-        const result = await this.extractLinks(url, season, episode, sharedSignal);
+        let firstAt: number | undefined;
+        const result = await this.extractLinks(url, season, episode, sharedSignal, (sources) => emit({ sources, firstAt: firstAt ??= Date.now() }));
         sharedSignal.throwIfAborted();
         return result;
-      }), { signal });
+      }), { signal, onProgress: (found) => onSources?.(found.sources, found.firstAt) });
   }
 
   private async extractLinks(
     url: string,
     season: number | undefined,
     episode: number | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    onSources: (sources: TorrentResult[]) => void
   ): Promise<{ sources: TorrentResult[]; diagnosis?: SourceDiagnosis }> {
     const resolved = await this.resolveExtensionTarget(url, season, episode);
     signal.throwIfAborted();
@@ -2536,14 +2577,21 @@ export class ContentService {
      * rather than as "the site has probably changed". Measured on three
      * providers in three sessions (BollyFlix, HDO, CineSimkl), all of which
      * went on to work on the retry immediately below.
+     *
+     * A film's page names its link address. Once the page has been read, as it
+     * has when its Play button is pressed, that address is used and nothing is
+     * guessed: each wrong guess was one more request to the site.
      */
-    const speculative = looksLikePageAddress(
+    const page = episode === undefined ? this.details.read(target) : null;
+    const named = page && !page.stale ? (page.detail as { dataUrl?: string }).dataUrl : undefined;
+    const speculative = !named && looksLikePageAddress(
       target.startsWith('cs3ext://') ? parseExtensionUrl(target)?.target ?? '' : target
     );
-    let attempt = await this.plugins.loadLinksDetailed(target, { speculative });
-    signal.throwIfAborted();
     // The handle that produced `links`, kept so an expired link can be asked for again.
-    let linksHandle = target;
+    let linksHandle = named ?? target;
+    const onLinks = (found: ExtractorLink[]) => onSources(this.sourcesFrom(found, linksHandle, providerName));
+    let attempt = await this.plugins.loadLinksDetailed(linksHandle, { speculative, onLinks });
+    signal.throwIfAborted();
     let links = attempt.links;
     let diagnosis = attempt.diagnosis;
 
@@ -2571,12 +2619,12 @@ export class ContentService {
         const detail = (await this.plugins.loadMedia(target)) as
           | (MetadataDetail & { dataUrl?: string })
           | null;
-        if (detail?.dataUrl && detail.dataUrl !== target) {
+        if (detail?.dataUrl && detail.dataUrl !== linksHandle) {
           // The retry's verdict replaces the first one: the first address was
           // never the playable handle, so its failure describes the wrong thing.
           signal.throwIfAborted();
-          attempt = await this.plugins.loadLinksDetailed(detail.dataUrl);
           linksHandle = detail.dataUrl;
+          attempt = await this.plugins.loadLinksDetailed(linksHandle, { onLinks });
           links = attempt.links;
           diagnosis = attempt.diagnosis;
         }
@@ -2586,6 +2634,12 @@ export class ContentService {
       }
     }
 
+    const sources = this.sourcesFrom(links, linksHandle, providerName);
+    return { sources, diagnosis: sources.length === 0 ? diagnosis : undefined };
+  }
+
+  /** One provider's links as rows of the source list, best quality first. */
+  private sourcesFrom(links: ExtractorLink[], linksHandle: string, providerName: string | undefined): TorrentResult[] {
     /**
      * A link becomes one source, except a playlist, which becomes one per part.
      *
@@ -2611,7 +2665,7 @@ export class ContentService {
       }));
     });
 
-    const sources = expanded
+    return expanded
       .map(({ link, address, part, parts }, index) => {
         const parsed = parseReleaseName(link.name || link.source || 'Stream');
         const torrent = isTorrentLink(link);
@@ -2714,8 +2768,6 @@ export class ContentService {
         } satisfies TorrentResult;
       })
       .sort((a, b) => b.score - a.score);
-
-    return { sources, diagnosis: sources.length === 0 ? diagnosis : undefined };
   }
 
   /**

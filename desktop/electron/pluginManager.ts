@@ -42,7 +42,9 @@ import { ProviderRegistryCache, type CachedProvider } from './cs3/providerRegist
 import { ColdLoads } from './cs3/coldLoads.ts';
 import { applySearchOrder } from './cs3/searchOrder.ts';
 import { classifyFailure, FAILURE_KIND_LABELS } from './cs3/failureTaxonomy';
-import { mapProviderLink } from './cs3/providerLinks';
+import { hasAddress, mapProviderLink } from './cs3/providerLinks';
+import { LinkCollector } from './cs3/linkCollector.ts';
+import { SharedDiscovery } from './sharedDiscovery.ts';
 import { placeArchive, samePath, sweepDisplaced } from './cs3/archivePlacement';
 import type { FailureKind } from '../src/types/analytics';
 import type {
@@ -4499,26 +4501,25 @@ export class PluginManager {
    *   Marked rather than skipped: the diagnosis is still produced and still
    *   returned, because when the retry *also* fails it is the only account of
    *   what the viewer asked for. What a guess must never do is move a score.
+   * @param options.onLinks
+   *   Gets the links found so far, while the site is still being asked.
    */
   public async loadLinksDetailed(
     url: string,
-    options: { speculative?: boolean } = {}
+    options: { speculative?: boolean; onLinks?: (links: ExtractorLink[]) => void } = {}
   ): Promise<{ links: ExtractorLink[]; diagnosis?: SourceDiagnosis }> {
     // One provider request per handle at a time (Content Validation PRD
     // Phase 4): the detail page's prefetch and a Play press, or two episodes'
     // walks, ask for the same links within seconds, and each extra call is one
     // more chance of a rate limit. Callers get their own copy of the list.
     const key = `${options.speculative === true ? 's' : 'f'}|${url}`;
-    let pending = this.linksInFlight.get(key);
-    if (!pending) {
-      pending = this.loadLinksOnce(url, options).finally(() => this.linksInFlight.delete(key));
-      this.linksInFlight.set(key, pending);
-    }
-    const result = await pending;
+    const result = await this.linksInFlight.run(
+      key, '', () => true, (emit) => this.loadLinksOnce(url, options.speculative === true, emit), { onProgress: options.onLinks }
+    );
     return { ...result, links: [...result.links] };
   }
 
-  private readonly linksInFlight = new Map<string, Promise<{ links: ExtractorLink[]; diagnosis?: SourceDiagnosis }>>();
+  private readonly linksInFlight = new SharedDiscovery<{ links: ExtractorLink[]; diagnosis?: SourceDiagnosis }, ExtractorLink[]>();
 
   /** At most a few background requests per provider at once (`cs3/providerSlots.ts`). */
   private readonly providerSlots = new ProviderSlots();
@@ -4532,14 +4533,14 @@ export class PluginManager {
     provider: string,
     method: string,
     params: Record<string, unknown>,
-    options: { urgent?: boolean } = {}
+    options: { urgent?: boolean; onPart?: (json: string) => void } = {}
   ): Promise<RpcResult> {
     const asked = Date.now();
     return this.providerSlots.run(
       provider,
       async () => {
         const waited = Date.now() - asked;
-        const response = await this.sidecar.call(method, params, PROVIDER_CALL_TIMEOUT_MS);
+        const response = await this.sidecar.call(method, params, PROVIDER_CALL_TIMEOUT_MS, { onPart: options.onPart });
         return waited > 0 ? { ...response, queuedMs: (response.queuedMs ?? 0) + waited } : response;
       },
       options
@@ -4548,7 +4549,8 @@ export class PluginManager {
 
   private async loadLinksOnce(
     url: string,
-    options: { speculative?: boolean }
+    speculative: boolean,
+    onLinks: (links: ExtractorLink[]) => void
   ): Promise<{ links: ExtractorLink[]; diagnosis?: SourceDiagnosis }> {
     const ref = parseExtensionUrl(url);
     if (!ref) {
@@ -4565,16 +4567,42 @@ export class PluginManager {
       };
     }
     await this.ensureProviderActive(ref.provider);
-    const speculative = options.speculative === true;
 
     const startedAt = Date.now();
+    const found = new LinkCollector(ref.provider, onLinks);
     const response = await this.providerCall(
       ref.provider,
       'providerLoadLinks',
-      { provider: ref.provider, data: ref.target },
-      { urgent: !speculative }
+      { provider: ref.provider, data: ref.target, stream: true },
+      {
+        urgent: !speculative,
+        onPart: (json) => {
+          const link = safeParse(json);
+          if (link) found.add(link);
+        },
+      }
     );
-    const latencyMs = providerLatencyMs(startedAt, response);
+    found.stop();
+    // To its first link, when it gave one: that is the wait a viewer has with this provider.
+    const latencyMs = providerLatencyMs(startedAt, response, found.firstAt);
+
+    const some = (links: ExtractorLink[], note = ''): { links: ExtractorLink[] } => {
+      this.diagnostics?.record({
+        level: 'info',
+        stage: 'links',
+        source: ref.provider,
+        url,
+        message: `${links.length} playable link(s)${note}`,
+      });
+      this.analytics?.observe({
+        provider: ref.provider,
+        stage: 'links',
+        outcome: 'success',
+        produced: links.length,
+        latencyMs,
+      });
+      return { links };
+    };
 
     /** Shared shape for the four ways this ends with nothing. */
     const nothing = (
@@ -4640,6 +4668,12 @@ export class PluginManager {
       };
     };
 
+    const parsed = response.ok ? safeParse(String(response.result?.json ?? '')) : null;
+    // A site that broke or ran out of time still gave the links it had found by then.
+    if (!parsed?.ok && found.links.length > 0) {
+      return some(found.links, `, then: ${response.error ?? parsed?.error ?? 'no answer'}`);
+    }
+
     if (!response.ok) {
       const error = response.error ?? 'The extension runtime did not answer.';
 
@@ -4677,7 +4711,6 @@ export class PluginManager {
       );
     }
 
-    const parsed = safeParse(String(response.result?.json ?? ''));
     if (!parsed?.ok) {
       const error =
         typeof parsed?.error === 'string'
@@ -4713,23 +4746,7 @@ export class PluginManager {
     }
 
     const links = rawLinks.map((link) => mapProviderLink(link, ref.provider));
-
-    /**
-     * Links with no address are not links. This happens when an extractor
-     * half-succeeds — it built the result object and failed to fill it — and it
-     * used to reach the player as a source that could never load.
-     *
-     * A playlist link is the one exception, and it is not a special case so much
-     * as a different shape: `ExtractorLinkPlayList` carries no top-level URL at
-     * all, because the parts *are* the address. Judging it by `link.url` alone
-     * discarded every multi-part title as malformed.
-     */
-    const usable = links.filter(
-      (link) =>
-        /^https?:\/\//i.test(link.url) ||
-        link.url.startsWith('magnet:') ||
-        (link.playlist?.length ?? 0) > 0
-    );
+    const usable = links.filter(hasAddress);
     if (usable.length === 0) {
       return nothing(
         'links-unusable',
@@ -4744,22 +4761,7 @@ export class PluginManager {
       );
     }
 
-    this.diagnostics?.record({
-      level: 'info',
-      stage: 'links',
-      source: ref.provider,
-      url,
-      message: `${usable.length} playable link(s)`,
-    });
-    this.analytics?.observe({
-      provider: ref.provider,
-      stage: 'links',
-      outcome: 'success',
-      produced: usable.length,
-      latencyMs,
-    });
-
-    return { links: usable };
+    return some(usable);
   }
 
   /** Subtitles a provider offered alongside its links, for the same handle. */
