@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { matchesSettingQuery, matchRanges, textOf } from './settingsSearch.ts';
+import { CHANGED_QUERY, matchesSettingQuery, matchRanges, textOf } from './settingsSearch.ts';
 
 /** Shaped like a React element, which is all `textOf` relies on. */
 const el = (children: unknown) => ({ type: 'span', props: { children } });
@@ -100,4 +100,10 @@ test('matchRanges is empty with nothing typed, nothing found, or a label folding
   assert.deepEqual(matchRanges('Préférences', 'pref'), [[0, 4]]);
   // ...but a decomposed label shortens when folded, and is left unmarked.
   assert.deepEqual(matchRanges('Pre\u0301fe\u0301rences', 'pref'), []);
+});
+
+test('"Only what I changed" is answered by the mark on a changed row, never by words', () => {
+  assert.equal(matchesSettingQuery(CHANGED_QUERY, 'Theme', CHANGED_QUERY), true);
+  assert.equal(matchesSettingQuery(CHANGED_QUERY, 'Only what I changed is shown', 'changed settings'), false);
+  assert.deepEqual(matchRanges('What changed', CHANGED_QUERY), []);
 });

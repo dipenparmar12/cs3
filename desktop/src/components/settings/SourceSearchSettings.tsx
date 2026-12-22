@@ -83,6 +83,13 @@ export const SourceSearchSettings: React.FC = () => {
     setMix(next);
     save(PROVIDER_MIX_KEY, JSON.stringify(next));
   };
+  const changeLimit = (limit: number) => { setSearch({ ...search, limit }); save(INITIAL_PROVIDER_LIMIT, String(limit)); };
+  const changeAtOnce = (count: number) => void window.cloudstream?.setSearchConcurrency(count).then(setAtOnce);
+  const changeFallback = (on: boolean) => { setFallback(on); save(SOURCE_FALLBACK_KEY, String(on)); };
+  const changeKeepLooking = (on: boolean) => { setKeepLooking(on); save(DISCOVERY_MODE_KEY, on ? 'all' : 'ranked'); };
+  const changeReuse = (on: boolean) => { setReuse(on); save(REUSE_SOURCES_KEY, String(on)); };
+  const changeInAdvance = (on: boolean) =>
+    void window.cloudstream?.setSourcePrefetchSetting(on).then((response) => response.ok && setInAdvance(response.enabled));
   const shares = mixShares(mix);
   const places = Object.values(mix).reduce((sum, count) => sum + count, 0);
 
@@ -91,6 +98,7 @@ export const SourceSearchSettings: React.FC = () => {
       <SettingRow
         stacked
         label="How to search"
+        onReset={strategy !== 'balanced' && (() => choose('balanced'))}
         description="Which sources are asked first when you look for a title or something to play."
         note={strategy === 'reliable' && !keepsScore ? 'Works like Balanced until “Keep score of sources” is on.' : undefined}
         keywords="strategy balanced reliable random shuffle everything maximum coverage provider order put the best sources first"
@@ -107,6 +115,7 @@ export const SourceSearchSettings: React.FC = () => {
       {search.limit !== 'all' && (
         <SettingRow
           label="Sources asked per search"
+          onReset={search.limit !== DEFAULT_PROVIDER_LIMIT && (() => changeLimit(DEFAULT_PROVIDER_LIMIT))}
           description="A search asks this many. When none of them has the title it goes on by itself."
           keywords="initial provider limit number how many scroll"
         >
@@ -115,10 +124,7 @@ export const SourceSearchSettings: React.FC = () => {
             aria-label="Sources asked per search"
             value={String(search.limit)}
             options={numberChoices([15, 30, 50, 100], search.limit).map((n) => ({ value: String(n), label: String(n) }))}
-            onChange={(event) => {
-              setSearch({ ...search, limit: Number(event.target.value) });
-              save(INITIAL_PROVIDER_LIMIT, event.target.value);
-            }}
+            onChange={(event) => changeLimit(Number(event.target.value))}
           />
         </SettingRow>
       )}
@@ -126,6 +132,7 @@ export const SourceSearchSettings: React.FC = () => {
       {atOnce && (
         <SettingRow
           label="Asked at the same time"
+          onReset={atOnce.value !== atOnce.def && (() => changeAtOnce(atOnce.def))}
           description="How many sources are asked at once, across the whole app."
           keywords="concurrent provider searches sources searched at once concurrency parallel"
           hint={`More is faster until your computer or connection is busy; fewer helps on a slow connection. ${atOnce.def} is the default.`}
@@ -135,25 +142,27 @@ export const SourceSearchSettings: React.FC = () => {
             aria-label="Asked at the same time"
             value={String(atOnce.value)}
             options={numberChoices([4, 8, 15, 24], atOnce.value).map((n) => ({ value: String(n), label: String(n) }))}
-            onChange={(event) => void window.cloudstream?.setSearchConcurrency(Number(event.target.value)).then(setAtOnce)}
+            onChange={(event) => changeAtOnce(Number(event.target.value))}
           />
         </SettingRow>
       )}
 
       <SettingRow
         label="Try other sources when one has nothing"
+        onReset={!fallback && (() => changeFallback(true))}
         description="Asks others that showed the title, and a few more, when the one you opened has nothing or does not answer."
         keywords="automatic provider fallback alternative copies"
       >
         <Switch
           checked={fallback}
           label="Try other sources when one has nothing"
-          onChange={(on) => { setFallback(on); save(SOURCE_FALLBACK_KEY, String(on)); }}
+          onChange={changeFallback}
         />
       </SettingRow>
 
       <SettingRow
         label="Keep looking after the first good source"
+        onReset={!keepLooking && (() => changeKeepLooking(true))}
         description="Goes on finding more to choose from while the first one plays."
         keywords="find other copies continue discovery background every source"
         hint="Off, it stops as soon as one fits; you can always look for more yourself."
@@ -161,12 +170,13 @@ export const SourceSearchSettings: React.FC = () => {
         <Switch
           checked={keepLooking}
           label="Keep looking after the first good source"
-          onChange={(on) => { setKeepLooking(on); save(DISCOVERY_MODE_KEY, on ? 'all' : 'ranked'); }}
+          onChange={changeKeepLooking}
         />
       </SettingRow>
 
       <SettingRow
         label="Use links found before"
+        onReset={!reuse && (() => changeReuse(true))}
         description="Shows what was already found for a title at once, until it expires."
         keywords="reuse cache previously discovered sources"
         hint="Off, every play asks the sources again, which is slower and asks more of the sites."
@@ -174,12 +184,13 @@ export const SourceSearchSettings: React.FC = () => {
         <Switch
           checked={reuse}
           label="Use links found before"
-          onChange={(on) => { setReuse(on); save(REUSE_SOURCES_KEY, String(on)); }}
+          onChange={changeReuse}
         />
       </SettingRow>
 
       <SettingRow
         label="Get ready to play in advance"
+        onReset={!inAdvance && (() => changeInAdvance(true))}
         description="Looks for sources while you read a title’s page, so Play starts sooner."
         keywords="load sources while you read prefetch preload metered data"
         hint="Pressing Play joins the search that is running. Turn it off on a metered connection; Play then starts the search itself."
@@ -187,7 +198,7 @@ export const SourceSearchSettings: React.FC = () => {
         <Switch
           checked={inAdvance}
           label="Get ready to play in advance"
-          onChange={(on) => void window.cloudstream?.setSourcePrefetchSetting(on).then((response) => response.ok && setInAdvance(response.enabled))}
+          onChange={changeInAdvance}
         />
       </SettingRow>
 
@@ -195,6 +206,7 @@ export const SourceSearchSettings: React.FC = () => {
         <>
           <SettingRow
             label="The mix"
+            onReset={KINDS.some(({ kind }) => mix[kind] !== DEFAULT_MIX[kind]) && (() => changeMix(DEFAULT_MIX))}
             description={`Of every ${places} sources asked, how many are asked for which reason.`}
             keywords="advanced provider distribution reliable random fits worked lately new underexplored percent"
             hint="Reliable: scored well here. Fits you: in your languages, or made for this kind of title. Worked lately: gave links or played this week. New to you: hardly tried yet."

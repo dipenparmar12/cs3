@@ -4943,6 +4943,10 @@
 }
 
 .settings__find-note { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+/* "Only what I changed": what is shown, and the way back. */
+.settings__changed { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; max-width: 800px; font-size: 0.875rem; }
+.settings__changed > span { flex: 1 1 16rem; color: var(--text-muted); }
+.settings__changed strong { color: var(--text-main); font-weight: 600; }
 .settings__find-note:empty { display: none; }
 .settings__find-empty {
   display: flex;
@@ -5158,7 +5162,20 @@
   .settings__content :is(.setting-row, .setting-group__head) .hint__button { opacity: 0; }
   .settings__content :is(.setting-row, .setting-group__head):is(:hover, :focus-within) .hint__button,
   .settings__content .hint__button[aria-expanded='true'] { opacity: 1; }
+  .setting-row__reset { opacity: 0; }
+  .setting-row:is(:hover, :focus-within) .setting-row__reset { opacity: 1; }
 }
+/* Changed by the viewer: a dot in the margin, so the names stay in line. */
+.setting-row__title { position: relative; }
+.setting-row__changed {
+  position: absolute;
+  left: -0.7rem;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-light);
+}
+.setting-row--stacked .setting-row__reset { order: 1; }
 .setting-row + .setting-row { border-top: 1px solid var(--border-subtle); }
 .setting-row--stacked { flex-direction: column; align-items: stretch; gap: 0.65rem; }
 .setting-row__label {

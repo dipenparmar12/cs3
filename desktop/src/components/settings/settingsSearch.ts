@@ -87,6 +87,9 @@ const SYNONYMS: Map<string, string[]> = (() => {
   return map;
 })();
 
+/** "Only what I changed" is a search that only a changed row answers (`SettingRow`). */
+export const CHANGED_QUERY = 'is:changed';
+
 /**
  * The forms of a typed word worth looking for: as typed, without a plural
  * "s", without "ing". "subtitles" finds "Subtitle size"; "downloading" finds

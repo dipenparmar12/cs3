@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   BUILTIN_THEME_STYLES,
+  DEFAULT_APPEARANCE_PREFERENCES,
+  type AppearancePreferences,
   type ColorAppearance,
   type MotionPreference,
   type SidebarMode,
@@ -13,6 +15,9 @@ import { SettingGroup, SettingRow } from './SettingRow';
 
 export const AppearanceSettings: React.FC = () => {
   const { preferences, resolved, persistError, updatePreferences, resetAppearance } = useAppearance();
+  const resetOf = (key: keyof AppearancePreferences) =>
+    preferences[key] !== DEFAULT_APPEARANCE_PREFERENCES[key] &&
+    (() => updatePreferences({ [key]: DEFAULT_APPEARANCE_PREFERENCES[key] }));
   const isClassic = resolved.style === 'classic';
 
   return (
@@ -24,6 +29,7 @@ export const AppearanceSettings: React.FC = () => {
       >
         <SettingRow
           label="Theme"
+          onReset={resetOf('appearance')}
           description="Follow your operating system or lock the app to Light or Dark."
           note={persistError ?? undefined}
           keywords="color appearance light dark system theme"
@@ -48,6 +54,7 @@ export const AppearanceSettings: React.FC = () => {
         */}
         <SettingRow
           label="Style"
+          onReset={resetOf('style')}
           description="Classic is flat. Modern adds layered, translucent surfaces over a calm ambient colour."
           hint={BUILTIN_THEME_STYLES.map((style) => `${style.label}: ${style.description}.`).join(' ')}
           keywords="visual style classic modern glass theme"
@@ -66,6 +73,7 @@ export const AppearanceSettings: React.FC = () => {
 
         <SettingRow
           label="Transparency"
+          onReset={resetOf('transparency')}
           description="How much the navigation and floating panels let the colour behind them through."
           unavailable={isClassic && 'Only with the Modern style.'}
           note={
@@ -90,6 +98,7 @@ export const AppearanceSettings: React.FC = () => {
 
         <SettingRow
           label="Motion"
+          onReset={resetOf('motion')}
           description="Fewer transitions and no smooth-scrolling animation when reduced."
           note={resolved.motionDegraded ? 'Reduced: your system asks for less motion.' : undefined}
           keywords="motion animation reduced"
@@ -107,6 +116,7 @@ export const AppearanceSettings: React.FC = () => {
 
         <SettingRow
           label="Sidebar"
+          onReset={resetOf('sidebarMode')}
           description="Expanded shows labels, Compact shows only icons, and Auto follows the window width."
           keywords="sidebar compact expanded auto rail"
         >

@@ -58,6 +58,7 @@ export const CommunityRatingRows: React.FC<{ onSay?: (message: string) => void }
     <>
       <SettingRow
         label="Share my ratings"
+        onReset={state.settings.share && (() => void update({ share: false }))}
         level="advanced"
         unavailable={unavailable}
         description="Sends your thumbs and daily source counts to help other viewers."
@@ -73,6 +74,7 @@ export const CommunityRatingRows: React.FC<{ onSay?: (message: string) => void }
       </SettingRow>
       <SettingRow
         label="Use other viewers’ ratings"
+        onReset={state.settings.useCommunity && (() => void update({ useCommunity: false }))}
         level="advanced"
         unavailable={unavailable}
         keywords="community ratings thumbs crowd"

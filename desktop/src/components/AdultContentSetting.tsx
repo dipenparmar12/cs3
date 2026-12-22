@@ -33,6 +33,7 @@ export const AdultContentSetting: React.FC = () => {
     <div className="adult-setting-rows">
       <SettingRow
         label="Show adult content"
+        onReset={allowed && (() => void handleSetAvailability(false))}
         description="Offers 18+ titles, catalogues and extensions. Their artwork starts blurred."
         keywords="adult nsfw 18 availability enable"
         hint="Sensitive artwork resets to blurred every time the app starts."
@@ -85,6 +86,7 @@ export const AdultContentSetting: React.FC = () => {
 
       <SettingRow
         label="Ask when the app starts"
+        onReset={doNotAskAgain && (() => void run(() => setAdultDoNotAskAgain(false)))}
         description="Asks once each launch whether to allow adult content."
         keywords="startup prompt ask confirm launch"
       >
