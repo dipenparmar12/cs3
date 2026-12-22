@@ -118,6 +118,8 @@ interface RepositoryCatalogProps {
   /** Extensions explicitly uninstalled or excluded from bulk install. */
   uninstalledExtensions?: ReadonlySet<string>;
   bulkExcludedExtensions?: ReadonlySet<string>;
+  /** Video platforms the viewer turned on; the rest stay out of Install all (`utils/defaultOff.ts`). */
+  defaultOffAllowed?: ReadonlySet<string>;
   /** Installs everything a search matched (`catalogInstall.ts`). */
   onInstallMatching?(plan: CatalogInstallPlan, excludedExtensionNames?: string[]): void;
   onRetryJobs?(ids: string[]): void;
@@ -230,6 +232,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
   activeTargets,
   uninstalledExtensions,
   bulkExcludedExtensions,
+  defaultOffAllowed,
   onInstallMatching,
   onRetryJobs,
 }) => {
@@ -549,6 +552,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
             disabledExtensions,
             uninstalledExtensions,
             bulkExcludedExtensions,
+            defaultOffAllowed,
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -565,6 +569,7 @@ export const RepositoryCatalog: React.FC<RepositoryCatalogProps> = ({
       disabledExtensions,
       uninstalledExtensions,
       bulkExcludedExtensions,
+      defaultOffAllowed,
       onInstallMatching,
     ]
   );

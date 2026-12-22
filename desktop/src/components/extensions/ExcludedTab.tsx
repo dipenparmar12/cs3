@@ -8,6 +8,7 @@ const REASON_LABELS: Record<ExcludedReason, string> = {
   disabled: 'Turned off',
   uninstalled: 'Uninstalled',
   'bulk-excluded': 'Skipped by bulk install',
+  'default-off': 'Video platform, off by default',
 };
 
 const KIND_LABELS = {
@@ -61,7 +62,7 @@ export const ExcludedTab: React.FC<{
               disabled={busy !== null}
               onClick={() => void onRestore([e])}
             >
-              {e.reason === 'disabled' ? 'Turn on' : 'Include'}
+              {e.reason === 'disabled' || e.reason === 'default-off' ? 'Turn on' : 'Include'}
             </Button>
           </span>
         ),
