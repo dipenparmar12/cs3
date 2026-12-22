@@ -2,6 +2,8 @@
 
 Status: proposal (2026-12-17). Nothing here is built yet. Decisions are listed at the end.
 
+> **2026-12-22:** the screens are now the [Extensions wireframes](./2026-12-22-extensions-wireframes.md): one tab instead of "Your extensions" and "Browse". The analysis and the one-word-per-action rule here still apply.
+
 ## 1. What the screen holds today
 
 Measured in `desktop/src/components/extensions/` (35 files, 6,055 lines):

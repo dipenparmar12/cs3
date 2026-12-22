@@ -2,6 +2,8 @@
 
 # **CS3 Desktop: Floating Player and Window Focus Issue**
 
+> **Decision 2026-12-22:** mpv stays attached when the player is minimised; only "Open in separate mpv window" separates it, so the detached native playback in P1 is not adopted. Work and checks: item 2 of the [viewer experience plan](../roadmap/2026-12-22-viewer-experience-plan.md).
+
 After reviewing the updated project source code, I found a specific architectural problem in how we manage floating players, window focus and the Always on Top functionality.
 
 **Our current implementation can pin the entire CloudStream application above other Windows applications instead of pinning only the detached mini player.**
