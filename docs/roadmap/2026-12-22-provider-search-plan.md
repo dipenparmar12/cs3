@@ -84,7 +84,7 @@ A has none, fails, or is still silent after 8 s:
 ### 3.6 Ranking
 
 - A search counts as useful when a row is the title asked for, not for any row.
-- A result counts half after 30 days.
+- A result counts half after 30 days (faded once, when the app starts).
 
 ## 4. Screen
 

@@ -47,6 +47,7 @@ import { LinkCollector } from './cs3/linkCollector.ts';
 import { SharedDiscovery } from './sharedDiscovery.ts';
 import { placeArchive, samePath, sweepDisplaced } from './cs3/archivePlacement';
 import type { FailureKind } from '../src/types/analytics';
+import { isRelevant } from '../src/utils/resultGroups.ts';
 import type {
   DiagnosisFact,
   DiagnosisKind,
@@ -4072,11 +4073,12 @@ export class PluginManager {
     // A clean run with no matches is `empty`, not `failure`. An anime provider
     // that has nothing for "Dune" is behaving correctly, and counting that
     // against it would rank providers by catalogue breadth rather than by
-    // whether they work.
+    // whether they work. Rows that are something else count as none: some
+    // sites answer every search with their front page.
     this.analytics?.observe({
       provider: name,
       stage: 'search',
-      outcome: results.length > 0 ? 'success' : 'empty',
+      outcome: results.some((row) => isRelevant(row, query)) ? 'success' : 'empty',
       produced: results.length,
       latencyMs,
     });

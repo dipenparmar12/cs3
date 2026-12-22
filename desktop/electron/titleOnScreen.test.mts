@@ -162,6 +162,21 @@ test('links found before are used, unless that is off', async (t) => {
   assert.equal(await play(), 2);
 });
 
+test('a search counts for a site when a row is what was searched for', async (t) => {
+  const { plugins, runtime } = await app(t);
+  const seen: string[] = [];
+  plugins.setAnalytics({ observe: ({ provider, outcome }) => seen.push(`${provider} ${outcome}`), describe: () => {} });
+  const search = plugins.searchEach('The Odyssey', ['Site 1', 'Site 2'], () => {});
+  await settle();
+  for (const [index, name] of ['The Odyssey (2026)', 'Something else'].entries()) {
+    const provider = `Site ${index + 1}`;
+    const call = runtime.asked.find((c) => c.method === 'providerSearch' && (c.params.providers as string[])[0] === provider)!;
+    runtime.say({ id: call.id, ok: true, result: { byProvider: { [provider]: JSON.stringify({ ok: true, results: [{ name, url: 'https://site.example/1' }] }) } } });
+  }
+  await search;
+  assert.deepEqual(seen.sort(), ['Site 1 success', 'Site 2 empty']);
+});
+
 test('Play lifts the limits of the search its page is still running', async (t) => {
   const { content, runtime, asked } = await app(t);
   const page = content.getSources(film, undefined, { urgent: true, browsing: true });
