@@ -1,6 +1,6 @@
 # Extensions wireframes
 
-**Status:** proposed 2026-12-22, nothing built. Part of the [viewer experience plan](./2026-12-22-viewer-experience-plan.md), items 3, 4, 5, 6 and 7.
+**Status:** agreed 2026-12-22; ROADMAP §2 says what is built. Part of the [viewer experience plan](./2026-12-22-viewer-experience-plan.md), items 3, 4, 5, 6 and 7.
 
 Low fidelity: these fix what is on screen and what each control does, not colours or spacing. Names and numbers are examples.
 
