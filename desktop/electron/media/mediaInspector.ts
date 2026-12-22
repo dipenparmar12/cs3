@@ -647,6 +647,15 @@ export function firstPlaylistEntry(
   return null;
 }
 
+/** The address of the first sound a master playlist declares as a stream of its own. */
+function firstSound(manifest: string, base: string): string | null {
+  const uri = /^#EXT-X-MEDIA:(?=.*TYPE=AUDIO).*\bURI="([^"]+)"/im.exec(manifest)?.[1];
+  return uri && URL.canParse(uri, base) ? new URL(uri, base).toString() : null;
+}
+
+/** A picture shorter than this may be a notice, so its sound is measured too. */
+const SHORT_SECONDS = 40 * 60;
+
 /**
  * A manifest's metadata corrected by what its first segment actually carries.
  *
@@ -998,7 +1007,7 @@ export interface InspectionResult {
 
 export class MediaInspector {
   private resolveFfprobe: () => string | null;
-  private fetchHead: (url: string, signal?: AbortSignal) => Promise<string | null>;
+  private fetchHead: (url: string, signal?: AbortSignal, bytes?: number) => Promise<string | null>;
   /** The first bytes of a segment, as bytes — text decoding would mangle TS. */
   private fetchBytes: ((url: string, bytes: number, signal?: AbortSignal) => Promise<Uint8Array | null>) | null;
 
@@ -1047,6 +1056,21 @@ export class MediaInspector {
       mediaPlaylist: playlist,
       unread: bytes === null,
     };
+  }
+
+  /**
+   * How long a master with separate sound plays. Some sites swap only the
+   * picture for a notice ("too many requests, wait a few minutes"): 10 minutes
+   * over the film's own two hours of sound. One short request, two when short.
+   */
+  private async declaredLengths(url: string, master: string, signal?: AbortSignal): Promise<Partial<MediaMetadata>> {
+    const variant = firstPlaylistEntry(master, url);
+    const picture = variant?.kind === 'variant' ? await this.fetchHead(variant.url, signal) : null;
+    const durationSeconds = picture ? hlsPlaylistDuration(picture) : undefined;
+    const sound = durationSeconds !== undefined && durationSeconds < SHORT_SECONDS ? firstSound(master, url) : null;
+    // A film's sound has a thousand pieces and more, which the usual read cuts short.
+    const playlist = sound ? await this.fetchHead(sound, signal, 1024 * 1024) : null;
+    return { durationSeconds, soundSeconds: playlist ? hlsPlaylistDuration(playlist) : undefined };
   }
 
   public async inspect(url: string, hintM3u8?: boolean, hintDash?: boolean, signal?: AbortSignal): Promise<InspectionResult> {
@@ -1120,6 +1144,9 @@ export class MediaInspector {
             if (meta.durationSeconds === undefined && found?.mediaPlaylist) {
               meta = { ...meta, durationSeconds: hlsPlaylistDuration(found.mediaPlaylist) };
             }
+          } else if (meta && !drmRequiresEme(drm) && meta.durationSeconds === undefined) {
+            meta = { ...meta, ...(await this.declaredLengths(url, head, signal).catch(() => ({}))) };
+            signal?.throwIfAborted();
           }
           const parseMs = Date.now() - parseStart;
           return {

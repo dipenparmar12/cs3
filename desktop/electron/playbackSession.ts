@@ -831,7 +831,8 @@ export class PlaybackSessionManager {
       // The viewer chose this release, so another release is not tried for
       // them. The same release under a fresh link is still their choice.
       const pick = session.sources.find((source) => source.infoHash === current);
-      if (await this.retryPickFresh(session, pick)) return this.snapshot(session);
+      // A site that sent something else is not asked again at once: it would send the same.
+      if (verdict !== 'confirmed-mismatch' && (await this.retryPickFresh(session, pick))) return this.snapshot(session);
       if (session.disposed) return this.snapshot(session);
       session.phase = 'error';
       session.error = this.withUntriedHint(session, reason);

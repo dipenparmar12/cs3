@@ -127,6 +127,30 @@ test('the last cancellation stops the transfer and a new consumer never joins a 
   assert.equal(playback.getDiagnostics().length, 1);
 });
 
+test('a notice in place of the picture is measured, and forgotten as soon as it is gone', async () => {
+  const pieces = (seconds: number) =>
+    ['#EXTM3U', ...Array.from({ length: seconds / 4 }, (_, i) => `#EXTINF:4.0,\nhttps://cdn.example/${'signed'.repeat(12)}/${i}.ts`), '#EXT-X-ENDLIST'].join('\n');
+  const master = ['#EXTM3U', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="en",NAME="English",URI="https://cdn.example/sound.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS="avc1.64001f,mp4a.40.2",AUDIO="a"', 'https://cdn.example/picture.m3u8'].join('\n');
+  let picture = pieces(600);
+  const kept: MediaMetadata[] = [];
+  const playback = engine({
+    fetchText: async (url, bytes) => (url.includes('sound') ? pieces(7200) : url.includes('picture') ? picture : master).slice(0, bytes),
+    inspections: { read: () => null, write: (_: string, metadata: MediaMetadata) => kept.push(metadata), invalidate() {} },
+  });
+  const lengths = async () => {
+    const { metadata } = (await playback.prepare({ url: 'https://cdn.example/master.m3u8', isM3u8: true })).capability;
+    return [metadata?.durationSeconds, metadata?.soundSeconds];
+  };
+  assert.deepEqual(await lengths(), [600, 7200]);
+  assert.equal(kept.length, 0, 'a notice is not kept');
+  picture = pieces(1200);
+  assert.deepEqual(await lengths(), [1200, 7200]);
+  picture = pieces(7200);
+  assert.deepEqual(await lengths(), [undefined, undefined], 'a whole film is longer than what is read, and needs no second request');
+  assert.equal(kept.length, 1);
+});
+
 test('a refresh wins the cache race without cancelling a still-subscribed older inspection', async () => {
   const first = deferred<string>();
   const ready = deferred<boolean>();
