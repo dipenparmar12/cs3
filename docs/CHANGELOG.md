@@ -5,6 +5,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-22
+- `21:14` **docs(roadmap)** : Viewer experience plan and Extensions wireframes (start-up, player window, exclusions, fallback and reuse, random search, onboarding picker, one Extensions tab), with first-run measurements: every extension was loaded three times on a 1,335-extension profile. No code changed.
+
 ## 2026-12-19
 - `23:18` **refactor(extensions,ui)** : Removed the List view from `DataTable` / `ViewSwitch` so Extensions tables offer only Cards and Table; any saved `list` preference falls back to `table` (`ui/DataTable.tsx`, `extensions/inventoryView.ts`, `styles/ui.css`).
 - `23:15` **feat(ranking)** : Thumbs up/down beside the provider in the player (press again to take back). Two or more net thumbs-down ask that provider after every neutral one in every search order (scored, unscored, shuffled, built-ins too); two up ask it first. Thumbs fade by half in 90 days; one tap moves nothing. Extensions table and details show Lowered/Raised with Clear ratings (`community/viewerStanding.ts`, `feedback/SourceVote.tsx`, `community:setVote|standings|clearProviderVotes`).
