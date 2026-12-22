@@ -761,11 +761,11 @@ export class IndexerRegistry {
      * a cache cannot cut the others off before they have started.
      */
     const settledAll = Promise.allSettled(tasks);
-    const finished = await Promise.race([
+    await Promise.race([
       settledAll,
-      new Promise<null>((resolve) => {
+      new Promise<void>((resolve) => {
         const timer = setTimeout(
-          () => resolve(null),
+          () => resolve(),
           Math.max(MIN_SEARCH_MS, STRAGGLER_GRACE_MS)
         );
         // The app must be able to quit while a dead scraper is still hanging.
@@ -776,11 +776,9 @@ export class IndexerRegistry {
       }),
     ]);
 
-    const merged = (finished ?? []).flatMap((s) =>
-      s.status === 'fulfilled' ? s.value : []
-    );
-
-    const { accepted, rejected } = rank(merged);
+    // What has arrived, not what the wait returned: it returns nothing while one
+    // is still running, and that cost the results of all the others (2026-12-22).
+    const { accepted, rejected } = rank(collected);
     return { results: accepted, rejected, indexerOutcomes: outcomes };
   }
 }
