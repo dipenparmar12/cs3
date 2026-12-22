@@ -1,5 +1,7 @@
 # PRD-56: Unified Movie and TV Trailer Discovery, Search, and Playback
 
+> **Update 2026-12-22.** Trailers now play to the end, in the original language, and start sooner. Discovery beyond YouTube is still a proposal. Open work: [ROADMAP](./ROADMAP.md) §2.
+
 > **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `trailerSeekAccumulator.ts`, `desktop/src/views/TrailerSearchView.tsx`, `TrailerCard.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
 
 **Project:** CS3 Desktop  

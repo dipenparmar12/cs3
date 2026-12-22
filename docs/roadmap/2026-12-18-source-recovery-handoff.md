@@ -1,5 +1,7 @@
 # Handoff: persistent source cache, link recovery, seamless playback (2026-12-18)
 
+> **Update 2026-12-22.** Since built on top: what one source gave is reused on every page of the title, and a source with nothing leads to others being asked ([provider search plan](./2026-12-22-provider-search-plan.md)). Open work: [ROADMAP](./ROADMAP.md) §2.
+
 Written so a cloud session can pick this up cold. Branch `claude/festive-volta-eoy27y` (PR #58). Status of open items lives in `ROADMAP.md`; this file is the plan and the reasoning.
 
 ## 1. The request (condensed)

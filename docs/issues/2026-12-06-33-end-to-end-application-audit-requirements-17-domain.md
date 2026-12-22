@@ -14,6 +14,12 @@ tags: [WIP, audit, documentation]
 - **Created:** 2026-12-06
 - **Tags:** `WIP` `audit` `documentation`
 
+## Update 2026-12-22: checked against the code
+
+Used as the checklist for the audits in ROADMAP §2.
+
+Left: no single pass over all 17 domains has been made.
+
 ## Summary
 
 Execution plan for an end-to-end audit across 17 domains, reconciled with #31 and the existing audit report.

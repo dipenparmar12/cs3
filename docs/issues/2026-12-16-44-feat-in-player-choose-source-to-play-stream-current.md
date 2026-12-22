@@ -3,8 +3,8 @@ issue: 44
 url: https://github.com/dipenparmar12/cs3/issues/44
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, enhancement, player]
+status: completed
+tags: [completed, enhancement, player]
 ---
 
 # #44 feat - In Player choose source to play/stream current media
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, player]
 - **Issue:** [#44](https://github.com/dipenparmar12/cs3/issues/44)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `enhancement` `player`
+- **Tags:** `completed` `enhancement` `player`
+
+## Update 2026-12-22: checked against the code
+
+Built: the player can play a saved source, as well as add, replace and remove one (`VideoPlayer.tsx`, `onPlaySaved`).
+
+Left: nothing known.
 
 ## Summary
 

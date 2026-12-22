@@ -3,8 +3,8 @@ issue: 50
 url: https://github.com/dipenparmar12/cs3/issues/50
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, enhancement, search]
+status: completed
+tags: [completed, enhancement, search]
 ---
 
 # #50 Stop and Resume Search featre currently when user stop there is no way to resume where it was stoped searching for results in search input
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, search]
 - **Issue:** [#50](https://github.com/dipenparmar12/cs3/issues/50)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `enhancement` `search`
+- **Tags:** `completed` `enhancement` `search`
+
+## Update 2026-12-22: checked against the code
+
+Built: Resume after a stop, in the search and in the player's source list.
+
+Left: nothing known.
 
 ## Summary
 

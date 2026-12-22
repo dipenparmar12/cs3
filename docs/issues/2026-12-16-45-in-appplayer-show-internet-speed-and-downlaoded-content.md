@@ -3,8 +3,8 @@ issue: 45
 url: https://github.com/dipenparmar12/cs3/issues/45
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, enhancement, player]
+status: completed
+tags: [completed, enhancement, player]
 ---
 
 # #45 In AppPlayer show internet speed and downlaoded content info
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, player]
 - **Issue:** [#45](https://github.com/dipenparmar12/cs3/issues/45)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `enhancement` `player`
+- **Tags:** `completed` `enhancement` `player`
+
+## Update 2026-12-22: checked against the code
+
+Built: while the player waits it shows the data received and the speed, for torrents and links.
+
+Left: nothing known.
 
 ## Summary
 

@@ -14,6 +14,12 @@ tags: [WIP, enhancement, prd]
 - **Created:** 2026-11-23
 - **Tags:** `WIP` `enhancement` `prd`
 
+## Update 2026-12-22: checked against the code
+
+Theme: trailers. They play to the end, in the original language, and start sooner (first picture 2.1 to 2.5 s when looked up ahead). Switching source and several saved sources were built earlier.
+
+Left: trailers that are not on YouTube were not tried.
+
 ## Summary
 
 Improve trailers (UI, discovery from open sources), automatic source switching, source health flags, source grouping and saved-source versioning.

@@ -1,5 +1,7 @@
 # CS3 Desktop: Performance Optimization and Scalable Extension Architecture
 
+> **Update 2026-12-22.** Built from this theme: extensions load once, behind the app, and only those that are on; searches run in one steady queue, 15 providers at a time ([provider search plan](./2026-12-22-provider-search-plan.md)). 5,000 to 10,000 providers has not been tried. Open work: [ROADMAP](./ROADMAP.md) §2.
+
 **Status:** Proposed | **Audience:** Engineering and QA | **Scope:** Windows-first, cross-platform compatible
 
 ## 1. Objective

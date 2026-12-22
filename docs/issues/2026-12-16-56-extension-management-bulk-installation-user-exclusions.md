@@ -3,8 +3,8 @@ issue: 56
 url: https://github.com/dipenparmar12/cs3/issues/56
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, enhancement, bug, ux]
+status: WIP
+tags: [WIP, enhancement, bug, ux]
 ---
 
 # #56 Extension Management: Bulk Installation, User Exclusions, and Navigation Improvements
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, bug, ux]
 - **Issue:** [#56](https://github.com/dipenparmar12/cs3/issues/56)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `enhancement` `bug` `ux`
+- **Tags:** `WIP` `enhancement` `bug` `ux`
+
+## Update 2026-12-22: checked against the code
+
+In the code: Install all shows what it will do first (`BulkInstallDialog.tsx`) and leaves out what is off, uninstalled or excluded.
+
+Left: the rest of "excluded means excluded" in the [viewer experience plan](../roadmap/2026-12-22-viewer-experience-plan.md), item 3.
 
 ## Summary
 

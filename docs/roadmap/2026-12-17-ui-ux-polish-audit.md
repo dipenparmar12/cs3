@@ -1,5 +1,7 @@
 # CloudStream 3 Desktop — World-Class UI/UX Polish Audit
 
+> **Update 2026-12-22.** Settings findings were taken up by the [settings plan](./2026-12-22-settings-plan.md); Extensions findings by the [viewer experience plan](./2026-12-22-viewer-experience-plan.md). Open work: [ROADMAP](./ROADMAP.md) §2.
+
 **Date:** 2026-12-17  
 **Scope:** Application-wide micro-polish, visual hierarchy, density, and interaction craft across Dark, Light, and Glass themes.  
 **Screenshot Evidence Folder (gitignored):** `.temp/theme_issues/` and `.temp/theme-dark-original/`

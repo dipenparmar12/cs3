@@ -14,6 +14,12 @@ tags: [WIP, enhancement, audit, prd]
 - **Created:** 2026-12-05
 - **Tags:** `WIP` `enhancement` `audit` `prd`
 
+## Update 2026-12-22: checked against the code
+
+Theme: reliability. mpv plays inside the app window (`player/NativeEngineStage.tsx`), and installs from its own release, recommended by default. Today: a notice from a site is never shown in place of the film, and a torrent closed at the wrong moment cannot close the app.
+
+Left: an umbrella; the open parts are rows of ROADMAP §2.
+
 ## Summary
 
 Umbrella application audit: bugs, reliability and UX. The first priority is playing mpv inside the app instead of a separate window.

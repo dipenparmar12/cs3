@@ -3,8 +3,8 @@ issue: 51
 url: https://github.com/dipenparmar12/cs3/issues/51
 created: 2026-12-16
 github_state: open
-status: WIP
-tags: [WIP, enhancement, export]
+status: completed
+tags: [completed, enhancement, export]
 ---
 
 # #51 download sarched sources to csv and md file contains list of found sources with all meta details columns in Player and where we list list of sources
@@ -12,7 +12,13 @@ tags: [WIP, enhancement, export]
 - **Issue:** [#51](https://github.com/dipenparmar12/cs3/issues/51)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `WIP` `enhancement` `export`
+- **Tags:** `completed` `enhancement` `export`
+
+## Update 2026-12-22: checked against the code
+
+Built: CSV, text and Markdown, also from the player's source list (`utils/sourceExport.ts`).
+
+Left: nothing known.
 
 ## Summary
 

@@ -3,8 +3,8 @@ issue: 41
 url: https://github.com/dipenparmar12/cs3/issues/41
 created: 2026-12-15
 github_state: open
-status: to-do
-tags: [to-do, enhancement, ux]
+status: WIP
+tags: [WIP, enhancement, ux]
 ---
 
 # #41 Extension Management Screen: Complete UI/UX Redesign
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, ux]
 - **Issue:** [#41](https://github.com/dipenparmar12/cs3/issues/41)
 - **GitHub state:** open
 - **Created:** 2026-12-15
-- **Tags:** `to-do` `enhancement` `ux`
+- **Tags:** `WIP` `enhancement` `ux`
+
+## Update 2026-12-22: checked against the code
+
+Theme: one Extensions tab. Bulk install with a review, repository pages, cards and table are in the code. The next screen is agreed in the [viewer experience plan](../roadmap/2026-12-22-viewer-experience-plan.md).
+
+Left: joining Installed and Browse into one tab.
 
 ## Summary
 

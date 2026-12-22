@@ -14,6 +14,12 @@ tags: [to-do, bug, needs-info]
 - **Created:** 2026-12-16
 - **Tags:** `to-do` `bug` `needs-info`
 
+## Update 2026-12-22: checked against the code
+
+The words in the screenshot are not in the app's code, so the message comes from a site or an extension.
+
+Left: which title and source showed it.
+
 ## Summary
 
 A dialog says "The site failed to load" for a CSS file hosted on a MEGA static server, with an unexpected flag 'Flipped to default static: no'.

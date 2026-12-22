@@ -3,8 +3,8 @@ issue: 54
 url: https://github.com/dipenparmar12/cs3/issues/54
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, enhancement, provider, security]
+status: WIP
+tags: [WIP, enhancement, provider, security]
 ---
 
 # #54 Bypass auth and bot gaurds by cookies and user sessions
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, provider, security]
 - **Issue:** [#54](https://github.com/dipenparmar12/cs3/issues/54)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `enhancement` `provider` `security`
+- **Tags:** `WIP` `enhancement` `provider` `security`
+
+## Update 2026-12-22: checked against the code
+
+In the code: a site's check is passed once in a hidden page and its clearance kept (`cs3/clearance.ts`).
+
+Left: a page the viewer can see and sign in on.
 
 ## Summary
 

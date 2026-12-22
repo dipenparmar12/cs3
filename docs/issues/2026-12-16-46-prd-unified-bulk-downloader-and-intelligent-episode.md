@@ -3,8 +3,8 @@ issue: 46
 url: https://github.com/dipenparmar12/cs3/issues/46
 created: 2026-12-16
 github_state: open
-status: to-do
-tags: [to-do, enhancement, prd]
+status: WIP
+tags: [WIP, enhancement, prd]
 ---
 
 # #46 PRD: Unified Bulk Downloader and Intelligent Episode Download Management
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, prd]
 - **Issue:** [#46](https://github.com/dipenparmar12/cs3/issues/46)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `to-do` `enhancement` `prd`
+- **Tags:** `WIP` `enhancement` `prd`
+
+## Update 2026-12-22: checked against the code
+
+In the code: season and batch downloads with their own tray (`cs3/batchDownloader.ts`, `SeasonDownloadDialog.tsx`).
+
+Left: a batch of 1,000 was not tried.
 
 ## Summary
 

@@ -3,8 +3,8 @@ issue: 42
 url: https://github.com/dipenparmar12/cs3/issues/42
 created: 2026-12-15
 github_state: open
-status: to-do
-tags: [to-do, enhancement, ux, prd]
+status: WIP
+tags: [WIP, enhancement, ux, prd]
 ---
 
 # #42 CS3 Desktop: Extensions Manager Redesign
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, ux, prd]
 - **Issue:** [#42](https://github.com/dipenparmar12/cs3/issues/42)
 - **GitHub state:** open
 - **Created:** 2026-12-15
-- **Tags:** `to-do` `enhancement` `ux` `prd`
+- **Tags:** `WIP` `enhancement` `ux` `prd`
+
+## Update 2026-12-22: checked against the code
+
+Planned together with #41 in the [viewer experience plan](../roadmap/2026-12-22-viewer-experience-plan.md).
+
+Left: the single tab with shortcuts for New, Excluded, Off and Failed.
 
 ## Summary
 

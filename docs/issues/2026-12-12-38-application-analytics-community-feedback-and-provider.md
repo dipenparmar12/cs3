@@ -3,8 +3,8 @@ issue: 38
 url: https://github.com/dipenparmar12/cs3/issues/38
 created: 2026-12-12
 github_state: open
-status: to-do
-tags: [to-do, enhancement, prd]
+status: WIP
+tags: [WIP, enhancement, prd]
 ---
 
 # #38 Application Analytics, Community Feedback, and Provider Quality Ranking
@@ -12,7 +12,13 @@ tags: [to-do, enhancement, prd]
 - **Issue:** [#38](https://github.com/dipenparmar12/cs3/issues/38)
 - **GitHub state:** open
 - **Created:** 2026-12-12
-- **Tags:** `to-do` `enhancement` `prd`
+- **Tags:** `WIP` `enhancement` `prd`
+
+## Update 2026-12-22: checked against the code
+
+In the code: thumbs up and down, and a community score that takes part in the order (`electron/cs3/community/`).
+
+Left: the owner decisions D-1 to D-6 in the ratings plan.
 
 ## Summary
 

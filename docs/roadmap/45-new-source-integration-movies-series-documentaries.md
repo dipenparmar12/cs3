@@ -2,6 +2,8 @@
 
 # PRD-45 — The sources worth adding next: measured today, and why the obvious answer is wrong
 
+> **Update 2026-12-22.** The torrent engines this names were measured again; KnightCrawler, AnimeTosho and AniDex are gone: [torrent engines plan](./2026-12-22-torrent-engines-plan.md). Open work: [ROADMAP](./ROADMAP.md) §2.
+
 > **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `channels.json`, `api.strem.io/addonscollection.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
 
 **Status:** research + proposal. **Nothing in §6–§7 is built.** §3–§5 are counts taken on the
