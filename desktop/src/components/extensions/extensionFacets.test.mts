@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  browseFilterCount,
   categoryColumn,
   contentChoices,
   contentColumn,
@@ -105,15 +104,6 @@ test('a hidden-by-default column keeps that choice', () => {
   assert.equal(languageColumn<Row>((r) => r.language, { defaultVisible: false }).defaultVisible, false);
   assert.equal(contentColumn<Row>((r) => r.types, { defaultVisible: false }).defaultVisible, false);
   assert.equal(languageColumn<Row>((r) => r.language).defaultVisible, undefined);
-});
-
-test("the Filters button counts each chosen value, and a state other than any", () => {
-  const none = { status: 'all', languages: new Set<string>(), categories: new Set<string>(), tags: new Set<string>() };
-  assert.equal(browseFilterCount(none), 0);
-  assert.equal(
-    browseFilterCount({ status: 'installed', languages: new Set(['en', 'hi']), categories: new Set(['Anime']), tags: new Set(['MOVIE']) }),
-    5
-  );
 });
 
 test('a language label maps back to its code, so a cell can show the right flag', () => {

@@ -121,7 +121,7 @@ cd desktop
 bun run setup          # deps, Electron binary, sidecar jar, bridge, optional JDK 21 and Maven
 ```
 
-`repositories/` (git submodules of community corpora) are not needed to run or develop the app and are empty in a fresh clone. Do not run `git submodule update --init --recursive` unless you need them; it is large and needs SSH access.
+`repositories/` (git submodules of community corpora) are not needed to run or develop the app and are empty in a fresh clone. Do not run `git submodule update --init --recursive` unless you need them; it is large, and needs SSH access unless you use the HTTPS command in `AGENTS.md`.
 
 ### Run in development
 

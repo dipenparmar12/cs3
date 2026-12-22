@@ -27,7 +27,6 @@ import {
   Puzzle,
   Radio,
   ShieldAlert,
-  ShieldCheck,
   Smile,
   Sparkles,
   Tv,
@@ -98,17 +97,6 @@ export function categoryIcon(category: string): React.ReactNode {
   return <Icon size={ICON_SIZE} className="facet-glyph" aria-hidden />;
 }
 
-/** Yes/no and checked/unchecked values, as a mark rather than a word. */
-export function verdictIcon(value: string): React.ReactNode {
-  const v = value.trim().toLowerCase();
-  if (v === 'verified' || v === 'yes' || v === 'catalogue') {
-    return <ShieldCheck size={ICON_SIZE} className="facet-glyph facet-glyph--ok" aria-hidden />;
-  }
-  if (v === 'unverified') return <ShieldAlert size={ICON_SIZE} className="facet-glyph facet-glyph--warn" aria-hidden />;
-  if (v === 'community directory') return <Users size={ICON_SIZE} className="facet-glyph" aria-hidden />;
-  return null;
-}
-
 /**
  * A language cell: one flag and the name for a single language, the flags
  * alone (named in the tooltip) for several, so a row that speaks five
@@ -156,14 +144,6 @@ export const IconChips: React.FC<{
   );
 };
 
-/** A single value with its mark: "Verified", "Catalogue", "Yes". */
-export const Verdict: React.FC<{ value: string }> = ({ value }) => (
-  <span className="facet-cell">
-    {verdictIcon(value)}
-    <span>{value}</span>
-  </span>
-);
-
 type Decoratable<T> = Omit<DataColumn<T>, 'render'> & { render?: DataColumn<T>['render'] };
 
 const valuesOf = <T,>(column: Decoratable<T>, row: T): string[] =>
@@ -196,14 +176,3 @@ export function withCategoryUi<T>(column: Decoratable<T>): DataColumn<T> {
   };
 }
 
-/** A yes/no or checked/unchecked column, drawn as a mark and its word. */
-export function withVerdictUi<T>(column: Decoratable<T>): DataColumn<T> {
-  return {
-    ...column,
-    choiceIcon: verdictIcon,
-    render: (row) => {
-      const value = String(column.value(row) ?? '');
-      return value ? <Verdict value={value} /> : <span className="dt__muted">—</span>;
-    },
-  };
-}

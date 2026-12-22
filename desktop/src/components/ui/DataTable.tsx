@@ -18,7 +18,7 @@
  * or a right-click on it). Order, widths and collapsed columns are remembered
  * per `name` too; Columns › Reset columns puts them back.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, Columns3,
   EyeOff, Info, FoldHorizontal, GripVertical, LayoutGrid, ListFilter, MoreHorizontal, MoveHorizontal, RotateCcw,
@@ -54,6 +54,8 @@ export interface DataColumn<T> extends ModelColumn<T> {
   render?: (row: T) => React.ReactNode;
   /** Shown unless the viewer hides it. Defaults to true. */
   defaultVisible?: boolean;
+  /** Left out while the table is narrower than this many pixels, until the viewer picks columns themselves. */
+  hideBelow?: number;
   /** Cannot be hidden (the name column). */
   locked?: boolean;
   align?: 'right';
@@ -62,14 +64,6 @@ export interface DataColumn<T> extends ModelColumn<T> {
   sortable?: boolean;
   /** A flag or icon for each choice of a `select` filter, drawn in its menu. */
   choiceIcon?: (value: string) => React.ReactNode;
-  /**
-   * The screen's own control for this column, used in place of the table's
-   * filter: Browse filters by language through its own menu, which also
-   * narrows its details panel. `place` says where it is drawn: `chips` (the
-   * Filters row) or `header` (the small filter button beside the column's
-   * heading in the table view; pass `trigger="icon"` to `FacetMenu`).
-   */
-  filterControl?: (place: 'chips' | 'header') => React.ReactNode;
 }
 
 /** Clicks on a control inside a row or card belong to the control, not the row. */
@@ -233,7 +227,9 @@ export interface DataTableProps<T> {
   /** Actions for the ticked rows, drawn in the selection bar. */
   bulkActions?: (selected: T[], clear: () => void) => React.ReactNode;
   /** Extra controls on the right of the search row. */
-  toolbar?: React.ReactNode;
+  toolbar?: React.ReactNode | ((shown: T[]) => React.ReactNode);
+  /** Rows open by themselves, until the viewer closes one (a search that matched inside them). */
+  openKeys?: ReadonlySet<string>;
   searchLabel?: string;
   /** Opening a row (usually the inspector). Name cells call it. */
   onRowClick?: (row: T) => void;
@@ -255,18 +251,12 @@ export interface DataTableProps<T> {
   /** The screen draws the switch elsewhere. */
   hideViewSwitch?: boolean;
   /**
-   * The screen does the searching itself (Browse reaches through a repository
+   * The screen does the searching itself (Extensions reaches through a repository
    * into its extensions and providers). The table draws the same search box,
    * bound to the screen's text, and does not search its rows a second time —
    * so every table still shows exactly one search field.
    */
   search?: { value: string; onChange: (next: string) => void; label?: string };
-  /** Filters the screen applies itself, drawn first in the Filters row, beside the column filters. */
-  filterControls?: React.ReactNode;
-  /** How many of those are set, so the Filters button counts them too. */
-  filterCount?: number;
-  /** Clears them, from "Clear search and filters". */
-  onClearFilters?: () => void;
   /** How many rows there were before the screen's own filtering, for "12 of 40". */
   total?: number;
   /** Replaces the generated card. */
@@ -307,9 +297,7 @@ export function DataTable<T>({
   onViewChange,
   hideViewSwitch,
   search,
-  filterControls,
-  filterCount = 0,
-  onClearFilters,
+  openKeys,
   total,
   renderCard,
   renderExpanded,
@@ -324,7 +312,7 @@ export function DataTable<T>({
     [columns]
   );
 
-  const [visible, setVisible] = useState<string[]>(() =>
+  const [chosen, setChosen] = useState<string[]>(() =>
     readVisibleColumns(read(name, 'cols'), ids, locked, defaults)
   );
   const readPart = useCallback((part: string) => read(name, part), [name]);
@@ -351,8 +339,22 @@ export function DataTable<T>({
   };
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  /** What the viewer opened or closed themselves; the rest follow `openKeys`. */
+  const [expanded, setExpanded] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const isOpen = (key: string) => expanded.get(key) ?? openKeys?.has(key) ?? false;
   const scroller = useRef<HTMLDivElement | null>(null);
+  const [ownColumns, setOwnColumns] = useState(() => read(name, 'cols') !== null);
+  const [width, setWidth] = useState(Infinity);
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    setWidth(node.clientWidth);
+    const observer = new ResizeObserver(() => setWidth(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [view]);
+  const narrow = columns.filter((c) => !ownColumns && width < (c.hideBelow ?? 0)).map((c) => c.id).join(' ');
+  const visible = useMemo(() => chosen.filter((id) => !narrow.split(' ').includes(id)), [chosen, narrow]);
   const [flash, setFlash] = useState<string | null>(null);
   const layout = useColumnLayout({ ids, shown: visible, labelOf, read: readPart, write: writePart, scroller });
 
@@ -381,9 +383,11 @@ export function DataTable<T>({
   );
   const picked = useMemo(() => selectionWithin(selected, pickable), [selected, pickable]);
   const hiddenPicked = selected.size - picked.length;
-  const activeFilters = Object.values(filters).filter(Boolean).length + filterCount;
+  const activeFilters = Object.values(filters).filter(Boolean).length;
 
   useEffect(() => setLimit(PAGE), [searchText, filters, sort, rows.length]);
+  // A row closed under one search may open again for the next.
+  useEffect(() => setExpanded((current) => new Map([...current].filter(([, open]) => open))), [searchText]);
 
   const toggleSort = useCallback(
     (column: DataColumn<T>) => {
@@ -396,7 +400,8 @@ export function DataTable<T>({
 
   const chooseColumns = (next: string[]) => {
     const withLocked = ids.filter((id) => next.includes(id) || locked.includes(id));
-    setVisible(withLocked);
+    setChosen(withLocked);
+    setOwnColumns(true);
     write(name, 'cols', JSON.stringify(withLocked));
   };
 
@@ -446,20 +451,12 @@ export function DataTable<T>({
     return processed.filter((row) => set.has(rowKey(row)));
   }, [processed, picked, rowKey]);
 
-  const toggleExpanded = useCallback((key: string) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
   const expandable = (row: T) => Boolean(renderExpanded) && (canExpand ? canExpand(row) : true);
   /** The arrow before a row's name; an empty slot of the same width keeps names aligned. */
   const disclosure = (row: T, key: string) => {
     if (!renderExpanded) return null;
     if (!expandable(row)) return <span className="dt__disclose dt__disclose--none" aria-hidden="true" />;
-    const open = expanded.has(key);
+    const open = isOpen(key);
     const words = expandLabel?.(row, open) ?? (open ? 'Hide what this holds' : 'Show what this holds');
     return (
       <button
@@ -468,7 +465,7 @@ export function DataTable<T>({
         aria-expanded={open}
         aria-label={words}
         title={words}
-        onClick={() => toggleExpanded(key)}
+        onClick={() => setExpanded(new Map(expanded).set(key, !open))}
       >
         <ChevronRight size={14} aria-hidden />
       </button>
@@ -493,7 +490,8 @@ export function DataTable<T>({
       heading: 'Columns',
       label: 'Show default columns',
       onSelect: () => {
-        setVisible(ids.filter((id) => defaults.includes(id) || locked.includes(id)));
+        setChosen(ids.filter((id) => defaults.includes(id) || locked.includes(id)));
+        setOwnColumns(false);
         write(name, 'cols', null);
       },
     },
@@ -574,7 +572,6 @@ export function DataTable<T>({
 
   const setFilter = (id: string, value: string) => setFilters((f) => ({ ...f, [id]: value }));
   const filterControl = (column: DataColumn<T>, place: 'chips' | 'header' = 'chips') => {
-    if (column.filterControl) return column.filterControl(place);
     if (column.filter === 'select') {
       return (
         <FacetMenu
@@ -609,17 +606,16 @@ export function DataTable<T>({
    * filter whether or not it is shown: Language is there on every tab even
    * where its column starts hidden.
    */
-  const filterable = resolved.filter((c) => c.filterControl || c.filter);
+  const filterable = resolved.filter((c) => c.filter);
   // In the table view a shown column filters from the button beside its heading, as it sorts
   // from the heading itself; the Filters row keeps the screen's own menus and hidden columns.
   const inHeading = (column: DataColumn<T>) => view === 'table' && visible.includes(column.id);
   const chipColumns = filterable.filter((c) => !inHeading(c));
-  const hasFilters = filterControls != null || chipColumns.length > 0;
+  const hasFilters = chipColumns.length > 0;
   const clearAll = () => {
     setQuery('');
     setFilters({});
     search?.onChange('');
-    onClearFilters?.();
   };
   const nothingMatches = `No ${noun} match. Clear the search or filters.`;
 
@@ -634,7 +630,7 @@ export function DataTable<T>({
   const colSpan = tableColumns.length + (selectable ? 1 : 0) + (layout.sized ? 1 : 0);
 
   return (
-    <div className="dt">
+    <div className={`dt${width < 720 ? ' dt--tight' : ''}`}>
       <span className="dt__sr" role="status" aria-live="polite">{layout.announcement}</span>
       {layout.overlay}
       <div className="dt__bar">
@@ -647,7 +643,7 @@ export function DataTable<T>({
           meta={searchText ? `${processed.length} of ${allRows}` : undefined}
         />
         <span className="dt__spacer" />
-        {toolbar}
+        {typeof toolbar === 'function' ? toolbar(processed) : toolbar}
         {hasFilters ? <Button
           size="compact"
           variant={showFilters || activeFilters > 0 ? 'default' : 'ambient'}
@@ -661,14 +657,14 @@ export function DataTable<T>({
           }}
           title="Filter by column"
         >
-          Filters{activeFilters > 0 ? ` · ${activeFilters}` : ''}
+          <span className="dt__word">Filters</span>{activeFilters > 0 ? ` · ${activeFilters}` : ''}
         </Button> : null}
         {view === 'table' ? <Menu
           label="Choose columns"
           items={columnItems}
           trigger={(props) => (
             <Button {...props} size="compact" variant="ambient" icon={Columns3} title="Choose which columns to show">
-              Columns
+              <span className="dt__word">Columns</span>
             </Button>
           )}
         /> : null}
@@ -677,7 +673,6 @@ export function DataTable<T>({
 
       {showFilters && hasFilters ? (
         <div className="dt__facets">
-          {filterControls}
           {chipColumns.map((column) => (
             <React.Fragment key={column.id}>{filterControl(column)}</React.Fragment>
           ))}
@@ -806,7 +801,7 @@ export function DataTable<T>({
               ]
                 .filter(Boolean)
                 .join(' ');
-              const open = expanded.has(key) && expandable(row);
+              const open = isOpen(key) && expandable(row);
               return (
                 <React.Fragment key={key}>
                 <tr data-row-key={key} className={`${cls}${open ? ' dt__row--expanded' : ''}`}>

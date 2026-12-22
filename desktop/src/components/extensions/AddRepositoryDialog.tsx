@@ -6,19 +6,30 @@ import { InfoHint } from '../settings/InfoHint';
 /**
  * Adding a repository by its address — a deliberate act, so a dialog.
  *
- * It used to be a URL bar across the top of Browse, which made a catalogue
+ * It used to be a URL bar across the top of the screen, which made a catalogue
  * read as a configuration screen and put the rarest action above every
- * repository. Browse first is offered beside Add because looking costs one
+ * repository. Look first is offered beside Add because looking costs one
  * fetch and keeping it is a commitment; neither installs anything.
  */
 export const AddRepositoryDialog: React.FC<{
   knownAddresses: string[];
-  onBrowse(url: string): void;
+  /** Reads its list; answers with what went wrong, or null when it can be shown. */
+  onLook(url: string): Promise<string | null>;
   onAdd(url: string): void;
   onClose(): void;
-}> = ({ knownAddresses, onBrowse, onAdd, onClose }) => {
+}> = ({ knownAddresses, onLook, onAdd, onClose }) => {
   const [url, setUrl] = useState('');
   const value = url.trim();
+  const [looking, setLooking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const look = async () => {
+    setProblem(null);
+    setLooking(true);
+    const failed = await onLook(value);
+    if (!failed) return onClose();
+    setLooking(false);
+    setProblem(failed);
+  };
   const [directory, setDirectory] = useState<{ addresses: string[]; stale: boolean }>();
   useEffect(() => {
     let live = true;
@@ -45,10 +56,8 @@ export const AddRepositoryDialog: React.FC<{
           </Button>
           <Button
             disabled={!value}
-            onClick={() => {
-              onBrowse(value);
-              onClose();
-            }}
+            loading={looking}
+            onClick={() => void look()}
           >
             Look first
           </Button>
@@ -89,8 +98,12 @@ export const AddRepositoryDialog: React.FC<{
           autoFocus
           value={url}
           placeholder="https://example.com/repo.json"
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            setProblem(null);
+          }}
         />
+        {problem ? <p className="ext-error" role="alert">Nothing could be read from that address ({problem.trim()}).</p> : null}
       </form>
       {suggestions.length > 0 && (
         <label>

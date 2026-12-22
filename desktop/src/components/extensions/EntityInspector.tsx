@@ -30,18 +30,10 @@ import {
 import type { InventoryRepositoryRow } from './inventoryView';
 import type { ExtensionJob } from './useExtensionJobs';
 import type { ProviderTreeExtension, SitePlugin } from '../../types/plugin';
-import { languageLabel, tagLabel } from './useExtensionFilters';
+import { languageLabel, tagLabel } from './extensionFacets';
 import { categoryIcon, contentIcon, languageIcon } from './facetIcons';
 import { ViewerRatingBadge, ViewerRatingSection } from './viewerRating';
 import { useViewerStandings } from '../feedback/viewerStandings';
-
-const CATALOG_FILTERS = {
-  query: '',
-  tags: new Set<string>(),
-  languages: new Set<string>(),
-  categories: new Set<string>(),
-  status: 'all' as const,
-};
 
 const working = (job: ExtensionJob | null) =>
   job !== null && (job.state === 'queued' || job.state === 'running');
@@ -292,7 +284,6 @@ export const EntityInspector: React.FC<{
         ) : null}
       </div>
 
-
       {plugins.length > 0 ? (
         <div className="ext-inspector__filter-bar">
           <div className="ext-inspector__tabs" role="tablist" aria-label="Filter repository extensions">
@@ -347,7 +338,6 @@ export const EntityInspector: React.FC<{
             })}
             warnings={warnings}
             installedNames={new Set(installedNames)}
-            filters={CATALOG_FILTERS}
             loading={loading}
             error={error}
             busy={busy}

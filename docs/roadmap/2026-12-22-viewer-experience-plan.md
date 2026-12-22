@@ -204,6 +204,12 @@ The [wireframes](./2026-12-22-extensions-wireframes.md) are the specification. T
 - Typing in the search box with 1,335 extensions filters within 100 ms.
 - It is checked at 1024×768 and at 125% and 150% Windows scaling.
 
+**Built 2026-12-23.** `findRepositories` and `searchLines` in `drilldownModel.ts` decide what a filter and a search leave; Browse's table, bar and menus are deleted. Run with 71 repositories and 1,332 installed extensions: a search settles in 14 to 81 ms; Update on a row 2.2 s, Install 21.6 s (download and load), each one click; "Update all" asks once when something turned off is waiting. The scaling sizes were checked as windows of 1536 and 1280 CSS pixels, not by changing Windows' setting.
+
+Different from the wireframes: the update settings stay beside "Update all" under the Updates filter, not in `...`; columns leave by themselves in a narrow window (Content first, then Language) until the viewer picks their own; an excluded extension that is not installed offers Include, and Install after that.
+
+Found on the way: an update replaced an extension's record with one that had no language or content types, so it left the language filters. Updates keep them now, and a check restores what was lost.
+
 ## 5. Documents to correct with the code
 
 - `AGENTS.md:515` says a result found by the wider search "is offered, never auto-started". `playbackSession.ts` starts it, both on a first Play and after a failed one (read in code). Correct with item 4.

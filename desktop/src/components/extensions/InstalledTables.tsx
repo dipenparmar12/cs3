@@ -3,7 +3,7 @@
  *
  * They replace the old tree. Each is the shared DataTable, so search, the
  * filter menus, sorting, choosing columns and Select all / Invert / Clear work
- * the same here as in Browse and Hidden. Language, content, category and
+ * the same here as in Excluded. Language, content, category and
  * repository come from `extensionFacets.ts`, so a filter reads the same on
  * every tab. A row's name or its ⓘ opens the details panel; the switch and the
  * bulk bar change state.
@@ -16,12 +16,13 @@
  * flipped one level down is the switch the top level shows.
  */
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { Ban, Boxes, CheckCheck, Clock, Download, Info, MoreHorizontal, Plus, Power, PowerOff, Radio, RotateCcw, Trash2 } from 'lucide-react';
-import { Button, DataTable, Menu, type DataColumn, type MenuItem } from '../ui';
+import { ArrowUpCircle, Ban, Boxes, CheckCheck, Clock, Download, Info, MoreHorizontal, Plus, Power, PowerOff, Radio, RotateCcw, Trash2 } from 'lucide-react';
+import { Button, DataTable, Menu, type DataColumn, type DataTableProps, type MenuItem } from '../ui';
 import { Badge, Toggle } from './primitives';
 import { categoryColumn, contentColumn, languageColumn, repositoryColumn } from './extensionFacets';
 import { withCategoryUi, withContentUi, withLanguageUi } from './facetIcons';
 import type { InventoryRepositoryRow } from './inventoryView';
+import type { CatalogInstallPlan } from './catalogInstall';
 import { ViewerRatingBadge, viewerRatingColumn } from './viewerRating';
 import { useViewerStandings } from '../feedback/viewerStandings';
 import {
@@ -32,7 +33,6 @@ import {
   type InspectorTarget,
 } from './inspectorModel';
 import {
-  canOpenRepository,
   extensionFacts,
   heldOffNote,
   planExtensionBulk,
@@ -40,13 +40,18 @@ import {
   extensionKey,
   extensionLinesFor,
   extensionStatus,
+  findRepositories,
+  lineShown,
+  searchLines,
   providerKey,
   providerLinesFor,
   providerStatus,
   sourcesOnFor,
   type DrilldownView,
   type ExtensionLine,
+  type ExtensionStatus,
   type ProviderLine,
+  type ShowFilter,
 } from './drilldownModel';
 import type { SitePlugin } from '../../types/plugin';
 import type { AllowedKeys } from '../../utils/defaultOff';
@@ -83,7 +88,14 @@ export interface ExtensionTableActions {
   setProvidersEnabled(names: string[], enabled: boolean): void;
   toggleRepository(row: InventoryRepositoryRow, enabled: boolean): void;
   addRepository(row: InventoryRepositoryRow): void;
-  installMissing(row: InventoryRepositoryRow): void;
+  /** Everything this repository lists and you do not have, reviewed first. */
+  installRepository(row: InventoryRepositoryRow): void;
+  /** What a bulk install of these would do, leaving out what it must. */
+  planInstall(lines: readonly ExtensionLine[], unread?: readonly InventoryRepositoryRow[]): CatalogInstallPlan;
+  reviewInstall(plan: CatalogInstallPlan): void;
+  /** Extensions with a newer version waiting. */
+  updates: ReadonlySet<string>;
+  update(internalName: string): void;
   removeRepository(row: InventoryRepositoryRow): void;
 }
 
@@ -127,51 +139,82 @@ const Note: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   );
 };
 
-/**
- * A count that opens what it counts. It reads as the number it is; the
- * underline on hover and the pointer say it opens.
- */
-const CountLink: React.FC<{ children: React.ReactNode; title: string; onClick(): void }> = ({ children, title, onClick }) => (
-  <button type="button" className="ext-count-link" title={title} onClick={onClick}>
-    {children}
-  </button>
-);
-
 /** What a not-installed row offers in place of a switch: Install, or the job doing it. */
-const InstallCell: React.FC<{ line: ExtensionLine }> = ({ line }) => {
+const DOING: Partial<Record<ExtensionJob['kind'], string>> = { update: 'Updating', uninstall: 'Removing' };
+
+/** Why a word is there, for the ones that need it. */
+const STATUS_HINT: Partial<Record<ExtensionStatus, string>> = {
+  Excluded: 'Bulk and automatic actions skip it',
+  'Off by default': 'A video platform: bulk installs skip it until you install or turn it on yourself',
+  'Getting ready': 'It is starting for the first time. You can search and play meanwhile.',
+  'Nothing on': 'Every source in it is turned off',
+};
+const NEEDS_A_LOOK: readonly ExtensionStatus[] = ['Not working', 'Nothing on', 'Repository off'];
+
+/** Where an extension stands, as a word, and the one thing to do about it. The rest is in its details. */
+const ExtensionState: React.FC<{ line: ExtensionLine }> = ({ line }) => {
   const actions = useTableActions();
-  const plugin = line.plugin!;
-  const job = actions.jobFor(`ext:${plugin.internalName}`);
+  const { internalName, name } = extensionFacts(line);
+  const status = extensionStatus(line);
+  const job = actions.jobFor(`ext:${internalName}`);
   if (job?.state === 'queued') {
     return (
-      <Button size="compact" variant="ambient" icon={Clock} title="Waiting for a free slot. Click to cancel." onClick={() => actions.cancelJob(job.id)}>
-        Waiting
-      </Button>
+      <span className="ext-status">
+        <span className="dt__muted">Waiting</span>
+        <Button size="compact" variant="ambient" icon={Clock} aria-label={`Cancel ${name}`} onClick={() => actions.cancelJob(job.id)}>Cancel</Button>
+      </span>
     );
   }
   if (job?.state === 'running') {
-    return (
-      <Button size="compact" loading disabled>
-        Installing{job.percent ? ` ${Math.round(job.percent)}%` : '…'}
-      </Button>
-    );
+    return <span className="ext-status dt__muted" role="status">{DOING[job.kind] ?? 'Installing'}{job.percent ? ` ${Math.round(job.percent)}%` : '…'}</span>;
   }
   if (job?.state === 'failed') {
     return (
-      <Button size="compact" icon={RotateCcw} title={job.message ?? 'The install failed'} onClick={() => actions.retryJob(job.id)}>
-        Retry
-      </Button>
+      <span className="ext-status">
+        <Badge tone="warning" title={job.message}>Failed</Badge>
+        <Button size="compact" icon={RotateCcw} aria-label={`Try ${name} again`} onClick={() => actions.retryJob(job.id)}>Try again</Button>
+      </span>
     );
   }
+  const extension = line.entry?.extension;
+  const on = extension?.enabled !== false;
+  const control = !extension ? (
+    status === 'Excluded' ? (
+      <Button size="compact" variant="ambient" icon={CheckCheck} aria-label={`Include ${name}`} onClick={() => actions.setLeftOut([internalName], false)}>Include</Button>
+    ) : (
+      <Button size="compact" variant="ambient" icon={Download} aria-label={`Install ${name}`} onClick={() => actions.install([line.plugin!], line.row.fetchUrl || line.row.url)}>Install</Button>
+    )
+  ) : status === 'Not working' ? (
+    <Button size="compact" variant="ambient" aria-label={`Why ${name} is not working`} onClick={() => actions.inspect(extensionTarget(line.row.key, internalName))}>Why?</Button>
+  ) : status === 'Update ready' ? (
+    <Button size="compact" icon={ArrowUpCircle} aria-label={`Update ${name}`} onClick={() => actions.update(internalName)}>Update</Button>
+  ) : (
+    <Toggle
+      on={on}
+      suppressedReason={status === 'Repository off' ? `${line.row.name} is off` : undefined}
+      label={`Turn ${name} ${on ? 'off' : 'on'}`}
+      disabled={actions.busy === `ext:${internalName}`}
+      onChange={(next) => actions.toggleExtension(internalName, next)}
+    />
+  );
   return (
-    <Button
-      size="compact"
-      variant="ambient"
-      icon={Download}
-      aria-label={`Install ${plugin.name}`}
-      onClick={() => actions.install([plugin], line.row.fetchUrl || line.row.url)}
-    >
-      Install
+    <span className="ext-status">
+      {NEEDS_A_LOOK.includes(status)
+        ? <Badge tone="warning" title={STATUS_HINT[status]}>{status}</Badge>
+        : <span className="dt__muted" title={STATUS_HINT[status]}>{status}</span>}
+      {control}
+    </span>
+  );
+};
+
+/** "Install 14" above a table: what is shown and not installed, reviewed before anything starts. */
+const InstallShown: React.FC<{ lines: readonly ExtensionLine[]; unread?: readonly InventoryRepositoryRow[] }> = ({ lines, unread }) => {
+  const actions = useTableActions();
+  const plan = useMemo(() => actions.planInstall(lines, unread), [actions, lines, unread]);
+  if (plan.items.length + plan.unread.length === 0) return null;
+  return (
+    <Button size="compact" icon={Download} title="See what would be installed first" onClick={() => actions.reviewInstall(plan)}>
+      {plan.items.length > 0 ? `Install ${plan.items.length}` : `Install from ${plural(plan.unread.length, 'repository', 'repositories')}`}
     </Button>
   );
 };
@@ -191,14 +234,20 @@ export const ExtensionsTable: React.FC<{
   nested?: boolean;
   emptyMessage?: string;
   reveal?: { key: string; token: number } | null;
-  toolbar?: React.ReactNode;
-}> = ({ rows, listing, name = 'installed-extensions', scoped, nested, emptyMessage, reveal = null, toolbar }) => {
+  show?: ShowFilter;
+  /** The screen's search box, drawn in this table's bar. */
+  search?: DataTableProps<ExtensionLine>['search'];
+  /** What to find: the search, or for a nested table the text its repository was found by. */
+  query?: string;
+}> = ({ rows, listing, name = 'installed-extensions', scoped, nested, emptyMessage, reveal = null, show = 'all', search, query = '' }) => {
   const actions = useTableActions();
-  const { busy, installedNames, leftOut, adultAllowed, selectedTarget, defaultOffAllowed } = actions;
-  const lines = useMemo(
-    () => extensionLinesFor(rows, { listing, installedNames, leftOut, adultAllowed, defaultOffAllowed }),
-    [rows, listing, installedNames, leftOut, adultAllowed, defaultOffAllowed]
+  const { adultAllowed, selectedTarget } = actions;
+  const all = useMemo(
+    () =>
+      extensionLinesFor(rows, listing ? { ...actions, listingFor: () => listing } : actions).filter((line) => lineShown(line, show)),
+    [rows, listing, actions, show]
   );
+  const lines = useMemo(() => searchLines(all, query), [all, query]);
   const [notesOpen, setNotesOpen] = useState(false);
   // The viewer's thumbs from the player: a badge only where they move a source.
   const standings = useViewerStandings();
@@ -228,6 +277,7 @@ export const ExtensionsTable: React.FC<{
         id: 'sources',
         label: 'Sources on',
         first: 'desc',
+        hideBelow: 960,
         value: (l) => (l.entry ? sourcesOnFor(l.entry) : null),
         render: (l) =>
           !l.entry || l.entry.extension.notLoaded ? (
@@ -238,8 +288,8 @@ export const ExtensionsTable: React.FC<{
             `${sourcesOnFor(l.entry)} of ${l.entry.providers.length}`
           ),
       },
-      withLanguageUi(languageColumn<ExtensionLine>((l) => extensionFacts(l).language, { defaultVisible: false })),
-      withContentUi(contentColumn<ExtensionLine>((l) => extensionFacts(l).tvTypes, { defaultVisible: false, adultAllowed })),
+      { ...withLanguageUi(languageColumn<ExtensionLine>((l) => extensionFacts(l).language)), hideBelow: 720 },
+      { ...withContentUi(contentColumn<ExtensionLine>((l) => extensionFacts(l).tvTypes, { adultAllowed })), hideBelow: 960 },
       {
         id: 'version',
         label: 'Version',
@@ -269,45 +319,10 @@ export const ExtensionsTable: React.FC<{
         align: 'right',
         first: 'desc',
         value: extensionStatus,
-        render: (l) => {
-          const status = extensionStatus(l);
-          if (!l.entry) {
-            return (
-              <span className="ext-status">
-                {l.leftOut ? (
-                  <Badge title="Bulk installs skip it; Install still works">Excluded</Badge>
-                ) : l.heldOff ? (
-                  <Badge title="A video platform: bulk installs skip it until you install or turn it on yourself">Off by default</Badge>
-                ) : null}
-                <InstallCell line={l} />
-              </span>
-            );
-          }
-          const { extension } = l.entry;
-          const on = extension.enabled !== false;
-          const repoOn = l.row.installedRepository?.enabled !== false;
-          return (
-            <span className="ext-status">
-              {status === 'Off by default' ? (
-                <Badge title={extension.defaultOff}>Off by default</Badge>
-              ) : status === 'Getting ready' ? (
-                <Badge title="It is starting for the first time. You can search and play meanwhile.">{status}</Badge>
-              ) : status === 'On' || status === 'Off' ? null : (
-                <Badge tone="warning">{status}</Badge>
-              )}
-              <Toggle
-                on={on}
-                suppressedReason={!repoOn ? `${l.row.name} is off` : undefined}
-                label={`Turn ${extension.name} ${on ? 'off' : 'on'}`}
-                disabled={busy === `ext:${extension.internalName}`}
-                onChange={(next) => actions.toggleExtension(extension.internalName, next)}
-              />
-            </span>
-          );
-        },
+        render: (l) => <ExtensionState line={l} />,
       },
     ],
-    [busy, scoped, adultAllowed, actions, standings]
+    [scoped, adultAllowed, standings]
   );
 
   const activeKey =
@@ -325,7 +340,9 @@ export const ExtensionsTable: React.FC<{
         columns={columns}
         selectable
         views={nested ? ['table'] : undefined}
-        toolbar={
+        search={search}
+        total={all.length}
+        toolbar={(shown) => (
           <>
             {hasNotes ? (
               <Button
@@ -339,9 +356,9 @@ export const ExtensionsTable: React.FC<{
                 {notesOpen ? 'Shorten notes' : 'Read all notes'}
               </Button>
             ) : null}
-            {toolbar}
+            {nested || show === 'available' || query ? <InstallShown lines={shown} /> : null}
           </>
-        }
+        )}
         defaultSort={{ by: 'name', order: 'asc' }}
         emptyMessage={emptyMessage ?? 'No installed extensions.'}
         activeKey={activeKey}
@@ -394,7 +411,7 @@ export const ExtensionsTable: React.FC<{
                 <Button
                   size="compact"
                   icon={Ban}
-                  title="Bulk installs (Install the rest, Install all) skip these; Install still works"
+                  title="Bulk and automatic actions skip these"
                   onClick={() => {
                     actions.setLeftOut(toLeaveOut, true);
                     clear();
@@ -609,10 +626,39 @@ export const RepositoriesTable: React.FC<{
   rows: InventoryRepositoryRow[];
   emptyMessage?: string;
   reveal: { key: string; token: number } | null;
-  toolbar?: React.ReactNode;
-}> = ({ rows, emptyMessage, reveal, toolbar }) => {
+  show: ShowFilter;
+  search: DataTableProps<InventoryRepositoryRow>['search'];
+  query: string;
+}> = ({ rows, emptyMessage, reveal, show, search, query }) => {
   const actions = useTableActions();
-  const { busy, selectedTarget } = actions;
+  const { busy, selectedTarget, adultAllowed } = actions;
+  /** What each repository holds and still offers, and the languages and kinds in it. */
+  const contents = useMemo(
+    () =>
+      new Map(
+        rows.map((row) => {
+          const lines = extensionLinesFor([row], actions);
+          const facts = lines.map(extensionFacts);
+          return [row.key, {
+            lines,
+            languages: [...new Set(facts.map((fact) => fact.language).filter(Boolean))].join(',') || row.language,
+            kinds: [...new Set(facts.flatMap((fact) => fact.tvTypes ?? []))],
+          }] as const;
+        })
+      ),
+    [rows, actions]
+  );
+  const linesOf = (row: InventoryRepositoryRow) => contents.get(row.key)?.lines ?? [];
+  const found = useMemo(
+    () => findRepositories(rows, (row) => contents.get(row.key)?.lines ?? [], show, query),
+    [rows, contents, show, query]
+  );
+  /** What is not installed of these repositories, as far as the search and the filter show it. */
+  const offered = (shown: readonly InventoryRepositoryRow[]) =>
+    shown.flatMap((row) => {
+      const lines = linesOf(row).filter((line) => line.entry === null);
+      return found.inside.has(row.key) ? searchLines(lines, query) : lines;
+    });
   const columns = useMemo<DataColumn<InventoryRepositoryRow>[]>(
     () => [
       {
@@ -629,23 +675,13 @@ export const RepositoriesTable: React.FC<{
       },
       {
         id: 'installed',
-        label: 'Installed',
+        label: 'Extensions',
         first: 'desc',
         value: (r) => (r.installed ? r.installedCount : null),
-        render: (r) => {
-          const text = r.installed
+        render: (r) =>
+          r.installedCount > 0
             ? `${r.installedCount}${r.listedCount === null ? '' : ` of ${r.listedCount}`}`
-            : r.listedCount === null
-              ? 'Not checked'
-              : `${r.listedCount} available`;
-          // A count opens what it counts; "Not checked" has nothing to open yet.
-          if (r.installedCount === 0 && !r.listedCount) return text;
-          return (
-            <CountLink title={`Show the extensions in ${r.name}`} onClick={() => actions.openDrilldown(r, 'extensions')}>
-              {text}
-            </CountLink>
-          );
-        },
+            : (r.listedCount ?? 'Not checked'),
       },
       {
         id: 'sources',
@@ -653,15 +689,11 @@ export const RepositoriesTable: React.FC<{
         first: 'desc',
         value: (r) => (r.installed ? r.enabledProviderCount : null),
         render: (r) =>
-          r.installed && r.providerCount > 0 ? (
-            <CountLink title={`Show the sources in ${r.name}`} onClick={() => actions.openDrilldown(r, 'sources')}>
-              {r.enabledProviderCount} of {r.providerCount}
-            </CountLink>
-          ) : (
-            '—'
-          ),
+          r.installed && r.providerCount > 0 ? `${r.enabledProviderCount} of ${r.providerCount}` : '—',
+        defaultVisible: false,
       },
-      withLanguageUi(languageColumn<InventoryRepositoryRow>((r) => r.language)),
+      { ...withLanguageUi(languageColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.languages)), hideBelow: 720 },
+      { ...withContentUi(contentColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.kinds, { adultAllowed })), hideBelow: 960 },
       withCategoryUi(categoryColumn<InventoryRepositoryRow>((r) => r.category, { defaultVisible: false })),
       {
         id: 'origin',
@@ -679,26 +711,24 @@ export const RepositoriesTable: React.FC<{
         value: (r) => repositoryState(r).label,
         render: (r) => {
           const s = repositoryState(r);
-          return r.installed ? (
+          return (
             <span className="ext-status">
-              {s.tone === 'warning' ? (
-                <Badge tone="warning">{s.label}</Badge>
-              ) : s.label === 'Getting ready' ? (
-                <Badge title="Its extensions are starting for the first time. You can search and play meanwhile.">
-                  {s.label}
-                </Badge>
-              ) : null}
-              <Toggle
-                on={r.installedRepository?.enabled !== false}
-                label={`Ask ${r.name} providers when searching`}
-                disabled={busy === `repo:${r.installedRepository?.id ?? r.installedRepository?.url}`}
-                onChange={(next) => actions.toggleRepository(r, next)}
-              />
+              {!r.installedRepository ? (
+                <Button size="compact" variant="ambient" icon={Download} aria-label={`Install ${r.name}`} onClick={() => actions.installRepository(r)}>
+                  Install
+                </Button>
+              ) : (
+                <>
+                  {s.tone === 'warning' ? <Badge tone="warning">{s.label}</Badge> : <span className="dt__muted">{s.label}</span>}
+                  <Toggle
+                    on={r.installedRepository?.enabled !== false}
+                    label={`Ask ${r.name} providers when searching`}
+                    disabled={busy === `repo:${r.installedRepository?.id ?? r.installedRepository?.url}`}
+                    onChange={(next) => actions.toggleRepository(r, next)}
+                  />
+                </>
+              )}
             </span>
-          ) : (
-            <Button size="compact" variant="ambient" icon={Plus} onClick={() => actions.addRepository(r)}>
-              Add
-            </Button>
           );
         },
       },
@@ -722,12 +752,12 @@ export const RepositoriesTable: React.FC<{
             items.push({ label: 'Show sources', icon: Radio, onSelect: () => actions.openDrilldown(r, 'sources') });
           }
           if (r.installed) {
-            if (missing > 0) {
+            if (missing > 0 && r.installedRepository) {
               items.push({
-                label: `Install missing (${missing})`,
+                label: `Install ${missing} more`,
                 icon: Download,
                 separatorBefore: true,
-                onSelect: () => actions.installMissing(r),
+                onSelect: () => actions.installRepository(r),
               });
             }
             items.push({
@@ -738,7 +768,7 @@ export const RepositoriesTable: React.FC<{
               onSelect: () => actions.removeRepository(r),
             });
           } else {
-            items.push({ label: 'Add repository', icon: Plus, separatorBefore: true, onSelect: () => actions.addRepository(r) });
+            items.push({ label: 'Add without installing', icon: Plus, separatorBefore: true, onSelect: () => actions.addRepository(r) });
           }
           return (
             <Menu
@@ -759,19 +789,25 @@ export const RepositoriesTable: React.FC<{
         },
       },
     ],
-    [busy, actions]
+    [busy, actions, contents, adultAllowed]
   );
 
   return (
     <DataTable
       name="installed-repositories"
       noun="repositories"
-      rows={rows}
+      rows={found.rows}
+      total={rows.length}
+      search={search}
+      openKeys={found.open}
       rowKey={(r) => r.key}
       columns={columns}
       selectable
-      toolbar={toolbar}
-      defaultSort={{ by: 'name', order: 'asc' }}
+      toolbar={(shown) =>
+        show === 'available' || query ? (
+          <InstallShown lines={offered(shown)} unread={shown.filter((r) => r.listedCount === null && !r.installedRepository)} />
+        ) : null
+      }
       emptyMessage={emptyMessage ?? 'No repositories yet.'}
       activeKey={selectedTarget ? selectedTarget.repoKey : null}
       reveal={reveal}
@@ -779,45 +815,48 @@ export const RepositoriesTable: React.FC<{
       renderExpanded={(r) => (
         <ExtensionsTable
           rows={[r]}
-          listing={actions.listingFor(r)}
+          show={show}
+          query={found.inside.has(r.key) ? query : ''}
           name="repository-extensions"
           scoped
           nested
           emptyMessage={`Nothing from ${r.name} is installed, and its list has not been read yet.`}
         />
       )}
-      canExpand={(r) => canOpenRepository(r, actions.listingFor(r))}
+      canExpand={(r) => linesOf(r).some((line) => lineShown(line, show))}
       expandLabel={(r, open) => `${open ? 'Hide' : 'Show'} the extensions in ${r.name}`}
       bulkActions={(picked, clear) => {
         const installed = picked.filter((r) => r.installed);
-        const missing = installed.filter((r) => missingOf(r) > 0);
+        const plan = actions.planInstall(offered(picked), picked.filter((r) => r.listedCount === null));
+        const toInstall = plan.items.length + plan.unread.length;
         const notAdded = picked.filter((r) => !r.installed);
         return (
           <>
-            {notAdded.length > 0 ? (
+            {toInstall > 0 ? (
               <Button
                 size="compact"
                 variant="prominent"
+                icon={Download}
+                title="See what would be installed first"
+                onClick={() => {
+                  actions.reviewInstall(plan);
+                  clear();
+                }}
+              >
+                Install {plan.items.length || `from ${plan.unread.length}`}
+              </Button>
+            ) : null}
+            {notAdded.length > 0 ? (
+              <Button
+                size="compact"
                 icon={Plus}
+                title="Adds them to your list without installing anything"
                 onClick={() => {
                   notAdded.forEach(actions.addRepository);
                   clear();
                 }}
               >
                 Add {notAdded.length}
-              </Button>
-            ) : null}
-            {missing.length > 0 ? (
-              <Button
-                size="compact"
-                icon={Download}
-                title={`Installs what ${plural(missing.length, 'repository', 'repositories')} list and you do not have`}
-                onClick={() => {
-                  missing.forEach(actions.installMissing);
-                  clear();
-                }}
-              >
-                Install missing in {missing.length}
               </Button>
             ) : null}
             {installed.length > 0 ? (

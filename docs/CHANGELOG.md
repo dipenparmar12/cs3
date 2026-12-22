@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `02:02` **feat(extensions)** : Installed, Browse and Updates are one Extensions tab with filters, one control per row, and a search that opens the repositories it matches. [Plan](./roadmap/2026-12-22-viewer-experience-plan.md)
+- `02:02` **fix(extensions)** : An update no longer drops an extension's language and content types; a check restores those already lost
 - `01:38` **feat(onboarding)** : the first-run extension list has a search, a filter, one tick for all that is shown, and languages that fold.
 - `01:34` **fix(player)** : a link its server refuses is left at once instead of after up to 12 s, and the next link is tried when mpv was the last player to fail.
 - `01:34` **feat(live)** : channels from your installed extensions are on the Live screen, and Free-TV's list joins the built-in one; a channel that fails is looked for on your other channel lists, never among films.
