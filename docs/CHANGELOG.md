@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `17:20` **docs(roadmap)** : Provider search plan and Settings screen, from the owner's PRD: a mix of who is asked, a steady queue, 3 + 3 fallback, reuse for episodes, ranking by what plays. Replaces two items of the viewer plan and one step of the title on screen plan.
 - `16:50` **perf(sources)** : The title on screen goes first in every queue (search places, link extraction, extension runtime, hidden browser), and one that is left stops 5 s later instead of holding its places for up to a minute. What it found stays (`CallScope`, `RpcLanes` urgent lane, `cancel`).
 - `16:22` **perf(sources)** : Links show and play as a site finds them (`cs3/linkCollector.ts`, bridge `onLink`): the first of the preferred quality starts, else the best 2 s after the site's first. A site that breaks or is cut off keeps what it gave. One film: Play to picture 57 s → 13 s; a site always cut off at 50 s: nothing → 6 s.
 - `16:22` **fix(player)** : The played mark was lost when a title played before its search had ended. "Asking <provider>…" replaces "Checking saved links…" while one is asked, and one site no longer reads "Checked 0 of 1 places".

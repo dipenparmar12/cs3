@@ -60,6 +60,8 @@ Read in code:
 
 ### 3.3 The page looks too
 
+Now §3.4 of the [provider search plan](./2026-12-22-provider-search-plan.md).
+
 - After the usual 1.2 s, a page with no known source asks the first group (at most 10), not everyone. Play goes on from there.
 - "No sources found" is only said after somebody was asked.
 
@@ -75,7 +77,7 @@ Read in code:
 - Play pressed during a full search: its first request starts at once, and a title that was left has no request running a few seconds later (5 s, so that coming straight back finds it still going).
 - A page opened from Home has asked its first group before Play is pressed.
 
-Not in this plan: asking more sites at once, or asking any site twice for the same thing. Random picks and reuse between titles are §4.4 and §4.5 of the [viewer plan](./2026-12-22-viewer-experience-plan.md).
+Not in this plan: asking more sites at once, or asking any site twice for the same thing. The mix and reuse between titles are in the [provider search plan](./2026-12-22-provider-search-plan.md).
 
 ## 4. Screens
 
