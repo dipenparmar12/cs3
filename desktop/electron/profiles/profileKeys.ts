@@ -54,6 +54,7 @@ export const PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   'player_show_native_player_btn',
   'home_show_continue_watching',
   'live_country',
+  'live_beta',
   // Which streaming services the sidebar shows, and in what order.
   'ott_enabled_platforms',
   'ott_pinned_platforms',

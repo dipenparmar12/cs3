@@ -126,3 +126,23 @@ Reconnecting…            (over the last picture, no box)
 Trying another stream…
 This channel is not answering.   [ Try again ]  [ Next channel ]
 ```
+
+## 5. Beta: off until you say yes (2026-12-23)
+
+It works as a prototype and is not called finished. So nobody gets it without choosing it.
+
+| State | Sidebar | Search | Settings |
+|---|---|---|---|
+| Not asked yet | No entry; one small notice asks once | No channels | Switch, off |
+| No thanks, or closed | No entry, not asked again | No channels | Switch, off |
+| Yes | `Live TV & radio  Beta` | Channels and stations | Switch, on |
+
+```
+ +--------------------------------------------------------------+
+ | (tv) Try Live TV & radio? Beta                                |
+ |      Free channels and stations. Some will not play yet.      |
+ |                                [ No thanks ]  [ Try it ]      |
+ +--------------------------------------------------------------+
+```
+
+The notice waits until the first-run questions are answered and never covers a video. One place decides: `NativeProviderRegistry.enabledProviderNames` leaves out sources that only hold broadcasts. Favourites, playlists and history are kept while it is off. Each profile answers for itself.
