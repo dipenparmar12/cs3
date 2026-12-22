@@ -4,6 +4,7 @@ import { Button, Chip, SearchInput, Select } from '../components/ui';
 import { AddLiveDialog } from '../components/live/AddLiveDialog';
 import { ChannelCard } from '../components/live/ChannelCard';
 import { countryName, categoryLabel, LEADING_CATEGORIES } from '../components/live/liveLabels';
+import { useMinute } from '../components/live/programmes';
 import type { LiveChannel, LiveKind, LivePage } from '../types/live';
 import { isRadioAddress } from '../types/live';
 import { useSessionState } from '../utils/useSessionState';
@@ -38,6 +39,7 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
   const [category, setCategory] = useSessionState(`live.${kind}.category`, '');
   const [source, setSource] = useSessionState(`live.${kind}.source`, '');
   const [adding, setAdding] = useState(false);
+  const now = useMinute();
   const [limit, setLimit] = useSessionState(`live.${kind}.limit`, PAGE);
   /** `undefined` until the saved choice is read; `null` when there is none, which asks for the viewer's own. */
   const [country, setCountry] = useState<string | null | undefined>(undefined);
@@ -103,6 +105,12 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
     };
   }, [kind, text, country, language, category, source, limit, attempt, setPage]);
 
+  useEffect(() => {
+    if (!page?.guidePending) return;
+    const timer = window.setTimeout(() => setAttempt((n) => n + 1), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [page]);
+
   const narrow = (change: () => void) => {
     change();
     setLimit(PAGE);
@@ -126,7 +134,7 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
   const toggleFavourite = (channel: LiveChannel) => {
     const next = isFavourite(channel)
       ? favourites.filter((f) => f.url !== channel.url)
-      : [...favourites, channel];
+      : [...favourites, { ...channel, programmes: undefined }];
     setFavourites(next);
     void window.cloudstream?.setSetting(FAVOURITES_KEY, JSON.stringify(next));
   };
@@ -157,6 +165,7 @@ const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) =
         <ChannelCard
           key={channel.url}
           channel={channel}
+          now={now}
           favourite={isFavourite(channel)}
           onPlay={() => onPlay(channel, channels)}
           onToggleFavourite={() => toggleFavourite(channel)}

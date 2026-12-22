@@ -558,6 +558,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [aspect, setAspect] = useState<AspectRatioMode>(AspectRatioMode.Fit);
   const [showSpeedControl, setShowSpeedControl] = useState(showPlaybackSpeedControl ?? false);
   const [showAspectControl, setShowAspectControl] = useState(showAspectRatioControl ?? false);
+  const [soundOnly, setSoundOnly] = useState(false);
   const [showSubtitlesControl, setShowSubtitlesControl] = useState(showSubtitlesControlProp ?? true);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [isHoveringControls, setIsHoveringControls] = useState(false);
@@ -5497,8 +5498,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )
     : content;
 
-  const soundOnly = Boolean(capability?.metadata && !capability.metadata.video);
-
   return (
     <div
       ref={containerRef}
@@ -5805,6 +5804,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         className={`player__video player__video--${aspect}${privacy.state === 'open' ? '' : ' player__video--protected'}${isNativeEngine ? '' : ' player__video--dom-cues'}`}
         playsInline
         crossOrigin="anonymous"
+        // Asked of the picture itself: an HLS playlist need not say it has one.
+        onLoadedData={(e) => setSoundOnly(e.currentTarget.videoWidth === 0)}
+        onResize={(e) => setSoundOnly(e.currentTarget.videoWidth === 0)}
+        onEmptied={() => setSoundOnly(false)}
       >
         {/* Selection is driven by TextTrack.mode in the effect above, not by
             `default` — see there for why. */}

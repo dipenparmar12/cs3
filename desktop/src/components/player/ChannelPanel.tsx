@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button, SearchInput } from '../ui';
 import { Poster } from '../Poster';
+import { clock, nowAndNext, useMinute } from '../live/programmes';
 import type { LiveChannel } from '../../types/live';
 
 interface ChannelPanelProps {
@@ -14,6 +15,7 @@ interface ChannelPanelProps {
 /** The list a channel was opened from, over the picture. */
 export const ChannelPanel: React.FC<ChannelPanelProps> = ({ channels, currentUrl, onClose, onPick }) => {
   const [text, setText] = useState('');
+  const now = useMinute();
   const currentRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     // In braces: scrollIntoView answers a promise, which React would call as a cleanup.
@@ -32,6 +34,7 @@ export const ChannelPanel: React.FC<ChannelPanelProps> = ({ channels, currentUrl
       <ul className="player-panel__episodes">
         {shown.map((channel) => {
           const isCurrent = channel.url === currentUrl;
+          const { on, next } = nowAndNext(channel.programmes, now);
           return (
             <li key={channel.url}>
               <button
@@ -50,6 +53,8 @@ export const ChannelPanel: React.FC<ChannelPanelProps> = ({ channels, currentUrl
                 />
                 <div className="player-panel__episode-text">
                   <strong>{channel.name}</strong>
+                  {on && <span>{on.title}</span>}
+                  {next && <em>{clock(next.start)} {next.title}</em>}
                 </div>
               </button>
             </li>

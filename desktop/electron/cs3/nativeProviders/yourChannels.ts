@@ -13,6 +13,7 @@ import { isStreamAddress } from '../../media/networkStream.ts';
 import { livePage } from '../liveChannels.ts';
 import { nameOfAddress, parseChannelPlaylist, type ChannelPlaylist, type PlaylistEntry } from './channelPlaylist.ts';
 import { KeptList } from './keptList.ts';
+import { downloadGuide, type TvGuide } from './tvGuide.ts';
 import { nativeAddress, type NativeCapabilities, type NativeProvider } from './types.ts';
 
 /** A provider's list with its films runs to tens of megabytes. */
@@ -21,6 +22,11 @@ const MAX_BYTES = 128 * 1024 * 1024;
 const SNIFF_BYTES = 16 * 1024;
 const TIMEOUT_MS = 60_000;
 const SEARCH_ROWS = 40;
+/** The channels are shown without their guide rather than wait longer for it. */
+const GUIDE_WAIT_MS = 1_000;
+const PROGRAMMES = 6;
+/** A guide that did not come is not asked for again at every keystroke. */
+const GUIDE_RETRY_MS = 10 * 60 * 1000;
 
 export interface StoredPlaylist {
   localId: string;
@@ -93,12 +99,24 @@ export class PlaylistProvider implements NativeProvider {
   readonly types = [TvType.Live];
   readonly liveKinds = ['tv'] as const;
   private readonly list: KeptList<ChannelPlaylist>;
+  private readonly guide: KeptList<TvGuide>;
+  private guideFailedAt = 0;
 
   constructor(stored: StoredPlaylist, directory?: string) {
     this.id = stored.localId;
     this.name = stored.name;
     this.description = 'A playlist you added.';
-    this.list = new KeptList(directory, `${stored.localId.replace(':', '-')}.json`, async () => {
+    const file = stored.localId.replace(':', '-');
+    this.guide = new KeptList(directory, `${file}-guide.json`, async () => {
+      const { guide, entries } = await this.list.get(AbortSignal.timeout(TIMEOUT_MS));
+      try {
+        return await downloadGuide(guide!, new Set(entries.flatMap((e) => e.guideId?.toLowerCase() ?? [])));
+      } catch (error) {
+        this.guideFailedAt = Date.now();
+        throw error;
+      }
+    });
+    this.list = new KeptList(directory, `${file}.json`, async () => {
       const playlist = await readPlaylist(stored.source);
       if (!playlist) throw new Error(`${stored.name} no longer holds a list of channels.`);
       return playlist;
@@ -111,6 +129,7 @@ export class PlaylistProvider implements NativeProvider {
 
   forget(): void {
     this.list.forget();
+    this.guide.forget();
   }
 
   capabilities(): NativeCapabilities {
@@ -142,13 +161,29 @@ export class PlaylistProvider implements NativeProvider {
   async search(query: string, signal: AbortSignal): Promise<SearchResponse[]> {
     if (query.trim().length < 2) return [];
     return (await this.live({ kind: 'tv', text: query, limit: SEARCH_ROWS }, signal)).channels.map(
-      ({ country: _country, language: _language, categories: _categories, ...row }) => row
+      ({ country: _country, language: _language, categories: _categories, programmes: _programmes, ...row }) => row
     );
   }
 
   /** The viewer's own channels are listed whichever country is chosen: many lists name none. */
   async live(query: LiveQuery, signal: AbortSignal): Promise<LivePage> {
-    return { ...livePage(await this.rows(signal), { ...query, country: '' }), countries: [] };
+    const page = { ...livePage(await this.rows(signal), { ...query, country: '' }), countries: [] };
+    const { guide: address, entries } = await this.list.get(signal);
+    if (!address || Date.now() - this.guideFailedAt < GUIDE_RETRY_MS) return page;
+
+    const guide = await this.guide.get(AbortSignal.timeout(GUIDE_WAIT_MS)).catch((error: unknown) =>
+      (error as Error)?.name === 'TimeoutError' ? 'pending' : null
+    );
+    if (guide === 'pending') return { ...page, guidePending: true };
+    const guideIds = new Map(entries.map((entry) => [entry.name, entry.guideId?.toLowerCase() ?? '']));
+    const now = Date.now();
+    return {
+      ...page,
+      channels: page.channels.map((channel) => ({
+        ...channel,
+        programmes: guide?.[guideIds.get(channel.name) ?? '']?.filter((p) => p.stop > now).slice(0, PROGRAMMES),
+      })),
+    };
   }
 
   private async entries(name: string): Promise<PlaylistEntry[]> {

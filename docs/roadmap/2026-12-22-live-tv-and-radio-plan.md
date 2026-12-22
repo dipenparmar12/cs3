@@ -44,7 +44,7 @@ Your M3U ─┘    load, loadLinks)  ──────────────�
 3. **Live TV screen** (built), and next/previous channel in the player.
 4. **Radio** (built): stations by country and genre, and a sound-only player that shows the station.
 5. **Your own** (built): add a playlist (address or file), open a stream address (http, rtsp, rtmp, srt, udp, mms, icecast).
-6. **Guide**: what is on now and next, for playlists that name a guide (XMLTV).
+6. **Guide** (built): what is on now and next, for playlists that name a guide (XMLTV).
 
 Left out, and why: *Upcoming events and reminders*: no open source publishes them; extensions that list events keep showing them in search. *Recording*: issue 95 asks for it as a separate step. *A check of every channel*: 19,000 streams would take longer than they stay valid; a channel is checked when played.
 
@@ -59,6 +59,8 @@ Left out, and why: *Upcoming events and reminders*: no open source publishes the
 **Step 4**, 2026-12-22: Radio Browser is asked rather than copied; a country's 300 most played stations listed in 2.5 s. 9 of 10 German stations played one after the other, in 1.3–2.9 s; the tenth is gone (404). In an earlier pass two stations needed 20 s or more and a second did not play; the next pass had neither, so the cause is not known. A station started in 9.9 s before the browser engine was allowed MP3, AAC and FLAC as they are. Of 8 British news channels 6 played. A channel's streams keep the list's order (open before geo-blocked, HLS before DASH) instead of being sorted by height: a BBC DASH stream took 9 s through mpv.
 
 **Step 5**, 2026-12-22: M3U, PLS and bare lists, by address or file; anything else at an address plays. Ten local broadcasts added as one playlist, all played: in the browser engine HLS AES-128 0.7 s, HLS fMP4 0.6 s, live HLS fMP4 0.3 s, live DASH 0.3 s, MP3 0.6 s, MPEG-TS over HTTP 4.0 s (6.9 s before ffmpeg's study of a broadcast was cut to 1 s); in mpv RTMP 2.0 s, SRT 1.4 s, UDP 1.7 s. RTSP from a local camera 1.4 s. An address opened once opens again from Recent; a wrong one is refused with the reason. A playlist is removed under Extensions, Built-in. Not tried: a playlist from a paid service, multicast, RTP, RTMPS, MMS, SAMPLE-AES, choosing a file (the list from a file is tested, the Windows dialog was not clicked).
+
+**Step 6**, 2026-12-22: XMLTV, plain or packed, once a day, for playlists that name one. The channels do not wait: with a guide that took 6 s they were there in 1 s and the programmes at 6.2 s. A made-up guide of 129 MB was read in 1.4 s; 36 hours of it are kept. Not tried: a real public guide.
 
 ## 4. Screens
 
@@ -90,7 +92,7 @@ Recent
 - Press a card: it plays. The heart shows on hover and focus, and always on touch; a favourite keeps its heart.
 - Favourites and Recent are there only when they hold something, and only without a filter.
 - The country opens on the viewer's own (from the system) and is remembered.
-- The language is written on a card only when the name does not say it.
+- The language is written on a card only when the name does not say it. With a guide, what is on takes its place; the end time and the next programme are in its tooltip and in the player's channel list.
 - Radio is the same screen: genres in place of categories.
 
 ### Add
