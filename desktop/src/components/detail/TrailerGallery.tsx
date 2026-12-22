@@ -86,6 +86,8 @@ const VideoCard: React.FC<{
       type="button"
       className="video-card"
       onClick={() => onPlay(video)}
+      onPointerEnter={() => void window.cloudstream?.prefetchPromoVideo?.(video.url)}
+      onFocus={() => void window.cloudstream?.prefetchPromoVideo?.(video.url)}
       // The full publisher title, which the chip deliberately shortens.
       title={video.title}
       aria-label={`Play ${video.label}`}

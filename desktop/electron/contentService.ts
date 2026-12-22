@@ -21,7 +21,7 @@ import {
 } from './torrent/indexerRegistry';
 import { TorrentEngine, type StreamHandle } from './torrent/torrentEngine';
 import { directSourceIdentity, infoHashFromMagnet } from './torrent/indexers/base';
-import { YtDlpEngine } from './ytdlpEngine';
+import { YtDlpEngine, type YtDlpResolution } from './ytdlpEngine';
 import { pickPromoStream } from './ytdlpSources';
 import type { PromoResolution } from '../src/types/metadata';
 import { looksLikeWebPage, mapYtDlpInfo } from './ytdlpSources.ts';
@@ -119,6 +119,9 @@ const DEFAULT_FAILOVER_ATTEMPTS = 4;
 const DEFAULT_SOURCE_BUDGET_MS = 25_000;
 
 /** Enough for a long browsing session; see `ContentService.alternateRoutes`. */
+/** A trailer's addresses are signed for hours; well inside that. */
+const PROMO_AHEAD_TTL_MS = 30 * 60_000;
+const MAX_PROMOS_AHEAD = 8;
 const MAX_REMEMBERED_ROUTES = 500;
 const MAX_RECENT_SHOWS = 20;
 
@@ -720,6 +723,39 @@ export class ContentService {
    * already in it. Nothing keyless publishes a trailer's length at a sane cost
    * (see `metadata/youtube.ts`), so this is where a card eventually gets one.
    */
+  /**
+   * Trailer pages read ahead of the press, because reading one is most of the
+   * wait: 3 to 4 s, of which 1.4 s is only yt-dlp starting (measured
+   * 2026-12-22). One read at a time, and each used once, so "Try again" reads
+   * the page afresh.
+   */
+  private readonly promoAhead = new Map<string, { at: number; reading: Promise<YtDlpResolution> }>();
+  private readingPromoAhead = false;
+
+  /** Answers with the playlist address the press will open, for the caller to check ahead too. */
+  public async prefetchPromoVideo(pageUrl: string): Promise<string | undefined> {
+    if (!pageUrl || this.readingPromoAhead || this.promoAhead.has(pageUrl) || !this.ytdlp.isAvailable()) return undefined;
+    this.readingPromoAhead = true;
+    const reading = this.ytdlp.resolve(pageUrl, { timeoutMs: 25_000 });
+    this.promoAhead.set(pageUrl, { at: Date.now(), reading });
+    if (this.promoAhead.size > MAX_PROMOS_AHEAD) this.promoAhead.delete(this.promoAhead.keys().next().value!);
+    const resolution = await reading;
+    this.readingPromoAhead = false;
+    if (!resolution.ok) {
+      this.promoAhead.delete(pageUrl);
+      return undefined;
+    }
+    const stream = pickPromoStream(resolution.info, Boolean(this.transcoder?.isAvailable()));
+    return stream?.isM3u8 ? this.proxy.wrap(stream.url, stream.headers) : undefined;
+  }
+
+  /** What was read ahead for this page, if it is still fresh. */
+  private takePromoAhead(pageUrl: string): Promise<YtDlpResolution> | undefined {
+    const held = this.promoAhead.get(pageUrl);
+    this.promoAhead.delete(pageUrl);
+    return held && Date.now() - held.at < PROMO_AHEAD_TTL_MS ? held.reading : undefined;
+  }
+
   public async resolvePromoVideo(
     pageUrl: string,
     signal?: AbortSignal
@@ -736,7 +772,8 @@ export class ContentService {
       };
     }
 
-    const resolution = await this.ytdlp.resolve(pageUrl, { signal, timeoutMs: 25_000 });
+    const resolution = await (this.takePromoAhead(pageUrl) ??
+      this.ytdlp.resolve(pageUrl, { signal, timeoutMs: 25_000 }));
     if (!resolution.ok) return { ok: false, error: resolution.error };
 
     const stream = pickPromoStream(resolution.info, Boolean(this.transcoder?.isAvailable()));
@@ -758,7 +795,7 @@ export class ContentService {
     const videoUrl = await this.proxy.wrap(stream.url, stream.headers, {
       // YouTube's DASH rungs refuse an absent or open-ended `Range`; see
       // `Route.boundedRanges` for the measurement.
-      boundedRanges: Boolean(stream.audioUrl) || isYt,
+      boundedRanges: Boolean(stream.audioUrl) || (isYt && !stream.isM3u8),
     });
 
     let streamUrl = videoUrl;
@@ -829,6 +866,7 @@ export class ContentService {
       subtitles,
       isM3u8: stream.isM3u8,
       isDash: stream.isDash,
+      audioLanguage: stream.audioLanguage,
     };
   }
 

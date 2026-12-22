@@ -382,6 +382,8 @@ export interface CloudStreamElectronAPI {
    * every other source.
    */
   resolvePromoVideo: (pageUrl: string) => Promise<PromoResolution>;
+  /** Reads a trailer's page ahead of the press, so it starts sooner. */
+  prefetchPromoVideo: (pageUrl: string) => Promise<void>;
   getSources: (request: {
     mediaUrl: string;
     season?: number;
@@ -2386,6 +2388,7 @@ const api: CloudStreamElectronAPI = {
   getMediaRatings: (identity) => ipcRenderer.invoke('ratings:get', identity),
   refreshMediaRatings: (identity) => ipcRenderer.invoke('ratings:refresh', identity),
   resolvePromoVideo: (pageUrl) => ipcRenderer.invoke('videos:resolve', pageUrl),
+  prefetchPromoVideo: (pageUrl) => ipcRenderer.invoke('videos:prefetch', pageUrl),
   getSources: (request) => ipcRenderer.invoke('api:getSources', request),
   getPluginRuntimeStatus: () => ipcRenderer.invoke('api:getPluginRuntimeStatus'),
 

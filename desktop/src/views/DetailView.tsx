@@ -1664,14 +1664,23 @@ export const DetailView: React.FC<DetailViewProps> = ({
    */
   const [trailerId, setTrailerId] = useState<string | null>(null);
 
+  const firstTrailer = allVideos.find((v) => v.kind === TitleVideoKind.Trailer) || allVideos[0];
+  // Read ahead once the page has settled, so pressing Trailer starts it at once.
+  useEffect(() => {
+    if (!firstTrailer?.url) return;
+    const timer = setTimeout(
+      () => void window.cloudstream?.prefetchPromoVideo?.(firstTrailer.url),
+      500
+    );
+    return () => clearTimeout(timer);
+  }, [firstTrailer?.url]);
+
   /**
    * Primary action to watch a trailer from the hero banner or on demand.
    * Plays existing trailer if present, or dynamically discovers public trailers
    * via YouTube search fallback for titles without catalogue trailer IDs.
    */
   const handleWatchTrailer = useCallback(async () => {
-    const firstTrailer =
-      allVideos.find((v) => v.kind === TitleVideoKind.Trailer) || allVideos[0];
     if (firstTrailer) {
       openTrailer(firstTrailer.id);
       return;
@@ -1695,7 +1704,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     } else {
       flash('No trailers available.');
     }
-  }, [allVideos, detail?.name, detail?.year, flash, openTrailer]);
+  }, [allVideos, firstTrailer, detail?.name, detail?.year, flash, openTrailer]);
 
   /**
    * On-demand search to expand the trailer gallery with more public YouTube trailers.
