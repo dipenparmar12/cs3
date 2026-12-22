@@ -120,7 +120,7 @@ The aggregate stops waiting for stragglers (`STRAGGLER_GRACE_MS`, floored by `MI
 - **The clearance is sent with the User-Agent that earned it** (they are bound) and is **held in memory only** — restoring one from disk onto a new IP produces a failure indistinguishable from a fresh challenge.
 - **`fetchDocument` is separate from `fetchText`.** HTML scrapes send what Chrome actually sends (`Sec-Fetch-*`, `Upgrade-Insecure-Requests`, a real `Accept`); RSS/JSON endpoints must **not** be asked for a document. The UA had always claimed to be Chrome while the request beside it asked for a wildcard `Accept` with no fetch metadata — a combination no Chrome produces, and exactly what bot detection scores.
 
-TokyoTosho and AniDex were added **off by default**: the anime lane had one broad source (Nyaa) plus a spare that aggregates it, so one outage took both, and Nyaa's `c=1_2` filter removes raws and non-English releases before a query is typed. **Neither has been driven against a live host.**
+Anime is asked of nekoBT (Torznab, no key) and SubsPlease; both answered on 2026-12-22. Nyaa and TokyoTosho did not and are off by default. AnimeTosho and AniDex are gone and were taken out that day ([engines plan](../roadmap/2026-12-22-torrent-engines-plan.md)).
 
 ### 7.4 Indexer adapter rules
 

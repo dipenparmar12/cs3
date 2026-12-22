@@ -5,12 +5,10 @@ import type {
   SourcePreferences,
   TorrentResult,
 } from '../../src/types/torrent.ts';
-import { DEFAULT_SOURCE_PREFERENCES, IndexerKind } from '../../src/types/torrent.ts';
+import { DEFAULT_SOURCE_PREFERENCES, IndexerKind, UNANSWERED_ENGINES } from '../../src/types/torrent.ts';
 import { TvType } from '../../src/types/api.ts';
 import { finaliseResult, type TorrentIndexer } from './indexers/base.ts';
 import {
-  AniDexIndexer,
-  AnimeToshoIndexer,
   EztvIndexer,
   LimeTorrentsIndexer,
   NyaaIndexer,
@@ -22,7 +20,9 @@ import {
   ApiBayIndexer,
   CometIndexer,
   KnabenIndexer,
-  KnightCrawlerIndexer,
+  MeteorIndexer,
+  PeerflixIndexer,
+  TorrentsDbIndexer,
   MediaFusionIndexer,
   SolidTorrentsIndexer,
   StremioAddonIndexer,
@@ -84,95 +84,45 @@ const SETTINGS_KEY_PREFERENCES = 'torrent_source_preferences';
 const ANIME_TYPES = [TvType.Anime, TvType.AnimeMovie, TvType.OVA];
 
 /**
- * Defaults are ordered by how reliably they work in practice.
+ * The built-in engines, the ones that answered first (measured 2026-12-22:
+ * docs/roadmap/2026-12-22-torrent-engines-plan.md).
  *
- * Enabled by default are high-availability aggregators and multi-mirror scrapers:
- *  - Torrentio, KnightCrawler, Comet aggregate dozens of trackers server-side
- *    keyed by IMDb id with direct file stream pointers.
- *  - SolidTorrents, Knaben, apibay, LimeTorrents, Torrents-CSV take free text
- *    and provide fast keyword coverage.
- *  - YTS and EZTV cover Movies and TV with exact IMDb id and text matching.
- *  - AnimeTosho, Nyaa, and SubsPlease provide comprehensive anime coverage.
+ *  - Torrentio, Comet, Meteor, TorrentsDB and Peerflix take an IMDb id and
+ *    answer with the exact file inside the torrent.
+ *  - Knaben, The Pirate Bay and Torrents-CSV take free text.
+ *  - EZTV covers series, nekoBT and SubsPlease anime.
+ *  - The rest did not answer and are off; MediaFusion answers but is empty
+ *    without its own setup.
  */
+const engine = (id: string, name: string, enabled = true, supportedTypes?: TvType[]): IndexerConfig => ({
+  id, name, kind: IndexerKind.Builtin, enabled, ...(supportedTypes ? { supportedTypes } : {}),
+});
+
 export const DEFAULT_INDEXER_CONFIGS: IndexerConfig[] = [
-  { id: 'torrentio', name: 'Torrentio', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'knightcrawler', name: 'KnightCrawler', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'comet', name: 'Comet', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'solidtorrents', name: 'SolidTorrents', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'knaben', name: 'Knaben', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'apibay', name: 'The Pirate Bay', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'torrentscsv', name: 'Torrents-CSV', kind: IndexerKind.Builtin, enabled: true },
-  {
-    id: 'yts',
-    name: 'YTS',
-    kind: IndexerKind.Builtin,
-    enabled: true,
-    supportedTypes: [TvType.Movie],
-  },
-  {
-    id: 'eztv',
-    name: 'EZTV',
-    kind: IndexerKind.Builtin,
-    enabled: true,
-    supportedTypes: [TvType.TvSeries],
-  },
-  {
-    id: 'animetosho',
-    name: 'AnimeTosho',
-    kind: IndexerKind.Builtin,
-    enabled: true,
-    supportedTypes: ANIME_TYPES,
-  },
-  {
-    id: 'nyaa',
-    name: 'Nyaa',
-    kind: IndexerKind.Builtin,
-    enabled: true,
-    supportedTypes: ANIME_TYPES,
-  },
-  {
-    id: 'subsplease',
-    name: 'SubsPlease',
-    kind: IndexerKind.Builtin,
-    enabled: true,
-    supportedTypes: ANIME_TYPES,
-  },
-  { id: 'limetorrents', name: 'LimeTorrents', kind: IndexerKind.Builtin, enabled: true },
-  { id: '1337x', name: '1337x', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'bitsearch', name: 'BitSearch', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'therarbg', name: 'TheRARBG', kind: IndexerKind.Builtin, enabled: true },
-  { id: 'mediafusion', name: 'MediaFusion', kind: IndexerKind.Builtin, enabled: false },
-  /**
-   * Anime, beyond the one source that currently carries it.
-   *
-   * Nyaa is the only broad anime index enabled here, and AnimeTosho aggregates
-   * Nyaa — so a Nyaa outage or a challenge takes both, and the anime lane has a
-   * single point of failure with a spare that shares it. TokyoTosho is an
-   * independent index; AniDex carries the raws and non-English releases that
-   * Nyaa's `c=1_2` category filter removes before a query is even typed.
-   *
-   * Off by default, like every site-specific indexer here, and for the reason
-   * stated at the top of `scrapers.ts`: defaults should serve the user behind a
-   * block, who gets nothing from these but timeouts.
-   */
-  {
-    id: 'tokyotosho',
-    name: 'TokyoTosho',
-    kind: IndexerKind.Builtin,
-    enabled: false,
-    supportedTypes: ANIME_TYPES,
-  },
-  {
-    id: 'anidex',
-    name: 'AniDex',
-    kind: IndexerKind.Builtin,
-    enabled: false,
-    supportedTypes: ANIME_TYPES,
-  },
+  engine('torrentio', 'Torrentio'),
+  engine('comet', 'Comet'),
+  engine('meteor', 'Meteor'),
+  engine('torrentsdb', 'TorrentsDB'),
+  engine('peerflix', 'Peerflix'),
+  engine('knaben', 'Knaben'),
+  engine('apibay', 'The Pirate Bay'),
+  engine('torrentscsv', 'Torrents-CSV'),
+  engine('eztv', 'EZTV', true, [TvType.TvSeries]),
+  engine('nekobt', 'nekoBT', true, ANIME_TYPES),
+  engine('subsplease', 'SubsPlease', true, ANIME_TYPES),
+  engine('mediafusion', 'MediaFusion', false),
+  engine('solidtorrents', 'SolidTorrents', false),
+  engine('1337x', '1337x', false),
+  engine('bitsearch', 'BitSearch', false),
+  engine('therarbg', 'TheRARBG', false),
+  engine('limetorrents', 'LimeTorrents', false),
+  engine('yts', 'YTS', false, [TvType.Movie]),
+  engine('nyaa', 'Nyaa', false, ANIME_TYPES),
+  engine('tokyotosho', 'TokyoTosho', false, ANIME_TYPES),
 ];
 
 /** Schema version for the stored indexer list, so defaults can be re-seeded. */
-const INDEXER_CONFIG_VERSION = 5;
+const INDEXER_CONFIG_VERSION = 6;
 
 /**
  * What is remembered about one indexer between searches.
@@ -264,7 +214,13 @@ export class IndexerRegistry {
 
       // A built-in the user had already turned on or off keeps that choice —
       // re-seeding should add the new indexers, not undo the user's settings.
-      const priorState = new Map(previous.map((c) => [c.id, c.enabled]));
+      // Before 6 the engines that no longer answer were on by default, so "on"
+      // was nobody's choice there.
+      const priorState = new Map(
+        previous
+          .filter((c) => !(storedVersion < 6 && UNANSWERED_ENGINES.has(c.id) && c.id !== 'tokyotosho'))
+          .map((c) => [c.id, c.enabled])
+      );
       const builtins = DEFAULT_INDEXER_CONFIGS.map((config) => ({
         ...config,
         enabled: priorState.get(config.id) ?? config.enabled,
@@ -348,8 +304,14 @@ export class IndexerRegistry {
     switch (config.id) {
       case 'torrentio':
         return new TorrentioIndexer();
-      case 'knightcrawler':
-        return new KnightCrawlerIndexer();
+      case 'meteor':
+        return new MeteorIndexer();
+      case 'torrentsdb':
+        return new TorrentsDbIndexer();
+      case 'peerflix':
+        return new PeerflixIndexer();
+      case 'nekobt':
+        return new TorznabIndexer({ ...config, baseUrl: 'https://nekobt.to/api/torznab' });
       case 'comet':
         return new CometIndexer();
       case 'mediafusion':
@@ -362,8 +324,6 @@ export class IndexerRegistry {
         return new ApiBayIndexer();
       case 'torrentscsv':
         return new TorrentsCsvIndexer();
-      case 'animetosho':
-        return new AnimeToshoIndexer();
       case 'subsplease':
         return new SubsPleaseIndexer();
       case 'limetorrents':
@@ -383,8 +343,6 @@ export class IndexerRegistry {
         return new NyaaIndexer();
       case 'tokyotosho':
         return new TokyoToshoIndexer();
-      case 'anidex':
-        return new AniDexIndexer();
       default:
         return null;
     }
@@ -493,21 +451,22 @@ export class IndexerRegistry {
   public probeTargets(): Array<{ id: string; name: string; url: string; enabled: boolean }> {
     const BUILTIN_HOSTS: Record<string, string> = {
       torrentio: 'https://torrentio.strem.fun/manifest.json',
-      knightcrawler: 'https://knightcrawler.elfhosted.com/manifest.json',
-      comet: 'https://comet.elfhosted.com/manifest.json',
+      comet: 'https://comet.feels.legal/manifest.json',
+      meteor: 'https://meteorfortheweebs.midnightignite.me/manifest.json',
+      torrentsdb: 'https://torrentsdb.com/manifest.json',
+      peerflix: 'https://addon.peerflix.mov/manifest.json',
+      nekobt: 'https://nekobt.to/api/torznab/api?t=caps',
       mediafusion: 'https://mediafusion.elfhosted.com/manifest.json',
       solidtorrents: 'https://solidtorrents.to/',
       knaben: 'https://knaben.eu/',
       apibay: 'https://apibay.org/precompiled/data_top100_recent.json',
       torrentscsv: 'https://torrents-csv.com/service/search?q=test',
-      animetosho: 'https://feed.animetosho.org/',
       subsplease: 'https://subsplease.org/',
       limetorrents: 'https://www.limetorrents.lol/',
-      yts: 'https://yts.mx/',
-      eztv: 'https://eztvx.to/',
+      yts: 'https://yts.lt/',
+      eztv: 'https://eztv.yt/',
       nyaa: 'https://nyaa.si/',
       tokyotosho: 'https://www.tokyotosho.info/',
-      anidex: 'https://anidex.info/',
       '1337x': 'https://1337x.to/',
       x1337: 'https://1337x.to/',
       bitsearch: 'https://bitsearch.to/',
