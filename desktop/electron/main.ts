@@ -896,6 +896,9 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
         ];
         if (plan.alreadyInstalled > 0) parts.push(`${plan.alreadyInstalled} already installed`);
         if (plan.userExcluded > 0) parts.push(`${plan.userExcluded} excluded by your preferences`);
+        if (plan.defaultOff > 0) {
+          parts.push(`${plan.defaultOff} video platform${plan.defaultOff === 1 ? '' : 's'} left off`);
+        }
         if (plan.skipped > 0) parts.push(`${plan.skipped} adult skipped`);
         return { ok: true, message: `${plan.name}: ${parts.join(', ')}` };
       }
@@ -2550,6 +2553,16 @@ app.whenReady().then(async () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('extension:bootstrapProgress', progress);
     }
+  });
+  // Lists read during set-up are the ones Browse shows; "download everything"
+  // queues on the same background queue as any install from Extensions.
+  bootstrap.setServices({
+    peekListing: (url) => repositoryListings.peek(url),
+    putListing: (url, value) => repositoryListings.put(url, value),
+    enqueueInstalls: (items) =>
+      extensionJobs.enqueue(
+        items.map((item) => ({ kind: 'install' as const, plugin: item.plugin, repositoryUrl: item.repositoryUrl }))
+      ),
   });
   bootstrap.start(app.getLocale());
 
@@ -6887,12 +6900,49 @@ ipcMain.handle(
  */
 ipcMain.handle('regions:get', async () => bootstrap.getRegionState());
 
-ipcMain.handle('regions:set', async (_, selection: string[], options?: { crossRegion?: boolean }) => {
+ipcMain.handle(
+  'regions:set',
+  async (
+    _,
+    selection: string[],
+    options?: { crossRegion?: boolean; include?: string[]; exclude?: string[]; downloadAll?: boolean }
+  ) => {
+    try {
+      const crossRegion = typeof options?.crossRegion === 'boolean' ? options.crossRegion : undefined;
+      const names = (value: unknown) =>
+        Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
+      return {
+        ok: true,
+        ...bootstrap.setRegions(Array.isArray(selection) ? selection : [], {
+          crossRegion,
+          customisation: { include: names(options?.include), exclude: names(options?.exclude) },
+          downloadAll: options?.downloadAll === true,
+        }),
+      };
+    } catch (error) {
+      return { ...fail(error), state: bootstrap.getRegionState(), affected: [] };
+    }
+  }
+);
+
+/** What a selection would install, for onboarding's review. Reads lists; adds nothing. */
+ipcMain.handle('regions:preview', async (_, selection: string[], options?: { crossRegion?: boolean }) => {
   try {
     const crossRegion = typeof options?.crossRegion === 'boolean' ? options.crossRegion : undefined;
-    return { ok: true, ...bootstrap.setRegions(Array.isArray(selection) ? selection : [], { crossRegion }) };
+    const preview = await bootstrap.previewRegionalSetup(Array.isArray(selection) ? selection : [], { crossRegion });
+    return { ok: true, ...preview };
   } catch (error) {
-    return { ...fail(error), state: bootstrap.getRegionState(), affected: [] };
+    return { ...fail(error), extensions: [], installFrom: 0, repositories: 0, unread: [] };
+  }
+});
+
+/** Reads every repository and queues every eligible extension (progress on `extension:bootstrapProgress`). */
+ipcMain.handle('regions:downloadAll', async () => {
+  try {
+    bootstrap.requestDownloadAll();
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
   }
 });
 
@@ -7367,6 +7417,14 @@ ipcMain.handle(
   'extension:setExtensionsEnabled',
   async (_, internalNames: string[], enabled: boolean) =>
     pluginManager.setExtensionsEnabled(internalNames, enabled)
+);
+
+/** Turns video platforms on (or back to off by default), by `ext:`/`provider:` key (`utils/defaultOff.ts`). */
+ipcMain.handle('extension:setDefaultOffAllowed', async (_, keys: string[], allowed: boolean) =>
+  pluginManager.setDefaultOffAllowed(
+    Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : [],
+    allowed === true
+  )
 );
 
 ipcMain.handle('extension:getInstalledPlugins', async () => {

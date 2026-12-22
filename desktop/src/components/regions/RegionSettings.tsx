@@ -90,9 +90,25 @@ export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged
       }
 
       flash(
-        `Applied region defaults: ${plan.enableRepositories.length} repos & ${plan.enableExtensions.length} extensions enabled; ${plan.disableRepositories.length} repos & ${plan.disableExtensions.length} extensions turned off.`,
+        `Region defaults applied: ${plan.enableExtensions.length} extensions on, ${plan.disableExtensions.length} off. Every repository stays available.`,
         5000
       );
+      onChanged?.();
+    } catch (cause) {
+      flash(describeError(cause), 5000);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadAll = async () => {
+    const api = window.cloudstream;
+    if (!api?.downloadAllRepositories) return;
+    setBusy(true);
+    try {
+      const result = await api.downloadAllRepositories();
+      if (!result.ok) throw new Error(result.error);
+      flash('Reading every repository. Installs follow on the Extensions queue.', 5000);
       onChanged?.();
     } catch (cause) {
       flash(describeError(cause), 5000);
@@ -148,9 +164,18 @@ export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged
           loading={busy}
           disabled={busy || selected.length === 0}
           onClick={resetToRegionDefaults}
-          title="Enable repositories matching the selected regions and turn off all others (no archives deleted)"
+          title="Turn on extensions in your regions' languages and turn off the rest. Repositories stay available, video platforms stay as you set them, and no archive is deleted."
         >
           Apply &amp; reset to region defaults
+        </Button>
+        <Button
+          size="compact"
+          variant="ambient"
+          disabled={busy || state.needsSelection}
+          onClick={downloadAll}
+          title="Read every repository and install each eligible extension in the background: those in your languages on, the rest switched off. Video platforms and anything you left out are skipped."
+        >
+          Download every repository
         </Button>
         {message && <span className="region-settings__note">{message}</span>}
       </div>
