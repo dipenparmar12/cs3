@@ -35,6 +35,9 @@ test('video platforms in the live catalogue are off by default', () => {
     'Twitch',
     'KickTR',
     'KICK Türkiye - Latte',
+    'Internet Archive',
+    'InternetArchiveProvider',
+    'Archive.org',
   ]) {
     assert.ok(isDefaultOffProvider(name), name);
   }
@@ -45,7 +48,7 @@ test('film and series catalogues that only resemble one stay on', () => {
     'Kickassanime',
     'DoramasYTProvider',
     'T18',
-    'InternetArchiveProvider',
+    'Vilibazmio Archive',
     'BilibiliProvider',
     'PlutoTV',
     'Netflix',

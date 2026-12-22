@@ -307,25 +307,27 @@ test('every built-in provider is listed, enabled, and describes itself', () => {
   for (const s of summaries) {
     assert.ok(s.id && s.name && s.description, `${s.id} is missing its identity`);
     assert.ok(s.types.length > 0, `${s.id} declares no content types`);
-    if (s.id === 'peertube') continue; // a video platform: off by default, below
+    if (['peertube', 'internet-archive'].includes(s.id)) continue; // video platforms: off by default, below
     assert.equal(s.enabled, true, 'a new provider must work without being opted into');
   }
 });
 
-test('PeerTube is off until the viewer turns it on, and then stays on', () => {
-  const store = fakeDatastore();
-  const registry = new NativeProviderRegistry(store as never);
-  const peerTube = () => registry.summaries().find((s) => s.id === 'peertube');
-  assert.equal(peerTube()?.enabled, false);
-  assert.match(peerTube()?.unavailableReason ?? '', /Off by default/);
-  assert.ok(!registry.enabledProviderNames().includes('PeerTube'), 'not searched');
-  registry.setEnabled('peertube', true);
-  assert.ok(registry.enabledProviderNames().includes('PeerTube'));
-  const again = new NativeProviderRegistry(store as never);
-  assert.ok(again.enabledProviderNames().includes('PeerTube'), 'the choice is stored');
-  registry.setEnabled('peertube', false);
-  assert.ok(!registry.enabledProviderNames().includes('PeerTube'), 'and can be taken back');
-});
+for (const [id, name] of [['peertube', 'PeerTube'], ['internet-archive', 'Internet Archive']]) {
+  test(`${name} is off until the viewer turns it on, and then stays on`, () => {
+    const store = fakeDatastore();
+    const registry = new NativeProviderRegistry(store as never);
+    const platform = () => registry.summaries().find((s) => s.id === id);
+    assert.equal(platform()?.enabled, false);
+    assert.match(platform()?.unavailableReason ?? '', /Off by default/);
+    assert.ok(!registry.enabledProviderNames().includes(name), 'not searched');
+    registry.setEnabled(id, true);
+    assert.ok(registry.enabledProviderNames().includes(name));
+    const again = new NativeProviderRegistry(store as never);
+    assert.ok(again.enabledProviderNames().includes(name), 'the choice is stored');
+    registry.setEnabled(id, false);
+    assert.ok(!registry.enabledProviderNames().includes(name), 'and can be taken back');
+  });
+}
 
 test('provider names are unique, because the scope and enable list key on them', () => {
   const registry = new NativeProviderRegistry(fakeDatastore() as never);
@@ -337,6 +339,7 @@ test('provider names are unique, because the scope and enable list key on them',
 
 test('disabling a provider withdraws it from enabledProviderNames', () => {
   const registry = new NativeProviderRegistry(fakeDatastore() as never);
+  registry.setEnabled('internet-archive', true);
   const before = registry.enabledProviderNames();
   assert.ok(before.includes('Internet Archive'));
   registry.setEnabled('internet-archive', false);
@@ -372,6 +375,9 @@ test('a disabled provider never reaches the network at all', async () => {
 test('a disabled provider no longer owns its own addresses', () => {
   const registry = new NativeProviderRegistry(fakeDatastore() as never);
   const address = nativeAddress('internet-archive', 'x');
+  // Off by default, a saved title still names the switch.
+  assert.match(registry.explain(address), /switched off/);
+  registry.setEnabled('internet-archive', true);
   assert.equal(registry.handles(address), true);
   registry.setEnabled('internet-archive', false);
   assert.equal(registry.handles(address), false);

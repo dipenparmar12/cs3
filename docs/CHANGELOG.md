@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `20:28` **feat(extensions)** : Internet Archive is off until the viewer turns it on, like YouTube, Dailymotion, PeerTube and Twitch; a saved title from it names the switch
 - `20:26` **fix(trailers)** : trailers play to the end: from YouTube's HLS ladder, since its separate files answer 403 partway; in the original language, not a dub
 - `20:26` **perf(trailers)** : the trailer's page is read before the press; first picture 2.1–2.5 s after it, was 6.9 s
 - `20:00` **feat(settings)** : Less on the page: regions, torrent sites, source scores, other players, parts of the app, reports, keys and licences are one line with their value and open in place. A setting that cannot be used here is not drawn; a search finds it and says why. All settings is 44 % shorter.
