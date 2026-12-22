@@ -229,6 +229,7 @@ import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
 import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
+import type { LiveQuery } from '../src/types/live';
 import type { DownloadTask } from '../src/types/download';
 import { DownloadState } from '../src/types/download';
 import type { SitePlugin } from '../src/types/plugin';
@@ -7165,6 +7166,18 @@ ipcMain.handle('natives:list', async () => {
     return { ok: true, providers: contentService.getNativeProviders().summaries() };
   } catch (error) {
     return { ...fail(error), providers: [] };
+  }
+});
+
+/** A page of the Live TV screen; without a country, the one this computer is set to. */
+ipcMain.handle('live:channels', async (_event, query: LiveQuery) => {
+  try {
+    const page = await contentService
+      .getNativeProviders()
+      .live({ ...query, country: query.country ?? app.getLocaleCountryCode() }, AbortSignal.timeout(90_000));
+    return { ok: true, page };
+  } catch (error) {
+    return fail(error);
   }
 });
 

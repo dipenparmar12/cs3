@@ -54,6 +54,8 @@ import type {
   NativeProvider,
 } from './nativeProviders/types.ts';
 import { parseNativeAddress } from './nativeProviders/types.ts';
+import { mergeLivePages } from './liveChannels.ts';
+import type { LivePage, LiveQuery } from '../../src/types/live.ts';
 import { describeError } from '../../src/utils/errors.ts';
 
 const log = getLogger().child('provider', { component: 'native' });
@@ -463,6 +465,16 @@ export class NativeProviderRegistry {
       }
     });
     return rows;
+  }
+
+  /** The channels or stations of every enabled source that has them, as one list. */
+  public async live(query: LiveQuery, signal: AbortSignal): Promise<LivePage> {
+    const sources = this.enabledProviders().filter((p) => p.live && p.liveKinds?.includes(query.kind));
+    const settled = await Promise.allSettled(sources.map((p) => p.live!(query, signal)));
+    const pages = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    const failure = settled.find((result) => result.status === 'rejected');
+    if (pages.length === 0 && failure) throw failure.reason;
+    return mergeLivePages(pages, query);
   }
 
   /**

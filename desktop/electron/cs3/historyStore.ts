@@ -193,6 +193,7 @@ export class HistoryStore {
           if (typeLower === 'movie') return itemType.includes('movie');
           if (typeLower === 'series') return itemType.includes('series') || itemType.includes('tv');
           if (typeLower === 'anime') return itemType.includes('anime');
+          if (typeLower === 'live') return itemType === 'live';
           return true;
         });
       }

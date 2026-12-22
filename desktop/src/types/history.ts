@@ -95,7 +95,7 @@ export interface HistoryEvent {
 
 export interface HistoryFilter {
   status?: HistoryStatus | 'All';
-  type?: 'all' | 'movie' | 'series' | 'anime';
+  type?: 'all' | 'movie' | 'series' | 'anime' | 'live';
   action?: HistoryAction;
   provider?: string;
   query?: string;

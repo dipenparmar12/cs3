@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { LivePage, LiveQuery } from '../src/types/live';
 import type { AspectRatioMode } from '../src/types/player';
 import type { LogLevel } from './logging/logger';
 import type {
@@ -1762,6 +1763,8 @@ export interface CloudStreamElectronAPI {
    * silently vanishes tells the user the app cannot do that, where a row
    * carrying `unavailableReason` tells them which switch to flip.
    */
+  /** Channels or stations for the Live TV screen. */
+  getLiveChannels: (query: LiveQuery) => Promise<{ ok: boolean; error?: string; page?: LivePage }>;
   listNativeProviders: () => Promise<{
     ok: boolean;
     error?: string;
@@ -2806,6 +2809,7 @@ const api: CloudStreamElectronAPI = {
   uninstallPlugin: (internalName) =>
     ipcRenderer.invoke('extension:uninstallPlugin', internalName),
   getInstalledRepositories: () => ipcRenderer.invoke('extension:getInstalledRepositories'),
+  getLiveChannels: (query: LiveQuery) => ipcRenderer.invoke('live:channels', query),
   listNativeProviders: () => ipcRenderer.invoke('natives:list'),
   setNativeProviderEnabled: (id: string, enabled: boolean) =>
     ipcRenderer.invoke('natives:setEnabled', id, enabled),

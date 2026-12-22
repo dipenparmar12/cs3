@@ -1,5 +1,5 @@
 export const telemetryScreens = [
-  'home', 'search', 'library', 'history', 'downloads', 'extensions', 'settings', 'catalogue',
+  'home', 'search', 'live', 'library', 'history', 'downloads', 'extensions', 'settings', 'catalogue',
   'details', 'player',
 ] as const;
 export type TelemetryScreen = (typeof telemetryScreens)[number];

@@ -42,6 +42,7 @@ import { AppUpdateNotice } from './components/AppUpdateNotice';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
 import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './components/search/sessionSources';
+import type { LiveChannel } from './types/live';
 import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
@@ -132,6 +133,7 @@ const DetailView = lazy(() =>
 const SearchView = lazy(() =>
   import('./views/SearchView').then((m) => ({ default: m.SearchView }))
 );
+const LiveView = lazy(() => import('./views/LiveView').then((m) => ({ default: m.LiveView })));
 const LibraryView = lazy(() =>
   import('./views/LibraryView').then((m) => ({ default: m.LibraryView }))
 );
@@ -2044,6 +2046,16 @@ export const App: React.FC = () => {
     [handleResume]
   );
 
+  /** The list a channel was opened from, for next and previous in the player. */
+  const [channelList, setChannelList] = useState<LiveChannel[]>([]);
+  const handlePlayChannel = useCallback(
+    (channel: LiveChannel, list: LiveChannel[]) => {
+      setChannelList(list);
+      void handleQuickPlay(channel);
+    },
+    [handleQuickPlay]
+  );
+
   const handlePlayFromHistory = useCallback(
     (item: HistoryEvent) => {
       // A file inside an imported torrent is reopened as that file (Torrent
@@ -2086,6 +2098,7 @@ export const App: React.FC = () => {
         season: item.season,
         episode: item.episode,
         episodeTitle: item.episodeTitle,
+        isLive: item.type === TvType.Live,
         preferRecordedOrigin: true,
         provenance: {
           provider: item.source?.providerName,
@@ -2638,6 +2651,8 @@ export const App: React.FC = () => {
               onOpenDownloads={() => handleLeavePlayer('downloads')}
               series={session.context.series}
               progress={session.context.progress}
+              channels={channelList}
+              onSelectChannel={handleQuickPlay}
               playbackPreferences={session.context.preferences}
               switchingTo={switchingTo}
               switchError={switchError}
@@ -2950,6 +2965,11 @@ export const App: React.FC = () => {
                     onSearch={(query) => void handleSearch(query)}
                     onOpenEntity={(entity) => openEntity(entity, [])}
                   />
+                </ErrorBoundary>
+              )}
+              {!openTorrent && activeTab === 'live' && (
+                <ErrorBoundary>
+                  <LiveView kind="tv" watching={playerInFront} onPlay={handlePlayChannel} />
                 </ErrorBoundary>
               )}
               {!openTorrent && activeTab === 'library' && (

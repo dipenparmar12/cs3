@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `22:07` **feat(live)** : Live TV screen: channels by country, language, category and name, favourites and recent; next, previous and channel list in the player (#95)
 - `21:59` **feat(live)** : a channel is one row per language, with its logo; the channel list is kept on disk and refreshed behind (#95)
 - `21:59` **fix(player)** : a live stream too slow to start gives way to the next one after 15 s, and waiting for a first picture is shown instead of a black screen
 - `21:48` **feat(player)** : live channels have a Live mark, a timeline of what can be rewound and Go live, reconnect by themselves, and no longer show a length, a download button or a resume point (#95)
