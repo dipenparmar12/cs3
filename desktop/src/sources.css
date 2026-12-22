@@ -2839,6 +2839,9 @@
 
 .player__buttons { position: relative; display: flex; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
 .player__time { font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.player__live { display: inline-flex; align-items: center; gap: 0.6rem; }
+.player__live-mark { display: inline-flex; align-items: center; gap: 0.4rem; color: #fff; }
+.player__live-mark::before { content: ''; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--danger, #ef4444); }
 .player__volume { width: 90px; accent-color: var(--accent-primary); user-select: none; }
 .player__spacer { flex: 1; }
 .player__media-controls {

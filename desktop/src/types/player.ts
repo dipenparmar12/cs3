@@ -113,6 +113,7 @@ export interface ResumeTarget {
   season?: number;
   episode?: number;
   episodeTitle?: string;
+  isLive?: boolean;
   /** Replay the page the remembered source came from rather than `mediaUrl`. */
   preferRecordedOrigin?: boolean;
   /** A saved playback: start here, from this source, with these tracks. */

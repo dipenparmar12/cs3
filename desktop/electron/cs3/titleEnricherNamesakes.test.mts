@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { namesakeYears } from './titleEnricher.ts';
+import { TitleEnricher, namesakeYears } from './titleEnricher.ts';
+
+test('a live channel is never looked up as a film or series', async () => {
+  const realFetch = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = async () => { asked++; throw new Error('asked the catalogue'); };
+  try {
+    assert.equal(await new TitleEnricher().resolve('France 24', { type: 'Live' }), null);
+    assert.equal(asked, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
 
 const movie = (name: string, releaseInfo: string) => ({ meta: { name, releaseInfo }, type: 'movie' as const });
 

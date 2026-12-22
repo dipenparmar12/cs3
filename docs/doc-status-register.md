@@ -1,6 +1,6 @@
 # Documentation status register
 
-Generated 2026-12-17 (209 files); 14 rows added 2026-12-22, when the 36 documents whose subject had changed also got a dated note. Each row says what kind of document it is and how many file names it cites that do not exist in this repository. Code is the source of truth; a document with missing names is kept as written, annotated with a status banner, so the history stays readable.
+Generated 2026-12-17 (209 files); 16 rows added 2026-12-22, when the 36 documents whose subject had changed also got a dated note. Each row says what kind of document it is and how many file names it cites that do not exist in this repository. Code is the source of truth; a document with missing names is kept as written, annotated with a status banner, so the history stays readable.
 
 Categories: active (kept current), prd-reference, built-prd, proposal, issue, audit, field-note, upstream.
 
@@ -223,6 +223,7 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/roadmap/2026-12-22-settings-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-title-on-screen-first-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-any-file-player-plan.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-live-tv-and-radio-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-torrent-engines-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-viewer-experience-plan.md | proposal | 3 | windowManager.ts, windowPolicy.ts, electron/cs3/exclusions.ts |
 | docs/roadmap/2026-12-Community-Source-Ratings-and-Product-Analytics.md | proposal | 4 | provider-ratings.json, .github/workflows/ratings.yml, data/provider-ratings.json, ratings.yml |

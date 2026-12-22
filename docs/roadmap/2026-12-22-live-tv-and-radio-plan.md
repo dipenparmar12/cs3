@@ -1,0 +1,118 @@
+# Live TV, radio and live streams
+
+**Status:** in progress, 2026-12-22. What is built is in [ROADMAP](./ROADMAP.md) §2. Answers [issue #95](https://github.com/dipenparmar12/cs3/issues/95).
+
+## 1. What was found
+
+Audited in the code and by playing a real channel (France 24) in the app.
+
+| Works today | |
+|---|---|
+| Open channel list (iptv-org) as a built-in source, on by default | 10,530 channels with a stream, 182 countries |
+| A channel plays from its card, without a resume position | Picture after 7 s |
+| 45 streams of one channel can be switched like sources | |
+
+| Gap | Effect |
+|---|---|
+| The player has no live mode | It says `1:25 / 1:40`, offers ±10 s and a download button for a broadcast that never ends |
+| Logos moved to a separate file of the list | No channel has had a logo since |
+| The language of each stream is in the list and not read | "France 24" is 45 unlabelled streams; the one that started was Arabic |
+| The list (26 MB) is downloaded again after each start | The channel appeared 24 s after the search |
+| Channels exist only as search results among films | Nothing to browse: no countries, categories or favourites; no way to the next channel |
+| No radio source | |
+| No way to add your own playlist, or to open a stream address | RTSP, RTMP, SRT, UDP, MMS and Icecast cannot be tried |
+
+## 2. Shape
+
+Nothing beside the current architecture; three additions to it.
+
+```
+iptv-org ─┐
+Radio     ├─ native providers ── channels(filter) ── Live TV screen ─┐
+Browser   │   (as today: search,                                     ├─ handleQuickPlay ── player,
+Your M3U ─┘    load, loadLinks)  ──────────────── search, as today ──┘   live mode when the stream is live
+```
+
+- **Sources.** Radio Browser (open directory, 70,000 stations, no key) and each playlist the viewer adds are native providers like iptv-org, with the same switch, search and streams. A provider may also answer `channels(filter)`, which is what the screen lists.
+- **Live is decided by the stream**, not the name: the HLS playlist or DASH manifest says so; a page marked live says so for the rest. A recording on a live channel's page keeps its timeline.
+- **One player.** Live mode hides and adds controls. It is not a second player.
+
+## 3. Work
+
+1. **The player knows live** (built). No invented length, percentage, resume, "watched" or download. A LIVE mark; Go live when behind; skip only inside what can be rewound. After a break it reconnects at the live edge a few times, then tries the channel's next stream, then says the channel is not answering.
+2. **A list worth browsing.** Logos, languages, one row per language of a channel; kept on disk so it is there at once and refreshed behind the screen.
+3. **Live TV screen**, and next/previous channel in the player.
+4. **Radio**: stations by country and genre, and a sound-only player that shows the station.
+5. **Your own**: add a playlist (address or file), open a stream address (http, rtsp, rtmp, srt, udp, mms, icecast).
+6. **Guide**: what is on now and next, for playlists that name a guide (XMLTV).
+
+Left out, and why: *Upcoming events and reminders*: no open source publishes them; extensions that list events keep showing them in search. *Recording*: issue 95 asks for it as a separate step. *A check of every channel*: 19,000 streams would take longer than they stay valid; a channel is checked when played.
+
+### Results
+
+**Step 1**, played in the app with France 24 (HLS, 80 s rewind window), 2026-12-22: Live mark at the edge, `-0:47` and Go live after skipping back, Go live returns to the edge. The network cut for 25 s: same stream, picture back 12 s after the network. The network cut for 60 s: back at the live edge by itself. Found and fixed on the way: a channel was given a film's year, poster and downloaded subtitles; films played by mpv were never written to History. Not tried: a live DASH channel, a break inside mpv.
+
+## 4. Screens
+
+### Live TV (new entry in the sidebar, under Search)
+
+```
+Live TV   [ TV | Radio ]                      [ 🔍 Find a channel      ]  ( + Add )
+
+[ Country: United Kingdom ▾ ] [ Language: Any ▾ ]
+( All ) ( News ) ( Sport ) ( Films ) ( Series ) ( Kids ) ( Music ) ( More ▾ )
+
+Favourites
+┌────────┐ ┌────────┐ ┌────────┐
+│  logo  │ │  logo  │ │  logo  │
+└────────┘ └────────┘ └────────┘
+ BBC News   DW English  France 24
+
+Recent
+ …
+
+201 channels
+┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐
+│  logo  │ │  logo  │ │  logo  │ │  logo  │ │  logo  │ │  logo  │
+└────────┘ └────────┘ └────────┘ └────────┘ └────────┘ └────────┘
+ Name ♡      Name       Name       Name       Name       Name
+ English     Arabic
+```
+
+- Press a card: it plays. The heart shows on hover and focus, and always on touch; a favourite keeps its heart.
+- Favourites and Recent are there only when they hold something, and only without a filter.
+- The country opens on the viewer's own (from the system) and is remembered.
+- The language is written on a card only when the name does not say it.
+- Radio is the same screen: genres in place of categories.
+
+### Add
+
+```
+┌ Add channels ───────────────────────────────┐
+│ Playlist or stream address                   │
+│ [ https://…                                ] │
+│ [ Choose a file ]              [ Add / Play ]│
+└──────────────────────────────────────────────┘
+```
+
+One field: an address that holds a playlist of channels is added under its name; anything else plays.
+
+### Player
+
+```
+At the live edge                       Behind (paused, or skipped back)
+ ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂●                 ▂▂▂▂▂▂▂▂▂▂●▁▁▁▁▁▁▁▁▁▁
+ ❚❚  🔊   ● LIVE        ⌃ ⌄ Channels    ▶  ↺10 ↻10  🔊  −0:42  ( Go live )  ⌃ ⌄ Channels
+```
+
+- The line is only there when the channel can be rewound by 30 s or more.
+- ⌃ ⌄, and Page Up and Page Down: previous and next channel of the list it was opened from. `Channels` opens that list with a find field.
+- Radio shows the station's logo and name in place of a picture.
+
+### When it breaks
+
+```
+Reconnecting…            (over the last picture, no box)
+Trying another stream…
+This channel is not answering.   [ Try again ]  [ Next channel ]
+```
