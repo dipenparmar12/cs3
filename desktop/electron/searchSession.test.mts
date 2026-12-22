@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { MAX_RUNNING_SEARCHES, SearchSessionManager, type SearchSnapshot } from './searchSession.ts';
 import { SearchScopeStore } from './searchScope.ts';
-import { DEFAULT_PROVIDER_LIMIT, initialProviderLimit } from '../src/types/api.ts';
+import { DEFAULT_PROVIDER_LIMIT, initialProviderLimit, PROVIDERS_WITHOUT_A_MATCH } from '../src/types/api.ts';
 import { PrivacyMode } from './cs3/privacyMode.ts';
 import { ProviderSearchQueue } from './cs3/providerSearchQueue.ts';
 import { runAsProfile } from './profiles/profileContext.ts';
@@ -115,8 +115,9 @@ test('a picked suggestion and unrelated rows cannot stop the walk, a matching pr
   state.matches.set('P970', 'ABC');
   const result = await start({ exact: { title: 'ABC', url: 'catalogue' } });
   assert.equal(state.calls[0], 'P1000');
-  assert.equal(state.calls.length, 40);
-  assert.equal(result.remainingProviders, 960);
+  // P970 is the 31st: nobody new is asked once it has answered.
+  assert.equal(state.calls.length, 38);
+  assert.equal(result.remainingProviders, 962);
   assert.equal(result.results[0].apiName, 'P970');
   assert.ok(state.snapshots.some((s) => !s.done && s.results.some((r) => r.apiName === 'P1000')));
   assert.equal(state.peak, 8);
@@ -163,23 +164,23 @@ test('manual expansion preserves cards, advances, retries only failures and resp
   state.matches.set('P1000', 'ABC');
   state.failures.set('P999', 'Timed out');
   const first = await start();
-  assert.equal(first.remainingProviders, 990);
+  assert.equal(first.remainingProviders, 970);
   const second = await start({ extend: { id: first.id, count: 20 } });
-  assert.equal(second.remainingProviders, 970);
+  assert.equal(second.remainingProviders, 950);
   assert.equal(second.results[0].apiName, 'P1000');
   assert.equal(state.catalogueCalls, 2);
-  assert.equal(new Set(state.calls).size, 30);
+  assert.equal(new Set(state.calls).size, 50);
   state.failures.clear();
   const retry = await start({ extend: { id: second.id, count: 'retry' } });
-  assert.equal(retry.remainingProviders, 970);
-  assert.equal(state.calls.length, 31);
+  assert.equal(retry.remainingProviders, 950);
+  assert.equal(state.calls.length, 51);
   assert.equal(state.calls.at(-1), 'P999');
   state.scoped = ['P1', 'P2', 'P999'];
   state.providers = state.providers.filter((name) => name !== 'P1');
   const all = await start({ extend: { id: retry.id, count: 'all' } });
   assert.equal(all.remainingProviders, 0);
   assert.equal(all.results.length, 0);
-  assert.equal(state.calls.length, 32);
+  assert.equal(state.calls.length, 52);
   assert.equal(state.calls.at(-1), 'P2');
 });
 
@@ -249,12 +250,22 @@ test('native and extension searches share the configured lanes, and exhaustive m
   assert.equal(result.results[0].apiName, 'N0');
 });
 
+test('a search asks its thirty, all of them, also when the first has the title', async () => {
+  const { state, start } = fixture(1000);
+  state.matches.set('P1000', 'ABC');
+  const result = await start();
+  assert.equal(state.calls.length, DEFAULT_PROVIDER_LIMIT);
+  assert.equal(result.settled, DEFAULT_PROVIDER_LIMIT + 2, 'with the two catalogues');
+  state.limit = '45';
+  assert.equal((await start({ providers: state.providers.slice(0, 100) })).remainingProviders, 100 - 90, 'none of these has it');
+});
+
 test('empty automatic searches stay bounded at scale and the user can reach every remaining provider once', async () => {
   for (const size of [100, 500, 1000, 2000]) {
     const { state, start } = fixture(size);
     const begin = performance.now();
     const first = await start();
-    const maximum = DEFAULT_PROVIDER_LIMIT;
+    const maximum = PROVIDERS_WITHOUT_A_MATCH;
     assert.equal(state.calls.length, maximum);
     assert.match(first.emptyReason!, /so far/);
     assert.equal(first.remainingProviders, size - maximum);
@@ -297,7 +308,7 @@ test('a widening of a finished search still starts a continuation', async () => 
   const first = await start();
   const next = await start({ extend: { id: first.id, count: 100 } });
   assert.notEqual(next.id, first.id);
-  assert.equal(state.calls.length, DEFAULT_PROVIDER_LIMIT + 100);
+  assert.equal(state.calls.length, PROVIDERS_WITHOUT_A_MATCH + 100);
 });
 
 // Concurrent search sessions (dpn, Dec 19): a new search from the search
@@ -415,11 +426,11 @@ test('a search with its answer or its number of providers waits for no extension
   await found.start();
   assert.equal(found.state.waits, 0);
 
-  const full = fixture(DEFAULT_PROVIDER_LIMIT);
+  const full = fixture(PROVIDERS_WITHOUT_A_MATCH);
   full.state.loading = [['A1']];
   await full.start();
   assert.equal(full.state.waits, 0);
-  assert.equal(full.state.calls.length, DEFAULT_PROVIDER_LIMIT);
+  assert.equal(full.state.calls.length, PROVIDERS_WITHOUT_A_MATCH);
 });
 
 test('extensions that load later stay inside the search\'s own scope', async () => {

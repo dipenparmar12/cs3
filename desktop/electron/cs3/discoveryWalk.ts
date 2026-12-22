@@ -3,7 +3,7 @@ import type { ProviderAttempt } from './providerAttempts.ts';
 
 /**
  * How the widened provider search walks the installed providers (PRD Part C,
- * Phase 2): ranked, in small batches, inside elapsed time and provider budgets.
+ * Phase 2): ranked, one queue, inside elapsed time and provider budgets.
  *
  * Asking every provider at once was the old behaviour. On a machine with 506
  * providers (search-stage p50 9.0 s, p90 32.8 s) that is minutes of fan-out for
@@ -12,7 +12,7 @@ import type { ProviderAttempt } from './providerAttempts.ts';
  * every provider stays reachable, either further down the walk or through an
  * exhaustive search (`SourceQuery.exhaustive`, the player's "Keep looking").
  *
- * Pure: the clock, the batch runner and the stop test are injected.
+ * Pure: the clock, the request and the stop test are injected.
  */
 
 /** A fast empty response must not turn the time budget into an exhaustive sweep.
@@ -21,10 +21,6 @@ import type { ProviderAttempt } from './providerAttempts.ts';
 export function discoveryBudget(total: number, concurrency: number) {
   const initial = Math.min(total, 10, Math.max(3, concurrency + 2), Math.max(3, Math.ceil(Math.sqrt(total))));
   return { initial, maximum: Math.min(total, initial * 8) };
-}
-
-export function nextBatchSize(initial: number, asked: number): number {
-  return Math.max(initial, Math.min(asked, initial * 4));
 }
 
 export function providerCoverage(eligible: string[], answers: ReadonlyMap<string, Pick<ProviderAttempt, 'outcome'>>) {
@@ -65,82 +61,36 @@ export function planSourceDiscovery(input: {
     return input.refresh || !answer || answer.outcome === 'sources';
   });
   const { initial, maximum } = discoveryBudget(ranked.length, input.concurrency);
-  const preferred = [...input.played, ...ranked.filter((name) => answers.get(name)?.outcome === 'sources'), ...routes.keys()];
   const automatic = continuation ? continuation === 'auto' : !input.exhaustive;
   const limit = typeof continuation === 'number' ? continuation : automatic ? maximum : ranked.length;
   // A saved address can be refreshed directly. Give it a chance before a
   // single catalogue RPC, including in an explicit exhaustive search.
   // In the routes' own order, not the ranking's: the opened page first, then
   // its merged copies, then the other rows the search screen showed it from.
-  // That order is evidence about this work; the ranking (now shuffled by
-  // default) is not.
-  const asked = new Set(ranked);
-  const known = [...routes.keys()].filter((name) => asked.has(name));
-  const firstBatch = known.length ? Math.min(known.length, initial) : initial;
-  const selected = input.selected && ranked.includes(input.selected) ? [input.selected] : [];
-  const batches = planDiscoveryWalk({
-    ranked, preferred: [...selected, ...input.played.filter((name) => routes.has(name)), ...known, ...preferred],
-    firstBatch: Math.max(firstBatch, selected.length),
-    batchSize: known.length ? initial : undefined,
-  });
-  return { batches, automatic, limit };
+  // That order is evidence about this work; the ranking (dealt afresh each
+  // time by default) is not.
+  const eligible = new Set(ranked);
+  const known = [...routes.keys()].filter((name) => eligible.has(name));
+  const names = [...new Set([
+    ...(input.selected ? [input.selected] : []),
+    ...input.played.filter((name) => routes.has(name)),
+    ...known,
+    ...input.played,
+    ...ranked.filter((name) => answers.get(name)?.outcome === 'sources'),
+    ...ranked,
+  ])].filter((name) => eligible.has(name));
+  return {
+    names,
+    /** Always asked. Known addresses also get a head start on everybody else. */
+    first: known.length ? Math.min(known.length, initial) : initial,
+    headStartMs: known.length ? HEAD_START_MS : 0,
+    automatic,
+    limit,
+  };
 }
 
-export interface WalkPlanInput {
-  /** Every provider that may be asked, best first (`applySearchOrder`). */
-  ranked: string[];
-  /** Providers with history for this work (a source of theirs played); asked first. */
-  preferred: string[];
-  /** Size of the first batch, which holds the preferred providers. */
-  firstBatch: number;
-  /** Fixed size for callers without progressive expansion. */
-  batchSize?: number;
-}
-
-/** The batches, in order. Every ranked provider appears exactly once. */
-export function planDiscoveryWalk(input: WalkPlanInput): string[][] {
-  const ranked = [...new Set(input.ranked)];
-  const known = new Set(ranked);
-  const preferred = [...new Set(input.preferred)].filter((name) => known.has(name));
-  const first = preferred.slice(0, Math.max(1, input.firstBatch));
-  const taken = new Set(first);
-  for (const name of ranked) {
-    if (first.length >= Math.max(1, input.firstBatch)) break;
-    if (!taken.has(name)) {
-      first.push(name);
-      taken.add(name);
-    }
-  }
-  // Preferred providers that did not fit lead what follows, then the ranking.
-  const preferredSet = new Set(preferred);
-  const rest = [
-    ...preferred.filter((name) => !taken.has(name)),
-    ...ranked.filter((name) => !taken.has(name) && !preferredSet.has(name)),
-  ];
-  const batches = first.length > 0 ? [first] : [];
-  for (let i = 0; i < rest.length; ) {
-    const size = Math.max(1, input.batchSize ?? nextBatchSize(first.length, first.length + i));
-    batches.push(rest.slice(i, i + size));
-    i += size;
-  }
-  return batches;
-}
-
-/**
- * An exhaustive search's batches: everyone, but the providers a source of this
- * work played from go first, on their own. One batch of everyone is re-sorted
- * by ranking (`searchEach`), which put the provider a resume needs anywhere
- * among 170, answering up to a minute in (logs, 2026-12-09).
- */
-export function planExhaustiveWalk(ranked: string[], preferred: string[]): string[][] {
-  const all = [...new Set(ranked)];
-  const known = new Set(all);
-  const first = [...new Set(preferred)].filter((name) => known.has(name));
-  if (first.length === 0) return [all];
-  const asked = new Set(first);
-  const rest = all.filter((name) => !asked.has(name));
-  return rest.length > 0 ? [first, rest] : [first];
-}
+/** How long known addresses may stay silent before the others are asked too. */
+const HEAD_START_MS = 8_000;
 
 export type WalkStop = 'finished' | 'verified' | 'budget' | 'cancelled';
 
@@ -152,41 +102,66 @@ export interface WalkOutcome {
   remaining: string[];
 }
 
-export async function walkDiscovery(options: {
-  batches: string[][];
-  runBatch: (names: string[]) => Promise<void>;
-  /** True once a source from a verified hit has been found. */
-  verifiedFound: () => boolean;
+/**
+ * Asks the providers in order, `lanes` at a time. A place that comes free goes
+ * to the next one at once, so one slow site holds up nobody. (Groups waited for
+ * their slowest: one search stood still for 40 s on two sites with 93 waiting,
+ * 2026-12-22.)
+ */
+export function walkDiscovery(options: {
+  names: string[];
+  /** The first so many are asked whatever has been found by then. */
+  first: number;
+  /** While those are still answering, how long the others wait for them. */
+  headStartMs?: number;
+  lanes: number;
+  ask: (name: string) => Promise<void>;
+  /** True once nobody else needs to be asked. */
+  enough: () => boolean;
   budgetMs: number;
   maximum?: number;
   now: () => number;
   signal?: AbortSignal;
 }): Promise<WalkOutcome> {
-  const started = options.now();
+  const { names, first, headStartMs = 0, lanes, now, signal } = options;
+  const started = now();
   const asked: string[] = [];
-  const remainingFrom = (index: number) => options.batches.slice(index).flat();
-  for (let index = 0; index < options.batches.length; index += 1) {
-    if (options.signal?.aborted) return { stoppedBy: 'cancelled', asked, remaining: remainingFrom(index) };
-    // Checked before a batch, never during one: a batch that started is
-    // allowed to answer, so the budget cannot discard replies already paid for.
-    if (index > 0 && options.verifiedFound()) {
-      return { stoppedBy: 'verified', asked, remaining: remainingFrom(index) };
-    }
-    const available = (options.maximum ?? Infinity) - asked.length;
-    if (available <= 0 || (index > 0 && options.now() - started >= options.budgetMs)) {
-      return { stoppedBy: 'budget', asked, remaining: remainingFrom(index) };
-    }
-    const batch = options.batches[index].slice(0, available);
-    await options.runBatch(batch);
-    asked.push(...batch);
-    if (batch.length < options.batches[index].length) {
-      return {
-        stoppedBy: options.signal?.aborted ? 'cancelled' : 'budget',
-        asked,
-        remaining: remainingFrom(index).slice(batch.length),
-      };
-    }
-  }
-  if (options.signal?.aborted) return { stoppedBy: 'cancelled', asked, remaining: [] };
-  return { stoppedBy: 'finished', asked, remaining: [] };
+  let running = 0;
+  /** Known addresses still to answer, while the others wait for them. */
+  let held = headStartMs > 0 ? Math.min(first, names.length) : 0;
+  const stop = (): WalkStop | undefined => {
+    if (signal?.aborted) return 'cancelled';
+    if (asked.length === names.length) return 'finished';
+    if (asked.length >= (options.maximum ?? Infinity)) return 'budget';
+    if (asked.length < first) return undefined;
+    // Checked before a request, never during one: what was asked may answer.
+    return options.enough() ? 'verified' : now() - started >= options.budgetMs ? 'budget' : undefined;
+  };
+  return new Promise((resolve, reject) => {
+    const next = () => {
+      const stoppedBy = stop();
+      if (stoppedBy) {
+        if (running > 0) return;
+        clearTimeout(headStart);
+        resolve({ stoppedBy, asked, remaining: names.slice(asked.length) });
+        return;
+      }
+      if (running >= lanes || (held > 0 && asked.length >= first)) return;
+      const known = asked.length < first;
+      const name = names[asked.length];
+      asked.push(name);
+      running++;
+      options.ask(name).then(() => {
+        running--;
+        if (known && held > 0) held--;
+        next();
+      }).catch(reject);
+      next();
+    };
+    const headStart = held > 0 ? setTimeout(() => {
+      held = 0;
+      next();
+    }, headStartMs) : undefined;
+    next();
+  });
 }

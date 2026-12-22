@@ -1,107 +1,80 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setImmediate as turn } from 'node:timers/promises';
 
-import { planDiscoveryWalk, planExhaustiveWalk, planSourceDiscovery, walkDiscovery } from './discoveryWalk.ts';
+import { planSourceDiscovery, walkDiscovery } from './discoveryWalk.ts';
 
-const ranked = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
-test('the plan asks every provider exactly once, preferred ones first', () => {
-  const batches = planDiscoveryWalk({ ranked, preferred: ['g', 'x'], firstBatch: 3, batchSize: 4 });
-  assert.deepEqual(batches, [['g', 'a', 'b'], ['c', 'd', 'e', 'f'], ['h', 'i', 'j']]);
-  assert.deepEqual(batches.flat().sort(), [...ranked].sort(), 'ranking orders, never drops');
-});
-
-test('more preferred providers than fit the first batch lead the next one', () => {
-  const batches = planDiscoveryWalk({ ranked, preferred: ['j', 'i', 'h'], firstBatch: 2, batchSize: 3 });
-  assert.deepEqual(batches[0], ['j', 'i']);
-  assert.deepEqual(batches[1], ['h', 'a', 'b']);
-  assert.equal(batches.flat().length, ranked.length);
-});
-
-test('nothing to ask is no batches', () => {
-  assert.deepEqual(planDiscoveryWalk({ ranked: [], preferred: ['a'], firstBatch: 3, batchSize: 4 }), []);
-});
-
-function clock() {
-  let t = 0;
-  return { now: () => t, advance: (ms: number) => (t += ms) };
+/** A walk whose providers answer when the test says so. */
+function walk(options: Partial<Parameters<typeof walkDiscovery>[0]> = {}) {
+  const open = new Map<string, () => void>();
+  const asked: string[] = [];
+  let at = 0;
+  const outcome = walkDiscovery({
+    names, first: 3, lanes: 3, budgetMs: 45_000, enough: () => false, now: () => at,
+    ask: (name) => new Promise<void>((done) => { asked.push(name); open.set(name, done); }),
+    ...options,
+  });
+  const answer = async (...who: string[]) => { for (const name of who) open.get(name)!(); await turn(); };
+  return { asked, answer, outcome, wait: (ms: number) => { at += ms; } };
 }
 
-test('the walk stops before the next batch once a verified source is in', async () => {
-  let verified = false;
-  const outcome = await walkDiscovery({
-    batches: [['a'], ['b'], ['c']],
-    runBatch: async (names) => {
-      if (names.includes('a')) verified = true;
-    },
-    verifiedFound: () => verified,
-    budgetMs: 60_000,
-    now: () => 0,
-  });
-  assert.equal(outcome.stoppedBy, 'verified');
-  assert.deepEqual(outcome.asked, ['a']);
-  assert.deepEqual(outcome.remaining, ['b', 'c']);
+test('a place that comes free goes to the next provider, whoever is still silent', async () => {
+  const { asked, answer, outcome } = walk();
+  assert.deepEqual(asked, ['a', 'b', 'c']);
+  await answer('b');
+  await answer('d');
+  await answer('e', 'c');
+  assert.deepEqual(asked, ['a', 'b', 'c', 'd', 'e', 'f', 'g'], '"a" has not answered yet');
+  await answer('f', 'g');
+  await answer('h', 'i');
+  await answer('j', 'a');
+  assert.deepEqual(await outcome, { stoppedBy: 'finished', asked: names, remaining: [] });
 });
 
-test('the walk stops at its budget, and says what was never asked', async () => {
-  const time = clock();
-  const outcome = await walkDiscovery({
-    batches: [['a'], ['b'], ['c']],
-    runBatch: async () => void time.advance(30_000),
-    verifiedFound: () => false,
-    budgetMs: 45_000,
-    now: time.now,
-  });
-  assert.equal(outcome.stoppedBy, 'budget');
-  assert.deepEqual(outcome.asked, ['a', 'b']);
-  assert.deepEqual(outcome.remaining, ['c']);
+test('the first ones are all asked, whatever was found; after that a find ends the walk', async () => {
+  const { answer, outcome } = walk({ first: 4, enough: () => true, budgetMs: 0 });
+  await answer('a', 'b', 'c');
+  await answer('d');
+  assert.deepEqual(await outcome, { stoppedBy: 'verified', asked: ['a', 'b', 'c', 'd'], remaining: names.slice(4) });
 });
 
-test('the first batch always runs, even on a spent budget or an early verified source', async () => {
-  const outcome = await walkDiscovery({
-    batches: [['a'], ['b']],
-    runBatch: async () => {},
-    verifiedFound: () => true,
-    budgetMs: 0,
-    now: () => 0,
-  });
-  assert.deepEqual(outcome.asked, ['a']);
+test('the walk ends at its time or its number, and says who was never asked', async () => {
+  const late = walk();
+  late.wait(45_000);
+  await late.answer('a', 'b', 'c');
+  assert.equal((await late.outcome).stoppedBy, 'budget');
+
+  const full = walk({ maximum: 5 });
+  await full.answer('a', 'b', 'c');
+  await full.answer('d', 'e');
+  assert.deepEqual(await full.outcome, { stoppedBy: 'budget', asked: names.slice(0, 5), remaining: names.slice(5) });
 });
 
-test('nothing verified and time to spare walks to the end', async () => {
-  const outcome = await walkDiscovery({
-    batches: [['a', 'b'], ['c']],
-    runBatch: async () => {},
-    verifiedFound: () => false,
-    budgetMs: 60_000,
-    now: () => 0,
-  });
-  assert.equal(outcome.stoppedBy, 'finished');
-  assert.deepEqual(outcome.asked, ['a', 'b', 'c']);
+test('known addresses get a head start: until they have answered, or been silent too long', async (t) => {
+  const answered = walk({ first: 1, headStartMs: 8_000 });
+  assert.deepEqual(answered.asked, ['a']);
+  await answered.answer('a');
+  assert.deepEqual(answered.asked, ['a', 'b', 'c', 'd']);
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const silent = walk({ first: 1, headStartMs: 8_000 });
+  t.mock.timers.tick(8_000);
+  assert.deepEqual(silent.asked, ['a', 'b', 'c']);
 });
 
 test('a cancelled walk asks nothing further', async () => {
   const controller = new AbortController();
-  const outcome = await walkDiscovery({
-    batches: [['a'], ['b']],
-    runBatch: async () => controller.abort(),
-    verifiedFound: () => false,
-    budgetMs: 60_000,
-    now: () => 0,
-    signal: controller.signal,
-  });
-  assert.equal(outcome.stoppedBy, 'cancelled');
-  assert.deepEqual(outcome.remaining, ['b']);
+  const { asked, answer, outcome } = walk({ signal: controller.signal });
+  controller.abort();
+  await answer('a', 'b', 'c');
+  assert.equal((await outcome).stoppedBy, 'cancelled');
+  assert.equal(asked.length, 3);
 });
 
-test('an exhaustive search asks the providers that played this work first, on their own', () => {
-  assert.deepEqual(planExhaustiveWalk(['A', 'B', 'C', 'D'], ['C']), [['C'], ['A', 'B', 'D']]);
-  // A page label that is no provider (a catalogue row's "Catalogue") changes nothing.
-  assert.deepEqual(planExhaustiveWalk(['A', 'B'], ['Catalogue']), [['A', 'B']]);
-  assert.deepEqual(planExhaustiveWalk(['A', 'B'], []), [['A', 'B']]);
-  assert.deepEqual(planExhaustiveWalk(['A'], ['A']), [['A']]);
-  // Everyone is asked exactly once.
-  assert.deepEqual(planExhaustiveWalk(['A', 'B', 'A'], ['B', 'B']).flat().sort(), ['A', 'B']);
+test('nobody to ask is a walk that has finished', async () => {
+  assert.deepEqual(await walk({ names: [] }).outcome, { stoppedBy: 'finished', asked: [], remaining: [] });
 });
 
 // Issue #80: the provider the viewer opened the title from is asked first.
@@ -114,9 +87,9 @@ test('the provider the viewer opened the title from leads, ahead of played and c
   const plan = planSourceDiscovery({
     ranked: ['XYZ', 'DEF', 'ABC', 'GHI'], played: ['XYZ'], routes, answers, selected: 'ABC', concurrency: 4,
   });
-  assert.equal(plan.batches[0][0], 'ABC');
+  assert.equal(plan.names[0], 'ABC');
   // Everyone is still asked exactly once.
-  assert.deepEqual(plan.batches.flat().sort(), ['ABC', 'DEF', 'GHI', 'XYZ']);
+  assert.deepEqual([...plan.names].sort(), ['ABC', 'DEF', 'GHI', 'XYZ']);
 });
 
 test('once the selected provider has nothing, the widening asks the rest and not it again', () => {
@@ -126,21 +99,21 @@ test('once the selected provider has nothing, the widening asks the rest and not
     ranked: ['XYZ', 'ABC', 'DEF'], played: ['XYZ'], routes, answers, selected: 'ABC',
     continuation: 'all', concurrency: 4,
   });
-  assert.deepEqual(plan.batches.flat(), ['XYZ', 'DEF']);
+  assert.deepEqual([...plan.names], ['XYZ', 'DEF']);
 });
 
 test('with no selected provider the plan is unchanged', () => {
   const routes = new Map([['B', 'cs3ext://B/a']]);
   const input = { ranked: ['A', 'B', 'C'], played: ['C'], routes, answers: new Map(), concurrency: 4 };
-  assert.deepEqual(planSourceDiscovery(input).batches, planSourceDiscovery({ ...input, selected: undefined }).batches);
-  assert.equal(planSourceDiscovery(input).batches[0][0], 'B');
+  assert.deepEqual(planSourceDiscovery(input).names, planSourceDiscovery({ ...input, selected: undefined }).names);
+  assert.equal(planSourceDiscovery(input).names[0], 'B');
 });
 
 test('a selected provider outside the eligible list is not added', () => {
   const plan = planSourceDiscovery({
     ranked: ['A', 'B'], played: [], routes: new Map(), answers: new Map(), selected: 'Disabled', concurrency: 4,
   });
-  assert.deepEqual(plan.batches.flat().sort(), ['A', 'B']);
+  assert.deepEqual([...plan.names].sort(), ['A', 'B']);
 });
 
 // dpn, Dec 18: after the opened provider, the other providers the search
@@ -152,6 +125,6 @@ test('known pages are asked in the order they were found, not the ranking order'
     ranked: ['Castle', 'Other', 'UHDMovies', 'HDMovies4', 'More'], played: [], routes, answers: new Map(),
     selected: 'HDMovies4', concurrency: 8,
   });
-  assert.deepEqual(plan.batches.flat().slice(0, 3), ['HDMovies4', 'UHDMovies', 'Castle']);
-  assert.deepEqual(plan.batches.flat().sort(), ['Castle', 'HDMovies4', 'More', 'Other', 'UHDMovies']);
+  assert.deepEqual([...plan.names].slice(0, 3), ['HDMovies4', 'UHDMovies', 'Castle']);
+  assert.deepEqual([...plan.names].sort(), ['Castle', 'HDMovies4', 'More', 'Other', 'UHDMovies']);
 });
