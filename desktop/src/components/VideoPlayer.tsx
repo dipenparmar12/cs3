@@ -64,6 +64,7 @@ import {
   liveTrackLabel,
 } from './player/audioTrackSwitch';
 import { EpisodePanel } from './player/EpisodePanel';
+import { Poster } from './Poster';
 import { ChannelPanel } from './player/ChannelPanel';
 import type { LiveChannel } from '../types/live';
 import { SourcePanel } from './player/SourcePanel';
@@ -5496,6 +5497,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )
     : content;
 
+  const soundOnly = Boolean(capability?.metadata && !capability.metadata.video);
+
   return (
     <div
       ref={containerRef}
@@ -5821,6 +5824,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onClick={handleSurfaceClick}
         onDoubleClick={handleSurfaceDoubleClick}
       />
+
+      {!isNativeEngine && !isBuffering && soundOnly && (
+        <div className="player__sound" aria-hidden>
+          <Poster src={progress?.posterUrl} title={title} decorative fallback={null} />
+          <p>{title}</p>
+        </div>
+      )}
 
       {isNativeEngine && capability && prepared?.playbackUrl && (
         <NativeEngineStage
@@ -7118,7 +7128,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           )}
 
           <div className="player__media-controls" aria-label="Tracks and quality">
-            {(showSubtitlesControl || subtitleChoices.length > 0) && (
+            {((showSubtitlesControl && !soundOnly) || subtitleChoices.length > 0) && (
               subtitleChoices.length > 0 ? (
                 <HoverMenu
                   icon={selectedSubtitle ? <Subtitles size={16} /> : <CaptionsOff size={16} />}

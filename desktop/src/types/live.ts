@@ -30,6 +30,8 @@ export interface LiveOption {
 export interface LivePage {
   channels: LiveChannel[];
   total: number;
+  /** `total` is a limit the list was asked with, not all there is. */
+  mostPlayed?: boolean;
   /** The country answered for, once the viewer's own has been worked out. */
   country: string;
   countries: LiveOption[];

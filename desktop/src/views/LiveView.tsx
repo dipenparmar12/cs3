@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, RadioTower, Tv } from 'lucide-react';
 import { Button, Chip, SearchInput, Select } from '../components/ui';
 import { ChannelCard } from '../components/live/ChannelCard';
 import { countryName, categoryLabel, LEADING_CATEGORIES } from '../components/live/liveLabels';
@@ -13,15 +13,25 @@ const RECENT = 12;
 const COUNTRY_KEY = 'live_country';
 const FAVOURITES_KEY = 'live_favourites';
 
-interface LiveViewProps {
+interface LiveListProps extends LiveViewProps {
   kind: LiveKind;
+  onKind: (kind: LiveKind) => void;
+}
+
+interface LiveViewProps {
   /** The player covers the screen; what was watched is read again when it leaves. */
   watching: boolean;
   /** Plays a channel; `list` is what next and previous move through. */
   onPlay: (channel: LiveChannel, list: LiveChannel[]) => void;
 }
 
-export const LiveView: React.FC<LiveViewProps> = ({ kind, watching, onPlay }) => {
+export const LiveView: React.FC<LiveViewProps> = (props) => {
+  const [kind, setKind] = useSessionState<LiveKind>('live.kind', 'tv');
+  // Keyed: television and radio keep their own filters.
+  return <LiveList key={kind} kind={kind} onKind={setKind} {...props} />;
+};
+
+const LiveList: React.FC<LiveListProps> = ({ kind, onKind, watching, onPlay }) => {
   const [text, setText] = useSessionState(`live.${kind}.text`, '');
   const [language, setLanguage] = useSessionState(`live.${kind}.language`, '');
   const [category, setCategory] = useSessionState(`live.${kind}.category`, '');
@@ -155,7 +165,11 @@ export const LiveView: React.FC<LiveViewProps> = ({ kind, watching, onPlay }) =>
     <div className="live-view">
       <div className="screen-head">
         <div className="screen-head__titles">
-          <h2 className="screen-head__title">{kind === 'radio' ? 'Radio' : 'Live TV'}</h2>
+          <h2 className="screen-head__title">Live</h2>
+          <div className="live-kinds" role="group" aria-label="What to show">
+            <Chip icon={Tv} selected={kind === 'tv'} onClick={() => onKind('tv')}>TV</Chip>
+            <Chip icon={RadioTower} selected={kind === 'radio'} onClick={() => onKind('radio')}>Radio</Chip>
+          </div>
         </div>
         <div className="screen-head__actions">
           <SearchInput
@@ -233,8 +247,9 @@ export const LiveView: React.FC<LiveViewProps> = ({ kind, watching, onPlay }) =>
       ) : (
         <section>
           <h3 className="channel-shelf__title">
-            {page.total.toLocaleString()} {what}
-            {page.total === 1 ? '' : 's'}
+            {page.mostPlayed
+              ? `The ${page.total.toLocaleString()} most played ${what}s`
+              : `${page.total.toLocaleString()} ${what}${page.total === 1 ? '' : 's'}`}
           </h3>
           {grid(page.channels)}
           {page.channels.length < page.total && (

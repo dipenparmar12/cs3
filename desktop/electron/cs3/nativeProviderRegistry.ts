@@ -36,6 +36,7 @@ import { getLogger } from '../logging/logger.ts';
 import type { SearchResponse, SubtitleFile, TvType } from '../../src/types/api.ts';
 import { InternetArchiveProvider } from './nativeProviders/internetArchive.ts';
 import { IptvOrgProvider } from './nativeProviders/iptvOrg.ts';
+import { RadioBrowserProvider } from './nativeProviders/radioBrowser.ts';
 import { PeerTubeProvider } from './nativeProviders/peerTube.ts';
 import {
   StremioAddonProvider,
@@ -147,6 +148,7 @@ export class NativeProviderRegistry {
       new InternetArchiveProvider({ adultAllowed }),
       new PeerTubeProvider({ adultAllowed }),
       new IptvOrgProvider({ adultAllowed, directory: this.directory }),
+      new RadioBrowserProvider(),
     ]) {
       this.providers.set(provider.id, provider);
     }

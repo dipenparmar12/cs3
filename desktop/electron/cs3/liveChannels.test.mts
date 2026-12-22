@@ -25,6 +25,7 @@ test('a country, a language and a category narrow the list together', () => {
 
 test('a name is found in any country, without its accents, best start first', () => {
   assert.deepEqual(names(livePage(rows, { kind: 'tv', country: 'GB', text: 'tele', limit: 10 })), ['Télé Sport']);
+  assert.deepEqual(names(livePage(rows, { kind: 'tv', country: 'GB', text: 'e', limit: 10 })).length, 4);
   assert.deepEqual(names(livePage(rows, { kind: 'tv', text: 'news', limit: 10 })), ['BBC News']);
 });
 

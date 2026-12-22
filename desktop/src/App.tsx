@@ -2969,7 +2969,7 @@ export const App: React.FC = () => {
               )}
               {!openTorrent && activeTab === 'live' && (
                 <ErrorBoundary>
-                  <LiveView kind="tv" watching={playerInFront} onPlay={handlePlayChannel} />
+                  <LiveView watching={playerInFront} onPlay={handlePlayChannel} />
                 </ErrorBoundary>
               )}
               {!openTorrent && activeTab === 'library' && (

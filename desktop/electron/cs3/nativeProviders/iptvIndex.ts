@@ -86,9 +86,19 @@ function pickLogo(logos: RawLogo[], feeds: Set<string>): string | undefined {
   return best?.url;
 }
 
-/** Streams that need nothing special come first: a viewer elsewhere cannot use a geo-blocked one. */
+/**
+ * Streams that need nothing special come first: a viewer elsewhere cannot use a
+ * geo-blocked one, and a DASH one is opened by mpv, 9 s against 2 s for HLS.
+ */
 const caveats = (stream: RawStream): number =>
-  (stream.labels?.includes('Geo-blocked') ? 2 : 0) + (stream.labels?.includes('Not 24/7') ? 1 : 0);
+  (stream.labels?.includes('Geo-blocked') ? 4 : 0) +
+  (stream.labels?.includes('Not 24/7') ? 2 : 0) +
+  (stream.url?.includes('.mpd') ? 1 : 0);
+
+/** `1080p`, `720p`, `480i`… to the vertical resolution. */
+export function parseQuality(quality: string | null | undefined): number {
+  return Number(String(quality ?? '').match(/\d{3,4}/)?.[0] ?? 0);
+}
 
 export function joinChannels(
   channels: RawChannel[],
@@ -130,7 +140,7 @@ export function joinChannels(
         categories: channel.categories ?? [],
         nsfw: Boolean(channel.is_nsfw),
         logo: pickLogo(logosOf.get(channel.id) ?? [], new Set(rowStreams.map((s) => s.feed ?? ''))),
-        streams: rowStreams.sort((a, b) => caveats(a) - caveats(b)),
+        streams: rowStreams.sort((a, b) => caveats(a) - caveats(b) || parseQuality(b.quality) - parseQuality(a.quality)),
       });
     }
   }

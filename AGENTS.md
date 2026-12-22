@@ -255,6 +255,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 | `cs3/nativeProviders/internetArchive.ts` | About 52,000 public-domain films, documentaries and classic TV. The query form is measured, not designed (`fn:extensions`, "The native provider lane"). |
 | `cs3/nativeProviders/peerTube.ts` | Federated video via SepiaSearch. A video's files live on its **own** instance, not the search host. |
 | `cs3/nativeProviders/iptvOrg.ts` | 17,230 free-to-air live streams from the open iptv-org dataset; about 70% answer. |
+| `cs3/nativeProviders/radioBrowser.ts` | Radio stations from the open Radio Browser directory, asked per country, name, language and genre (300 most played). Not part of a title search. |
 | `cs3/nativeProviders/stremioAddon.ts` | Any Stremio addon, by manifest URL. `idPrefixes` is a hard constraint: an addon 500s on an id it does not speak. |
 | `cs3/nativeProviders/jellyfin.ts` | The user's own Jellyfin or Emby server. The key travels as a header, never in a URL, and never reaches the renderer. |
 | `cs3/ottService.ts` | The OTT table against what is installed: availability, the search scope for a platform page, the repositories to offer when nothing serves it. Owns discovered platforms and pins. |

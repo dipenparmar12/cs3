@@ -19,7 +19,7 @@ Audited in the code and by playing a real channel (France 24) in the app.
 | The language of each stream is in the list and not read | "France 24" is 45 unlabelled streams; the one that started was Arabic |
 | The list (26 MB) is downloaded again after each start | The channel appeared 24 s after the search |
 | Channels exist only as search results among films | Nothing to browse: no countries, categories or favourites; no way to the next channel |
-| No radio source | |
+| No radio source | Step 4: Radio Browser |
 | No way to add your own playlist, or to open a stream address | RTSP, RTMP, SRT, UDP, MMS and Icecast cannot be tried |
 
 ## 2. Shape
@@ -42,7 +42,7 @@ Your M3U ─┘    load, loadLinks)  ──────────────�
 1. **The player knows live** (built). No invented length, percentage, resume, "watched" or download. A LIVE mark; Go live when behind; skip only inside what can be rewound. After a break it reconnects at the live edge a few times, then tries the channel's next stream, then says the channel is not answering.
 2. **A list worth browsing** (built). Logos, languages, one row per language of a channel; kept on disk so it is there at once and refreshed behind the screen.
 3. **Live TV screen** (built), and next/previous channel in the player.
-4. **Radio**: stations by country and genre, and a sound-only player that shows the station.
+4. **Radio** (built): stations by country and genre, and a sound-only player that shows the station.
 5. **Your own**: add a playlist (address or file), open a stream address (http, rtsp, rtmp, srt, udp, mms, icecast).
 6. **Guide**: what is on now and next, for playlists that name a guide (XMLTV).
 
@@ -55,6 +55,8 @@ Left out, and why: *Upcoming events and reminders*: no open source publishes the
 **Step 2**, 2026-12-22: "France 24" is four rows (Arabic, English, French, Spanish) with their logos; found 3.4 s after the search on a first start and 0.9–1.4 s after a restart (24 s before). English played after 7.7 s. 57 of 60 logos sampled over the list load; the others are gone from their hosts. Found and fixed on the way: a stream slower than it plays kept a black screen for good; now the wait is shown and the next stream is tried after 15 s (checked by slowing the network).
 
 **Step 3**, 2026-12-22: the screen opens in 0.4 s on the computer's country (United Kingdom, 226 channels). Country, language, category and name tried; favourites and recent appear after watching; next, previous and the channel list tried from the player, a change of channel shows a picture in 1.3–3 s. Not tried: touch, a screen reader.
+
+**Step 4**, 2026-12-22: Radio Browser is asked rather than copied; a country's 300 most played stations listed in 2.5 s. 9 of 10 German stations played one after the other, in 1.3–2.9 s; the tenth is gone (404). In an earlier pass two stations needed 20 s or more and a second did not play; the next pass had neither, so the cause is not known. A station started in 9.9 s before the browser engine was allowed MP3, AAC and FLAC as they are. Of 8 British news channels 6 played. A channel's streams keep the list's order (open before geo-blocked, HLS before DASH) instead of being sorted by height: a BBC DASH stream took 9 s through mpv.
 
 ## 4. Screens
 

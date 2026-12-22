@@ -110,6 +110,8 @@ export function isDolbyVisionTag(tag: string | undefined): boolean {
  */
 const PLAYABLE_CONTAINERS = ['mp4', 'mov', 'm4a', 'm4v', '3gp', '3g2', 'webm', 'ogg'];
 
+const SOUND_CONTAINERS = new Set(['mp3', 'aac', 'flac']);
+
 const WEBM_VIDEO = new Set(['vp8', 'vp9', 'av1']);
 const WEBM_AUDIO = new Set(['opus', 'vorbis']);
 
@@ -306,8 +308,12 @@ export function canPlayContainer(
     return (!video || WEBM_VIDEO.has(video)) && (!audio || WEBM_AUDIO.has(audio));
   }
 
+  // Sound on its own, as radio stations send it.
+  if (!videoCodec && names.some((name) => SOUND_CONTAINERS.has(name))) return true;
   return names.some((name) => PLAYABLE_CONTAINERS.includes(name));
 }
+
+
 
 /**
  * Known language name and code aliases for ISO 639-1 / 639-2 matching.

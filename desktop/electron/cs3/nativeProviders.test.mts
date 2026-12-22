@@ -40,7 +40,7 @@ import {
   QUALITY_GATE,
   SECTIONS as IA_SECTIONS,
 } from './nativeProviders/internetArchive.ts';
-import { parseQuality } from './nativeProviders/iptvOrg.ts';
+import { parseQuality } from './nativeProviders/iptvIndex.ts';
 import { splitHandle } from './nativeProviders/peerTube.ts';
 import {
   StremioAddonProvider,

@@ -29,8 +29,10 @@ const rows = joinChannels(
     stream('F24.fr', 'Arabic', 'ar'),
     stream('F24.fr', 'French', 'fr'),
     stream('F24.fr', null, 'unnamed'),
+    { ...stream('F24.fr', null, 'sharp'), quality: '1080p' },
     stream('One.uk', 'SD', 'blocked', ['Geo-blocked']),
     stream('One.uk', 'SD', 'sometimes', ['Not 24/7']),
+    stream('One.uk', 'SD', 'open.mpd'),
     stream('One.uk', 'SD', 'open'),
     stream('Gone.uk', null, 'dead'),
   ]
@@ -40,9 +42,9 @@ test('a channel is one row per language, its own language first', () => {
   assert.deepEqual(
     rows.map((r) => [r.id, r.name, r.language, r.streams.map((s) => s.url)]),
     [
-      ['F24.fr@fra', 'France 24 (French)', 'fra', ['fr', 'unnamed']],
+      ['F24.fr@fra', 'France 24 (French)', 'fra', ['sharp', 'fr', 'unnamed']],
       ['F24.fr@ara', 'France 24 (Arabic)', 'ara', ['ar']],
-      ['One.uk', 'One', 'eng', ['open', 'sometimes', 'blocked']],
+      ['One.uk', 'One', 'eng', ['open', 'open.mpd', 'sometimes', 'blocked']],
     ]
   );
 });
