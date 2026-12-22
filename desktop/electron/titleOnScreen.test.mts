@@ -202,6 +202,46 @@ test('a film page read for its link address is not read again to search the othe
   assert.equal(runtime.asked.filter((call) => call.method === 'providerLoad').length, 1);
 });
 
+test('what another site gave for an episode is on that site\'s own page, and so is that it had nothing', async (t) => {
+  const { content, runtime, asked } = await app(t, () => ({
+    ok: true, found: true, detail: { name: 'Show', year: 2024, type: 'TvSeries', episodes: [{ name: 'Episode 2', episode: 2, data: 'e2' }] },
+  }));
+  const page = (site: string) => buildExtensionUrl(site, 'https://site.example/show');
+  const rows = ['Site 1', 'Site 2', 'Site 3'].map((apiName) => ({ name: 'Show', year: 2024, type: 'TvSeries', apiName, url: page(apiName) }));
+  content.rememberSearchRows(rows as never);
+  // Opened as the series page does it: the page first, then the episode by its own address.
+  await content.load(page('Site 1'));
+  const run = content.getSources({ mediaUrl: buildExtensionUrl('Site 1', 'e2'), titleOverride: 'Show', episode: 2 }, undefined, { urgent: true, browsing: true });
+  const link = { source: 'Site 2', name: 'Show 1080p', url: 'https://cdn.example/show.mkv', quality: 1080, type: 'VIDEO' };
+  for (let i = 0; i < 12; i++) {
+    await settle();
+    for (const call of asked('providerSearch', true)) runtime.say({ id: call.id, ok: true, result: { json: JSON.stringify({ ok: true, results: [] }) } });
+    for (const call of asked('providerLoadLinks', true)) {
+      runtime.say({ id: call.id, ok: true, result: { json: JSON.stringify({ ok: true, links: call.params.provider === 'Site 2' ? [link] : [] }) } });
+    }
+  }
+  await run;
+  const links = () => asked('providerLoadLinks', true).map((call) => call.params.provider);
+  assert.deepEqual(links().sort(), ['Site 1', 'Site 2', 'Site 3'], 'each once');
+  const searched = asked('providerSearch', true).map((call) => (call.params.providers as string[])[0]);
+  assert.ok(!searched.includes('Site 2') && !searched.includes('Site 3'), 'they had shown it: no need to search them');
+  const before = links().length;
+
+  // The episode as Site 2's own page names it: its address, and no season.
+  const own = await content.getSources({ mediaUrl: buildExtensionUrl('Site 2', 'e2'), titleOverride: 'Show', episode: 2 }, undefined, { urgent: true, browsing: true });
+  assert.equal(own.sources.length, 1);
+  assert.equal(links().length, before, 'nobody is asked');
+
+  // Site 3 is known to have nothing, and Site 2's link is still good: neither is asked again.
+  await content.load(page('Site 3'));
+  let shown = 0;
+  content.getSources({ mediaUrl: buildExtensionUrl('Site 3', 'e2'), titleOverride: 'Show', episode: 2 },
+    (progress) => { shown = progress.results.length; }, { urgent: true }).catch(() => {});
+  await settle();
+  assert.equal(shown, 1);
+  assert.equal(links().length, before);
+});
+
 test('the others do not wait for the page of a site that is down', async (t) => {
   let reads = 0;
   const { content, runtime, asked } = await app(t, () => (reads++ === 0 ? { ok: false, error: 'timeout' } : undefined));

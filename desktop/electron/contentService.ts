@@ -120,6 +120,7 @@ const DEFAULT_SOURCE_BUDGET_MS = 25_000;
 
 /** Enough for a long browsing session; see `ContentService.alternateRoutes`. */
 const MAX_REMEMBERED_ROUTES = 500;
+const MAX_RECENT_SHOWS = 20;
 
 /** One rejected candidate, kept so the UI can say what was tried and why it failed. */
 export interface StreamAttempt {
@@ -335,6 +336,9 @@ function describeLinkShape(link: ExtractorLink): string {
   if (link.isDash) return 'DASH stream';
   return 'Progressive stream';
 }
+
+type EpisodeAddress = { url: string; season?: number; episode?: number };
+type EpisodeListing = MetadataDetail & { episodes?: EpisodeAddress[] };
 
 /** What somebody is watching, whatever the search for it is called. */
 const watchKey = ({ mediaUrl, season, episode }: SourceQuery) => JSON.stringify([mediaUrl, season, episode]);
@@ -969,11 +973,32 @@ export class ContentService {
     }
   }
 
+  /** The series opened last, each with its episodes' addresses. */
+  private readonly recentShows = new Map<string, Set<string>>();
+
+  /**
+   * The page an episode belongs to. A series page asks for an episode by the
+   * episode's own address, which no search row and no page cache knows.
+   */
+  private showOf(address: string): string {
+    for (const [show, episodes] of this.recentShows) if (episodes.has(address)) return show;
+    return address;
+  }
+
+  private rememberShow(base: string, detail: MetadataDetail): void {
+    const episodes = (detail as EpisodeListing).episodes;
+    if (!episodes?.length) return;
+    this.recentShows.delete(base);
+    this.recentShows.set(base, new Set(episodes.map((episode) => stripQuery(episode.url))));
+    if (this.recentShows.size > MAX_RECENT_SHOWS) this.recentShows.delete(this.recentShows.keys().next().value!);
+  }
+
   public async load(url: string): Promise<MetadataDetail | null> {
     const base = stripQuery(url);
 
     const cached = this.details.read(base);
     if (cached) {
+      this.rememberShow(base, cached.detail);
       if (cached.stale) this.revalidateDetail(base);
       /*
        * A cache hit is captured too, but not counted as evidence the page still
@@ -987,6 +1012,7 @@ export class ContentService {
     }
 
     const detail = await this.readPage(base);
+    this.rememberShow(base, detail);
     this.rememberPage(base, detail);
     return detail;
   }
@@ -1593,8 +1619,8 @@ export class ContentService {
 
     // Hash opaque provider handles. They can contain credentials and must never
     // appear in attempt history or diagnostics.
-    const identityOf = (page: string) => createHash('sha256').update(JSON.stringify([page, season, episode])).digest('hex');
-    const identity = identityOf(base);
+    const identityOf = (page: string, s?: number, e?: number) => createHash('sha256').update(JSON.stringify([page, s, e])).digest('hex');
+    const identity = identityOf(base, season, episode);
     const revision = (name: string) => this.plugins.providerRevision(name);
     const { answers, pages } = this.attempts.forDiscovery(identity, revision);
     const preferences = this.getPreferences();
@@ -2036,9 +2062,10 @@ export class ContentService {
      * fan-out has nothing to search for and the reason matters.
      */
     let detail: MetadataDetail | null = null;
+    const show = this.showOf(base);
     try {
       if (!origin || (await providers()).includes(origin)) {
-        const page = this.load(base);
+        const page = this.load(show);
         // The site that just had nothing is often the one that is down. Its page
         // only helps the search along, so the others do not wait for it.
         detail = options.escalated && request.titleOverride
@@ -2105,17 +2132,17 @@ export class ContentService {
     const eligible = (await providers()).filter((name) => !originNorm || name.toLowerCase() === originNorm);
     const allowed = new Set(eligible);
     const routes = new Map<string, string>();
-    for (const url of [base, ...(this.alternateRoutes.get(base) ?? [])]) {
+    for (const url of [base, ...(this.alternateRoutes.get(show) ?? [])]) {
       const name = parseExtensionUrl(url)?.provider;
       if (name && allowed.has(name) && !routes.has(name)) routes.set(name, url);
     }
     // The other providers the search screen showed this work from come next, in
     // the screen's order. Only when the title was opened from a provider row:
     // a catalogue title already carries its merged rows as alternates.
-    const siblingRows = routes.size ? this.searchSiblings.get(base) : undefined;
+    const siblingRows = routes.size ? this.searchSiblings.get(show) : undefined;
     if (siblingRows) {
       const wantedWork = { title: wanted.title, year: isAnime ? undefined : wanted.year, type: detail?.type, imdbId: wanted.imdbId, season };
-      for (const url of siblingRoutes(siblingRows, base, wantedWork)) {
+      for (const url of siblingRoutes(siblingRows, show, wantedWork)) {
         const name = parseExtensionUrl(url)?.provider;
         if (name && allowed.has(name) && !routes.has(name)) routes.set(name, url);
       }
@@ -2196,10 +2223,9 @@ export class ContentService {
 
     // Each provider's own links, kept under that provider's page, so opening
     // its row later shows them at once instead of searching again (dpn, Dec 18).
-    // Films only: a series page's links belong to one episode, and an episode
-    // reached from another row is not keyed the same way.
-    const keepPerProvider = season === undefined && episode === undefined;
-    const perProvider = new Map<string, TorrentResult[]>();
+    // An episode is kept under its own address too: that is what its page asks for.
+    const refresh = onlyOrigin || request.continuation === 'retry' || (options.bypassCache && !request.continuation);
+    const ownPages: Array<EpisodeAddress & { links: TorrentResult[] }> = [];
     // Known pages and search hits share extraction, filtering and accounting.
     // A link is only a candidate. Only actual media progress earns playback credit.
     const collect = async (name: string, hits: SearchResponse[], error?: string) => {
@@ -2222,6 +2248,7 @@ export class ContentService {
       let page: string | undefined;
       let produced = false;
       let failure = error ? classifyFailure(error) : undefined;
+      const own: typeof ownPages = [];
       for (const candidate of candidates) {
         if (options.signal?.aborted) return;
         const take = (found: TorrentResult[], whole = false) => {
@@ -2237,6 +2264,25 @@ export class ContentService {
           }
           if (before !== hashes.size) report(whole || before === 0);
         };
+        const elsewhere = candidate.matched && candidate.url !== base;
+        // The page, and the episode's own address on it when that is known.
+        const places = (): EpisodeAddress[] => {
+          const listed = this.listedEpisode(candidate.url, season, episode);
+          return [{ url: candidate.url, season, episode }, ...(listed ? [listed] : [])];
+        };
+        if (elsewhere && !refresh) {
+          const known = places();
+          const kept = known.flatMap((at) => this.cache.peek(at.url, at.season, at.episode).fresh)
+            .filter((source) => source.providerName === name && source.providerRevision === revision(name) && permitted(source));
+          if (kept.length) {
+            take(kept, true);
+            produced = true;
+            page ??= reusablePage(name, candidate.url);
+            continue;
+          }
+          if (known.some((at) => this.attempts.forDiscovery(identityOf(at.url, at.season, at.episode), revision)
+            .answers.get(name)?.outcome === 'no-sources')) continue;
+        }
         try {
           const res = await this.extensionSources(candidate.url, season, episode, options, (found) => take(found));
           if (options.signal?.aborted) return;
@@ -2245,9 +2291,9 @@ export class ContentService {
           if (kind && kind !== 'no-links' && kind !== 'links-unusable' && kind !== 'filtered-out') failure = kind;
           take(res.sources, true);
           produced ||= res.sources.length > 0;
-          if (keepPerProvider && candidate.matched && candidate.url !== base) {
-            const own = res.sources.filter(permitted);
-            if (own.length) perProvider.set(candidate.url, [...(perProvider.get(candidate.url) ?? []), ...own]);
+          if (elsewhere && (res.sources.length || !kind || kind === 'no-links')) {
+            const links = res.sources.filter(permitted);
+            own.push(...places().map((at) => ({ ...at, links })));
           }
         } catch (cause) {
           if (options.signal?.aborted) return;
@@ -2267,7 +2313,10 @@ export class ContentService {
       };
       answered.push(answer);
       // The same whole answer, for when that provider's own page is opened.
-      for (const { url } of candidates) if (perProvider.has(url)) answered.push({ ...answer, identity: identityOf(url) });
+      ownPages.push(...own);
+      for (const { url, season, episode, links } of own) {
+        answered.push({ ...answer, identity: identityOf(url, season, episode), outcome: links.length ? 'sources' : 'no-sources', detail: undefined });
+      }
       answers.set(name, { ...answer, at: Date.now() });
     };
 
@@ -2296,7 +2345,6 @@ export class ContentService {
         now: Date.now,
         signal: options.signal,
         ask: async (name) => {
-          const refresh = onlyOrigin || request.continuation === 'retry' || (options.bypassCache && !request.continuation);
           const hits = routes.has(name) ? [] : refresh ? undefined : this.searches.cachedProviderResult(wanted.title, name);
           if (hits) return collect(name, hits);
           await this.plugins.searchEach(wanted.title, [name], async (result) => {
@@ -2309,7 +2357,7 @@ export class ContentService {
     // entry and is still eligible next time. Never write across privacy changes.
     lifetime.signal.throwIfAborted();
     this.attempts.record(answered);
-    for (const [page, own] of perProvider) this.cache.write(page, own);
+    for (const own of ownPages) if (own.links.length) this.cache.write(own.url, own.links, own.season, own.episode);
     const coverage = providerCoverage(eligible, answers);
     const walk = { stoppedBy: walked.stoppedBy, asked: extensionsSettled, ...coverage };
     log.info('discovery_walk', walk);
@@ -2947,6 +2995,15 @@ export class ContentService {
     };
   }
 
+  /** An episode as its own page numbers it, when that page was read earlier today. */
+  private listedEpisode(url: string, season?: number, episode?: number): EpisodeAddress | undefined {
+    const page = episode === undefined ? null : this.details.read(url);
+    const listed = page && !page.stale ? (page.detail as EpisodeListing).episodes : undefined;
+    const handle = listed?.length ? pickEpisodeHandle(listed, season, episode!) : null;
+    const found = handle ? listed!.find((entry) => entry.url === handle) : undefined;
+    return found && { url: found.url, season: found.season, episode: found.episode };
+  }
+
   /**
    * Narrows an extension URL to the exact thing that should be played.
    *
@@ -2980,14 +3037,9 @@ export class ContentService {
     const ref = parseExtensionUrl(url);
     if (ref && looksLikeLinksHandle(ref.target)) return url;
 
-    type EpisodeListing = MetadataDetail & {
-      episodes?: Array<{ url: string; season?: number; episode?: number }>;
-    };
-    const known = this.details.read(url);
-    const listed = known && !known.stale ? (known.detail as EpisodeListing).episodes : undefined;
     // A list read earlier today, unless this episode has come out since.
-    const handle = listed?.length ? pickEpisodeHandle(listed, season, episode) : null;
-    if (handle) return handle;
+    const known = this.listedEpisode(url, season, episode);
+    if (known) return known.url;
 
     let detail: EpisodeListing;
     try {
