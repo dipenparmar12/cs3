@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `21:05` **fix(torrents)** : a torrent starts once data is arriving instead of waiting up to 25 s for its opening 4 MB
+- `21:05` **fix(torrents)** : closing a torrent while a peer was still connecting could close the whole app
 - `20:53` **feat(torrents)** : Meteor, TorrentsDB, Peerflix and nekoBT added, Comet at its new address; KnightCrawler, AnimeTosho and AniDex are gone and taken out; eight engines that answered on no address are off by default (your own choices stay)
 - `20:53` **fix(torrents)** : EZTV asks its next address when one fails, and no longer lists unrelated latest releases
 - `20:40` **feat(settings)** : a dot on what you changed, Reset for one setting, and a `...` menu: Only what I changed, Explain every setting, Reset everything (asks first)
