@@ -173,12 +173,19 @@ export function inputOptionsFor(url: string, transport: MediaTransport): string[
   // The local file server has a finite, exact length. Reconnecting at EOF
   // asks for byte size+1 and turns a successful demux into HTTP 416.
   if (/^http:\/\/127\.0\.0\.1:\d+\/local\/[a-f0-9]{32}$/.test(url)) return options;
+  /*
+   * A dropped connection is resumed; the end of a file is the end.
+   *
+   * `-reconnect_at_eof` and `-reconnect_streamed` were here too. With ffmpeg
+   * 9.1 they ask again whenever a body ends, and a site that ignores `Range`
+   * answers from the top: a playlist was fetched about 17 times a second and
+   * never opened, and a 20-second film was downloaded 156 times in 12 s,
+   * playing over and over. Sites called it abuse, and it was.
+   */
   return [
     ...options,
     '-user_agent', BROWSER_USER_AGENT,
     '-reconnect', '1',
-    '-reconnect_at_eof', '1',
-    '-reconnect_streamed', '1',
     '-reconnect_delay_max', '5',
   ];
 }
