@@ -105,7 +105,7 @@ export interface NativeProviderSummary {
 export class NativeProviderRegistry {
   private readonly datastore: DatastoreManager;
   private readonly disabled: DisabledSet;
-  /** PeerTube is a general video platform: off until the viewer turns it on (`defaultOff.ts`). */
+  /** PeerTube and the Internet Archive are general video platforms: off until the viewer turns one on (`defaultOff.ts`). */
   private readonly defaultOffAllowed: DefaultOffAllowance;
   private readonly providers = new Map<string, NativeProvider>();
   private generation = 0;
@@ -489,8 +489,8 @@ export class NativeProviderRegistry {
     if (!provider) {
       return `"${parsed.providerId}" is not a built-in provider in this version of the app.`;
     }
-    if (this.disabled.has(provider.id)) {
-      return `${provider.name} is switched off. Turn it back on under Extensions → Built-in sources.`;
+    if (this.disabled.has(provider.id) || this.heldOffByDefault(provider)) {
+      return `${provider.name} is switched off. Turn it on under Extensions → Built-in sources.`;
     }
     if (provider.adult && !this.adultAllowed()) {
       return `${provider.name} carries adult content, which is turned off in Settings.`;
