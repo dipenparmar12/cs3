@@ -24,7 +24,8 @@ const sites = Array.from({ length: 20 }, (_, i) => `Site ${i + 1}`);
 /** Lets everything that can run without an answer or a timer do so. */
 const settle = async () => { for (let i = 0; i < 40; i++) await turn(); };
 
-async function app(t: TestContext) {
+/** `page` is what a site answers for a title's page; without it, that it has none. */
+async function app(t: TestContext, page: (url: string) => object | undefined = () => ({ ok: true, found: false })) {
   const archive = join((electron.app as { getPath(): string }).getPath(), 'extension.cs3');
   writeFileSync(archive, '');
   const datastore = new DatastoreManager();
@@ -33,10 +34,12 @@ async function app(t: TestContext) {
   ]);
   const supervisor = new SidecarSupervisor();
   t.after(() => supervisor.stop());
-  // Its sites list no page of the title; searches and links stay open until a test answers them.
-  const runtime = new FakeRuntime(supervisor, ({ method }) =>
-    method === 'load' ? { providers: sites.map((name) => ({ name, supportedTypes: ['Movie'] })) }
-      : method === 'providerLoad' ? { json: JSON.stringify({ ok: true, found: false }) } : undefined);
+  // Searches and links stay open until a test answers them.
+  const runtime = new FakeRuntime(supervisor, ({ method, params }) => {
+    if (method === 'load') return { providers: sites.map((name) => ({ name, supportedTypes: ['Movie'] })) };
+    const answer = method === 'providerLoad' ? page(String(params.url)) : undefined;
+    return answer && { json: JSON.stringify(answer) };
+  });
   const plugins = new PluginManager(datastore, supervisor);
   const content = new ContentService(datastore, plugins, {} as TorrentEngine);
   // Nothing here may reach a real torrent site.
@@ -106,4 +109,53 @@ test('a title that was left is stopped a little later, and keeps what its site h
   const third = open();
   await settle();
   assert.equal(third.rows[0], 1, 'the link it had given is listed when the title is opened again');
+});
+
+const nothing = { json: JSON.stringify({ ok: true, links: [] }) };
+
+test('an episode list is read once, and again only for an episode it does not have', async (t) => {
+  const episodes = [1, 2].map((episode) => ({ name: `Episode ${episode}`, season: 1, episode, data: `s1e${episode}` }));
+  const { content, runtime, asked } = await app(t, () => ({ ok: true, found: true, detail: { name: 'Show', type: 'TvSeries', episodes } }));
+  const show = { mediaUrl: buildExtensionUrl('Site 1', 'https://site.example/show'), titleOverride: 'Show', season: 1 };
+  const play = async (episode: number) => {
+    content.getSources({ ...show, episode }, undefined, { urgent: true }).catch(() => {});
+    await settle();
+    return asked('providerLoadLinks', true).at(-1)?.params.data;
+  };
+  const reads = () => runtime.asked.filter((call) => call.method === 'providerLoad').length;
+
+  assert.equal(await play(1), 's1e1');
+  assert.equal(await play(2), 's1e2');
+  assert.equal(reads(), 1);
+
+  episodes.push({ name: 'Episode 3', season: 1, episode: 3, data: 's1e3' });
+  assert.equal(await play(3), 's1e3', 'it came out since');
+  assert.equal(reads(), 2);
+});
+
+test('a film page read for its link address is not read again to search the others', async (t) => {
+  const { content, runtime, asked } = await app(t, () => ({ ok: true, found: true, detail: { name: 'Film', type: 'Movie', dataUrl: 'film-1' } }));
+  content.getSources(film, undefined, { urgent: true }).catch(() => {});
+  await settle();
+  for (const _ of ['page address', 'link address']) {
+    runtime.say({ id: asked('providerLoadLinks', true).at(-1)?.id, ok: true, result: nothing });
+    await settle();
+  }
+  assert.deepEqual(asked('providerLoadLinks', true).map((call) => call.params.data), ['https://site.example/film', 'film-1']);
+  assert.ok(asked('providerSearch', true).length > 0, 'the others are asked');
+  assert.equal(runtime.asked.filter((call) => call.method === 'providerLoad').length, 1);
+});
+
+test('the others do not wait for the page of a site that is down', async (t) => {
+  let reads = 0;
+  const { content, runtime, asked } = await app(t, () => (reads++ === 0 ? { ok: false, error: 'timeout' } : undefined));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  content.getSources(film, undefined, { urgent: true }).catch(() => {});
+  await settle();
+  runtime.say({ id: asked('providerLoadLinks', true)[0].id, ok: true, result: nothing });
+  await settle();
+  assert.equal(reads, 2, 'it is asked for its page, and says nothing');
+  t.mock.timers.tick(3_000);
+  await settle();
+  assert.ok(asked('providerSearch', true).length > 0);
 });

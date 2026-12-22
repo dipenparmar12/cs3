@@ -205,6 +205,9 @@ const STALE_REFRESH_TIMEOUT_MS = 15_000;
 /** How long a title's search goes on after its page and player have closed. */
 const LEAVE_GRACE_MS = 5_000;
 
+/** How long a search across the others waits for the page of the site that had nothing. */
+const ESCALATED_PAGE_MS = 3_000;
+
 /** Pages and link requests read at once, and as many again for the open title. */
 const EXTRACTIONS = 4;
 
@@ -976,10 +979,27 @@ export class ContentService {
       return cached.detail;
     }
 
-    const detail = await this.fetchDetail(base);
-    this.details.write(base, detail);
+    const detail = await this.readPage(base);
     this.rememberPage(base, detail);
     return detail;
+  }
+
+  /** Pages being read from their site now: a second reader waits for the same answer. */
+  private readonly reading = new Map<string, Promise<MetadataDetail>>();
+
+  /** Reads a page from its site, whatever the cache has, and keeps it. */
+  private readPage(base: string): Promise<MetadataDetail> {
+    let page = this.reading.get(base);
+    if (!page) {
+      page = this.fetchDetail(base)
+        .then((detail) => {
+          this.details.write(base, detail);
+          return detail;
+        })
+        .finally(() => this.reading.delete(base));
+      this.reading.set(base, page);
+    }
+    return page;
   }
 
   /**
@@ -998,8 +1018,7 @@ export class ContentService {
 
     void (async () => {
       try {
-        const fresh = await this.fetchDetail(base);
-        this.details.write(base, fresh);
+        const fresh = await this.readPage(base);
         this.rememberPage(base, fresh);
         this.onDetailRefreshed?.(base, fresh);
       } catch {
@@ -2002,7 +2021,14 @@ export class ContentService {
      */
     let detail: MetadataDetail | null = null;
     try {
-      if (!origin || (await providers()).includes(origin)) detail = await this.load(base);
+      if (!origin || (await providers()).includes(origin)) {
+        const page = this.load(base);
+        // The site that just had nothing is often the one that is down. Its page
+        // only helps the search along, so the others do not wait for it.
+        detail = options.escalated && request.titleOverride
+          ? await Promise.race([page, new Promise<null>((resolve) => setTimeout(resolve, ESCALATED_PAGE_MS, null))])
+          : await page;
+      }
     } catch (error) {
       if (!request.titleOverride) throw error;
     }
@@ -2634,10 +2660,8 @@ export class ContentService {
      */
     if (links.length === 0 && !looksLikeLinksHandle(target)) {
       try {
-        const detail = (await this.plugins.loadMedia(target)) as
-          | (MetadataDetail & { dataUrl?: string })
-          | null;
-        if (detail?.dataUrl && detail.dataUrl !== linksHandle) {
+        const detail: MetadataDetail & { dataUrl?: string } = await this.readPage(target);
+        if (detail.dataUrl && detail.dataUrl !== linksHandle) {
           // The retry's verdict replaces the first one: the first address was
           // never the playable handle, so its failure describes the wrong thing.
           signal?.throwIfAborted();
@@ -2944,18 +2968,23 @@ export class ContentService {
     type EpisodeListing = MetadataDetail & {
       episodes?: Array<{ url: string; season?: number; episode?: number }>;
     };
-    let detail: EpisodeListing | null = null;
+    const known = this.details.read(url);
+    const listed = known && !known.stale ? (known.detail as EpisodeListing).episodes : undefined;
+    // A list read earlier today, unless this episode has come out since.
+    const handle = listed?.length ? pickEpisodeHandle(listed, season, episode) : null;
+    if (handle) return handle;
+
+    let detail: EpisodeListing;
     try {
-      detail = (await this.plugins.loadMedia(url)) as EpisodeListing | null;
+      detail = await this.readPage(url);
     } catch {
       // Falling back to the address we were given is right: it is either already
       // the episode, or it is a page whose episode list we could not read — and
       // in both cases asking for links directly is a better answer than failing.
       return url;
     }
-    const episodes = detail?.episodes;
+    const episodes = detail.episodes;
     if (!episodes?.length) return url;
-
 
     /**
      * The provider lists episodes and this one is not among them: there is
