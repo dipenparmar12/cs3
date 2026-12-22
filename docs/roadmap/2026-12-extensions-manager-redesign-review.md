@@ -4,6 +4,8 @@
 
 Status: review and proposal, 2026-12-15. Source-only inspection of HEAD `d137dad`. No app run, no screenshots reviewed (none were attached to the session), no benchmark, no code changed. Interaction counts are click-path counts taken from the code, not measured timings.
 
+> **2026-12-22:** the screens in §4 are replaced by the [Extensions wireframes](./2026-12-22-extensions-wireframes.md). Kept for its inventory and eligibility analysis.
+
 Scope: the Extensions screen and the services it calls. Other screens are out of scope.
 
 Evidence read: `ExtensionsScreen.tsx`, `useExtensionFilters.ts`, `useCatalogListings.ts`, `useExtensionCatalog.ts`, `useExtensionJobs.ts`, `FilterBar.tsx`, `SourceTree.tsx`, `RepositoryCatalog.tsx`, `ExtensionCatalog.tsx`, `BuiltInSources.tsx`, `ExtensionUpdates.tsx`, `JobsTray.tsx`, `CatalogInstallBar.tsx`, `BulkActionBar.tsx`, `BulkConfirmDialog.tsx`, `AddRepositoryDialog.tsx`, `bulkSelection.ts`, `catalogInstall.ts`, `extensions.css`, `types/plugin.ts`, `extensionJobs.ts`, `extensionUpdater.ts`, `newExtensions.ts`, `newRepositories.ts`, `repositoryDirectory.ts`, `nativeProviderRegistry.ts`, `pluginManager.ts` (`getProviderTree`, enable setters, `addRepository`, `planRepositoryInstall`, `removeRepository`), `main.ts` job runner, `backup/datastoreCategories.ts`, plus the shared UI catalogue (`src/components/ui/index.ts`).

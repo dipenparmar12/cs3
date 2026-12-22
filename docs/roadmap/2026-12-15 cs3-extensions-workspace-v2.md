@@ -5,6 +5,8 @@
 **Implementation-ready UX and functional specification**  
 Revision: 2.0 | 2026-12-15 | Status: proposed, not implemented
 
+> **2026-12-22:** the screens are replaced by the [Extensions wireframes](./2026-12-22-extensions-wireframes.md). The eligibility rules in §8 are background for item 3 of the [viewer experience plan](./2026-12-22-viewer-experience-plan.md).
+
 This document supersedes the previous Extensions Manager Redesign specification. It is self-contained and intended for product review and direct handoff to a coding agent. All wireframes are text-only; sample names, counts, times and states are illustrative, not live measurements. No external links, image assets or visual framework are required.
 
 ## 1. Product direction
