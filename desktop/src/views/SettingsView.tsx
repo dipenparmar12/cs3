@@ -23,6 +23,7 @@ import {
 import { useExperienceMode, useSetExperienceMode } from '../utils/ExperienceModeContext';
 import { SettingsQueryProvider } from '../components/settings/SettingsLevelContext';
 import { useFlash } from '../utils/useFlash';
+import { tabAfterKey } from '../utils/tabKeys';
 import { DiagnosticsPanel } from '../components/settings/DiagnosticsPanel';
 import { StartupProfilePanel } from '../components/settings/StartupProfilePanel';
 import { PlaybackTelemetryPanel } from '../components/settings/PlaybackTelemetryPanel';
@@ -51,7 +52,8 @@ import { DOWNLOAD_CONCURRENCY_OPTIONS } from '../../electron/download/concurrenc
  * only ever opened because something was broken, so they live in Help & repair.
  *
  * `all` is a view, not a page: every page's groups, in order, with a heading
- * before each — no second copy of any control, so the two cannot disagree.
+ * before each — no second copy of any control, so the two cannot disagree. It
+ * is the first tab and the one Settings opens on; the others narrow it.
  */
 export type SettingsTabId = 'all' | SettingsPageId;
 type TabId = SettingsTabId;
@@ -78,7 +80,7 @@ function scrollerOf(node: HTMLElement | null): HTMLElement | null {
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
-  const [tab, setTab] = useState<TabId>(initialTab ?? 'general');
+  const [tab, setTab] = useState<TabId>(initialTab ?? 'all');
   const supportCard = useSupportCardDismissed();
   /**
    * The app-wide "Show technical details" switch. It no longer decides which
@@ -323,6 +325,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
       : entry
   );
   const pageFor = (id: TabId) => pages.find((page) => page.id === id);
+  const tabs: Array<Omit<Page, 'id' | 'description'> & { id: TabId }> = [
+    { id: 'all', label: 'All settings', icon: <List size={16} /> },
+    ...pages,
+  ];
 
   const open = (id: TabId) => {
     setQuery('');
@@ -332,6 +338,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     // column: `content.scrollTo` did nothing, so a page picked from the header
     // while far down the last one opened scrolled to the same depth.
     scrollerOf(content.current)?.scrollTo?.({ top: 0 });
+  };
+
+  /** Arrow keys, Home and End move between the tabs; Tab goes on to the settings. */
+  const onTabKey = (event: React.KeyboardEvent) => {
+    const next = tabAfterKey(tabs.map((entry) => entry.id), tab, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    open(next);
+    document.getElementById(`settings-tab-${next}`)?.focus();
   };
 
   // A new search starts at the top of its results, for the same reason.
@@ -367,19 +382,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     if (!page) return null;
     if (searching) {
       return (
-        <h3 className="settings__result-page">
+        <h2 className="settings__result-page">
           <button type="button" onClick={() => open(page.id)}>
             {page.label}
             <ChevronRight size={14} aria-hidden />
           </button>
-        </h3>
+        </h2>
       );
     }
     if (tab === 'all') {
       return (
-        <h3 className="settings__section" id={`settings-${id}`}>
-          {page.label}
-        </h3>
+        <h2 className="settings__section">{page.label}</h2>
       );
     }
     return (
@@ -404,12 +417,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
     <div ref={root} className={`settings${searching ? ' settings--searching' : ''}`}>
       <div className="settings__layout">
         {/*
-          A column rather than a strip of tabs: a list down the side is the
-          settings pattern every desktop app has taught people to read. Sticky,
-          so it is there however far down a page goes. On a narrow window it
-          becomes a scrolling strip above the page (container query).
+          One strip of tabs above the page, not a second sidebar (2026-12-17).
+          Sticky, so it is there however far down a page goes.
         */}
-        <nav ref={nav} className="settings__nav" aria-label="Settings pages">
+        <nav ref={nav} className="settings__nav" aria-label="Settings">
           <header className="settings__head">
             <h2>Settings</h2>
             <p>Changes save automatically.</p>
@@ -425,13 +436,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
             onChange={setQuery}
           />
 
-          <div role="tablist" aria-orientation="vertical" className="settings__nav-list">
-            {pages.map((entry) => (
+          <div
+            role="tablist"
+            aria-label="Settings pages"
+            className="settings__nav-list"
+            onKeyDown={onTabKey}
+          >
+            {tabs.map((entry) => (
               <React.Fragment key={entry.id}>
                 {entry.divider && <div className="settings__nav-divider" role="presentation" />}
                 <button
+                  type="button"
                   role="tab"
+                  id={`settings-tab-${entry.id}`}
                   aria-selected={!searching && tab === entry.id}
+                  aria-controls="settings-panel"
+                  tabIndex={tab === entry.id ? 0 : -1}
                   className={`settings__nav-item${
                     !searching && tab === entry.id ? ' settings__nav-item--on' : ''
                   }`}
@@ -443,22 +463,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
                 </button>
               </React.Fragment>
             ))}
-            <div className="settings__nav-divider" role="presentation" />
-            <button
-              role="tab"
-              aria-selected={!searching && tab === 'all'}
-              className={`settings__nav-item settings__nav-item--quiet${
-                !searching && tab === 'all' ? ' settings__nav-item--on' : ''
-              }`}
-              onClick={() => open('all')}
-            >
-              <List size={16} />
-              <span className="settings__nav-label">All settings on one page</span>
-            </button>
           </div>
         </nav>
 
-        <div className="settings__content" ref={content}>
+        <div
+          ref={content}
+          id="settings-panel"
+          role="tabpanel"
+          aria-label={searching ? 'Settings found' : undefined}
+          aria-labelledby={searching ? undefined : `settings-tab-${tab}`}
+          className="settings__content"
+        >
       {searching ? (
         <p className="settings__find-note" role="status">
           {nothingFound ? null : (
@@ -485,9 +500,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab }) => {
         </div>
       )}
 
-      {/* Support first (requirement 105), on the screen Settings opens to, and
+      {/* Support first (requirement 105), on the tab Settings opens to, and
           one line tall. Hidden once dismissed; the same methods stay under About. */}
-      {!searching && supportCard.dismissed === false && (tab === 'general' || tab === 'all') && (
+      {!searching && supportCard.dismissed === false && tab === 'all' && (
         <SupportCard onDismiss={supportCard.dismiss} onShowMore={() => open('about')} />
       )}
 
