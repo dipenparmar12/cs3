@@ -1109,7 +1109,7 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   .settings__nav::before { background: Canvas; box-shadow: 0 0 0 100vmax Canvas; backdrop-filter: none; }
 }
 
-/* All settings on one page: each page's title sticks just under the header,
+/* All settings: each page's title sticks just under the header,
    never under it (it stuck at the same top and covered the header's text). */
 .settings__section {
   top: calc(var(--settings-nav-h) - var(--settings-viewport-pad));
@@ -1161,7 +1161,6 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   background: var(--accent-bg);
   border-color: var(--accent-primary);
 }
-.settings__nav-item--quiet { font-size: 0.78rem; }
 .settings__nav-label { flex: 0 0 auto; min-width: 0; }
 .settings__content { max-width: 960px; }
 .settings__page { gap: 1.5rem; }
@@ -1172,7 +1171,8 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 @container settings (max-width: 760px) {
   .settings__nav { grid-template-columns: minmax(0, 1fr); }
   .settings__find { justify-self: stretch; }
-  .settings__nav-list { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.2rem; }
+  /* Positioned, so the hidden words in the Help badge scroll with it, not with the window. */
+  .settings__nav-list { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.2rem; }
 }
 
 /* ---- Settings rows: compact, one control language -------------------------

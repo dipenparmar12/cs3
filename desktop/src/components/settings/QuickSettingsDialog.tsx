@@ -13,8 +13,8 @@ import './QuickSettingsDialog.css';
 interface QuickSettingsDialogProps {
   initialPage: QuickSettingsPageId;
   onClose: () => void;
-  /** Opens the full Settings screen on this page; the dialog closes first. */
-  onOpenAllSettings: (page: QuickSettingsPageId) => void;
+  /** Opens the full Settings screen; the dialog closes first. */
+  onOpenAllSettings: () => void;
 }
 
 /**
@@ -57,7 +57,7 @@ export const QuickSettingsDialog: React.FC<QuickSettingsDialogProps> = ({
               variant="ambient"
               size="compact"
               icon={ArrowUpRight}
-              onClick={() => onOpenAllSettings(page)}
+              onClick={onOpenAllSettings}
             >
               All settings
             </Button>

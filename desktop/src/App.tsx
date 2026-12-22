@@ -370,7 +370,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  /** Another screen, exactly as it was left. */
+  /** Another screen, exactly as it was left. Settings alone opens at its top. */
   const switchTab = useCallback(
     (next: ActiveTab) => {
       const current = activeTabRef.current;
@@ -380,7 +380,9 @@ export const App: React.FC = () => {
       setFilmography(null);
       setActiveTab(next);
       scrollAfterPaint(
-        scrollMemory.current.get(scrollKey(next, depthOf(navigationRef.current, next))) ?? 0
+        next === 'settings'
+          ? 0
+          : scrollMemory.current.get(scrollKey(next, depthOf(navigationRef.current, next))) ?? 0
       );
     },
     [rememberScroll, scrollAfterPaint]
@@ -571,13 +573,27 @@ export const App: React.FC = () => {
   const [peopleSearch, setPeopleSearch] = useState<{ query: string; categories: SearchCategory[] } | null>(null);
   /** The last search was for trailers only (Trailers chip): shown by TrailerResults, not SearchView. */
   const [trailerSearch, setTrailerSearch] = useState<{ query: string; categories: SearchCategory[] } | null>(null);
-  /** Which Settings pane to open on, when something deep-links into it. */
-  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
+  /** Which Settings tab opens next: everything, unless something deep-links to one. */
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('all');
+  // A deep link is for one visit; the next plain visit opens on everything again.
+  useEffect(() => {
+    if (activeTab !== 'settings') setSettingsTab('all');
+  }, [activeTab]);
   /**
    * Bumped to reopen the Settings screen on `settingsTab` when it is already
    * showing: the screen reads its page once, when it mounts.
    */
   const [settingsVisit, setSettingsVisit] = useState(0);
+  /** Opens Settings on one tab, from its top, also when Settings is already showing. */
+  const openSettingsTab = useCallback(
+    (tab: SettingsTabId) => {
+      setSettingsTab(tab);
+      setSettingsVisit((visit) => visit + 1);
+      switchTab('settings');
+      scrollAfterPaint(0);
+    },
+    [scrollAfterPaint, switchTab]
+  );
   /** The quick settings dialog's page while it is open (`quickSettings.ts`). */
   const [quickSettings, setQuickSettings] = useState<QuickSettingsPageId | null>(null);
   /** Which Extensions tab opens next — Updates when the update notice is followed. */
@@ -853,8 +869,7 @@ export const App: React.FC = () => {
 
     // Help → Licences. A menu item that does nothing is worse than no menu item.
     const disposeLicences = window.cloudstream?.onShowLicences?.(() => {
-      setSettingsTab('about');
-      switchTab('settings');
+      openSettingsTab('about');
     });
 
     return () => {
@@ -2279,10 +2294,7 @@ export const App: React.FC = () => {
     void window.cloudstream?.checkBinaries?.().then((status) => setHasBinaries(status.aria2));
   };
 
-  const openComponentsSettings = () => {
-    setSettingsTab('help');
-    switchTab('settings');
-  };
+  const openComponentsSettings = () => openSettingsTab('help');
 
 
   /*
@@ -2309,19 +2321,18 @@ export const App: React.FC = () => {
     }
     const page = initialQuickSettingsPage({ playerOnScreen: playerInFront, last });
     if (activeTabRef.current === 'settings' && !openTorrent && !playerInFront) {
-      setSettingsTab(page);
-      setSettingsVisit((visit) => visit + 1);
+      openSettingsTab(page);
       return;
     }
     // A trailer in the browser's own fullscreen would hide the dialog.
     if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
     setQuickSettings(page);
-  }, [playerInFront, openTorrent]);
+  }, [playerInFront, openTorrent, openSettingsTab]);
   const openQuickSettingsRef = useRef(openQuickSettings);
   openQuickSettingsRef.current = openQuickSettings;
 
-  /** "All settings" in the dialog: the full screen, on the page that was open. */
-  const openAllSettingsFromQuick = (page: QuickSettingsPageId) => {
+  /** "All settings" in the dialog: the full screen, on the tab of that name. */
+  const openAllSettingsFromQuick = () => {
     setQuickSettings(null);
     // The player shrinks rather than closes, as when a title is opened from it.
     if (playerInFront) {
@@ -2329,9 +2340,7 @@ export const App: React.FC = () => {
       setPlayerHidden(false);
     }
     setOpenTorrent(null);
-    setSettingsTab(page);
-    setSettingsVisit((visit) => visit + 1);
-    switchTab('settings');
+    openSettingsTab('all');
   };
   useEffect(() => {
     const screen = playerInFront ? 'player' : selectedMedia ? 'details' :
