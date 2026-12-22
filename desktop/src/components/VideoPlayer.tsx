@@ -535,7 +535,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    */
   const [floatingMode, setFloatingMode] = useState<FloatingMode>('mini');
   const [backgroundPlayback, setBackgroundPlayback] = useState<BackgroundPlayback>('continue');
-  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [floatWhenAway, setFloatWhenAway] = useState(true);
   const [wheelAction, setWheelAction] = useState<'volume' | 'seek'>('volume');
   const wheelActionRef = useRef<'volume' | 'seek'>('volume');
@@ -3055,7 +3054,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isFloating: mini || hidden,
     mode: floatingMode,
     backgroundPlayback,
-    alwaysOnTop,
     isNativeEngine,
     playBlocked: privacy.state !== 'open',
     // The OS media overlay shows this record: nothing identifying while protected.
@@ -3217,7 +3215,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (preferences.audioLanguage) preferredAudioLanguage.current = preferences.audioLanguage;
       setFloatingMode(preferences.floatingMode ?? 'mini');
       setBackgroundPlayback(preferences.backgroundPlayback ?? 'continue');
-      setAlwaysOnTop(preferences.alwaysOnTop === true);
       setFloatWhenAway(preferences.floatWhenAway !== false);
       const action = preferences.wheelAction === 'seek' ? 'seek' : 'volume';
       setWheelAction(action);
@@ -3235,7 +3232,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setSubtitleStyle(subtitleStyleFromPreferences(prefs));
       if (prefs.floatingMode) setFloatingMode(prefs.floatingMode);
       if (prefs.backgroundPlayback) setBackgroundPlayback(prefs.backgroundPlayback);
-      if (typeof prefs.alwaysOnTop === 'boolean') setAlwaysOnTop(prefs.alwaysOnTop);
       if (typeof prefs.floatWhenAway === 'boolean') setFloatWhenAway(prefs.floatWhenAway);
       if (prefs.wheelAction) {
         const action = prefs.wheelAction === 'seek' ? 'seek' : 'volume';
@@ -4689,10 +4685,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const floatingPresentation = resolveFloatingPresentation({
     mini,
     hidden,
-    floatingMode,
     isFloatingWindowOpen: floatingWindowOpen,
     isNativePipOpen: floating.isPip,
-    isNativeEngine,
   });
   const showMini = floatingPresentation === 'app';
   const suppressPlayerOverlay = hidden || floatingPresentation === 'windows';
@@ -4799,13 +4793,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   ]);
 
   const enterWindowsFloating = useCallback(async (inBackground = false) => {
-    if (privacy.state !== 'open') {
-      privacy.requestPlay();
+    // mpv's picture cannot leave the app window; the corner player keeps it.
+    if (isNativeEngine) {
+      onMinimize?.();
       return;
     }
-    if (isNativeEngine) {
-      await window.cloudstream?.setMpvOnTop?.(true);
-      onHideForFloating?.();
+    if (privacy.state !== 'open') {
+      privacy.requestPlay();
       return;
     }
     const payload = buildFloatingPayload();
@@ -4820,7 +4814,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       onHideForFloating?.();
       await floating.enterPip();
     }
-  }, [buildFloatingPayload, floating, isNativeEngine, onHideForFloating, privacy]);
+  }, [buildFloatingPayload, floating, isNativeEngine, onHideForFloating, onMinimize, privacy]);
 
   const toggleWindowsFloating = useCallback(async () => {
     if (floatingWindowOpenRef.current) {
@@ -4938,8 +4932,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * the viewer switched to. Leaving with it playing moves the film to the
    * floating window (shown without taking focus); coming back puts it in the
    * corner again. Only a float this opened is undone: one the viewer opened
-   * stays. Not for the native engine, whose picture is mpv's own window (the
-   * window pin covers it), nor while privacy has the video covered.
+   * stays. Not for the native engine, whose picture cannot leave the app
+   * window, nor while privacy has the video covered.
    */
   const awayFloatRef = useRef<'away' | 'returning' | null>(null);
   const onInAppChanged = useEffectEvent((inApp: boolean) => {
@@ -5720,7 +5714,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               {formatTimecode(currentTime)} / {rightHandLabel}
             </button>}
             <div className="player-mini__spacer" />
-            {(floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
+            {!isNativeEngine && (floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -6265,22 +6259,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onMouseEnter={() => setIsHoveringControls(true)}
         onMouseLeave={() => setIsHoveringControls(false)}
       >
-        {/*
-          The window pin is a *setting*, and it lives in Player Settings.
-
-          It was a button here, beside play, seek and the track menus — none of
-          which it resembles. It changes nothing about playback: it is a window
-          manager preference, it applies only while the player is minimised, and
-          it is the kind of thing someone decides once and never touches again.
-          A control that answers "how should this app's window behave" sitting in
-          the row that answers "what is this film doing" is a category error, and
-          it cost a slot in the one row where every slot is playback.
-
-          `alwaysOnTop` is still read here — `useFloatingPlayer` applies it when
-          the player is minimised — and is still written from
-          `PlayerSettings`'s "Keep window on top" toggle, which is where it has
-          always also been. Only the duplicate in the transport row is gone.
-        */}
         <div className="player__titles">
           <div className="player__title-row">
             {onOpenDetail && progress?.mediaUrl ? (
@@ -6542,7 +6520,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 }}
                 aria-label="Minimise the player"
                 title={
-                  floatingMode === 'pip'
+                  floatingMode === 'pip' && !isNativeEngine
                     ? 'Detach into a floating window (C)'
                     : floatingMode === 'background'
                       ? 'Keep the sound playing while you browse (C)'
@@ -6557,7 +6535,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               refuses is worse than one that is absent, because it reads as the
               floating player being broken rather than as unavailable here.
             */}
-            {(floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
+            {!isNativeEngine && (floating.isPipSupported || Boolean(window.cloudstream?.openFloatingPlayer)) && (
               <Button variant="ambient" iconOnly icon={PictureInPicture2} aria-pressed={floatingWindowOpen || floating.isPip} onClick={(e) => { e.stopPropagation(); void toggleWindowsFloating(); }} aria-label={floatingWindowOpen || floating.isPip ? 'Close the floating window' : 'Open in a floating window'} title={ floating.isPip ? 'Bring playback back into the app' : 'Float above other applications, like a browser' } />
             )}
             <Button

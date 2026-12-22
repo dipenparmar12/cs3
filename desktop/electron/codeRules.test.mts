@@ -37,6 +37,13 @@ test('no error is described by its message alone (use describeError)', () => {
   assert.deepEqual(found, [], `use describeError (src/utils/errors.ts) in: ${found.join(', ')}`);
 });
 
+test('the CloudStream window is never put above other apps', () => {
+  // Pinned, it covered whatever the viewer switched to; only the small player may float.
+  const found = [...sources('electron'), ...sources('src')].filter((file) => /mainWindow\??\.setAlwaysOnTop/.test(read(file)));
+  assert.deepEqual(found, []);
+  assert.doesNotMatch(read(path.join('electron', 'main.ts')).match(/mainWindow = new BrowserWindow\(\{[\s\S]*?\n {2}\}\)/)?.[0] ?? assert.fail('main window not found'), /alwaysOnTop/);
+});
+
 /**
  * Raw `<button>` elements outside the shared controls (AUDIT-0008). Files are
  * migrated to `src/components/ui` as they are changed; this stops the count

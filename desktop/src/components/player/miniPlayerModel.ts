@@ -1,14 +1,12 @@
-export type FloatingPresentationMode = 'mini' | 'floating' | 'pip' | 'background';
+export type FloatingPresentationMode = 'mini' | 'pip' | 'background';
 
 export type ActiveMiniPresentation = 'windows' | 'app' | 'none';
 
 export interface FloatingPresentationInput {
   mini: boolean;
   hidden: boolean;
-  floatingMode: FloatingPresentationMode;
   isFloatingWindowOpen: boolean;
   isNativePipOpen: boolean;
-  isNativeEngine: boolean;
 }
 
 /**
@@ -21,9 +19,6 @@ export interface FloatingPresentationInput {
  */
 export function resolveFloatingPresentation(input: FloatingPresentationInput): ActiveMiniPresentation {
   if (input.isFloatingWindowOpen || input.isNativePipOpen) {
-    return 'windows';
-  }
-  if (input.isNativeEngine && input.floatingMode === 'pip' && input.hidden) {
     return 'windows';
   }
   if (input.mini && !input.hidden) {

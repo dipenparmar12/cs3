@@ -82,9 +82,8 @@ export interface StoredPlayerPreferences {
   subtitlePosition: number;
   /** Where across the frame cues sit, 0 (left) to 1 (right); 0.5 is centred. */
   subtitlePositionX?: number;
-  floatingMode: 'mini' | 'floating' | 'pip' | 'background';
+  floatingMode: 'mini' | 'pip' | 'background';
   backgroundPlayback: 'continue' | 'audio-only' | 'pause';
-  alwaysOnTop: boolean;
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway?: boolean;
   wheelAction?: WheelAction;

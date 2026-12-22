@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `23:02` **fix(player)** : CloudStream no longer stays above other apps when the player is minimised; a video in mpv keeps its picture in the corner.
 - `22:56` **feat(live)** : what is on now and next, for a playlist that names a programme guide.
 - `22:56` **fix(player)** : the station name no longer covers the picture of an HLS stream that does not declare its video.
 - `22:50` **feat(live)** : add your own channel playlist (address or file), or play a stream address: http, rtsp, rtmp, srt, udp.

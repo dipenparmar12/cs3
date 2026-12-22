@@ -312,26 +312,23 @@ not told who asked.
 
 Minimising meant one thing — a small window inside the app — which stops being
 useful the moment CloudStream is not the front window, which is exactly when
-someone minimises a film. There are four modes now (`mini`, `floating`, `pip`,
-`background`) and they are a **choice rather than a scale**, because they use
+someone minimises a film. There are three modes now (`mini`, `pip`, `background`) and they are a **choice rather than a scale**, because they use
 different mechanisms with different reach:
 
 | Mechanism | Moves | Works when |
 |---|---|---|
 | In-app mini window | nothing — a CSS geometry change | always, while this app is the front window |
 | Native Picture-in-Picture | the `<video>` element's rendering surface, to an OS window | only while the element is what is playing |
-| App window always-on-top | a window level | always, whatever is inside the window |
-| mpv `ontop` | a window level | only while the native engine holds the stream |
 
-**The middle row is why this is not simply "pin the window".** PiP is what people
+**CloudStream's own window is never pinned** (removed 2026-12-22): it covered
+whatever the viewer switched to. PiP is what people
 mean by "like Chrome" — a real OS window with the system's own controls,
 resizable, above full-screen applications. It is also unavailable for exactly
 the content this app most often plays: a stream routed to mpv renders in mpv's
 window and a handoff to VLC renders in VLC's, and neither has an element to
 detach. So PiP is offered where it can work (`isPipSupported` checks the
 document, the element's `readyState` **and** that the native engine is not
-holding the stream) and the window pin is what makes the feature exist for a
-torrent stream or a 4K HEVC file.
+holding the stream), and a stream in mpv minimises to the in-app corner.
 
 Things that will bite:
 
@@ -341,9 +338,6 @@ Things that will bite:
   rather than `display`, because an element removed from layout loses its
   surface and some builds treat that as a reason to stop decoding — which would
   silence the audio the mode exists to keep.
-- **The pin unapplies itself on unmount.** Leaving the app above every other
-  window after the player closed is invisible, survives navigation, and is
-  undone only by a control inside a player that no longer exists.
 - **`audio-only` is asymmetric and says so.** On the native engine it sets
   `vid=no` and genuinely stops decoding — real work saved on a 4K file. On the
   element there is nothing equivalent: an offscreen element keeps decoding what

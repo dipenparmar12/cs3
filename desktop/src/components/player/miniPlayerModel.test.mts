@@ -15,10 +15,8 @@ test('windows-level floating player suppresses the app-level mini player even wh
     resolveFloatingPresentation({
       mini: true,
       hidden: false,
-      floatingMode: 'pip',
       isFloatingWindowOpen: true,
       isNativePipOpen: false,
-      isNativeEngine: false,
     }),
     'windows'
   );
@@ -27,10 +25,8 @@ test('windows-level floating player suppresses the app-level mini player even wh
     resolveFloatingPresentation({
       mini: true,
       hidden: false,
-      floatingMode: 'pip',
       isFloatingWindowOpen: false,
       isNativePipOpen: true,
-      isNativeEngine: false,
     }),
     'windows'
   );
@@ -41,10 +37,8 @@ test('app-level mini player renders only when mini=true, visible, and no OS-leve
     resolveFloatingPresentation({
       mini: true,
       hidden: false,
-      floatingMode: 'mini',
       isFloatingWindowOpen: false,
       isNativePipOpen: false,
-      isNativeEngine: false,
     }),
     'app'
   );
@@ -53,10 +47,8 @@ test('app-level mini player renders only when mini=true, visible, and no OS-leve
     resolveFloatingPresentation({
       mini: true,
       hidden: true,
-      floatingMode: 'mini',
       isFloatingWindowOpen: false,
       isNativePipOpen: false,
-      isNativeEngine: false,
     }),
     'none'
   );
@@ -65,26 +57,10 @@ test('app-level mini player renders only when mini=true, visible, and no OS-leve
     resolveFloatingPresentation({
       mini: false,
       hidden: false,
-      floatingMode: 'mini',
       isFloatingWindowOpen: false,
       isNativePipOpen: false,
-      isNativeEngine: false,
     }),
     'none'
-  );
-});
-
-test('native mpv in pip mode reports windows presentation when main player overlay is hidden', () => {
-  assert.equal(
-    resolveFloatingPresentation({
-      mini: false,
-      hidden: true,
-      floatingMode: 'pip',
-      isFloatingWindowOpen: false,
-      isNativePipOpen: false,
-      isNativeEngine: true,
-    }),
-    'windows'
   );
 });
 
@@ -172,7 +148,7 @@ test('the small player floats while the viewer is in another app, and only then'
   assert.equal(shouldFloatWhileAway(playing), true);
   // Each condition alone keeps the film where it is.
   assert.equal(shouldFloatWhileAway({ ...playing, enabled: false }), false, 'setting off');
-  for (const floatingMode of ['floating', 'pip', 'background'] as const) {
+  for (const floatingMode of ['pip', 'background'] as const) {
     assert.equal(shouldFloatWhileAway({ ...playing, floatingMode }), false, `${floatingMode} already floats or shows no picture`);
   }
   assert.equal(shouldFloatWhileAway({ ...playing, showingMini: false }), false, 'full player or hidden');
