@@ -314,6 +314,7 @@ export class SearchSession {
         return;
       }
 
+      const joinUntil = Date.now() + AUTOMATIC_SEARCH_MS;
       const extensions = await this.deps.plugins.listEnabledProviders();
       if (this.cancelled) return;
       for (const name of this.deps.natives.enabledProviderNames()) this.natives.add(name);
@@ -331,9 +332,11 @@ export class SearchSession {
        * leave the app scoped — so it arrives on the request rather than through
        * `SearchScopeStore.set`.
        */
-      const providerScope = this.options.providers
-        ? SearchScopeStore.override(enabledProviders, this.options.providers)
-        : this.deps.scope.resolveProviders(enabledProviders);
+      const inScope = (names: string[]) =>
+        this.options.providers
+          ? SearchScopeStore.override(names, this.options.providers)
+          : this.deps.scope.resolveProviders(names);
+      const providerScope = inScope(enabledProviders);
       const indexerScope = this.options.providers
         ? SearchScopeStore.override(enabledIndexers, [])
         : this.deps.scope.resolveIndexers(enabledIndexers);
@@ -354,7 +357,10 @@ export class SearchSession {
       ]);
       // A widening asked for mid-search is part of this search: it finishes
       // when they do. Checked again after each, since one may start another.
-      while (this.extraWalks.length) await this.extraWalks.shift();
+      const planned = (names: string[]) => this.plan(inScope(names), indexerScope, names).providers;
+      do {
+        while (this.extraWalks.length) await this.extraWalks.shift();
+      } while (await this.joinLoaded(planned, joinUntil));
     } catch (error) {
       // A failure here is the orchestration failing, not a source: it still has
       // to reach the user as a terminal snapshot rather than a silent stall.
@@ -454,7 +460,7 @@ export class SearchSession {
     });
     this.previous = undefined;
 
-    const enough = () => automatic && (this.exactFound || this.matchingProviders >= 2);
+    const enough = () => automatic && this.foundEnough();
     let limit = candidates.length;
     if (typeof requested === 'number') limit = requested;
     else if (requested === 'scroll') limit = initial * 2;
@@ -504,6 +510,41 @@ export class SearchSession {
     // A widening that landed as the walk was ending still gets its providers.
     const owed = this.walkLimit - walked.asked.length;
     if (this.widened && owed > 0) this.startExtraWalk(owed);
+  }
+
+  /**
+   * Takes in extensions that finished loading since this search began, waiting
+   * for the next one when there is none. On a first run they load behind the
+   * app, and a search that asked only the few that were ready would have to be
+   * repeated by hand. Ends like any automatic search: at its number of
+   * providers, its answer, or its time. False when there is nothing to add.
+   */
+  private async joinLoaded(planned: (names: string[]) => string[], until: number): Promise<boolean> {
+    const { plugins } = this.deps;
+    const configured = this.deps.initialLimit?.() ?? DEFAULT_PROVIDER_LIMIT;
+    while (!this.cancelled && !this.options.extend && Date.now() < until) {
+      const asked = [...this.outcomes.values()].filter((o) => o.kind === 'provider' && o.state !== 'unsupported').length;
+      const room = configured === 'all' ? Infinity : this.foundEnough() ? 0 : configured - asked;
+      if (room <= 0) return false;
+
+      const known = new Set(this.walkOrder);
+      const fresh = planned(await plugins.listEnabledProviders())
+        .filter((name) => !known.has(name) && !this.outcomes.has(`provider:${name}`));
+      if (fresh.length > 0) {
+        this.walkOrder.push(...plugins.rankForSearch(fresh));
+        this.providerCount += fresh.length;
+        this.targetCount += Math.min(room, fresh.length);
+        this.walkInitial = discoveryBudget(this.providerCount, plugins.searchConcurrency()).initial;
+        this.startExtraWalk(room);
+        return true;
+      }
+      if (!(await plugins.whenMoreProviders?.(until - Date.now(), this.controller.signal))) return false;
+    }
+    return false;
+  }
+
+  private foundEnough(): boolean {
+    return this.exactFound || this.matchingProviders >= 2;
   }
 
   private firstBatch = true;
@@ -828,6 +869,10 @@ export class SearchSession {
     const outcomes = [...this.outcomes.values()];
     const failed = outcomes.filter((outcome) => outcome.state === 'failed');
     const missing = [...this.scopeReport.missingProviders, ...this.scopeReport.missingIndexers];
+    const loading = this.deps.plugins.getProviderLoadProgress?.();
+    if (loading?.running) {
+      return `No results for “${this.query}” yet. Your extensions are still getting ready (${loading.loaded} of ${loading.total}). Search again in a minute.`;
+    }
     if (this.providerCount > outcomes.filter((o) => o.kind === 'provider' && o.state !== 'pending').length) {
       return `No results for “${this.query}” so far. More providers are available.`;
     }

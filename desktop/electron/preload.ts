@@ -658,6 +658,7 @@ export interface CloudStreamElectronAPI {
   getProviderTree: () => Promise<
     Envelope & {
       tree: ProviderTreeRepository[];
+      progress: ProviderLoadProgress;
       disabled: string[];
       disabledExtensions: string[];
       disabledRepositories: string[];
@@ -700,19 +701,14 @@ export interface CloudStreamElectronAPI {
     }>;
   }>;
 
-  /**
-   * @param ensureLoaded pay for the one-time load of every installed extension.
-   * Pass `false` for an instant answer from whatever is already registered —
-   * which is what a component should do when it mounts, so it can render
-   * something rather than waiting minutes for a list it could partly show now.
-   */
-  getSearchScopeOptions: (ensureLoaded?: boolean) => Promise<
+  /** What is known now; on a first run it grows (`onProviderLoadProgress`). */
+  getSearchScopeOptions: () => Promise<
     Envelope & {
       repositories: ProviderTreeRepository[];
       disabledProviders: string[];
       indexers: Array<{ id: string; name: string }>;
       scope: SearchScope;
-      /** False while extensions are still being loaded into the sidecar. */
+      /** False until something has loaded, on a first run. */
       ready: boolean;
       progress: ProviderLoadProgress;
     }
@@ -2482,8 +2478,7 @@ const api: CloudStreamElectronAPI = {
   setNetworkSettings: (settings) => ipcRenderer.invoke('network:set', settings),
   resetNetworkSettings: () => ipcRenderer.invoke('network:reset'),
   testNetwork: () => ipcRenderer.invoke('network:test'),
-  getSearchScopeOptions: (ensureLoaded = true) =>
-    ipcRenderer.invoke('search:getScopeOptions', ensureLoaded),
+  getSearchScopeOptions: () => ipcRenderer.invoke('search:getScopeOptions'),
   setSearchScope: (scope) => ipcRenderer.invoke('search:setScope', scope),
   onProviderLoadProgress: (callback) => subscribe('extension:providerLoadProgress', callback),
 

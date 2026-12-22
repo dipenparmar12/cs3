@@ -72,10 +72,10 @@ export const SearchWithMenu: React.FC<SearchWithMenuProps> = ({ outcomes, adultA
     setQuery('');
     let live = true;
     setLoading(true);
-    // Whatever is registered now; a full load can take minutes and the
-    // providers that answered this search are already in `outcomes`.
+    // Whatever is registered now; the providers that answered this search are
+    // already in `outcomes`.
     void window.cloudstream
-      ?.getSearchScopeOptions?.(false)
+      ?.getSearchScopeOptions?.()
       .then((response) => {
         if (live && response?.ok !== false) setEnabled(enabledNames(response?.repositories ?? [], adultAllowed));
       })

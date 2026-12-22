@@ -192,6 +192,7 @@ export type ExtensionStatus =
   | 'On'
   | 'Off'
   | 'Repository off'
+  | 'Getting ready'
   | 'Nothing on'
   | 'Unavailable'
   | 'Not installed'
@@ -205,6 +206,7 @@ export function extensionStatus(line: ExtensionLine): ExtensionStatus {
   if (line.heldOff) return 'Off by default';
   if (line.row.installedRepository?.enabled === false) return 'Repository off';
   if (extension.enabled === false) return 'Off';
+  if (extension.notLoaded) return 'Getting ready';
   if (providers.length > 0 && sourcesOnFor(line.entry) === 0) return 'Nothing on';
   return 'On';
 }

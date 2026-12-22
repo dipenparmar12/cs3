@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 import type { OfficialRepository } from '../../../electron/officialRepositories';
+import type { ProviderLoadProgress } from '../../../electron/pluginManager';
 import { describeError } from '../../utils/errors';
 import { DEFAULT_OFF_ALLOWED_KEY } from '../../utils/defaultOff';
 import { useAdultState } from '../../utils/useAdultMode';
@@ -39,6 +40,8 @@ export interface CatalogState {
   bulkExcludedExtensions: string[];
   /** Video platforms the viewer turned on (`utils/defaultOff.ts`). */
   defaultOffAllowed: string[];
+  /** How far loading had got at the last read (`ExtensionLoadNotice` follows it live). */
+  progress: ProviderLoadProgress | null;
   loading: boolean;
   error: string | null;
 }
@@ -51,9 +54,13 @@ const EMPTY: CatalogState = {
   uninstalledExtensions: [],
   bulkExcludedExtensions: [],
   defaultOffAllowed: [],
+  progress: null,
   loading: true,
   error: null,
 };
+
+/** While extensions load, their rows fill in this often. */
+const LOADING_REFRESH_MS = 4_000;
 
 const KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
 const KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
@@ -100,6 +107,7 @@ export function useExtensionCatalog() {
         uninstalledExtensions: Array.isArray(uninstalled) ? uninstalled : [],
         bulkExcludedExtensions: Array.isArray(bulkExcluded) ? bulkExcluded : [],
         defaultOffAllowed: Array.isArray(defaultOffAllowed) ? defaultOffAllowed : [],
+        progress: treeResponse?.progress ?? null,
         loading: false,
         error: treeResponse?.ok === false ? (treeResponse.error ?? null) : null,
       });
@@ -128,6 +136,7 @@ export function useExtensionCatalog() {
     if (!api) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let lastInstalled = -1;
+    let lastLoadRead = Date.now();
     const schedule = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
@@ -141,7 +150,9 @@ export function useExtensionCatalog() {
       }
     });
     const disposeProviderLoad = api.onProviderLoadProgress?.((progress) => {
-      if (!progress.running) schedule();
+      if (progress.running && Date.now() - lastLoadRead < LOADING_REFRESH_MS) return;
+      lastLoadRead = Date.now();
+      schedule();
     });
     return () => {
       if (timer) clearTimeout(timer);

@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `21:58` **perf(extensions)** : First loads run behind the app (`cs3/coldLoads.ts`): each extension once, only what is on, most used first, slow ones last. Extensions, the source picker and search no longer wait for them (1,335 installed: rows in 0.45 s, a search within 2 s; it was the whole pass, 816 s and more); rows read "Getting ready", and sources stay listed after a runtime update.
 - `21:58` **fix(dependencies)** : A newly installed mpv gets 30 s, and a second try, to pass its final check (was 10 s, once).
 - `21:14` **docs(roadmap)** : Viewer experience plan and Extensions wireframes (start-up, player window, exclusions, fallback and reuse, random search, onboarding picker, one Extensions tab), with first-run measurements: every extension was loaded three times on a 1,335-extension profile. No code changed.
 

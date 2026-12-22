@@ -144,13 +144,10 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
   /** The scope as it was when the dialog opened, to detect a real change on close. */
   const openedWith = useRef<string>('');
 
-  /**
-   * @param ensureLoaded pay for the one-time load of every installed extension.
-   */
-  const load = useCallback(async (ensureLoaded: boolean) => {
+  const load = useCallback(async () => {
     if (!window.cloudstream?.getSearchScopeOptions) return;
     setLoading(true);
-    const response = await window.cloudstream.getSearchScopeOptions(ensureLoaded);
+    const response = await window.cloudstream.getSearchScopeOptions();
     setRepositories(response.repositories ?? []);
     setIndexers(response.indexers ?? []);
     setProviders(new Set(response.scope?.providers ?? []));
@@ -161,37 +158,27 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
   }, []);
 
   /**
-   * Populated at mount, not at first open.
-   *
-   * This is the fix for the picker that "was empty until you searched". It only
-   * ever fetched when the menu opened, and that fetch loaded every installed
-   * extension into the sidecar first — minutes of DEX translation on a
-   * bootstrapped install. So the menu opened, showed a spinner or nothing, and
-   * the user closed it. Running a search awaited the *same* load, which is why
-   * searching appeared to be what fixed it.
-   *
-   * Mounting asks with `ensureLoaded: false`: an instant answer from whatever
-   * is already registered. Opening asks with `true` and pays the cost with a
-   * menu on screen to show progress in. Between them, the progress stream below
-   * refreshes the tree as each archive lands, so the list fills in rather than
+   * Populated at mount, not at first open, and read again on opening. The
+   * answer is always instant; on a first run the progress stream below
+   * refreshes the tree as extensions land, so the list fills in rather than
    * appearing all at once at the end.
    */
   useEffect(() => {
-    void load(false);
+    void load();
   }, [load]);
 
   useEffect(() => {
-    if (open) void load(true);
+    if (open) void load();
   }, [open, load]);
 
   useEffect(() => {
-    if (refreshKey > 0) void load(false);
+    if (refreshKey > 0) void load();
   }, [refreshKey, load]);
 
   const adult = useAdultMode();
 
   useEffect(() => {
-    void load(false);
+    void load();
   }, [adult.allowed, load]);
 
   /**
@@ -205,7 +192,7 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
   useEffect(() => {
     const dispose = window.cloudstream?.onProviderLoadProgress?.((next) => {
       setProgress(next);
-      if (!next.running || next.loaded % 10 === 0) void load(false);
+      if (!next.running || next.loaded % 10 === 0) void load();
     });
     return () => dispose?.();
   }, [load]);
@@ -213,7 +200,7 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
   // Installs land while the menu may already be open, so the tree follows them.
   useEffect(() => {
     const dispose = window.cloudstream?.onBootstrapProgress?.((bootstrapProgress) => {
-      if (bootstrapProgress.phase === 'done') void load(false);
+      if (bootstrapProgress.phase === 'done') void load();
     });
     return () => dispose?.();
   }, [load]);
@@ -636,7 +623,9 @@ export const SearchScopePicker: React.FC<SearchScopePickerProps> = ({
             key: `${extKey}/note`,
             kind: 'note',
             depth: 2,
-            label: ext.unavailableReason ?? 'This add-on offers nothing to search.',
+            label: ext.notLoaded
+              ? 'Not loaded yet.'
+              : (ext.unavailableReason ?? 'This add-on offers nothing to search.'),
             members: [],
             isIndexer: false,
           });

@@ -127,6 +127,8 @@ export interface ProviderTreeExtension {
    * nothing — never invent a provider to stand in for it.
    */
   unavailableReason?: string;
+  /** It has not loaded once yet: it is waiting its turn, or for its switch. */
+  notLoaded?: boolean;
   /** False when switched off by the user. The archive is kept either way. */
   enabled?: boolean;
   /** False when its repository is switched off, whatever its own state. */
