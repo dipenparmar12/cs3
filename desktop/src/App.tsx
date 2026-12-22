@@ -65,6 +65,7 @@ import type { SourceVerdict } from './utils/sourceVerdict';
 import { parseTorrentAddress, torrentAddress } from './utils/torrentAddress';
 import { canonicalKey, type WatchProgress } from '../electron/cs3/libraryStore';
 import { SCREEN_SEARCH_FOCUS_EVENT, screenSearchAvailable } from './utils/screenSearch';
+import { BESIDE_FILE } from './components/player/addNativeSubtitle';
 import { classifyDroppedPaths, droppedLinkKind, isSupportedDrag } from './utils/dropSupport';
 import { useFlash } from './utils/useFlash';
 import {
@@ -164,6 +165,11 @@ const DownloadCenter = lazy(() =>
 /** The year `canonicalKey` appended, for rows (Continue watching) that carry only the key. */
 /** How long a resume waits for the provider page before starting without it. */
 const RESUME_DETAIL_WAIT_MS = 4000;
+
+/** Subtitles read from beside a local file, as the player takes them. */
+function subtitlesBeside(served: { subtitles?: Array<{ name: string; vtt: string }> }): Array<{ name: string; url: string; detail: string }> {
+  return (served.subtitles ?? []).map(({ name, vtt }) => ({ name, detail: BESIDE_FILE, url: URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })) }));
+}
 
 function yearFromKey(key: string | undefined): number | undefined {
   const match = key?.match(/:(\d{4})$/);
@@ -924,7 +930,7 @@ export const App: React.FC = () => {
       mimeType: 'video/mp4',
       title: name.replace(/\.[^.]+$/, ''),
       infoHash: `local:${filePath}`,
-      subtitles: [],
+      subtitles: subtitlesBeside(served),
     });
   }, []);
 
@@ -3024,10 +3030,9 @@ export const App: React.FC = () => {
                         infoHash: `download:${task.id}`,
                         // `SubtitleFile` carries a language, not a display
                         // name, and the player's list is labelled by name.
-                        subtitles: (task.subtitles ?? []).map((sub) => ({
-                          name: sub.lang,
-                          url: sub.url,
-                        })),
+                        subtitles: served.subtitles?.length
+                          ? subtitlesBeside(served)
+                          : (task.subtitles ?? []).map((sub) => ({ name: sub.lang, url: sub.url })),
                         progress: task.mediaUrl
                           ? {
                               mediaUrl: task.mediaUrl,

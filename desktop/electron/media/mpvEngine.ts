@@ -1458,12 +1458,15 @@ export class MpvEngine {
    * the list without selecting it, which reads as a subtitle track that does
    * nothing when clicked.
    */
-  public async addSubtitle(url: string, title?: string, language?: string): Promise<MpvCommandResult> {
-    const res = await this.command(['sub-add', url, 'select', title ?? 'Subtitles', language ?? '']);
-    if (res.ok) {
-      void this.applyStoredSubtitleStyle();
-    }
-    return res;
+  /** Behind any stop or open already asked for: it was chosen for that film, not the one before. */
+  public addSubtitle(url: string, title?: string, language?: string, select = true): Promise<MpvCommandResult> {
+    return this.serialize(async () => {
+      const res = await this.command(['sub-add', url, select ? 'select' : 'auto', title ?? 'Subtitles', language ?? '']);
+      if (res.ok) {
+        void this.applyStoredSubtitleStyle();
+      }
+      return res;
+    });
   }
 
   public setSubtitleDelay(seconds: number): Promise<MpvCommandResult> {

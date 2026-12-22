@@ -238,6 +238,11 @@ export const PlayerSettings: React.FC = () => {
     await window.cloudstream?.setSetting('default_playback_speed', val);
   };
 
+  const handleChooseAsPlayer = async () => {
+    const result = await window.cloudstream?.chooseAsPlayer();
+    if (!result?.ok) flash(result?.error ?? 'Windows settings could not be opened.');
+  };
+
   const engineStatus =
     nativeAvailable === null
       ? 'Checking…'
@@ -262,6 +267,15 @@ export const PlayerSettings: React.FC = () => {
       )}
 
       <SettingGroup title="When a video starts" keywords="playback defaults">
+        {navigator.userAgent.includes('Windows') && (
+          <SettingRow
+            label="Open video files with CloudStream"
+            description="Adds CloudStream to Windows' list of players and opens Default apps, where you pick the file types. Nothing changes until you do."
+            keywords="default player file association open with vlc double click explorer"
+          >
+            <Button size="compact" onClick={() => void handleChooseAsPlayer()}>Choose in Windows</Button>
+          </SettingRow>
+        )}
         <SettingRow
           label="Picture fit"
           onReset={defaultAspect !== AspectRatioMode.Fit && (() => void handleChangeDefaultAspect(AspectRatioMode.Fit))}

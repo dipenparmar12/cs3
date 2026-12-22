@@ -222,6 +222,7 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/roadmap/2026-12-22-provider-search-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-settings-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-title-on-screen-first-plan.md | proposal | 0 |  |
+| docs/roadmap/2026-12-22-any-file-player-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-torrent-engines-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-viewer-experience-plan.md | proposal | 3 | windowManager.ts, windowPolicy.ts, electron/cs3/exclusions.ts |
 | docs/roadmap/2026-12-Community-Source-Ratings-and-Product-Analytics.md | proposal | 4 | provider-ratings.json, .github/workflows/ratings.yml, data/provider-ratings.json, ratings.yml |

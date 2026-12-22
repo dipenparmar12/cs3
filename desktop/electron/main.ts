@@ -245,6 +245,10 @@ import { describeError } from '../src/utils/errors.ts';
 import { asSourceVerdict } from '../src/utils/sourceVerdict.ts';
 import type { TitleInteractionQuery } from '../src/types/interactions';
 import { SHARE_SCHEME } from '../src/utils/shareLink.ts';
+import { AUDIO_EXTENSIONS, VIDEO_CONTAINER_EXTENSIONS } from '../src/utils/mediaContainers.ts';
+import { openableFromArgv } from './util/launchArgument.ts';
+import { readCompanions } from './subtitles/companionReader.ts';
+import { registerWindowsPlayer, WINDOWS_PLAYER_NAME } from './windowsPlayer.ts';
 import { subtitleMpvProperties, subtitleStyleFromPreferences } from '../src/utils/subtitleStyle.ts';
 import { clampSubtitleLift, clampSubtitleX } from '../src/utils/subtitlePlacement.ts';
 import {
@@ -1766,11 +1770,8 @@ async function openLocalMediaDialog(): Promise<void> {
       {
         // Both in one filter, because "open" is one gesture. The renderer sends
         // each to the handler its extension names, and each verifies.
-        name: 'Video and torrents',
-        extensions: [
-          'mkv', 'mp4', 'avi', 'mov', 'm4v', 'webm', 'ts', 'm2ts', 'wmv', 'flv', 'mpg', 'mpeg',
-          'torrent',
-        ],
+        name: 'Video, audio and torrents',
+        extensions: [...VIDEO_CONTAINER_EXTENSIONS, ...AUDIO_EXTENSIONS, 'torrent'],
       },
       { name: 'Torrent', extensions: ['torrent'] },
       { name: 'All files', extensions: ['*'] },
@@ -2136,13 +2137,6 @@ function createWindow() {
     tellAboutSetAsideDatastore();
   });
 
-  /*
-   * A launch argument is delivered once the *renderer* exists, not when the
-   * window does. `app:openLocalFile` is a `webContents.send`, and a send to a
-   * page that has not run its subscription yet is dropped with no error — so
-   * double-clicking a `.torrent` would open the app to the home screen and
-   * silently forget what was asked for.
-   */
   mainWindow.webContents.once('did-finish-load', () => {
     /**
      * Startup ends when the app is usable, not when it has finished loading.
@@ -2154,7 +2148,6 @@ function createWindow() {
      */
     startup.mark('interactive');
     reportStartupOnce();
-    deliverPendingOpen();
   });
 
   keepOnAppPage(mainWindow);
@@ -2203,28 +2196,8 @@ function createWindow() {
   });
 }
 
-/**
- * A `.torrent` or magnet given on the command line, or by a file association.
- *
- * Windows passes both as ordinary `argv` entries, so this is one scan rather
- * than two mechanisms. Electron's own switches are skipped: `--inspect` and the
- * rest are not files, and a naive "last argument" read opens whatever flag the
- * launcher happened to append.
- */
-function openableFromArgv(argv: string[]): string | null {
-  for (const argument of argv.slice(1)) {
-    if (argument.startsWith('-')) continue;
-    if (/^magnet:\?/i.test(argument)) return argument;
-    if (/\.torrent$/i.test(argument)) return argument;
-    // A share link arrives the same way on Windows: as an argv entry, because
-    // the registered protocol handler is this executable.
-    if (new RegExp(`^${SHARE_SCHEME}://`, 'i').test(argument)) return argument;
-  }
-  return null;
-}
-
 /** Held until the renderer exists, since a launch beats the window. */
-let pendingOpen: string | null = openableFromArgv(process.argv);
+let pendingOpen: string | null = openableFromArgv(process.argv, process.cwd());
 
 /**
  * Hands whatever we were launched with to the renderer.
@@ -2259,6 +2232,14 @@ function deliverPendingOpen(): void {
 }
 
 /*
+ * A launch argument waits until the interface says it is listening. A send to a
+ * page that has not subscribed yet is dropped with no error, and the page having
+ * loaded is too early: double-clicking a file opened the app to the home screen
+ * and forgot what was asked for.
+ */
+ipcMain.handle('app:readyToOpen', () => deliverPendingOpen());
+
+/*
  * One instance, and a second launch hands its argument to the first.
  *
  * Without this, double-clicking a second `.torrent` starts a whole second app:
@@ -2269,8 +2250,8 @@ function deliverPendingOpen(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', (_event, argv) => {
-    pendingOpen = openableFromArgv(argv) ?? pendingOpen;
+  app.on('second-instance', (_event, argv, cwd) => {
+    pendingOpen = openableFromArgv(argv, cwd) ?? pendingOpen;
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -5356,7 +5337,7 @@ ipcMain.handle('mpv:setAudioTrack', async (_, id: number | null) => mpvEngine.se
 ipcMain.handle('mpv:setSubtitleTrack', async (_, id: number | null) =>
   mpvEngine.setSubtitleTrack(id)
 );
-ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, language?: string) => {
+ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, language?: string, select?: boolean) => {
   let target = url;
   if (url && (url.startsWith('WEBVTT') || url.includes('-->'))) {
     try {
@@ -5368,7 +5349,7 @@ ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, languag
       // If write fails, leave as-is
     }
   }
-  return mpvEngine.addSubtitle(target, title, language);
+  return mpvEngine.addSubtitle(target, title, language, select);
 });
 ipcMain.handle('mpv:setSubtitleDelay', async (_, seconds: number) =>
   mpvEngine.setSubtitleDelay(seconds)
@@ -6619,7 +6600,11 @@ ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
     }
     // Read here, not at module scope: it is a datastore lookup (§12).
     contentService.getProxy().addAllowedDirectory(storage.downloadsDir());
-    return { ok: true, url: await contentService.serveLocalFile(filePath) };
+    const [url, subtitles] = await Promise.all([
+      contentService.serveLocalFile(filePath),
+      readCompanions(filePath, mediaTranscoder.resolveFfmpeg()),
+    ]);
+    return { ok: true, url, subtitles };
   } catch (error) {
     logger.warn('download', 'local_playback_failed', { error: String(error) });
     if (downloadService.getTasks().some(task => task.targetFilePath === filePath && task.state === DownloadState.Completed)) {
@@ -8800,6 +8785,24 @@ ipcMain.handle('dialog:selectDirectory', async () => {
   if (!mainWindow) return null;
   const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
   return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+});
+
+/**
+ * Puts CloudStream on Windows' list of players and opens the page where the
+ * viewer picks the file types. Nothing changes until they do.
+ */
+ipcMain.handle('app:chooseAsPlayer', async () => {
+  if (process.platform !== 'win32') return { ok: false, error: 'This is a Windows setting.' };
+  try {
+    // A portable copy runs from a folder that is new each time; the file the
+    // viewer started is the one that stays.
+    const program = process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath;
+    await registerWindowsPlayer(process.defaultApp ? [program, path.resolve(process.argv[1])] : [program]);
+    await shell.openExternal(`ms-settings:defaultapps?registeredAppUser=${encodeURIComponent(WINDOWS_PLAYER_NAME)}`);
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
 });
 
 ipcMain.handle('app:reload', async () => {

@@ -204,15 +204,23 @@ try {
    *
    * Deliberately not awaited in order: interleaving is the whole test.
    */
+  const subtitle = path.join(workDir, 'chosen.srt');
+  fs.writeFileSync(subtitle, '1\n00:00:00,000 --> 00:00:09,000\nHello\n');
   const stopping = engine.stop();
   const reopening = engine.open({ url: fixture, title: 'switched source' });
-  await Promise.all([stopping, reopening]);
+  const choosing = engine.addSubtitle(subtitle, 'Chosen early');
+  await Promise.all([stopping, reopening, choosing]);
 
   const switched = await waitFor(
     (s) => s.state === 'playing' && s.positionSeconds > 0,
     20_000,
     'the switched-to source to play'
   );
+  const titled = (await waitFor((s) => s.subtitleTracks.some((t) => t.external), 5_000, 'the subtitle chosen before the file was open')).subtitleTracks;
+  check('a subtitle chosen while films are switched is attached to the new one', () => {
+    assert.deepEqual(titled.filter((t) => t.external).map((t) => [t.title, t.selected]), [['Chosen early', true]]);
+  });
+
   check('a stop racing the open that follows it does not kill the new stream', () => {
     assert.equal(switched.state, 'playing');
     assert.equal(engine.isRunning(), true);
