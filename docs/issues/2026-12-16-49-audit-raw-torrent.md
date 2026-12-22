@@ -14,6 +14,10 @@ tags: [to-do, bug, torrent, audit]
 - **Created:** 2026-12-16
 - **Tags:** `to-do` `bug` `torrent` `audit`
 
+## Update, 2026-12-22: engines audited again
+
+Measurements, what was taken out and why, and what was added: [torrent engines plan](../roadmap/2026-12-22-torrent-engines-plan.md). 11 engines are on and answered under five DNS choices (53 of 55 checks). Taken out: KnightCrawler, AnimeTosho, AniDex. Off by default: eight that did not answer on any address. Added: Meteor, TorrentsDB, Peerflix, nekoBT, and Comet at its new address. Still open: the wait before a torrent starts.
+
 ## Summary
 
 Audit all torrent indexers. Drop the ones that fail (404s, timeouts, bad responses), record when and why each was excluded, and research public replacements.

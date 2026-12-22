@@ -72,7 +72,8 @@ interface StremioResponse {
  * The stats line is always last; a middle line, when present, names the exact
  * file — which is what we want to parse for season/episode, not the pack name.
  * Emoji vary between addons (MediaFusion uses 🌱 for seeders, 📦 for size), so
- * every known marker is accepted.
+ * every known marker is accepted. Comet and Meteor put a 📄 before the release
+ * name, which is not part of it.
  */
 function parseStremioTitle(title: string): {
   releaseName: string;
@@ -81,17 +82,17 @@ function parseStremioTitle(title: string): {
   sizeBytes: number;
   source?: string;
 } {
-  const lines = title.split('\n').map((l) => l.trim()).filter(Boolean);
-  const statsLine = lines.find((l) => /👤|💾|⚙️|🌱|📦|🔗/.test(l)) ?? '';
+  const lines = title.split('\n').map((l) => l.replace(/^📄\s*/u, '').trim()).filter(Boolean);
+  const statsLine = lines.find((l) => /👤|👥|💾|⚙️|🌱|📦|🔗/u.test(l)) ?? '';
   const contentLines = lines.filter((l) => l !== statsLine);
 
   const seeders = parseCount(
-    statsLine.match(/(?:👤|🌱)\s*([\d,]+)/)?.[1]?.replace(/,/g, '')
+    statsLine.match(/(?:👤|👥|🌱)\s*([\d,]+)/u)?.[1]?.replace(/,/g, '')
   );
   const sizeBytes = parseSize(
     statsLine.match(/(?:💾|📦)\s*([\d.,]+\s*[KMGT]i?B)/i)?.[1]
   );
-  const source = statsLine.match(/⚙️\s*(.+?)\s*$/)?.[1];
+  const source = statsLine.match(/(?:⚙️|🔎|🌐)\s*(.+?)\s*$/u)?.[1];
 
   return {
     releaseName: contentLines[0] ?? title,
@@ -229,27 +230,31 @@ export class TorrentioIndexer extends StremioAddonIndexer {
   constructor() {
     super('torrentio', 'Torrentio', [
       'https://torrentio.strem.fun',
-      'https://torrentio.deno.dev',
-      'https://torrentio-addon.com',
-    ]);
-  }
-}
-
-export class KnightCrawlerIndexer extends StremioAddonIndexer {
-  constructor() {
-    super('knightcrawler', 'KnightCrawler', [
-      'https://knightcrawler.elfhosted.com',
-      'https://knightcrawler.strem.fun',
     ]);
   }
 }
 
 export class CometIndexer extends StremioAddonIndexer {
   constructor() {
-    super('comet', 'Comet', [
-      'https://comet.elfhosted.com',
-      'https://comet.strem.fun',
-    ]);
+    super('comet', 'Comet', ['https://comet.feels.legal']);
+  }
+}
+
+export class MeteorIndexer extends StremioAddonIndexer {
+  constructor() {
+    super('meteor', 'Meteor', ['https://meteorfortheweebs.midnightignite.me']);
+  }
+}
+
+export class TorrentsDbIndexer extends StremioAddonIndexer {
+  constructor() {
+    super('torrentsdb', 'TorrentsDB', ['https://torrentsdb.com']);
+  }
+}
+
+export class PeerflixIndexer extends StremioAddonIndexer {
+  constructor() {
+    super('peerflix', 'Peerflix', ['https://addon.peerflix.mov']);
   }
 }
 
@@ -257,7 +262,6 @@ export class MediaFusionIndexer extends StremioAddonIndexer {
   constructor() {
     super('mediafusion', 'MediaFusion', [
       'https://mediafusion.elfhosted.com',
-      'https://mediafusion.strem.fun',
     ]);
   }
 }

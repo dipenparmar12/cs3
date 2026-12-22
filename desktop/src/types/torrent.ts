@@ -284,6 +284,15 @@ export interface SourcePreferences {
   blockedKeywords: string[];
 }
 
+/**
+ * Engines that did not answer on any of their addresses on 2026-12-22, through
+ * four DNS services (docs/roadmap/2026-12-22-torrent-engines-plan.md). Off by
+ * default; another network may reach them.
+ */
+export const UNANSWERED_ENGINES: ReadonlySet<string> = new Set([
+  'solidtorrents', '1337x', 'bitsearch', 'therarbg', 'limetorrents', 'yts', 'nyaa', 'tokyotosho',
+]);
+
 export const DEFAULT_SOURCE_PREFERENCES: SourcePreferences = {
   preferredResolution: Resolution.FHD,
   minResolution: Resolution.Unknown,

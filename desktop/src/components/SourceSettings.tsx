@@ -7,7 +7,7 @@ import {
 import type {
   IndexerConfig, IndexerHealth, SourcePreferences,
 } from '../types/torrent';
-import { DEFAULT_SOURCE_PREFERENCES, IndexerKind, Resolution } from '../types/torrent';
+import { DEFAULT_SOURCE_PREFERENCES, IndexerKind, Resolution, UNANSWERED_ENGINES } from '../types/torrent';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { InfoHint } from './settings/InfoHint';
 import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
@@ -36,17 +36,6 @@ interface TestState {
   ok?: boolean;
   message?: string;
 }
-
-/**
- * Sites that failed on every test run this was checked against (timeouts, name
- * not resolved, HTTP 404) and are switched off. They are tucked behind "Show
- * hidden sites" rather than removed, so they come back with one click once a
- * site returns or the viewer's network allows it. A site the viewer switched on
- * is never hidden. EXT Torrents is deliberately not listed: it stays in view.
- */
-const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set([
-  'nyaa', 'bitsearch', 'therarbg', 'comet', 'knightcrawler', 'yts', 'animetosho',
-]);
 
 export const SourceSettings: React.FC = () => {
   const technical = useReveal('technical');
@@ -135,7 +124,9 @@ export const SourceSettings: React.FC = () => {
 
 
   const [showHidden, setShowHidden] = useState(false);
-  const isTucked = (c: IndexerConfig) => HIDDEN_BY_DEFAULT.has(c.id) && !c.enabled;
+  // Behind "Show hidden sites" rather than gone, so one click tries them again
+  // on a network that reaches them. One the viewer switched on is never hidden.
+  const isTucked = (c: IndexerConfig) => UNANSWERED_ENGINES.has(c.id) && !c.enabled;
   const tuckedCount = configs.filter(isTucked).length;
   const shownConfigs = showHidden ? configs : configs.filter((c) => !isTucked(c));
 
@@ -426,7 +417,7 @@ export const SourceSettings: React.FC = () => {
             <>
               Indexers are searched in parallel and their results are merged and deduplicated.
               The ones enabled by default answer on stable hosts and work on most networks;
-              per-site indexers (1337x, BitSearch, TheRARBG, YTS, EZTV, Nyaa) rotate domains and
+              per-site indexers (1337x, BitSearch, TheRARBG, YTS, Nyaa) rotate domains and
               are blocked by many ISPs, so they ship disabled — enable them if your connection is
               unfiltered. For full control, run <strong>Jackett</strong> or{' '}
               <strong>Prowlarr</strong> locally and add it below.
@@ -489,7 +480,7 @@ export const SourceSettings: React.FC = () => {
                     variant="ambient"
                     aria-pressed={showHidden}
                     onClick={() => setShowHidden((v) => !v)}
-                    title="Sites that did not answer in testing and are switched off"
+                    title="Sites that did not answer when tested on 22 December 2026 and are switched off"
                   >
                     {showHidden ? 'Hide unreachable sites' : `Show ${tuckedCount} hidden sites`}
                   </Button>
