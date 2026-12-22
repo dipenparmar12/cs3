@@ -177,6 +177,41 @@ test('a search counts for a site when a row is what was searched for', async (t)
   assert.deepEqual(seen.sort(), ['Site 1 success', 'Site 2 empty']);
 });
 
+test('the subtitles of a play come with its links, and the site is asked once', async (t) => {
+  const { content, plugins, runtime, asked } = await app(t);
+  const link = { source: 'Site 1', name: 'Film 1080p', url: 'https://cdn.example/subtitled.mkv', quality: 1080, type: 'VIDEO' };
+  const play = content.getSources(film, undefined, { urgent: true });
+  await settle();
+  const early = plugins.loadSubtitles(film.mediaUrl);
+  await settle();
+  const answer = { ok: true, links: [link], subtitles: [{ lang: 'en', url: 'https://cdn.example/en.srt' }] };
+  runtime.say({ id: asked('providerLoadLinks', true)[0].id, ok: true, result: { json: JSON.stringify(answer) } });
+  const { sources } = await play;
+  const handle = content.linkHandle(sources[0].directUrl);
+  assert.equal(handle, film.mediaUrl);
+  for (const subtitles of [await early, await plugins.loadSubtitles(handle!)]) {
+    assert.deepEqual(subtitles, [{ lang: 'en', url: 'https://cdn.example/en.srt' }]);
+  }
+  assert.equal(runtime.asked.filter((call) => call.method === 'providerLoadLinks').length, 1);
+});
+
+test('asking for subtitles does not keep a title going that was left', async (t) => {
+  const { content, plugins, runtime, asked } = await app(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const leave = new AbortController();
+  const play = content.getSources(film, undefined, { urgent: true, signal: leave.signal }).catch(() => undefined);
+  await settle();
+  const subtitles = plugins.loadSubtitles(film.mediaUrl);
+  await settle();
+  leave.abort();
+  t.mock.timers.tick(5_000);
+  await settle();
+  const { id } = asked('providerLoadLinks', true)[0];
+  assert.ok(runtime.stopped.includes(id), 'the request is stopped');
+  assert.deepEqual(await subtitles, []);
+  await play;
+});
+
 test('Play lifts the limits of the search its page is still running', async (t) => {
   const { content, runtime, asked } = await app(t);
   const page = content.getSources(film, undefined, { urgent: true, browsing: true });

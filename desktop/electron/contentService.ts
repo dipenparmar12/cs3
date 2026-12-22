@@ -677,6 +677,11 @@ export class ContentService {
     };
   }
 
+  /** The provider handle a direct link came from, when it was found this launch. */
+  public linkHandle(url: string | undefined): string | undefined {
+    return url ? this.linkOrigins.get(url)?.handle : undefined;
+  }
+
   public getProxy(): MediaProxy {
     return this.proxy;
   }
