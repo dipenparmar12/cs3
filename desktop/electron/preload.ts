@@ -955,7 +955,8 @@ export interface CloudStreamElectronAPI {
   mpvSetVideoTrack: (id: number | 'auto' | 'no') => Promise<MpvCommandResult>;
   mpvSetAudioTrack: (id: number | null) => Promise<MpvCommandResult>;
   mpvSetSubtitleTrack: (id: number | null) => Promise<MpvCommandResult>;
-  mpvAddSubtitle: (url: string, title?: string, language?: string) => Promise<MpvCommandResult>;
+  /** Shown at once unless `select` is false, which only adds it to the menu. */
+  mpvAddSubtitle: (url: string, title?: string, language?: string, select?: boolean) => Promise<MpvCommandResult>;
   mpvSetSubtitleDelay: (seconds: number) => Promise<MpvCommandResult>;
   /** Appearance, already translated to mpv property names. */
   mpvSetSubtitleStyle: (properties: Record<string, unknown>) => Promise<MpvCommandResult>;
@@ -1302,7 +1303,8 @@ export interface CloudStreamElectronAPI {
    * through `media:prepare` like any other source and is classified before
    * anything is attached to it.
    */
-  getPlayableDownloadUrl: (filePath: string) => Promise<Envelope & { url?: string }>;
+  /** Also the subtitles found beside the file, as WebVTT. */
+  getPlayableDownloadUrl: (filePath: string) => Promise<Envelope & { url?: string; subtitles?: Array<{ name: string; vtt: string }> }>;
   revealInFolder: (filePath?: string) => Promise<void>;
   onDownloadProgress: (callback: (tasks: DownloadTask[]) => void) => () => void;
 
@@ -2158,6 +2160,8 @@ export interface CloudStreamElectronAPI {
   importBackup: (filePath: string) => Promise<boolean>;
   exportBackup: () => Promise<string>;
   selectDirectory: () => Promise<string | null>;
+  /** Windows: lists CloudStream as a player and opens Default apps. */
+  chooseAsPlayer: () => Promise<Envelope>;
   reloadApp: () => Promise<void>;
   relaunchApp: () => Promise<void>;
 
@@ -2538,7 +2542,7 @@ const api: CloudStreamElectronAPI = {
   mpvSetVideoTrack: (id) => ipcRenderer.invoke('mpv:setVideoTrack', id),
   mpvSetAudioTrack: (id) => ipcRenderer.invoke('mpv:setAudioTrack', id),
   mpvSetSubtitleTrack: (id) => ipcRenderer.invoke('mpv:setSubtitleTrack', id),
-  mpvAddSubtitle: async (url, title, language) => {
+  mpvAddSubtitle: async (url, title, language, select) => {
     let target = url;
     if (url && typeof url === 'string' && url.startsWith('blob:')) {
       try {
@@ -2548,7 +2552,7 @@ const api: CloudStreamElectronAPI = {
         // Fall back to url
       }
     }
-    return ipcRenderer.invoke('mpv:addSubtitle', target, title, language);
+    return ipcRenderer.invoke('mpv:addSubtitle', target, title, language, select);
   },
   mpvSetSubtitleDelay: (seconds) => ipcRenderer.invoke('mpv:setSubtitleDelay', seconds),
   mpvSetSubtitleStyle: (properties) => ipcRenderer.invoke('mpv:setSubtitleStyle', properties),
@@ -2927,6 +2931,7 @@ const api: CloudStreamElectronAPI = {
   importBackup: (filePath) => ipcRenderer.invoke('datastore:importBackup', filePath),
   exportBackup: () => ipcRenderer.invoke('datastore:exportBackup'),
   selectDirectory: () => ipcRenderer.invoke('dialog:selectDirectory'),
+  chooseAsPlayer: () => ipcRenderer.invoke('app:chooseAsPlayer'),
   reloadApp: () => ipcRenderer.invoke('app:reload'),
   relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
   getAppUpdateState: () => ipcRenderer.invoke('appUpdate:getState'),
@@ -2957,7 +2962,12 @@ const api: CloudStreamElectronAPI = {
   onToggleInspector: (callback) => subscribe('app:toggleInspector', callback),
   onShowLicences: (callback) => subscribe('app:showLicences', callback),
   onOpenSettings: (callback) => subscribe('app:openSettings', callback),
-  onOpenLocalFile: (callback) => subscribe('app:openLocalFile', callback),
+  onOpenLocalFile: (callback) => {
+    const unsubscribe = subscribe('app:openLocalFile', callback);
+    // What the app was started with is held until someone listens.
+    void ipcRenderer.invoke('app:readyToOpen');
+    return unsubscribe;
+  },
   onOpenShareLink: (callback) => subscribe('app:openShareLink', callback),
 };
 

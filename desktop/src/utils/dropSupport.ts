@@ -16,6 +16,8 @@
  * file names (`classifyDroppedPaths`).
  */
 
+import { extensionOf, isPlayableFile } from './mediaContainers.ts';
+
 export interface DragItemShape {
   kind: string;
   type: string;
@@ -66,16 +68,6 @@ export function isSupportedDrag(
 }
 
 const TORRENT_EXTENSIONS = new Set(['torrent']);
-const MEDIA_EXTENSIONS = new Set([
-  'mp4', 'm4v', 'mkv', 'webm', 'avi', 'mov', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', 'm2ts', 'mts',
-  'ogv', '3gp', 'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus',
-]);
-
-function extensionOf(filePath: string): string {
-  const name = filePath.split(/[\\/]/).pop() ?? '';
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
-}
 
 /** What a drop actually contained, by file name. */
 export function classifyDroppedPaths(paths: readonly string[]): {
@@ -89,7 +81,7 @@ export function classifyDroppedPaths(paths: readonly string[]): {
   for (const filePath of paths) {
     const ext = extensionOf(filePath);
     if (TORRENT_EXTENSIONS.has(ext)) torrents.push(filePath);
-    else if (MEDIA_EXTENSIONS.has(ext)) media.push(filePath);
+    else if (isPlayableFile(filePath)) media.push(filePath);
     else other.push(filePath);
   }
   return { torrents, media, other };

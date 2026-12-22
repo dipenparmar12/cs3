@@ -31,6 +31,8 @@ interface NativeEngineStageProps {
   initialMuted: boolean;
   /** Subtitles chosen in the app, attached to the engine as external tracks. */
   externalSubtitles?: Array<{ name: string; url: string; language?: string }>;
+  /** The one of them to show; the rest only join the menu. */
+  selectedSubtitle?: string | null;
   /** Position reporting, so watch progress survives a stream we do not render. */
   onProgress?: (positionSeconds: number, durationSeconds: number) => void;
   onEnded?: () => void;
@@ -72,6 +74,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   initialVolume,
   initialMuted,
   externalSubtitles,
+  selectedSubtitle,
   onProgress,
   onEnded,
   onError,
@@ -84,6 +87,12 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
 
   const stage = useRef<HTMLDivElement>(null);
   const [embeddedSession, setEmbeddedSession] = useState<string>();
+
+  // Read once the file is open: by then the player has chosen one and let go of the last title's.
+  const subtitleState = useEffectEvent((url: string) => ({
+    offered: Boolean(externalSubtitles?.some((subtitle) => subtitle.url === url)),
+    selected: url === selectedSubtitle,
+  }));
 
   useEffect(() => {
     let cancelled = false;
@@ -136,12 +145,13 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       if (current?.snapshot && updates === snapshotAtOpen) accept(current.snapshot);
       /**
        * Subtitles are attached after the load rather than folded into it because
-       * there can be several, and `sub-file` names one. The first is selected;
-       * the rest sit in the menu.
+       * there can be several, and `sub-file` names one. The chosen one is
+       * selected; the rest sit in the menu.
        */
       for (const subtitle of externalSubtitles ?? []) {
         if (cancelled) break;
-        await addNativeSubtitle(subtitle.url, subtitle.name, subtitle.language).catch(() => undefined);
+        const { offered, selected } = subtitleState(subtitle.url);
+        if (offered) await addNativeSubtitle(subtitle.url, subtitle.name, subtitle.language, selected).catch(() => undefined);
       }
     })();
 

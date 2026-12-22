@@ -6,6 +6,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-22
+- `21:32` **fix(player)** : subtitles found online, saved or beside the film reach mpv again; the page was not allowed to read back its own subtitle text, so they failed silently
+- `21:32` **feat(player)** : opens any video or audio file from a drop, the open dialog or Explorer; loads the subtitles beside it; can be chosen in Windows as the default player
+- `21:32` **docs(media)** : 27 formats marked as played after 31 samples ran in the app; what was not tried is named (#64)
 - `21:09` **docs** : 27 issue notes and 9 plans carry a dated status checked against the code; the document register is complete again (223 files)
 - `21:05` **fix(torrents)** : a torrent starts once data is arriving instead of waiting up to 25 s for its opening 4 MB
 - `21:05` **fix(torrents)** : closing a torrent while a peer was still connecting could close the whole app

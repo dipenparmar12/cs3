@@ -6,7 +6,7 @@ import { usePrivacy } from '../utils/usePrivacy';
 import { Check, Download, EyeOff, ExternalLink } from 'lucide-react';
 import { historyEventForTask } from '../utils/historyEvent';
 import Hls from 'hls.js';
-import { addNativeSubtitle } from './player/addNativeSubtitle';
+import { addNativeSubtitle, BESIDE_FILE } from './player/addNativeSubtitle';
 import { NativeEngineStage, trackLabel } from './player/NativeEngineStage';
 import { useMpvOverlay } from './player/useMpvOverlay';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
@@ -146,7 +146,7 @@ interface VideoPlayerProps {
   };
   /** Present for torrent-backed streams; drives the buffer/peer readout. */
   infoHash?: string;
-  subtitles: Array<{ name: string; url: string }>;
+  subtitles: Array<{ name: string; url: string; detail?: string }>;
   onBack: () => void;
   /** Supplied when playing a series, enabling the episode panel and next/prev. */
   series?: SeriesContext;
@@ -4074,7 +4074,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       detail: 'in stream',
     }));
     const combined = [
-      ...subtitles.map((s) => ({ ...s, detail: (s as { name: string; url: string; detail?: string }).detail ?? 'stream' })),
+      ...subtitles.map((s) => ({ ...s, detail: s.detail ?? 'stream' })),
       ...embedded,
       ...fetchedSubtitles,
     ];
@@ -4311,6 +4311,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * episode, and a failure only means no subtitle — playback never waits on it.
    */
   const autoSubtitleKey = useRef<string | null>(null);
+  const subtitleKey = `${title}|${subtitleContext?.season ?? ''}|${subtitleContext?.episode ?? ''}`;
+  // Another title in the same player: the last one's subtitles are not its own.
+  useEffect(() => {
+    if (!autoSubtitleKey.current || autoSubtitleKey.current === subtitleKey) return;
+    setActiveSubtitle(null);
+    setFetchedSubtitles([]);
+  }, [subtitleKey]);
   // Read at check time, not effect time: the online search lands after the
   // duration is known even when `prepared` arrives before it.
   const subtitleDurationRef = useRef(0);
@@ -4321,9 +4328,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (titleChoice?.subtitleMode === 'off' || (!titleChoice?.subtitleLanguage && subtitlesOff.current)) {
       return;
     }
-    const key = `${title}|${subtitleContext?.season ?? ''}|${subtitleContext?.episode ?? ''}`;
-    if (autoSubtitleKey.current === key) return;
-    autoSubtitleKey.current = key;
+    if (autoSubtitleKey.current === subtitleKey) return;
+    autoSubtitleKey.current = subtitleKey;
 
     const wanted = (
       titleChoice?.subtitleLanguage ||
@@ -4340,10 +4346,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (isNativeEngine) void addNativeSubtitle(url, label).catch(() => undefined);
     };
 
-    const inStream = allSubtitles.find((s) => matches(s.name));
+    // In the wanted language, else whatever was put beside the file.
+    const inStream = allSubtitles.find((s) => matches(s.name)) ?? allSubtitles.find((s) => s.detail === BESIDE_FILE);
     if (inStream) {
+      // The native stage attaches the stream's own subtitles and selects this one.
       setActiveSubtitle(inStream.url);
-      if (isNativeEngine) void addNativeSubtitle(inStream.url, inStream.name).catch(() => undefined);
       return;
     }
 
@@ -5656,6 +5663,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           initialVolume={audioSettings.current.volume}
           initialMuted={audioSettings.current.muted}
           externalSubtitles={allSubtitles.filter(sub => !handoff || sub.url === activeSubtitle)}
+          selectedSubtitle={activeSubtitle}
           onProgress={(position, total) => {
             // The new stream is playing, so the position it was opened at is spent.
             if (carriedAt !== undefined && position > 0) setCarriedPosition(null);

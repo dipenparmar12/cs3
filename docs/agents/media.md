@@ -307,8 +307,17 @@ installed, not from a hand-kept table. Three pieces, all under `electron/media/`
 playback of each format is the fixture matrix #64 still asks for. Hardware decoders come
 from mpv's `--hwdec=help`, which lists what mpv was built with, not what this GPU does.
 
-The torrent file picker, the download filename and the resume check now share one video
-extension list, `src/utils/mediaContainers.ts`; before, they disagreed (a `.3gp` feature
+**Played through the app, 2026-12-22**: 31 short samples made with FFmpeg 9.1, first movement 0.25 to 2 s.
+Those rows are `routed` now, and a row whose family was only partly tried says which part was not
+(RMVB, RV30/40, Lagarith, WMA Pro, AMR-WB). The rest of the list still needs real files.
+
+Subtitles reach mpv as text: the renderer reads its own `blob:` and passes the contents over IPC, so
+`index.html` must keep `blob:` in `connect-src`. Without it every online, saved or neighbouring
+subtitle failed silently in mpv (fixed 2026-12-22, pinned by `addNativeSubtitle.test.mts`). The stage
+attaches the stream's own subtitles and selects only the chosen one.
+
+The torrent file picker, the download filename, the resume check and everything that opens a local
+file share one extension list, `src/utils/mediaContainers.ts`; before, they disagreed (a `.3gp` feature
 downloaded as `.mp4`). `.iso` stays out: no player here opens a disc image as a file.
 
 Verified: `bun run test formatInventory formatSupport mediaCompatibilityModel mediaContainers`, mutation-checked (dropping
