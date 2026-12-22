@@ -127,23 +127,6 @@ export const StoragePanel: React.FC = () => {
         </ConfirmButton>
       </SettingRow>
 
-      <SettingRow
-        label="Downloads folder"
-        description="Films and episodes you downloaded. Never cleaned automatically."
-        note={developer ? <code className="storage-path">{report.locations.downloads}</code> : undefined}
-        keywords="downloads folder location open"
-      >
-        <Button
-          size="compact"
-          variant="ambient"
-          icon={FolderOpen}
-          title={report.locations.downloads}
-          onClick={() => void window.cloudstream?.openStorageLocation?.('downloads')}
-        >
-          Open
-        </Button>
-      </SettingRow>
-
       {LOCATIONS.map(({ id, label, description, hint }) => (
         <SettingRow
           key={id}

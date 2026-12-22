@@ -7,6 +7,7 @@ import {
 } from '../../types/api';
 import { Button, RadioGroup, Select, Switch } from '../ui';
 import { SettingGroup, SettingRow } from './SettingRow';
+import { ExtensionUpdateSettings } from './ExtensionUpdateSettings';
 import {
   mixShares, numberChoices, SCORE_SETTINGS_CHANGED, settingsFor, strategyOf, type SearchStrategy, type StrategySettings,
 } from './sourceSearchModel';
@@ -228,6 +229,7 @@ export const SourceSearchSettings: React.FC = () => {
           )}
         </>
       )}
+      <ExtensionUpdateSettings />
     </SettingGroup>
   );
 };

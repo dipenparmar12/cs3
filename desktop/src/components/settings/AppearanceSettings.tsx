@@ -18,18 +18,18 @@ export const AppearanceSettings: React.FC = () => {
   return (
     <>
       <SettingGroup
-        title="Theme"
-        description="Light or dark, and whether surfaces are flat or layered."
-        keywords="theme appearance light dark system classic modern glass material"
+        title="Look"
+        description="Light or dark, flat or layered, and how much room the sidebar takes."
+        keywords="theme appearance light dark system classic modern glass material sidebar navigation layout"
       >
         <SettingRow
-          label="Color appearance"
+          label="Theme"
           description="Follow your operating system or lock the app to Light or Dark."
           note={persistError ?? undefined}
           keywords="color appearance light dark system theme"
         >
           <ChoiceCards<ColorAppearance>
-            label="Color appearance"
+            label="Theme"
             value={preferences.appearance}
             onChange={(value) => updatePreferences({ appearance: value })}
             options={[
@@ -47,13 +47,13 @@ export const AppearanceSettings: React.FC = () => {
           behind the setting already is the preview, at full size.
         */}
         <SettingRow
-          label="Visual style"
+          label="Style"
           description="Classic is flat. Modern adds layered, translucent surfaces over a calm ambient colour."
           hint={BUILTIN_THEME_STYLES.map((style) => `${style.label}: ${style.description}.`).join(' ')}
-          keywords="style classic modern glass theme"
+          keywords="visual style classic modern glass theme"
         >
           <ChoiceCards<string>
-            label="Visual style"
+            label="Style"
             value={preferences.style}
             onChange={(value) => updatePreferences({ style: value })}
             options={BUILTIN_THEME_STYLES.map((style) => ({
@@ -104,13 +104,7 @@ export const AppearanceSettings: React.FC = () => {
             ]}
           />
         </SettingRow>
-      </SettingGroup>
 
-      <SettingGroup
-        title="Layout"
-        description="How much room the sidebar takes."
-        keywords="sidebar compact expanded auto navigation layout"
-      >
         <SettingRow
           label="Sidebar"
           description="Expanded shows labels, Compact shows only icons, and Auto follows the window width."
@@ -129,7 +123,7 @@ export const AppearanceSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Reset appearance"
+          label="Reset to defaults"
           description="Back to Classic, Dark and an expanded sidebar. Your other settings are not touched."
 
           keywords="reset appearance theme default"

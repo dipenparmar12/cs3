@@ -177,7 +177,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [hidden, setHidden] = useState<string[]>(() => readHiddenRows(storage()));
   const includeAnime = !hidden.includes(ANIME_ROW);
 
-  /** Whether the viewer closed the banner; Settings → Home screen turns it back on. */
+  /** Whether the viewer closed the banner; Settings → Home turns it back on. */
   const [heroHidden, setHeroHidden] = useState<boolean>(() => readHeroHidden(storage()));
   const { message: heroNote, flash: flashHeroNote, dismiss: dismissHeroNote } = useFlash<string>(8000);
 
@@ -192,7 +192,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setHeroHidden(next);
       writeHeroHidden(storage(), next);
       window.dispatchEvent(new Event(HERO_CHANGED_EVENT));
-      if (next) flashHeroNote('Banner hidden. Turn it back on in Settings → General → Home screen.');
+      if (next) flashHeroNote('Banner hidden. Turn it back on in Settings → General → Home.');
       else dismissHeroNote();
     },
     [flashHeroNote, dismissHeroNote]

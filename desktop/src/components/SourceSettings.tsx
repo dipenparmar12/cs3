@@ -348,9 +348,9 @@ export const SourceSettings: React.FC = () => {
           </SettingRow>
 
           <SettingRow
-            label="Searches finding nothing?"
-            description="Removes the lowest quality, minimum seeders and cinema-recording filters."
-            keywords="loosen filters widen reset empty no results"
+            label="Allow every quality"
+            description="For searches that find nothing: removes the lowest quality, minimum seeders and cinema-recording filters."
+            keywords="searches finding nothing? loosen filters widen reset empty no results"
           >
             <Button
               size="compact"
@@ -361,10 +361,10 @@ export const SourceSettings: React.FC = () => {
                   minResolution: Resolution.Unknown,
                   excludeLowQualitySources: false,
                 });
-                flash('Filters loosened. Search again.');
+                flash('Every quality is allowed. Search again.');
               }}
             >
-              Loosen filters
+              Allow all
             </Button>
           </SettingRow>
 
@@ -407,7 +407,7 @@ export const SourceSettings: React.FC = () => {
         they are for.
       */}
       <SettingGroup
-        title="Torrent sites"
+        title="Torrents"
         description="Searched when your extensions have nothing to play."
         keywords="places searched indexers torrent sites jackett prowlarr torznab stremio addon magnet"
         storageKey="sources-torrent-sites"

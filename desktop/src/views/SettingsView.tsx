@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { UnifiedComponentManager } from '../components/UnifiedComponentManager';
 import { SourceSettings } from '../components/SourceSettings';
-import { ExtensionUpdateSettings } from '../components/settings/ExtensionUpdateSettings';
 import { HomeSettings } from '../components/settings/HomeSettings';
 import { ProviderRankingPanel } from '../components/settings/ProviderRankingPanel';
 import { NetworkSettings } from '../components/NetworkSettings';
@@ -467,8 +466,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
         'general',
         <>
           <SettingGroup
-            title="Home screen"
-            keywords="home catalogue catalog rows trending banner surprise random cinemeta anime anilist continue watching"
+            title="Home"
+            keywords="home screen catalogue catalog rows trending banner surprise random cinemeta anime anilist continue watching"
           >
             <HomeSettings />
             <RegionsSetting />
@@ -498,7 +497,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             label="Download folder"
             description={downloadDirIsDefault ? 'Where new downloads are saved. This is the default folder.' : 'Where new downloads are saved.'}
             note={downloadDir || undefined}
-            keywords="location path directory save"
+            keywords="downloads folder location path directory save open"
             hint="Existing downloads stay where they are; this only affects new ones."
           >
             {!downloadDirIsDefault && (
@@ -506,6 +505,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
                 Use default
               </Button>
             )}
+            <Button
+              size="compact"
+              variant="ambient"
+              onClick={() => void window.cloudstream?.openStorageLocation?.('downloads')}
+            >
+              Open
+            </Button>
             <Button size="compact" onClick={() => void handleSelectDirectory()}>
               Change…
             </Button>
@@ -610,8 +616,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
         <>
           <SourceSearchSettings />
 
-          <ExtensionUpdateSettings />
-
           <SourceSettings />
 
           {/* Which providers are worth asking, measured rather than assumed. */}
@@ -641,13 +645,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             keywords="backup restore export import move machine file"
           >
             <BackupPanel />
-          </SettingGroup>
-
-          <SettingGroup title="Moving from the Android app" keywords="android phone migrate">
             <SettingRow
               label="Import an Android backup"
               description="Brings over watch history, bookmarks and settings from CloudStream on your phone."
-              keywords="android migration import phone txt"
+              keywords="android migration moving from the android app migrate import phone txt"
               hint="Reads a CloudStream Android .txt backup. Existing entries with the same key are overwritten; device-specific values such as tokens and cache paths are skipped."
             >
               <Button size="compact" onClick={handleImportBackup}>

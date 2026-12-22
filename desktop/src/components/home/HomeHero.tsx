@@ -102,7 +102,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         icon={X}
         className="home-hero__dismiss"
         aria-label="Hide this banner"
-        title="Hide this banner. Turn it back on in Settings → General → Home screen."
+        title="Hide this banner. Turn it back on in Settings → General → Home."
         onClick={onDismiss}
       />
 

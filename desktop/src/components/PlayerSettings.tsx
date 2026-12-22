@@ -289,12 +289,12 @@ export const PlayerSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Controls"
+          label="Player controls"
           description="Over the picture, or in their own bars above and below it."
           keywords="player control layout overlay dedicated"
         >
           <ChoiceCards<string>
-            label="Controls"
+            label="Player controls"
             value={controlLayout}
             onChange={(value) => {
               const layout = value === 'dedicated' ? 'dedicated' : 'overlay';
@@ -309,13 +309,13 @@ export const PlayerSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Scrolling over the video"
-          description="What the mouse wheel does while the pointer is on the picture."
-          keywords="mouse wheel scroll action volume seek"
+          label="Mouse wheel over the video"
+          description="What scrolling does while the pointer is on the picture."
+          keywords="scrolling scroll action volume seek"
           hint="Scrolling changes the volume by 5% a step, or skips back and forward through the video."
         >
           <ChoiceCards<WheelAction>
-            label="Scrolling over the video"
+            label="Mouse wheel over the video"
             value={wheelAction}
             onChange={(value) => void saveFloating({ wheelAction: value })}
             options={[
@@ -344,12 +344,12 @@ export const PlayerSettings: React.FC = () => {
       </SettingGroup>
 
       <SettingGroup
-        title="Player buttons"
+        title="Buttons in the player"
         description="Extra buttons under the video. Fewer buttons keep the player tidy; keyboard shortcuts work either way."
-        keywords="optional player controls toolbar"
+        keywords="optional player buttons controls toolbar"
       >
         <SettingRow
-          label="Subtitles"
+          label="Subtitles button"
           description="Pick, search for and sync subtitles."
           keywords="subtitles selector"
         >
@@ -361,14 +361,14 @@ export const PlayerSettings: React.FC = () => {
         </SettingRow>
 
         <SettingRow
-          label="Playback speed"
+          label="Speed button"
           description="Watch slower or faster, from 0.5× to 2×."
           keywords="playback speed selector"
         >
           <Switch
             checked={showSpeedControl}
             onChange={(checked) => handleToggleSpeed(checked)}
-            label="Playback speed button"
+            label="Speed button"
           />
         </SettingRow>
 

@@ -122,9 +122,9 @@ export const ProviderRankingPanel: React.FC = () => {
 
       {/* --- what is collected, and the switch --------------------------- */}
       <SettingGroup
-        title="Learn which sources work"
+        title="Source scores"
         description="Keeps score of which sources answer quickly and actually play. How to search, above, decides what the scores are used for."
-        keywords="ranking rank providers score analytics measurements privacy"
+        keywords="learn which sources work ranking rank providers score analytics measurements privacy"
       >
         <SettingRow
           label="Keep score of sources"
