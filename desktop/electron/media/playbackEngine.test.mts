@@ -418,6 +418,24 @@ test('a film mpv could not open is prepared for the built-in player, without a f
   assert.ok(inApp.sessionId, 'it is converted, not handed back to mpv');
 });
 
+test('a broadcast address goes to mpv as it is, unmeasured, and says so when mpv is missing', async () => {
+  const url = 'rtsp://camera.example/1';
+  let available = true;
+  const proxy = new MediaProxy(async () => { throw Error('No request expected'); });
+  const transcoder = new MediaTranscoder({ resolveBinary: () => process.execPath } as unknown as BinaryDownloader);
+  opened.push(proxy, transcoder);
+  const playback = new PlaybackEngine({
+    proxy, transcoder, nativeEngine: () => ({ available, policy: 'auto' }),
+    diagnostics: { record() {} }, fetchText: async () => null, describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
+  });
+  const ready = await playback.prepare({ url });
+  assert.deepEqual([ready.ok, ready.playbackUrl, ready.capability.requiredStrategy], [true, url, 'NATIVE_MPV']);
+  available = false;
+  const missing = await playback.prepare({ url });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error ?? '', /needs mpv/);
+});
+
 const REPORT = { firstFrameMs: 400, playbackSeconds: 90, seekCount: 2, stallCount: 1, stallTotalMs: 1200 };
 
 test('only verified conversions influence matching automatic retries across launches', async () => {

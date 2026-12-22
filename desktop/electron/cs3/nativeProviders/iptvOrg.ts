@@ -41,7 +41,6 @@
  * rather than a title finishing. `isLive` is set on every response here so none
  * of that has to be re-derived downstream.
  */
-import path from 'node:path';
 import { fetchJson } from '../../torrent/http.ts';
 import { TvType, type ExtractorLink, type LoadResponse, type SearchResponse } from '../../../src/types/api.ts';
 import type {
@@ -64,19 +63,12 @@ import {
 } from './iptvIndex.ts';
 import { livePage } from '../liveChannels.ts';
 import type { LivePage, LiveQuery } from '../../../src/types/live.ts';
-import { JsonFileStore } from '../../util/jsonFileStore.ts';
+import { KeptList } from './keptList.ts';
 
 const API_BASE = 'https://iptv-org.github.io/api';
 /** Four files, 26 MB before compression; nobody waits for them but the first start. */
 const TIMEOUT_MS = 90_000;
 const PAGE_SIZE = 40;
-/** The lists are rebuilt daily. An older copy is still answered from, and refreshed behind. */
-const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
-
-interface SavedIndex {
-  at: number;
-  rows: ChannelRow[];
-}
 
 /**
  * The rows worth publishing, and the order they appear in.
@@ -111,15 +103,11 @@ export class IptvOrgProvider implements NativeProvider {
   readonly liveKinds = ['tv'] as const;
 
   private readonly adultAllowed: () => boolean;
-  private saved: SavedIndex | null = null;
-  private loading: Promise<ChannelRow[]> | null = null;
-  private readonly store: JsonFileStore<SavedIndex | null> | null;
+  private readonly list: KeptList<ChannelRow[]>;
 
   constructor(options: IptvOrgOptions) {
     this.adultAllowed = options.adultAllowed;
-    this.store = options.directory
-      ? new JsonFileStore(path.join(options.directory, 'iptv-channels.json'), 0, () => this.saved)
-      : null;
+    this.list = new KeptList(options.directory, 'iptv-channels.json', () => this.download());
   }
 
   capabilities(): NativeCapabilities {
@@ -130,32 +118,8 @@ export class IptvOrgProvider implements NativeProvider {
     return SECTIONS.map(({ id, title, subtitle }) => ({ id, title, subtitle }));
   }
 
-  /**
-   * The joined list: from memory, then from disk however old, then downloaded.
-   *
-   * One download serves every caller, so it runs without their signals: a
-   * search given up after three keystrokes must not cancel it for the others.
-   */
-  private async index(signal: AbortSignal): Promise<ChannelRow[]> {
-    this.saved ??= this.store?.load() ?? null;
-    if (this.saved && Date.now() - this.saved.at < REFRESH_AFTER_MS) return this.saved.rows;
-
-    this.loading ??= this.download().finally(() => {
-      this.loading = null;
-    });
-    if (this.saved) {
-      // Refreshed behind; a failure keeps the list there is.
-      this.loading.catch(() => undefined);
-      return this.saved.rows;
-    }
-
-    const loading = this.loading;
-    return new Promise((resolve, reject) => {
-      const giveUp = () => reject(signal.reason);
-      if (signal.aborted) giveUp();
-      signal.addEventListener('abort', giveUp, { once: true });
-      loading.then(resolve, reject).finally(() => signal.removeEventListener('abort', giveUp));
-    });
+  private index(signal: AbortSignal): Promise<ChannelRow[]> {
+    return this.list.get(signal);
   }
 
   private async download(): Promise<ChannelRow[]> {
@@ -168,10 +132,7 @@ export class IptvOrgProvider implements NativeProvider {
       file<RawLogo>('logos').catch(() => []),
       file<RawStream>('streams'),
     ]);
-    const rows = joinChannels(channels, feeds, logos, streams);
-    this.saved = { at: Date.now(), rows };
-    this.store?.schedule();
-    return rows;
+    return joinChannels(channels, feeds, logos, streams);
   }
 
   async search(query: string, signal: AbortSignal): Promise<SearchResponse[]> {

@@ -18,6 +18,8 @@ export interface LiveQuery {
   country?: string;
   language?: string;
   category?: string;
+  /** One source's list; empty for every source. */
+  source?: string;
   /** How many to answer; asking for more is asking again with a higher limit. */
   limit: number;
 }
@@ -37,6 +39,15 @@ export interface LivePage {
   countries: LiveOption[];
   languages: LiveOption[];
   categories: LiveOption[];
+  /** The source answered for, and the ones to choose from when there are several. */
+  source?: string;
+  sources?: Array<{ id: string; name: string }>;
+}
+
+/** What an address or a file turned out to be. */
+export interface LiveAdded {
+  playlist?: { id: string; name: string };
+  channel?: LiveChannel;
 }
 
 /** Stations come from one directory; everything else on the live screens is television. */

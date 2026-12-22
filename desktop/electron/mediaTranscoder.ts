@@ -569,7 +569,12 @@ export class MediaTranscoder {
     const seek = seekSeconds > 0 ? ['-ss', String(seekSeconds)] : [];
     // Sequential demux of an origin that ignores Range: Matroska's opening seek
     // to its index would be refused (416) and take the whole session with it.
-    const seekableOpt = session.sequentialInput && seekSeconds === 0 ? ['-seekable', '0'] : [];
+    // A broadcast arrives no faster than it plays, so ffmpeg's usual 5 s of study
+    // was 5 s of black screen; what it holds has been measured already.
+    const seekableOpt =
+      session.sequentialInput && seekSeconds === 0
+        ? ['-seekable', '0', '-analyzeduration', '1000000']
+        : [];
 
     return [
       '-hide_banner', '-loglevel', 'error',

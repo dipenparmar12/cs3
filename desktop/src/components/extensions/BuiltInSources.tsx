@@ -210,9 +210,9 @@ export const BuiltInSources: React.FC = () => {
                 disabled={busy === provider.id}
                 onChange={(next) => void toggle(provider.id, next)}
               />
-              {/* Only an addon can be removed. A built-in has nowhere to go —
+              {/* Only what the viewer added can be removed. A built-in has nowhere to go —
                   offering Remove on one would be a button that cannot work. */}
-              {provider.id.startsWith('addon:') || provider.id.startsWith('server:') ? (
+              {/^(addon|server|playlist):/.test(provider.id) ? (
                 <Button variant="ambient" iconOnly icon={Trash2} className="ext-builtin__remove" title={`Remove ${provider.name}`} aria-label={`Remove ${provider.name}`} disabled={busy === provider.id} onClick={() => void removeAddon(provider.id)} />
               ) : null}
             </div>
