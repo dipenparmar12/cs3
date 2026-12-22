@@ -432,7 +432,7 @@ export const EntityInspector: React.FC<{
         </div>
 
         <div className="ext-inspector__actions">
-          {!treeExtension && extension.plugin ? (
+          {extension.plugin && (!treeExtension || treeExtension.unavailableReason) ? (
             <Button
               size="compact"
               variant="prominent"
@@ -440,7 +440,7 @@ export const EntityInspector: React.FC<{
               loading={working(extensionJob)}
               onClick={() => onInstall([extension.plugin!], row.fetchUrl)}
             >
-              Install
+              {treeExtension ? 'Reinstall' : 'Install'}
             </Button>
           ) : null}
           {treeExtension ? (
