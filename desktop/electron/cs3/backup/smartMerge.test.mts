@@ -40,7 +40,7 @@ function backupOf(fill: (state: Install['state']) => void, options: CollectOptio
   fill(install.state);
   const file = path.join(tmp, `${n++}.json`);
   const written = serviceOf(install, platform).write(file, options);
-  assert.equal(written.ok, true, written.error);
+  assert.equal(written.ok, true, written.error ?? 'the backup was not written');
   assert.deepEqual(written.missing, []);
   return file;
 }
@@ -55,7 +55,7 @@ const all = (service: BackupService) => service.categories().map((category) => c
 
 const run = async (service: BackupService, file: string, extra: Partial<RestorePlan> = {}) => {
   const summary = await service.restore(file, { mode: 'smart', sections: all(service), ...extra });
-  assert.equal(summary.ok, true, summary.error);
+  assert.equal(summary.ok, true, summary.error ?? 'the restore did not finish');
   assert.deepEqual(summary.sections.filter((row) => row.status === 'failed'), []);
   return summary;
 };

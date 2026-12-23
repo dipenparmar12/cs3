@@ -17,7 +17,7 @@ let electronProcess: ChildProcess | null = null;
  * again instead (a reset, "Restart now") by leaving with an agreed exit code;
  * it cannot start itself, because the page comes from this server.
  */
-function restartWhenAsked(start: () => Promise<void>) {
+function restartWhenAsked(start: () => Promise<unknown>) {
   const app = (process as { electronApp?: ChildProcess }).electronApp;
   if (!app) return;
   app.removeListener('exit', process.exit);
