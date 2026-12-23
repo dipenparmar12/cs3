@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar';
 import type { ActiveTab } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
 import { MiniPlayerBar } from './components/player/MiniPlayerBar';
+import { PendingStart } from './components/player/pendingStart';
 import { ResumeLastMediaToast } from './components/player/ResumeLastMediaToast';
 import { pickStartupResumeCandidate } from './components/player/resumePrompt';
 import { pickedQueryText } from './utils/pickedTitle';
@@ -453,7 +454,8 @@ export const App: React.FC = () => {
   const [session, setSession] = useState<ActiveSession | null>(null);
 
   /** Holds the player open between a quick-play click and the session existing. */
-  const [preparing, setPreparing] = useState<{ title: string } | null>(null);
+  const [preparing, setPreparing] = useState<{ title: string; posterUrl?: string } | null>(null);
+  const pendingStart = useRef(new PendingStart());
 
   /**
    * The player is out of the way but still playing.
@@ -1752,6 +1754,7 @@ export const App: React.FC = () => {
    */
   const startSession = useCallback(async (context: PlaybackSessionRequest, existing?: PlaybackSnapshot) => {
     if (!window.cloudstream) return;
+    pendingStart.current.clear();
     setTrailer(null);
 
     setPlayback(null);
@@ -1831,6 +1834,7 @@ export const App: React.FC = () => {
 
   const handleClosePlayer = () => {
     startingSession.current = null;
+    pendingStart.current.clear();
     // The teardown effect above stops the stream once `playback` clears; a
     // session owns its own stream, so it is ended explicitly instead.
     if (session) window.cloudstream?.stopPlayback(session.id, true);
@@ -1921,7 +1925,8 @@ export const App: React.FC = () => {
     async (target: ResumeTarget) => {
       setPlayerHidden(false);
       setPlayerMini(false);
-      setPreparing({ title: target.title });
+      setPreparing({ title: target.title, posterUrl: target.posterUrl });
+      const start = pendingStart.current.begin();
 
       try {
         const knowsEpisode = target.season !== undefined || target.episode !== undefined || !!target.preferSource;
@@ -1997,6 +2002,8 @@ export const App: React.FC = () => {
           if (chain) provenance = { ...provenance, ...chain };
         }
 
+        // Closed, or something else was played, while this was being read.
+        if (!pendingStart.current.wants(start)) return;
         await startSession({
           request: {
             // An episode's own links handle when the list gave one; otherwise
@@ -2038,7 +2045,7 @@ export const App: React.FC = () => {
           },
         });
       } finally {
-        setPreparing(null);
+        if (!pendingStart.current.replaced(start)) setPreparing(null);
       }
     },
     [startSession]
@@ -2743,6 +2750,7 @@ export const App: React.FC = () => {
               streamUrl=""
               mimeType=""
               title={preparing.title}
+              posterUrl={preparing.posterUrl}
               subtitles={[]}
               onBack={handleClosePlayer}
               onSearchTitle={handleSearchFromPlayer}
