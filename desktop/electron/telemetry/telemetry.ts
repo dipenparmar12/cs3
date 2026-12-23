@@ -16,6 +16,7 @@ const identityKey = 'telemetry_client_id';
 const versionKey = 'telemetry_last_launch_version';
 /** Events that had not left when the app closed. Never in a backup (`telemetry_` keys are not). */
 const unsentKey = 'telemetry_unsent';
+const toldKey = 'telemetry_told';
 const sessionTimeout = 30 * 60 * 1000;
 /** How often the main process looks at the window and at the queue. */
 export const analyticsInterval = 15_000;
@@ -59,6 +60,7 @@ const features = new Map<string, TelemetryFeature>([
   ['download:startBatch', 'download_series'], ['torrent:importFiles', 'open_torrent_file'],
   ['torrent:importMagnet', 'open_magnet'], ['live:add', 'add_live_channel'],
   ['home:selectProvider', 'choose_home_catalogue'], ['extension:enqueueJobs', 'manage_extensions'],
+  ['extension:installEverything', 'manage_extensions'],
   ['extension:addRepository', 'add_repository'], ['extension:setExtensionEnabled', 'switch_extension'],
   ['extension:setExtensionsEnabled', 'switch_extension'], ['extension:setProviderEnabled', 'switch_provider'],
   ['extension:setRepositoryEnabled', 'switch_repository'], ['analytics:setPreference', 'pin_or_block_provider'],
@@ -106,6 +108,7 @@ export class Telemetry {
   private engaged = 0;
   private launchRecorded = false;
   private closed = false;
+  private told = false;
   private privacyEpoch = 0;
 
   constructor(options: Options) {
@@ -119,6 +122,7 @@ export class Telemetry {
   }
 
   private restoreConsent(): void {
+    this.told = this.options.store.getString(toldKey) === '1';
     try {
       const raw = this.options.store.getString(consentKey);
       if (!raw) {
@@ -128,6 +132,8 @@ export class Telemetry {
       }
       const saved = JSON.parse(raw);
       for (const key of telemetryConsentKeys) this.consent[key] = saved?.[key] === true;
+      // Whoever set a switch has seen the switches.
+      this.told = true;
     } catch {
       // Damaged preferences fall back to the same defaults as a fresh install.
       for (const key of telemetryConsentKeys) this.consent[key] = this.available[key];
@@ -149,7 +155,16 @@ export class Telemetry {
   }
 
   settings(): TelemetrySettings {
-    return { consent: { ...this.consent }, available: { ...this.available } };
+    return { consent: { ...this.consent }, available: { ...this.available }, told: this.told };
+  }
+
+  /**
+   * The viewer has been shown what is shared. Kept apart from their choice: a
+   * saved choice would also fix the services this build does not have at "off".
+   */
+  acknowledge(): void {
+    this.told = true;
+    this.options.store.setString(toldKey, '1');
   }
 
   permits(kind: keyof TelemetryConsent): boolean {
@@ -160,6 +175,7 @@ export class Telemetry {
     const preference = telemetryConsentKeys.find((candidate) => candidate === key);
     if (!preference || typeof enabled !== 'boolean') return this.settings();
     this.consent[preference] = enabled;
+    this.told = true;
     if (preference === 'usage' && !enabled) this.pauseUsage();
     this.options.store.setString(consentKey, JSON.stringify(this.consent));
     return this.settings();

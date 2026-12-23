@@ -104,12 +104,15 @@ test('with what was excluded: installed ones are on at once, the rest only once 
   // The archive is what decides: refused, and the choice stands; here, and it is on.
   const staged = { downloadPluginArtifact: async (p: SitePlugin) => (p.internalName === 'Off' ? { ok: false, message: 'gone' } : { ok: true, staged: p }), installStagedPlugin: async (p: SitePlugin) => ({ ok: true, message: `held back when placed: ${app.plugins.getDisabledExtensions().includes(p.internalName)}` }) };
   Object.assign(app.plugins, staged);
+  const counted: string[] = [];
+  app.plugins.setSourceObserver({ repository: () => undefined, installed: (source, { ok }) => void counted.push(`${source.internalName} ${ok}`) });
   assert.equal((await app.plugins.installAndSwitchOn(plugin('Off'), HOME)).ok, false);
   assert.equal(app.plugins.exclusionOf(plugin('Off')), 'off');
   app.plugins.setExtensionsEnabled(['LeftOut'], false);
   assert.equal((await app.plugins.installAndSwitchOn(plugin('LeftOut'), HOME)).message, 'held back when placed: false');
   await app.plugins.installAndSwitchOn(plugin('YouTube'), HOME);
   assert.equal(app.plugins.exclusionOf(plugin('YouTube')), null);
+  assert.deepEqual(counted, ['Off false', 'LeftOut true', 'YouTube true'], 'counted like any other install');
 });
 
 test('with video platforms: only those, installed ones included', async () => {

@@ -15,6 +15,8 @@ export type TelemetryConsent = Record<(typeof telemetryConsentKeys)[number], boo
 export interface TelemetrySettings {
   consent: TelemetryConsent;
   available: TelemetryConsent;
+  /** The viewer has been shown what is shared, or has chosen it. */
+  told: boolean;
 }
 
 export const rendererFailures = ['react_boundary', 'renderer_exception', 'renderer_rejection'] as const;

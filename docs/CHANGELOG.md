@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-23
 - `18:05` **fix(theme)** : In a light theme, a switch that is off is grey. It was the dark theme's navy, which read as on.
+- `18:05` **feat(privacy)** : people who update from a version that did not share are shown the same line once, with **Don't share**; the update would have turned sharing on without a word.
 - `18:00` **feat(extensions)** : **Install everything** on one button: a window first says how many, how big, what is skipped and why, with two ticks for what you excluded and for video platforms. It shows progress on the button, stops, goes on after a restart, and keeps every failure. Settings and first run use the same path (`everythingPlan.ts`). [Spec](./roadmap/2026-12-23-update-button-install-everything-default-theme.md)
 - `17:52` **feat(onboarding)** : The first run has a second page: Live TV and radio on or off, Stable or Beta updates, then tools and optional content. "Restore a backup" stands on the first page, and a backup found on this computer is offered at its top.
 - `17:52` **feat(ui)** : `Dialog` takes a `step`, so one with several pages turns them without opening again.
@@ -16,6 +17,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 - `17:40` **feat(extensions)** : Updating is one button in the Extensions header, with its count, progress and failures. The banner and the status row are gone, so nothing moves the list. [Spec](./roadmap/2026-12-23-update-button-install-everything-default-theme.md)
 - `17:40` **fix(extensions)** : A check made offline no longer reads as "up to date"; a long run keeps every failure with its reason and Retry (only the last 60 jobs were kept); a stopped job can be tried again; a failed update is explained as an update, not as a video source.
 - `17:35` **feat(theme)** : The app opens in Modern, light or dark with the system. A look picked before stays; only what was chosen is stored now, so moving the sidebar is no longer choosing a theme. [Spec](./roadmap/2026-12-23-update-button-install-everything-default-theme.md)
+- `17:35` **feat(onboarding)** : the first-start dialog says what is shared (anonymous usage, crash reports, timings), with **Don't share** in the same line.
 - `17:32` **feat(backup)** : a merge brings two copies of a record together instead of choosing one: addresses, notes, favourites, playlists, set-ups and thumbs of both are kept, and the same backup merged twice changes nothing. [Spec](./roadmap/2026-12-23-reset-restore-and-first-run.md)
 - `17:32` **feat(backup)** : what you removed on purpose after a backup was made is not brought back by it; a restore cut off half way is found again and can be finished or undone.
 - `17:32` **feat(backup)** : theme, table columns, folded sections, thumbs and "do not share" are in a backup; another computer's queue and measurements no longer are. Server keys can be left out.
