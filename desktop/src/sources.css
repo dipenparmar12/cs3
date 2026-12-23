@@ -3835,6 +3835,18 @@
   flex-shrink: 0;
 }
 
+.search-suggest__channel img,
+.search-suggest__channel .search-suggest__poster-empty {
+  width: 52px;
+  height: 30px;
+  padding: 3px 5px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: #5b6475;
+  color: rgba(255, 255, 255, 0.75);
+}
+.search-suggest__chip--apart { margin-left: 0.6rem; }
+
 .search-suggest__body { min-width: 0; flex: 1; }
 .search-suggest__line { display: flex; align-items: baseline; gap: 0.4rem; min-width: 0; }
 .search-suggest__line strong {
@@ -9682,239 +9694,6 @@ video::cue {
 
 .about-panel__actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
-/* --- backup and restore --------------------------------------------------- */
-
-.backup-panel { display: flex; flex-direction: column; gap: 0.85rem; }
-
-.backup-panel__note {
-  margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.55;
-  color: var(--text-muted);
-  max-width: 64ch;
-}
-.backup-panel__note { font-size: 0.76rem; color: var(--text-subtle); }
-.backup-panel__note em { color: var(--text-muted); font-style: normal; font-weight: 600; }
-
-.backup-panel__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-
-/* What is in the chosen file. Restoring writes over live data, so this is the
-   thing being confirmed — not the filename. */
-.backup-panel__chosen,
-.backup-panel__result {
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-}
-.backup-panel__chosen h4,
-.backup-panel__result h4 {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  font-size: 0.9rem;
-}
-.backup-panel__meta { margin: 0; font-size: 0.74rem; color: var(--text-subtle); }
-
-.backup-panel__summary {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 0.15rem 1rem;
-  font-size: 0.78rem;
-}
-.backup-panel__summary li {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.6rem;
-  padding: 0.2rem 0;
-  border-bottom: 1px dashed var(--border-color);
-  color: var(--text-muted);
-}
-.backup-panel__summary strong {
-  color: var(--text-main);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
-.backup-panel__flash {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.45rem;
-  padding: 0.55rem 0.8rem;
-  border-radius: var(--radius-md);
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid var(--status-success);
-  color: var(--status-success);
-  font-size: 0.79rem;
-  line-height: 1.5;
-  word-break: break-word;
-}
-.backup-panel__flash--bad {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: var(--status-warning);
-  color: var(--status-warning);
-}
-.backup-panel__flash svg { flex-shrink: 0; margin-top: 0.12rem; }
-
-/* The restore sequence. One card, steps along the top, the current step's
-   question in the middle and its buttons at the bottom. */
-.backup-wizard__steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 1rem;
-  margin: 0;
-  padding: 0 0 0.6rem;
-  list-style: none;
-  border-bottom: 1px solid var(--border-color);
-  font-size: 0.76rem;
-  color: var(--text-subtle);
-}
-.backup-wizard__steps li { display: flex; align-items: center; gap: 0.35rem; }
-.backup-wizard__steps li span {
-  display: inline-grid;
-  place-items: center;
-  width: 1.15rem;
-  height: 1.15rem;
-  border-radius: 50%;
-  border: 1px solid var(--border-color);
-  font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
-}
-.backup-wizard__steps li.is-current { color: var(--text-main); font-weight: 600; }
-.backup-wizard__steps li.is-current span { border-color: var(--accent-primary); color: var(--accent-primary); }
-.backup-wizard__steps li.is-done span { background: var(--accent-primary); border-color: var(--accent-primary); color: var(--text-main); }
-
-.backup-wizard__group { display: flex; flex-direction: column; gap: 0.35rem; }
-.backup-wizard__group h5 {
-  margin: 0.2rem 0 0;
-  font-size: 0.72rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-subtle);
-}
-
-.backup-wizard__warning {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.4rem;
-  margin: 0;
-  padding: 0.5rem 0.7rem;
-  border: 1px solid var(--status-warning);
-  border-radius: var(--radius-md);
-  background: rgba(245, 158, 11, 0.1);
-  color: var(--status-warning);
-  font-size: 0.8rem;
-}
-.backup-wizard__warning svg { flex-shrink: 0; margin-top: 0.12rem; }
-
-.backup-wizard__unsupported { font-size: 0.78rem; color: var(--text-muted); }
-.backup-wizard__unsupported p { margin: 0 0 0.25rem; }
-.backup-wizard__unsupported ul { margin: 0; padding-left: 1.1rem; }
-
-.backup-wizard__modes { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.backup-wizard__mode {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.7rem 0.8rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  cursor: pointer;
-}
-.backup-wizard__mode:hover { background: var(--bg-card-hover); }
-.backup-wizard__mode.is-selected { border-color: var(--accent-primary); box-shadow: 0 0 0 1px var(--accent-primary) inset; }
-.backup-wizard__mode input { position: absolute; opacity: 0; pointer-events: none; }
-.backup-wizard__mode:focus-within { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
-.backup-wizard__mode-title { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; font-size: 0.86rem; }
-.backup-wizard__mode-title em {
-  margin-left: auto;
-  padding: 0.05rem 0.4rem;
-  border-radius: 999px;
-  background: var(--accent-primary);
-  color: var(--text-main);
-  font-size: 0.66rem;
-  font-style: normal;
-  font-weight: 600;
-}
-.backup-wizard__mode-text { font-size: 0.78rem; line-height: 1.5; color: var(--text-muted); }
-
-.backup-wizard__list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.backup-wizard__row { padding: 0.4rem 0; border-bottom: 1px dashed var(--border-color); }
-.backup-wizard__row:last-child { border-bottom: none; }
-.backup-wizard__row-head { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
-.backup-wizard__row-head label { display: flex; align-items: center; gap: 0.45rem; cursor: pointer; min-width: 0; }
-.backup-wizard__row-label { font-size: 0.84rem; color: var(--text-main); }
-.backup-wizard__row-meta {
-  margin-left: auto;
-  font-size: 0.76rem;
-  color: var(--text-subtle);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.backup-wizard__row-meta.is-change { color: var(--text-muted); }
-.backup-wizard__row-meta.is-bad { color: var(--status-error); }
-.backup-wizard__row-warn { margin: 0.25rem 0 0 1.6rem; font-size: 0.75rem; color: var(--status-warning); }
-.backup-wizard__row-note { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--text-muted); }
-.backup-wizard__expand {
-  display: inline-grid;
-  place-items: center;
-  padding: 0.15rem;
-  border: none;
-  border-radius: var(--radius-sm, 4px);
-  background: transparent;
-  color: var(--text-subtle);
-  cursor: pointer;
-}
-.backup-wizard__expand:hover { color: var(--text-main); background: var(--bg-card-hover); }
-.backup-wizard__details { margin: 0.35rem 0 0.2rem 1.6rem; font-size: 0.76rem; color: var(--text-muted); }
-.backup-wizard__details p { margin: 0.2rem 0; }
-.backup-wizard__details ul { margin: 0.2rem 0; padding-left: 1rem; }
-
-.backup-wizard__conflicts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-top: 0.45rem;
-  padding: 0.55rem 0.7rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-.backup-wizard__conflicts p { margin: 0; }
-.backup-wizard__conflicts > .btn { align-self: flex-start; }
-.backup-wizard__segmented { display: inline-flex; flex-wrap: wrap; align-self: flex-start; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
-.backup-wizard__segmented button {
-  padding: 0.3rem 0.65rem;
-  border: none;
-  border-right: 1px solid var(--border-color);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.76rem;
-  cursor: pointer;
-}
-.backup-wizard__segmented button:last-child { border-right: none; }
-.backup-wizard__segmented button:hover { background: var(--bg-card-hover); }
-.backup-wizard__segmented button.is-selected { background: var(--accent-primary); color: var(--text-main); }
-.backup-wizard__conflict-list { display: flex; flex-direction: column; gap: 0.3rem; max-height: 18rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
-.backup-wizard__conflict-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; align-items: center; }
-.backup-wizard__conflict-name { color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.backup-wizard__conflict-sides { grid-column: 1; font-size: 0.72rem; color: var(--text-subtle); }
-.backup-wizard__conflict-list select { grid-column: 2; grid-row: 1 / span 2; background: var(--bg-input); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--radius-sm, 4px); padding: 0.2rem 0.3rem; }
-.backup-wizard__conflict-more { display: block !important; font-size: 0.72rem; color: var(--text-subtle); }
-
-.backup-wizard__failures { margin: 0.3rem 0 0; padding-left: 1.1rem; font-size: 0.75rem; color: var(--status-warning); }
-
 /* ---------------------------------------------------------------------------
    OTT platform pages
 
@@ -14713,11 +14492,8 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 
 /* Panels that are not built from rows still sit inside a group's card. */
 .player-settings { display: contents; }
-.setting-group__body > .backup-panel,
 .setting-group__body > .storage-panel,
 :is(.setting-group__body, .setting-fold__body) > :is(.support, .developer, .about-panel) { padding: 0.95rem 0; }
-/* A restore in progress sits under the two backup rows, ruled off like a row. */
-.setting-group__body > .setting-row + .backup-panel { border-top: 1px solid var(--border-subtle); }
 
 /* Connection: the test's verdict sits between rows, inside the card. */
 .setting-group__body > .netset__verdict { margin: 0 0 0.9rem; }

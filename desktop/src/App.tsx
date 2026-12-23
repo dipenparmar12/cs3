@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar';
 import type { ActiveTab } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
 import { MiniPlayerBar } from './components/player/MiniPlayerBar';
+import { PendingStart } from './components/player/pendingStart';
 import { ResumeLastMediaToast } from './components/player/ResumeLastMediaToast';
 import { pickStartupResumeCandidate } from './components/player/resumePrompt';
 import { pickedQueryText } from './utils/pickedTitle';
@@ -31,6 +32,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewSkeleton } from './components/ViewSkeleton';
 import { FirstRunBanner } from './components/FirstRunBanner';
 import { RegionOnboarding } from './components/regions/RegionOnboarding';
+import { SharingNotice } from './components/sharing/SharingLine';
 import { AdultSessionPrompt } from './components/AdultSessionPrompt';
 import { ExtensionUpdateNotice } from './components/extensions/ExtensionUpdateNotice';
 import { BatchTray } from './components/downloads/BatchTray';
@@ -39,11 +41,11 @@ import { useSearchSessions } from './components/search/useSearchSessions';
 import { findSameSearch, keptNotice, sameQuery, shouldKeep } from './components/search/searchSessions';
 import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
-import { LiveBetaNotice } from './components/live/LiveBeta';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
 import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './components/search/sessionSources';
 import type { LiveChannel } from './types/live';
+import { setLiveSearch, type LiveScope } from './components/live/liveSearch';
 import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
@@ -452,7 +454,8 @@ export const App: React.FC = () => {
   const [session, setSession] = useState<ActiveSession | null>(null);
 
   /** Holds the player open between a quick-play click and the session existing. */
-  const [preparing, setPreparing] = useState<{ title: string } | null>(null);
+  const [preparing, setPreparing] = useState<{ title: string; posterUrl?: string } | null>(null);
+  const pendingStart = useRef(new PendingStart());
 
   /**
    * The player is out of the way but still playing.
@@ -1448,6 +1451,17 @@ export const App: React.FC = () => {
     [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]
   );
 
+  /** Enter with the TV channels or Radio chip: the Live screen, on that search. */
+  const handleSearchLive = useCallback(
+    (text: string, scope: LiveScope) => {
+      setLiveSearch({ text, scope });
+      resetScreen('live');
+      switchTab('live');
+      scrollAfterPaint(0);
+    },
+    [resetScreen, switchTab, scrollAfterPaint]
+  );
+
   const hasSearchResults = Boolean(
     (search && (search.results.length > 0 || !search.done)) || peopleSearch || trailerSearch
   );
@@ -1740,6 +1754,7 @@ export const App: React.FC = () => {
    */
   const startSession = useCallback(async (context: PlaybackSessionRequest, existing?: PlaybackSnapshot) => {
     if (!window.cloudstream) return;
+    pendingStart.current.clear();
     setTrailer(null);
 
     setPlayback(null);
@@ -1819,6 +1834,7 @@ export const App: React.FC = () => {
 
   const handleClosePlayer = () => {
     startingSession.current = null;
+    pendingStart.current.clear();
     // The teardown effect above stops the stream once `playback` clears; a
     // session owns its own stream, so it is ended explicitly instead.
     if (session) window.cloudstream?.stopPlayback(session.id, true);
@@ -1909,7 +1925,8 @@ export const App: React.FC = () => {
     async (target: ResumeTarget) => {
       setPlayerHidden(false);
       setPlayerMini(false);
-      setPreparing({ title: target.title });
+      setPreparing({ title: target.title, posterUrl: target.posterUrl });
+      const start = pendingStart.current.begin();
 
       try {
         const knowsEpisode = target.season !== undefined || target.episode !== undefined || !!target.preferSource;
@@ -1985,6 +2002,8 @@ export const App: React.FC = () => {
           if (chain) provenance = { ...provenance, ...chain };
         }
 
+        // Closed, or something else was played, while this was being read.
+        if (!pendingStart.current.wants(start)) return;
         await startSession({
           request: {
             // An episode's own links handle when the list gave one; otherwise
@@ -2026,7 +2045,7 @@ export const App: React.FC = () => {
           },
         });
       } finally {
-        setPreparing(null);
+        if (!pendingStart.current.replaced(start)) setPreparing(null);
       }
     },
     [startSession]
@@ -2550,6 +2569,9 @@ export const App: React.FC = () => {
           onOpenEntity={openEntity}
           onSearchPeople={(query, categories) => void handleSearchPeople(query, categories)}
           onSearchTrailers={(query, categories) => void handleSearchTrailers(query, categories)}
+          live={activeTab === 'live' && !openTorrent}
+          onSearchLive={handleSearchLive}
+          onPlayChannel={handlePlayChannel}
           // So a search started from the details page shows in the bar that
           // claims to say what is being searched.
           externalQuery={searchQuery}
@@ -2603,6 +2625,8 @@ export const App: React.FC = () => {
         <FirstRunBanner />
         {/* Asked once, before anything installs (PRD-54). */}
         <RegionOnboarding />
+        {/* Once, for people whose update switched sharing on. */}
+        <SharingNotice />
         {/* "Ask every time" asks, once per launch, after onboarding. */}
         <AdultSessionPrompt />
 
@@ -2726,6 +2750,7 @@ export const App: React.FC = () => {
               streamUrl=""
               mimeType=""
               title={preparing.title}
+              posterUrl={preparing.posterUrl}
               subtitles={[]}
               onBack={handleClosePlayer}
               onSearchTitle={handleSearchFromPlayer}
@@ -2970,7 +2995,7 @@ export const App: React.FC = () => {
               )}
               {!openTorrent && activeTab === 'live' && (
                 <ErrorBoundary>
-                  <LiveView watching={playerInFront} onPlay={handlePlayChannel} />
+                  <LiveView watching={playerInFront} onPlay={handlePlayChannel} onOpenExtensions={() => switchTab('extensions')} />
                 </ErrorBoundary>
               )}
               {!openTorrent && activeTab === 'library' && (
@@ -3136,7 +3161,6 @@ export const App: React.FC = () => {
       )}
 
       <AppUpdateNotice held={playerInFront} />
-      <LiveBetaNotice held={playerInFront} onTry={() => switchTab('live')} />
 
       <DependencyProgressIndicator
         held={playerInFront}

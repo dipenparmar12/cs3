@@ -40,11 +40,15 @@ import type {
 import {
   isPointerTap,
   isTextEntryTarget as isPlayerTextEntryTarget,
+  minimizeTarget,
   resolveFloatingPresentation,
   shouldFloatWhileAway,
   shouldHandlePlayerKeydown,
   shouldYieldKeyToControl,
 } from './player/miniPlayerModel';
+import { miniStatus, settling } from './player/miniStatus';
+import { useSettledPhase } from './player/useSettledPhase';
+import { MiniPlayerStatus } from './player/MiniPlayerStatus';
 import type { MpvSnapshot } from '../types/mpv';
 import type { TorrentResult } from '../types/torrent';
 import type { DownloadTask } from '../types/download';
@@ -230,6 +234,8 @@ interface VideoPlayerProps {
    * swarm. Minimising has to be free, or nobody will use it twice.
    */
   mini?: boolean;
+  /** The title's poster while there is no progress record to carry one. */
+  posterUrl?: string;
   /** Shrinks the player without ending the session. */
   onMinimize?: () => void;
   /** Returns the mini player to full size. */
@@ -444,7 +450,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   infoHash, subtitles, onBack, series, onSelectEpisode, channels, onSelectChannel, switchingTo, switchError,
   progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences, onPlaySaved,
   hidden = false, mini = false, onMinimize, onExpand, onHideForFloating, showAspectRatioControl,
-  showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail,
+  showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail, posterUrl,
 }) => {
   /**
    * Whether the viewer has asked to see how the app is built.
@@ -4836,8 +4842,74 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (floating.isPipSupported) {
       onHideForFloating?.();
       await floating.enterPip();
+      // Refused: the player was hidden for a window that never came.
+      if (!document.pictureInPictureElement) onMinimize?.();
     }
   }, [buildFloatingPayload, floating, isNativeEngine, onHideForFloating, onMinimize, privacy]);
+
+  /**
+   * Where Minimise goes right now. One answer for the key, the button and its
+   * tooltip, and always an answer: see `minimizeTarget`.
+   */
+  const minimizesTo = minimizeTarget({
+    floatingMode,
+    isNativeEngine,
+    started: hasStartedPlayback,
+    interrupted: Boolean(
+      privacy.state !== 'open' || error || switchingTo || switchError || isResolving || isInspecting
+    ),
+    canOpenWindow:
+      floating.isPipSupported ||
+      Boolean(
+        window.cloudstream?.openFloatingPlayer && prepared?.playbackUrl && capability &&
+        capability.requiredStrategy !== 'EME_NATIVE' && capability.requiredStrategy !== 'DASH_NATIVE'
+      ),
+  });
+  const minimizePlayer = useCallback(() => {
+    if (minimizesTo === 'window') void enterWindowsFloating();
+    else onMinimize?.();
+  }, [minimizesTo, enterWindowsFloating, onMinimize]);
+
+  /**
+   * What the small player says while it has no picture; null once it has one.
+   *
+   * Worked out in both sizes, so a failure that already stood still in the full
+   * player is not held back a second time when it is minimised.
+   */
+  const playerStatus = miniStatus({
+    isDeveloper,
+    switchingTo,
+    switchError,
+    resolving: isResolving && sourceSession
+      ? { ...sourceSession, sourceCount: sourceSession.sources.length }
+      : null,
+    inspecting: isInspecting,
+    failure: error
+      ? {
+          dead: probeFailure?.dead,
+          retrying: converting,
+          moreToTry: Boolean(
+            sourceSession &&
+            (sourceSession.tried ?? sourceSession.attempts.length) > 0 &&
+            (sourceSession.tried ?? sourceSession.attempts.length) < sourceSession.sources.length
+          ),
+        }
+      : null,
+    nativeOpening: isNativeEngine && prepared?.ok === true && !hasStartedPlayback,
+    buffering: isBuffering,
+    stalled: Boolean(stats?.isStalled),
+    started: hasStartedPlayback,
+  });
+  const settledStatus = useSettledPhase<'error' | 'busy'>(
+    playerStatus?.settling ? 'error' : 'busy', 'busy', undefined, playerStatus?.label
+  );
+  const miniState = !showMini
+    ? null
+    : playerStatus?.settling && settledStatus === 'busy'
+      ? settling(playerStatus)
+      : playerStatus;
+  /** The state stands where the picture will be, so there is nothing to seek or pause. */
+  const miniWaiting = Boolean(miniState && !miniState.overPicture);
 
   const toggleWindowsFloating = useCallback(async () => {
     if (floatingWindowOpenRef.current) {
@@ -4959,7 +5031,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * window, nor while privacy has the video covered.
    */
   const awayFloatRef = useRef<'away' | 'returning' | null>(null);
+  const inAppRef = useRef(true);
   const onInAppChanged = useEffectEvent((inApp: boolean) => {
+    inAppRef.current = inApp;
     if (inApp) {
       if (awayFloatRef.current === 'away' && floatingWindowOpenRef.current) {
         awayFloatRef.current = 'returning';
@@ -4981,6 +5055,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     void enterWindowsFloating(true);
   });
   useEffect(() => window.cloudstream?.onWindowInAppChanged?.(onInAppChanged), []);
+
+  // Minimised while it loaded, and the viewer has left since: a film that
+  // starts now goes above the app they are in, as one already playing does.
+  const onStartedWhileAway = useEffectEvent(() => {
+    if (!inAppRef.current && buildFloatingPayload()) onInAppChanged(false);
+  });
+  const startSeenFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hasStartedPlayback || !isPlaying || startSeenFor.current === streamUrl) return;
+    startSeenFor.current = streamUrl;
+    onStartedWhileAway();
+  }, [hasStartedPlayback, isPlaying, streamUrl]);
 
   // If the viewer clicks "Return" in the app while the Windows floating player is open, close it cleanly.
   useEffect(() => {
@@ -5033,12 +5119,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (document.fullscreenElement) {
       void document.exitFullscreen?.().catch(() => undefined);
     }
-    if (floatingMode === 'pip') {
-      void enterWindowsFloating();
-    } else {
-      onMinimize();
-    }
-  }, [showMini, onExpand, onMinimize, floatingMode, enterWindowsFloating]);
+    minimizePlayer();
+  }, [showMini, onExpand, onMinimize, minimizePlayer]);
 
   const keyboardStateRef = useRef({
     togglePlay,
@@ -5163,7 +5245,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           mini: state.showMini && !isMiniToggleKey,
           isFocusInsidePlayer,
           isTextEntryTarget,
-          isModalBlocking: isMiniToggleKey && state.showMini && isModalOpen,
+          isModalBlocking: isMiniToggleKey && isModalOpen,
         })
       ) {
         return;
@@ -5504,6 +5586,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const playerClass = `player${controlsVisible || keepControls ? '' : ' player--idle'}` +
     (showMini ? ' player--mini' : dedicatedControls ? ' player--docked' : ' player--overlay') +
     (showMini && floatingMode === 'background' ? ' player--audio-only' : '') +
+    (miniWaiting ? ' player--mini-waiting' : '') +
     (showMini && miniFrame.isDragging ? ' player--dragging' : '') +
     (showMini && miniFrame.isResizing && miniFrame.resizeDirection
       ? ` player--resizing player--resizing-${miniFrame.resizeDirection}` : '');
@@ -5557,6 +5640,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ) {
           return;
         }
+        // A tap plays and pauses, and there is nothing to play yet.
+        if (miniWaiting) return;
         const down = miniPointerDownRef.current;
         if (!down || !isPointerTap(down.x, down.y, e.clientX, e.clientY)) return;
         if (privacy.state !== 'open') return;
@@ -5592,6 +5677,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       */}
       {showMini && (
         <>
+          {miniState && (
+            <MiniPlayerStatus
+              status={miniState}
+              title={title}
+              posterUrl={
+                privacy.state === 'open' ? progress?.posterUrl ?? series?.posterUrl ?? posterUrl : undefined
+              }
+              onOpen={onExpand}
+            />
+          )}
           {/* Top Window Bar: Title, Grip indicator, and Windows-style Top-Right Window Controls */}
           <div className="player-mini__top" role="presentation">
             <div
@@ -6552,15 +6647,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 icon={Minimize2}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (floatingMode === 'pip') {
-                    void enterWindowsFloating();
-                  } else {
-                    onMinimize();
-                  }
+                  minimizePlayer();
                 }}
                 aria-label="Minimise the player"
                 title={
-                  floatingMode === 'pip' && !isNativeEngine
+                  minimizesTo === 'window'
                     ? 'Detach into a floating window (C)'
                     : floatingMode === 'background'
                       ? 'Keep the sound playing while you browse (C)'

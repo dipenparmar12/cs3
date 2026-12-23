@@ -18,6 +18,7 @@ import { ExternalPlayerFallback } from './ExternalPlayerFallback';
 import { provenanceChain, sourceAddress, type SourceProvenance } from '../../utils/sourceExport';
 import { plainMessage } from '../../utils/experienceMode';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
+import { linkFailedLabel, NEXT_LINK_LABEL, RETRYING_LABEL } from '../../utils/resolveStage';
 import { useSettledPhase } from './useSettledPhase';
 
 /**
@@ -76,7 +77,7 @@ export const PlaybackErrorPanel: React.FC<PlaybackErrorPanelProps> = (props) => 
     return (
       <div className="player__overlay player__overlay--simple">
         <Loader2 className="spin" size={32} />
-        <p>Trying another way to play this…</p>
+        <p>{RETRYING_LABEL}</p>
       </div>
     );
   }
@@ -167,9 +168,7 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
         <div className="player__overlay player__overlay--simple">
           <Loader2 className="spin" size={32} />
           <p>
-            {retrying
-              ? 'Trying another way to play this…'
-              : 'That link did not work — trying another one…'}
+            {retrying ? RETRYING_LABEL : NEXT_LINK_LABEL}
           </p>
         </div>
       );
@@ -179,7 +178,7 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
         <div className="playback-error">
           <AlertTriangle size={32} className="playback-error__icon" />
           <h3 className="playback-error__headline">
-            {dead ? 'That link is gone' : 'This link would not play'}
+            {linkFailedLabel(dead, false)}
           </h3>
           <p className="playback-error__message">{plain.summary}</p>
           <div className="playback-error__actions">
@@ -203,7 +202,7 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
         <AlertTriangle size={32} className="playback-error__icon" />
 
         <h3 className="playback-error__headline">
-          {dead ? 'That source is gone' : 'This source would not play'}
+          {linkFailedLabel(dead, true)}
         </h3>
         <p className="playback-error__message">{plain.summary}</p>
 

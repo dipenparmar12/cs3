@@ -38,6 +38,8 @@ export interface FacetOption {
    * The trigger shows it too when this is the one value chosen.
    */
   icon?: React.ReactNode;
+  /** A heading over the first option of each kind, for a list made of several kinds. */
+  section?: string;
 }
 
 interface CommonProps {
@@ -283,7 +285,14 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
           ) : (
             <>
               {row(null, allLabel ?? `All ${label.toLowerCase()}`)}
-              {shown.map((option) => row(option.value, option.label, option.count, option.icon))}
+              {shown.map((option, index) => (
+                <React.Fragment key={option.value}>
+                  {option.section && option.section !== shown[index - 1]?.section && (
+                    <p className="facet__section" role="presentation">{option.section}</p>
+                  )}
+                  {row(option.value, option.label, option.count, option.icon)}
+                </React.Fragment>
+              ))}
               {shown.length === 0 && <p className="facet__empty">Nothing matches.</p>}
             </>
           )}

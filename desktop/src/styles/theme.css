@@ -82,6 +82,7 @@
   --sidebar-width-compact: 64px;
   --media-scrim: linear-gradient(180deg, rgba(10, 14, 22, 0.22) 0%, rgba(10, 14, 22, 0.84) 100%);
   --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --switch-off: #3a4459;
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
   --incognito-text: #e9d5ff;
   --incognito-text-hover: #ffffff;
@@ -164,6 +165,8 @@
   --edge-bottom: rgba(15, 23, 42, 0.08);
   --smoke-backdrop: rgba(15, 23, 42, 0.32);
   --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+  /* The dark theme's navy read as "on" here; this grey is 3:1 against a card. */
+  --switch-off: #8792a5;
   --scrollbar-thumb-hover: rgba(15, 23, 42, 0.32);
   --incognito-text: #6b21a8;
   --incognito-text-hover: #4c1d95;

@@ -30,7 +30,7 @@ import path from 'node:path';
 export const OWNER_MARKER = '.cs3-owned.json';
 export const OWNER_APP = 'cloudstream-desktop';
 
-export type MarkerKind = 'cache-root' | 'temp-root' | 'temp-session' | 'temp-area';
+export type MarkerKind = 'cache-root' | 'temp-root' | 'temp-session' | 'temp-area' | 'reset';
 
 export interface OwnerMarker {
   app: typeof OWNER_APP;
@@ -239,6 +239,11 @@ export function readMarker(dir: string): OwnerMarker | null {
   } catch {
     return null;
   }
+}
+
+/** Creates a folder of the app's own, with the mark that lets the app delete it. */
+export function markOwned(dir: string, marker: Omit<OwnerMarker, 'app' | 'createdAt'>): void {
+  ensureOwnedDir(dir, marker, Date.now);
 }
 
 function ensureOwnedDir(

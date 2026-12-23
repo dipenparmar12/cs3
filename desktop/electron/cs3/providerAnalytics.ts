@@ -6,6 +6,7 @@ import {
   ANALYTICS_STAGES,
   type AnalyticsSettings,
   type AnalyticsStage,
+  type FailureKind,
   type ProviderAnalyticsRecord,
   type ProviderPreference,
   type StageCounters,
@@ -124,6 +125,13 @@ export interface ObservationInput {
   /** Raw failure text; stored only as a category. */
   error?: string;
 }
+
+export type ObservationListener = (
+  record: ProviderAnalyticsRecord,
+  stage: AnalyticsStage,
+  outcome: StageOutcome,
+  detail: { latencyMs?: number; reason?: FailureKind }
+) => void;
 
 /** Provenance attached to a provider the first time it is seen, then kept. */
 export interface ProviderProvenance {
@@ -348,24 +356,26 @@ export class ProviderAnalytics {
     this.scheduleWrite();
     for (const listener of this.listeners) {
       try {
-        listener(record, input.stage, input.outcome);
+        listener(record, input.stage, input.outcome, {
+          latencyMs: input.latencyMs,
+          reason: input.outcome === 'failure' ? classifyFailure(input.error) : undefined,
+        });
       } catch {
         // A listener must never break measurement.
       }
     }
   }
 
-  private listeners: Array<(record: ProviderAnalyticsRecord, stage: AnalyticsStage, outcome: ObservationInput['outcome']) => void> = [];
+  private listeners: ObservationListener[] = [];
 
   /**
    * Hears every observation that was counted, after the filters above (so
    * cancelled calls, unscored failures, private sessions and the viewer's own
-   * outages never reach it). Used by community feedback (issue #38) to share
-   * the same evidence the local ranking trusts, and nothing it doesn't.
+   * outages never reach it). Used by community feedback (issue #38) and usage
+   * analytics to share the same evidence the local ranking trusts, and nothing
+   * it doesn't. The reason is a category, never the message.
    */
-  public onObserve(
-    listener: (record: ProviderAnalyticsRecord, stage: AnalyticsStage, outcome: ObservationInput['outcome']) => void
-  ): () => void {
+  public onObserve(listener: ObservationListener): () => void {
     this.listeners.push(listener);
     return () => {
       this.listeners = this.listeners.filter((entry) => entry !== listener);

@@ -36,7 +36,7 @@ startup.watch();
  */
 const endServiceGraph = startup.span('constructServices');
 
-import { app, BrowserWindow, ipcMain, dialog, Menu, net, powerMonitor, screen, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeTheme, net, powerMonitor, screen, session, shell } from 'electron';
 import { byteStringHeaders, isElectronHeaderByteStringError } from './util/headerBytes.ts';
 import { isClosedTorrentPeerError } from './torrent/closedPeer.ts';
 import { SMOKE_LAUNCH_KEY, prepareSmokeTest, runSmokeTest, smokeTestRequested } from './smokeTest.ts';
@@ -58,7 +58,13 @@ import {
   type StartVolume,
 } from '../src/components/player/startVolume.ts';
 import { createBackupSections } from './cs3/backupSections.ts';
-import type { RestorePlan } from '../src/types/backup.ts';
+import type {
+  BackupOverview,
+  BackupSaveRequest,
+  BackupSaveResult,
+  RestorePlan,
+  RestoreSummary,
+} from '../src/types/backup.ts';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -75,7 +81,7 @@ import {
 import { Aria2Engine } from './aria2Engine';
 import { DownloadService } from './downloadService';
 import { resolveSafeRevealTarget } from './download/revealTarget.ts';
-import { PluginManager } from './pluginManager';
+import { PluginManager, chooseArtifact } from './pluginManager';
 import type { SearchScopeEdit } from './searchScope';
 import {
   DNS_PRESETS,
@@ -110,7 +116,7 @@ import { PlaybackSessionManager, type ResumePreference, type SourceExpansion } f
 import { SearchSuggestionService } from './searchSuggestions';
 import { categoryScope } from '../src/utils/searchCategories';
 import { SearchHistoryStore } from './searchHistory';
-import { SavedSearchStore, type SaveSearchInput } from './savedSearches';
+import { SavedSearchStore, savedSearchKey, type SaveSearchInput } from './savedSearches';
 import { SubtitleService, languageName, type SubtitleQuery, type SubtitleSearchResult } from './subtitleService';
 import {
   PrivacyMode,
@@ -132,8 +138,11 @@ import {
   type ToolCapabilities,
 } from './media/toolCapabilities';
 import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
-import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
-import { rendererFailures } from '../src/types/telemetry.ts';
+import { analyticsInterval, Telemetry, telemetryFeature, telemetryOperation } from './telemetry/telemetry.ts';
+import { createSourceNamer } from './telemetry/sourceNames.ts';
+import { UsageReporter } from './telemetry/usageReporter.ts';
+import { rendererFailures, telemetryConsentKeys } from '../src/types/telemetry.ts';
+import { cleanViewPrefs } from '../src/utils/viewPrefs.ts';
 import {
   detectExtensionPicky,
   detectToneMapSupport,
@@ -154,12 +163,13 @@ import { AspectRatioMode } from '../src/types/player';
 import { MPV_OVERLAY_FRAME, type MpvOpenRequest, type MpvViewport } from '../src/types/mpv';
 import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { mergeCatalogueRepositories } from './cs3/newRepositories';
-import { OFFICIAL_REPOSITORIES } from './officialRepositories';
+import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
 import { EXCLUSION_TEXT, isTurnedOff } from './cs3/exclusions.ts';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
+  batchLeft,
   type ExtensionJobRequest,
   type ExtensionJobScope,
 } from './cs3/extensionJobs';
@@ -184,8 +194,9 @@ import { classifyTorrentFailure } from './torrent/torrentFailure.ts';
 import { parseReleaseName } from './torrent/releaseParser';
 import { buildDownloadTask } from '../src/utils/downloadIdentity';
 import { BatchDownloader, type BatchDownloadRequest } from './cs3/batchDownloader';
-import { wantedLanguages } from './cs3/regions.ts';
+import { liveCountries, wantedLanguages } from './cs3/regions.ts';
 import { BootstrapService } from './cs3/bootstrap';
+import type { EverythingOptions } from './cs3/everythingPlan.ts';
 import { TitleOutcomeStore, type TitleOutcomeKind } from './cs3/titleOutcomes';
 import { TitleInteractionStore } from './cs3/titleInteractions';
 import { DiagnosticsLog } from './cs3/diagnostics';
@@ -265,6 +276,11 @@ import {
 import { PREFERENCE_KEYS } from './profiles/profileKeys.ts';
 import { perProfile } from './profiles/perProfile.ts';
 import { UserProfileService } from './profiles/userProfiles.ts';
+import { RESTART_EXIT_CODE, relaunchOptions } from './restart.ts';
+import { planMoves, requestReset, resetAtStart, tidyAfterReset } from './storage/appReset.ts';
+import { measure } from './storage/storageCleanup.ts';
+import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset.ts';
+import { RemovalLedger, noteLibraryRemovals, type RemovalKind } from './cs3/backup/removals.ts';
 import type { ProfileAvatarId, ProfileDraft } from '../src/types/profiles';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -293,6 +309,15 @@ app.name = APP_NAME;
 app.setAppUserModelId(APP_ID);
 // A release smoke run gets a throwaway profile before anything reads userData.
 prepareSmokeTest(app);
+/*
+ * A reset asked for before the last quit (`storage/appReset.ts`). Before every
+ * line below that opens something in the data folder, and only in the copy
+ * that holds the app's lock.
+ */
+const resetStart = resetAtStart(app.getPath('userData'), {
+  appId: APP_ID,
+  holdsLock: () => app.requestSingleInstanceLock(),
+});
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -365,6 +390,9 @@ const userProfiles = new UserProfileService({
   },
 });
 userProfiles.initialise();
+
+/** What the viewer removed one by one; a merged backup does not bring it back. */
+const removals = new RemovalLedger(datastore);
 userProfiles.onChange((state) =>
   BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('userProfiles:changed', state))
 );
@@ -409,6 +437,8 @@ function errorMeta(error: unknown, channel?: string) {
       }
       return runAsProfile(activeProfileId(), () => {
         const operation = telemetryOperation(channel);
+        const feature = telemetryFeature(channel, args[0]);
+        if (feature) telemetry.feature(feature);
         const epoch = telemetry.epoch;
         const errors = telemetry.permits('errors');
         if (!operation) {
@@ -863,24 +893,39 @@ const JOB_STEP_LABEL: Record<string, string | undefined> = {
   analyzing: 'Setting up',
   complete: 'Finishing',
 };
+/** Whether an "Install everything" was going at the last change, to notice its end. */
+let installingEverything = false;
 const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
   concurrency: extensionUpdater.getSettings().concurrency ?? DEFAULT_JOB_CONCURRENCY,
-  notify: () => {
+  notify: ({ batches, jobs }) => {
+    const everything = batches?.everything;
+    const going = everything !== undefined && batchLeft(everything) > 0;
+    if (installingEverything && !going) bootstrap.everythingEnded((everything?.cancelled ?? 0) > 0);
+    installingEverything = going;
     if (jobsPushTimer) return;
     jobsPushTimer = setTimeout(() => {
       jobsPushTimer = null;
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('extension:jobsUpdate', extensionJobs.snapshot());
       }
-    }, 120);
+      // The whole queue is sent each time: a thousand jobs, less often.
+    }, jobs.length > 200 ? 500 : 120);
   },
   run: async (request, report) => {
     switch (request.kind) {
       case 'install': {
-        const why = request.bulk ? pluginManager.exclusionOf(request.plugin, request.repositoryUrl) : null;
+        if (request.adult && !bootstrap.isAdultAllowed()) return { ok: true, message: 'Skipped: adult content is off' };
+        // One the viewer included is excluded by itself; its repository was brought back when they did.
+        const why = !request.bulk
+          ? null
+          : request.switchOn
+            ? pluginManager.repositoryExclusion(request.repositoryUrl)
+            : pluginManager.exclusionOf(request.plugin, request.repositoryUrl);
         // One in another language is downloaded switched off, so turning it on later is instant.
         if (why && why !== 'language') return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
-        return pluginManager.installPlugin(request.plugin, request.repositoryUrl);
+        return request.switchOn
+          ? pluginManager.installAndSwitchOn(request.plugin, request.repositoryUrl)
+          : pluginManager.installPlugin(request.plugin, request.repositoryUrl);
       }
       case 'update': {
         const why = request.bulk ? pluginManager.exclusionOf(request) : null;
@@ -989,6 +1034,28 @@ providerAnalytics.onObserve((record, stage, outcome) =>
     extension: record.extensionInternalName,
     repository: record.repositoryId,
   }));
+
+/**
+ * Usage analytics about sources: which extensions and repositories work, for
+ * everyone who shares usage (`docs/roadmap/2026-12-23-usage-and-reliability-analytics-prd.md`).
+ * Names leave only for repositories on a public list (`telemetry/sourceNames.ts`).
+ */
+const usageReporter = new UsageReporter({
+  telemetry,
+  name: createSourceNamer({
+    repositories: () => [...OFFICIAL_REPOSITORIES, ...repositoryDirectory.getCachedRepositories(datastore)],
+    isBuiltIn: (name) => contentService.getNativeProviders().isBuiltIn(name),
+  }),
+  excuses: (source, kind) => localOutage.excuses(source, kind),
+});
+providerAnalytics.onObserve((record, stage, outcome, { latencyMs, reason }) =>
+  usageReporter.provider({
+    provider: record.provider,
+    repositoryId: record.repositoryId,
+    extensionInternalName: record.extensionInternalName,
+    version: pluginManager.installedVersion(record.extensionInternalName),
+  }, stage, outcome, { ms: latencyMs, reason }));
+pluginManager.setSourceObserver(usageReporter);
 if (communityEndpoint) {
   const tick = () => {
     void communityFeedback.send().catch(() => undefined);
@@ -1923,6 +1990,31 @@ function resolveAppIconPath(): string | undefined {
   return candidates.find((candidate) => fs.existsSync(candidate));
 }
 
+/** A reset that could not be done, said once. Everything is where it was. */
+let failedReset = resetStart.state === 'failed' ? resetStart : null;
+function tellAboutFailedReset(): void {
+  if (!failedReset || !mainWindow) return;
+  const { error, left } = failedReset;
+  failedReset = null;
+  void dialog
+    .showMessageBox(mainWindow, {
+      type: 'warning',
+      title: 'The app was not reset',
+      message: 'The app was not reset, and nothing was removed.',
+      detail:
+        `${error} Close other programs that may be using CloudStream’s files, such as a player or a virus scanner, then try again.` +
+        (left ? ` A few files could not be put back and are in the folder “${left}”.` : ''),
+      buttons: left ? ['Show the folder', 'OK'] : ['OK'],
+      defaultId: left ? 1 : 0,
+      cancelId: left ? 1 : 0,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (left && response === 0) shell.showItemInFolder(path.join(app.getPath('userData'), left));
+    })
+    .catch(() => {});
+}
+
 /**
  * The saved data could not be read at launch and was kept aside, unchanged
  * (`util/jsonFileStore.ts` readJsonOrSetAside). The app starts fresh; this
@@ -2001,7 +2093,8 @@ function createWindow() {
     minHeight: 640,
     title: APP_TITLE,
     icon: resolveAppIconPath(),
-    backgroundColor: '#0c0f17',
+    // The edge a resize uncovers before the page fills it: the default theme's own canvas.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1116' : '#f5f6f8',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -2150,6 +2243,7 @@ function createWindow() {
     mainWindow?.show();
     reportStartupOnce();
     tellAboutSetAsideDatastore();
+    tellAboutFailedReset();
   });
 
   mainWindow.webContents.once('did-finish-load', () => {
@@ -2520,6 +2614,7 @@ app.whenReady().then(async () => {
     // whether it played: shared as the community's wrong-media signal.
     if (verdict === 'confirmed-mismatch') communityFeedback.observeImplicit(provider, 'clip');
   });
+  playbackSessions.onEnd((end) => usageReporter.playbackEnded(end));
   playbackSessions.setNotifier((snapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('playback:update', snapshot);
@@ -2580,15 +2675,18 @@ app.whenReady().then(async () => {
       mainWindow.webContents.send('extension:bootstrapProgress', progress);
     }
   });
-  // Lists read during set-up are the ones Browse shows; "download everything"
+  // Lists read during set-up are the ones Browse shows; "install everything"
   // queues on the same background queue as any install from Extensions.
   bootstrap.setServices({
     peekListing: (url) => repositoryListings.peek(url),
     putListing: (url, value) => repositoryListings.put(url, value),
-    enqueueInstalls: (items) =>
-      extensionJobs.enqueue(
-        items.map((item) => ({ kind: 'install' as const, plugin: item.plugin, repositoryUrl: item.repositoryUrl, bulk: true }))
-      ),
+    enqueueInstalls: (items) => {
+      extensionJobs.enqueue(items.map((item) => ({ kind: 'install' as const, ...item, bulk: true, everything: true })));
+      // Every one of them was being installed already, so there is no run to end.
+      if (!installingEverything) bootstrap.everythingEnded(false);
+    },
+    catalogue: catalogueRepositories,
+    sizeOf: (plugin) => chooseArtifact(plugin).declaredSize,
   });
   bootstrap.start(app.getLocale());
 
@@ -2680,6 +2778,20 @@ app.whenReady().then(async () => {
   // Every catalogue card opens from a stored listing, so the first expand of a
   // session never says "Reading the list…". Own lane: it shares nothing with
   // the JVM warm-up, and one failing repository costs only itself.
+  if (resetStart.state === 'fresh') {
+    logger.info('app', 'app_reset', { now: resetStart.now, kept: resetStart.unknown.join(', ') });
+    background.add({
+      id: 'reset-tidy',
+      label: 'Removing what the reset moved aside',
+      priority: 30,
+      delayMs: 15_000,
+      lane: 'storage',
+      run: () => tidyAfterReset(app.getPath('userData')),
+    });
+  } else if (resetStart.state === 'failed') {
+    logger.warn('app', 'app_reset_failed', { error: resetStart.error });
+  }
+
   background.add({
     id: 'storage-sweep',
     label: 'Tidying the app’s cache and temporary files',
@@ -2731,6 +2843,7 @@ app.whenReady().then(async () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('search:update', snapshot);
     }
+    if (snapshot.done) usageReporter.searchEnded(snapshot);
     // The query was recorded when the search opened; this only fills in how
     // many results it turned out to have. A cancelled search never reached a
     // meaningful count, so its entry keeps the one it already had.
@@ -2784,7 +2897,12 @@ async function shutdownServices(): Promise<void> {
    * changed — is routinely still in memory when quit arrives. Flushed first,
    * before the teardowns that can hang, so it is durable even when the deadline
    * below fires.
+   *
+   * Usage not sent yet goes in with it. The send after the teardown is a second
+   * chance, not the plan: it has a second and a half.
    */
+  playbackSessions.reportOpen();
+  telemetry.saveUnsent();
   datastore.flushSync();
   diagnostics.flush();
   providerAnalytics.flush();
@@ -2829,6 +2947,8 @@ async function shutdownServices(): Promise<void> {
 
 let quitting = false;
 
+/** What the app leaves with; the dev server reads it (`restart.ts`). */
+let exitCode = 0;
 app.on('before-quit', async (event) => {
   if (quitting) return;
   quitting = true;
@@ -2872,11 +2992,14 @@ app.on('before-quit', async (event) => {
     telemetry.activity(telemetryWindowActive());
     await Promise.race([
       Promise.allSettled([
-        net.isOnline() ? telemetry.flush() : Promise.resolve(),
+        net.isOnline() ? telemetry.flush(Date.now(), true) : Promise.resolve(),
         remoteDiagnostics.flush(1500),
       ]),
       new Promise<void>((resolve) => setTimeout(resolve, 1500)),
     ]);
+    // What was delivered is no longer waiting.
+    telemetry.saveUnsent();
+    datastore.flushSync();
   } catch { /* Never block quit on telemetry delivery. */ }
   telemetry.close();
   remoteDiagnostics.discardPending();
@@ -2885,8 +3008,18 @@ app.on('before-quit', async (event) => {
   storage.disposeSession();
   // Last, and synchronous: nothing after this point gets written.
   logger.shutdown();
-  app.exit(0);
+  app.exit(exitCode);
 });
+
+/**
+ * Closes in the usual order and starts again. `app.exit` alone would leave the
+ * last seconds of every store unwritten, among them what a restore just wrote.
+ */
+function restartApp(): void {
+  if (process.env.VITE_DEV_SERVER_URL) exitCode = RESTART_EXIT_CODE;
+  else app.relaunch(relaunchOptions(process.env, process.argv));
+  app.quit();
+}
 
 /** Normalises a thrown value into an IPC-safe result envelope. */
 function fail(error: unknown): { ok: false; error: string } {
@@ -2975,6 +3108,7 @@ ipcMain.handle('search:start', async (_, query: string, options?: SearchOptions)
       options = { ...options, exact };
     }
     const snapshot = contentService.startSearch(query, options ?? {});
+    usageReporter.searchStarted(snapshot.id);
     /**
      * Recorded now, not when the search finishes.
      *
@@ -3173,11 +3307,15 @@ ipcMain.handle('privacy:updateSettings', async (_, partial: Partial<IncognitoSet
 
 ipcMain.handle('api:getSearchHistory', async () => searchHistory.list());
 
-ipcMain.handle('api:removeSearchHistory', async (_, query: string) =>
-  searchHistory.remove(query)
-);
+ipcMain.handle('api:removeSearchHistory', async (_, query: string) => {
+  removals.note('search', [query.trim().toLowerCase()]);
+  return searchHistory.remove(query);
+});
 
-ipcMain.handle('api:clearSearchHistory', async () => searchHistory.clear());
+ipcMain.handle('api:clearSearchHistory', async () => {
+  removals.clear('search');
+  return searchHistory.clear();
+});
 
 /**
  * Search results kept on request — see `savedSearches.ts` for why these are
@@ -3208,7 +3346,11 @@ ipcMain.handle('search:getSaved', async (_, id: string) => {
   return search;
 });
 
-ipcMain.handle('search:removeSaved', async (_, id: string) => savedSearches.remove(id));
+ipcMain.handle('search:removeSaved', async (_, id: string) => {
+  const saved = savedSearches.get(id);
+  if (saved) removals.note('savedSearch', [savedSearchKey(saved)]);
+  return savedSearches.remove(id);
+});
 
 function telemetryWindowActive(): boolean {
   return Boolean(mainWindow?.isFocused() && !mainWindow.isMinimized() && powerMonitor.getSystemIdleTime() < 60);
@@ -3226,6 +3368,7 @@ ipcMain.handle('telemetry:setConsent', (_, key: unknown, enabled: unknown) => {
     remoteDiagnostics.discardPending();
   }
 });
+ipcMain.handle('telemetry:acknowledge', () => telemetry.acknowledge());
 ipcMain.handle('telemetry:resetIdentity', () => telemetry.resetIdentity());
 ipcMain.handle('telemetry:screen', (event, screen: unknown) => {
   if (event.sender === mainWindow?.webContents) {
@@ -3834,6 +3977,7 @@ ipcMain.handle(
         return { ok: false, error: 'Explicit saves are disabled in Incognito mode.', saved: false, bookmark: null };
       }
       const result = bookmarks.toggle(input);
+      if (!result.saved) removals.note('bookmark', [input.mediaUrl]);
       // Saving a page is the same statement as adding a title to the library:
       // keep the copy that lets it open. Unsaving releases it to the cache
       // again rather than deleting it — the page is still worth drawing fast.
@@ -3952,10 +4096,11 @@ ipcMain.handle('bookmarks:removePlayback', async (_, mediaUrl: string, sourceKey
   bookmark: bookmarks.removePlayback(mediaUrl, sourceKey),
 }));
 
-ipcMain.handle('bookmarks:remove', async (_, mediaUrl: string) => ({
-  ok: true,
-  removed: bookmarks.remove(mediaUrl),
-}));
+ipcMain.handle('bookmarks:remove', async (_, mediaUrl: string) => {
+  const removed = bookmarks.remove(mediaUrl);
+  if (removed) removals.note('bookmark', [mediaUrl]);
+  return { ok: true, removed };
+});
 
 ipcMain.handle('bookmarks:setNote', async (_, mediaUrl: string, note?: string) => ({
   ok: true,
@@ -6783,6 +6928,13 @@ ipcMain.handle('deps:recordUsage', async (_, elapsedMs: number) =>
 
 ipcMain.handle('extension:discoverRepositories', async () => repositoryDirectory.read(fetch));
 
+/** Every repository the Extensions screen offers, as last read from the community directory. */
+function catalogueRepositories(): OfficialRepository[] {
+  if (!extensionUpdater.getSettings().syncCommunityDirectory) return bootstrap.visibleRepositories();
+  const cached = repositoryDirectory.getCachedRepositories(datastore);
+  return mergeCatalogueRepositories(OFFICIAL_REPOSITORIES, cached, bootstrap.isAdultAllowed());
+}
+
 /** Adult repositories are absent from this list until the user opts in. */
 ipcMain.handle('extension:getOfficialRepositories', async () => {
   const settings = extensionUpdater.getSettings();
@@ -6805,7 +6957,7 @@ ipcMain.handle('extension:getOfficialRepositories', async () => {
       })
       .catch(() => {});
   }
-  return mergeCatalogueRepositories(OFFICIAL_REPOSITORIES, cached, bootstrap.isAdultAllowed());
+  return catalogueRepositories();
 });
 
 ipcMain.handle('extension:getBootstrapProgress', async () => bootstrap.getProgress());
@@ -6924,15 +7076,35 @@ ipcMain.handle('regions:preview', async (_, selection: string[], options?: { cro
   }
 });
 
-/** Reads every repository and queues every eligible extension (progress on `extension:bootstrapProgress`). */
-ipcMain.handle('regions:downloadAll', async () => {
+/** What "Install everything" would do. Reads lists (progress on `extension:everythingReading`); adds nothing. */
+ipcMain.handle('extension:offerEverything', async () => {
   try {
-    bootstrap.requestDownloadAll();
-    return { ok: true };
+    const offer = await bootstrap.offerEverything((read, total) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('extension:everythingReading', { read, total });
+      }
+    });
+    return { ok: true, offer };
   } catch (error) {
     return fail(error);
   }
 });
+
+/** Starts it with the viewer's two choices; progress is the queue's (`extension:jobsUpdate`). */
+ipcMain.handle('extension:installEverything', async (_, options?: EverythingOptions) => {
+  try {
+    const started = bootstrap.installEverything({
+      includeExcluded: options?.includeExcluded === true,
+      includeVideoPlatforms: options?.includeVideoPlatforms === true,
+    });
+    return { ok: true, ...started, snapshot: extensionJobs.snapshot() };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+/** The choices of a run that was stopped or cut short, or null. */
+ipcMain.handle('extension:getUnfinishedEverything', async () => bootstrap.unfinishedEverything());
 
 /**
  * Full adult content availability, visual privacy, and startup prompt state.
@@ -7091,9 +7263,13 @@ ipcMain.handle('extension:cancelJob', async (_, id: string) => extensionJobs.can
 
 ipcMain.handle('extension:cancelQueuedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.cancelQueued(scope));
 
-ipcMain.handle('extension:retryJob', async (_, id: string) => extensionJobs.retry(id));
+ipcMain.handle('extension:retryJob', async (_, ids: string | string[]) => extensionJobs.retry(ids));
 
-ipcMain.handle('extension:clearFinishedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.clearFinished(scope));
+ipcMain.handle('extension:clearFinishedJobs', async (_, scope?: ExtensionJobScope) => {
+  // Letting go of a run is letting go of what it had left, too.
+  if (scope === 'everything' && !installingEverything) bootstrap.forgetEverything();
+  return extensionJobs.clearFinished(scope);
+});
 
 ipcMain.handle(
   'extension:installRepository',
@@ -7137,12 +7313,11 @@ ipcMain.handle('natives:list', async () => {
   }
 });
 
-/** A page of the Live TV screen; without a country, the one this computer is set to. */
+/** A page of the Live TV screen; without countries, those of the viewer's regions. */
 ipcMain.handle('live:channels', async (_event, query: LiveQuery) => {
   try {
-    const page = await contentService
-      .getNativeProviders()
-      .live({ ...query, country: query.country ?? app.getLocaleCountryCode() }, AbortSignal.timeout(90_000));
+    const region = liveCountries(bootstrap.getRegionState().selected, app.getLocaleCountryCode());
+    const page = await contentService.getNativeProviders().live(query, region, AbortSignal.timeout(90_000));
     return { ok: true, page };
   } catch (error) {
     return fail(error);
@@ -7897,7 +8072,7 @@ ipcMain.handle('library:setUserRating', async (_, key: string, rating?: number) 
 );
 
 ipcMain.handle('library:removeEntry', async (_, key: string, mediaUrl?: string) =>
-  libraryStore.removeEntry(key, mediaUrl)
+  noteLibraryRemovals(removals, libraryStore, () => libraryStore.removeEntry(key, mediaUrl))
 );
 
 
@@ -8255,7 +8430,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle('library:clearProgress', async (_, key: string, season?: number, episode?: number) =>
-  libraryStore.clearProgress(key, season, episode)
+  noteLibraryRemovals(removals, libraryStore, () => libraryStore.clearProgress(key, season, episode))
 );
 
 ipcMain.handle('library:rememberSource', async (_, input: Parameters<LibraryStore['rememberSource']>[0]) => {
@@ -8322,15 +8497,18 @@ ipcMain.handle('history:get', async (_, id: string) =>
   historyStore.get(id)
 );
 
-ipcMain.handle('history:deleteItem', async (_, id: string) =>
-  historyStore.delete(id)
-);
+ipcMain.handle('history:deleteItem', async (_, id: string) => {
+  removals.note('history', [id]);
+  return historyStore.delete(id);
+});
 
-ipcMain.handle('history:deleteItems', async (_, ids: string[]) =>
-  historyStore.deleteMany(ids)
-);
+ipcMain.handle('history:deleteItems', async (_, ids: string[]) => {
+  removals.note('history', ids);
+  return historyStore.deleteMany(ids);
+});
 
 ipcMain.handle('history:clearAll', async () => {
+  removals.clear('history');
   historyStore.clear();
   return { ok: true };
 });
@@ -8377,6 +8555,19 @@ ipcMain.handle('datastore:exportBackup', async () => datastore.exportBackup());
  * as a section with its own rows, schema version and restore rules — see
  * `cs3/backupSections.ts` for the table and `BackupService` for the design.
  */
+/**
+ * The window's own preferences (`utils/viewPrefs.ts`): it sends them with every
+ * call that saves or compares, and writes what a restore decided about them.
+ */
+let windowView: Record<string, string> = {};
+let viewChanges: Record<string, string | null> | undefined;
+
+function withViewChanges(summary: RestoreSummary): RestoreSummary {
+  const view = viewChanges;
+  viewChanges = undefined;
+  return view && Object.keys(view).length ? { ...summary, view } : summary;
+}
+
 const backupService = new BackupService(
   createBackupSections({
     datastore,
@@ -8396,56 +8587,146 @@ const backupService = new BackupService(
     isAdultAllowed: () => bootstrap.isAdultAllowed(),
     indexers: contentService.getRegistry(),
     adult: bootstrap,
+    removals,
+    votes: communityFeedback,
+    sharing: {
+      off: () => {
+        const { consent, available } = telemetry.settings();
+        return telemetryConsentKeys.filter((kind) => available[kind] && !consent[kind]);
+      },
+      switchOff: (kind) => {
+        telemetry.updateConsent(kind, false);
+        remoteDiagnostics.discardPending();
+      },
+    },
+    view: {
+      read: () => windowView,
+      write: (changes) => {
+        viewChanges = { ...viewChanges, ...changes };
+      },
+    },
   }),
   app.getVersion(),
   `${process.platform} ${os.release()}`,
-  { recoveryDir: path.join(app.getPath('userData'), 'backups') }
+  {
+    recoveryDir: path.join(app.getPath('userData'), 'backups'),
+    profile: () => userProfiles.state().profiles.find((profile) => profile.id === currentProfileId()),
+  }
 );
 
-ipcMain.handle('backup:export', async (_, only?: string[]) => {
+/** What the backup and restore dialogs open with. */
+ipcMain.handle('backup:overview', async (_, view: unknown) => {
+  try {
+    windowView = cleanViewPrefs(view);
+    const { profiles } = userProfiles.state();
+    const own = profiles.length > 1 ? profiles.find((profile) => profile.id === currentProfileId()) : undefined;
+    const interrupted = backupService.interrupted();
+    const overview: BackupOverview = {
+      categories: backupService.categories(),
+      secrets: backupService.secrets(),
+      ...(own ? { profileName: own.name } : {}),
+      otherProfiles: Math.max(0, profiles.length - 1),
+      files: backupService.files(),
+      undoAt: backupService.undoAt(),
+      ...(interrupted ? { interrupted } : {}),
+    };
+    return { ok: true, overview };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+ipcMain.handle('backup:save', async (_, request: BackupSaveRequest, view: unknown): Promise<BackupSaveResult> => {
   try {
     if (!mainWindow) return { ok: false, error: 'No window to ask from.' };
     const result = await dialog.showSaveDialog(mainWindow, {
-      title: 'Export CloudStream data',
+      title: 'Save a backup',
       defaultPath: BackupService.suggestedFilename(),
       filters: [{ name: 'CloudStream backup', extensions: ['json'] }],
     });
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
-    return backupService.write(result.filePath, only);
+    windowView = cleanViewPrefs(view);
+    return backupService.save(result.filePath, {
+      only: Array.isArray(request?.only) ? request.only.map(String) : undefined,
+      withoutKeys: request?.withoutKeys === true,
+    });
   } catch (error) {
     return fail(error);
   }
 });
 
 /**
- * Chooses a file and compares it with this installation, changing nothing —
- * the summary, the counts and the conflicts the restore screen shows.
+ * Compares a backup with this installation, changing nothing: what each
+ * category holds, what a restore would do, and what only the reader can decide.
  */
-ipcMain.handle('backup:inspect', async () => {
+ipcMain.handle('backup:inspect', async (_, filePath: string | null, view: unknown) => {
   try {
-    if (!mainWindow) return { ok: false, error: 'No window to ask from.' };
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Choose a CloudStream backup',
-      properties: ['openFile'],
-      filters: [{ name: 'CloudStream backup', extensions: ['json'] }],
-    });
-    if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true };
-    return backupService.analyze(result.filePaths[0]);
+    let chosen = filePath ?? '';
+    if (!chosen) {
+      if (!mainWindow) return { ok: false, error: 'No window to ask from.' };
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Choose a CloudStream backup',
+        properties: ['openFile'],
+        filters: [{ name: 'CloudStream backup', extensions: ['json'] }],
+      });
+      if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true };
+      chosen = result.filePaths[0];
+    }
+    windowView = cleanViewPrefs(view);
+    return backupService.analyze(chosen);
   } catch (error) {
     return fail(error);
   }
 });
 
-ipcMain.handle('backup:restore', async (_, filePath: string, plan: RestorePlan) => {
+ipcMain.handle('backup:restore', async (_, filePath: string, plan: RestorePlan, view: unknown) => {
   try {
     if (!filePath) return { ok: false, error: 'No backup file was chosen.', sections: [] };
     if (!plan || !Array.isArray(plan.sections)) {
       return { ok: false, error: 'Nothing was chosen to restore.', sections: [] };
     }
-    return await backupService.restore(filePath, plan);
+    windowView = cleanViewPrefs(view);
+    return withViewChanges(await backupService.restore(filePath, plan));
   } catch (error) {
     return { ...fail(error), sections: [] };
   }
+});
+
+/** Puts back what the last restore changed, from the copy it saved first. */
+ipcMain.handle('backup:undoRestore', async (_, view: unknown) => {
+  try {
+    windowView = cleanViewPrefs(view);
+    return withViewChanges(await backupService.undo());
+  } catch (error) {
+    return { ...fail(error), sections: [] };
+  }
+});
+
+/** Runs a restore again that the app went away in the middle of. */
+ipcMain.handle('backup:finishRestore', async (_, view: unknown) => {
+  try {
+    windowView = cleanViewPrefs(view);
+    return withViewChanges(await backupService.finish());
+  } catch (error) {
+    return { ...fail(error), sections: [] };
+  }
+});
+
+ipcMain.handle('backup:dismissInterrupted', async () => {
+  try {
+    backupService.dismissInterrupted();
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+ipcMain.handle('backup:showFile', async (_, filePath: string) => {
+  if (!backupService.files().some((file) => file.path === filePath)) {
+    return { ok: false, error: 'That file is no longer there.' };
+  }
+  shell.showItemInFolder(filePath);
+  return { ok: true };
 });
 
 /**
@@ -8496,15 +8777,6 @@ ipcMain.handle('extension:recoverProvider', async (_, provider: string) => {
   }
 });
 
-/** Puts back what the last restore changed, from the copy it saved first. */
-ipcMain.handle('backup:undoRestore', async () => {
-  try {
-    return await backupService.undo();
-  } catch (error) {
-    return { ...fail(error), sections: [] };
-  }
-});
-
 // --- UI inspector: open a source file in the developer's editor -------------
 
 /**
@@ -8552,6 +8824,94 @@ ipcMain.handle(
     }
   }
 );
+
+// --- reset the app ----------------------------------------------------------
+
+/**
+ * Folders a reset never touches, wherever they are: the download folder, the
+ * one it was before the viewer chose another, and that of every listed file.
+ */
+function downloadFolders(): string[] {
+  const files = downloadService.getTasks().map((task) => path.dirname(task.targetFilePath));
+  return [...new Set([storage.downloadsDir(), downloadsDir, ...files])].filter((dir) => dir && path.isAbsolute(dir));
+}
+
+ipcMain.handle('appReset:overview', async (): Promise<{ ok: boolean; error?: string; overview?: AppResetOverview }> => {
+  try {
+    const root = app.getPath('userData');
+    const tasks = downloadService.getTasks();
+    const [tools, runtime] = await Promise.all(
+      ['bin', path.join('cs3-runtime', 'runtime')].map(async (name) => (await measure(path.join(root, name))).bytes)
+    );
+    const inDataFolder = planMoves(root, { keepTools: false, protect: downloadFolders() }).moves.length === 0;
+    return {
+      ok: true,
+      overview: {
+        appName: APP_TITLE,
+        development: IS_DEV,
+        titles: libraryStore.exportAll().entries.length,
+        events: historyStore.getStats().total,
+        extensions: pluginManager.getInstalledPlugins().length,
+        repositories: pluginManager.getInstalledRepositories().length,
+        downloadFolder: storage.downloadsDir(),
+        finishedDownloads: tasks.filter((task) => task.state === DownloadState.Completed).length,
+        runningDownloads: tasks.filter((task) => !FINISHED_DOWNLOAD_STATES.has(task.state) && task.state !== DownloadState.Paused).length,
+        toolBytes: tools + runtime,
+        // The one in use was unlocked to get here.
+        profiles: userProfiles
+          .state()
+          .profiles.map(({ id, name, locked }) => ({ id, name, needsSecret: locked && id !== currentProfileId() })),
+        secrets: backupService.secrets(),
+        ...(inDataFolder
+          ? { blocked: 'Your downloads are in the app’s own data folder. Choose another download folder first, in Settings → Downloads.' }
+          : {}),
+      },
+    };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+/**
+ * Saves a backup of every profile, notes the reset and starts the app again;
+ * the next start does the rest (`storage/appReset.ts`). Whatever goes wrong
+ * here ends it with nothing removed.
+ */
+ipcMain.handle('appReset:run', async (_, request: AppResetRequest): Promise<AppResetResult> => {
+  const saved: string[] = [];
+  try {
+    const { profiles } = userProfiles.state();
+    for (const profile of profiles) {
+      if (!profile.locked || profile.id === currentProfileId()) continue;
+      const answer = await userProfiles.verify(profile.id, String(request?.secrets?.[profile.id] ?? ''));
+      if (!answer.ok) return { ok: false, error: answer.error, profileId: profile.id };
+    }
+    if (request?.backup !== false) {
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      for (const [index, profile] of profiles.entries()) {
+        const file = path.join(backupService.backupsDir, `before-reset-${stamp}${index ? `-${index + 1}` : ''}.json`);
+        windowView = cleanViewPrefs(request.views?.[profile.id]);
+        const written = runAsProfile(profile.id, () => backupService.write(file, { reason: 'reset' }));
+        if (written.ok) saved.push(file);
+        const problem = written.missing?.length ? `${written.missing.join(', ')} could not be read.` : written.error;
+        if (problem) throw new Error(`The app was not reset, because the backup is not complete. ${problem}`);
+      }
+    }
+    requestReset(app.getPath('userData'), {
+      appId: APP_ID,
+      keepTools: request?.keepTools === true,
+      protect: downloadFolders(),
+    });
+    logger.info('app', 'app_reset_asked', { backups: saved.length, keepTools: request?.keepTools === true });
+    // After the answer has reached the window, which says that it is closing.
+    setTimeout(restartApp, 400);
+    return { ok: true };
+  } catch (error) {
+    // Written a moment ago, for a reset that is not happening.
+    for (const file of saved) fs.rmSync(file, { force: true });
+    return fail(error);
+  }
+});
 
 // --- erase my data ----------------------------------------------------------
 
@@ -8704,8 +9064,19 @@ const RESET_BACKUP_SECTIONS: Record<string, string[]> = {
   bookmarks: ['bookmarks'],
   searchHistory: ['searchHistory'],
   savedSearches: ['savedSearches'],
-  activity: ['titleOutcomes'],
+  activity: ['titleOutcomes', 'settings.activity'],
+  providerStats: ['votes'],
   downloads: ['downloads'],
+};
+
+/** What was removed one by one is forgotten with the list it was removed from. */
+const ERASED_REMOVALS: Record<string, RemovalKind> = {
+  history: 'history',
+  progress: 'progress',
+  library: 'library',
+  bookmarks: 'bookmark',
+  searchHistory: 'search',
+  savedSearches: 'savedSearch',
 };
 
 ipcMain.handle('userData:summary', async () => {
@@ -8735,13 +9106,13 @@ ipcMain.handle('userData:erase', async (_, request: UserDataResetRequest) => {
       if (sections.length > 0) {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         const target = path.join(app.getPath('userData'), 'backups', `before-erase-${stamp}.json`);
-        const written = backupService.write(target, sections);
+        const written = backupService.write(target, { only: sections, reason: 'erase' });
         if (!written.ok) {
           return {
             ok: false,
             cleared: [],
             failed: [],
-            error: `Nothing was erased: a copy could not be saved first (${written.error ?? 'unknown error'}).`,
+            error: `Nothing was erased, because a copy could not be saved first. ${written.error ?? ''}`.trim(),
           };
         }
         backupPath = written.path;
@@ -8751,6 +9122,7 @@ ipcMain.handle('userData:erase', async (_, request: UserDataResetRequest) => {
     const result = await runReset(userDataAreas, chosen, {
       deleteDownloadedFiles: request.deleteDownloadedFiles === true,
     });
+    removals.clear(...result.cleared.flatMap((id) => ERASED_REMOVALS[id] ?? []));
     datastore.flushSync();
     pageSnapshots.flush();
     savedSearches.flush();
@@ -8824,8 +9196,7 @@ ipcMain.handle('app:reload', async () => {
 });
 
 ipcMain.handle('app:relaunch', async () => {
-  app.relaunch();
-  app.exit(0);
+  restartApp();
 });
 
 /**
