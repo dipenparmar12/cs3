@@ -18,9 +18,19 @@ import type { SidecarSupervisor } from '../cs3/sidecarSupervisor.ts';
 const userData = mkdtempSync(join(tmpdir(), 'cs3-test-'));
 process.on('exit', () => rmSync(userData, { recursive: true, force: true }));
 
+let current = userData;
+/**
+ * An empty data folder for the services made from here on. For a suite whose
+ * tests each start the app: a store writes 250 ms after a change, so on a busy
+ * machine one test's settings were on disk in time for the next to read.
+ */
+export function freshUserData(): string {
+  return (current = mkdtempSync(join(userData, 'run-')));
+}
+
 /** What the app gets from `electron`. Set what a test needs before importing the class. */
 export const electron: { app: unknown; BrowserWindow?: unknown; session?: unknown } = {
-  app: { getPath: () => userData, getAppPath: () => process.cwd(), getVersion: () => '0.0.0', isPackaged: false },
+  app: { getPath: () => current, getAppPath: () => process.cwd(), getVersion: () => '0.0.0', isPackaged: false },
 };
 Object.assign(globalThis, { electronStandIn: electron });
 

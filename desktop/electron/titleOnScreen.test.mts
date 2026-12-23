@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import type { TorrentEngine } from './torrent/torrentEngine.ts';
-import { electron, FakeRuntime } from './testing/mainProcess.mts';
+import { FakeRuntime, freshUserData } from './testing/mainProcess.mts';
 
 const { ContentService } = await import('./contentService.ts');
 const { DatastoreManager } = await import('./datastore.ts');
@@ -25,7 +25,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await turn(); };
 
 /** `page` is what a site answers for a title's page; without it, that it has none. */
 async function app(t: TestContext, page: (url: string) => object | undefined = () => ({ ok: true, found: false })) {
-  const archive = join((electron.app as { getPath(): string }).getPath(), 'extension.cs3');
+  const archive = join(freshUserData(), 'extension.cs3');
   writeFileSync(archive, '');
   const datastore = new DatastoreManager();
   datastore.setObject('installed_plugins_list', [
