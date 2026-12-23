@@ -17,7 +17,7 @@ import { isPrivateSession } from './cs3/privacyMode.ts';
 const KEY = 'search_history';
 
 /** Long enough to cover "what was I watching last week", short enough to scan. */
-const MAX_ENTRIES = 50;
+export const MAX_ENTRIES = 50;
 
 /** Names kept for a narrowed search; the rest are counted. */
 const NARROWED_NAMES = 12;

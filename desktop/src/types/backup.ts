@@ -6,10 +6,14 @@
 /**
  * How a restore treats what is already here.
  *
+ * The screens offer two: **Merge** (`smart`) and **Replace**.
+ *
  * - `smart` decides each row from what both sides know: new rows are added,
- *   the newer of two copies wins, identical rows are left alone, and only rows
- *   that differ with nothing to say which is newer are asked about.
- * - `merge` adds and updates from the backup and never removes anything.
+ *   copies that can be combined are, the newer of two others wins, identical
+ *   rows are left alone, and only rows that differ with nothing to say which
+ *   is newer are asked about.
+ * - `merge` is the same without the question: the backup wins. Kept for plans
+ *   and tests written before the two were one choice on screen.
  * - `replace` makes each chosen category match the backup exactly.
  */
 export type RestoreMode = 'smart' | 'merge' | 'replace';
@@ -29,8 +33,12 @@ export type RowStatus =
   | 'backupNewer'
   /** In both, different, and this installation's copy changed later. */
   | 'localNewer'
+  /** In both, different, and the two can be brought together without choosing. */
+  | 'combinable'
   /** In both, different, and nothing says which is newer. */
   | 'conflict'
+  /** Only in the backup, because the viewer removed it here after the backup was made. */
+  | 'removedHere'
   /** In the backup but unreadable by this version of the app. */
   | 'invalid';
 
@@ -47,6 +55,8 @@ export interface ChangeCounts {
   same: number;
   /** Rows the restore could not read. */
   invalid: number;
+  /** Removed here on purpose since the backup was made, so not brought back. */
+  leftOut: number;
 }
 
 export interface ConflictItem {
@@ -64,8 +74,10 @@ export interface BackupPartAnalysis {
   backupCount: number;
   localCount: number;
   counts: Record<RowStatus, number>;
-  /** A few names of rows the backup would add, for the expanded view. */
+  /** A few names of rows the backup would add, for the preview. */
   newSamples: string[];
+  /** A few names of rows the viewer removed here since the backup. */
+  removedSamples: string[];
 }
 
 export interface BackupSectionAnalysis {
@@ -110,6 +122,10 @@ export interface BackupAnalysis {
   formatVersion: number;
   /** Set when the file was written by a newer app; parts of it may be skipped. */
   newerFormat: boolean;
+  /** The viewer profile it was taken in, when the file says. */
+  profileName?: string;
+  /** Server keys and private links were left out when it was made. */
+  withoutKeys: boolean;
   sections: BackupSectionAnalysis[];
 }
 
@@ -126,6 +142,8 @@ export interface RestorePlan {
   sections: string[];
   /** Conflict choices, used by `smart` only. */
   resolutions?: Record<string, SectionResolution>;
+  /** Also add what the viewer removed here since the backup was made. */
+  bringBack?: boolean;
 }
 
 export interface RestoreFailure {
@@ -147,6 +165,8 @@ export interface RestoreSectionResult {
   kept: number;
   /** Conflicts the reader chose to skip. */
   skipped: number;
+  /** Removed here on purpose since the backup, and left that way. */
+  leftOut: number;
   /** Rows that could not be restored, each with why. */
   failed: RestoreFailure[];
   notes: string[];
@@ -161,4 +181,69 @@ export interface RestoreSummary {
   restartRecommended: boolean;
   /** A copy of what was here before is available to put back. */
   undoAvailable: boolean;
+  /**
+   * Preferences the window keeps itself (`utils/viewPrefs.ts`), for the window
+   * to write: `null` removes one. Absent when none changed.
+   */
+  view?: Record<string, string | null>;
+}
+
+/** Why a backup file exists, so a list of them can say more than a date. */
+export type BackupReason = 'manual' | 'reset' | 'erase';
+
+/** One backup on this computer, read from its first lines. */
+export interface BackupFileInfo {
+  path: string;
+  createdAt: number;
+  bytes: number;
+  reason: BackupReason;
+  appVersion?: string;
+  profileName?: string;
+  /** Meaningful on the computer that wrote it only. */
+  profileId?: string;
+}
+
+/** One category as the backup dialog lists it. */
+export interface BackupCategory {
+  id: string;
+  label: string;
+  description: string;
+  group: BackupGroup;
+  /** Rows it would save; null when the store could not be read. */
+  count: number | null;
+}
+
+/** What the backup and restore dialogs open with. */
+export interface BackupOverview {
+  categories: BackupCategory[];
+  /** Things a file would hold that open something: "2 indexer keys". Empty when there are none. */
+  secrets: string[];
+  /** The profile a backup would save, named only when there is more than one. */
+  profileName?: string;
+  otherProfiles: number;
+  /** Backups on this computer, newest first. */
+  files: BackupFileInfo[];
+  /** When the copy behind Undo was made; absent when there is nothing to undo. */
+  undoAt?: number;
+  /** A restore (or an undo) that was cut off half way. */
+  interrupted?: { kind: 'restore' | 'undo'; canFinish: boolean; fileName: string };
+}
+
+export interface BackupSaveRequest {
+  /** Category ids; absent means everything. */
+  only?: string[];
+  /** Leave out server keys and private links. */
+  withoutKeys?: boolean;
+}
+
+export interface BackupSaveResult {
+  ok: boolean;
+  cancelled?: boolean;
+  path?: string;
+  bytes?: number;
+  /** Rows in the file, counted after reading it back. */
+  items?: number;
+  /** Categories that could not be read and are not in the file. */
+  missing?: string[];
+  error?: string;
 }

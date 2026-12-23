@@ -1,10 +1,10 @@
 /**
  * The order of the search box's dropdown: recent searches, people and
- * companies, and titles. One function, read by the navbar's keyboard handling
+ * companies, and titles; or live channels alone, while those are searched. One function, read by the navbar's keyboard handling
  * and by the dropdown that draws the rows, so an arrow key always lands on
  * the row it highlights. Pure.
  */
-export type SuggestionRowKind = 'history' | 'entity' | 'suggestion';
+export type SuggestionRowKind = 'history' | 'entity' | 'suggestion' | 'channel';
 
 export interface SuggestionRow {
   kind: SuggestionRowKind;
@@ -40,9 +40,9 @@ export function blockOrder(historyFirst: boolean): SuggestionRowKind[] {
 
 export function suggestionRows(
   order: readonly SuggestionRowKind[],
-  counts: Record<SuggestionRowKind, number>
+  counts: Partial<Record<SuggestionRowKind, number>>
 ): SuggestionRow[] {
-  return order.flatMap((kind) => Array.from({ length: counts[kind] }, (_, index) => ({ kind, index })));
+  return order.flatMap((kind) => Array.from({ length: counts[kind] ?? 0 }, (_, index) => ({ kind, index })));
 }
 
 /** Where a row of `kind` number `index` sits in the whole list; -1 when that kind is not shown. */

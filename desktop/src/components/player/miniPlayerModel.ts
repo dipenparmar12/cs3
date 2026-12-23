@@ -27,8 +27,39 @@ export function resolveFloatingPresentation(input: FloatingPresentationInput): A
   return 'none';
 }
 
+export interface MinimizeTargetInput {
+  floatingMode: FloatingPresentationMode;
+  /** The native engine's picture cannot leave the app window. */
+  isNativeEngine: boolean;
+  /** The stream has shown its first frame. */
+  started: boolean;
+  /** Something covers the stream: a search, a switch, an error, privacy. */
+  interrupted: boolean;
+  /** This stream can be handed to a window of its own. */
+  canOpenWindow: boolean;
+}
+
+/**
+ * Where C and the Minimise button put the player.
+ *
+ * Every state has an answer. The separate window plays an address of its own,
+ * so it needs a stream that is already playing; until there is one the player
+ * goes to the corner of the app, where the search or the load carries on.
+ * Asking for the window alone is what made both do nothing, without a word,
+ * until the film had started.
+ */
+export function minimizeTarget(input: MinimizeTargetInput): 'window' | 'app' {
+  return input.floatingMode === 'pip' &&
+    !input.isNativeEngine &&
+    input.started &&
+    !input.interrupted &&
+    input.canOpenWindow
+    ? 'window'
+    : 'app';
+}
+
 export interface FloatWhileAwayInput {
-  /** The viewer's setting (`floatWhenAway`). */
+  /** The viewer's setting (`floatWhenAway`), which only the in-app style has. */
   enabled: boolean;
   floatingMode: FloatingPresentationMode;
   /** The in-app corner player is what is showing. */
@@ -45,13 +76,14 @@ export interface FloatWhileAwayInput {
 /**
  * Whether the small player moves to the floating window because the viewer
  * switched to another app. Drawn inside CloudStream's window, the corner
- * player otherwise went behind whatever they switched to. Only the small
- * window in the app: the other styles already float, or show no picture.
+ * player otherwise went behind whatever they switched to. With the separate
+ * window as the style, a corner player is one minimised before its film had
+ * started: that style is always above other apps, so there is no switch to
+ * ask. Audio only shows no picture to float.
  */
 export function shouldFloatWhileAway(input: FloatWhileAwayInput): boolean {
   return (
-    input.enabled &&
-    input.floatingMode === 'mini' &&
+    (input.floatingMode === 'pip' || (input.floatingMode === 'mini' && input.enabled)) &&
     input.showingMini &&
     input.isPlaying &&
     !input.isNativeEngine &&

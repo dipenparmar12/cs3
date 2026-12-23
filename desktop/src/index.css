@@ -282,7 +282,9 @@ body {
   border-radius: var(--radius-md);
   padding: 0.35rem 0.75rem;
   flex: 1;
+  min-width: 0;
   max-width: 680px;
+  min-height: 42px; /* The same with and without its buttons, on every screen. */
   transition: var(--transition);
 }
 
@@ -298,6 +300,7 @@ body {
 
 .search-input {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   outline: none;
@@ -310,13 +313,15 @@ body {
   color: var(--text-subtle);
 }
 
-.search-bar__clear {
+.search-bar .search-bar__clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
   width: 26px;
+  min-width: 0;
   height: 26px;
+  min-height: 0;
   border-radius: 50%;
   border: none;
   background: none;

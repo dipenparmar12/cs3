@@ -1,5 +1,3 @@
-import type { LiveKind } from '../../types/live.ts';
-
 const countryNames = new Intl.DisplayNames(undefined, { type: 'region' });
 
 export function countryName(code: string): string {
@@ -10,12 +8,6 @@ export function countryName(code: string): string {
     return code;
   }
 }
-
-/** The categories always in reach; the rest are behind "More". */
-export const LEADING_CATEGORIES: Record<LiveKind, readonly string[]> = {
-  tv: ['news', 'sports', 'movies', 'series', 'kids', 'music'],
-  radio: ['pop', 'rock', 'news', 'jazz', 'classical', 'talk'],
-};
 
 const LABELS: Record<string, string> = { sports: 'Sport', movies: 'Films', xxx: '18+' };
 

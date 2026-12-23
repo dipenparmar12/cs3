@@ -36,7 +36,12 @@ export function storageProfileId(): string {
 }
 
 function keyFor(key: string, id: string): string {
-  return id === DEFAULT_PROFILE_ID ? key : `${key}@${id}`;
+  return `${key}${profileSuffix(id)}`;
+}
+
+/** What follows a key that belongs to one profile: nothing for the default one. */
+export function profileSuffix(id: string = profileId): string {
+  return id === DEFAULT_PROFILE_ID ? '' : `@${id}`;
 }
 
 export const profileStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {

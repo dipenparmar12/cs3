@@ -2,8 +2,9 @@
  * The extensions manager: one table over every repository and extension,
  * installed or not (`buildInventory`), with filters for what to show. Rows show
  * by repository or by extension; a repository opens in place. "Updates" is a
- * filter too, and a line above the table says when some wait. Excluded and the
- * built-in sources are tabs of their own.
+ * filter too; finding and installing them is one button in the header
+ * (`UpdateButton.tsx`), never a row. Excluded and the built-in sources are tabs
+ * of their own.
  */
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -21,6 +22,9 @@ import {
 } from 'lucide-react';
 import { useExtensionCatalog } from './useExtensionCatalog';
 import { ExtensionUpdates } from '../ExtensionUpdates';
+import { UpdateButton } from './UpdateButton';
+import { InstallEverythingButton } from './InstallEverything';
+import { useExtensionUpdates } from './useExtensionUpdates';
 import { Button, Chip, Dialog, Menu } from '../ui';
 import { AddRepositoryDialog } from './AddRepositoryDialog';
 import { BulkConfirmDialog } from './BulkConfirmDialog';
@@ -80,7 +84,7 @@ import {
   type InstalledListView,
 } from './drilldownModel';
 import { profileStorage } from '../../utils/profileStorage';
-import { NO_UPDATE_COUNTS, settleUpdateCounts, type UpdateCounts } from './updateCounts';
+import { backupClient } from '../../utils/backupClient';
 import { EntityInspector } from './EntityInspector';
 import { allowedExtensionKey, allowedProviderKey } from '../../utils/defaultOff';
 import {
@@ -143,38 +147,9 @@ export const ExtensionsScreen: React.FC<{
   }, []);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
-  const [updateCounts, setUpdateCounts] = useState<UpdateCounts>(NO_UPDATE_COUNTS);
-  // Stable, and a no-op when the numbers match: the updates panel reports from an effect (updateCounts.ts).
-  const [updatesReady, setUpdatesReady] = useState<ReadonlySet<string>>(new Set());
-  const reportUpdateCounts = useCallback(
-    (counts: UpdateCounts) => setUpdateCounts((prev) => settleUpdateCounts(prev, counts)),
-    []
-  );
-
-  useEffect(() => {
-    const api = window.cloudstream;
-    if (!api) return;
-
-    const loadUpdates = async () => {
-      const [cached, ignored] = await Promise.all([
-        api.getCachedExtensionUpdates().catch(() => []),
-        api.getIgnoredExtensionUpdates?.().catch(() => ({})) ?? {},
-      ]);
-      const skipped: Record<string, unknown> = (ignored as Record<string, unknown>) ?? {};
-      const waiting = (Array.isArray(cached) ? cached : []).filter((u) => !u.ignored && !skipped[u.internalName]);
-      setUpdatesReady(new Set(waiting.map((u) => u.internalName)));
-    };
-
-    void loadUpdates();
-
-    return api.onExtensionUpdateEvent?.((event) => {
-      if (event === 'extension:updateCheckFinished' || event === 'extension:ignoredUpdatesChanged') {
-        void loadUpdates();
-      } else if (event === 'extension:repositoriesSynced') {
-        void refresh();
-      }
-    });
-  }, [refresh, adult.allowed, state.installedPlugins]);
+  const updates = useExtensionUpdates(() => void refresh());
+  const activeUpdates = updates.active;
+  const updatesReady = useMemo(() => new Set(activeUpdates.map((update) => update.internalName)), [activeUpdates]);
 
   const installedNames = useMemo(
     () => new Set(state.installedPlugins.map((plugin) => plugin.internalName)),
@@ -719,7 +694,7 @@ export const ExtensionsScreen: React.FC<{
     { id: 'all', label: 'All', count: find ? foundLines.length : undefined },
     { id: 'installed', label: 'Installed', count: foundInstalled },
     { id: 'available', label: 'Not installed', count: foundLines.length - foundInstalled },
-    { id: 'updates', label: 'Updates', count: updateCounts.pending },
+    { id: 'updates', label: 'Updates', count: updates.ready.length + updates.running.length + updates.queued.length },
   ];
   const search = { value: query, onChange: setQuery, label: 'Search extensions and repositories' };
 
@@ -768,17 +743,12 @@ export const ExtensionsScreen: React.FC<{
     inspectedTarget?.kind === 'provider' ? 'Source' : inspectedTarget?.kind === 'extension' ? 'Extension' : 'Repository';
 
   const exportExtensionsConfig = useCallback(async () => {
-    const api = window.cloudstream;
-    if (!api?.exportUserData) return;
     setExportNotice(null);
     try {
-      const result = await api.exportUserData([
-        'repositories',
-        'extensions',
-        'extensionSwitches',
-        'providerPreferences',
-      ]);
-      if (result.cancelled) return;
+      const result = await backupClient.save({
+        only: ['repositories', 'extensions', 'extensionSwitches', 'providerPreferences'],
+      });
+      if (!result || result.cancelled) return;
       if (!result.ok) {
         setExportNotice(result.error ?? 'Could not export extensions config.');
         return;
@@ -800,35 +770,28 @@ export const ExtensionsScreen: React.FC<{
         </div>
         <p className="ext-header__summary">
           {state.loading ? (
-            <>
+            <span>
               <Loader2 size={13} className="spin" /> Reading what is installed…
-            </>
+            </span>
           ) : (
-            <>
+            <span>
               {inventoryAll.repositoryCount} repositories · {installedNames.size} installed ·{' '}
               <strong>{inventoryAll.enabledProviderCount}</strong> of {inventoryAll.providerCount} providers enabled
-            </>
+            </span>
           )}
         </p>
+        <InstallEverythingButton />
+        <UpdateButton updates={updates} onOpen={() => setTab('updates')} />
         <Button
           size="compact"
           variant="ambient"
           icon={Plus}
           onClick={() => setAddingRepository(true)}
           title="Add a repository by its address"
+          aria-label="Add repository"
         >
-          Add repository
+          <span className="ext-header__label">Add repository</span>
         </Button>
-        <Button
-          size="compact"
-          variant="ambient"
-          icon={RefreshCw}
-          iconOnly
-          aria-label="Refresh extensions"
-          title="Refresh extensions"
-          onClick={() => void refresh()}
-          disabled={state.loading || busy !== null}
-        />
         <Menu
           label="Extension options"
           trigger={(props) => (
@@ -875,9 +838,15 @@ export const ExtensionsScreen: React.FC<{
               onSelect: () => setDetailsPlacement('dialog'),
             },
             {
+              label: 'Read this list again',
+              icon: RefreshCw,
+              separatorBefore: true,
+              disabled: state.loading || busy !== null,
+              onSelect: () => void refresh(),
+            },
+            {
               label: 'Export configuration',
               icon: FileDown,
-              separatorBefore: true,
               onSelect: () => void exportExtensionsConfig(),
             },
           ]}
@@ -889,7 +858,7 @@ export const ExtensionsScreen: React.FC<{
       {bulkNotice ? <p className="ext-error" role="status">{bulkNotice}</p> : null}
       {exportNotice ? <p className="ext-notice">{exportNotice}</p> : null}
 
-      <JobsTray hideUpdates={tab === 'updates'} />
+      <JobsTray />
 
       <nav className="ext-tabs" role="tablist">
         {TABS.map((entry) => {
@@ -939,11 +908,7 @@ export const ExtensionsScreen: React.FC<{
               </>
             )}
           </div>
-          <ExtensionUpdates
-            onUpdated={() => void refresh()}
-            onCountsChange={reportUpdateCounts}
-            onSee={show === 'updates' ? undefined : () => setTab('updates')}
-          />
+          {show === 'updates' ? <ExtensionUpdates updates={updates} /> : null}
         </>
       ) : null}
 
