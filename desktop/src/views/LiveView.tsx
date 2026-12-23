@@ -3,12 +3,12 @@ import { ArrowUp, ListPlus, Plus, Puzzle } from 'lucide-react';
 import { Button, Chip, Menu } from '../components/ui';
 import { HorizontalRail } from '../components/ui/HorizontalRail';
 import { AddLiveDialog } from '../components/live/AddLiveDialog';
-import { ChannelCard } from '../components/live/ChannelCard';
+import { ChannelCard, ChannelPlace } from '../components/live/ChannelCard';
 import { ChannelGrid } from '../components/live/ChannelGrid';
 import { LiveFilterBar } from '../components/live/LiveFilterBar';
 import { isNarrowed, NO_FILTERS, queryOf, readKept, sameChannel, type KeptFilters, type PassingFilters } from '../components/live/liveFilters';
 import { countryName, languageBeside } from '../components/live/liveLabels';
-import { channelAt, neighbours, placesIn } from '../components/live/livePages';
+import { channelAt, neighbours, placesIn, type LiveResults } from '../components/live/livePages';
 import { kindsOf, setLiveSearch } from '../components/live/liveSearch';
 import { useMinute } from '../components/live/programmes';
 import { useLivePages, type LivePages } from '../components/live/useLivePages';
@@ -20,8 +20,11 @@ import { useSessionState } from '../utils/useSessionState';
 import './live.css';
 
 const RECENT = 20;
-/** Television above radio shows its first rows; its heading leads to all of it. */
-const ROWS_ABOVE = 3;
+/** Up to here a list ends within a screen, and the next one can follow it. Also the places drawn before the first answer. */
+const FEW = 24;
+/** Stations in the row beside television. */
+const SHELF = 20;
+const SLOW_MS = 4_000;
 const FILTERS_KEY = 'live_filters';
 /** What the first version kept: one country. */
 const COUNTRY_KEY = 'live_country';
@@ -181,12 +184,17 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
 
   const settled = kinds.every((kind) => (lists[kind].results && !lists[kind].old) || lists[kind].error);
   const total = kinds.reduce((sum, kind) => sum + (lists[kind].results?.total ?? 0), 0);
+  /** Offline with nothing kept: said once, not for each half. */
+  const lost = kinds.every((kind) => lists[kind].error && !lists[kind].results) ? lists[kinds[0]].error : null;
   const nothing = settled && total === 0 && kinds.every((kind) => !lists[kind].error);
   const noSource = kinds.every((kind) => lists[kind].results?.about.options.sources.length === 0);
   /** A half that is known to be empty is left out, and the other then has the screen. */
   const without = (kind: LiveKind) => scope === 'both' && !lists[kind].old && lists[kind].results?.total === 0;
+  /** Two endless lists cannot follow each other: a long one of television goes on under a row of radio. */
+  const shelved = scope === 'both' && !without('radio') && (tv.results ? tv.results.total > FEW : !tv.error);
   const other: LiveKind | null = scope === 'both' ? null : scope === 'tv' ? 'radio' : 'tv';
 
+  const card = { onPlay, detailOf, now, isFavourite, onToggleFavourite: toggleFavourite };
   return (
     <div className="live-view" ref={screen}>
       <div className="screen-head">
@@ -244,7 +252,12 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
 
       <p className="sr-only" role="status">{settled && !nothing ? kinds.map((kind) => lists[kind].results && counted(lists[kind].results.total, NOUN[kind])).filter(Boolean).join(', ') : ''}</p>
 
-      {nothing ? (
+      {lost ? (
+        <div className="empty-state empty-state--compact" role="alert">
+          <p>{lost}</p>
+          <Button onClick={() => kinds.forEach((kind) => lists[kind].retry())}>Try again</Button>
+        </div>
+      ) : nothing ? (
         <div className="empty-state empty-state--compact">
           <p>
             {noSource
@@ -260,18 +273,13 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
           </div>
         </div>
       ) : (
-        kinds.filter((kind) => !without(kind)).map((kind) => (
+        kinds.filter((kind) => !without(kind) && !(kind === 'radio' && shelved)).map((kind) => (
           <LiveSection
             key={kind}
             kind={kind}
             list={lists[kind]}
-            above={scope === 'both' && kind === 'tv' && !without('radio')}
-            onAll={() => setLiveSearch({ scope: kind })}
-            onPlay={onPlay}
-            detailOf={detailOf}
-            now={now}
-            isFavourite={isFavourite}
-            onToggleFavourite={toggleFavourite}
+            between={kind === 'tv' && shelved && <LiveShelf kind="radio" list={radio} onAll={() => setLiveSearch({ scope: 'radio' })} {...card} />}
+            {...card}
           />
         ))
       )}
@@ -279,12 +287,9 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
   );
 };
 
-interface LiveSectionProps {
+interface LiveListProps {
   kind: LiveKind;
   list: LivePages;
-  /** Television above radio: its first rows only. */
-  above: boolean;
-  onAll: () => void;
   onPlay: LiveViewProps['onPlay'];
   detailOf: (channel: LiveChannel) => string;
   now: number;
@@ -292,22 +297,31 @@ interface LiveSectionProps {
   onToggleFavourite: (channel: LiveChannel) => void;
 }
 
-const LiveSection: React.FC<LiveSectionProps> = ({ kind, list, above, onAll, onPlay, detailOf, now, isFavourite, onToggleFavourite }) => {
+const PLAIN: Record<LiveKind, string> = { tv: 'TV channels', radio: 'Radio stations' };
+
+function headingOf(kind: LiveKind, results: LiveResults | null, slow: boolean): string {
+  if (!results) return slow ? `${PLAIN[kind]} · getting the list for the first time…` : PLAIN[kind];
+  if (results.more) return 'Radio stations · most played first';
+  return counted(results.total, kind === 'radio' ? 'radio station' : 'TV channel');
+}
+
+const Failure: React.FC<{ list: LivePages }> = ({ list }) => (
+  <div className="live-section__error" role="alert">
+    <p>{list.error}</p>
+    <Button size="compact" onClick={list.retry}>Try again</Button>
+  </div>
+);
+
+/** One endless list under its heading. `between` stands after its first rows. */
+const LiveSection: React.FC<LiveListProps & { between?: React.ReactNode }> = ({ kind, list, between, onPlay, ...card }) => {
   const { results, old, error, changed } = list;
   const section = useRef<HTMLElement>(null);
-  const slow = useAfter(!results && !error, 4_000);
-
-  const heading = !results
-    ? kind === 'radio' ? 'Radio stations' : 'TV channels'
-    : results.more
-      ? 'Radio stations · most played first'
-      : counted(results.total, kind === 'radio' ? 'radio station' : 'TV channel');
+  const slow = useAfter(!results && !error, SLOW_MS);
   const more = changed && results ? changed.total - results.total : 0;
 
   return (
     <section ref={section} className={`live-section${old && results ? ' live-section--old' : ''}`} aria-busy={old || undefined}>
-      <h3 className="channel-shelf__title">{heading}</h3>
-      {slow && <p className="live-section__note" role="status">Getting the {NOUN[kind]} list for the first time…</p>}
+      <h3 className="channel-shelf__title">{headingOf(kind, results, slow)}</h3>
       {changed && (
         <div className="live-section__changed">
           <Button
@@ -324,34 +338,57 @@ const LiveSection: React.FC<LiveSectionProps> = ({ kind, list, above, onAll, onP
       )}
       {(results || !error) && (
         <ChannelGrid
-          label={kind === 'radio' ? 'Radio stations' : 'TV channels'}
-          places={results ? placesIn(results) : 24}
-          rows={above ? ROWS_ABOVE : undefined}
+          label={PLAIN[kind]}
+          places={results ? placesIn(results) : FEW}
           channelAt={(index) => (results ? channelAt(results, index) : undefined)}
-          detailOf={detailOf}
-          now={now}
-          isFavourite={isFavourite}
           onPlay={(index, channel) => onPlay(channel, results ? neighbours(results, index) : [channel])}
-          onToggleFavourite={onToggleFavourite}
           onView={list.onView}
-          whole={
-            results && (
-              <div className="live-section__all">
-                <Button size="compact" onClick={onAll}>All {counted(results.total, NOUN[kind])}</Button>
-              </div>
-            )
-          }
+          between={between && <>{between}<h3 className="channel-shelf__title">More {PLAIN[kind]}</h3></>}
+          {...card}
         />
       )}
-      {error && (
-        <div className="live-section__error" role="alert">
-          <p>{error}</p>
-          <Button size="compact" onClick={list.retry}>Try again</Button>
-        </div>
-      )}
+      {error && <Failure list={list} />}
       {results?.about.failed?.length ? (
         <p className="live-section__note">{results.about.failed.join(', ')} could not be read just now.</p>
       ) : null}
+    </section>
+  );
+};
+
+/** The first of a list in one row, beside another that is endless. */
+const LiveShelf: React.FC<LiveListProps & { onAll: () => void }> = ({ kind, list, onAll, onPlay, detailOf, now, isFavourite, onToggleFavourite }) => {
+  const { results, old, error, onView } = list;
+  const slow = useAfter(!results && !error, SLOW_MS);
+  useEffect(() => onView(0, SHELF, true), [onView]);
+  const places = results ? Math.min(SHELF, results.total) : SHELF;
+  const channels = Array.from({ length: places }, (_, index) => results && channelAt(results, index));
+  const loaded = channels.filter((channel): channel is LiveChannel => Boolean(channel));
+
+  return (
+    <section className={`live-shelf${old && results ? ' live-section--old' : ''}`} aria-busy={old || undefined}>
+      <div className="live-shelf__head">
+        <h3 className="channel-shelf__title">{headingOf(kind, results, slow)}</h3>
+        {results && results.total > 0 && <Button size="compact" variant="ambient" onClick={onAll}>All {NOUN[kind]}s</Button>}
+      </div>
+      {error ? <Failure list={list} /> : (
+        <HorizontalRail label={PLAIN[kind]} trackClassName="channel-rail" itemCount={places}>
+          {channels.map((channel, index) =>
+            channel ? (
+              <ChannelCard
+                key={channel.url}
+                channel={channel}
+                now={now}
+                detail={detailOf(channel)}
+                favourite={isFavourite(channel)}
+                onPlay={() => onPlay(channel, loaded)}
+                onToggleFavourite={() => onToggleFavourite(channel)}
+              />
+            ) : (
+              <ChannelPlace key={index} />
+            )
+          )}
+        </HorizontalRail>
+      )}
     </section>
   );
 };

@@ -1,6 +1,6 @@
 # Live TV and radio: endless list, region, platforms, one search
 
-**Status:** in progress, 2026-12-23, on `claude/2026-12-live-tv`. Builds on [the first plan](./2026-12-22-live-tv-and-radio-plan.md). What is built is in §8.
+**Status:** built 2026-12-23 on `claude/2026-12-live-tv`; not run in the packaged app yet. Builds on [the first plan](./2026-12-22-live-tv-and-radio-plan.md). What is built is in §8.
 
 Asked by the owner on 2026-12-23: load while scrolling instead of a button; show the live platforms that extensions and repositories bring; TV and radio on from the start, with channels chosen by the viewer's region; drop-downs that take several choices; and one search that finds channels and stations, for TV, radio or both.
 
@@ -83,7 +83,7 @@ The line of the first plan (§6) and of issue #48 stays: the app ships open list
 
 ### 3.7 TV and radio together
 
-Both is the default. Two parts under each other, each under its heading: three rows of TV with **All 774 channels** under them, then radio, endless. With one kind chosen, that list alone is endless. When only one kind has results, only that part is drawn.
+Both is the default. Two endless lists cannot follow each other, so television goes on for ever and radio is one row in it, under the first three: the 20 most played stations and **All stations**, which leads to Radio. A television list of 24 or fewer ends within a screen, and then radio follows it, endless. With one kind chosen, that list alone is there, and a kind without results is left out.
 
 ## 4. Screen
 
@@ -104,9 +104,12 @@ Favourites …      Recent …                      (only without a filter or te
 └──────┘ └──────┘ └──────┘ └──────┘ └──────┘ └──────┘
  Name  ♡  …
  Hindi · JioTV
-                              ( All 774 channels )
+ …                                                       three rows
 
-Radio stations · most played first
+Radio stations · most played first                      All stations
+ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ›           one row
+
+More TV channels
  …                                                       endless
 ```
 
@@ -153,7 +156,15 @@ With 14,000 channels, in the main process on an ordinary laptop:
 
 ## 8. Results
 
-_Filled in as each part is built._
+Built on 2026-12-23. Checked three ways, and one is still to do.
+
+**By tests** (`liveChannels`, `extensionChannels`, `radioBrowser`, `yourChannels`, `nativeProviders`, `regions`, `livePages`, `liveFilters`, `liveSearch`, `channelGridModel`): filters, counts, ranking, paging, regions, reading an extension's pages, on by default with an earlier "no" kept. Eight old faults were put back one at a time, and a test failed for each. The whole suite: 312 of 324 files pass; the same 12 fail without this change on a computer without the app's packages.
+
+**By measuring**, 11,287 open channels and 2,800 of extensions: first answer 74 ms, a filter 13 to 15 ms, a typed letter 3 to 13 ms, a page further down 0.1 ms.
+
+**In a page**: the app's own screens in headless Chromium, with a stand-in for React (Preact) and for the main process, real channel names and made-up platforms. Acceptance 2, 3, 5, 6, 7, 8 and 9 hold there; at most 72 cards were in the page at 1360 × 860. Also looked at: first load, offline, one half failing, nothing found, light and Modern themes, 960 pixels wide, keyboard only.
+
+**Not yet**: the packaged app, with a real extension, real streams and Radio Browser itself (not reachable from where this was built). `tsc -b` and the lint were not run either; a type check against hand-written React types finds nothing new.
 
 ## 9. Left out
 

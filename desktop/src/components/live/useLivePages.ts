@@ -103,7 +103,13 @@ export function useLivePages(kind: LiveKind, query: Omit<LiveQuery, 'kind' | 'li
   useEffect(fill, [held, fill]);
 
   const timer = useRef<number | null>(null);
-  useEffect(() => () => void (timer.current !== null && window.clearTimeout(timer.current)), []);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null; // Strict mode mounts twice with the same refs.
+    },
+    []
+  );
   const onView = useCallback(
     (from: number, to: number, atStart: boolean) => {
       view.current = { from, to, atStart };

@@ -1341,7 +1341,7 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .facet__section { margin: 0.35rem 0 0.1rem; padding: 0.2rem 0.45rem; font-size: 0.68rem; font-weight: 600; color: var(--text-subtle); }
 .facet__tick--box {
   width: 14px; height: 14px; justify-content: center; align-items: center;
-  border: 1px solid var(--control-border); border-radius: 4px; color: #fff;
+  border: 1px solid var(--text-subtle); border-radius: 4px; color: #fff;
 }
 .facet__option--on .facet__tick--box { background: var(--accent-primary); border-color: var(--accent-primary); }
 .facet__icon { display: inline-flex; align-items: center; flex: 0 0 auto; color: var(--text-muted); }

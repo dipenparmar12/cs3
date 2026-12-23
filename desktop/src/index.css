@@ -282,6 +282,7 @@ body {
   border-radius: var(--radius-md);
   padding: 0.35rem 0.75rem;
   flex: 1;
+  min-width: 0;
   max-width: 680px;
   min-height: 42px; /* The same with and without its buttons, on every screen. */
   transition: var(--transition);
@@ -299,6 +300,7 @@ body {
 
 .search-input {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   outline: none;
