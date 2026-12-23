@@ -88,10 +88,11 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-  # Whether usage analytics will arrive from this build. 1.0.2 shipped with no
-  # relay address and nobody was told; a relay older than the build loses what
-  # is new to it. A warning on the run's page, never a reason to stop a release:
-  # nothing needs this job.
+  # What this build will do without: usage analytics and crash reports are both
+  # optional. 1.0.2 shipped with no relay address and nobody was told; a relay
+  # older than the build loses what is new to it. A warning on the run's page,
+  # never a failed job and never a reason to stop a release: nothing needs this
+  # job, and `--warn` ends well whatever it finds.
   analytics-relay:
     name: Analytics relay
     needs: version
@@ -103,9 +104,15 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: node --experimental-strip-types tools/telemetry/check-relay.mjs
+      - name: Is the relay ready for this build
+        run: node --experimental-strip-types tools/telemetry/check-relay.mjs --warn
         env:
           CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL || secrets.CS3_ANALYTICS_URL }}
+      - name: Are crash reports set up
+        if: vars.CS3_SENTRY_DSN == ''
+        run: |
+          echo "::warning title=Crash reports::No CS3_SENTRY_DSN. This build sends no crash reports."
+          printf '### Crash reports: to set up\n\nThere is no `CS3_SENTRY_DSN` variable, so this build sends no crash reports. The build goes on and the app works without it. What to do: `docs/release/distribution.md`, section 2, *Sentry*.\n' >> "$GITHUB_STEP_SUMMARY"
 
   checks:
     name: Checks (${{ matrix.os }})

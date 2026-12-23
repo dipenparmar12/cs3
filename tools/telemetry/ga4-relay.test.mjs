@@ -2,11 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { eventFields, maxAnalyticsBatch, relayVersion, telemetryScreens } from '../../desktop/src/types/telemetry.ts';
 import { UsageCounts } from '../../desktop/electron/telemetry/usageCounts.ts';
 import { appsScript } from './apps-script.mjs';
-import { relayProblem } from './check-relay.mjs';
+import { relayNote, relayProblem } from './check-relay.mjs';
 import { validateBatch } from './ga4-relay.mjs';
 
 test('strip unregistered fields and reject invalid event names and screens', () => {
@@ -205,4 +210,36 @@ test('the check says what is wrong with a relay and what to do', async () => {
   assert.match(await relayProblem(address, async () => { throw new TypeError('fetch failed'); }), /did not answer/);
   assert.match(await relayProblem(''), /No relay address/);
   assert.match(await relayProblem(`${address}?x=1`), /plain https/);
+});
+
+test('a release run warns about the relay and goes on, whatever is wrong with it', () => {
+  const script = fileURLToPath(new URL('./check-relay.mjs', import.meta.url));
+  const folder = mkdtempSync(join(tmpdir(), 'cs3-relay-'));
+  const summary = join(folder, 'summary.md');
+  const run = (...args) => {
+    writeFileSync(summary, '');
+    const { CS3_ANALYTICS_URL: _, ...env } = process.env;
+    const ended = spawnSync(process.execPath, ['--experimental-strip-types', script, ...args],
+      { env: { ...env, GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary }, encoding: 'utf8' });
+    return { status: ended.status, said: ended.stdout, note: readFileSync(summary, 'utf8') };
+  };
+  try {
+    // None of these reaches the network.
+    for (const address of [[], ['not an address'], ['http://relay.example/exec']]) {
+      const { status, said, note } = run(...address, '--warn');
+      assert.equal(status, 0, address[0]);
+      assert.match(said, /^::warning title=Usage analytics::\S/);
+      assert.match(note, /to set up[\s\S]*The build goes on[\s\S]*distribution\.md/);
+    }
+    // By hand it still answers with an exit code, and leaves no note.
+    const byHand = run();
+    assert.deepEqual([byHand.status, byHand.note], [1, '']);
+    assert.match(relayNote(null), /ready/);
+    // The release has to ask for the warning, and no job may wait for this one.
+    const workflow = readFileSync(fileURLToPath(new URL('../../.github/workflows/release.yml', import.meta.url)), 'utf8');
+    assert.match(workflow, /check-relay\.mjs --warn$/m);
+    assert.doesNotMatch(workflow, /needs:.*analytics-relay/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
