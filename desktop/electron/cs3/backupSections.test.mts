@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fakeDeps } from './backup/fakeStores.mts';
 import { createBackupSections, type BackupSectionDeps } from './backupSections.ts';
 import { BackupService } from './backupService.ts';
 import {
   DATASTORE_CATEGORIES,
   categorySectionId,
   classifyKey,
-  type DatastoreRow,
 } from './backup/datastoreCategories.ts';
 import type { RestorePlan } from '../../src/types/backup.ts';
 
@@ -24,87 +24,6 @@ import type { RestorePlan } from '../../src/types/backup.ts';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs3-sections-'));
 let n = 0;
 const fileIn = () => path.join(tmp, `${n++}.json`);
-
-function fakeDeps() {
-  const state = {
-    datastore: [] as DatastoreRow[],
-    repositories: [] as string[],
-    plugins: [] as Array<{ internalName: string; name: string; repositoryUrl: string; url: string; version: number; tvTypes?: string[] }>,
-    offered: new Map<string, Array<{ internalName: string; name: string; url: string; version: number; tvTypes?: string[] }>>(),
-    unreachable: new Set<string>(),
-    disabled: { provider: [] as string[], extension: [] as string[], repository: [] as string[] },
-    jobs: [] as unknown[],
-    known: [] as unknown[],
-    adultAllowed: false,
-    adultNotified: 0,
-  };
-  const toggle = (list: string[], names: string[], enabled: boolean) =>
-    enabled ? list.filter((name) => !names.includes(name)) : [...new Set([...list, ...names])];
-  const unused = () => {
-    throw new Error('not used by this test');
-  };
-  const deps = {
-    datastore: {
-      rows: () => state.datastore,
-      writeRows: (put: DatastoreRow[], remove: Array<{ bucket: string; key: string }>) => {
-        const drop = new Set([...remove, ...put].map((row) => `${row.bucket}:${row.key}`));
-        state.datastore = [...state.datastore.filter((row) => !drop.has(`${row.bucket}:${row.key}`)), ...put];
-      },
-    },
-    plugins: {
-      getInstalledRepositories: () => state.repositories,
-      addRepository: async (url: string) => {
-        if (state.unreachable.has(url)) return { ok: false, message: 'That repository could not be read.' };
-        state.repositories.push(url);
-        return { ok: true, message: 'Added' };
-      },
-      getInstalledPlugins: () => state.plugins,
-      fetchRepository: async (url: string) => {
-        if (state.unreachable.has(url)) throw new Error('offline');
-        return { plugins: state.offered.get(url) ?? [] };
-      },
-      rememberKnownPlugins: (rows: unknown[]) => {
-        state.known.push(...rows);
-        return rows.length;
-      },
-      exportProviderOrigins: () => ({}),
-      importProviderOrigins: () => 0,
-      getDisabledProviders: () => state.disabled.provider,
-      getDisabledExtensions: () => state.disabled.extension,
-      getDisabledRepositories: () => state.disabled.repository,
-      setProvidersEnabled: (names: string[], enabled: boolean) => {
-        state.disabled.provider = toggle(state.disabled.provider, names, enabled);
-      },
-      setExtensionsEnabled: (names: string[], enabled: boolean) => {
-        state.disabled.extension = toggle(state.disabled.extension, names, enabled);
-      },
-      setRepositoriesEnabled: (names: string[], enabled: boolean) => {
-        state.disabled.repository = toggle(state.disabled.repository, names, enabled);
-      },
-    },
-    enqueueExtensionJobs: (requests: unknown[]) => {
-      state.jobs.push(...requests);
-    },
-    isAdultAllowed: () => state.adultAllowed,
-    adult: {
-      notifyAdultChange: () => {
-        state.adultNotified++;
-      },
-    },
-    // Stores these tests do not reach answer empty and refuse writes.
-    library: { exportAll: () => ({ entries: [], progress: [], sources: [] }), exportPlayedSources: () => [], replaceEntries: unused, replaceProgress: unused, replaceSourceMemory: unused, replacePlayedSources: unused },
-    history: { exportAll: () => [], replaceAll: unused },
-    bookmarks: { list: () => [], replaceAll: unused },
-    pageSnapshots: { list: () => [], replacePinned: unused },
-    searchHistory: { list: () => [], replaceAll: unused },
-    savedSearches: { exportAll: () => [], replaceAll: unused },
-    titleOutcomes: { list: () => ({}), replaceAll: unused },
-    providerAnalytics: { getSettings: () => ({}) as never, setSettings: unused, getPreferences: () => ({}), setPreference: unused },
-    downloads: { getTasks: () => [], restoreTasks: unused },
-    indexers: { getConfigs: () => [], saveConfigs: unused },
-  } as unknown as BackupSectionDeps;
-  return { deps, state };
-}
 
 function serviceFor(deps: BackupSectionDeps) {
   return new BackupService(createBackupSections(deps), 'test', 'test', {

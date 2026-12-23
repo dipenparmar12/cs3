@@ -118,6 +118,19 @@
   color: var(--text-subtle);
 }
 
+/* After a reset, or on any first run that finds a backup: the quickest way back, before the questions. */
+.region-onboarding__offer {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.6rem 0.75rem; border-radius: var(--control-radius); background: var(--surface-subtle);
+  font-size: 0.85rem; color: var(--text-main);
+}
+.region-onboarding__offer .btn { flex: none; }
+
+.setup-choice { display: grid; gap: 0.5rem; font-size: 0.85rem; }
+.setup-choice strong { color: var(--text-main); font-weight: 600; }
+.setup-choice small { display: block; margin-top: 0.1rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.45; }
+.setup-choice__row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+
 .region-onboarding__deps {
   border-top: 1px solid var(--border-color);
   padding-top: 0.75rem;

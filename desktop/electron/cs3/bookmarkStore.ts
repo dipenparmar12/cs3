@@ -47,7 +47,7 @@ const BOOKMARKS_KEY = 'saved_detail_pages';
  * nobody expects one to be evicted. High enough that the limit is effectively
  * theoretical while still bounding the datastore.
  */
-const MAX_BOOKMARKS = 2_000;
+export const MAX_BOOKMARKS = 2_000;
 
 /** Where a saved page came from, at every level that has a name. */
 export interface BookmarkOrigin {
@@ -99,7 +99,7 @@ export interface Bookmark {
   openCount: number;
 }
 
-const MAX_PREVIOUS_PLAYBACKS = 20;
+export const MAX_PREVIOUS_PLAYBACKS = 20;
 
 /** Which source a playback used, per episode. A refreshed link of the same release keeps its key. */
 export function playbackSourceKey(playback: SavedPlayback | undefined): string | null {

@@ -6,7 +6,7 @@ export function trackMpvViewport(stage: HTMLElement, session: string, covered: b
   const controls = '.player__top, .player__controls, .player-mini__top, .player-mini__bar, .player-mini__progress';
   const chromeItems = '.player__top > button, .player__titles, .player__top-right > *, .player__seek, ' +
     '.player__buttons button, .player__buttons input, .player__buffer-ahead, .player__media-status';
-  const overlays = '.player-panel, .hover-menu__list, .player-copy__menu, .player__osd, ' +
+  const overlays = '.player-panel, .hover-menu__list, .player-copy__menu, .player__osd, .player-mini__pill, ' +
     '.player__preview--image, .player__preview:not(.player__preview--image) .player__preview-time';
   let last = '';
   let frame = 0;

@@ -89,6 +89,8 @@ Activation is the owner's (§7 step 1). Until `CS3_ANALYTICS_URL` is set, every 
 
 ### 4.2 GA4 for source quality: no
 
+> **Update 2026-12-23.** For the owner's planning, GA4 now does carry counts per extension, repository and provider: [spec](./2026-12-23-usage-and-reliability-analytics-prd.md) §8 says why and when it stops being enough. For the app's ranking the reasons below still hold. Google folds values into "(other)" at a table's row limit, not at 500 values.
+
 - **Cardinality.** GA4 treats a dimension with more than 500 values a day as high-cardinality and folds the overflow into an "(other)" row. The corpus has hundreds of repositories and well over a thousand providers; the long tail, exactly what the owner wants to see, would land in "(other)".
 - **Custom dimension budget.** 50 event-scoped custom dimensions per standard property, shared with all product analytics.
 - **No way back.** Getting numbers out for the app's ranking means BigQuery export or the Data API: a pipeline to maintain.
@@ -149,6 +151,8 @@ Same pattern as the GA4 relay: the validator lives in `tools/telemetry/` as plai
 The private Sheet: a `ranking` tab sortable by repository, extension and provider; reason breakdowns (who serves adverts in place of films, who serves the wrong title); a watch-list of repositories with many installs and low approval, to deprioritise in defaults (`starterPlugins.ts`, `searchOrder.ts`) or to report to maintainers.
 
 ## 6. Product analytics additions
+
+> **Built 2026-12-23** on `claude/2026-12-usage-analytics`, with a longer list of features and with how searches and playback end: [spec](./2026-12-23-usage-and-reliability-analytics-prd.md).
 
 GA4 already receives screen views, screen engagement and operation outcomes. For roadmap decisions add **feature use**, with fixed names, no free text:
 

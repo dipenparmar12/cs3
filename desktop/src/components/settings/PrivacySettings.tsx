@@ -10,7 +10,7 @@ import type { TelemetryConsent, TelemetrySettings } from '../../types/telemetry'
 
 const sharingOptions = [
   ['errors', 'Share crash and error reports', 'Send Sentry application error categories, stack locations and build details.'],
-  ['usage', 'Share anonymous usage analytics', 'Send Google Analytics screen names, feature usage and timing with a resettable random identifier.'],
+  ['usage', 'Share anonymous usage analytics', 'Send Google Analytics the screens and features used, and which extensions and repositories worked or failed, with a resettable random identifier. A repository that is on no public list is never named.'],
   ['performance', 'Share performance diagnostics', 'Send Sentry a sample of startup and operation timings.'],
 ] as const;
 

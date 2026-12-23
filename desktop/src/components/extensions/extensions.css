@@ -38,21 +38,81 @@
 
 /* --- header --- */
 
-.ext-header { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+/* One line at every width: the summary gives way first, then the words on "Add repository". */
+.ext-header { container: ext-header / inline-size; display: flex; align-items: center; gap: 0.6rem; }
+.ext-header > .btn, .ext-header > .ext-update, .ext-header__title { flex-shrink: 0; }
+@container ext-header (max-width: 900px) { .ext-header__summary > * { display: none; } }
+@container ext-header (max-width: 700px) { .ext-header__label { display: none; } }
 .ext-header__title { display: flex; align-items: center; gap: 0.45rem; color: var(--accent-light); }
 .ext-header__title h2 { margin: 0; font-size: 1.05rem; color: var(--text-main); }
 
 .ext-header__summary {
   margin: 0;
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.35rem;
   color: var(--text-muted);
   font-size: 0.8rem;
+  white-space: nowrap;
 }
 
+.ext-header__summary > span { overflow: hidden; text-overflow: ellipsis; }
 .ext-header__summary strong { color: var(--text-main); }
+
+/* One button for updating: a common action and, behind the arrow, the rest. */
+.ext-update { display: inline-flex; align-items: stretch; }
+.ext-update__main {
+  min-width: 9rem;
+  justify-content: center;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.ext-update__more.btn-icon {
+  width: 1.6rem;
+  height: auto;
+  border-left-color: transparent;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  box-shadow: inset 1px 0 0 var(--border-strong);
+}
+.ext-update__more.btn-primary { box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.28); }
+.ext-update__main[aria-disabled="true"] { cursor: default; }
+.ext-update__about { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.74rem; color: var(--text-subtle); }
+.ext-update__about strong { font-size: 0.82rem; color: var(--text-main); }
+
+/* A button that is also its own progress: a line along its foot fills as the work goes. */
+.ext-progress-button { position: relative; overflow: hidden; font-variant-numeric: tabular-nums; }
+.ext-progress-button--attention svg { color: var(--status-warning); }
+.ext-progress-button--done svg { color: var(--status-success); }
+.ext-progress-button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--progress, 0%);
+  background: var(--accent-primary);
+  transition: width var(--duration-normal) var(--ease-standard);
+}
+
+/* Install everything: what it would do, how far it is, what did not work. */
+.ext-everything { min-width: 9.5rem; justify-content: center; }
+.ext-everything__body { display: flex; flex-direction: column; gap: 0.9rem; }
+.ext-everything__sum { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; color: var(--text-muted); }
+.ext-everything__sum strong { font-size: 1.05rem; color: var(--text-main); }
+.ext-everything__choices { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.ext-everything__skipped, .ext-everything__none { margin: 0; font-size: 0.78rem; color: var(--text-subtle); }
+.ext-everything__none { font-size: 0.85rem; color: var(--text-main); }
+.ext-everything__unread { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.78rem; color: var(--text-muted); }
+.ext-everything__now { margin: 0; min-height: 1.1rem; font-size: 0.78rem; color: var(--text-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-everything__failures { display: flex; flex-direction: column; gap: 0.4rem; }
+.ext-everything__failures h4 { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.ext-everything__list { max-height: 16rem; overflow-y: auto; }
+.ext-everything__list .ext-job__note { white-space: normal; }
+.ext-everything__body .ext-progress__track { height: 6px; background: var(--border-strong); }
+.ext-everything__body .ext-progress__label { font-size: 0.8rem; }
 
 /* --- tabs --- */
 
@@ -649,27 +709,6 @@
   gap: 0.45rem;
 }
 
-.ext-updates-section__title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--text-main);
-  padding: 0.2rem 0;
-}
-
-.ext-update-card--failed {
-  background: rgba(239, 68, 68, 0.08);
-  border-color: rgba(239, 68, 68, 0.3);
-}
-
-.ext-update-card--ignored {
-  background: rgba(255, 255, 255, 0.03);
-  border-color: rgba(255, 255, 255, 0.08);
-  opacity: 0.85;
-}
-
 /* --- bulk selection (bulkSelection.ts) --- */
 .ext-bulk { flex-wrap: wrap; border-color: var(--border-color); background: var(--bg-card); }
 .ext-bulk--active { border-color: var(--accent-primary); background: var(--bg-card-hover); }
@@ -708,21 +747,12 @@
 .bulk-confirm__note { display: flex; gap: 0.4rem; margin: 0; font-size: 0.78rem; color: var(--text-muted); }
 .bulk-confirm__note--warn { color: #fbbf24; }
 
-/* Updates: one summary line, compact rows, small groups below. */
+/* Updates: compact rows and small groups; checking and updating are on the header button. */
 .ext-updates { display: flex; flex-direction: column; gap: 0.75rem; }
-.ext-updates__summary { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; padding: 0.7rem 0.9rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
-.ext-updates__icon--pending { color: var(--accent-light); }
-.ext-updates__icon--ok { color: var(--status-success, #10b981); }
-.ext-updates__status { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.ext-updates__status strong { font-size: 0.9rem; color: var(--text-primary); }
-.ext-updates__meta { font-size: 0.72rem; color: var(--text-subtle); }
-.ext-updates__actions, .ext-updates__row-actions { display: inline-flex; align-items: center; gap: 0.35rem; }
-.ext-updates__auto { display: inline-flex; align-items: center; padding: 0 0.35rem; font-size: 0.78rem; color: var(--text-muted); }
-.ext-updates__prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 0.5rem 0.9rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
-.ext-updates__pref { display: inline-flex; align-items: center; font-size: 0.76rem; color: var(--text-muted); }
+.ext-updates__row-actions { display: inline-flex; align-items: center; gap: 0.35rem; }
 .ext-updates__message, .ext-updates__notice { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.78rem; color: var(--text-muted); }
-.ext-updates__message--error { color: #fca5a5; }
-.ext-updates__notice svg { color: #f59e0b; flex-shrink: 0; }
+.ext-updates__message--error { color: var(--status-error); }
+.ext-updates__notice svg { color: var(--status-warning); flex-shrink: 0; }
 .ext-updates__list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
 .ext-updates__row { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr auto; align-items: center; gap: 0.75rem; padding: 0.45rem 0.75rem; font-size: 0.8rem; }
 .ext-updates__work > li + li, .ext-updates__row + .ext-updates__row { border-top: 1px solid var(--border-color); }
@@ -734,7 +764,7 @@
 .ext-updates__group { display: flex; flex-direction: column; gap: 0.4rem; }
 .ext-updates__group-head { display: flex; align-items: center; justify-content: space-between; }
 .ext-updates__group-title { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
-.ext-updates__group-title--error { color: #fca5a5; }
+.ext-updates__group-title--error { color: var(--status-error); }
 .ext-updates__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.3rem; background: none; border: 0; padding: 0.15rem 0; font: inherit; font-size: 0.78rem; color: var(--text-muted); cursor: pointer; }
 .ext-updates__disclosure:hover { color: var(--text-primary); }
 

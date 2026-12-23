@@ -7,7 +7,7 @@ import { Button } from '../ui';
 import { useSettledPhase } from './useSettledPhase';
 import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 import { failureSummary } from '../../utils/failureSummary';
-import { stageLabel } from '../../utils/resolveStage';
+import { searchEndedLabel, stageLabel } from '../../utils/resolveStage';
 
 /**
  * What the viewer sees between pressing play and the picture appearing.
@@ -134,7 +134,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
       return (
         <div className="player__overlay player__overlay--simple">
           <AlertTriangle size={32} />
-          <p>{searchCancelled ? 'Search stopped' : canWiden ? 'No working link yet' : 'This title would not play right now.'}</p>
+          <p>{searchEndedLabel({ searchCancelled, canWiden })}</p>
           <span className="muted">
             {coverage || (canWiden
               ? 'More providers are available for this title.'

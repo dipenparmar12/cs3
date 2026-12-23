@@ -57,6 +57,8 @@ import {
   type JellyfinServerConfig,
 } from './nativeProviders/jellyfin.ts';
 import { NativeProviderRegistry, addonLocalId } from './nativeProviderRegistry.ts';
+import type { LiveList } from './liveChannels.ts';
+import type { LiveChannel } from '../../src/types/live.ts';
 
 const tests: Array<[string, () => void | Promise<void>]> = [];
 const test = (name: string, fn: () => void | Promise<void>) => tests.push([name, fn]);
@@ -329,19 +331,62 @@ for (const [id, name] of [['peertube', 'PeerTube'], ['internet-archive', 'Intern
   });
 }
 
-test('broadcasts answer nothing until the viewer turns the beta on', () => {
+const withLive = (answer: () => string) => {
   const store = fakeDatastore();
-  let beta = '';
-  const registry = new NativeProviderRegistry({ ...store, getString: (key: string) => (key === 'live_beta' ? beta : store.getString(key)) } as never);
+  return new NativeProviderRegistry({ ...store, getString: (key: string) => (key === 'live_beta' ? answer() : store.getString(key)) } as never);
+};
+
+test('broadcasts are on from the start, and a "no thanks" given before stands', () => {
+  let saved = '';
+  const registry = withLive(() => saved);
   const live = registry.all().filter((p) => p.liveKinds).map((p) => p.name);
   const asked = () => registry.enabledProviderNames().filter((name) => live.includes(name));
   assert.ok(live.length >= 2);
-  assert.deepEqual(asked(), [], 'not asked yet');
-  assert.match(registry.summaries().find((s) => s.name === live[0])?.unavailableReason ?? '', /beta/);
-  beta = 'off';
-  assert.deepEqual(asked(), []);
-  beta = 'on';
+  assert.deepEqual(asked(), live, 'never asked');
+  saved = 'on';
   assert.deepEqual(asked(), live);
+  saved = 'off';
+  assert.deepEqual(asked(), []);
+  assert.match(registry.summaries().find((s) => s.name === live[0])?.unavailableReason ?? '', /turned off/);
+});
+
+/** The registry with one open list in place of the real ones, and what extensions bring. */
+function liveRegistry(open: () => Promise<readonly LiveChannel[]>, extensions: LiveList[] = []) {
+  const registry = withLive(() => '');
+  for (const provider of registry.all()) if (provider.liveKinds) Object.assign(provider, { channels: undefined, live: undefined });
+  const [tv] = registry.all().filter((p) => p.liveKinds?.includes('tv'));
+  Object.assign(tv!, { channels: open });
+  registry.setExtensionChannels(() => extensions);
+  return registry;
+}
+const channel = (name: string, country: string): LiveChannel => ({ name, country, language: '', categories: [], url: `x://${name}`, apiName: 'x', type: 'Live' });
+const fromExtension = (...rows: LiveChannel[]): LiveList => ({ id: 'ext:JioTV', name: 'JioTV', origin: 'extension', rows });
+const never = new AbortController().signal;
+const live = async (registry: NativeProviderRegistry, query: object, region: string[]) => {
+  const page = await registry.live({ kind: 'tv', limit: 10, ...query }, region, never);
+  return [page.channels.map((c) => c.name), page.countries, page.region];
+};
+
+test('the live list opens on the viewer’s region, extensions included, until they choose', async () => {
+  const registry = liveRegistry(async () => [channel('DD', 'IN'), channel('CNN', 'US')], [fromExtension(channel('Colors', ''))]);
+  assert.deepEqual(await live(registry, {}, ['IN']), [['DD', 'Colors'], ['IN'], ['IN']]);
+  assert.deepEqual(await live(registry, { countries: ['US'] }, ['IN']), [['CNN', 'Colors'], ['US'], ['IN']]);
+  assert.deepEqual((await live(registry, { countries: [] }, ['IN']))[0], ['CNN', 'Colors', 'DD']);
+  assert.deepEqual((await live(registry, { text: 'cnn' }, ['IN']))[0], ['CNN'], 'a name is looked for everywhere');
+});
+
+test('a region without one channel opens the whole list, a choice without one does not', async () => {
+  const registry = liveRegistry(async () => [channel('CNN', 'US')]);
+  assert.deepEqual(await live(registry, {}, ['AQ']), [['CNN'], [], ['AQ']]);
+  assert.deepEqual((await live(registry, { countries: ['AQ'] }, ['AQ']))[0], []);
+  assert.deepEqual((await live(registry, { languages: ['Hindi'] }, ['AQ']))[0], []);
+});
+
+test('one list that cannot be read leaves the others, and none at all says so', async () => {
+  const down = async () => { throw new Error('offline'); };
+  const page = await liveRegistry(down, [fromExtension(channel('Colors', ''))]).live({ kind: 'tv', limit: 10 }, [], never);
+  assert.deepEqual([page.channels.length, page.failed?.length], [1, 1]);
+  await assert.rejects(liveRegistry(down).live({ kind: 'tv', limit: 10 }, [], never), /could not be read/);
 });
 
 test('provider names are unique, because the scope and enable list key on them', () => {

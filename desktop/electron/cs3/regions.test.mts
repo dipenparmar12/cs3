@@ -12,6 +12,7 @@ import {
   rankedLanguages,
   regionalLanguages,
   repositoryRegions,
+  liveCountries,
   suggestRegions,
   wantedLanguages,
   type RegionalRepository,
@@ -302,4 +303,19 @@ test('a reset leaves video-platform extensions and providers to the viewer', () 
   assert.ok(!touched.includes('YouTube'));
   assert.deepEqual(reset.enableProviders, ['HindiBox']);
   assert.deepEqual(reset.disableProviders, ['DiziBox']);
+});
+
+test('channels open on the region chosen, not on the computer’s country', () => {
+  assert.deepEqual(liveCountries(['IN', 'GLOBAL'], 'US'), ['IN'], 'an English (United States) computer in India');
+  assert.deepEqual(liveCountries(['IN', 'GLOBAL'], 'IN'), ['IN']);
+  assert.deepEqual(liveCountries(['IN'], 'PK'), ['PK'], 'offered that region for its country');
+  assert.deepEqual(liveCountries(['EU'], 'DE'), ['DE']);
+  assert.ok(liveCountries(['EU'], 'IN').length > 30);
+  assert.deepEqual(liveCountries(['IN', 'JP'], 'JP'), ['IN', 'JP']);
+});
+
+test('a selection that names no country leaves the computer’s', () => {
+  assert.deepEqual(liveCountries(['GLOBAL'], 'gb'), ['GB']);
+  assert.deepEqual(liveCountries(['ALL'], 'GB'), ['GB']);
+  assert.deepEqual(liveCountries([], ''), []);
 });
