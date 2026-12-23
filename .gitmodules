@@ -111,3 +111,175 @@
 [submodule "repositories/Cs-GizliKeyif"]
 	path = repositories/Cs-GizliKeyif
 	url = git@github.com:Kraptor123/Cs-GizliKeyif.git
+
+[submodule "repositories/sushan64_netmirror-extension"]
+	path = repositories/sushan64_netmirror-extension
+	url = https://github.com/sushan64/netmirror-extension.git
+
+[submodule "repositories/nivincnc_cncverse-cloud-stream-extension"]
+	path = repositories/nivincnc_cncverse-cloud-stream-extension
+	url = https://github.com/nivincnc/cncverse-cloud-stream-extension.git
+
+[submodule "repositories/phisher98_cxxx"]
+	path = repositories/phisher98_cxxx
+	url = https://github.com/phisher98/cxxx.git
+
+[submodule "repositories/xr3ed_xr3ed-repo"]
+	path = repositories/xr3ed_xr3ed-repo
+	url = https://github.com/xr3ed/xr3ed-repo.git
+
+[submodule "repositories/hexated_cloudstream-extensions-hexated"]
+	path = repositories/hexated_cloudstream-extensions-hexated
+	url = https://github.com/hexated/cloudstream-extensions-hexated.git
+
+[submodule "repositories/imzaw_cloudstream-extensions-arabic"]
+	path = repositories/imzaw_cloudstream-extensions-arabic
+	url = https://github.com/imzaw/cloudstream-extensions-arabic.git
+
+[submodule "repositories/ahmadbhaqi_indochannel"]
+	path = repositories/ahmadbhaqi_indochannel
+	url = https://github.com/ahmadbhaqi/indochannel.git
+
+[submodule "repositories/codegeasse1_codegeasse-cloudstream-repos"]
+	path = repositories/codegeasse1_codegeasse-cloudstream-repos
+	url = https://github.com/codegeasse1/codegeasse-cloudstream-repos.git
+
+[submodule "repositories/kshitij8473_raghav"]
+	path = repositories/kshitij8473_raghav
+	url = https://github.com/kshitij8473/raghav.git
+
+[submodule "repositories/mouradchaouche_cloudstream-frenchrepo"]
+	path = repositories/mouradchaouche_cloudstream-frenchrepo
+	url = https://github.com/mouradchaouche/cloudstream-frenchrepo.git
+
+[submodule "repositories/yorik100_cloudstream"]
+	path = repositories/yorik100_cloudstream
+	url = https://github.com/yorik100/cloudstream.git
+
+[submodule "repositories/errorcode26_ayu-cloudstream-games"]
+	path = repositories/errorcode26_ayu-cloudstream-games
+	url = https://github.com/errorcode26/ayu-cloudstream-games.git
+
+[submodule "repositories/flummoxgamer_flummox-repo"]
+	path = repositories/flummoxgamer_flummox-repo
+	url = https://github.com/flummoxgamer/flummox-repo.git
+
+[submodule "repositories/faisal0786_desi"]
+	path = repositories/faisal0786_desi
+	url = https://github.com/faisal0786/desi.git
+
+[submodule "repositories/wiojelt_turksinema"]
+	path = repositories/wiojelt_turksinema
+	url = https://github.com/wiojelt/turksinema.git
+
+[submodule "repositories/admknight_cloudstreamextensions"]
+	path = repositories/admknight_cloudstreamextensions
+	url = https://github.com/admknight/cloudstreamextensions.git
+
+[submodule "repositories/toxicwind_optimized-cr3-repo"]
+	path = repositories/toxicwind_optimized-cr3-repo
+	url = https://github.com/toxicwind/optimized-cr3-repo.git
+
+[submodule "repositories/lawlietbr_lietrepo"]
+	path = repositories/lawlietbr_lietrepo
+	url = https://github.com/lawlietbr/lietrepo.git
+
+[submodule "repositories/baristomruk-max_btvault"]
+	path = repositories/baristomruk-max_btvault
+	url = https://github.com/baristomruk-max/btvault.git
+
+[submodule "repositories/mrxtron_cloudstream-extension"]
+	path = repositories/mrxtron_cloudstream-extension
+	url = https://github.com/mrxtron/cloudstream-extension.git
+
+[submodule "repositories/byimam2nd_oce"]
+	path = repositories/byimam2nd_oce
+	url = https://github.com/byimam2nd/oce.git
+
+[submodule "repositories/zivalez_zvlzplay"]
+	path = repositories/zivalez_zvlzplay
+	url = https://github.com/zivalez/zvlzplay.git
+
+[submodule "repositories/hatsunemikuuwu_animex"]
+	path = repositories/hatsunemikuuwu_animex
+	url = https://github.com/hatsunemikuuwu/animex.git
+
+[submodule "repositories/extremeboygg_nonton-indo"]
+	path = repositories/extremeboygg_nonton-indo
+	url = https://github.com/extremeboygg/nonton-indo.git
+
+[submodule "repositories/manitux-app_cs-plugins"]
+	path = repositories/manitux-app_cs-plugins
+	url = https://github.com/manitux-app/cs-plugins.git
+
+[submodule "repositories/0xopcode_omnibingeverse"]
+	path = repositories/0xopcode_omnibingeverse
+	url = https://github.com/0xopcode/omnibingeverse.git
+
+[submodule "repositories/parabamol63_hentaigasmrepo"]
+	path = repositories/parabamol63_hentaigasmrepo
+	url = https://github.com/parabamol63/hentaigasmrepo.git
+
+[submodule "repositories/f0rextasy_bigbullapp-cs"]
+	path = repositories/f0rextasy_bigbullapp-cs
+	url = https://github.com/f0rextasy/bigbullapp-cs.git
+
+[submodule "repositories/kotlinsyd_plaviohd"]
+	path = repositories/kotlinsyd_plaviohd
+	url = https://github.com/kotlinsyd/plaviohd.git
+
+[submodule "repositories/mo7ammed64_cs-ar"]
+	path = repositories/mo7ammed64_cs-ar
+	url = https://github.com/mo7ammed64/cs-ar.git
+
+[submodule "repositories/sagemoon1996_cloudstream-repo"]
+	path = repositories/sagemoon1996_cloudstream-repo
+	url = https://github.com/sagemoon1996/cloudstream-repo.git
+
+[submodule "repositories/mamun015_mamun015-cloudstream-bdix"]
+	path = repositories/mamun015_mamun015-cloudstream-bdix
+	url = https://github.com/mamun015/mamun015-cloudstream-bdix.git
+
+[submodule "repositories/dipender98_indflix"]
+	path = repositories/dipender98_indflix
+	url = https://github.com/dipender98/indflix.git
+
+[submodule "repositories/latrixz_cloudstream-asian"]
+	path = repositories/latrixz_cloudstream-asian
+	url = https://github.com/latrixz/cloudstream-asian.git
+
+[submodule "repositories/ptmy53_nuvio-ptmy53"]
+	path = repositories/ptmy53_nuvio-ptmy53
+	url = https://github.com/ptmy53/nuvio-ptmy53.git
+
+[submodule "repositories/istarvin_cloudstream-extensions-istarvin"]
+	path = repositories/istarvin_cloudstream-extensions-istarvin
+	url = https://github.com/istarvin/cloudstream-extensions-istarvin.git
+
+[submodule "repositories/guilhermehanti_guirepo"]
+	path = repositories/guilhermehanti_guirepo
+	url = https://github.com/guilhermehanti/guirepo.git
+
+[submodule "repositories/lepotane_mrc-builds"]
+	path = repositories/lepotane_mrc-builds
+	url = https://github.com/lepotane/mrc-builds.git
+
+[submodule "repositories/himadarski_c3-fr-plugins"]
+	path = repositories/himadarski_c3-fr-plugins
+	url = https://github.com/himadarski/c3-fr-plugins.git
+
+[submodule "repositories/wizdier_wizdier-cloudstreamrepo-builds"]
+	path = repositories/wizdier_wizdier-cloudstreamrepo-builds
+	url = https://github.com/wizdier/wizdier-cloudstreamrepo-builds.git
+
+[submodule "repositories/ramailo1_arprov"]
+	path = repositories/ramailo1_arprov
+	url = https://github.com/ramailo1/arprov.git
+
+[submodule "repositories/anonimo-00_miplugin"]
+	path = repositories/anonimo-00_miplugin
+	url = https://github.com/anonimo-00/miplugin.git
+
+[submodule "repositories/niloy-sarker_niloy-cloudstream"]
+	path = repositories/niloy-sarker_niloy-cloudstream
+	url = https://github.com/niloy-sarker/niloy-cloudstream.git

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { groupReview, isTicked, reviewChanges, reviewSummary, setGroup } from './regionReviewModel.ts';
+import { groupReview, isTicked, reviewChanges, reviewSummary, setTicked, narrowReview, NO_FILTER, selectable } from './regionReviewModel.ts';
 import type { RegionalPreviewExtension } from '../../../electron/cs3/bootstrap.ts';
 
 /**
@@ -63,7 +63,7 @@ test('ticks and unticks against the plan become include and exclude', () => {
 
 test('a group toggle overrides every item in it', () => {
   const [hindi] = groupReview(items, new Map());
-  const next = setGroup(new Map(), hindi, false);
+  const next = setTicked(new Map(), hindi.items, false);
   assert.equal(isTicked(items[0], next), false);
   assert.equal(isTicked(items[1], next), false);
   assert.equal(isTicked(items[2], next), true, 'other languages untouched');
@@ -74,4 +74,25 @@ test('the summary counts ticks and names languages that have one', () => {
   assert.equal(summary.count, 3);
   assert.equal(summary.languages, 'Hindi, Tamil, Multilingual');
   assert.equal(reviewSummary([]).count, 0, 'empty plan');
+});
+
+const names = (list: readonly RegionalPreviewExtension[]) => list.map((one) => one.internalName);
+
+test('the list narrows by name, language, repository and tick', () => {
+  const list = [...items, item('Dubbed', { repositoryName: 'Dub Repo', selected: false })];
+  const ticks = new Map([['TamilA', false]]);
+  const narrow = (change: object) => names(narrowReview(list, ticks, { ...NO_FILTER, ...change }));
+  assert.deepEqual(narrow({ text: ' TAMIL ' }), ['TamilA']);
+  assert.deepEqual(narrow({ text: 'hindi' }), ['HindiA', 'HindiB', 'Dubbed'], 'by its language too');
+  assert.deepEqual(narrow({ repository: 'Dub Repo' }), ['Dubbed']);
+  assert.deepEqual(narrow({ show: 'selected' }), ['HindiA', 'Multi']);
+  assert.deepEqual(narrow({ show: 'not-selected', text: 'tamil' }), ['TamilA'], 'what the viewer unticked');
+  assert.equal(narrow({}).length, list.length);
+});
+
+test('select all changes what is shown, and never a video platform', () => {
+  const shown = narrowReview(items, new Map(), { ...NO_FILTER, show: 'not-selected' });
+  assert.deepEqual(names(shown), ['HindiB', 'YoutubeProvider']);
+  const kept = new Map([['TamilA', false]]);
+  assert.deepEqual([...setTicked(kept, selectable(shown), true)], [['TamilA', false], ['HindiB', true]]);
 });

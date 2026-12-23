@@ -3,7 +3,7 @@ import { matchesQuery } from './bulkSelection.ts';
 import { extensionHeldOff, type AllowedKeys } from '../../utils/defaultOff.ts';
 
 /**
- * What "Install all" on a Browse search installs, and what it leaves out.
+ * What a bulk install of what is shown installs, and what it leaves out.
  *
  * A search used to narrow the repository cards and stop there: installing what
  * it found meant opening each card and pressing Install in each. This plans the

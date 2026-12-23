@@ -181,7 +181,7 @@ test('repository state labels distinguish not added, off, no providers, mixed an
     'Off'
   );
   assert.equal(repositoryState({ ...base, providerCount: 0 }).label, 'No providers');
-  assert.equal(repositoryState({ ...base, enabledProviderCount: 0 }).label, 'Mixed');
+  assert.equal(repositoryState({ ...base, enabledProviderCount: 0 }).label, 'Some off');
 });
 
 test('a repository whose extensions have not loaded yet is not one without providers', () => {
@@ -196,5 +196,5 @@ test('a repository whose extensions have not loaded yet is not one without provi
     },
   });
   assert.deepEqual(repositoryState(waiting(true)), { label: 'Getting ready', tone: 'neutral' });
-  assert.equal(repositoryState(waiting(false)).label, 'Mixed');
+  assert.equal(repositoryState(waiting(false)).label, 'Some off');
 });

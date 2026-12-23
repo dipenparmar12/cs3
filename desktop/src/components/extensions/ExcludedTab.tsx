@@ -131,7 +131,7 @@ export const ExcludedTab: React.FC<{
               clear();
             }}
           >
-            Put back {picked.length}
+            Include {picked.length}
           </Button>
         )}
       />

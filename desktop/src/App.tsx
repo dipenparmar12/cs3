@@ -39,6 +39,7 @@ import { useSearchSessions } from './components/search/useSearchSessions';
 import { findSameSearch, keptNotice, sameQuery, shouldKeep } from './components/search/searchSessions';
 import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
+import { LiveBetaNotice } from './components/live/LiveBeta';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
 import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './components/search/sessionSources';
@@ -3135,6 +3136,7 @@ export const App: React.FC = () => {
       )}
 
       <AppUpdateNotice held={playerInFront} />
+      <LiveBetaNotice held={playerInFront} onTry={() => switchTab('live')} />
 
       <DependencyProgressIndicator
         held={playerInFront}

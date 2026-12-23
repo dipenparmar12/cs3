@@ -185,6 +185,8 @@ Now in the [provider search plan](./2026-12-22-provider-search-plan.md), with a 
 - Ticks survive a search, a fold and a region change.
 - It works with the keyboard alone, and the controls fit one row at 1024 px.
 
+**Built 2026-12-23.** `narrowReview`, `selectable` and `setTicked` in `regionReviewModel.ts`. Run on a new profile at 1024 px: opened, searched, "Select all 2 shown" ticked by keys alone; a row ticked under "Not selected" stays where it is until the filter changes. Opening the list scrolls it to the top of the dialog. The dialog is left by "Not now" or "Continue" only: Escape or a click beside it would have answered for the viewer.
+
 ### 4.7 One Extensions tab
 
 The [wireframes](./2026-12-22-extensions-wireframes.md) are the specification. The joined list already exists (`buildInventory` in `inventoryView.ts`) and Installed already shows every repository from it, so this is mostly screen work. Steps, each shippable:
@@ -201,6 +203,12 @@ The [wireframes](./2026-12-22-extensions-wireframes.md) are the specification. T
 - Installing an extension by name takes one click after typing. Updating everything takes one click.
 - Typing in the search box with 1,335 extensions filters within 100 ms.
 - It is checked at 1024×768 and at 125% and 150% Windows scaling.
+
+**Built 2026-12-23.** `findRepositories` and `searchLines` in `drilldownModel.ts` decide what a filter and a search leave; Browse's table, bar and menus are deleted. Run with 71 repositories and 1,332 installed extensions: a search settles in 14 to 81 ms; Update on a row 2.2 s, Install 21.6 s (download and load), each one click; "Update all" asks once when something turned off is waiting. The scaling sizes were checked as windows of 1536 and 1280 CSS pixels, not by changing Windows' setting.
+
+Different from the wireframes: the update settings stay beside "Update all" under the Updates filter, not in `...`; columns leave by themselves in a narrow window (Content first, then Language) until the viewer picks their own; an excluded extension that is not installed offers Include, and Install after that.
+
+Found on the way: an update replaced an extension's record with one that had no language or content types, so it left the language filters. Updates keep them now, and a check restores what was lost.
 
 ## 5. Documents to correct with the code
 

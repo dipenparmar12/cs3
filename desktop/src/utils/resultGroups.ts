@@ -60,18 +60,27 @@ function significantWords(normalised: string): string[] {
 
 const TRAILING_YEAR = /^(.*\S)\s+((?:19|20)\d{2})$/;
 
+/** "spiderman" in "spider man 2": whole neighbouring words only, or "sintel" is found in "sin television". */
+function joinsTo(haystack: string, joined: string): boolean {
+  const words = haystack.split(' ');
+  return words.some((_, start) => {
+    let text = '';
+    for (let at = start; at < words.length && text.length < joined.length; at += 1) text += words[at];
+    return text === joined;
+  });
+}
+
 function textMatches(haystack: string, needle: string): boolean {
   if (haystack.includes(needle)) return true;
 
-  const compactHaystack = haystack.replace(/ /g, '');
   const compactNeedle = needle.replace(/ /g, '');
-  if (compactNeedle.length >= 4 && compactHaystack.includes(compactNeedle)) return true;
+  if (compactNeedle.length >= 4 && (haystack.includes(compactNeedle) || joinsTo(haystack, compactNeedle))) return true;
 
   const words = significantWords(needle);
   if (words.length === 0) return false;
 
   const hits = words.filter(
-    (word) => haystack.includes(word) || (word.length >= 4 && compactHaystack.includes(word))
+    (word) => haystack.includes(word) || (word.length >= 4 && joinsTo(haystack, word))
   ).length;
   if (hits === words.length) return true;
   // "Rick and Morty: The Anime" against "rick and morty" is 3/3; a two-word

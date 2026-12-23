@@ -1445,6 +1445,16 @@
 /* App update notice: above the extension notice, never on it. */
 .app-update-notice { bottom: 4.75rem; flex-wrap: wrap; max-width: min(520px, calc(100vw - 3rem)); }
 .app-update-notice > span { flex: 1 1 14rem; }
+/* A word on something that is not finished yet: "Beta". */
+.nav-tag {
+  padding: 0 0.4rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
 .app-update-notice__hint { display: block; font-size: 0.75rem; color: var(--text-muted); }
 .app-update-notes { margin: 0; max-height: 50vh; overflow: auto; white-space: pre-wrap; font: inherit; font-size: 0.85rem; color: var(--text-main); }
 

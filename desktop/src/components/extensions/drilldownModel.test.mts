@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildInventory } from './inventoryView.ts';
+import { buildInventory, identityOf } from './inventoryView.ts';
 import {
-  canOpenRepository,
   drilldownCounts,
   extensionFacts,
   extensionLinesFor,
   extensionStatus,
+  findRepositories,
   heldOffNote,
+  lineShown,
   listingForRow,
   planExtensionBulk,
   planProviderBulk,
@@ -16,6 +17,7 @@ import {
   providerStatus,
   readDetailsPlacement,
   readInstalledView,
+  searchLines,
 } from './drilldownModel.ts';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin.ts';
 
@@ -78,16 +80,13 @@ test('a repository with nothing installed and no list has nothing to open', () =
   const [row] = rowsFor(tree({ extensions: [] }));
   assert.deepEqual(extensionLinesFor([row]), [], 'vacuous: no lines');
   assert.deepEqual(providerLinesFor([row]), []);
-  assert.equal(canOpenRepository(row, undefined), false);
-  assert.equal(canOpenRepository(row, []), false, 'an empty list opens onto nothing either');
-  assert.equal(canOpenRepository(row, [plugin('New')]), true, 'a list with something in it does');
 });
 
 test('installed lines come first, then what the list offers that is not installed, once each', () => {
   const [row] = rowsFor(tree());
   const listing = [plugin('AnimeExt'), plugin('NewExt'), plugin('ElsewhereExt'), plugin('NewExt')];
   const lines = extensionLinesFor([row], {
-    listing,
+    listingFor: () => listing,
     installedNames: new Set(['AnimeExt', 'OffExt', 'BrokenExt', 'ElsewhereExt']),
     leftOut: new Set(['NewExt']),
   });
@@ -103,15 +102,15 @@ test('installed lines come first, then what the list offers that is not installe
   assert.equal(extensionFacts(listed).version, 2, 'facts come from the list when nothing is installed');
 });
 
-test('a listing is only merged into one repository at a time', () => {
+test('across several repositories each keeps its own list', () => {
   const rows = rowsFor([...tree(), { url: 'https://example.test/b.json', name: 'Repo B', extensions: [] }]);
-  const lines = extensionLinesFor(rows, { listing: [plugin('NewExt')] });
-  assert.equal(lines.some((l) => l.entry === null), false, 'a list belongs to one repository; across several it would be misfiled');
+  const lines = extensionLinesFor(rows, { listingFor: (row) => (row.name === 'Repo B' ? [plugin('NewExt')] : null) });
+  assert.deepEqual(lines.filter((l) => l.entry === null).map((l) => l.row.name), ['Repo B']);
 });
 
 test('adult-only extensions are not offered while adult content is off', () => {
   const [row] = rowsFor(tree());
-  const lines = extensionLinesFor([row], { listing: [plugin('Nsfw', { tvTypes: ['NSFW'] as never })], adultAllowed: false });
+  const lines = extensionLinesFor([row], { listingFor: () => [plugin('Nsfw', { tvTypes: ['NSFW'] as never })], adultAllowed: false });
   assert.equal(lines.some((l) => l.entry === null), false);
 });
 
@@ -120,7 +119,7 @@ test('an extension status explains a switch that looks on but asks nothing', () 
   const byName = new Map(extensionLinesFor([row]).map((l) => [extensionFacts(l).internalName, l]));
   assert.equal(extensionStatus(byName.get('AnimeExt')!), 'On');
   assert.equal(extensionStatus(byName.get('OffExt')!), 'Off');
-  assert.equal(extensionStatus(byName.get('BrokenExt')!), 'Unavailable');
+  assert.equal(extensionStatus(byName.get('BrokenExt')!), 'Not working');
   const waiting = byName.get('BrokenExt')!;
   const notLoaded = (enabled: boolean) => ({
     ...waiting,
@@ -171,7 +170,7 @@ test('video platforms off by default: bulk Install and Turn on pass them by, the
   const [row] = rowsFor(tree({ extensions: [...tree()[0].extensions, youtube] } as Partial<ProviderTreeRepository>));
   const listing = [plugin('NewExt'), plugin('DailymotionProvider', { name: 'Dailymotion' }), plugin('PeerTube')];
 
-  const none = extensionLinesFor([row], { listing });
+  const none = extensionLinesFor([row], { listingFor: () => listing });
   const byName = new Map(none.map((l) => [extensionFacts(l).internalName, l]));
   assert.equal(extensionStatus(byName.get('YoutubeProvider')!), 'Off by default', 'installed: the tree says so');
   assert.equal(extensionStatus(byName.get('DailymotionProvider')!), 'Off by default', 'listed: decided by name');
@@ -185,14 +184,14 @@ test('video platforms off by default: bulk Install and Turn on pass them by, the
   assert.match(heldOffNote(plan.heldOff), /3 video platforms stay off/);
   assert.match(heldOffNote(1), /^1 video platform stays off/);
 
-  const allowed = extensionLinesFor([row], { listing, defaultOffAllowed: new Set(['ext:PeerTube']) });
+  const allowed = extensionLinesFor([row], { listingFor: () => listing, defaultOffAllowed: new Set(['ext:PeerTube']) });
   assert.equal(
     extensionStatus(allowed.find((l) => extensionFacts(l).internalName === 'PeerTube')!),
     'Not installed',
     'one the viewer turned on is an ordinary row again'
   );
   assert.deepEqual(planExtensionBulk([]), { install: [], turnOn: [], turnOff: [], heldOff: 0, excluded: 0 }, 'vacuous');
-  const chosen = planExtensionBulk(extensionLinesFor([row], { listing, leftOut: new Set(['NewExt']) }));
+  const chosen = planExtensionBulk(extensionLinesFor([row], { listingFor: () => listing, leftOut: new Set(['NewExt']) }));
   assert.deepEqual([chosen.install.length, chosen.excluded], [0, 1], 'Select all, then Install, passes by what the viewer excluded');
 
   const sources = providerLinesFor([row]);
@@ -235,4 +234,84 @@ test('a repository list that lands after the tree updates the counts it feeds', 
   // The listings map is filled in place; keyed on its identity alone, "2 of 4" stayed "2" until the next refresh.
   const inventory = screen.slice(screen.indexOf('const inventoryAll = useMemo'), screen.indexOf('const inventoryRef'));
   assert.match(inventory, /catalogListings, listingsSize,/);
+});
+
+const OTHER_URL = 'https://raw.githubusercontent.com/owner/repo-b/main/plugins.json';
+const twoRepositories = () => {
+  const rows = buildInventory({
+    tree: tree(),
+    official: [],
+    installedRepositories: [REPO_URL, OTHER_URL],
+    installedNames: new Set(['AnimeExt', 'OffExt', 'BrokenExt']),
+    listings: new Map([[OTHER_URL, [plugin('HindiMovies', { language: 'hi' }), plugin('AnimeExt')]]]),
+    adultAllowed: true,
+    filters: { query: '', tags: new Set(), languages: new Set(), categories: new Set(), status: 'all', includeUnavailable: true },
+  }).repositories;
+  const options = {
+    listingFor: (row: (typeof rows)[number]) => (row.fetchUrl === OTHER_URL ? [plugin('HindiMovies', { language: 'hi' }), plugin('AnimeExt')] : null),
+    installedNames: new Set(['AnimeExt', 'OffExt', 'BrokenExt']),
+    updates: new Set(['AnimeExt', 'OffExt']),
+  };
+  return { rows, options, linesOf: (row: (typeof rows)[number]) => extensionLinesFor([row], options) };
+};
+const names = (lines: ReturnType<typeof extensionLinesFor>) => lines.map((line) => extensionFacts(line).internalName);
+
+test('one list over every repository: installed first, then what each still offers, once', () => {
+  const { rows, options } = twoRepositories();
+  const lines = extensionLinesFor(rows, options);
+  assert.deepEqual(names(lines), ['AnimeExt', 'OffExt', 'BrokenExt', 'HindiMovies']);
+  assert.deepEqual(names(lines.filter((line) => lineShown(line, 'installed'))), ['AnimeExt', 'OffExt', 'BrokenExt']);
+  assert.deepEqual(names(lines.filter((line) => lineShown(line, 'available'))), ['HindiMovies']);
+  assert.equal(extensionStatus(lines[0]), 'Update ready');
+  assert.equal(extensionStatus(lines[1]), 'Off', 'what is turned off is not offered an update');
+});
+
+test('a search finds extensions by name, source, language and repository', () => {
+  const { rows, options } = twoRepositories();
+  const lines = extensionLinesFor(rows, options);
+  assert.deepEqual(names(searchLines(lines, 'zoro')), ['AnimeExt'], 'by a source it holds');
+  assert.deepEqual(names(searchLines(lines, 'hindi')), ['HindiMovies']);
+  assert.deepEqual(names(searchLines(lines, 'anime repo a')), ['AnimeExt'], 'every word, in any field');
+  assert.equal(searchLines(lines, '').length, lines.length);
+});
+
+test('a repository found by what it holds opens on the matches; one found by name does not', () => {
+  const { rows, linesOf } = twoRepositories();
+  const found = findRepositories(rows, linesOf, 'all', 'hindimovies');
+  assert.deepEqual(found.rows.map((row) => row.fetchUrl), [OTHER_URL]);
+  assert.equal(found.open.has(found.rows[0].key), true);
+  const byName = findRepositories(rows, linesOf, 'all', 'repo-b');
+  assert.equal(byName.rows.length, 1);
+  assert.equal(byName.open.size + byName.inside.size, 0);
+});
+
+test('a repository is found by the owner and name in its address, whichever address was typed', () => {
+  const { rows: published, linesOf } = twoRepositories();
+  const rows = published.map((row, index) => ({ ...row, name: `Listed ${index}`, url: `https://short.example/${index}` }));
+  for (const row of rows) {
+    const other = `${row.fetchUrl.replace(/\/[^/]*$/, '')}/another.json`;
+    const found = findRepositories(rows, linesOf, 'all', identityOf(other));
+    assert.deepEqual(found.rows.map((hit) => hit.key), [row.key]);
+  }
+});
+
+test('many matching repositories are listed, and none opens by itself', () => {
+  const { rows, linesOf } = twoRepositories();
+  const holder = rows.find((row) => row.fetchUrl === OTHER_URL)!;
+  const many = Array.from({ length: 9 }, (_, index) => ({ ...holder, key: `copy-${index}` }));
+  const found = findRepositories(many, linesOf, 'all', 'hindimovies');
+  assert.equal(found.rows.length, 9);
+  assert.equal(found.inside.size, 9);
+  assert.equal(found.open.size, 0);
+});
+
+test('the filters keep repositories with something to show, and one whose list is unread', () => {
+  const { rows, linesOf } = twoRepositories();
+  const unread = { ...rows[0], key: 'unread', installed: false, listedCount: null, extensions: [] };
+  const full = { ...rows.find((row) => row.fetchUrl === REPO_URL)!, key: 'full', listedCount: 3 };
+  const held = (row: (typeof rows)[number]) => (row.key === 'unread' ? [] : linesOf(row));
+  const shown = findRepositories([...rows, unread, full], held, 'available', '').rows.map((row) => row.key);
+  assert.equal(shown.includes('unread'), true);
+  assert.equal(shown.includes('full'), false, 'nothing left to install there');
+  assert.equal(findRepositories([unread], linesOf, 'installed', '').rows.length, 0);
 });

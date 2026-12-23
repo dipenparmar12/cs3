@@ -41,7 +41,7 @@
  * rather than a title finishing. `isLive` is set on every response here so none
  * of that has to be re-derived downstream.
  */
-import { fetchJson } from '../../torrent/http.ts';
+import { fetchJson, fetchText } from '../../torrent/http.ts';
 import { TvType, type ExtractorLink, type LoadResponse, type SearchResponse } from '../../../src/types/api.ts';
 import type {
   NativeCapabilities,
@@ -50,7 +50,9 @@ import type {
   NativeProvider,
 } from './types.ts';
 import { nativeAddress } from './types.ts';
+import { parseChannelPlaylist } from './channelPlaylist.ts';
 import {
+  addPlaylist,
   findChannel,
   joinChannels,
   languageOf,
@@ -66,6 +68,8 @@ import type { LivePage, LiveQuery } from '../../../src/types/live.ts';
 import { KeptList } from './keptList.ts';
 
 const API_BASE = 'https://iptv-org.github.io/api';
+/** A second open list of free channels: spare addresses, and some channels the first has not. */
+const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
 /** Four files, 26 MB before compression; nobody waits for them but the first start. */
 const TIMEOUT_MS = 90_000;
 const PAGE_SIZE = 40;
@@ -125,14 +129,21 @@ export class IptvOrgProvider implements NativeProvider {
   private async download(): Promise<ChannelRow[]> {
     const file = <T,>(name: string) =>
       fetchJson<T[]>(`${API_BASE}/${name}.json`, { timeoutMs: TIMEOUT_MS });
-    const [channels, feeds, logos, streams] = await Promise.all([
+    const [channels, feeds, logos, streams, blocked, freeTv] = await Promise.all([
       file<RawChannel>('channels'),
       // Without these two the list is plainer, not gone.
       file<RawFeed>('feeds').catch(() => []),
       file<RawLogo>('logos').catch(() => []),
       file<RawStream>('streams'),
+      file<{ channel: string; reason: string }>('blocklist').catch(() => null),
+      fetchText(FREE_TV, { timeoutMs: TIMEOUT_MS }).catch(() => ''),
     ]);
-    return joinChannels(channels, feeds, logos, streams);
+    const rows = joinChannels(channels, feeds, logos, streams);
+    // Without the takedown list there is no telling what may be added.
+    if (blocked) {
+      addPlaylist(rows, parseChannelPlaylist(freeTv)?.entries ?? [], new Set(blocked.map((b) => b.channel.toLowerCase())));
+    }
+    return rows;
   }
 
   async search(query: string, signal: AbortSignal): Promise<SearchResponse[]> {

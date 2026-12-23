@@ -134,6 +134,11 @@ export function judgeProviderHit(
     }
   }
 
+  // A channel is called "Info" or "One" as easily as a film is, and neither stands in for the other.
+  if (wanted.type && hit.type && (wanted.type === TvType.Live) !== (hit.type === TvType.Live)) {
+    return { kind: 'mismatch', reason: hit.type === TvType.Live ? 'a live channel' : 'not a live channel' };
+  }
+
   const wantedForm = form(wanted.type);
   const hitForm = form(hit.type);
   if (wantedForm && hitForm && wantedForm !== hitForm) {

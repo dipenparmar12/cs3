@@ -11,7 +11,7 @@ import { RegionExtensionReview } from './RegionExtensionReview';
 import { reviewChanges } from './regionReviewModel';
 import type { RegionalPreview } from '../../../electron/cs3/bootstrap';
 import { InfoHint } from '../settings/InfoHint';
-import { Button, Checkbox } from '../ui';
+import { Button, Checkbox, Dialog, DialogActions } from '../ui';
 
 /**
  * Asked once, before anything is installed (PRD-54 §6): where the viewer's
@@ -131,13 +131,34 @@ export const RegionOnboarding: React.FC = () => {
   };
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal region-onboarding" role="dialog" aria-modal="true" aria-labelledby="region-onboarding-title">
-        <header className="modal__head">
-          <h3 id="region-onboarding-title">
-            <Globe2 size={17} /> Where is your content from?
-          </h3>
-        </header>
+    <Dialog
+      title="Where is your content from?"
+      icon={<Globe2 size={17} />}
+      size="lg"
+      className="region-onboarding"
+      // Left by a choice only: a stray Escape or click would make one for the viewer.
+      dismissable={false}
+      onClose={() => undefined}
+      footer={
+        <DialogActions>
+          <Button disabled={busy} onClick={() => void save(state.suggested, [])}>Not now</Button>
+          <Button
+            variant="prominent"
+            disabled={busy || selected.length === 0}
+            onClick={() =>
+              void save(selected, effectiveSelectedDeps, {
+                ...reviewChanges(preview?.extensions ?? [], overrides),
+                downloadAll,
+              })
+            }
+          >{busy
+              ? 'Saving…'
+              : effectiveSelectedDeps.length > 0 || downloadAll
+                ? 'Download in background & continue'
+                : 'Continue'}</Button>
+        </DialogActions>
+      }
+    >
 
         <p className="region-onboarding__lead">
           Pick one or more regions. CloudStream installs their extensions, in their languages, and adds
@@ -235,25 +256,6 @@ export const RegionOnboarding: React.FC = () => {
         </p>
 
         {error && <p className="region-onboarding__error">{error}</p>}
-
-        <footer className="modal__foot">
-          <Button disabled={busy} onClick={() => void save(state.suggested, [])}>Not now</Button>
-          <Button
-            variant="prominent"
-            disabled={busy || selected.length === 0}
-            onClick={() =>
-              void save(selected, effectiveSelectedDeps, {
-                ...reviewChanges(preview?.extensions ?? [], overrides),
-                downloadAll,
-              })
-            }
-          >{busy
-              ? 'Saving…'
-              : effectiveSelectedDeps.length > 0 || downloadAll
-                ? 'Download in background & continue'
-                : 'Continue'}</Button>
-        </footer>
-      </div>
-    </div>
+    </Dialog>
   );
 };

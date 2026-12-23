@@ -64,14 +64,45 @@ export function groupReview(items: readonly RegionalPreviewExtension[], override
     .map(({ group }) => group);
 }
 
-/** Ticks or unticks a whole group, as overrides. */
-export function setGroup(
+export interface ReviewFilter {
+  text: string;
+  show: 'all' | 'selected' | 'not-selected';
+  /** Empty for every repository. */
+  repository: string;
+}
+
+export const NO_FILTER: ReviewFilter = { text: '', show: 'all', repository: '' };
+
+/** What the search and the filter leave. A language finds its extensions too. */
+export function narrowReview(
+  items: readonly RegionalPreviewExtension[],
   overrides: ReviewOverrides,
-  group: ReviewGroup,
+  { text, show, repository }: ReviewFilter
+): RegionalPreviewExtension[] {
+  const wanted = text.trim().toLowerCase();
+  return items.filter(
+    (item) =>
+      (!repository || item.repositoryName === repository) &&
+      (show === 'all' || isTicked(item, overrides) === (show === 'selected')) &&
+      (!wanted ||
+        [item.name, item.repositoryName, item.language ? languageName(item.language) : ''].some((name) =>
+          name.toLowerCase().includes(wanted)
+        ))
+  );
+}
+
+/** Video platforms are ticked one by one, or by their own heading: never by "Select all". */
+export const selectable = (items: readonly RegionalPreviewExtension[]): RegionalPreviewExtension[] =>
+  items.filter((item) => !item.defaultOff);
+
+/** Ticks or unticks these, as overrides. The rest keep what they had. */
+export function setTicked(
+  overrides: ReviewOverrides,
+  items: readonly RegionalPreviewExtension[],
   ticked: boolean
 ): Map<string, boolean> {
   const next = new Map(overrides);
-  for (const item of group.items) next.set(item.internalName, ticked);
+  for (const item of items) next.set(item.internalName, ticked);
   return next;
 }
 

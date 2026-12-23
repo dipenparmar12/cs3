@@ -1,5 +1,5 @@
 /**
- * The Updates tab's tally (waiting, ignored, failed), which the tab reports up
+ * The Updates filter's tally (waiting, ignored, failed), which it reports up
  * to the Extensions screen for its badge.
  *
  * The report is an effect in the tab and a state change in the screen, so it

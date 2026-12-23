@@ -1,4 +1,23 @@
 import type { ProbeFailure } from '../../src/types/media.ts';
+
+export const refusedLink = (status: number): ProbeFailure => ({
+  status,
+  dead: true,
+  reason:
+    status === 404 || status === 410
+      ? `This link no longer exists (HTTP ${status}). It has probably expired — try another source.`
+      : `The source refused this request (HTTP ${status}). The link may have expired, or need credentials this app does not have.`,
+});
+
+/**
+ * A refusal ffprobe has already named. It asks through the app's own proxy, as
+ * the follow-up request does, so asking again only waits: ZDF abroad answered
+ * the first with 403 in 0.2 s and left the second to its 12 s limit (2026-12-23).
+ */
+export function refusedInProbe(error: string | null | undefined): ProbeFailure | null {
+  const status = /^http:\/\/127\.0\.0\.1\S*: Server returned (40[0134])\b/.exec(error ?? '')?.[1];
+  return status ? refusedLink(Number(status)) : null;
+}
 import { classifyNonMedia, nonMediaReason } from './nonMediaResponse.ts';
 
 /** Only the active probe holds the body. Playback rechecks the manifest on every load. */

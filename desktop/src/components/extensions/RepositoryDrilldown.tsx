@@ -133,7 +133,7 @@ export const RepositoryDrilldown: React.FC<{
                 icon={Download}
                 loading={working(installJob)}
                 title="Installs what this repository lists and you do not have. What you left out or uninstalled, and video platforms off by default, stay out."
-                onClick={() => actions.installMissing(row)}
+                onClick={() => actions.installRepository(row)}
               >
                 Install {missing} more
               </Button>

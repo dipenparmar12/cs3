@@ -201,7 +201,7 @@ export function repositoryState(row: InventoryRepositoryRow): {
   // What has not loaded yet has no providers to count: it is waiting, or switched off.
   const notLoaded = row.installedRepository.extensions.filter((extension) => extension.notLoaded);
   if (notLoaded.some((extension) => extension.effectivelyEnabled)) return { label: 'Getting ready', tone: 'neutral' };
-  if (notLoaded.length > 0 || row.enabledProviderCount < row.providerCount) return { label: 'Mixed', tone: 'warning' };
+  if (notLoaded.length > 0 || row.enabledProviderCount < row.providerCount) return { label: 'Some off', tone: 'neutral' };
   if (row.providerCount === 0) return { label: 'No providers', tone: 'warning' };
   return { label: 'On', tone: 'success' };
 }
