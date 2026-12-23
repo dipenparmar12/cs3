@@ -137,7 +137,7 @@ Steps are in [`docs/release/distribution.md` §2, Google Analytics](../release/d
 - [x] Unsent counts survive a restart, expire after 48 hours and are deleted when sharing is turned off.
 - [x] The relay generated for Apps Script accepts what this app sends, run in tests with Google's services replaced.
 - [x] The daily sheet's script writes every tab from what the relay passes on, run in tests with Google's services replaced (`tools/telemetry/report.test.mjs`).
-- [ ] `tsc -b` and the full suite pass (the CI workflow; here 312 of 323 test files passed, and the other 11 fail the same way without this work, on a computer without the project's packages).
+- [x] `tsc -b` and the test suite pass on Windows and Linux (CI run 51325445340, 2026-12-23: 322 of 322 test files).
 - [ ] The new counts were seen leaving the real app.
 - [ ] `node tools/telemetry/check-relay.mjs` says the deployed relay is current (needs the owner's update).
 - [ ] Realtime shows `desktop_launch` from the owner's own computer.
