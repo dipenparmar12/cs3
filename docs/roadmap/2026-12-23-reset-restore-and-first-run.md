@@ -1,6 +1,6 @@
 # Reset, backup, restore and the first run
 
-**Status:** being built 2026-12-23 on `claude/2026-12-reset-restore`, on top of `claude/2026-12-live-tv` (the TV and radio question needs that branch's setting). What is built and how it was checked is in §9.
+**Status:** built 2026-12-23, not yet run in the real app, on `claude/2026-12-reset-restore`, on top of `claude/2026-12-live-tv` (the TV and radio question needs that branch's setting). What is built and how it was checked is in §9.
 
 Asked by the owner on 2026-12-23: an option that puts the app back to how it is right after its first install, offering a backup first, also usable in development to go through onboarding again; onboarding asks about TV and radio, and about the beta version; backup and restore work but are a complex layout on a card and should be a redesigned dialog; a restore asks whether to replace or to merge, and a merge is smart: *A, B, C here and A, B, C, D, E in the backup end as A, B, C, D, E; identical records are fine as they are, different ones are merged sensibly*.
 
@@ -146,7 +146,7 @@ The region question stays first, and gets a second page instead of a longer firs
    - *Updates*: **Stable** (default) or **Beta**, with one line each. This is the existing update channel (`app_update_channel`), so the choice does what it says: the next check offers beta builds. A development build does not check for updates; the page says so and keeps the choice.
    - *Recommended tools* and *Optional content*, moved from the first page.
 
-*Not now* on either page keeps the suggested regions and leaves the other choices as they are.
+*Not now* is on the first page only: it keeps the suggested regions and leaves the other choices as they are. On the second it would throw away the regions just chosen, so there it is *Back* and *Finish*.
 
 A restore from here brings everything back: where nothing says which copy is newer, the backup speaks first. If the backup holds the regions, the first run is over.
 
@@ -168,4 +168,13 @@ A restore from here brings everything back: where nothing says which copy is new
 
 ## 9. Built and checked
 
-Filled in as each part lands.
+| Part | Where | How it was checked |
+|---|---|---|
+| Merge, undo, finishing a cut-off restore | `cs3/backup/`, `backupService.ts`, `backupSections.ts` | Tests for every rule; each rule broken on purpose once to see its test fail |
+| Reset | `storage/appReset.ts`, `storage/dataInventory.ts`, `restart.ts` | Tests on real folders, cut off after every step; a test that reads the sources for files nobody listed |
+| Back up, Restore and Reset dialogs | `src/components/backup/` | Drawn in Chromium with the real backup service on invented data: normal, first run, nothing to do, removed titles, no backups, cut off, damaged file, full disk; keyboard, light and dark, 1024×700 and 620 wide |
+| First run, second page | `regions/RegionOnboarding.tsx`, `SetupChoices.tsx` | The same way: answers kept between pages, saved once on *Finish*; earlier answers stand; restoring ends it |
+
+**Not checked:** the app itself (Electron, its packages, Windows). Worth a look there first: *Reset the app* under `bun run dev`, which has to come back by itself; the portable build's restart; a restore of a real, large library.
+
+**Known limits.** A backup made before this work has no record of what was removed, so a merge brings those titles back once. Undo keeps repositories that a restore added. A reset with several profiles leaves one file for each; they are restored one at a time, each into the profile in use.

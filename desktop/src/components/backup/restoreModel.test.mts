@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   actionLabel,
+  backupToOffer,
   buildPlan,
   changeWords,
   countsFor,
@@ -13,7 +14,7 @@ import {
   systemName,
   type RestoreChoices,
 } from './restoreModel.ts';
-import type { BackupAnalysis, BackupPartAnalysis, BackupSectionAnalysis } from '../../types/backup.ts';
+import type { BackupAnalysis, BackupOverview, BackupPartAnalysis, BackupSectionAnalysis } from '../../types/backup.ts';
 
 /**
  * The restore dialog's forecast. A preview that says "3 updated" and a restore
@@ -145,4 +146,16 @@ test('words leave out what does not happen', () => {
   assert.equal(changeWords(zero), '');
   assert.equal(systemName('win32 10.0.26100'), 'Windows');
   assert.equal(systemName('unknown'), 'another system');
+});
+
+test('a first run offers the newest backup, the list when a reset left several, and never another person\u2019s', () => {
+  const at = 10_000_000;
+  const row = (path: string, createdAt: number, reason = 'reset') => ({ path, createdAt, reason, bytes: 1 });
+  const found = (files: object[], otherProfiles = 0) => backupToOffer({ files, otherProfiles } as BackupOverview);
+  assert.equal(found([]), null);
+  assert.equal(found([row('a', at), row('b', at - 3_600_000)])?.path, 'a');
+  assert.equal(found([row('a', at), row('b', at - 900)])?.path, undefined, 'one for each profile');
+  assert.equal(found([row('a', at), row('b', at - 900)])?.file.path, 'a');
+  assert.equal(found([row('a', at, 'manual'), row('b', at - 900)])?.path, 'a');
+  assert.equal(found([row('a', at)], 1), null);
 });

@@ -57,10 +57,12 @@ export const BackupDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     }
   };
 
+  // Both returns are the same `<Dialog>` to React, so saving turns its page and does not open it again.
   if (saved?.path) {
     const { path, bytes = 0, items = 0, missing = [] } = saved;
     return (
       <Dialog
+        step="saved"
         title="Backup saved"
         icon={<Archive size={18} />}
         onClose={onClose}
@@ -80,9 +82,13 @@ export const BackupDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             {items.toLocaleString()} {items === 1 ? 'item' : 'items'}, {formatBytes(bytes)}. Read back and checked.
           </Say>
           {missing.length > 0 && (
-            <Say tone="warn">{missing.join(', ')} could not be read and {missing.length === 1 ? 'is' : 'are'} not in the file.</Say>
+            <Say tone="warn">
+              {missing.join(', ')} could not be read and {missing.length === 1 ? 'is' : 'are'} not in the file.
+            </Say>
           )}
-          {withKeys && (overview?.secrets.length ?? 0) > 0 && <p>It holds your server keys as readable text, so keep it to yourself.</p>}
+          {withKeys && (overview?.secrets.length ?? 0) > 0 && (
+            <p>It holds your server keys as readable text, so keep it to yourself.</p>
+          )}
         </div>
       </Dialog>
     );
@@ -90,6 +96,7 @@ export const BackupDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
   return (
     <Dialog
+      step="choose"
       title="Back up"
       description={
         overview?.profileName

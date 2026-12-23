@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `17:52` **feat(onboarding)** : The first run has a second page: Live TV and radio on or off, Stable or Beta updates, then tools and optional content. "Restore a backup" stands on the first page, and a backup found on this computer is offered at its top.
+- `17:52` **feat(ui)** : `Dialog` takes a `step`, so one with several pages turns them without opening again.
 - `17:46` **feat(settings)** : Back up and Restore open as dialogs. Restore lists the backups on this computer, asks Merge or Replace, and shows what changes, with names, before anything does; settings that differ are one question, and what you removed can be brought back.
 - `17:40` **feat(settings)** : Reset the app (Settings → Storage): back to the first start, after a backup of every profile. Downloads and backups stay; a reset cut off at any step ends as it was or fresh, never in between.
 - `17:40` **fix(app)** : Restart now closes in the usual order, so what a restore just wrote is on disk; it also works for the portable build, the AppImage and `bun run dev`.

@@ -53,10 +53,10 @@
 .care-file > svg { flex: none; color: var(--text-subtle); }
 
 /* Merge or Replace: two sentences to compare, so the cards are wide and read from the left. */
-.care .choice-cards:not(.choice-cards--compact) { display: grid; grid-template-columns: 1fr 1fr; }
-.care .choice-cards:not(.choice-cards--compact) .choice-card { display: grid; grid-template-columns: auto 1fr; justify-items: start; align-content: start; align-items: center; gap: 0.3rem 0.5rem; padding: 0.75rem 0.85rem; text-align: left; }
-.care .choice-cards:not(.choice-cards--compact) .choice-card__label { font-size: 0.9rem; }
-.care .choice-cards:not(.choice-cards--compact) .choice-card__hint { grid-column: 1 / -1; color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; }
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) { display: grid; grid-template-columns: 1fr 1fr; }
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) .choice-card { display: grid; grid-template-columns: auto 1fr; justify-items: start; align-content: start; align-items: center; gap: 0.3rem 0.5rem; padding: 0.75rem 0.85rem; text-align: left; }
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) .choice-card__label { font-size: 0.9rem; }
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) .choice-card__hint { grid-column: 1 / -1; color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; }
 
 /* One line for each thing that changes: what, how much, and a few names. */
 .care-changes { list-style: none; margin: 0 0 0.5rem; padding: 0; }
@@ -68,7 +68,7 @@
 .care-questions li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.75rem; }
 
 @media (max-width: 620px) {
-  .care .choice-cards:not(.choice-cards--compact) { grid-template-columns: 1fr; }
+  :is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) { grid-template-columns: 1fr; }
   .care-changes li { grid-template-columns: 1fr; gap: 0.1rem; }
   .care-sides { grid-template-columns: 1fr; }
 }

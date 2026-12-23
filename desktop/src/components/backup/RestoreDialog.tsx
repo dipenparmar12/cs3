@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Archive, ChevronDown, ChevronLeft, ChevronRight, FolderOpen, GitMerge, Loader2, Replace, RotateCw, Undo2 } from 'lucide-react';
-import type { BackupAnalysis, BackupFileInfo, BackupOverview, RestoreSummary } from '../../types/backup';
+import type { BackupAnalysis, BackupFileInfo, BackupOverview, BackupSectionAnalysis, RestoreSummary } from '../../types/backup';
 import { backupClient } from '../../utils/backupClient';
 import { describeError } from '../../utils/errors';
 import { formatBytes } from '../../utils/format';
@@ -57,6 +57,7 @@ export const RestoreDialog: React.FC<{
   const [summary, setSummary] = useState<{ result: RestoreSummary; undone: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(file ? 'Reading the backup…' : null);
   const [error, setError] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
 
   const work = useCallback(async (words: string, run: () => Promise<void>) => {
     setBusy(words);
@@ -114,9 +115,10 @@ export const RestoreDialog: React.FC<{
   const undo = () => work('Putting back what was here…', async () => finished(await backupClient.undo(), true));
   const finish = () => work('Finishing the restore…', async () => finished(await backupClient.finish()));
 
+  // Each page returns the same `<Dialog>`, so moving between them turns its page and does not open it again.
   if (busy) {
     return (
-      <Dialog title="Restore a backup" icon={<Archive size={18} />} size="lg" onClose={onClose} dismissable={false}>
+      <Dialog step="busy" title="Restore a backup" icon={<Archive size={18} />} size="lg" onClose={onClose} dismissable={false}>
         <div className="care-busy" role="status">
           <Loader2 size={18} className="spin" />
           {busy}
@@ -124,47 +126,54 @@ export const RestoreDialog: React.FC<{
       </Dialog>
     );
   }
-  if (summary) return <Result {...summary} error={error} onUndo={() => void undo()} onClose={onClose} />;
-  if (analysis && choices) {
-    return (
-      <Review
-        analysis={analysis}
-        choices={choices}
-        setChoices={setChoices}
-        firstRun={firstRun}
-        error={error}
-        onBack={() => {
-          setAnalysis(null);
-          setError(null);
-        }}
-        onRestore={() => void restore()}
-        onClose={onClose}
-      />
-    );
+  if (summary) {
+    return resultPage({
+      ...summary,
+      error,
+      restarting,
+      onUndo: () => void undo(),
+      onRestart: () => {
+        setRestarting(true);
+        void window.cloudstream?.relaunchApp();
+      },
+      onClose,
+    });
   }
-  return (
-    <Choose
-      overview={overview}
-      firstRun={firstRun}
-      error={error}
-      onChoose={(path) => void look(path)}
-      onUndo={() => void undo()}
-      onFinish={() => void finish()}
-      onLeave={() =>
-        void work('', async () => {
-          await backupClient.dismissInterrupted();
-          const answer = await backupClient.overview();
-          if (answer?.overview) setOverview(answer.overview);
-        })
-      }
-      onClose={onClose}
-    />
-  );
+  if (analysis && choices) {
+    return reviewPage({
+      analysis,
+      choices,
+      setChoices,
+      firstRun,
+      error,
+      onBack: () => {
+        setAnalysis(null);
+        setError(null);
+      },
+      onRestore: () => void restore(),
+      onClose,
+    });
+  }
+  return choosePage({
+    overview,
+    firstRun,
+    error,
+    onChoose: (path) => void look(path),
+    onUndo: () => void undo(),
+    onFinish: () => void finish(),
+    onLeave: () =>
+      void work('One moment…', async () => {
+        await backupClient.dismissInterrupted();
+        const answer = await backupClient.overview();
+        if (answer?.overview) setOverview(answer.overview);
+      }),
+    onClose,
+  });
 };
 
 // --- which backup ------------------------------------------------------------
 
-const Choose: React.FC<{
+interface ChoosePage {
   overview: BackupOverview | null;
   firstRun: boolean;
   error: string | null;
@@ -173,10 +182,13 @@ const Choose: React.FC<{
   onFinish: () => void;
   onLeave: () => void;
   onClose: () => void;
-}> = ({ overview, firstRun, error, onChoose, onUndo, onFinish, onLeave, onClose }) => {
+}
+
+function choosePage({ overview, firstRun, error, onChoose, onUndo, onFinish, onLeave, onClose }: ChoosePage): React.ReactElement {
   const cut = overview?.interrupted;
   return (
     <Dialog
+      step="choose"
       title="Restore a backup"
       description="Choose one. You see what it would change before anything does."
       icon={<Archive size={18} />}
@@ -234,6 +246,9 @@ const Choose: React.FC<{
           ) : (
             <section>
               <h4 className="care-title">On this computer</h4>
+              {new Set(overview.files.map((file) => file.profileName ?? '')).size > 1 && (
+                <p>Each file holds one profile, and is restored into the profile you are using now.</p>
+              )}
               <ul className="care-files">
                 {overview.files.map((file) => (
                   <li key={file.path}>
@@ -246,7 +261,7 @@ const Choose: React.FC<{
       </div>
     </Dialog>
   );
-};
+}
 
 const FileRow: React.FC<{ file: BackupFileInfo; onChoose: () => void }> = ({ file, onChoose }) => (
   <Button variant="ambient" className="care-file" onClick={onChoose} title={file.path}>
@@ -270,7 +285,7 @@ const FileRow: React.FC<{ file: BackupFileInfo; onChoose: () => void }> = ({ fil
 
 // --- what happens ------------------------------------------------------------
 
-const Review: React.FC<{
+interface ReviewPage {
   analysis: BackupAnalysis;
   choices: RestoreChoices;
   setChoices: (next: RestoreChoices) => void;
@@ -279,16 +294,17 @@ const Review: React.FC<{
   onBack: () => void;
   onRestore: () => void;
   onClose: () => void;
-}> = ({ analysis, choices, setChoices, firstRun, error, onBack, onRestore, onClose }) => {
-  const [detail, setDetail] = useState(false);
-  const found = useMemo(() => preview(analysis, choices), [analysis, choices]);
+}
+
+function reviewPage({ analysis, choices, setChoices, firstRun, error, onBack, onRestore, onClose }: ReviewPage): React.ReactElement {
+  const found = preview(analysis, choices);
   const removed = removedHere(analysis, choices);
   const skipped = analysis.sections.filter((section) => !isRestorable(section) && section.status !== 'exportOnly');
   const rows = offered(analysis, choices.mode);
-  const chosen = rows.filter((row) => choices.selected.has(row.id)).length;
   const replacing = choices.mode === 'replace';
   return (
     <Dialog
+      step="review"
       title={`Restore from ${when(analysis.createdAt)}`}
       description={[
         analysis.profileName && `Profile “${analysis.profileName}”`,
@@ -301,11 +317,10 @@ const Review: React.FC<{
       size="lg"
       onClose={onClose}
       onEscape={onBack}
-      initialFocus=".care-back"
       footer={
         <DialogActions
           start={
-            <Button className="care-back" variant="ambient" icon={ChevronLeft} onClick={onBack}>
+            <Button variant="ambient" icon={ChevronLeft} onClick={onBack}>
               Other backups
             </Button>
           }
@@ -374,7 +389,7 @@ const Review: React.FC<{
             <>
               <p className="care-sum">
                 {changeWords(found.total)}
-                {found.total.same > 0 && `. ${found.total.same.toLocaleString()} more are the same here already`}.
+                {found.total.same > 0 && `. ${found.total.same === 1 ? '1 more is' : `${found.total.same.toLocaleString()} more are`} the same here already`}.
               </p>
               <ul className="care-changes">
                 {found.lines.map((line) => (
@@ -391,28 +406,7 @@ const Review: React.FC<{
           )}
         </section>
 
-        <div>
-          <Button
-            className="care-more"
-            variant="ambient"
-            size="compact"
-            icon={detail ? ChevronDown : ChevronRight}
-            aria-expanded={detail}
-            onClick={() => setDetail(!detail)}
-          >
-            Choose what to restore ({chosen} of {rows.length})
-          </Button>
-          {detail && (
-            <CategoryPicker
-              rows={rows.map((section) => ({
-                ...section,
-                meta: changeWords(countsFor(section, choices)) || (section.backupCount ? 'already here' : 'empty in the backup'),
-              }))}
-              selected={choices.selected}
-              onChange={(selected) => setChoices({ ...choices, selected })}
-            />
-          )}
-        </div>
+        <Categories rows={rows} choices={choices} setChoices={setChoices} />
         {skipped.length > 0 && (
           <p>
             Left out:{' '}
@@ -422,6 +416,39 @@ const Review: React.FC<{
         <p>What is here now is saved first, so you can undo this.</p>
       </div>
     </Dialog>
+  );
+}
+
+/** Leaving something out: one press away, because most people restore everything. */
+const Categories: React.FC<{
+  rows: BackupSectionAnalysis[];
+  choices: RestoreChoices;
+  setChoices: (next: RestoreChoices) => void;
+}> = ({ rows, choices, setChoices }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <Button
+        className="care-more"
+        variant="ambient"
+        size="compact"
+        icon={open ? ChevronDown : ChevronRight}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        Choose what to restore ({rows.filter((row) => choices.selected.has(row.id)).length} of {rows.length})
+      </Button>
+      {open && (
+        <CategoryPicker
+          rows={rows.map((section) => ({
+            ...section,
+            meta: changeWords(countsFor(section, choices)) || (section.backupCount ? 'already here' : 'empty in the backup'),
+          }))}
+          selected={choices.selected}
+          onChange={(selected) => setChoices({ ...choices, selected })}
+        />
+      )}
+    </div>
   );
 };
 
@@ -487,20 +514,24 @@ const Questions: React.FC<{
 
 // --- afterwards --------------------------------------------------------------
 
-const Result: React.FC<{
+interface ResultPage {
   result: RestoreSummary;
   undone: boolean;
   error: string | null;
+  restarting: boolean;
   onUndo: () => void;
+  onRestart: () => void;
   onClose: () => void;
-}> = ({ result, undone, error, onUndo, onClose }) => {
-  const [restarting, setRestarting] = useState(false);
+}
+
+function resultPage({ result, undone, error, restarting, onUndo, onRestart, onClose }: ResultPage): React.ReactElement {
   const broken = result.sections.filter((row) => row.status === 'failed');
   const failures = result.sections.flatMap((row) => row.failed.map((failure) => ({ ...failure, section: row.label })));
   const notes = result.sections.flatMap((row) => row.notes);
   const words = changeWords(totalsOf(result));
   return (
     <Dialog
+      step={undone ? 'undone' : 'result'}
       title={undone ? 'Put back as it was' : broken.length || failures.length ? 'Restored, with exceptions' : 'Restored'}
       icon={<Archive size={18} />}
       size="lg"
@@ -524,10 +555,7 @@ const Result: React.FC<{
               variant="prominent"
               icon={RotateCw}
               loading={restarting}
-              onClick={() => {
-                setRestarting(true);
-                void window.cloudstream?.relaunchApp();
-              }}
+              onClick={onRestart}
             >
               Restart now
             </Button>
@@ -576,4 +604,4 @@ const Result: React.FC<{
       </div>
     </Dialog>
   );
-};
+}

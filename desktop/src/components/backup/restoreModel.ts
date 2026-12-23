@@ -2,6 +2,7 @@ import type {
   BackupAnalysis,
   BackupFileInfo,
   BackupGroup,
+  BackupOverview,
   BackupSectionAnalysis,
   ChangeCounts,
   ConflictItem,
@@ -168,6 +169,20 @@ export function reasonWords(reason: BackupFileInfo['reason']): string {
   if (reason === 'reset') return 'Before a reset';
   if (reason === 'erase') return 'Before erasing data';
   return 'Saved by you';
+}
+
+/**
+ * The backup a first run offers: the newest one, unless other profiles use this
+ * app too, when it could be somebody else's.
+ *
+ * A reset with several profiles leaves one file for each; then there is a
+ * choice to make, and `path` is left out so that the list opens instead.
+ */
+export function backupToOffer(overview: BackupOverview): { file: BackupFileInfo; path?: string } | null {
+  const [file] = overview.files;
+  if (!file || overview.otherProfiles > 0) return null;
+  const together = overview.files.filter((other) => other.reason === file.reason && file.createdAt - other.createdAt < 2 * 60_000);
+  return together.length > 1 ? { file } : { file, path: file.path };
 }
 
 /** `win32 10.0.26100` as people call it. */
