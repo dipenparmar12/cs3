@@ -177,4 +177,6 @@ A restore from here brings everything back: where nothing says which copy is new
 
 **Not checked:** the app itself (Electron, its packages, Windows). Worth a look there first: *Reset the app* under `bun run dev`, which has to come back by itself; the portable build's restart; a restore of a real, large library.
 
+**Found in the packaged app (19:30).** Restore, then *Restart now*: the queue of extensions lived in memory and went with the restart, 1 of 65 stayed. It is stored now, and the next launch goes on with it; what failed or was stopped does not come back.
+
 **Known limits.** A backup made before this work has no record of what was removed, so a merge brings those titles back once. Undo keeps repositories that a restore added. A reset with several profiles leaves one file for each; they are restored one at a time, each into the profile in use.

@@ -57,7 +57,8 @@ import {
   sanitizeStoredVolume,
   type StartVolume,
 } from '../src/components/player/startVolume.ts';
-import { createBackupSections } from './cs3/backupSections.ts';
+import { createBackupSections, restoreExtensions } from './cs3/backupSections.ts';
+import { RestoredExtensions } from './cs3/backup/restoredExtensions.ts';
 import type {
   BackupOverview,
   BackupSaveRequest,
@@ -972,6 +973,14 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
     }
   },
 });
+
+/** A restore's extensions: queued like any other install, and gone on with after a restart. */
+const restoredExtensions = new RestoredExtensions({ store: datastore, queue: extensionJobs });
+const restoreTarget = {
+  plugins: pluginManager,
+  enqueueExtensionJobs: (requests: ExtensionJobRequest[]) => restoredExtensions.queue(requests),
+  isAdultAllowed: () => bootstrap.isAdultAllowed(),
+};
 
 const titleOutcomes = new TitleOutcomeStore(datastore);
 
@@ -2764,6 +2773,15 @@ app.whenReady().then(async () => {
   });
 
   background.add({
+    id: 'restored-extensions',
+    label: 'Installing the extensions of your backup',
+    priority: 60,
+    delayMs: 3_000,
+    lane: 'catalogue',
+    run: () => restoredExtensions.resume(async (rows) => (await restoreExtensions(restoreTarget, rows)).unanswered),
+  });
+
+  background.add({
     id: 'torrent-engine',
     label: 'Starting the torrent client',
     priority: 40,
@@ -2890,6 +2908,8 @@ async function shutdownServices(): Promise<void> {
   batchDownloader.dispose();
   extensionUpdater.stop();
   // Installs already running finish or die with the sidecar; nothing new starts.
+  // What a restore was still installing is kept for the next launch.
+  restoredExtensions.hold();
   extensionJobs.cancelQueued();
   /**
    * The datastore's writes are coalesced on a 250ms timer now, so the last
@@ -8580,11 +8600,7 @@ const backupService = new BackupService(
     titleOutcomes,
     providerAnalytics,
     downloads: downloadService,
-    plugins: pluginManager,
-    enqueueExtensionJobs: (requests) => {
-      extensionJobs.enqueue(requests);
-    },
-    isAdultAllowed: () => bootstrap.isAdultAllowed(),
+    ...restoreTarget,
     indexers: contentService.getRegistry(),
     adult: bootstrap,
     removals,
