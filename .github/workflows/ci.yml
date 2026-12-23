@@ -25,12 +25,13 @@ jobs:
         working-directory: desktop
         env:
           CS3_ANALYTICS_URL: ${{ matrix.relay }}
-      - run: bunx oxlint 2>&1 | tail -40 || true
+      - run: ./node_modules/.bin/tsc -b 2>&1 | tail -40
         if: matrix.relay == ''
         working-directory: desktop
       - run: mvn -B -q -f sidecar/pom.xml package -DskipTests && ls -la sidecar/target/*.jar
         if: matrix.relay == ''
       - name: Print
+        if: always()
         run: |
           mkdir out && cp -r desktop/dist desktop/dist-electron out/
           cp sidecar/target/cs3-sidecar.jar out/ 2>/dev/null || true
