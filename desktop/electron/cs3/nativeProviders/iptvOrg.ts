@@ -63,8 +63,7 @@ import {
   type RawLogo,
   type RawStream,
 } from './iptvIndex.ts';
-import { livePage } from '../liveChannels.ts';
-import type { LivePage, LiveQuery } from '../../../src/types/live.ts';
+import type { LiveChannel } from '../../../src/types/live.ts';
 import { KeptList } from './keptList.ts';
 
 const API_BASE = 'https://iptv-org.github.io/api';
@@ -182,19 +181,25 @@ export class IptvOrgProvider implements NativeProvider {
     return matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((c) => this.toRow(c));
   }
 
-  async live(query: LiveQuery, signal: AbortSignal): Promise<LivePage> {
+  private listed: { index: ChannelRow[]; allowAdult: boolean; rows: LiveChannel[] } | null = null;
+
+  async channels(signal: AbortSignal): Promise<readonly LiveChannel[]> {
     const allowAdult = this.adultAllowed();
-    const rows = (await this.index(signal))
-      .filter((channel) => allowAdult || !channel.nsfw)
-      .map((channel) => ({
-        ...this.toRow(channel),
-        name: channel.name,
-        // The list says UK where the standard, and the system, say GB.
-        country: channel.country === 'UK' ? 'GB' : channel.country,
-        language: channel.language && languageOf(channel.language),
-        categories: channel.categories,
-      }));
-    return livePage(rows, query);
+    const index = await this.index(signal);
+    if (this.listed?.index !== index || this.listed.allowAdult !== allowAdult) {
+      const rows = index
+        .filter((channel) => allowAdult || !channel.nsfw)
+        .map((channel) => ({
+          ...this.toRow(channel),
+          name: channel.name,
+          // The list says UK where the standard, and the system, say GB.
+          country: channel.country === 'UK' ? 'GB' : channel.country,
+          language: channel.language && languageOf(channel.language),
+          categories: channel.categories,
+        }));
+      this.listed = { index, allowAdult, rows };
+    }
+    return this.listed.rows;
   }
 
   private toRow(channel: ChannelRow): SearchResponse {

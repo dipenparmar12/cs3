@@ -129,6 +129,8 @@ This channel is not answering.   [ Try again ]  [ Next channel ]
 
 ## 5. Beta: off until you say yes (2026-12-23)
 
+> Later the same day the owner asked for it to be on from the start: see [the spec](./2026-12-23-live-tv-scroll-search-regions.md) §3.1. An answer of no still stands.
+
 It works as a prototype and is not called finished. So nobody gets it without choosing it.
 
 | State | Sidebar | Search | Settings |

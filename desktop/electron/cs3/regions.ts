@@ -32,6 +32,8 @@ export interface Region {
   label: string;
   /** ISO 639-1 codes the region's content is in. */
   languages: string[];
+  /** ISO 3166 codes of the countries its name means, for channels and stations, which have a country. */
+  countries?: string[];
 }
 
 export const REGIONS: Region[] = [
@@ -40,20 +42,22 @@ export const REGIONS: Region[] = [
     id: 'IN',
     label: 'India',
     languages: ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'gu', 'mr', 'pa', 'ur', 'or', 'as', 'ne', 'si'],
+    countries: ['IN'],
   },
-  { id: 'SEA', label: 'Southeast Asia', languages: ['id', 'ms', 'th', 'vi', 'tl', 'fil', 'my', 'km'] },
-  { id: 'CN', label: 'China & Chinese-speaking', languages: ['zh'] },
-  { id: 'JP', label: 'Japan', languages: ['ja'] },
-  { id: 'KR', label: 'Korea', languages: ['ko'] },
+  { id: 'SEA', label: 'Southeast Asia', languages: ['id', 'ms', 'th', 'vi', 'tl', 'fil', 'my', 'km'], countries: ['ID', 'MY', 'TH', 'VN', 'PH', 'SG', 'MM', 'KH', 'LA', 'BN'] },
+  { id: 'CN', label: 'China & Chinese-speaking', languages: ['zh'], countries: ['CN', 'TW', 'HK', 'MO'] },
+  { id: 'JP', label: 'Japan', languages: ['ja'], countries: ['JP'] },
+  { id: 'KR', label: 'Korea', languages: ['ko'], countries: ['KR'] },
   {
     id: 'EU',
     label: 'Europe',
     languages: ['de', 'fr', 'it', 'es', 'pt', 'nl', 'pl', 'ru', 'uk-ua', 'sv', 'no', 'da', 'fi', 'cs', 'el', 'ro', 'hu'],
+    countries: ['DE', 'FR', 'IT', 'ES', 'PT', 'GB', 'IE', 'NL', 'BE', 'LU', 'AT', 'CH', 'PL', 'RU', 'UA', 'SE', 'NO', 'DK', 'FI', 'IS', 'CZ', 'SK', 'GR', 'RO', 'HU', 'BG', 'RS', 'HR', 'SI', 'BA', 'MK', 'AL', 'EE', 'LV', 'LT', 'CY', 'MT'],
   },
-  { id: 'NA', label: 'North America', languages: ['en', 'es', 'fr'] },
-  { id: 'LATAM', label: 'Latin & South America', languages: ['es', 'pt'] },
-  { id: 'ME', label: 'Middle East & Turkey', languages: ['ar', 'tr', 'fa', 'he', 'ku', 'az'] },
-  { id: 'AF', label: 'Africa', languages: ['sw', 'am', 'ha', 'yo', 'zu', 'af', 'ar', 'fr'] },
+  { id: 'NA', label: 'North America', languages: ['en', 'es', 'fr'], countries: ['US', 'CA'] },
+  { id: 'LATAM', label: 'Latin & South America', languages: ['es', 'pt'], countries: ['MX', 'BR', 'AR', 'CO', 'CL', 'PE', 'VE', 'EC', 'BO', 'PY', 'UY', 'CR', 'PA', 'GT', 'HN', 'SV', 'NI', 'DO', 'CU', 'PR'] },
+  { id: 'ME', label: 'Middle East & Turkey', languages: ['ar', 'tr', 'fa', 'he', 'ku', 'az'], countries: ['TR', 'SA', 'AE', 'EG', 'IR', 'IL', 'IQ', 'SY', 'LB', 'JO', 'KW', 'QA', 'BH', 'OM', 'YE', 'AZ', 'PS'] },
+  { id: 'AF', label: 'Africa', languages: ['sw', 'am', 'ha', 'yo', 'zu', 'af', 'ar', 'fr'], countries: ['NG', 'KE', 'ZA', 'ET', 'GH', 'TZ', 'UG', 'SN', 'CI', 'CM', 'CD', 'RW', 'MA', 'DZ', 'TN', 'LY', 'SD'] },
   { id: 'ALL', label: 'All regions', languages: [] },
 ];
 
@@ -339,6 +343,33 @@ export function affectedByRemoval<R extends RegionalRepository>(
   return installed.filter((repo) => matchRepository(repo, before) && !matchRepository(repo, after));
 }
 
+/** The region a computer's country is offered. */
+const BY_COUNTRY: Record<string, RegionId> = {
+  in: 'IN', pk: 'IN', bd: 'IN', lk: 'IN', np: 'IN',
+  id: 'SEA', my: 'SEA', th: 'SEA', vn: 'SEA', ph: 'SEA', sg: 'SEA',
+  cn: 'CN', tw: 'CN', hk: 'CN', jp: 'JP', kr: 'KR',
+  us: 'NA', ca: 'NA', mx: 'LATAM', br: 'LATAM', ar: 'LATAM', co: 'LATAM', cl: 'LATAM', pe: 'LATAM',
+  tr: 'ME', sa: 'ME', ae: 'ME', eg: 'ME', ir: 'ME', il: 'ME', iq: 'ME',
+  ng: 'AF', ke: 'AF', za: 'AF', et: 'AF', gh: 'AF',
+};
+
+/**
+ * The countries whose channels a selection opens on.
+ *
+ * A region is wider than what somebody watches: *Europe* on a German computer
+ * is Germany first. So each region stands for the computer's own country when
+ * that lies in it, and for all its countries when it does not (*India* on a
+ * computer set to the United States is India). Global and All name no country,
+ * which leaves the computer's.
+ */
+export function liveCountries(selection: readonly RegionId[], computer: string): string[] {
+  const home = computer.toUpperCase();
+  const chosen = REGIONS.filter((region) => selection.includes(region.id) && region.countries).flatMap((region) =>
+    region.countries!.includes(home) || BY_COUNTRY[computer.toLowerCase()] === region.id ? [home] : region.countries!
+  );
+  return chosen.length > 0 ? [...new Set(chosen)] : home ? [home] : [];
+}
+
 /**
  * The selection to offer before the viewer has made one, from the system
  * locale: `en-IN` → India + Global, `id-ID` → Southeast Asia + Global. The
@@ -348,15 +379,7 @@ export function suggestRegions(locale: string | undefined): RegionId[] {
   const [language = '', country = ''] = String(locale ?? '')
     .toLowerCase()
     .split(/[-_]/);
-  const byCountry: Record<string, RegionId> = {
-    in: 'IN', pk: 'IN', bd: 'IN', lk: 'IN', np: 'IN',
-    id: 'SEA', my: 'SEA', th: 'SEA', vn: 'SEA', ph: 'SEA', sg: 'SEA',
-    cn: 'CN', tw: 'CN', hk: 'CN', jp: 'JP', kr: 'KR',
-    us: 'NA', ca: 'NA', mx: 'LATAM', br: 'LATAM', ar: 'LATAM', co: 'LATAM', cl: 'LATAM', pe: 'LATAM',
-    tr: 'ME', sa: 'ME', ae: 'ME', eg: 'ME', ir: 'ME', il: 'ME', iq: 'ME',
-    ng: 'AF', ke: 'AF', za: 'AF', et: 'AF', gh: 'AF',
-  };
-  let region: RegionId | undefined = byCountry[country];
+  let region: RegionId | undefined = BY_COUNTRY[country];
   if (!region && language && language !== 'en') {
     region = REGIONS.find((r) => r.id !== 'NA' && r.id !== 'GLOBAL' && r.languages.includes(language))?.id;
   }

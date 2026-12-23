@@ -6,6 +6,11 @@ import { EMERGENCY_BLUR_KEY_LABEL } from '../utils/emergencyBlur';
 import { setAdultVisualBlurred, useAdultMode } from '../utils/useAdultMode';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { SearchScopePicker } from './SearchScopePicker';
+import { LiveScopeChoice, LiveSearchBar } from './live/LiveSearchBar';
+import { LIVE_CHIPS, livePlaceholder, scopeOf, type LiveScope } from './live/liveSearch';
+import { useLiveSuggestions } from './live/useLiveSuggestions';
+import { useLiveBeta } from '../utils/useLiveBeta';
+import type { LiveChannel, LiveKind } from '../types/live';
 import { useSessionPick } from './search/useSessionPick';
 import { describePick, setSessionPick } from './search/sessionSources';
 import type {
@@ -17,7 +22,7 @@ import type {
   SearchSuggestion,
 } from '../types/api';
 import { SearchSuggestions } from './SearchSuggestions';
-import { blockOrder, suggestionRows, type SuggestionRow } from '../utils/suggestionLayout';
+import { blockOrder, suggestionRows, type SuggestionRow, type SuggestionRowKind } from '../utils/suggestionLayout';
 import { categoryPlaceholder, categoryScope, SEARCH_CATEGORIES, wantsEntities, wantsTitles, wantsTrailers } from '../utils/searchCategories';
 import { useSessionState } from '../utils/useSessionState';
 import type { SavedSearchSummary } from '../../electron/savedSearches';
@@ -82,6 +87,12 @@ interface NavbarProps {
    * discovers promotional videos directly.
    */
   onSearchTrailers?: (query: string, categories: SearchCategory[]) => void;
+  /** The Live screen is open: the box and the scope are that screen's. */
+  live?: boolean;
+  /** Enter with the TV channels or Radio chip: opens the Live screen on that search. */
+  onSearchLive: (text: string, scope: LiveScope) => void;
+  /** A channel picked from the dropdown; `list` is what next and previous move through. */
+  onPlayChannel: (channel: LiveChannel, list: LiveChannel[]) => void;
 }
 
 /**
@@ -124,6 +135,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenEntity,
   onSearchPeople,
   onSearchTrailers,
+  live = false,
+  onSearchLive,
+  onPlayChannel,
 }) => {
   const isDeveloper = useIsDeveloper();
   const [query, setQuery] = useState('');
@@ -177,6 +191,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   /** The category chips. Kept for the session, so a search for directors stays one until changed. */
   const [categories, setCategories] = useSessionState<SearchCategory[]>('navbar.searchCategories', []);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  /** TV channels and Radio: with one of them on, the box searches those and no titles. */
+  const [liveOn] = useLiveBeta();
+  const [chosenKinds, setLiveKinds] = useSessionState<LiveKind[]>('navbar.liveKinds', []);
+  const liveKinds = useMemo(() => (liveOn ? chosenKinds : []), [liveOn, chosenKinds]);
+  const forLive = liveKinds.length > 0;
+  const liveRows = useLiveSuggestions(live ? '' : query, liveKinds);
 
   const [saved, setSaved] = useState<SavedSearchSummary[]>([]);
 
@@ -253,7 +273,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const activeScope = useRef('');
 
   useEffect(() => {
-    const trimmed = query.trim();
+    const trimmed = forLive ? '' : query.trim();
     activeQuery.current = trimmed;
     activeScope.current = categoryScope(categories);
 
@@ -288,7 +308,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     }, SUGGEST_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [query, categories]);
+  }, [query, categories, forLive]);
 
   /**
    * Catalogues landing behind the instant answer.
@@ -308,7 +328,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   // A fresh query means the previous highlight points at a different row.
-  useEffect(() => setHighlightedKey(null), [query, categories]);
+  useEffect(() => setHighlightedKey(null), [query, categories, liveKinds]);
 
   const runSearch = useCallback(
     (text: string, exact?: ExactMedia) => {
@@ -380,6 +400,12 @@ export const Navbar: React.FC<NavbarProps> = ({
     (text: string) => {
       const trimmed = text.trim();
       if (!trimmed) return;
+      if (forLive) {
+        setSuggestOpen(false);
+        setHighlightedKey(null);
+        onSearchLive(trimmed, scopeOf(liveKinds));
+        return;
+      }
       if (wantsTrailers(categories) && onSearchTrailers) {
         setSuggestOpen(false);
         setHighlightedKey(null);
@@ -396,20 +422,30 @@ export const Navbar: React.FC<NavbarProps> = ({
       inputRef.current?.blur();
       onSearchPeople(trimmed, categories);
     },
-    [categories, onSearchPeople, onSearchTrailers, runSearch]
+    [categories, forLive, liveKinds, onSearchLive, onSearchPeople, onSearchTrailers, runSearch]
   );
+
+  const pickChannel = (channel: LiveChannel) => {
+    setSuggestOpen(false);
+    setHighlightedKey(null);
+    inputRef.current?.blur();
+    onPlayChannel(channel, liveRows.channels);
+  };
 
   // Without a handler there is nowhere to open a person, so none are offered.
   const visibleEntities = onOpenEntity && wantsEntities(categories) ? entities : [];
   const historyFirst = trimmedQuery.length < SUGGEST_MIN_LENGTH;
-  const order = blockOrder(historyFirst);
+  const order = useMemo<SuggestionRowKind[]>(() => (forLive ? ['channel'] : blockOrder(historyFirst)), [forLive, historyFirst]);
   const orderedRows = suggestionRows(order, {
     history: displayHistory.length,
     entity: visibleEntities.length,
     suggestion: visibleSuggestions.length,
+    channel: liveRows.channels.length,
   });
   const keyOf = (row: SuggestionRow): string =>
-    row.kind === 'entity'
+    row.kind === 'channel'
+      ? `c:${liveRows.channels[row.index]?.url}`
+      : row.kind === 'entity'
       ? `e:${visibleEntities[row.index]?.id}`
       : row.kind === 'suggestion'
         ? `s:${visibleSuggestions[row.index]?.url}|${visibleSuggestions[row.index]?.title}`
@@ -458,7 +494,9 @@ export const Navbar: React.FC<NavbarProps> = ({
       if (row) {
         // Enter on a highlighted row is the same commitment as clicking it, so
         // it carries the same identity rather than degrading to a text search.
-        if (row.kind === 'suggestion') {
+        if (row.kind === 'channel') {
+          pickChannel(liveRows.channels[row.index]);
+        } else if (row.kind === 'suggestion') {
           pickSuggestion(visibleSuggestions[row.index]);
         } else if (row.kind === 'entity') {
           pickEntity(visibleEntities[row.index]);
@@ -511,7 +549,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className={`navbar${incognito ? ' navbar--incognito' : ''}`}>
       {/* Search Input Bar */}
-      <div className="search-bar">
+      {live ? <LiveSearchBar /> : <div className="search-bar">
         {isSearching ? (
           <Loader2 size={18} className="search-icon spin" style={{ color: 'var(--accent-light)' }} />
         ) : (
@@ -522,7 +560,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           type="text"
           className="search-input"
           placeholder={
-            categoryPlaceholder(categories) ??
+            (forLive ? livePlaceholder(scopeOf(liveKinds)) : categoryPlaceholder(categories)) ??
             (incognito ? "Search — incognito, searches aren't saved" : 'Search titles, people, or paste a link')
           }
           aria-label="Search movies, shows and anime"
@@ -540,6 +578,19 @@ export const Navbar: React.FC<NavbarProps> = ({
         />
 
         {/* The chips in force, said where the search is typed, so a filter is never invisible. */}
+        {forLive && (
+          <button
+            type="button"
+            className="search-bar__scope"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setLiveKinds([])}
+            title="Searching live channels. Click to search titles."
+            aria-label={`Searching ${LIVE_CHIPS.filter((c) => liveKinds.includes(c.kind)).map((c) => c.label).join(', ')}. Clear`}
+          >
+            {LIVE_CHIPS.filter((c) => liveKinds.includes(c.kind)).map((c) => c.label).join(' · ')}
+            <X size={12} aria-hidden />
+          </button>
+        )}
         {categories.length > 0 && (
           <button
             type="button"
@@ -622,7 +673,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           categories={categories}
           onCategoriesChange={setCategories}
           chipsEnabled={Boolean(onOpenEntity)}
-          loading={suggestLoading}
+          loading={forLive ? liveRows.loading : suggestLoading}
+          liveKinds={liveOn ? liveKinds : null}
+          onLiveKindsChange={setLiveKinds}
+          channels={liveRows.channels}
+          onPickChannel={pickChannel}
           highlightedIndex={highlightedIndex}
           onHighlight={setHighlightedIndex}
           onPickSuggestion={pickSuggestion}
@@ -657,13 +712,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             setSaved([]);
           }}
         />
-      </div>
+      </div>}
 
       {/* Right-side navigation controls */}
       <div className="navbar__actions">
         {/* Sources picked with "Search with" for this run of the app only.
             Shown here so the saved scope's label never hides a narrower search. */}
-        {sessionPick && (
+        {sessionPick && !live && (
           <span className="session-pick" title={`Searches use only: ${sessionPick.join(', ')}. Resets when CS3 restarts.`}>
             <span className="session-pick__label">Searching {describePick(sessionPick)}</span>
             <button
@@ -678,7 +733,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         {/* Source Scope Selector */}
-        <SearchScopePicker onScopeChange={onScopeChange} />
+        {live ? <LiveScopeChoice /> : <SearchScopePicker onScopeChange={onScopeChange} />}
 
         {/* Subtle divider between search-scoping and session/profile controls */}
         <div className="navbar__divider" aria-hidden="true" />

@@ -39,11 +39,11 @@ import { useSearchSessions } from './components/search/useSearchSessions';
 import { findSameSearch, keptNotice, sameQuery, shouldKeep } from './components/search/searchSessions';
 import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
-import { LiveBetaNotice } from './components/live/LiveBeta';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
 import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './components/search/sessionSources';
 import type { LiveChannel } from './types/live';
+import { setLiveSearch, type LiveScope } from './components/live/liveSearch';
 import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
@@ -1448,6 +1448,17 @@ export const App: React.FC = () => {
     [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]
   );
 
+  /** Enter with the TV channels or Radio chip: the Live screen, on that search. */
+  const handleSearchLive = useCallback(
+    (text: string, scope: LiveScope) => {
+      setLiveSearch({ text, scope });
+      resetScreen('live');
+      switchTab('live');
+      scrollAfterPaint(0);
+    },
+    [resetScreen, switchTab, scrollAfterPaint]
+  );
+
   const hasSearchResults = Boolean(
     (search && (search.results.length > 0 || !search.done)) || peopleSearch || trailerSearch
   );
@@ -2550,6 +2561,9 @@ export const App: React.FC = () => {
           onOpenEntity={openEntity}
           onSearchPeople={(query, categories) => void handleSearchPeople(query, categories)}
           onSearchTrailers={(query, categories) => void handleSearchTrailers(query, categories)}
+          live={activeTab === 'live' && !openTorrent}
+          onSearchLive={handleSearchLive}
+          onPlayChannel={handlePlayChannel}
           // So a search started from the details page shows in the bar that
           // claims to say what is being searched.
           externalQuery={searchQuery}
@@ -2970,7 +2984,7 @@ export const App: React.FC = () => {
               )}
               {!openTorrent && activeTab === 'live' && (
                 <ErrorBoundary>
-                  <LiveView watching={playerInFront} onPlay={handlePlayChannel} />
+                  <LiveView watching={playerInFront} onPlay={handlePlayChannel} onOpenExtensions={() => switchTab('extensions')} />
                 </ErrorBoundary>
               )}
               {!openTorrent && activeTab === 'library' && (
@@ -3136,7 +3150,6 @@ export const App: React.FC = () => {
       )}
 
       <AppUpdateNotice held={playerInFront} />
-      <LiveBetaNotice held={playerInFront} onTry={() => switchTab('live')} />
 
       <DependencyProgressIndicator
         held={playerInFront}
