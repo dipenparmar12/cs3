@@ -125,7 +125,7 @@ Needed whenever `relayVersion` in `desktop/src/types/telemetry.ts` goes up, and 
    ```
    It says `The relay is up, set up and current`, or what is wrong and what to do.
 
-Every release runs the same check (job *Analytics relay*) and shows a warning on the run's page. It never stops a release.
+Every release runs the same check with `--warn` (job *Analytics relay*): it always ends well, and what is missing is a warning and a note at the foot of the run's page. It never stops a release. A build without a relay sends nothing and works the same; a build whose relay is too old loses its usage figures until the relay is updated, and then starts to count without a new build.
 
 #### Reading the figures
 

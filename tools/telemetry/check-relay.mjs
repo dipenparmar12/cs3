@@ -6,11 +6,16 @@
  *
  * Reads the address from CS3_ANALYTICS_URL when none is given. Sends no usage
  * event: it asks the relay what it is, then posts one empty batch, which the
- * relay must refuse. Exits 1 with the reason and what to do. `release.yml`
- * runs it on every build and turns a failure into a warning.
+ * relay must refuse. Exits 1 with the reason and what to do.
+ *
+ * `--warn` is for `release.yml`: the same answer as a warning and a note on the
+ * run's page, and exit 0. A build never waits for the relay. `continue-on-error`
+ * alone was not enough: the job still showed as failed, and beta run 13 was
+ * read as stopped by it (2026-12-23; the cause was a missing macOS runner).
  *
  * It cannot see Google Analytics itself. For that, open Reports > Realtime.
  */
+import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { relayVersion } from '../../desktop/src/types/telemetry.ts';
 
@@ -45,10 +50,20 @@ export async function relayProblem(address, request = fetch, expected = relayVer
   return null;
 }
 
+/** The note for the run's page (GITHUB_STEP_SUMMARY): what is missing, and that the build goes on. */
+export function relayNote(problem) {
+  return problem
+    ? `### Usage analytics: to set up\n\n${problem}\n\nThe build goes on and the app works without it. What to do: \`docs/release/distribution.md\`, section 2, *Google Analytics*.\n`
+    : `### Usage analytics: ready\n\nThe relay is up, set up and current (version ${relayVersion}).\n`;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const problem = await relayProblem(process.argv[2] ?? process.env.CS3_ANALYTICS_URL);
+  const args = process.argv.slice(2);
+  const warn = args.includes('--warn');
+  const problem = await relayProblem(args.find((arg) => !arg.startsWith('--')) ?? process.env.CS3_ANALYTICS_URL);
   // `::warning::` shows on the run's own page in GitHub Actions.
   if (problem) console.log(`${process.env.GITHUB_ACTIONS ? '::warning title=Usage analytics::' : ''}${problem}`);
   else console.log(`The relay is up, set up and current (version ${relayVersion}).`);
-  process.exitCode = problem ? 1 : 0;
+  if (warn && process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, relayNote(problem));
+  process.exitCode = problem && !warn ? 1 : 0;
 }
