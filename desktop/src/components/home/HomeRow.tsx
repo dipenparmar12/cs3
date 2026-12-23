@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import type { SearchResponse } from '../../types/api';
 import { RAIL_LIMIT } from '../../utils/homeRows';
+import { HorizontalRail } from '../ui/HorizontalRail';
 
 /**
  * One home row: a heading, a rail of its first few titles, and "Show all".
@@ -69,7 +70,7 @@ export const HomeRow: React.FC<{
         )}
       </header>
       {near ? (
-        <div className="home-rail">
+        <HorizontalRail label={title} trackClassName="home-rail" itemCount={shown.length}>
           {shown.map(renderCard)}
           {more && (
             <button
@@ -82,7 +83,7 @@ export const HomeRow: React.FC<{
               <ChevronRight size={20} aria-hidden />
             </button>
           )}
-        </div>
+        </HorizontalRail>
       ) : (
         <div className="home-rail home-rail--pending" aria-hidden />
       )}

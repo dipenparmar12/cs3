@@ -1,5 +1,7 @@
 # 03. Extension & Plugin System Architecture
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `manifest.json`, `RepositoryManager.kt`, `plugins.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 > **Scope.** This document describes the plugin system **as built on Android**. For how the same `.cs3` artifacts run on the Windows desktop port — install-time DEX→`.class` translation, a sandboxed JVM sidecar, the `android.*` and `:app` compatibility shims, and the four compatibility tiers — see [`../done/31-cs3-dropin-compatibility.md`](../../done/31-cs3-dropin-compatibility.md).
 
 ## 1. Overview of the Plugin System

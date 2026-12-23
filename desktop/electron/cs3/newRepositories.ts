@@ -1,5 +1,6 @@
 import type { OfficialRepository } from '../officialRepositories.ts';
 import type { SitePlugin } from '../../src/types/plugin.ts';
+import { providerAdultKind } from '../../src/utils/adultContent.ts';
 
 /**
  * Pure planning and normalisation helpers for dynamic community repository
@@ -66,9 +67,8 @@ export function projectUrlFromRaw(rawUrl: string): string {
   }
 }
 
-function isNsfwPlugin(plugin: SitePlugin): boolean {
-  const types = (plugin.tvTypes ?? []).map((t) => String(t).toUpperCase());
-  return types.includes('NSFW');
+function isAdultOnlyPlugin(plugin: SitePlugin): boolean {
+  return providerAdultKind(plugin.tvTypes) === 'adult';
 }
 
 export function isAdultRepository(input: {
@@ -80,9 +80,8 @@ export function isAdultRepository(input: {
   if (input.name && ADULT_NAME_RE.test(input.name)) return true;
   if (input.url && ADULT_NAME_RE.test(input.url)) return true;
   const plugins = input.plugins ?? [];
-  if (plugins.length > 0) {
-    const nsfwCount = plugins.filter(isNsfwPlugin).length;
-    if (nsfwCount > 0 && nsfwCount * 2 >= plugins.length) return true;
+  if (plugins.length > 0 && plugins.every(isAdultOnlyPlugin)) {
+    return true;
   }
   return false;
 }

@@ -177,71 +177,26 @@ export class EztvIndexer implements TorrentIndexer {
   readonly specialises = 'tv' as const;
 
   private static readonly MIRRORS = [
+    'https://eztv.yt',
     'https://eztvx.to',
     'https://eztv.re',
     'https://eztv.wf',
     'https://eztv.tf',
     'https://eztv.li',
-    'https://eztv.yt',
     'https://eztv.unblockit.click',
   ] as const;
 
+  /** By id only: its feed takes no search words, and answers any with the latest releases. */
   canHandle(query: IndexerQuery): boolean {
-    return Boolean(query.imdbId || query.query);
+    return Boolean(query.imdbId);
   }
 
   async search(query: IndexerQuery, signal: AbortSignal): Promise<RawTorrent[]> {
     const imdb = (query.imdbId ?? '').replace(/^tt/i, '');
-    const limit = Math.min(query.limit ?? 50, 100);
-
-    const terms = withEpisodeTerms(query);
 
     return tryMirrors(EztvIndexer.MIRRORS, async (base) => {
-      let torrents: EztvTorrent[] = [];
-
-      if (imdb) {
-        try {
-          const url = `${base}/api/get-torrents?imdb_id=${encodeURIComponent(imdb)}&limit=${limit}`;
-          const response = await fetchJson<EztvResponse>(url, { signal, timeoutMs: 12_000 });
-          torrents = response.torrents ?? [];
-        } catch {
-          // Fallback to text query below
-        }
-      }
-
-      // If no torrents found via IMDb or no IMDb id, attempt EZTV ezrss search
-      if (torrents.length === 0 && terms.trim()) {
-        try {
-          const rssUrl = `${base}/ezrss.xml?search=${encodeURIComponent(terms)}`;
-          const body = await fetchText(rssUrl, { signal, timeoutMs: 15_000 });
-          const doc = (await xmlParser()).parse(body);
-          const items = asArray<Record<string, unknown>>(doc?.rss?.channel?.item);
-
-          return items
-            .map((item): RawTorrent | null => {
-              const title = String(item.title ?? '').trim();
-              const magnet = typeof item.link === 'string' && item.link.startsWith('magnet:') ? item.link : (item['torrent:magnetURI'] as string | undefined);
-              const torrentUrl = typeof item.link === 'string' && !item.link.startsWith('magnet:') ? item.link : (item['torrent:fileName'] as string | undefined);
-              const infoHash = item['torrent:infoHash'] ? String(item['torrent:infoHash']).toLowerCase() : (magnet ? infoHashFromMagnet(magnet) : undefined);
-              if (!title || (!magnet && !infoHash)) return null;
-
-              return {
-                title,
-                infoHash,
-                magnet: magnet || (infoHash ? buildMagnet(infoHash, title) : undefined),
-                torrentUrl,
-                sizeBytes: parseSize(String(item['torrent:contentLength'] ?? '')),
-                seeders: parseCount(item['torrent:seeds']),
-                leechers: parseIntSafe(item['torrent:peers']),
-                publishedAt: item.pubDate ? Date.parse(String(item.pubDate)) : undefined,
-                category: 'TV',
-              };
-            })
-            .filter((r): r is RawTorrent => r !== null);
-        } catch {
-          // Fallback to JSON get-torrents return below
-        }
-      }
+      const url = `${base}/api/get-torrents?imdb_id=${encodeURIComponent(imdb)}&limit=100`;
+      const { torrents = [] } = await fetchJson<EztvResponse>(url, { signal, timeoutMs: 12_000 });
 
       return torrents
         .filter((t: EztvTorrent) => t.title && (t.hash || t.magnet_url))
@@ -256,73 +211,6 @@ export class EztvIndexer implements TorrentIndexer {
           publishedAt: t.date_released_unix ? t.date_released_unix * 1000 : undefined,
           category: 'TV',
         }));
-    });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// AnimeTosho — anime, JSON API mirroring Nyaa/AniDex with richer metadata
-// ---------------------------------------------------------------------------
-
-interface AnimeToshoItem {
-  id?: number;
-  title?: string;
-  torrent_name?: string;
-  info_hash?: string;
-  magnet_uri?: string;
-  torrent_url?: string;
-  seeders?: number;
-  leechers?: number;
-  total_size?: number;
-  timestamp?: number;
-  num_files?: number;
-}
-
-export class AnimeToshoIndexer implements TorrentIndexer {
-  readonly id = 'animetosho';
-  readonly name = 'AnimeTosho';
-  readonly specialises = 'anime' as const;
-
-  private static readonly MIRRORS = [
-    'https://feed.animetosho.org',
-    'https://animetosho.org',
-  ] as const;
-
-  canHandle(query: IndexerQuery): boolean {
-    return Boolean(query.query);
-  }
-
-  async search(query: IndexerQuery, signal: AbortSignal): Promise<RawTorrent[]> {
-    const terms = [query.query];
-    if (query.episode !== undefined) terms.push(String(query.episode).padStart(2, '0'));
-
-    return tryMirrors(AnimeToshoIndexer.MIRRORS, async (base) => {
-      const url =
-        `${base}/json?q=${encodeURIComponent(terms.join(' '))}` +
-        `&only_tor=1&limit=${Math.min(query.limit ?? 50, 100)}`;
-      const items = await fetchJson<AnimeToshoItem[]>(url, { signal, timeoutMs: 20_000 });
-      if (!Array.isArray(items)) return [];
-
-      return items
-        .map((item): RawTorrent | null => {
-          const title = String(item.torrent_name ?? item.title ?? '').trim();
-          const infoHash = item.info_hash?.toLowerCase();
-          if (!title) return null;
-          if (!item.magnet_uri && !(infoHash && /^[a-f0-9]{40}$/.test(infoHash))) return null;
-
-          return {
-            title,
-            infoHash: infoHash && /^[a-f0-9]{40}$/.test(infoHash) ? infoHash : undefined,
-            magnet: item.magnet_uri,
-            torrentUrl: item.torrent_url,
-            sizeBytes: parseSize(item.total_size),
-            seeders: parseCount(item.seeders),
-            leechers: parseIntSafe(item.leechers),
-            publishedAt: item.timestamp ? item.timestamp * 1000 : undefined,
-            category: 'Anime',
-          };
-        })
-        .filter((r): r is RawTorrent => r !== null);
     });
   }
 }
@@ -605,72 +493,3 @@ export class TokyoToshoIndexer implements TorrentIndexer {
   }
 }
 
-// ---------------------------------------------------------------------------
-// AniDex — RSS, carries the infohash as an element
-// ---------------------------------------------------------------------------
-
-/**
- * Anime with the release groups Nyaa's English category filters out.
- *
- * The gap this fills is not volume, it is *which* releases: `NyaaIndexer` asks
- * for `c=1_2` ("Anime — English-translated"), which is right for the common
- * case and silently excludes raws, dual-audio remuxes and non-English subs.
- * A viewer looking for a Japanese-audio release is searching a catalogue that
- * was filtered before they typed anything.
- *
- * Shipped disabled, like every other site-specific indexer here — see the
- * header of `scrapers.ts` for why defaults serve the blocked user rather than
- * the unblocked one.
- */
-export class AniDexIndexer implements TorrentIndexer {
-  readonly id = 'anidex';
-  readonly name = 'AniDex';
-  readonly specialises = 'anime' as const;
-
-  private static readonly MIRRORS = ['https://anidex.info'] as const;
-
-  canHandle(query: IndexerQuery): boolean {
-    return Boolean(query.query);
-  }
-
-  async search(query: IndexerQuery, signal: AbortSignal): Promise<RawTorrent[]> {
-    const terms = [query.query];
-    if (query.episode !== undefined) terms.push(String(query.episode).padStart(2, '0'));
-    const search = encodeURIComponent(terms.join(' '));
-
-    return tryMirrors(AniDexIndexer.MIRRORS, async (base) => {
-      const body = await fetchText(`${base}/rss/?q=${search}`, { signal, timeoutMs: 20_000 });
-      const doc = (await xmlParser()).parse(body);
-      const items = asArray<Record<string, unknown>>(doc?.rss?.channel?.item);
-
-      return items
-        .map((item): RawTorrent | null => {
-          const title = String(item.title ?? '').trim();
-          if (!title) return null;
-
-          // The feed carries the hash directly on newer entries and only a
-          // magnet on older ones; either is enough, neither is guessed at.
-          const magnetish = String(item.link ?? '');
-          const infoHash = (
-            String(item.infohash ?? '') || (magnetish ? infoHashFromMagnet(magnetish) ?? '' : '')
-          ).toLowerCase();
-          if (!/^[a-f0-9]{40}$/.test(infoHash)) return null;
-
-          const description = String(item.description ?? '');
-          const size = description.match(/([\d.,]+\s*[KMGT]i?B)/i)?.[1];
-
-          return {
-            title,
-            infoHash,
-            magnet: buildMagnet(infoHash, title),
-            sizeBytes: parseSize(size),
-            seeders: parseCount(item.seeders),
-            leechers: parseIntSafe(item.leechers),
-            publishedAt: item.pubDate ? Date.parse(String(item.pubDate)) : undefined,
-            category: 'Anime',
-          };
-        })
-        .filter((r): r is RawTorrent => r !== null);
-    });
-  }
-}

@@ -1,450 +1,245 @@
 # CloudStream 3 Desktop
 
-> **Windows-first desktop port of [CloudStream 3](https://github.com/recloudstream/cloudstream)** (Android, Kotlin 4.8.0), built with **Electron, React 19, TypeScript, Vite**, and an out-of-process **JVM Sidecar**.
+A Windows-first desktop application that runs the [CloudStream 3](https://github.com/recloudstream/cloudstream) (Android, Kotlin) extension ecosystem on Electron, React 19 and TypeScript, with an out-of-process JVM sidecar for the extensions.
+
+> ## ⚠️ Disclaimer — please read before using this software
 >
-> 🎯 **Core Mission:** Deliver the complete CloudStream experience on desktop while keeping the entire community extension ecosystem (`.cs3` plugin packages) working **drop-in, with zero modifications required from extension maintainers**.
+> **CloudStream 3 Desktop is provided "AS IS", without warranty of any kind**, express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, accuracy, availability, and non-infringement.
+>
+> - **Execution and educational purpose only.** This project is a software tool: a user interface, a media player, and an engine that executes third-party code and connects to third-party services. It is intended for software engineering, research and educational use.
+> - **No content is hosted, stored, or provided by this project.** This repository contains source code only. The project does not operate, host, index, or distribute any films, series, music, books, or other copyrighted material, and it claims no ownership of any content that the software may display or access.
+> - **Integrations, not content.** The application can connect to third-party catalogues, community-maintained extension repositories, online providers, scrapers, torrent indexers, subtitle services and other sources that **the user chooses** to install or enable. Those sources are operated by independent third parties. This project does not control, vet, endorse, or take responsibility for them, or for the legality, accuracy, safety, or availability of anything they return.
+> - **Not a tool for piracy.** This project does not endorse, encourage, or support copyright infringement, piracy, or any other illegal activity. The authors are opposed to piracy. Do not use this software to access, copy, or distribute content you do not have the legal right to access, copy, or distribute.
+> - **You are responsible for your use.** You alone are responsible for the content you access, the sources you add, the software you install, and for complying with the copyright, licensing, broadcasting, and other laws that apply in your country or region. Check those laws before you use any source.
+> - **No liability.** The developers, contributors, and maintainers are **not responsible or liable** for any damages, losses, legal claims, data loss, device or account problems, or any other consequences arising from the use of, or inability to use, this software or any third-party source it connects to. You use it entirely at your own risk.
+> - **No affiliation.** CloudStream 3 Desktop is an independent, community project. It is not affiliated with, endorsed by, or sponsored by the CloudStream project, Android, Google, Microsoft, or any content provider named in the code, documentation, or settings.
+>
+> If you do not accept these terms, do not use, build, or distribute this software.
 
 ---
 
-## 📑 Table of Contents
+## Contents
 
-- [1. What is CloudStream 3 Desktop?](#1-what-is-cloudstream-3-desktop)
-- [2. The Core Innovation: Drop-in `.cs3` Extension Compatibility](#2-the-core-innovation-drop-in-cs3-extension-compatibility)
-- [3. Key Features](#3-key-features)
-- [4. High-Level Architecture](#4-high-level-architecture)
-- [5. Getting Started (End Users)](#5-getting-started-end-users)
-- [6. Developer Setup & Build Guide](#6-developer-setup--build-guide)
-  - [Prerequisites](#prerequisites)
-  - [Toolchain Setup](#toolchain-setup)
-  - [Fresh Clone Build Sequence](#fresh-clone-build-sequence)
-  - [Running the App in Development](#running-the-app-in-development)
-  - [Running Tests](#running-tests)
-  - [Packaging for Production](#packaging-for-production)
-- [7. Repository Structure](#7-repository-structure)
-- [8. Deep Dive: Subsystems & Technical Details](#8-deep-dive-subsystems--technical-details)
-  - [The JVM Sidecar & Bytecode Translation](#the-jvm-sidecar--bytecode-translation)
-  - [Universal Adaptive Media Playback Engine](#universal-adaptive-media-playback-engine)
-  - [Push-Based Search & Discovery](#push-based-search--discovery)
-  - [Lossless Android Backup Compatibility](#lossless-android-backup-compatibility)
-  - [WebTorrent Streaming Engine](#webtorrent-streaming-engine)
-  - [Download Manager (aria2c & yt-dlp)](#download-manager-aria2c--yt-dlp)
-- [9. Troubleshooting & FAQ](#9-troubleshooting--faq)
-- [10. Roadmap](#10-roadmap)
-- [11. Contributing](#11-contributing)
-- [12. License & Credits](#12-license--credits)
+- [What it is](#what-it-is)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Install and run (end users)](#install-and-run-end-users)
+- [Build from source (developers)](#build-from-source-developers)
+- [Tests](#tests)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [Privacy and updates](#privacy-and-updates)
+- [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
+- [Licence and credits](#licence-and-credits)
 
 ---
 
-## 1. What is CloudStream 3 Desktop?
+## What it is
 
-[CloudStream 3](https://github.com/recloudstream/cloudstream) is a popular open-source media streaming and tracking application for Android. It ships with **no built-in content**; instead, users install modular extensions distributed as `.cs3` files created by community developers.
+CloudStream 3 is an Android app that ships with no content. Users install modular **extensions** (`.cs3` packages written by community developers) that know how to search and resolve links on third-party sites.
 
-**CloudStream 3 Desktop** brings this ecosystem to desktop computers. The governing design principle is:
+CloudStream 3 Desktop keeps that extension model working on desktop computers, without asking extension authors to change anything:
 
-$$\text{Android implementation defines expected product behavior} \longleftrightarrow \text{Electron implementation defines desktop delivery}$$
+- `.cs3` files are ZIP archives of Android DEX bytecode. The app translates that bytecode to JVM bytecode and runs it in a separate JVM process (the *sidecar*), so a misbehaving extension cannot take the window down.
+- The user interface, library, search, player, downloads and settings are native to the desktop.
 
-Rather than creating a walled garden or asking hundreds of plugin authors to rewrite their scrapers in JavaScript, this project runs Android `.cs3` extension packages directly on desktop operating systems.
-
----
-
-## 2. The Core Innovation: Drop-in `.cs3` Extension Compatibility
-
-Community `.cs3` files are ZIP archives containing **Android DEX bytecode** compiled against upstream's Kotlin provider APIs. Neither Chromium nor Node.js can execute Android bytecode.
-
-CloudStream 3 Desktop solves this through an isolated JVM sidecar architecture:
-
-```mermaid
-graph LR
-    subgraph Electron_Main ["Electron Main Process (Node.js)"]
-        PM["PluginManager"]
-        SS["SidecarSupervisor"]
-    end
-
-    subgraph JVM_Sidecar ["JVM Sidecar Process (Java 21)"]
-        DT["DexTranslator (dex2jar)"]
-        KNR["KotlinNameRepair (ASM)"]
-        SHIM["Android & CS3 Shims"]
-        KB["Provider Bridge (Kotlin)"]
-        LIB["library-jvm (4.8.0)"]
-    end
-
-    subgraph Extensions [".cs3 Extension Packages"]
-        EXT1["GermanProviders.cs3"]
-        EXT2["Phisher.cs3"]
-        EXT3["MegaRepo.cs3"]
-    end
-
-    Extensions -->|DEX Bytecode| DT
-    DT -->|JVM Bytecode| KNR
-    KNR -->|Fixed Symbols| KB
-    KB -->|Links against| LIB
-    KB -->|Uses stubs| SHIM
-    PM <-->|Line-delimited JSON-RPC over stdio| SS
-    SS <--> JVM_Sidecar
-```
-
-1. **DEX $\rightarrow$ JVM Bytecode Translation:** `DexTranslator` uses `dex2jar 2.4.38` at plugin installation time to convert DEX into standard Java bytecode, cached by archive SHA-256 hash. Tested against 392 real plugins (18,217 classes, 6,617 Kotlin coroutine state machines) with **0 verification failures**.
-2. **Bytecode Repair (`KotlinNameRepair`):** Automatically fixes Kotlin inline-value-class method symbols (where `dex2jar` rewrites Kotlin hyphens into underscores, causing `NoSuchMethodError` in `kotlin.Result`).
-3. **Android & App Shims:** Handcrafted, lightweight shims for Android APIs used by providers (`android.content.Context`, `android.net.Uri`, `android.content.SharedPreferences`, `android.os.Handler`, `android.os.Looper`, `android.content.pm.PackageManager`, `androidx.appcompat.app.AppCompatActivity`, `androidx.fragment.app.DialogFragment`).
-4. **CloudStream `:app` Type Emulation:** High-fidelity stubs for internal types (`Plugin`, `DataStore`, `CloudflareKiller`, `syncproviders` models).
-5. **Process Sandboxing:** The JVM runs as an independent OS child process communicating strictly via line-delimited JSON-RPC over `stdio`. A plugin memory leak, infinite loop, or `System.exit` cannot crash the Electron desktop app.
+Design principle: **the Android implementation defines expected behaviour; the Electron implementation defines desktop delivery.**
 
 ---
 
-## 3. Key Features
+## Features
 
-- 🔌 **100% Drop-in Extension Compatibility:** Add your favorite community repositories (`phisher`, `GermanProviders`, `cs-kraptor`, `MegaRepo`, `cinephile`, etc.) and run `.cs3` plugins immediately.
-- ⚡ **Universal Adaptive Playback Engine:** Dynamic codec probing detects Chromium decoders. Incompatible audio (AC-3, E-AC-3, DTS) and video formats are automatically remuxed or transcoded to fragmented-MP4 in real time via FFmpeg over loopback HTTP.
-- 🔍 **Push-Shaped Real-Time Search:** Search queries fan out concurrently to all enabled providers (up to 8 in flight) with immediate incremental UI streaming via IPC snapshots.
-- 🎬 **Unified Home & Discovery Catalogs:** Rich metadata exploration powered by Stremio Cinemeta, TVmaze, and AniList with smart title enrichment.
-- 🧲 **Integrated WebTorrent Engine:** In-app torrent streaming over loopback HTTP with sequential piece prioritization, leading-bytes readiness detection, and automatic single-file extraction for season packs.
-- 📥 **Built-in Download Center:** Integrated batch downloading for episodes and series using high-speed portable `aria2c` and `yt-dlp` backends.
-- 🔄 **Lossless Android Backup Portability:** Imports and exports CloudStream Android backup files using Android's native 6-bucket SharedPreferences key grammar (`_Bool`, `_Int`, `_String`, `_Float`, `_Long`, `_StringSet`).
-- 💬 **Multi-Dub & Subtitle Support:** Real-time dub switching, on-demand embedded subtitle extraction (SubRip/ASS $\rightarrow$ WebVTT), and automated online subtitle matching via OpenSubtitles v3.
-- 📊 **Provider Health & Analytics:** Automatic tracking of provider response times, success rates, failure classifications, and recommendations.
+- **Extension compatibility** — installs and runs `.cs3` extensions from repositories the user adds, through a DEX → JVM translator and a compatibility shim layer. Extensions run in a Windows AppContainer sandbox by default.
+- **Multi-source search** — fans out across enabled sources and streams results as they arrive. Search scopes and reusable *source lists* let the user choose which sources a search may ask.
+- **Playback** — inspects each stream, decides how it can be played (directly, through an adaptive FFmpeg conversion, or through the native mpv engine), and shows a player with subtitles, audio-track choice, quality choice and resume.
+- **Torrents and downloads** — WebTorrent streaming with range requests, and a download manager that uses aria2c or yt-dlp with verified resume.
+- **Metadata** — cast, crew, ratings and descriptions from several keyless catalogues (Wikidata, TVmaze, AniList, Cinemeta, Wikipedia).
+- **Library and history** — watch progress, continue watching, saved pages, saved searches, and viewer profiles with optional PIN or password.
+- **Privacy controls** — incognito mode, an adult-content gate that is off until enabled, and separate, optional diagnostics switches (see [Privacy and updates](#privacy-and-updates)).
+- **Backup** — exports and imports settings and library data in a format compatible with Android CloudStream backups.
 
 ---
 
-## 4. High-Level Architecture
+## How it works
 
 ```
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                           RENDERER PROCESS (React 19)                            │
-│  Views: Home (Discovery) · Search · Detail · Library · Settings · Extensions     │
-│  Components: VideoPlayer (Custom HLS/fMP4) · DownloadCenter · SearchScopePicker  │
-└────────────────────────────────────────┬─────────────────────────────────────────┘
-                                         │ typed contextBridge (electron/preload.ts)
-                                         ▼
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                            MAIN PROCESS (Electron/Node)                          │
-│                                                                                  │
-│  ┌────────────────────────┐  ┌────────────────────────┐  ┌────────────────────┐  │
-│  │ ContentService         │  │ PlaybackSession        │  │ DatastoreManager   │  │
-│  │ (Search & Resolution)  │  │ (Adaptive Media Engine)│  │ (Android Schema)   │  │
-│  └───────────┬────────────┘  └───────────┬────────────┘  └────────────────────┘  │
-│              │                           │                                       │
-│  ┌───────────▼────────────┐  ┌───────────▼────────────┐  ┌────────────────────┐  │
-│  │ PluginManager          │  │ MediaTranscoder        │  │ TorrentEngine      │  │
-│  │ & SidecarSupervisor    │  │ (FFmpeg / ffprobe)     │  │ (WebTorrent HTTP)  │  │
-│  └───────────┬────────────┘  └────────────────────────┘  └────────────────────┘  │
-└──────────────┼───────────────────────────────────────────────────────────────────┘
-               │ JSON-RPC (stdio)
-               ▼
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                            JVM SIDECAR (Java 21)                                 │
-│  Main (JSON-RPC) ──► PluginHost ──► ProviderBridge (Kotlin) ──► Providers (.cs3) │
-│  Runtime Classpath: library-jvm-4.8.0.jar + 56 transitive dependencies + Shims   │
-└──────────────────────────────────────────────────────────────────────────────────┘
+Renderer (React 19, src/)
+        │  typed, allow-listed IPC (electron/preload.ts)
+Main process (electron/)
+  ├─ ContentService / SearchSession / PlaybackSession   search → resolve → play
+  ├─ PluginManager ── SidecarSupervisor ── JVM sidecar   runs .cs3 extensions (JSON-RPC over stdio)
+  ├─ Media engine     ffprobe → decision → ffmpeg / direct / mpv
+  ├─ TorrentEngine    WebTorrent + loopback HTTP server
+  ├─ DownloadService  aria2c / yt-dlp
+  └─ Datastore, LibraryStore, BookmarkStore      local JSON storage in the user's app-data folder
 ```
 
----
+- All network and media traffic from sources goes through the app's own proxy, so provider headers are applied in the main process and never exposed to the renderer.
+- Local servers (media proxy, torrent server, transcoder) require a random secret in their address.
 
-## 5. Getting Started (End Users)
-
-### Requirements
-- **OS:** Windows 10 or Windows 11 (64-bit). *(macOS and Linux support planned)*
-- **Java:** Included out-of-the-box in packaged releases. *(For dev runs: Java 21+ is required)*
-
-### Basic Usage Flow
-1. **Download & Launch:** Run the packaged installer or portable executable from the [Releases](https://github.com/dipenparmar12/cs3/releases) section.
-2. **Add Extension Repositories:**
-   - Navigate to **Extensions** in the sidebar.
-   - Switch to the **Repositories** tab.
-   - Click **Add Repository** and enter a valid CloudStream repository URL (e.g. from the community repo list), or enable the bundled starter repositories.
-3. **Install Extensions:**
-   - Switch to the **Extensions** tab, browse available plugins, and click **Install**.
-   - The app will download the `.cs3` archive, translate the bytecode, and register the providers.
-4. **Discover & Watch:**
-   - Use the **Home** tab to browse popular movies, anime, and series.
-   - Use the **Search** tab to search across all enabled providers simultaneously.
-   - Open any title, choose your preferred stream/dub/quality, and click **Play**.
-5. **Migrate from Android:**
-   - Go to **Settings $\rightarrow$ Backup & Restore**.
-   - Click **Import Android Backup** and select your `.json` backup file from CloudStream Android. All bookmarks, watch history, and resume positions will load immediately.
+For the detailed architecture see [`AGENTS.md`](AGENTS.md) and the domain guides in [`docs/agents/`](docs/agents/).
 
 ---
 
-## 6. Developer Setup & Build Guide
+## Install and run (end users)
+
+Pre-built packages, when published, are on the project's GitHub Releases page.
+
+**Requirements (Windows, primary target):** Windows 10 or 11, x64. Java 21 is bundled in full installers; a `--slim` build needs a system Java 21+, ffmpeg and mpv.
+
+1. Download the installer or portable build from the Releases page.
+2. Verify the SHA-256 checksum listed with the release if you need to.
+3. Launch the app. On first run, choose the regions and languages you want. Nothing is installed until you choose.
+4. Add extension repositories only from sources you trust and have the right to use.
+5. Settings → Privacy, Sources and Updates control what is contacted and when.
+
+Unsigned builds show a Windows SmartScreen warning. The release notes say whether a build is signed.
+
+---
+
+## Build from source (developers)
 
 ### Prerequisites
 
-| Tool | Minimum Version | Notes |
+| Tool | Version | Notes |
 |---|---|---|
-| **Node.js** | `22.x` or newer | Node 22+ enables native `--experimental-strip-types` for fast tests |
-| **Bun** | `1.1.x` or newer | Recommended package manager (`bun install`, `bun run dev`) |
-| **Java JDK** | `21` (Temurin/OpenJDK) | Compiled to bytecode class version 65. Java 17 is **not** supported |
-| **Apache Maven** | `3.9.x` | Required to build sidecar and Kotlin bridge |
-| **Git** | Any modern version | |
+| Node.js | 20+ (22 used in CI) | Electron and Vite |
+| Bun | current | Package manager and script runner (`bun.lock`) |
+| JDK | 21+ | Sidecar build. `bun run setup` can fetch JDK 21 into `tools/toolchain/` |
+| Maven | 3.8+ (3.9.9 used) | Sidecar and bridge build. `bun run setup` can fetch it |
+| Windows `tar.exe` | built into Windows | Used by packaging |
 
-> [!NOTE]
-> Git submodules under `repositories/` and `_cloudstream_ref_android/` are intentionally empty in a fresh clone. You do **not** need to initialize them to build or run the desktop app.
+Never installed system-wide or added to PATH by the setup script; it prints the command instead.
 
----
+### Fresh clone
 
-### Toolchain Setup
-
-If you do not have Java 21 or Maven 3.9 configured globally on your system PATH, you can run the checked-in automated toolchain fetcher from the repository root:
-
-```bash
-node tools/fetch_toolchain.mjs
-```
-
-This downloads and unpacks OpenJDK 21 and Maven 3.9 into `tools/toolchain/`. The application's `SidecarSupervisor` and build scripts automatically detect and prioritize this directory.
-
----
-
-### Fresh Clone Build Sequence
-
-When setting up the project for the first time, build the three JVM runtime components **in the exact order shown below**:
-
-```bash
-# 1. Install Node/Electron dependencies
+```powershell
+git clone <this repository> cs3
+cd cs3
 cd desktop
-bun install
-cd ..
-
-# 2. Build the JVM sidecar and Android API shims
-mvn -f sidecar/pom.xml package
-# -> Produces sidecar/target/cs3-sidecar.jar and sidecar/runtime/cs3-sidecar-android-shim.jar
-
-# 3. Resolve upstream CloudStream library-jvm dependencies
-mvn -f sidecar/runtime-deps/pom.xml package
-# -> Downloads library-jvm-4.8.0.jar + 55 transitive dependencies into sidecar/runtime/
-
-# 4. Compile the Kotlin provider bridge
-mvn -f sidecar/bridge/pom.xml package
-# -> Produces sidecar/runtime/cs3-provider-bridge.jar
+bun run setup          # deps, Electron binary, sidecar jar, bridge, optional JDK 21 and Maven
 ```
 
----
+`repositories/` (git submodules of community corpora) are not needed to run or develop the app and are empty in a fresh clone. Do not run `git submodule update --init --recursive` unless you need them; it is large, and needs SSH access unless you use the HTTPS command in `AGENTS.md`.
 
-### Running the App in Development
+### Run in development
 
-```bash
+```powershell
 cd desktop
-bun run dev
+bun run dev            # Vite on :5173 and Electron; rebuilds main and preload on change
 ```
 
-This starts the Vite dev server on port `5173` with HMR (Hot Module Replacement) and launches the Electron application with automatic main/preload rebuilds on file change.
+Other useful scripts (from `desktop/`):
 
-To check TypeScript types across the entire project:
-```bash
+| Command | What it does |
+|---|---|
+| `bun run doctor` | Reports what is missing, without changing anything |
+| `node_modules/.bin/tsc -b` | Typecheck. Use this; plain `tsc` checks nothing (solution-style config) |
+| `bun run build` | `tsc -b` then `vite build` |
+| `bun run dist:win` | Full Windows package in `release/` (installer and portable) |
+| `bun run dist:win:fast` | Same, reusing existing sidecar and media runtimes |
+
+Sidecar build (from `sidecar/`): `mvn package`.
+
+### Tests
+
+```powershell
 cd desktop
-bun run typecheck   # Runs 'tsc -b' across app and electron configs
+bun run test --fast    # main-process suites that CI runs (247 suites, ~66 s measured 2026-10-08)
+bun run test           # all main-process suites (249 suites)
+bun run test --list    # list the suites and presets
+
+cd ..\sidecar
+mvn test               # JVM sidecar unit tests (61 test methods)
 ```
 
----
-
-### Running Tests
-
-```bash
-# 1. JVM Sidecar Unit Tests (20 tests: translation, linkage, shims)
-mvn -f sidecar/pom.xml test
-
-# 2. Main Process, Media Decision, Source Cache & Native Engine Tests (99 tests)
-# The native-engine suite spawns a real mpv; the pipeline suite runs real ffmpeg.
-# Both skip themselves when the binary is absent.
-cd desktop
-bun run test:electron
-
-# 3. Real-world Provider End-to-End Test Harness
-# Tests real download, DEX translation, link scraping, and 2MB range stream from live hosts
-node tools/e2e/provider-e2e.mjs --repo phisher --plugins 3
-
-# 4. Vendor Coverage Matrix — can we actually play what the providers return?
-# Probes every resolved link with the shipping inspector, runs the shipping decision
-# engine over it, then plays each stream for real in mpv for a few seconds.
-node --experimental-strip-types tools/e2e/native-engine-matrix.mjs --plugins 12
-```
+Some end-to-end harnesses need network access and live providers and are not part of CI. They are described in `AGENTS.md` §3.1. Those harnesses fetch from third-party sites; run them only where you are allowed to.
 
 ---
 
-### Packaging for Production
+## Repository layout
 
-To create a standalone Windows installer and portable binary:
-
-```bash
-# 1. Assemble and bundle the jlinked JRE and sidecar runtime into sidecar/dist/
-node tools/package/build-runtime.mjs --verify
-
-# 2. Build and package the Electron app
-cd desktop
-bun run electron:build
-```
-
-The output installer and portable `.exe` will be generated in `desktop/release/`.
+| Path | Contents |
+|---|---|
+| `desktop/` | Electron main process (`electron/`), React renderer (`src/`), build and tests |
+| `sidecar/` | Java 21 / Maven JVM sidecar that runs extensions, plus the Kotlin provider bridge |
+| `tools/` | Packaging (`tools/package/`), e2e and audit harnesses, toolchain helpers |
+| `docs/` | PRDs, domain guides, field notes, audits, roadmap and changelog |
+| `repositories/` | Optional git submodules (research corpus), empty by default |
+| `AGENTS.md` | Developer and AI-agent guide: architecture, rules, commands |
+| `PRIVACY.md` | Privacy notice for the optional diagnostics and analytics |
+| `LICENSE`, `THIRD-PARTY-NOTICES.md` | GPL-3.0 licence and third-party notices |
 
 ---
 
-## 7. Repository Structure
+## Documentation
 
-```
-cs3/
-├── desktop/                   # The Electron + React 19 Desktop Application
-│   ├── electron/              # Electron Main Process services & IPC handlers
-│   │   ├── main.ts            # App lifecycle, window management, IPC registration
-│   │   ├── preload.ts         # Secure typed IPC bridge (CloudStreamElectronAPI)
-│   │   ├── contentService.ts  # Master orchestrator for search, providers, and torrents
-│   │   ├── playbackSession.ts # Active playback session management and source switching
-│   │   ├── media/             # MediaInspector, DecisionEngine, PlaybackEngine
-│   │   ├── cs3/               # JVM SidecarSupervisor, PluginManager, TitleEnricher
-│   │   ├── torrent/           # WebTorrent engine, Indexers, Ranker, ReleaseParser
-│   │   └── datastore.ts       # Android-compatible JSON persistence engine
-│   ├── src/                   # React 19 Frontend (Vite)
-│   │   ├── views/             # Home, Search, Detail, Library, Settings, History
-│   │   ├── components/        # VideoPlayer, Extensions, SearchScope, DownloadCenter
-│   │   ├── types/             # Shared TypeScript data models
-│   │   └── App.tsx            # Main shell, routing, global notifications
-│   ├── package.json           # Dependencies and build scripts
-│   └── vite.config.ts         # Vite + vite-plugin-electron build config
-│
-├── sidecar/                   # JVM Process executing Android .cs3 extensions
-│   ├── src/main/java/         # DexTranslator, LinkageAnalyzer, Android API stubs
-│   ├── bridge/                # Kotlin Provider Bridge (MainAPI & ExtractorApi caller)
-│   ├── runtime-deps/          # Maven POM resolving library-jvm 4.8.0 & transitives
-│   ├── runtime/               # 56 runtime dependency jars (placed here after build)
-│   └── pom.xml                # Sidecar build configuration
-│
-├── tools/                     # Build tools, test harnesses, and packaging scripts
-│   ├── e2e/                   # Live provider test harnesses (provider-e2e.mjs)
-│   ├── package/               # build-runtime.mjs (JRE jlink and sidecar packager)
-│   ├── dex-spike/             # Translation benchmark harness (392 extensions)
-│   └── fetch_toolchain.mjs    # Automated JDK 21 and Maven toolchain downloader
-│
-├── docs/                      # Architectural specifications & PRDs
-│   ├── PRD/                   # 38 detailed Product Requirement & Architecture Docs
-│   └── docs_cs3/              # Deconstructed Android CloudStream 3 architecture docs
-│
-└── AGENTS.md                  # Comprehensive engineering context & contributor rules
-```
+| Document | Purpose |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Start here for development: commands, architecture, rules |
+| [`docs/agents/`](docs/agents/) | Domain guides: extensions, media, torrents and search, library and UI, design system |
+| [`docs/agents/doc-code-conflicts.md`](docs/agents/doc-code-conflicts.md) | Where documents and source code disagree, and what was corrected |
+| [`docs/agents/field-notes/`](docs/agents/field-notes/) | Dated post-mortems with the reasoning behind rules |
+| [`docs/roadmap/ROADMAP.md`](docs/roadmap/ROADMAP.md) | Open work register |
+| [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | Day-by-day change log |
+| [`docs/release/distribution.md`](docs/release/distribution.md) | Signing, notarisation and release process |
+| [`docs/troubleshooting/`](docs/troubleshooting/) | Known problems and recovery steps |
+| [`docs/PRD/`](docs/PRD/) | Reference specifications (Android-era), with the index in `00-index.md` |
+
+Some files under `docs/docs_cs3/` describe the original Android app and are upstream reference material, not this project's behaviour.
 
 ---
 
-## 8. Deep Dive: Subsystems & Technical Details
+## Privacy and updates
 
-### The JVM Sidecar & Bytecode Translation
-
-- **Isolation Model:** Plugins run inside an external JVM process. If a provider throws an unhandled exception or enters an infinite loop, `SidecarSupervisor` times out the RPC request without disrupting UI or playback.
-- **Runtime Classpath Provisioning:** At app startup, `RuntimeProvisioner` verifies that the active runtime files in `%APPDATA%/<app>/cs3-runtime/` match the expected fingerprint in `runtime-stamp.json`. If stale, files are updated atomically.
-- **The Kotlin Bridge:** Located in `sidecar/bridge/`. Compiled against `library-jvm-4.8.0`. It acts as the reflection bridge between JSON-RPC stdio commands and the instantiated Kotlin `MainAPI` providers.
-
----
-
-### Universal Adaptive Media Playback Engine
-
-Chromium's native `<video>` element natively rejects common audio codecs like **AC-3, E-AC-3, and DTS**, and has inconsistent hardware HEVC support across GPU chipsets.
-
-```mermaid
-graph TD
-    A["Raw Media URL / Stream"] --> B["MediaInspector (ffprobe)"]
-    B --> C["Renderer Codec Capabilities (canPlayType Probes)"]
-    C --> D["DecisionEngine"]
-    D -->|Compatible| E["Direct Playback (hls.js / Native MP4)"]
-    D -->|Incompatible Audio/Video| F["MediaTranscoder (FFmpeg Loopback Server)"]
-    F -->|Transcode Audio to AAC + Copy Video| G["Fragmented-MP4 Stream (127.0.0.1)"]
-    G --> H["Custom VideoPlayer Component"]
-```
-
-- **Audio Track Selection & Downmixing:** Automatically handles multi-audio releases. Incompatible 5.1/7.1 surround streams are downmixed to 2-channel stereo AAC to prevent center-channel voice dropouts on desktop speakers.
-- **DASH & HLS Handling:** Live remuxing lets non-standard segment extensions (e.g. obfuscated `.png` TS segments) play seamlessly. Note that `-allowed_extensions ALL` alone stopped being sufficient in FFmpeg 7.1, which added `-extension_picky` and defaults it *on*; the flag is detected per binary because an older ffmpeg rejects the whole command line.
-- **Native Engine (mpv) for what Chromium will never decode:** 4K/8K HEVC, 10-bit, HDR, VC-1, MPEG-2, DTS-HD and TrueHD are handed to a bundled mpv, which decodes them on the GPU (`d3d11va` / NVDEC / Vulkan / VideoToolbox) untouched — no re-encode, no downscale, no HDR loss, and the original channel layout preserved. Routing is a decision made from measured metadata, not a mode: by default mpv takes only what the in-app player would have re-encoded or downmixed. Measured across 26 providers, that is 17 of every 30 probeable streams.
-- **On-Demand Subtitle Extraction:** SubRip (`.srt`) and ASS tracks embedded in remote MKV containers are extracted on demand and converted to WebVTT (`<track>` standard).
+- **Diagnostics and analytics are optional.** Error reports, performance diagnostics and usage analytics can each be turned off in Settings → Privacy. The full data categories, recipients and controls are in [`PRIVACY.md`](PRIVACY.md).
+- **Incognito mode** stops history, progress and similar records from being written.
+- **Adult content is off by default.** It is enabled only by the user, and sharing of analytics pauses while it is on.
+- **Sources receive requests.** Searching, resolving or playing contacts the sources you use. Each source applies its own privacy policy.
+- **Updates.** The app checks GitHub for new releases and can download them with SHA-256 verification. Automatic app and extension updates can be turned off in Settings.
 
 ---
 
-### Push-Based Search & Discovery
-
-Unlike legacy synchronous search interfaces that wait for the slowest scraper, CS3 Desktop uses push-based streaming:
-- `search:start` initiates the session and returns an initial plan snapshot.
-- Queries fan out asynchronously to enabled providers (capped at 8 in flight).
-- As each provider finishes, `search:update` events push new results into the UI in real time.
-- Users can click and watch results from fast providers immediately while slower providers continue in the background.
-
----
-
-### Lossless Android Backup Compatibility
-
-`datastore.ts` faithfully preserves CloudStream Android's 6-bucket SharedPreferences key serialization format:
-- `_Bool`, `_Int`, `_String`, `_Float`, `_Long`, `_StringSet`
-- Keys are mapped directly to and from `cs3_datastore.json` in `userData`.
-- Android `.json` backups can be imported and exported cleanly without loss of watch progress, bookmarks, or custom settings.
-
----
-
-### WebTorrent Streaming Engine
-
-- Powered by `webtorrent` with an embedded loopback HTTP streaming server.
-- **Leading-Bytes Readiness:** Calculates playback readiness based on the availability of the file header and sequential starting chunks rather than overall torrent download percentage.
-- **Season Pack Isolation:** When playing an episode from a multi-file series torrent, non-relevant files are automatically deselected to focus 100% of swarm bandwidth on the active video file.
-
----
-
-### Download Manager (aria2c & yt-dlp)
-
-- Multi-connection accelerated downloads powered by portable `aria2c` instances managed over JSON-RPC.
-- Video extractor downloads powered by portable `yt-dlp`.
-- Automatic retry, pause/resume, and batch queue management for full seasons.
-
----
-
-## 9. Troubleshooting & FAQ
+## Troubleshooting
 
 <details>
-<summary><b>Q: I get "JVM sidecar failed to start" or "Java 21 required".</b></summary>
+<summary><b>"JVM sidecar failed to start" or "Java 21 required"</b></summary>
 
-The sidecar requires Java 21 or newer (class file format 65). If your system `JAVA_HOME` points to Java 17 or older:
-1. Run `node tools/fetch_toolchain.mjs` to automatically install JDK 21 into `tools/toolchain/`, OR
-2. Install [Adoptium Temurin JDK 21](https://adoptium.net/temurin/releases/?version=21) and set your `JAVA_HOME` environment variable accordingly.
+The sidecar needs Java 21 or newer. Run `bun run setup` in `desktop/` to fetch a JDK into `tools/toolchain/`, or install [Eclipse Temurin 21](https://adoptium.net/temurin/releases/?version=21) and point `JAVA_HOME` at it. Set `CS3_PREFER_BUNDLED=1` to prefer the app's own copies.
 </details>
 
 <details>
-<summary><b>Q: A provider fails with 403 Forbidden or Bot Protection.</b></summary>
+<summary><b>"Extension sidecar (cs3-sidecar.jar) is missing"</b></summary>
 
-Some third-party video hosts employ Cloudflare Turnstile, DDoS-Guard, or bot-protection captchas. CloudStream Android solves these using an Android WebView challenge solver. The desktop counterpart (an off-screen Chromium WebView challenge bridge) is currently in development (see [Roadmap](#10-roadmap)).
+A fresh clone has no built sidecar. Run `bun run setup` in `desktop/`, or `mvn package` in `sidecar/`.
 </details>
 
 <details>
-<summary><b>Q: How do I enable Adult (NSFW) extensions?</b></summary>
+<summary><b>A source fails with 403, a bot check, or a captcha</b></summary>
 
-By default, adult content is gated for safety. Go to **Settings $\rightarrow$ Content & Sources** and toggle **Enable Adult Content**. Once enabled, NSFW provider tags will appear in the Extensions manager.
+Some sites use bot protection. The app can open an off-screen browser window to solve a genuine challenge. Blocks and rate limits do not open a browser. If a source keeps failing, disable it or remove it; the app reports the reason rather than showing placeholder results.
 </details>
 
 <details>
-<summary><b>Q: Why are the `repositories/` submodules empty after cloning?</b></summary>
+<summary><b>How do I enable adult content?</b></summary>
 
-This is intentional. The submodules under `repositories/` represent an archival corpus of 26 community repositories used for translation benchmarking. You do not need them to run or develop the application; repositories are added dynamically at runtime via URL.
+Adult content is gated and off by default. It can be enabled in Settings. It is never shown without that explicit choice.
 </details>
 
----
-
-## 10. Roadmap
-
-- [x] Full DEX $\rightarrow$ JVM translation and bytecode repair pipeline.
-- [x] Kotlin provider bridge execution with `library-jvm-4.8.0`.
-- [x] Multi-source concurrent push search and instant streaming.
-- [x] Adaptive FFmpeg audio/video transcode loopback engine.
-- [x] WebTorrent sequential streaming and download center.
-- [x] Lossless Android backup import/export.
-- [ ] **Off-screen Chromium WebView Bridge** for automated Cloudflare / DDoS-Guard challenge resolution.
-- [ ] **Cross-Platform Packaging:** macOS (ARM64 / x64 DMG) and Linux (AppImage / Flatpak).
-- [ ] **Cloud Sync:** Two-way synchronization with AniList, MyAnimeList, and Simkl accounts.
+More: [`docs/troubleshooting/`](docs/troubleshooting/).
 
 ---
 
-## 11. Contributing
+## Contributing
 
-Contributions are warmly welcomed! Please follow these guidelines:
+Contributions are welcome. Before you start:
 
-1. **Check Issues & PRDs:** Review existing issues and relevant documents in `docs/PRD/` before submitting large architectural changes.
-2. **Preserve Drop-in Compatibility:** Never introduce changes that require community `.cs3` plugins to be modified.
-3. **Typecheck & Test:** Ensure all checks pass before submitting a pull request:
-   ```bash
-   # From desktop/
-   bun run typecheck
-   bun run test:electron
-   mvn -f ../sidecar/pom.xml test
-   ```
-4. **Honest Reporting:** When a provider or link is unavailable, display a descriptive reason rather than synthetic placeholder content.
+1. Read [`AGENTS.md`](AGENTS.md) and the domain guide for the area you change.
+2. Keep changes minimal and in the existing style. Typecheck with `node_modules/.bin/tsc -b` and run `bun run test --fast` (and `mvn test` for the sidecar) before opening a pull request.
+3. Keep extensions working without modification: do not introduce changes that require `.cs3` authors to change their code.
+4. Report unavailable sources with a reason, not with synthetic or placeholder content.
+5. Do not add content, links to copyrighted material, or sources whose purpose is piracy. Pull requests that do so will be declined.
 
 ---
 
@@ -457,14 +252,10 @@ Windows releases are being prepared for free code signing provided by [SignPath.
 
 Signed files are built by this repository's [release workflow](.github/workflows/release.yml) from the tagged source, and every signing request is approved by hand.
 
-**Privacy.** Optional error reports, performance diagnostics and usage analytics start off. Choose each separately in Settings → Privacy. Sharing pauses during Incognito and while adult content is enabled. Read the [privacy notice](PRIVACY.md) for data categories, recipients and controls.
-
-**Updates.** CloudStream checks GitHub after launch and daily while running. It downloads available updates in the background and verifies their SHA-256 checksums. On an installed Windows copy, choose **Restart to update** to run the installer silently. Other package types open the downloaded update for you to finish. Settings → About → Updates lets you disable downloads or automatic checks and choose a release channel.
-
 ---
 
-## 12. License & Credits
+## Licence and credits
 
-- **License:** Upstream CloudStream 3 is licensed under **[GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)**. CloudStream 3 Desktop is released under the same license.
-- **Upstream Project:** [CloudStream 3 Android](https://github.com/recloudstream/cloudstream) by Lagradost and the CloudStream contributors.
-- **Key Open Source Libraries:** [dex2jar](https://github.com/pxb1988/dex2jar), [Electron](https://www.electronjs.org/), [React](https://react.dev/), [Vite](https://vitejs.dev/), [FFmpeg](https://ffmpeg.org/), [WebTorrent](https://webtorrent.io/), and [aria2](https://aria2.github.io/).
+- **Licence:** GNU General Public License v3.0 (GPL-3.0). See [`LICENSE`](LICENSE). This software comes with **no warranty**, as stated in the GPL and in the disclaimer above.
+- **Upstream:** [CloudStream 3](https://github.com/recloudstream/cloudstream) by Lagradost and contributors.
+- **Third-party libraries:** see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). Notable projects include dex2jar, Electron, React, Vite, FFmpeg, mpv, WebTorrent and aria2.

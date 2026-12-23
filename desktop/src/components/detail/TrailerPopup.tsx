@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PlaybackPreparation } from '../player/playbackPreparation';
 import Hls from 'hls.js';
 import {
   AlertTriangle,
@@ -30,15 +31,19 @@ import {
 import { describeError } from '../../utils/errors';
 import { formatTimecode } from '../../utils/format';
 import {
-  SEEK_COMMIT_MS,
-  clampSeek,
   controlsFor,
+  conversionSeek,
   isLiveConversionUrl,
   playheadSeconds,
   recoveryPlan,
-  seekBase,
   timeAtPointer,
 } from '../../utils/trailerPlayback';
+import { SeekController, type SeekMode, type SeekRequest } from '../player/seekController';
+import { isTextEntryTarget, shouldYieldKeyToControl } from '../player/miniPlayerModel';
+import { Button } from '../ui';
+
+const SKIP_SECONDS = 10;
+const FINE_SKIP_SECONDS = 3;
 
 /**
  * Points a conversion URL at a timestamp, replacing any it already carries.
@@ -47,7 +52,8 @@ import {
  */
 function atTime(url: string, seconds: number): string {
   const [base] = url.split('?');
-  return seconds > 0 ? `${base}?t=${Math.floor(seconds)}` : base;
+  const rounded = Math.max(0, Math.round(seconds * 100) / 100);
+  return rounded > 0 ? `${base}?t=${rounded}` : base;
 }
 
 /** Where the current entry has got to. One entry, one state. */
@@ -58,6 +64,7 @@ type Stage =
       url: string;
       isHls: boolean;
       duration?: number;
+      audioLanguage?: string;
       subtitles?: Array<{ name: string; url: string }>;
       sessionId?: string;
     }
@@ -100,6 +107,8 @@ export const TrailerPopup: React.FC<{
 
   // Playback & UI state
   const [isPlaying, setIsPlaying] = useState(false);
+  /** A picture has been shown for this entry; until then the wait is named. */
+  const [started, setStarted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -108,6 +117,7 @@ export const TrailerPopup: React.FC<{
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
+  const popupRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
@@ -115,13 +125,28 @@ export const TrailerPopup: React.FC<{
   const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
    * Read inside element listeners and timers, so they hold refs, not state.
-   * `offsetRef` is where the current live conversion started; `pendingSeekRef`
-   * a target the stream has not been restarted at yet.
+   * `offsetRef` is where the current live conversion started.
    */
   const offsetRef = useRef(0);
-  const pendingSeekRef = useRef<number | null>(null);
-  const seekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentTimeRef = useRef(0);
+  const durationRef = useRef(0);
+  const isScrubbingRef = useRef(false);
+  const scrubbingTimeRef = useRef<number | null>(null);
+  const scrubMovedRef = useRef(false);
+  const scrubStartXRef = useRef(0);
+  const commitSeekRef = useRef<(req: SeekRequest) => void>(() => {});
+  const seekControllerRef = useRef<SeekController | null>(null);
+  if (seekControllerRef.current === null) {
+    seekControllerRef.current = new SeekController({
+      onDisplayPosition: (target) => {
+        currentTimeRef.current = target;
+        setCurrentTime(target);
+      },
+      onCommit: (req) => commitSeekRef.current(req),
+    });
+  }
+  /** Bumped on every restart and entry change, so a late keyframe answer is dropped. */
+  const restartGenerationRef = useRef(0);
   /** Frames were presented for this entry; recoveries spent on it. */
   const hasPlayedRef = useRef(false);
   const recoveriesRef = useRef(0);
@@ -133,6 +158,21 @@ export const TrailerPopup: React.FC<{
     video?.durationSeconds ||
     elementDuration ||
     0;
+  durationRef.current = duration;
+
+  const videoUrl = video?.url;
+  const failPlayback = useCallback((detail: string) => {
+    void window.cloudstream?.recordDiagnostic?.({
+      level: 'warn',
+      stage: 'playback',
+      url: videoUrl,
+      message: `Trailer stopped at ${Math.round(currentTimeRef.current)} of ${Math.round(durationRef.current)} s`,
+      detail,
+    });
+    setStage({ phase: 'error', message: 'This trailer could not be played in the player.' });
+  }, [videoUrl]);
+
+  const isLiveConversion = stage.phase === 'ready' && !stage.isHls && isLiveConversionUrl(stage.url);
 
   const go = useCallback((delta: number) => {
     if (activeSessionIdRef.current) {
@@ -143,21 +183,36 @@ export const TrailerPopup: React.FC<{
     setCountdown(null);
     setAttempt(0);
     setCurrentTime(0);
+    setElementDuration(0);
     setIsPlaying(false);
+    setIsScrubbing(false);
     offsetRef.current = 0;
-    pendingSeekRef.current = null;
     currentTimeRef.current = 0;
+    isScrubbingRef.current = false;
+    scrubbingTimeRef.current = null;
     hasPlayedRef.current = false;
     recoveriesRef.current = 0;
-    if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
+    restartGenerationRef.current += 1;
+    seekControllerRef.current?.reset();
   }, []);
 
   // Escape closes or exits fullscreen
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      const isInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
-      if (isInput) return;
+      if (
+        isTextEntryTarget(
+          target
+            ? {
+                tagName: target.tagName,
+                type: (target as HTMLInputElement).type,
+                isContentEditable: target.isContentEditable,
+              }
+            : null
+        )
+      ) {
+        return;
+      }
 
       if (event.key === 'Escape') {
         if (document.fullscreenElement) {
@@ -178,6 +233,13 @@ export const TrailerPopup: React.FC<{
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose, onMinimize, mini]);
+
+  // Keep focus inside the popup when opened/expanded so keyboard shortcuts work immediately
+  useEffect(() => {
+    if (!mini) {
+      popupRef.current?.focus({ preventScroll: true });
+    }
+  }, [mini]);
 
   // Read viewer's stored volume preferences
   useEffect(() => {
@@ -201,7 +263,7 @@ export const TrailerPopup: React.FC<{
         activeSessionIdRef.current = null;
       }
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
-      if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
+      seekControllerRef.current?.reset();
     };
   }, []);
 
@@ -218,18 +280,24 @@ export const TrailerPopup: React.FC<{
   useEffect(() => {
     if (!video) return;
     let cancelled = false;
+    const preparation = new PlaybackPreparation();
     let opened = '';
 
     setStage({ phase: 'resolving' });
+    setStarted(false);
     setCountdown(null);
     setCurrentTime(0);
+    setElementDuration(0);
     setIsPlaying(false);
+    setIsScrubbing(false);
     offsetRef.current = 0;
-    pendingSeekRef.current = null;
     currentTimeRef.current = 0;
+    isScrubbingRef.current = false;
+    scrubbingTimeRef.current = null;
     hasPlayedRef.current = false;
     recoveriesRef.current = 0;
-    if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
+    restartGenerationRef.current += 1;
+    seekControllerRef.current?.reset();
 
     void (async () => {
       const api = window.cloudstream;
@@ -240,17 +308,19 @@ export const TrailerPopup: React.FC<{
           setStage({
             phase: 'error',
             message: resolved?.needsComponents
-              ? 'Direct streaming needs yt-dlp. Settings → Help & repair can install it.'
+              ? 'Direct streaming needs yt-dlp. Settings → Help can install it.'
               : (resolved?.error ?? 'That trailer could not be opened in the player.'),
             needsComponents: resolved?.needsComponents,
           });
           return;
         }
 
-        const prepared = await api?.preparePlaybackStream({
+        const prepared = await preparation.start(api, {
           url: resolved.streamUrl,
           isM3u8: resolved.isM3u8,
           isDash: resolved.isDash,
+          // Trailers play inside the popup `<video>` element, never in mpv.
+          avoidNativeEngine: true,
         });
         if (cancelled) {
           const sid = prepared?.sessionId || resolved.sessionId;
@@ -283,6 +353,7 @@ export const TrailerPopup: React.FC<{
           url: prepared.playbackUrl,
           isHls: strategy === 'HLS_NATIVE' || prepared.capability.transport === 'hls',
           duration: resolved.durationSeconds || video.durationSeconds,
+          audioLanguage: resolved.audioLanguage,
           subtitles: resolved.subtitles,
           sessionId: opened,
         });
@@ -295,6 +366,7 @@ export const TrailerPopup: React.FC<{
 
     return () => {
       cancelled = true;
+      preparation.cancel();
       if (opened) {
         void window.cloudstream?.closePlaybackStream(opened);
         if (activeSessionIdRef.current === opened) {
@@ -311,15 +383,33 @@ export const TrailerPopup: React.FC<{
 
     let hls: Hls | null = null;
     if (stage.isHls && Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true });
+      hls = new Hls({
+        enableWorker: true,
+        ...(stage.audioLanguage ? { audioPreference: { lang: stage.audioLanguage } } : {}),
+      });
+      let hlsRecoveries = 0;
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal || !hls) return;
+        if (hlsRecoveries < 2) {
+          hlsRecoveries += 1;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+            return;
+          }
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            hls.startLoad();
+            return;
+          }
+        }
+        failPlayback(`${data.type} ${data.details}`);
+      });
       hls.loadSource(stage.url);
       hls.attachMedia(element);
     } else {
       element.src = stage.url;
     }
-    void element.play().catch(() => {
-      /* Autoplay can be refused by browser policy. */
-    });
+    // Autoplay can be refused by browser policy: then the Play button is what is next.
+    void element.play().catch(() => setStarted(true));
 
     return () => {
       hls?.destroy();
@@ -328,7 +418,12 @@ export const TrailerPopup: React.FC<{
         element.load();
       }
     };
-  }, [stage]);
+  }, [stage, failPlayback]);
+
+  // The next one is read while this one plays, so autoplay moves on without a wait.
+  useEffect(() => {
+    if (isPlaying && next) void window.cloudstream?.prefetchPromoVideo?.(next.url);
+  }, [isPlaying, next]);
 
   // Synchronize text tracks mode with subtitlesEnabled
   useEffect(() => {
@@ -362,22 +457,41 @@ export const TrailerPopup: React.FC<{
   const handleTimeUpdate = useCallback(() => {
     const element = videoRef.current;
     if (!element) return;
-    const isConv = stage.phase === 'ready' && isLiveConversionUrl(stage.url);
+    const isConv = stage.phase === 'ready' && !stage.isHls && isLiveConversionUrl(stage.url);
     const now = playheadSeconds(element.currentTime, offsetRef.current, isConv);
-    currentTimeRef.current = now;
 
-    if (pendingSeekRef.current === null && !isScrubbing) {
-      setCurrentTime(now);
-    }
     if (element.currentTime > 0) {
       hasPlayedRef.current = true;
     }
 
-    // If near duration on fragmented live pipe, advance cleanly
-    if (duration > 0 && now >= duration - 0.5 && !element.paused) {
+    if (isScrubbingRef.current) return;
+
+    if (seekControllerRef.current!.acceptEnginePosition(now)) {
+      currentTimeRef.current = now;
+      setCurrentTime(now);
+    }
+
+    // If near duration on fragmented live pipe, advance cleanly — but never
+    // while a seek is still in flight (stale pre-seek ticks must not end it).
+    if (
+      seekControllerRef.current!.getPendingTarget() === null &&
+      duration > 0 &&
+      now >= duration - 0.5 &&
+      !element.paused
+    ) {
       handleEnded();
     }
-  }, [stage, duration, handleEnded, isScrubbing]);
+  }, [stage, duration, handleEnded]);
+
+  const handleSeeked = useCallback(() => {
+    const element = videoRef.current;
+    if (!element) return;
+    const isConv = stage.phase === 'ready' && !stage.isHls && isLiveConversionUrl(stage.url);
+    const realPos = playheadSeconds(element.currentTime, offsetRef.current, isConv);
+    if (seekControllerRef.current!.onSeekSettled(realPos)) {
+      currentTimeRef.current = realPos;
+    }
+  }, [stage]);
 
   const togglePlay = useCallback(() => {
     const element = videoRef.current;
@@ -389,49 +503,80 @@ export const TrailerPopup: React.FC<{
     }
   }, []);
 
-  const commitSeek = useCallback(
-    (targetSeconds: number) => {
+  /**
+   * Restarts the live conversion so it begins at the keyframe at or before
+   * `target`, and counts the playhead from that keyframe.
+   *
+   * The keyframe is asked for first because a stream copy cannot begin
+   * anywhere else: restarted at the target and counted from it, the clock ran
+   * ahead of the picture by the distance back to the keyframe for the rest of
+   * the trailer. See `conversionSeek`.
+   */
+  const restartConversionAt = useCallback(
+    async (target: number, resume: boolean) => {
       const element = videoRef.current;
       if (!element || stage.phase !== 'ready') return;
-      const target = clampSeek(targetSeconds, duration);
-      offsetRef.current = target;
-      setCurrentTime(target);
-      currentTimeRef.current = target;
+      const generation = ++restartGenerationRef.current;
+      const wanted = Math.max(0, Math.round(target * 100) / 100);
+      let keyframe: number | null | undefined;
+      try {
+        keyframe = (await window.cloudstream?.keyframeAt(stage.url, wanted))?.keyframe;
+      } catch {
+        keyframe = undefined;
+      }
+      if (generation !== restartGenerationRef.current || videoRef.current !== element) return;
+      const { startsAt, requestAt } = conversionSeek(wanted, keyframe);
+      offsetRef.current = startsAt;
+      currentTimeRef.current = startsAt;
+      // The stream starts at the keyframe, so that is where the seek settled.
+      seekControllerRef.current?.onSeekSettled(startsAt);
+      element.src = atTime(stage.url, requestAt);
+      element.load();
+      if (resume) void element.play().catch(() => undefined);
+    },
+    [stage]
+  );
 
-      const isConv = isLiveConversionUrl(stage.url);
-      if (stage.isHls) {
-        element.currentTime = target;
-      } else if (isConv) {
-        const wasPlaying = !element.paused;
-        element.src = atTime(stage.url, target);
-        element.load();
-        if (wasPlaying) void element.play().catch(() => undefined);
+  const commitSeek = useCallback(
+    ({ target }: SeekRequest) => {
+      const element = videoRef.current;
+      if (!element || stage.phase !== 'ready') return;
+      const isConv = !stage.isHls && isLiveConversionUrl(stage.url);
+      if (isConv) {
+        void restartConversionAt(target, !element.paused);
       } else {
+        currentTimeRef.current = target;
         element.currentTime = target;
       }
-
-      if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
-      seekTimerRef.current = setTimeout(() => {
-        pendingSeekRef.current = null;
-      }, 350);
     },
-    [stage, duration]
+    [stage, restartConversionAt]
+  );
+  commitSeekRef.current = commitSeek;
+
+  const seekTo = useCallback(
+    (targetSeconds: number, opts?: { scrubbing?: boolean; mode?: SeekMode }) => {
+      if (stage.phase !== 'ready') return;
+      seekControllerRef.current!.seekTo(targetSeconds, {
+        isConverted: isLiveConversion,
+        scrubbing: opts?.scrubbing,
+        mode: opts?.mode,
+        duration: durationRef.current,
+        currentPosition: currentTimeRef.current,
+      });
+    },
+    [stage.phase, isLiveConversion]
   );
 
   const seekBy = useCallback(
     (delta: number) => {
-      const base = seekBase(pendingSeekRef.current, currentTimeRef.current);
-      const target = clampSeek(base + delta, duration);
-      pendingSeekRef.current = target;
-      setCurrentTime(target);
-      currentTimeRef.current = target;
-
-      if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
-      seekTimerRef.current = setTimeout(() => {
-        commitSeek(target);
-      }, SEEK_COMMIT_MS);
+      if (stage.phase !== 'ready') return;
+      seekControllerRef.current!.seekBy(delta, {
+        isConverted: isLiveConversion,
+        duration: durationRef.current,
+        currentPosition: currentTimeRef.current,
+      });
     },
-    [duration, commitSeek]
+    [stage.phase, isLiveConversion]
   );
 
   const handleVideoError = useCallback(() => {
@@ -451,27 +596,30 @@ export const TrailerPopup: React.FC<{
       recoveriesRef.current += 1;
       const element = videoRef.current;
       if (element && stage.phase === 'ready') {
-        const isConv = isLiveConversionUrl(stage.url);
+        const isConv = !stage.isHls && isLiveConversionUrl(stage.url);
+        seekControllerRef.current?.reset();
         if (isConv) {
-          offsetRef.current = plan.at;
-          element.src = atTime(stage.url, plan.at);
-          element.load();
-          void element.play().catch(() => undefined);
+          void restartConversionAt(plan.at, true);
           return;
         } else {
-          element.currentTime = plan.at;
+          // Restore position after reload — setting currentTime before load()
+          // gets wiped back to 0 by the load().
+          const restoreAt = plan.at;
+          const onMeta = () => {
+            if (restoreAt > 0 && Number.isFinite(element.duration)) {
+              element.currentTime = Math.min(restoreAt, Math.max(0, element.duration - 0.5));
+            }
+            void element.play().catch(() => undefined);
+          };
+          element.addEventListener('loadedmetadata', onMeta, { once: true });
           element.load();
-          void element.play().catch(() => undefined);
           return;
         }
       }
     }
 
-    setStage({
-      phase: 'error',
-      message: 'This trailer could not be played in the player.',
-    });
-  }, [duration, handleEnded, stage]);
+    failPlayback(videoRef.current?.error?.message || 'the video element reported an error');
+  }, [duration, handleEnded, stage, restartConversionAt, failPlayback]);
 
   const handleVolumeChange = useCallback((newVol: number) => {
     const element = videoRef.current;
@@ -504,33 +652,83 @@ export const TrailerPopup: React.FC<{
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
-      const isInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
-      if (isInput) return;
+      if (
+        isTextEntryTarget(
+          target
+            ? {
+                tagName: target.tagName,
+                type: (target as HTMLInputElement).type,
+                isContentEditable: target.isContentEditable,
+              }
+            : null
+        )
+      ) {
+        return;
+      }
 
-      if (e.key === ' ' || e.code === 'Space') {
+      const popup = popupRef.current;
+      if (mini) {
+        const active = document.activeElement;
+        const focusInside = Boolean(popup && (popup.contains(active) || popup.contains(target)));
+        if (!focusInside) return;
+      }
+
+      const onButton = target?.tagName === 'BUTTON';
+      const onSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
+      const onCheckbox =
+        target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'checkbox';
+      if (shouldYieldKeyToControl({ key: e.key, onButton, onSlider, inSidePanel: false })) {
+        return;
+      }
+      if (onButton || onSlider || onCheckbox) {
+        popup?.focus({ preventScroll: true });
+      }
+
+      if (e.key === ' ' || e.code === 'Space' || e.key === 'k' || e.key === 'K') {
         e.preventDefault();
         togglePlay();
         return;
       }
-      if (e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowLeft' || e.key === 'j' || e.key === 'J') {
         e.preventDefault();
-        seekBy(-5);
+        const delta = e.shiftKey && e.key === 'ArrowLeft' ? FINE_SKIP_SECONDS : SKIP_SECONDS;
+        seekBy(-delta);
         return;
       }
-      if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowRight' || e.key === 'l' || e.key === 'L') {
         e.preventDefault();
-        seekBy(5);
+        const delta = e.shiftKey && e.key === 'ArrowRight' ? FINE_SKIP_SECONDS : SKIP_SECONDS;
+        seekBy(delta);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        handleVolumeChange(volume + 0.1);
+        handleVolumeChange(volume + 0.05);
         return;
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        handleVolumeChange(volume - 0.1);
+        handleVolumeChange(volume - 0.05);
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        seekTo(0, { mode: 'exact' });
+        if (isLiveConversion) seekControllerRef.current?.flush();
+        return;
+      }
+      if (e.key === 'End' && durationRef.current > 0) {
+        e.preventDefault();
+        seekTo(Math.max(0, durationRef.current - 1), { mode: 'exact' });
+        if (isLiveConversion) seekControllerRef.current?.flush();
+        return;
+      }
+      if (/^[0-9]$/.test(e.key) && durationRef.current > 0) {
+        e.preventDefault();
+        seekTo((Number(e.key) / 10) * durationRef.current, { mode: 'exact' });
+        if (isLiveConversion) seekControllerRef.current?.flush();
         return;
       }
       if (e.key === 'm' || e.key === 'M') {
@@ -546,7 +744,7 @@ export const TrailerPopup: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay, seekBy, handleVolumeChange, volume, toggleMute, toggleFullscreen]);
+  }, [mini, isLiveConversion, togglePlay, seekBy, seekTo, handleVolumeChange, volume, toggleMute, toggleFullscreen]);
 
   // Controls auto-hide
   const handleMouseMove = useCallback(() => {
@@ -559,44 +757,81 @@ export const TrailerPopup: React.FC<{
     }
   }, [isPlaying]);
 
-  // Scrubber dragging
-  const handleScrubberMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+  // Scrubber pointer click & drag (with pointer capture so release outside the bar never stalls)
+  const computeScrubTime = useCallback(
+    (clientX: number) => {
+      if (!scrubberRef.current || duration <= 0) return null;
+      const rect = scrubberRef.current.getBoundingClientRect();
+      return timeAtPointer(clientX, rect.left, rect.width, duration);
+    },
+    [duration]
+  );
+
+  const finishScrub = useCallback(
+    (clientX?: number) => {
+      if (!isScrubbingRef.current) return;
+      isScrubbingRef.current = false;
+      setIsScrubbing(false);
+      const finalTarget =
+        (clientX !== undefined ? computeScrubTime(clientX) : null) ?? scrubbingTimeRef.current;
+      scrubbingTimeRef.current = null;
+      if (finalTarget !== null && (isLiveConversion || scrubMovedRef.current)) {
+        seekTo(finalTarget, { mode: 'exact' });
+        seekControllerRef.current?.flush();
+      }
+      popupRef.current?.focus({ preventScroll: true });
+    },
+    [computeScrubTime, isLiveConversion, seekTo]
+  );
+
+  const handleScrubberPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
       e.preventDefault();
+      e.stopPropagation();
       const ctrl = controlsFor(stage.phase);
       if (!ctrl.transport || !scrubberRef.current || duration <= 0) return;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic or unsupported pointer captures.
+      }
+      isScrubbingRef.current = true;
+      scrubMovedRef.current = false;
+      scrubStartXRef.current = e.clientX;
       setIsScrubbing(true);
 
-      const computeTime = (clientX: number) => {
-        if (!scrubberRef.current || duration <= 0) return 0;
-        const rect = scrubberRef.current.getBoundingClientRect();
-        return timeAtPointer(clientX, rect.left, rect.width, duration);
-      };
-
-      const initialTarget = computeTime(e.clientX);
-      pendingSeekRef.current = initialTarget;
-      setCurrentTime(initialTarget);
-      currentTimeRef.current = initialTarget;
-
-      const onMouseMove = (moveEvent: MouseEvent) => {
-        const nextTarget = computeTime(moveEvent.clientX);
-        pendingSeekRef.current = nextTarget;
-        setCurrentTime(nextTarget);
-        currentTimeRef.current = nextTarget;
-      };
-
-      const onMouseUp = () => {
-        setIsScrubbing(false);
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('mouseup', onMouseUp);
-        const finalTarget = pendingSeekRef.current ?? currentTimeRef.current;
-        commitSeek(finalTarget);
-      };
-
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
+      const initialTarget = computeScrubTime(e.clientX);
+      if (initialTarget !== null) {
+        scrubbingTimeRef.current = initialTarget;
+        currentTimeRef.current = initialTarget;
+        setCurrentTime(initialTarget);
+        if (!isLiveConversion) {
+          seekTo(initialTarget, { mode: 'exact' });
+        }
+      }
     },
-    [stage.phase, duration, commitSeek]
+    [stage.phase, duration, computeScrubTime, isLiveConversion, seekTo]
+  );
+
+  const handleScrubberPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isScrubbingRef.current) return;
+      e.stopPropagation();
+      if (Math.abs(e.clientX - scrubStartXRef.current) > 2) {
+        scrubMovedRef.current = true;
+      }
+      const nextTarget = computeScrubTime(e.clientX);
+      if (nextTarget !== null) {
+        scrubbingTimeRef.current = nextTarget;
+        currentTimeRef.current = nextTarget;
+        setCurrentTime(nextTarget);
+        if (!isLiveConversion) {
+          seekTo(nextTarget, { scrubbing: true });
+        }
+      }
+    },
+    [computeScrubTime, isLiveConversion, seekTo]
   );
 
   if (!video) return null;
@@ -615,6 +850,8 @@ export const TrailerPopup: React.FC<{
       onClick={mini ? undefined : onMinimize ?? onClose}
     >
       <div
+        ref={popupRef}
+        tabIndex={-1}
         className={`trailer-popup${mini ? ' trailer-popup--mini' : ''}`}
         role={mini ? 'complementary' : 'dialog'}
         aria-modal={mini ? undefined : true}
@@ -630,47 +867,47 @@ export const TrailerPopup: React.FC<{
           </div>
           <div className="trailer-popup__actions-group">
             {mini && onExpand && (
-              <button
-                type="button"
-                className="trailer-popup__btn"
+              <Button
                 onClick={onExpand}
                 title="Expand"
                 aria-label="Expand trailer"
-              >
-                <Maximize2 size={14} />
-              </button>
+                variant="ambient"
+                iconOnly
+                icon={Maximize2}
+                className="trailer-popup__btn"
+              />
             )}
             {!mini && onMinimize && (
-              <button
-                type="button"
-                className="trailer-popup__btn"
+              <Button
                 onClick={onMinimize}
                 title="Minimise — keep playing while you browse (Esc)"
                 aria-label="Minimise trailer"
-              >
-                <PictureInPicture2 size={14} />
-              </button>
+                variant="ambient"
+                iconOnly
+                icon={PictureInPicture2}
+                className="trailer-popup__btn"
+              />
             )}
             {!mini && (
-            <button
-              type="button"
-              className="trailer-popup__btn"
+            <Button
               onClick={() => void window.cloudstream?.openExternalLink?.(video.url)}
               title={`Open video in external browser (${video.url})`}
               aria-label={`Open video in external browser: ${video.url}`}
-            >
-              <ExternalLink size={14} />
-            </button>
-            )}
-            <button
-              type="button"
+              variant="ambient"
+              iconOnly
+              icon={ExternalLink}
               className="trailer-popup__btn"
+            />
+            )}
+            <Button
               onClick={onClose}
               title="Close"
               aria-label="Close trailer"
-            >
-              <X size={15} />
-            </button>
+              variant="ambient"
+              iconOnly
+              icon={X}
+              className="trailer-popup__btn"
+            />
           </div>
         </header>
 
@@ -684,9 +921,12 @@ export const TrailerPopup: React.FC<{
             ref={videoRef}
             className="trailer-popup__video"
             playsInline
+            poster={video.thumbnailUrl}
             onPlay={() => setIsPlaying(true)}
+            onPlaying={() => setStarted(true)}
             onPause={() => setIsPlaying(false)}
             onTimeUpdate={handleTimeUpdate}
+            onSeeked={handleSeeked}
             onDurationChange={(e) => {
               const d = e.currentTarget.duration;
               if (Number.isFinite(d) && d > 0) setElementDuration(d);
@@ -721,28 +961,21 @@ export const TrailerPopup: React.FC<{
                 </strong>
                 {context && <span className="trailer-popup__context">{context}</span>}
               </div>
-              <button
-                type="button"
-                className="trailer-popup__btn"
+              <Button
                 onClick={toggleFullscreen}
                 title="Exit Fullscreen (F)"
                 aria-label="Exit Fullscreen"
-              >
-                <Minimize2 size={16} />
-              </button>
+                variant="ambient"
+                iconOnly
+                icon={Minimize2}
+                className="trailer-popup__btn"
+              />
             </div>
           )}
 
           {/* Center Play button when paused */}
-          {stage.phase === 'ready' && !isPlaying && countdown === null && (
-            <button
-              type="button"
-              className="trailer-popup__center-play"
-              onClick={togglePlay}
-              aria-label="Play"
-            >
-              <Play size={28} fill="currentColor" />
-            </button>
+          {stage.phase === 'ready' && started && !isPlaying && countdown === null && (
+            <Button variant="ambient" iconOnly icon={Play} className="trailer-popup__center-play" onClick={togglePlay} aria-label="Play" />
           )}
 
           {/* Custom Player Controls - mounted across all phases */}
@@ -758,7 +991,14 @@ export const TrailerPopup: React.FC<{
               className={`trailer-popup__scrubber ${
                 !ctrl.transport ? 'trailer-popup__scrubber--disabled' : ''
               }`}
-              onMouseDown={handleScrubberMouseDown}
+              onPointerDown={handleScrubberPointerDown}
+              onPointerMove={handleScrubberPointerMove}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                finishScrub(e.clientX);
+              }}
+              onLostPointerCapture={() => finishScrub()}
+              onPointerCancel={() => finishScrub()}
               role="slider"
               aria-label="Seek timeline"
               aria-valuemin={0}
@@ -780,48 +1020,54 @@ export const TrailerPopup: React.FC<{
             {/* Controls bar */}
             <div className="trailer-popup__bar">
               <div className="trailer-popup__bar-group">
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={isPlaying ? Pause : Play}
                   className="trailer-popup__btn"
                   onClick={togglePlay}
                   disabled={!ctrl.transport}
                   title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
-                </button>
+                />
 
-                <button
-                  type="button"
-                  className="trailer-popup__btn"
-                  onClick={() => seekBy(-10)}
+                <Button
+                  onClick={() => {
+                    seekBy(-SKIP_SECONDS);
+                    popupRef.current?.focus({ preventScroll: true });
+                  }}
                   disabled={!ctrl.transport}
                   title="Skip back 10s (Left Arrow)"
                   aria-label="Skip back 10 seconds"
-                >
-                  <RotateCcw size={15} />
-                </button>
-
-                <button
-                  type="button"
+                  variant="ambient"
+                  iconOnly
+                  icon={RotateCcw}
                   className="trailer-popup__btn"
-                  onClick={() => seekBy(10)}
+                />
+
+                <Button
+                  onClick={() => {
+                    seekBy(SKIP_SECONDS);
+                    popupRef.current?.focus({ preventScroll: true });
+                  }}
                   disabled={!ctrl.transport}
                   title="Skip forward 10s (Right Arrow)"
                   aria-label="Skip forward 10 seconds"
-                >
-                  <RotateCw size={15} />
-                </button>
+                  variant="ambient"
+                  iconOnly
+                  icon={RotateCw}
+                  className="trailer-popup__btn"
+                />
 
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={muted || volume === 0 ? VolumeX : Volume2}
                   className="trailer-popup__btn"
                   onClick={toggleMute}
                   title={muted ? 'Unmute (M)' : 'Mute (M)'}
                   aria-label={muted ? 'Unmute' : 'Mute'}
-                >
-                  {muted || volume === 0 ? <VolumeX size={17} /> : <Volume2 size={17} />}
-                </button>
+                />
 
                 <input
                   type="range"
@@ -830,6 +1076,7 @@ export const TrailerPopup: React.FC<{
                   step="0.05"
                   value={muted ? 0 : volume}
                   onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                  onPointerUp={() => popupRef.current?.focus({ preventScroll: true })}
                   className="trailer-popup__volume-slider"
                   aria-label="Volume"
                 />
@@ -841,33 +1088,32 @@ export const TrailerPopup: React.FC<{
 
               <div className="trailer-popup__bar-group">
                 {Boolean(stage.phase === 'ready' && stage.subtitles && stage.subtitles.length > 0) && (
-                  <button
-                    type="button"
-                    className={`trailer-popup__btn ${
-                      subtitlesEnabled ? 'trailer-popup__btn--active' : ''
-                    }`}
+                  <Button
+                    variant="ambient"
+                    iconOnly
+                    icon={Subtitles}
+                    className={`trailer-popup__btn ${subtitlesEnabled ? 'trailer-popup__btn--active' : ''}`}
+                    aria-pressed={subtitlesEnabled}
                     onClick={() => setSubtitlesEnabled((prev) => !prev)}
                     title="Subtitles"
                     aria-label="Toggle subtitles"
-                  >
-                    <Subtitles size={16} />
-                  </button>
+                  />
                 )}
 
-                <button
-                  type="button"
+                <Button
+                  variant="ambient"
+                  iconOnly
+                  icon={isFullscreen ? Minimize2 : Maximize2}
                   className="trailer-popup__btn"
                   onClick={toggleFullscreen}
                   title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
                   aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                >
-                  {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                </button>
+                />
               </div>
             </div>
           </div>
 
-          {stage.phase === 'resolving' && (
+          {(stage.phase === 'resolving' || (stage.phase === 'ready' && !started)) && (
             <div className="trailer-popup__overlay" role="status">
               <Loader2 size={20} className="spin" />
               <span>Getting the trailer…</span>
@@ -879,25 +1125,23 @@ export const TrailerPopup: React.FC<{
               <AlertTriangle size={24} />
               <span>{stage.message}</span>
               <div className="trailer-popup__error-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
+                <Button
+                  variant="prominent"
+                  icon={ExternalLink}
                   onClick={() => void window.cloudstream?.openExternalLink?.(video.url)}
                   title={`Open ${video.url} in external browser`}
                 >
-                  <ExternalLink size={15} />
-                  <span>Open in external browser</span>
-                </button>
+                  Open in external browser
+                </Button>
                 {!stage.needsComponents && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
+                  <Button
+                    size="compact"
+                    icon={RotateCcw}
                     onClick={() => setAttempt((count) => count + 1)}
                     title="Retry loading this trailer"
                   >
-                    <RotateCcw size={13} />
-                    <span>Try again</span>
-                  </button>
+                    Try again
+                  </Button>
                 )}
               </div>
               <span className="trailer-popup__error-url" title={video.url}>
@@ -911,16 +1155,12 @@ export const TrailerPopup: React.FC<{
               <span className="trailer-popup__next-heading">Up next</span>
               <strong className="trailer-popup__next-label">{next.label}</strong>
               <div className="trailer-popup__next-actions">
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => go(1)}>
-                  <Play size={13} /> Play now
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setCountdown(null)}
-                >
+                <Button variant="prominent" size="compact" icon={Play} onClick={() => go(1)}>
+                  Play now
+                </Button>
+                <Button size="compact" onClick={() => setCountdown(null)}>
                   Cancel
-                </button>
+                </Button>
               </div>
               <span className="trailer-popup__countdown">Starting in {countdown}s</span>
             </div>
@@ -929,22 +1169,12 @@ export const TrailerPopup: React.FC<{
 
         <footer className="trailer-popup__foot">
           <div className="trailer-popup__steps">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => go(-1)}
-              disabled={!previous}
-            >
-              <ChevronLeft size={14} /> Previous
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => go(1)}
-              disabled={!next}
-            >
+            <Button size="compact" icon={ChevronLeft} onClick={() => go(-1)} disabled={!previous}>
+              Previous
+            </Button>
+            <Button size="compact" onClick={() => go(1)} disabled={!next}>
               Next <ChevronRight size={14} />
-            </button>
+            </Button>
           </div>
 
           <label className="trailer-popup__autoplay">

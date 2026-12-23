@@ -1,11 +1,17 @@
 import { randomUUID } from 'crypto';
+import { PROVIDER_BATCH_OPTIONS } from '../src/types/api.ts';
 import type { TorrentResult } from '../src/types/torrent';
-import type { ContentService, SourceQuery, StreamAttempt } from './contentService';
+import type { ContentService, SourceQuery, SourceResponse, StreamAttempt } from './contentService';
 import type { StreamHandle } from './torrent/torrentEngine';
 import type { SourceDiagnosis } from '../src/types/diagnostics';
 import type { BufferHealthMetrics } from '../src/types/media';
 import { describeError } from '../src/utils/errors.ts';
 import type { SourceVerdict } from '../src/utils/sourceVerdict.ts';
+import { nextCandidateSources, originOf, selectedProviderOf } from '../src/utils/sourceFilter.ts';
+import { pickReplacement } from './cs3/playedSource.ts';
+import { releaseKeyOf } from './sourceCache.ts';
+import type { StoredSource } from '../src/types/library';
+import type { PlaybackEnd } from './telemetry/usageReporter.ts';
 
 /**
  * Owns one "the user pressed play" interaction, from the first click to the
@@ -44,16 +50,20 @@ export type PlaybackPhase = 'searching' | 'starting' | 'playing' | 'error';
  */
 const MAX_AUTO_ADVANCES = 2;
 
+// Each recovery widens to every provider once and offers what that finds. A
+// run that has found good sources keeps going until the list is used up, so
+// the cap only bounds searches that keep coming back empty-handed.
+const MAX_AUTO_RECOVERIES = 4;
 /**
- * How long a widened search is given, after its first new source lands, before
- * the walk starts on what has arrived.
- *
- * Starting on the very first answer plays whichever provider happened to be
- * quickest rather than whichever ranked best; waiting for every provider is
- * the half-minute wait this exists to avoid. A moment lets the fast few land.
+ * How long a first link waits for a better one, from when the site gave it. One
+ * of the preferred quality starts at once: a site gives its first after about a
+ * second, and its last up to a minute later.
  */
-const WIDEN_SETTLE_MS = 1_500;
+const BETTER_LINK_WAIT_MS = 2_000;
+/** Providers with stale rows asked, at most, before a session reports failure. */
+const MAX_STALE_RECOVERY_PROVIDERS = 3;
 
+export type SourceExpansion = Exclude<SourceQuery['continuation'], 'auto' | undefined>;
 export interface PlaybackSnapshot {
   sessionId: string;
   phase: PlaybackPhase;
@@ -85,13 +95,9 @@ export interface PlaybackSnapshot {
   diagnosis?: SourceDiagnosis;
   /** Buffer health monitoring metrics for adaptive playback telemetry. */
   bufferHealth?: BufferHealthMetrics;
-  /**
-   * True when this list came from the providers the title was found on, and
-   * asking everything else would ask something new. The player offers the wider
-   * search only then — offering it after a search that already looked
-   * everywhere is a button that cannot do anything.
-   */
+  /** More eligible providers remain. */
   canWiden: boolean;
+  walk?: SourceResponse['walk'];
   /**
    * True when the providers this title came from had nothing and the app went
    * and asked everything else on its own.
@@ -112,6 +118,16 @@ export interface PlaybackSnapshot {
   episodeTitle?: string;
   /** Per source (by infoHash): played or failed in this session. */
   sourceStates?: Record<string, { state: 'played' | 'failed'; reason?: string; verdict?: SourceVerdict }>;
+  /** Set while a single provider/indexer group is being invalidated and refreshed. */
+  refreshingOrigin?: string;
+  /**
+   * Rows this title had before whose links went stale (`SourceResponse.stale`).
+   * Listed with a badge and never started as they are: choosing one asks its
+   * provider for a fresh link to the same release.
+   */
+  staleSources: TorrentResult[];
+  /** The release that played last time is the one being started. */
+  restoring?: boolean;
 }
 
 interface Session {
@@ -142,6 +158,7 @@ interface Session {
   searchCancelled: boolean;
   /** Aborts the running discovery when the viewer stops waiting for it. */
   discovery?: AbortController;
+  automatic?: boolean;
   activeInfoHash?: string;
   handle?: StreamHandle;
   attempts: StreamAttempt[];
@@ -150,7 +167,15 @@ interface Session {
   diagnosis?: SourceDiagnosis;
   bufferHealth?: BufferHealthMetrics;
   canWiden: boolean;
+  walk?: SourceResponse['walk'];
   widened: boolean;
+  picked?: boolean;
+  startedAt?: number;
+  /** When Play was pressed; absent for a list that was only opened to look at. */
+  openedAt?: number;
+  /** When a picture was first confirmed, and the source it came from. */
+  playedAt?: number;
+  playedSource?: TorrentResult;
   /**
    * Keep trying without being asked: every source in turn, then everywhere.
    *
@@ -161,8 +186,7 @@ interface Session {
    * information: which sources failed, and why, before anything else is tried.
    */
   persistent: boolean;
-  /** Set once this session has widened on its own. It happens at most once. */
-  autoWidened: boolean;
+  recoveries: number;
   retryingElsewhere: boolean;
   /**
    * Bumped on every start attempt. A start that loses the race — because the
@@ -182,6 +206,14 @@ interface Session {
    * A source only the viewer *chose* and never failed carries nothing.
    */
   sourceStates: Map<string, SourceState>;
+  refreshingOrigin?: string;
+  staleSources: TorrentResult[];
+  /** Set once the stale rows' providers have been asked as a recovery step. */
+  staleRecovered?: boolean;
+  /** Releases whose provider was asked again after the viewer's pick of them failed. */
+  pickRefreshed?: Set<string>;
+  /** The source being started is the release that played last time. */
+  restoring?: boolean;
 }
 
 /** One source's outcome in this session: it played, or it was tried and failed. */
@@ -201,6 +233,9 @@ export interface SourceState {
  * about how a release is recognised.
  */
 export interface ResumePreference {
+  /** A saved source chosen by the viewer must never start another release. */
+  explicit?: boolean;
+  origin?: string;
   start?: TorrentResult;
   match?: (candidates: TorrentResult[]) => TorrentResult | null;
   /**
@@ -208,16 +243,6 @@ export interface ResumePreference {
    * choice: it starts the moment discovery finds it (`startResumedRelease`).
    */
   sameRelease?: boolean;
-}
-
-/**
- * One step wider than a query already is: its own providers, then a ranked
- * walk of every provider (`all`), then every provider with no budget and no
- * early stop (`exhaustive`, the second "Find more sources"). Each press asks
- * something the last one did not.
- */
-function widened(request: SourceQuery): SourceQuery {
-  return request.scope === 'all' ? { ...request, exhaustive: true } : { ...request, scope: 'all' };
 }
 
 export class PlaybackSessionManager {
@@ -239,6 +264,12 @@ export class PlaybackSessionManager {
     this.verdictListener = listener;
   }
 
+  /** Told how each session went when it closes: outcomes and counts, no title. */
+  private endListener: (end: PlaybackEnd) => void = () => {};
+  public onEnd(listener: (end: PlaybackEnd) => void): void {
+    this.endListener = listener;
+  }
+
   private snapshot(session: Session): PlaybackSnapshot {
     return {
       sessionId: session.id,
@@ -257,12 +288,16 @@ export class PlaybackSessionManager {
       diagnosis: session.diagnosis,
       bufferHealth: session.bufferHealth,
       canWiden: session.canWiden,
+      walk: session.walk,
       widened: session.widened,
       retryingElsewhere: session.retryingElsewhere,
       tried: session.unplayable.size,
       title: session.title,
       episodeTitle: session.episodeTitle,
       sourceStates: Object.fromEntries(session.sourceStates),
+      refreshingOrigin: session.refreshingOrigin,
+      staleSources: session.staleSources,
+      restoring: session.phase === 'starting' && Boolean(session.restoring),
     };
   }
 
@@ -304,12 +339,14 @@ export class PlaybackSessionManager {
       canWiden: false,
       widened: false,
       persistent: Boolean(options.persistent),
-      autoWidened: false,
+      recoveries: 0,
       retryingElsewhere: false,
       unplayable: new Set<string>(),
       sourceStates: new Map<string, SourceState>(),
+      staleSources: [],
       generation: 0,
       started: false,
+      openedAt: Date.now(),
       disposed: false,
       resume: options.resume,
     };
@@ -327,9 +364,15 @@ export class PlaybackSessionManager {
     const pinned = options.resume?.start;
     if (pinned) {
       session.sources = [pinned];
+      if (options.resume?.explicit) {
+        session.searchDone = true;
+        session.canWiden = true;
+        void this.beginStream(session, [pinned], { immediate: true, failover: false, userChoice: true });
+        return this.snapshot(session);
+      }
       void this.beginStream(session, [pinned], { immediate: true });
     }
-    void this.discover(session, { autoStartWhenDone: true });
+    void this.discover(session, { autoStartWhenDone: true, automatic: true });
     return this.snapshot(session);
   }
 
@@ -362,13 +405,22 @@ export class PlaybackSessionManager {
    */
   private startResumedRelease(session: Session, options: { isRecovery?: boolean } = {}): boolean {
     if (!session.resume?.sameRelease || session.disposed) return false;
-    const untried = session.sources.filter((source) => !source.infoHash || !session.unplayable.has(source.infoHash));
+    const untried = this.nextCandidates(session);
     const match = session.resume.match?.(untried);
     if (!match) return false;
+    const strict = session.widened || session.resume.explicit;
+    /*
+     * Only a saved source the viewer chose (`explicit`) is their choice. After
+     * a widening the release is started alone because it is the one that
+     * played, but the app chose to start it, so a failure walks on down the
+     * list. It used to count as the viewer's pick: one 403 on the remembered
+     * link ended the session with every other listed source untried
+     * (reported on Home Alone: 1 tried of 143, the rest playable by hand).
+     */
     void this.beginStream(
       session,
-      session.widened ? [match] : this.preferResumed(session, untried),
-      session.widened ? { ...options, failover: false, userChoice: true } : options
+      strict ? [match] : this.preferResumed(session, untried),
+      strict ? { ...options, failover: false, userChoice: Boolean(session.resume.explicit) } : options
     );
     return true;
   }
@@ -384,6 +436,11 @@ export class PlaybackSessionManager {
    * The release that played last time, first — when its saved link had expired
    * and discovery has just produced a fresh one for it.
    */
+  /** The chosen source first, then everything else not yet ruled out, in list order. */
+  private preferFirst(session: Session, first: TorrentResult): TorrentResult[] {
+    return [first, ...this.nextCandidates(session).filter((s) => s.infoHash !== first.infoHash)];
+  }
+
   private preferResumed(session: Session, list: TorrentResult[]): TorrentResult[] {
     const match = session.resume?.match?.(list);
     if (!match) return list;
@@ -410,20 +467,18 @@ export class PlaybackSessionManager {
     episodeTitle?: string,
     options: { bypassCache?: boolean } = {}
   ): PlaybackSnapshot {
-    const cachedSources = !options.bypassCache
-      ? this.content.peekCachedSources(request.mediaUrl, request.season, request.episode)
-      : [];
-
+    // Only getSources applies current scope, expiry and provider eligibility.
+    // peekCachedSources also includes expired rows for the Library.
     const session: Session = {
       id: randomUUID(),
       request,
       title,
       episodeTitle,
       phase: 'searching',
-      sources: cachedSources,
-      searched: cachedSources.length > 0 ? 1 : 0,
-      totalIndexers: cachedSources.length > 0 ? 1 : 0,
-      searchDone: cachedSources.length > 0,
+      sources: [],
+      searched: 0,
+      totalIndexers: 0,
+      searchDone: false,
       searchCancelled: false,
       attempts: [],
       // False until discovery answers. The player shows nothing to widen while
@@ -432,22 +487,23 @@ export class PlaybackSessionManager {
       canWiden: false,
       widened: false,
       persistent: false,
-      autoWidened: false,
+      recoveries: 0,
       retryingElsewhere: false,
       unplayable: new Set<string>(),
       sourceStates: new Map<string, SourceState>(),
+      staleSources: [],
       generation: 0,
       // Nothing will auto-start, and nothing should: the viewer opened this to
       // look at the list, not to be dropped into whatever ranked first.
       started: true,
       disposed: false,
-      lastIndexerName: cachedSources.length > 0 ? 'Cached sources' : undefined,
     };
     this.sessions.set(session.id, session);
 
     void this.discover(session, {
       autoStartWhenDone: false,
       bypassCache: options.bypassCache,
+      automatic: !options.bypassCache,
     });
     return this.snapshot(session);
   }
@@ -463,10 +519,9 @@ export class PlaybackSessionManager {
     session: Session,
     options: {
       autoStartWhenDone: boolean;
+      automatic?: boolean;
       bypassCache?: boolean;
-      widen?: boolean;
-      /** Called after each partial answer, for a caller that starts before the end. */
-      onProgress?: () => void;
+      continuation?: SourceQuery['continuation'];
     }
   ): Promise<void> {
     // A refresh started while one is already running supersedes it, rather than
@@ -474,28 +529,37 @@ export class PlaybackSessionManager {
     session.discovery?.abort();
     const controller = new AbortController();
     session.discovery = controller;
+    session.automatic = options.automatic;
 
-    if (options.bypassCache || session.sources.length === 0) {
-      session.searchDone = false;
-      session.searchCancelled = false;
-      session.searched = 0;
-      session.widened = false;
-      session.emptyReason = undefined;
-      session.diagnosis = undefined;
-      this.emit(session);
-    }
+    session.canWiden = false;
+    session.walk = undefined;
+    session.searchDone = false;
+    session.searchCancelled = false;
+    session.searched = 0;
+    session.totalIndexers = 0;
+    session.lastIndexerName = undefined;
+    session.widened = Boolean(options.continuation);
+    session.emptyReason = undefined;
+    session.diagnosis = undefined;
+    this.emit(session);
 
+    const saved = options.autoStartWhenDone && session.resume?.explicit;
+    const request = options.continuation
+      ? {
+          ...session.request,
+          continuation: options.continuation,
+          excludeHashes: [...session.unplayable],
+        }
+      : saved ? { ...session.request, onlyOrigin: session.resume?.origin } : session.request;
+    let betterLink: NodeJS.Timeout | undefined;
+    // Also after "Stop search", which keeps what was found.
+    const startBest = () => {
+      if (session.disposed || session.started || session.discovery !== controller) return;
+      void this.beginStream(session, this.preferResumed(session, this.nextCandidates(session)));
+    };
     try {
       const response = await this.content.getSources(
-        /**
-         * Widening replaces the retained query's scope for this run and for the
-         * ones after it. Once the viewer has asked to look everywhere, going
-         * back to the originating provider on the next refresh would discard
-         * what they just asked for.
-         */
-        // Callers have already stepped the retained query (`widened`); this only
-        // makes sure the run itself is at `all`, and never steps it again.
-        options.widen && session.request.scope !== 'all' ? { ...session.request, scope: 'all' as const } : session.request,
+        request,
         (progress) => {
           if (session.disposed || controller.signal.aborted) return;
           session.sources = this.keepPinned(session, this.mergeSources(progress.results, session.sources));
@@ -506,11 +570,32 @@ export class PlaybackSessionManager {
           // and the fan-out behind it emits plain progress the moment it starts
           // reporting indexers of its own.
           if (progress.widened) session.widened = true;
+          const untried = this.nextCandidates(session);
+          if (session.retryingElsewhere && untried.length > 0) {
+            session.retryingElsewhere = false;
+          }
           this.emit(session);
-          options.onProgress?.();
-          if (options.autoStartWhenDone && !session.started) this.startResumedRelease(session);
+          // Cached rows listed while the opened provider is asked are offered,
+          // not started: that provider gets the first attempt (#80).
+          if (options.autoStartWhenDone && !session.started && !progress.provisional) {
+            if (this.startResumedRelease(session)) return;
+            // Start playback as soon as a good candidate arrives instead of
+            // waiting for every slower provider to finish; discovery continues
+            // in the background so more sources appear live.
+            if (!saved && !session.resume?.sameRelease && untried.length > 0) {
+              const wanted = this.content.getPreferences().preferredResolution;
+              const waited = Date.now() - (progress.firstAt ?? Date.now());
+              if ((untried[0].parsed?.resolution ?? 0) >= wanted || waited >= BETTER_LINK_WAIT_MS) startBest();
+              else betterLink ??= setTimeout(startBest, BETTER_LINK_WAIT_MS - waited);
+            }
+          }
         },
-        { bypassCache: options.bypassCache, signal: controller.signal }
+        {
+          bypassCache: saved || options.bypassCache,
+          autoWiden: saved ? false : undefined,
+          signal: controller.signal,
+          urgent: true,
+        }
       );
 
       if (session.disposed) return;
@@ -525,46 +610,88 @@ export class PlaybackSessionManager {
       if (controller.signal.aborted) return;
 
       session.sources = this.keepPinned(session, this.mergeSources(response.sources, session.sources));
+      // A refresh of one provider carries no stale list; the full answers do.
+      if (!request.onlyOrigin) session.staleSources = response.stale ?? [];
+      this.pruneStale(session);
       session.emptyReason = response.emptyReason;
       session.diagnosis = response.diagnosis;
-      session.canWiden = response.canWiden;
+      session.canWiden = saved || response.canWiden;
+      session.walk = response.walk;
+      if (response.scopeUsed === 'all') session.request = { ...session.request, scope: 'all' };
       if (response.widenedAutomatically) session.widened = true;
     } catch (error) {
       if (session.disposed || controller.signal.aborted) return;
+      session.canWiden = true;
       session.emptyReason = describeError(error);
     } finally {
-      if (!session.disposed && session.discovery === controller) {
+      if (!session.disposed && !controller.signal.aborted && session.discovery === controller) {
         session.searchDone = true;
         this.emit(session);
       }
     }
 
+    /*
+     * A start that failed while the search was still running ended in an
+     * error before the stale list arrived with the full answer. Now it has,
+     * so the recovery step that was skipped runs before the error stands.
+     */
     if (
-      !options.autoStartWhenDone ||
-      session.started ||
-      session.disposed ||
-      controller.signal.aborted
+      !session.disposed && !controller.signal.aborted && session.phase === 'error' &&
+      session.persistent && !session.picked && options.autoStartWhenDone &&
+      this.canRecoverFromStale(session) && (await this.recoverFromStale(session))
     ) {
+      if (session.disposed || session.phase !== 'error') return;
+      await this.beginStream(session, this.nextCandidates(session, undefined, { requireInfoHash: true }), { failover: true });
       return;
     }
-
-    if (session.sources.length === 0) {
+    if (session.disposed || session.started || controller.signal.aborted) return;
+    if (saved) {
+      if (!this.startResumedRelease(session)) {
+        session.phase = 'error';
+        session.error = session.emptyReason ?? 'The saved release is unavailable. Choose another source or search again.';
+        this.emit(session);
+      }
+      return;
+    }
+    if (session.retryingElsewhere) {
+      session.retryingElsewhere = false;
+      const untried = this.nextCandidates(session);
+      if (untried.length === 0) {
+        // Only another failed play can extend a run. Never chain two
+        // automatic searches merely because the first one returned empty.
+        const failedDuringRun = session.unplayable.size > (request.excludeHashes?.length ?? 0);
+        if (this.canRecoverFromStale(session) && (await this.recoverFromStale(session))) {
+          if (session.disposed) return;
+          await this.beginStream(session, this.nextCandidates(session, undefined, { requireInfoHash: true }));
+          return;
+        }
+        if (failedDuringRun && await this.widenAndContinue(session)) return;
+        session.phase = 'error';
+        session.error = session.emptyReason ?? 'No more sources started.';
+        this.emit(session);
+        return;
+      }
+      await this.beginStream(session, this.preferResumed(session, untried));
+      return;
+    }
+    if (this.nextCandidates(session).length === 0) {
+      // Nothing live, but providers that had this title before can still be
+      // asked for fresh links. That is a recovery step, so it runs before the
+      // failure is reported, not after.
+      if (options.autoStartWhenDone && this.canRecoverFromStale(session) && (await this.recoverFromStale(session))) {
+        if (session.disposed || session.started) return;
+        await this.beginStream(session, this.preferResumed(session, this.nextCandidates(session)));
+        return;
+      }
+      if (session.disposed || session.started) return;
       session.phase = 'error';
-      session.error =
-        session.emptyReason ?? 'No sources were found for this title.';
+      session.error = this.withStaleHint(session, session.emptyReason ?? 'No sources were found for this title.');
       this.emit(session);
       return;
     }
-    // A search that widened by itself found these by title, not through the
-    // provider the viewer chose — and a title match can be a different work.
-    // They are offered, never started (errors audit, Part 2 §4): the overlay
-    // already holds "Play now" and "Choose source" for exactly this state.
-    // The one exception is the release a resume played last time.
-    if (session.widened) {
-      this.startResumedRelease(session);
-      return;
-    }
-    await this.beginStream(session, this.preferResumed(session, session.sources));
+    if (!options.autoStartWhenDone) return;
+    if (session.widened && this.startResumedRelease(session)) return;
+    await this.beginStream(session, this.preferResumed(session, this.nextCandidates(session)));
   }
 
   /**
@@ -577,27 +704,32 @@ export class PlaybackSessionManager {
   public async playNow(sessionId: string): Promise<PlaybackSnapshot | null> {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
-    if (session.started) return this.snapshot(session);
+    // From a failure, "try the others" is the app's walk over what is left:
+    // the source that failed was the viewer's pick, the rest are not.
+    const fromError = session.phase === 'error';
+    if (session.started && !fromError) return this.snapshot(session);
     // After a widened offer the list still holds the sources that already
     // failed here; pressing Play must not start the walk over with them.
-    const untried = session.sources.filter(
-      (source) => !source.infoHash || !session.unplayable.has(source.infoHash)
-    );
+    const untried = this.nextCandidates(session, undefined, fromError ? { requireInfoHash: true } : {});
     if (untried.length === 0) return this.snapshot(session);
 
-    await this.beginStream(session, untried);
+    await this.beginStream(session, untried, fromError ? { immediate: true } : {});
     return this.snapshot(session);
   }
 
   /** Switches to a specific source, replacing whatever is playing. */
   public async selectSource(
     sessionId: string,
-    infoHash: string
+    infoHash: string,
+    options: { failover?: boolean } = {}
   ): Promise<PlaybackSnapshot | null> {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
+    session.openedAt ??= Date.now();
 
     const chosen = session.sources.find((s) => s.infoHash === infoHash);
+    const staleRow = chosen ? undefined : session.staleSources.find((s) => s.infoHash === infoHash);
+    if (staleRow) return this.selectStale(session, staleRow);
     if (!chosen) {
       session.error = 'That source is no longer in the list; refresh sources and try again.';
       this.emit(session);
@@ -609,6 +741,16 @@ export class PlaybackSessionManager {
     // worse answer than saying it did not work, and making them wait out a
     // readiness check before anything happens is what made choosing a source
     // feel like it had been ignored.
+    // "Play best" is the app's pick, not the viewer's: it starts first but a
+    // failure walks on down the list like any other persistent session.
+    if (options.failover) {
+      session.persistent = true;
+      await this.beginStream(session, this.preferFirst(session, chosen), {
+        failover: true,
+        immediate: true,
+      });
+      return this.snapshot(session);
+    }
     await this.beginStream(session, [chosen], {
       failover: false,
       immediate: true,
@@ -638,7 +780,8 @@ export class PlaybackSessionManager {
   public async skipCurrentSource(
     sessionId: string,
     reason: string,
-    verdict?: SourceVerdict
+    verdict?: SourceVerdict,
+    failedHash?: string
   ): Promise<PlaybackSnapshot | null> {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
@@ -652,6 +795,10 @@ export class PlaybackSessionManager {
      * bounced between the first two candidates indefinitely.
      */
     const current = session.activeInfoHash;
+    // A late decoder callback must not retire the replacement stream.
+    if (failedHash && (failedHash !== current || session.unplayable.has(current))) {
+      return this.snapshot(session);
+    }
     if (current) {
       session.unplayable.add(current);
       session.sourceStates.set(current, { state: 'failed', reason, verdict });
@@ -694,9 +841,20 @@ export class PlaybackSessionManager {
         );
     }
 
-    const remaining = session.sources.filter(
-      (source) => !session.unplayable.has(source.infoHash)
-    );
+    if (session.picked && failedHash) {
+      // The viewer chose this release, so another release is not tried for
+      // them. The same release under a fresh link is still their choice.
+      const pick = session.sources.find((source) => source.infoHash === current);
+      // A site that sent something else is not asked again at once: it would send the same.
+      if (verdict !== 'confirmed-mismatch' && (await this.retryPickFresh(session, pick))) return this.snapshot(session);
+      if (session.disposed) return this.snapshot(session);
+      session.phase = 'error';
+      session.error = this.withUntriedHint(session, reason);
+      this.emit(session);
+      return this.snapshot(session);
+    }
+
+    const remaining = this.nextCandidates(session, current);
 
     if (remaining.length === 0) {
       /*
@@ -730,8 +888,15 @@ export class PlaybackSessionManager {
 
     // Failover off: this *is* the failover step. Letting `beginStream` run its
     // own would consume the rest of the list on a single decode failure.
-    // A resume moves on to the same release, freshly resolved, when the list has it.
-    await this.beginStream(session, [this.preferResumed(session, remaining)[0]], { failover: false, immediate: true });
+    // Only when the expired pinned resume link itself just died do we jump to
+    // the freshly resolved copy of that same release; every other skip walks
+    // strictly to the next item in the list.
+    const wasPinnedStart = Boolean(current && session.resume?.start?.infoHash === current);
+    if (wasPinnedStart) {
+      session.resume = { ...session.resume, start: undefined };
+    }
+    const next = wasPinnedStart ? this.preferResumed(session, remaining)[0] : remaining[0];
+    await this.beginStream(session, [next], { failover: false, immediate: true });
 
     session.attempts = [...history, ...session.attempts];
     this.emit(session);
@@ -748,23 +913,109 @@ export class PlaybackSessionManager {
   public async refresh(
     sessionId: string,
     /**
-     * Look beyond the providers this title came from.
-     *
-     * Distinct from a plain refresh, which re-asks the same sources. This is
-     * the viewer saying "that was not enough", and it is the only thing that
-     * reaches torrent indexers and providers that never claimed this title.
+     * Look beyond the providers this title came from, refresh a single
+     * provider/indexer (`origin`), or remove its results (`removeOnly`).
      */
-    options: { widen?: boolean } = {}
+    options: { widen?: boolean | SourceExpansion; origin?: string; removeOnly?: boolean } = {}
   ): Promise<PlaybackSnapshot | null> {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
-    if (options.widen) session.request = widened(session.request);
+    const origin = options.origin?.trim();
+    if (origin) {
+      if (options.removeOnly) {
+        this.removeOriginFromSession(session, origin);
+        return this.snapshot(session);
+      }
+      await this.refreshOrigin(session, origin);
+      return this.snapshot(session);
+    }
+    const widen = options.widen;
+    if (widen !== undefined && ![false, true, ...PROVIDER_BATCH_OPTIONS, 'retry', 'all'].includes(widen)) {
+      throw new Error('Invalid provider search size.');
+    }
+    if (widen) session.request = { ...session.request, scope: 'all' };
+    if (session.phase === 'error') {
+      session.phase = 'searching';
+      session.error = undefined;
+      session.started = false;
+    }
     await this.discover(session, {
       autoStartWhenDone: false,
       bypassCache: true,
-      widen: options.widen,
+      continuation: widen === true ? 'auto' : widen || undefined,
     });
     return this.snapshot(session);
+  }
+
+  /** Removes a single provider/indexer's results from this session and invalidates its cache rows. */
+  private removeOriginFromSession(
+    session: Session,
+    origin: string,
+    options: { clearCache?: boolean } = { clearCache: true }
+  ): TorrentResult[] {
+    const target = origin.toLowerCase();
+    const removedHashes = new Set<string>();
+    const kept: TorrentResult[] = [];
+    for (const source of session.sources) {
+      if (originOf(source).toLowerCase() === target) {
+        if (source.infoHash) removedHashes.add(source.infoHash);
+      } else {
+        kept.push(source);
+      }
+    }
+    for (const hash of removedHashes) {
+      session.unplayable.delete(hash);
+      session.sourceStates.delete(hash);
+    }
+    session.sources = kept;
+    // A refresh keeps the cached rows until the provider has answered: clearing
+    // first meant a refresh that failed left the provider with nothing.
+    if (options.clearCache) this.content.clearCachedOrigin?.(session.request, origin);
+    this.emit(session);
+    return kept;
+  }
+
+  /**
+   * Invalidates and re-fetches sources for a single provider/indexer without
+   * disturbing other providers' results or the active stream.
+   */
+  private async refreshOrigin(session: Session, origin: string): Promise<number> {
+    const before = session.sources;
+    const kept = this.removeOriginFromSession(session, origin, { clearCache: false });
+    session.refreshingOrigin = origin;
+    this.emit(session);
+
+    try {
+      const response = await this.content.getSources(
+        { ...session.request, onlyOrigin: origin },
+        (progress) => {
+          if (session.disposed) return;
+          session.sources = this.keepPinned(session, this.mergeSources(progress.results, kept));
+          this.emit(session);
+        },
+        { bypassCache: true, autoWiden: false, urgent: true }
+      );
+      if (session.disposed) return 0;
+      // Nothing came back: that is not the provider withdrawing its sources, so
+      // the rows it had stay listed (their links already failed or expired).
+      const answer = response.sources.length > 0
+        ? response.sources
+        : before.filter((source) => !kept.includes(source));
+      session.sources = this.keepPinned(session, this.mergeSources(answer, kept));
+      // The provider answered, so its old rows are replaced by what it said:
+      // a release it offers again is live, and one it no longer offers is gone.
+      if (response.sources.length > 0) {
+        const target = origin.toLowerCase();
+        session.staleSources = session.staleSources.filter((source) => originOf(source).toLowerCase() !== target);
+      }
+      this.pruneStale(session);
+      return response.sources.length;
+    } finally {
+      if (!session.disposed && session.refreshingOrigin === origin) {
+        session.refreshingOrigin = undefined;
+        this.emit(session);
+      }
+    }
   }
 
   /**
@@ -774,21 +1025,154 @@ export class PlaybackSessionManager {
    * found what they want and the remaining scrapes are pure cost. So the list is
    * left exactly as it stands and the search is simply declared over.
    *
-   * One honest limitation. `IndexerRegistry.search` takes no abort signal, so an
-   * indexer request already on the wire runs to its own timeout rather than
-   * being torn down — the app stops *listening* immediately, which is what the
-   * viewer asked for, but a scrape in flight still finishes in the background.
-   * Threading a signal through every adapter is a bigger change than this
-   * button justifies, and the timeouts are seconds.
+   * The requests themselves stop a few seconds later, unless the title's page
+   * still wants them (`LEAVE_GRACE_MS` in `contentService.ts`).
    */
   public cancelDiscovery(sessionId: string): PlaybackSnapshot | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
     if (session.searchDone) return this.snapshot(session);
 
+    this.pauseDiscovery(session);
+    session.searchCancelled = true;
+    if (session.phase === 'searching' && this.nextCandidates(session).length === 0) {
+      session.phase = 'error';
+      session.error = 'Source search stopped.';
+    }
+    this.emit(session);
+    return this.snapshot(session);
+  }
+
+  private pauseDiscovery(session: Session): void {
     session.discovery?.abort();
     session.searchDone = true;
-    session.searchCancelled = true;
+    session.retryingElsewhere = false;
+    session.walk = undefined;
+    session.canWiden = true;
+  }
+
+  /**
+   * The viewer's own pick refused its link (an expired or refused provider
+   * URL): ask that provider once for the same release under a fresh link and
+   * start it as their pick. Once per release per session, so a provider that
+   * signs a new dead link on every ask cannot loop.
+   */
+  private async retryPickFresh(session: Session, failed: TorrentResult | undefined): Promise<boolean> {
+    if (!failed?.directUrl || !failed.providerName) return false;
+    const failedHash = failed.infoHash;
+    const key = releaseKeyOf(failed);
+    if (session.pickRefreshed?.has(key)) return false;
+    (session.pickRefreshed ??= new Set()).add(key);
+    const ruledOut = [...session.unplayable];
+    const answered = await this.refreshOrigin(session, failed.providerName).catch(() => 0);
+    for (const hash of ruledOut) session.unplayable.add(hash);
+    if (session.disposed || answered === 0) return false;
+    const target = failed.providerName.toLowerCase();
+    const fresh = pickReplacement(
+      failed as unknown as StoredSource,
+      this.nextCandidates(session, undefined, { requireInfoHash: true })
+        .filter((source) => source.infoHash !== failedHash && originOf(source).toLowerCase() === target)
+    );
+    if (!fresh) return false;
+    await this.beginStream(session, [fresh], { failover: false, immediate: true, userChoice: true, isRecovery: true });
+    return true;
+  }
+
+  /** Whether a row is the release a resume remembers (its saved link or a fresh one). */
+  private isResumedRelease(session: Session, row: TorrentResult): boolean {
+    const resume = session.resume;
+    if (!resume) return false;
+    if (resume.start?.infoHash && resume.start.infoHash === row.infoHash) return true;
+    if (!resume.sameRelease || !resume.match) return false;
+    return resume.match([row])?.infoHash === row.infoHash;
+  }
+
+  /** A stop after the viewer's own pick says how much is left untried. */
+  private withUntriedHint(session: Session, message: string): string {
+    const untried = this.nextCandidates(session, undefined, { requireInfoHash: true }).length;
+    if (untried === 0) return this.withStaleHint(session, message);
+    return `${message} ${untried} other source${untried === 1 ? ' has' : 's have'} not been tried.`;
+  }
+
+  /** Drops stale rows that are live again, by infoHash or as the same release. */
+  private pruneStale(session: Session): void {
+    if (session.staleSources.length === 0) return;
+    const hashes = new Set(session.sources.map((source) => source.infoHash).filter(Boolean));
+    const releases = new Set(session.sources.map(releaseKeyOf));
+    session.staleSources = session.staleSources.filter(
+      (source) => !hashes.has(source.infoHash) && !releases.has(releaseKeyOf(source))
+    );
+  }
+
+  /** A final failure says that older rows are still listed, when they are. */
+  private withStaleHint(session: Session, message: string): string {
+    const count = session.staleSources.length;
+    if (count === 0) return message;
+    return `${message} ${count} older source${count === 1 ? ' is' : 's are'} listed; ` +
+      'choosing one asks its provider for a fresh link.';
+  }
+
+  /**
+   * Whether the stale-provider step has anything to do. Checked before
+   * awaiting it, so a session with nothing to ask does not yield mid-failure
+   * and let the search finish underneath it. Not done while the list is
+   * empty: a start can fail before the full answer, which carries the stale
+   * list, has landed.
+   */
+  private canRecoverFromStale(session: Session): boolean {
+    return !session.staleRecovered && !session.disposed && !session.searchCancelled && session.staleSources.length > 0;
+  }
+
+  /**
+   * The recovery step between walking the list and giving up: ask the
+   * providers whose links for this title went stale for fresh ones.
+   *
+   * Once per session, the providers that played first (the stale list is
+   * already in that order), at most {@link MAX_STALE_RECOVERY_PROVIDERS}. True
+   * as soon as one of them leaves something to try. What this session already
+   * ruled out stays ruled out: a refresh puts a provider's old rows back when
+   * it has nothing new, and those already failed here.
+   */
+  private async recoverFromStale(session: Session): Promise<boolean> {
+    if (!this.canRecoverFromStale(session)) return false;
+    session.staleRecovered = true;
+    const origins = [...new Set(session.staleSources.map(originOf))].slice(0, MAX_STALE_RECOVERY_PROVIDERS);
+    for (const origin of origins) {
+      const ruledOut = [...session.unplayable];
+      const answered = await this.refreshOrigin(session, origin).catch(() => 0);
+      if (session.disposed) return false;
+      for (const hash of ruledOut) session.unplayable.add(hash);
+      if (answered > 0 && this.nextCandidates(session, undefined, { requireInfoHash: true }).length > 0) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The viewer chose a row whose link went stale. It is never started as it
+   * is: its provider is asked again, and the same release under a fresh link
+   * starts as their choice. A magnet does not expire, so a torrent row that
+   * was only old starts as itself when its indexer has nothing newer.
+   */
+  private async selectStale(session: Session, stale: TorrentResult): Promise<PlaybackSnapshot> {
+    const origin = originOf(stale);
+    session.error = undefined;
+    await this.refreshOrigin(session, origin).catch((error) => {
+      session.error = describeError(error);
+    });
+    if (session.disposed) return this.snapshot(session);
+    const target = origin.toLowerCase();
+    const fromOrigin = this.nextCandidates(session).filter((source) => originOf(source).toLowerCase() === target);
+    const replacement = pickReplacement(stale as unknown as StoredSource, fromOrigin);
+    if (replacement) return (await this.selectSource(session.id, replacement.infoHash)) ?? this.snapshot(session);
+    if (!stale.directUrl && stale.magnet && stale.lifecycle === 'expired') {
+      const asIs: TorrentResult = { ...stale };
+      delete asIs.lifecycle;
+      session.sources = this.mergeSources([asIs], session.sources);
+      session.staleSources = session.staleSources.filter((source) => source.infoHash !== stale.infoHash);
+      return (await this.selectSource(session.id, asIs.infoHash)) ?? this.snapshot(session);
+    }
+    session.error = session.error ??
+      `${origin} no longer offers that release. Choose another source, or refresh ${origin} to see what it has now.`;
     this.emit(session);
     return this.snapshot(session);
   }
@@ -807,90 +1191,69 @@ export class PlaybackSessionManager {
    * they are excluded from what comes back rather than risking a loop that
    * retries the same unidentifiable source forever.
    */
-  private retireAndRemain(session: Session, tried: Iterable<string>): TorrentResult[] {
-    for (const infoHash of tried) session.unplayable.add(infoHash);
-    return session.sources.filter(
-      (source) => source.infoHash && !session.unplayable.has(source.infoHash)
-    );
+  private nextCandidates(
+    session: Session,
+    afterInfoHash?: string,
+    options: { requireInfoHash?: boolean } = {}
+  ): TorrentResult[] {
+    // The provider the viewer opened the title from is walked first (issue #80).
+    const leadOrigin = selectedProviderOf(session.request.mediaUrl);
+    return nextCandidateSources(session.sources, session.unplayable, afterInfoHash, { ...options, leadOrigin });
   }
 
-  /**
-   * Asks every provider and indexer, once the sources where the title was
-   * found have all failed — and offers whatever that finds, without starting it.
-   *
-   * This is the "Find more sources" button, pressed for the viewer. The
-   * narrow default stays right while it is paying for itself (fewer sites
-   * contacted, a faster answer); once every source it produced has failed it
-   * is saving nothing, and a viewer who is not a developer should not have to
-   * know the button exists. The empty case already widened on its own
-   * (`shouldEscalateScope`); this is the other case, sources that exist and
-   * do not play.
-   *
-   * The offer is made as the new sources arrive, after a moment's settle,
-   * rather than when the slowest of two hundred sites has answered; later
-   * arrivals join the list the viewer chooses from.
-   *
-   * Answers whether it took over. False means there was nothing wider to ask,
-   * or asking found nothing new, and the caller reports the failure.
-   */
+  private retireAndRemain(session: Session, tried: Iterable<string>): TorrentResult[] {
+    let lastTried: string | undefined;
+    for (const infoHash of tried) {
+      session.unplayable.add(infoHash);
+      lastTried = infoHash;
+    }
+    return this.nextCandidates(session, lastTried, { requireInfoHash: true });
+  }
+
+  /** Offer new matches as they arrive. A title match never proves the stream is this work. */
   private async widenAndContinue(session: Session): Promise<boolean> {
-    if (!session.persistent || session.autoWidened || session.disposed) return false;
-    if (session.request.scope === 'all' || !session.canWiden) return false;
+    if (!session.persistent || session.disposed || session.searchCancelled) return false;
+    const pending = !session.searchDone && !session.canWiden && session.discovery;
+    if (!pending && (!session.canWiden || session.recoveries >= MAX_AUTO_RECOVERIES)) return false;
 
-    session.autoWidened = true;
     session.retryingElsewhere = true;
-    session.request = { ...session.request, scope: 'all' };
-    session.phase = 'searching';
-    session.error = undefined;
-    const generation = session.generation;
-    this.emit(session);
-
-    const untried = () =>
-      session.sources.filter((source) => source.infoHash && !session.unplayable.has(source.infoHash));
-
-    let arrived: () => void = () => {};
-    const firstNew = new Promise<void>((resolve) => {
-      arrived = resolve;
-    });
-    const search = this.discover(session, {
-      autoStartWhenDone: false,
-      widen: true,
-      onProgress: () => {
-        if (untried().length > 0) arrived();
-      },
-    });
-    await Promise.race([
-      search,
-      firstNew.then(() => new Promise<void>((resolve) => setTimeout(resolve, WIDEN_SETTLE_MS))),
-    ]);
-    // The viewer chose a source, or closed the player, while this looked.
-    if (session.disposed || generation !== session.generation) return true;
-
-    let candidates = untried();
-    if (candidates.length === 0) {
-      await search;
-      if (session.disposed || generation !== session.generation) return true;
-      candidates = untried();
-    }
-    if (candidates.length === 0) {
-      session.retryingElsewhere = false;
-      return false;
-    }
-
-    // Offered, never started (Playback Source Resolution, Phase 1). The wider
-    // search matched by title alone, and a provider's first hits for a title it
-    // does not carry are often a sequel or whatever is trending: started
-    // automatically, the wrong film played and counted as a success. This is
-    // the state an empty origin search already ends in when it widens
-    // (`discover`), so the overlay's "Play now" and "Choose source" apply.
-    session.widened = true;
-    session.retryingElsewhere = false;
     session.started = false;
     session.phase = 'searching';
-    this.emit(session);
+    session.error = undefined;
+    if (pending) {
+      // Play now can fail before the rest of the current batch has answered.
+      this.emit(session);
+      return true;
+    }
+
+    session.recoveries++;
+    session.request = { ...session.request, scope: 'all' };
+    await this.discover(session, { autoStartWhenDone: true, automatic: true, bypassCache: true, continuation: 'auto' });
     return true;
   }
 
+  /** Called by the renderer's ten-second playback report, never by stream setup. */
+  public recordPlayed(sessionId: string, infoHash: string): void {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.phase !== 'playing' || session.activeInfoHash !== infoHash) return;
+    if (session.sourceStates.get(infoHash)?.state === 'played') return;
+    const source = session.sources.find((row) => row.infoHash === infoHash);
+    if (!source) return;
+    session.sourceStates.set(infoHash, { state: 'played' });
+    session.playedAt ??= Date.now();
+    session.playedSource ??= source;
+    const { mediaUrl, season, episode } = session.request;
+    if (!session.searchDone) {
+      // What a search finds is saved when it ends, and the mark below is made on a saved row.
+      this.content.getCache().write(mediaUrl, [source], season, episode);
+      // Other providers need not be asked any more. The one site this title was
+      // opened from is let finish: its other links are what the list offers.
+      if (session.automatic && session.totalIndexers > 1) this.pauseDiscovery(session);
+    }
+    this.content.getCache().recordSuccess(mediaUrl, infoHash, season, episode);
+    this.content.confirmPlayback(source, session.startedAt ? Date.now() - session.startedAt : 0);
+    this.emit(session);
+  }
   private async beginStream(
     session: Session,
     candidates: TorrentResult[],
@@ -941,6 +1304,12 @@ export class PlaybackSessionManager {
       candidates.slice(0, 1).map((c) => c.infoHash).filter((h): h is string => Boolean(h));
 
     session.started = true;
+    session.startedAt = Date.now();
+    session.retryingElsewhere = false;
+    session.picked = Boolean(options.userChoice);
+    // "Restoring previously played source" while the release that played last
+    // time is the one being started (recovery spec, section 9).
+    session.restoring = Boolean(candidates[0] && this.isResumedRelease(session, candidates[0]));
     session.phase = 'starting';
     session.error = undefined;
     session.attempts = [];
@@ -979,33 +1348,17 @@ export class PlaybackSessionManager {
       session.attempts = result.attempts;
       for (const attempt of result.attempts) {
         if (attempt.infoHash && attempt.infoHash !== result.handle.infoHash) {
+          session.unplayable.add(attempt.infoHash);
           session.sourceStates.set(attempt.infoHash, { state: 'failed', reason: attempt.error });
         }
       }
-      session.sourceStates.set(result.handle.infoHash, { state: 'played' });
-      // A source that failed earlier and has now played is no longer unplayable:
-      // keeping it there excluded it from failover and counted it as tried.
+      if (session.sourceStates.get(result.handle.infoHash)?.state === 'failed') {
+        session.sourceStates.delete(result.handle.infoHash);
+      }
       session.unplayable.delete(result.handle.infoHash);
       session.phase = 'playing';
       session.retryingElsewhere = false;
       this.emit(session);
-
-      /**
-       * A source that started is a source that works, and the cache is told so.
-       *
-       * This clears any failures it had accumulated. Without it a source that
-       * failed twice on a bad afternoon carries those two strikes forever and
-       * is dropped by the next unrelated blip, even though it has since played
-       * perfectly a dozen times.
-       */
-      this.content
-        .getCache()
-        .recordSuccess(
-          session.request.mediaUrl,
-          result.handle.infoHash,
-          session.request.season,
-          session.request.episode
-        );
 
       // Files are kept: the viewer may promote this stream to a download.
       if (previousInfoHash && previousInfoHash !== result.handle.infoHash) {
@@ -1036,37 +1389,27 @@ export class PlaybackSessionManager {
         session.sources = session.sources.filter((s) => s.infoHash !== pinned.infoHash);
       }
 
-      const wasDirect = candidates.some((c) => c.directUrl);
-      if (wasDirect && !options.isRecovery) {
-        session.error = undefined;
-        this.content
-          .getCache()
-          .invalidate(session.request.mediaUrl, session.request.season, session.request.episode);
-
-        // The same release, freshly resolved, starts as soon as it is found
-        // again (that start moves the generation on, so this one stops below).
-        let resumedEarly = false;
-        await this.discover(session, {
-          autoStartWhenDone: false,
-          bypassCache: true,
-          onProgress: () => {
-            if (!resumedEarly) resumedEarly = this.startResumedRelease(session, { isRecovery: true });
-          },
-        });
+      // A direct link that fails startup may have expired. Ask its provider
+      // once, without invalidating other cached releases or doing a new search.
+      const attempted = (error as { attempts?: StreamAttempt[] })?.attempts ?? [];
+      const attemptedHashes = attempted
+        .map((attempt) => attempt.infoHash)
+        .filter((hash): hash is string => Boolean(hash));
+      const failedDirect = candidates.find((row) =>
+        row.directUrl && row.providerName && attemptedHashes.includes(row.infoHash)
+      );
+      let equivalent: TorrentResult | null = null;
+      if (failedDirect && !options.userChoice && !options.isRecovery && session.searchDone) {
+        options.isRecovery = true;
+        await this.refreshOrigin(session, failedDirect.providerName!);
         if (session.disposed || generation !== session.generation) return;
-
-        const recoverable = session.sources.filter(
-          (source) => !source.infoHash || !session.unplayable.has(source.infoHash)
+        // The same release from the same provider, freshly signed, goes next:
+        // the viewer's quality and language survive an expired link.
+        equivalent = pickReplacement(
+          failedDirect as unknown as StoredSource,
+          session.sources.filter((source) => source.infoHash !== failedDirect.infoHash)
         );
-        if (recoverable.length > 0) {
-          await this.beginStream(session, this.preferResumed(session, recoverable), {
-            ...options,
-            isRecovery: true,
-          });
-          return;
-        }
       }
-
       /**
        * A start that failed walks on to the next source. It used to stop here.
        *
@@ -1103,22 +1446,33 @@ export class PlaybackSessionManager {
        * and the walk would report an empty list after two passes. The attempts
        * ride on the error for exactly this.
        */
-      const attempted = (error as { attempts?: StreamAttempt[] })?.attempts ?? [];
       for (const attempt of attempted) {
         if (attempt.infoHash) {
           session.sourceStates.set(attempt.infoHash, { state: 'failed', reason: attempt.error });
+          // The cache learns too, so the next open does not lead with a link
+          // that just refused: a refusal counts against it, a 404 retires it.
+          const status = /\b(\d{3})\b/.exec(attempt.error ?? '');
+          this.content.getCache().recordFailure(
+            session.request.mediaUrl,
+            attempt.infoHash,
+            { status: status ? Number(status[1]) : undefined, reason: attempt.error },
+            session.request.season,
+            session.request.episode
+          );
         }
       }
-      const attemptedHashes = attempted
-        .map((attempt) => attempt.infoHash)
-        .filter((hash): hash is string => Boolean(hash));
-      const remaining = mayAdvance
-        ? this.retireAndRemain(
-            session,
-            attemptedHashes.length > 0 ? attemptedHashes : firstCandidateHashes()
-          )
-        : [];
-      if (remaining.length > 0) {
+      let remaining = this.retireAndRemain(
+        session,
+        attemptedHashes.length > 0 ? attemptedHashes : firstCandidateHashes()
+      );
+      if (equivalent) {
+        const next = equivalent;
+        const live = session.sources.find((source) => source.infoHash === next.infoHash);
+        if (live && !session.unplayable.has(live.infoHash)) {
+          remaining = [live, ...remaining.filter((source) => source.infoHash !== live.infoHash)];
+        }
+      }
+      if (mayAdvance && remaining.length > 0) {
         const history = [...session.attempts];
         await this.beginStream(session, remaining, {
           ...options,
@@ -1129,7 +1483,22 @@ export class PlaybackSessionManager {
         return;
       }
 
+      // Before widening or giving up: the providers that had this title before
+      // and whose links went stale can be asked for fresh ones.
+      if (!options.userChoice && session.persistent && this.canRecoverFromStale(session) && (await this.recoverFromStale(session))) {
+        if (session.disposed || generation !== session.generation) return;
+        const recovered = this.nextCandidates(session, undefined, { requireInfoHash: true });
+        if (recovered.length > 0) {
+          await this.beginStream(session, recovered, { ...options, failover: true, autoAdvances: advance });
+          return;
+        }
+      }
+      if (session.disposed || generation !== session.generation) return;
       if (!options.userChoice && (await this.widenAndContinue(session))) return;
+      if (session.disposed || generation !== session.generation) return;
+      // The viewer's own pick: the same release under a fresh link is still
+      // their choice, so it gets one try before the stop.
+      if (options.userChoice && failedDirect && (await this.retryPickFresh(session, failedDirect))) return;
       if (session.disposed || generation !== session.generation) return;
 
       session.phase = 'error';
@@ -1146,11 +1515,13 @@ export class PlaybackSessionManager {
       const untried = session.sources.filter(
         (source) => !source.infoHash || !session.unplayable.has(source.infoHash)
       ).length;
-      session.error =
+      session.error = this.withStaleHint(
+        session,
         tried > 1 && untried > 0
           ? `${describeError(error)} ${tried} of ${session.sources.length} sources were tried; ` +
             `${untried} more are listed if you want to choose one.`
-          : describeError(error);
+          : describeError(error)
+      );
       // A failed switch leaves the previous stream alone, so the viewer is
       // returned to something that still plays rather than a dead player.
       session.started = Boolean(previousInfoHash);
@@ -1207,6 +1578,7 @@ export class PlaybackSessionManager {
     if (!session) return;
 
     session.disposed = true;
+    this.reportEnd(session);
     // Closing the player must stop the search too, or a walk keeps running and
     // starting swarms for a session nobody is watching.
     session.inFlight?.abort();
@@ -1216,6 +1588,23 @@ export class PlaybackSessionManager {
     if (session.activeInfoHash) {
       await this.content.getEngine().stopStream(session.activeInfoHash, keepFiles);
     }
+  }
+
+  private reportEnd(session: Session): void {
+    this.endListener({
+      openedAt: session.openedAt,
+      playedAt: session.playedAt,
+      failed: session.phase === 'error',
+      sourcesTried: session.sourceStates.size,
+      link: session.playedSource ?? session.sources.find((source) => source.infoHash === session.activeInfoHash),
+    });
+    // Once: quitting reports what is open, and a late `stop` must not say it again.
+    session.openedAt = undefined;
+  }
+
+  /** The app is closing with these still open; nothing will call `stop` for them. */
+  public reportOpen(): void {
+    for (const session of this.sessions.values()) this.reportEnd(session);
   }
 
   public async stopAll(): Promise<void> {

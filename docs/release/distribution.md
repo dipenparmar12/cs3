@@ -91,27 +91,58 @@ Set or replace the token without it ever appearing on screen or in shell history
 gh secret set SENTRY_AUTH_TOKEN --repo dipenparmar12/cs3
 ```
 
-Where it is used: the `linux-x64` build uploads `dist/` and `dist-electron/` source maps for release `cs3-desktop@<version>` (dist = the build id), and the publish job creates and finalises that release against the commit. Both steps are `continue-on-error`: a bad token, a Sentry outage or a 401 (how v1.0.0's first run stopped, 2026-12-12) leaves a release without source maps, never without packages. Look for the step's warning in the run.
+Where it is used: every platform build uploads its own `dist/` and `dist-electron/` source maps for release `cs3-desktop@<version>`, under dist `<commit>.<platform>-<arch>` (for example `27c94f1….win32-x64`), which is what the app reports (`sentryDist` in `electron/telemetry/diagnostics.ts`). One platform's maps are not trusted for another: a Windows checkout has CRLF line endings and other paths, which can change the bundles and their hashed names. The publish job creates and finalises that release against the commit. Both steps are `continue-on-error`: a bad token, a Sentry outage or a 401 (how v1.0.0's first run stopped, 2026-12-12) leaves a release without source maps, never without packages. Look for the step's warning in the run.
 
-To fill in source maps for a version whose upload failed: fix the token, then re-run that tag's failed jobs (`gh run rerun <run-id> --failed`). The re-run builds the same commit, whose hash is the build id (`--dist`) the shipped app reports, so its maps match. Maps from a different commit never match.
+To fill in source maps for a version whose upload failed: fix the token, then re-run that tag's failed jobs (`gh run rerun <run-id> --failed`). The re-run builds the same commit, whose hash starts the dist the shipped app reports, so its maps match. The upload step is `continue-on-error`, so a job whose upload failed still shows as passed: re-run the build jobs of that run, not only the failed ones. Maps from a different commit never match.
 
 ### Google Analytics (usage analytics)
 
-Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers still choose it themselves: Settings → Privacy, off by default (`PRIVACY.md`).
+Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers can turn it off: Settings → Privacy, on by default when the build includes the relay (`PRIVACY.md`).
 
 1. Google Analytics → Admin → Data streams → the stream (`G-DKBYRHZX4E` is the default the relay uses) → **Measurement Protocol API secrets** → Create. Copy the secret.
-2. Generate the relay and paste it into a new Apps Script project (script.google.com) as `Code.gs`:
+2. Copy the generated relay to the clipboard and paste it over `Code.gs` in a new Apps Script project (script.google.com):
    ```powershell
-   node tools/telemetry/apps-script.mjs > Code.gs
+   node --experimental-strip-types tools/telemetry/apps-script.mjs | Set-Clipboard
    ```
 3. In the Apps Script project: Project Settings → **Script properties**: `GA4_API_SECRET` = the secret; optional `GA4_MEASUREMENT_ID` for another stream.
-4. Deploy → New deployment → **Web app**, Execute as *Me*, Who has access *Anyone*. Copy the `/exec` URL. A changed script needs Deploy → Manage deployments → Edit → New version, or the URL keeps serving the old code.
+4. Deploy → New deployment → **Web app**, Execute as *Me*, Who has access *Anyone*. Copy the `/exec` URL.
 5. Repository **variable** `CS3_ANALYTICS_URL` = that URL (not a secret: it is compiled into the app and only accepts the validated event shape):
    ```powershell
    gh variable set CS3_ANALYTICS_URL --repo dipenparmar12/cs3 --body "https://script.google.com/macros/s/<id>/exec"
    ```
 
 The next tagged build carries it. A build made before the variable existed sends nothing, whatever the viewer chooses. A repository **secret** of the same name is read when the variable is absent (it was set as one on 2026-12-12); the variable wins when both exist.
+
+#### Updating the relay
+
+Needed whenever `relayVersion` in `desktop/src/types/telemetry.ts` goes up, and **before** the build that needs it goes out. An older relay loses what is new to it; the first version (2026-12-12) loses the whole batch around it.
+
+1. Open the relay in Apps Script, run step 2 above again, paste over `Code.gs`, save.
+2. Deploy → Manage deployments → **Edit** (pencil) → Version: **New version** → Deploy. Not "New deployment": that makes another address, and the app keeps using the old one.
+3. Check it. This sends no usage event:
+   ```powershell
+   node --experimental-strip-types tools/telemetry/check-relay.mjs "https://script.google.com/macros/s/<id>/exec"
+   ```
+   It says `The relay is up, set up and current`, or what is wrong and what to do.
+
+Every release runs the same check with `--warn` (job *Analytics relay*): it always ends well, and what is missing is a warning and a note at the foot of the run's page. It never stops a release. A build without a relay sends nothing and works the same; a build whose relay is too old loses its usage figures until the relay is updated, and then starts to count without a new build.
+
+#### Reading the figures
+
+`tools/telemetry/report.gs` fills a private Google Sheet from Google Analytics every morning: which extensions, repositories and providers work, why others fail, features, screens, searches, playback, versions and days. Free, and no key leaves Google. Set it up **before** the first build that sends the new events: Google Analytics splits by a field only from the day the field is registered.
+
+1. Make a new Google Sheet, named `Cloud Stream 3 usage`, with the Google account that owns the Analytics property. Extensions → **Apps Script**.
+2. Paste the script over `Code.gs` and save:
+   ```powershell
+   Get-Content tools/telemetry/report.gs -Raw -Encoding utf8 | Set-Clipboard
+   ```
+3. **Services** → **+** → *Google Analytics Admin API* → Add. Again for *Google Analytics Data API*. Keep the names `AnalyticsAdmin` and `AnalyticsData`.
+4. Choose `setUp` above the code → **Run**. Google asks for permission for your own script, and says it has not verified the app: Advanced → Go to the project. It asks to see and edit Google Analytics (to register the fields), to change this one sheet, and to run each morning.
+5. The Summary tab answers the questions; each has a tab with the detail. **CloudStream → Refresh now** in the sheet's menu refreshes it at once.
+
+A source is called *Reliable* or *Failing* only from 20 tries on 3 installs. When the script changes in the repository, paste it again and run `setUp` again: it registers only what is missing.
+
+To see one event arrive now, open Google Analytics → Reports → **Realtime** with the app running. The sheet follows within a day.
 
 ### Repository settings the pipeline relies on
 
@@ -125,6 +156,8 @@ Settings that only the owner can change, and what each must be:
 | Settings → General → Releases | Leave *immutable releases* off unless a release never needs re-uploading | The publish job drafts, uploads, then publishes |
 
 **Do not push to `master` while a release or beta run is building.** `GITHUB_TOKEN` may create a tag only at a branch head. A tag push no longer names its commit when creating the release, so it is safe (fixed after v1.0.0 and v1.0.1 both failed publishing with `403 Resource not accessible by integration` on 2026-12-12, each because `master` had moved on during its build). A beta run still names its commit, because its tag does not exist yet: pushing to `master` during a beta build fails it the same way. Re-run it, or wait for it to finish before pushing.
+
+**A Mac job cancelled after 15 minutes without a single step** ("The job was not acquired by Runner") means GitHub had no Mac machine free. Nothing is wrong with the code, and nothing is published, because no release goes out without its Mac packages. Wait a little, then press **Re-run failed jobs** on the run's page. Beta run 13 stopped this way, and so did the trial build after it (2026-12-23).
 
 A run that failed after building can be finished without rebuilding: `gh run rerun <run-id> --failed`. It runs with the workflow file from the tag's own commit, so a workflow fix needs a new tag.
 

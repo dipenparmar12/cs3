@@ -13,6 +13,28 @@ import { useFlash } from '../utils/useFlash';
 import { acknowledgeAdult, isAdultAcknowledged } from '../utils/adultNotice';
 import { filterAdultItems } from '../utils/adultContent';
 import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
+import { HorizontalRail } from '../components/ui/HorizontalRail';
+import { Button } from '../components/ui';
+
+const OttRailRow: React.FC<{
+  title: string;
+  headerLeft: React.ReactNode;
+  headerRight?: React.ReactNode;
+  itemCount: number;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}> = ({ title, headerLeft, headerRight, itemCount, children, footer }) => (
+  <section className="home-row">
+    <header>
+      {headerLeft}
+      {headerRight}
+    </header>
+    <HorizontalRail label={title} trackClassName="home-rail" itemCount={itemCount}>
+      {children}
+    </HorizontalRail>
+    {footer}
+  </section>
+);
 
 /**
  * One OTT platform, as a destination.
@@ -604,9 +626,7 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
           </header>
           <div className="ott-view__sensitive-cover">
             <p>Adult content. Hidden until you enable adult content for this session.</p>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={revealAdult}>
-              Enable adult content for this session
-            </button>
+            <Button size="compact" onClick={revealAdult}>Enable adult content for this session</Button>
           </div>
         </section>
       );
@@ -621,27 +641,35 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
     );
 
     return (
-    <section className="home-row" key={section.key}>
-      <header>
-        <h3>
-          {section.name}
-          {section.sensitive && (
-            <>
-              {' '}
-              <span className="adult-badge" title="Adult content (18+)">18+</span>
-            </>
-          )}
-          {labelProvider && <span className="ott-view__row-provider"> · {section.provider}</span>}
-        </h3>
-        {section.loading && <Loader2 size={12} className="spin" />}
-        {section.error && <span className="ott-view__row-error">{section.error}</span>}
-        {rowItems.length > 0 && (
-          <button type="button" className="home-row__more" onClick={() => showAll(section)}>
-            Show all <ChevronRight size={14} aria-hidden />
-          </button>
-        )}
-      </header>
-      <div className="home-rail">
+      <OttRailRow
+        key={section.key}
+        title={section.name}
+        itemCount={rowItems.length}
+        headerLeft={
+          <>
+            <h3>
+              {section.name}
+              {section.sensitive && (
+                <>
+                  {' '}
+                  <span className="adult-badge" title="Adult content (18+)">18+</span>
+                </>
+              )}
+              {labelProvider && <span className="ott-view__row-provider"> · {section.provider}</span>}
+            </h3>
+            {section.loading && <Loader2 size={12} className="spin" />}
+            {section.error && <span className="ott-view__row-error">{section.error}</span>}
+          </>
+        }
+        headerRight={
+          rowItems.length > 0 ? (
+            <button type="button" className="home-row__more" onClick={() => showAll(section)}>
+              Show all <ChevronRight size={14} aria-hidden />
+            </button>
+          ) : undefined
+        }
+        footer={!section.fetched ? <RowTrigger onVisible={() => fetchRow(section)} /> : undefined}
+      >
         {rowItems.map((item, index) => (
           <PosterCard
             key={`${item.url}-${index}`}
@@ -678,10 +706,8 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
             Try again
           </button>
         )}
-      </div>
-      {!section.fetched && <RowTrigger onVisible={() => fetchRow(section)} />}
-    </section>
-  );
+      </OttRailRow>
+    );
   };
 
   if (ageCheckPending) {
@@ -703,13 +729,7 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
             <button type="button" className="btn btn-secondary" onClick={onLeave} autoFocus>
               Go back
             </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={revealAdult}
-            >
-              Enable adult content for this session
-            </button>
+            <Button variant="prominent" onClick={revealAdult}>Enable adult content for this session</Button>
           </div>
         </div>
       </div>
@@ -756,9 +776,7 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
               aria-label={`Search ${platform.name}`}
             />
             {query && (
-              <button type="button" onClick={() => setQuery('')} aria-label="Clear">
-                <X size={14} />
-              </button>
+              <Button variant="ambient" iconOnly icon={X} onClick={() => setQuery('')} aria-label="Clear" />
             )}
             <button type="submit" className="ott-view__search-go">
               Search
@@ -945,22 +963,22 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
             </p>
           </div>
           {metaSections.map((section) => (
-            <section className="home-row" key={section.id}>
-              <header>
-                <h3>{section.title}</h3>
-              </header>
-              <div className="home-rail">
-                {section.items.map((item, index) => (
-                  <PosterCard
-                    key={`${item.url}-${index}`}
-                    item={item}
-                    onSelectMedia={onSelectMedia}
-                    onPlayDirectly={onPlayDirectly}
-                    interaction={interactionFor(item)}
-                  />
-                ))}
-              </div>
-            </section>
+            <OttRailRow
+              key={section.id}
+              title={section.title}
+              itemCount={section.items.length}
+              headerLeft={<h3>{section.title}</h3>}
+            >
+              {section.items.map((item, index) => (
+                <PosterCard
+                  key={`${item.url}-${index}`}
+                  item={item}
+                  onSelectMedia={onSelectMedia}
+                  onPlayDirectly={onPlayDirectly}
+                  interaction={interactionFor(item)}
+                />
+              ))}
+            </OttRailRow>
           ))}
         </div>
       )}

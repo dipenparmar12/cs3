@@ -14,6 +14,8 @@
  * routes a 4K HEVC file to mpv must not watch the subtitles change size.
  */
 
+import { alignChoiceFor, clampSubtitleLift, clampSubtitleX, mpvHorizontalPlacement } from './subtitlePlacement.ts';
+
 export type SubtitleBackground = 'none' | 'shadow' | 'outline' | 'box';
 export type SubtitleWeight = 'normal' | 'bold';
 export type SubtitleHorizontalAlign = 'left' | 'center' | 'right';
@@ -43,15 +45,21 @@ export interface SubtitleStyle {
   /** How a cue is separated from the picture behind it. */
   background: SubtitleBackground;
   weight: SubtitleWeight;
-  /** Percent of frame height to lift cues by. */
+  /**
+   * How far up the frame cues sit: 0 resting on the bottom, 100 touching the
+   * top, as a share of the free space (see `subtitlePlacement`).
+   */
   position: number;
   /** Opacity of the background box (0.0–1.0) when `background === 'box'`. */
   boxOpacity?: number;
   /** Line height multiplier (e.g. 1.1, 1.3, 1.5). */
   lineHeight?: number;
-  /** Horizontal cue alignment. */
+  /**
+   * Kept for older callers. Placement is decided by `positionX` alone; this is
+   * derived from it and ignored when set.
+   */
   horizontalAlign?: SubtitleHorizontalAlign;
-  /** Normalized horizontal anchor (0.05–0.95, 0.5 = center). */
+  /** Where across the frame cues sit: 0 flush left, 0.5 centred, 1 flush right. */
   positionX?: number;
 }
 
@@ -172,9 +180,13 @@ export function subtitleCssVariables(style: SubtitleStyle): Record<string, strin
 
   const boxOpacity = Math.max(0, Math.min(1, style.boxOpacity ?? 0.75));
   const lineHeight = style.lineHeight ?? 1.3;
-  const horizontalAlign = style.horizontalAlign ?? 'center';
-  const positionX = Math.max(0.05, Math.min(0.95, style.positionX ?? 0.5));
-  const shiftXPercent = Math.round((positionX - 0.5) * 100);
+  const positionX = clampSubtitleX(style.positionX);
+  // Lines of a block placed to one side read best ragged on the far side, the
+  // way a left-aligned paragraph does; a centred block stays centred.
+  const choice = alignChoiceFor(positionX);
+  const textAlign = choice === 'custom' ? (positionX < 0.5 ? 'left' : 'right') : choice;
+  // Only the settings preview reads this: a nudge in the chosen direction.
+  const shiftXPercent = Math.round((positionX - 0.5) * 60);
 
   return {
     '--cue-scale': String(style.scale),
@@ -182,10 +194,11 @@ export function subtitleCssVariables(style: SubtitleStyle): Record<string, strin
     '--cue-shadow': shadow,
     '--cue-bg': style.background === 'box' ? `rgba(0, 0, 0, ${boxOpacity})` : 'transparent',
     '--cue-weight': style.weight === 'bold' ? '700' : '400',
-    '--cue-lift': `${style.position}%`,
+    '--cue-lift': `${clampSubtitleLift(style.position)}%`,
     '--cue-shift-x': `${shiftXPercent}%`,
     '--cue-line-height': String(lineHeight),
-    '--cue-align': horizontalAlign,
+    '--cue-align': textAlign,
+    '--cue-box-align': textAlign === 'left' ? 'flex-start' : textAlign === 'right' ? 'flex-end' : 'center',
   };
 }
 
@@ -205,9 +218,7 @@ export function subtitleMpvProperties(style: SubtitleStyle): Record<string, unkn
     .toString(16)
     .padStart(2, '0')
     .toUpperCase();
-  const horizontalAlign = style.horizontalAlign ?? 'center';
-  const positionX = Math.max(0.05, Math.min(0.95, style.positionX ?? 0.5));
-  const marginX = horizontalAlign === 'center' ? Math.round(Math.abs(positionX - 0.5) * 200) : 28;
+  const horizontal = mpvHorizontalPlacement(clampSubtitleX(style.positionX));
 
   return {
     'sub-font-size': Math.round(MPV_BASE_SUB_FONT_SIZE * style.scale),
@@ -218,9 +229,51 @@ export function subtitleMpvProperties(style: SubtitleStyle): Record<string, unkn
     'sub-back-color': style.background === 'box' ? `#${alphaHex}000000` : '#00000000',
     // mpv measures from the bottom in the same direction the CSS lift does, so
     // one number drives both without a sign flip to get wrong.
-    'sub-pos': Math.round(100 - style.position),
-    'sub-align-x': horizontalAlign,
-    'sub-margin-x': marginX,
+    'sub-pos': Math.round(100 - clampSubtitleLift(style.position)),
+    'sub-align-x': horizontal.align,
+    'sub-margin-x': horizontal.margin,
     'sub-ass-override': 'yes',
+  };
+}
+
+/** The stored preference fields that make up a `SubtitleStyle`. */
+export interface SubtitleStylePreferences {
+  subtitleScale?: number;
+  subtitleColor?: string;
+  subtitleBackground?: SubtitleBackground;
+  subtitleWeight?: SubtitleWeight;
+  subtitlePosition?: number;
+  subtitlePositionX?: number;
+}
+
+/**
+ * The style a stored preference record describes.
+ *
+ * One function for every reader (player, panel, settings, main process), so a
+ * field added to the record cannot be read in one place and dropped in
+ * another — which is how the horizontal placement used to snap back to centre
+ * every time any other preference was saved.
+ */
+export function subtitleStyleFromPreferences(p: SubtitleStylePreferences | null | undefined): SubtitleStyle {
+  return {
+    ...DEFAULT_SUBTITLE_STYLE,
+    scale: p?.subtitleScale ?? DEFAULT_SUBTITLE_STYLE.scale,
+    color: p?.subtitleColor ?? DEFAULT_SUBTITLE_STYLE.color,
+    background: p?.subtitleBackground ?? DEFAULT_SUBTITLE_STYLE.background,
+    weight: p?.subtitleWeight ?? DEFAULT_SUBTITLE_STYLE.weight,
+    position: clampSubtitleLift(p?.subtitlePosition ?? DEFAULT_SUBTITLE_STYLE.position),
+    positionX: clampSubtitleX(p?.subtitlePositionX ?? DEFAULT_SUBTITLE_STYLE.positionX),
+  };
+}
+
+/** The preference patch that stores a style; the inverse of the above. */
+export function subtitlePreferencesFromStyle(style: SubtitleStyle): Required<SubtitleStylePreferences> {
+  return {
+    subtitleScale: style.scale,
+    subtitleColor: style.color,
+    subtitleBackground: style.background,
+    subtitleWeight: style.weight,
+    subtitlePosition: clampSubtitleLift(style.position),
+    subtitlePositionX: clampSubtitleX(style.positionX),
   };
 }

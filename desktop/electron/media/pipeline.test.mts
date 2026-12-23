@@ -30,10 +30,19 @@ import {
   MediaInspector,
   detectExtensionPicky,
   detectToneMapSupport,
+  hlsDemuxerOptions,
+  inputOptionsFor,
   toneMapFilters,
 } from './mediaInspector.ts';
 import { runTool } from './runTool.ts';
 import { MediaTranscoder } from '../mediaTranscoder.ts';
+import { MediaProxy } from '../mediaProxy.ts';
+import { PlaybackEngine } from './playbackEngine.ts';
+import { CompletedMedia, completedContainer } from './completedMedia.ts';
+import { currentProfileId } from '../profiles/profileContext.ts';
+import { startHttpDownload } from '../httpDownloader.ts';
+import type { DownloadTask } from '../../src/types/download.ts';
+import { buildDownloadTask } from '../../src/utils/downloadIdentity.ts';
 import type { BinaryDownloader } from '../binaryDownloader.ts';
 import { decideStrategy, planForAudioTrack } from './decisionEngine.ts';
 import type { HostEncodeCapability, RendererCapabilities } from '../../src/types/media.ts';
@@ -486,8 +495,7 @@ test('a separate audio input is seeked with the video, so a restart stays in syn
  * `Hdmovie2` is the provider that does this in the wild; the fixture reproduces
  * it locally so the assertion does not depend on a third-party CDN.
  */
-test('HLS segments served as .png are probed, not refused', async () => {
-  const dir = path.join(WORK, 'hls-png');
+function generateHls(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
   const playlist = path.join(dir, 'index.m3u8');
 
@@ -505,6 +513,11 @@ test('HLS segments served as .png are probed, not refused', async () => {
     ],
     { stdio: 'ignore' }
   );
+}
+
+test('HLS segments served as .png are probed, not refused', async () => {
+  const dir = path.join(WORK, 'hls-png');
+  generateHls(dir);
 
   /**
    * Served over HTTP rather than probed from disk. The refusal lives in the HLS
@@ -539,6 +552,423 @@ test('HLS segments served as .png are probed, not refused', async () => {
   }
 });
 
+function completedTask(url: string, targetFilePath: string, totalBytes: number): DownloadTask {
+  const task = buildDownloadTask(null, { title: 'Movie', fallbackUrl: url, providerName: 'Fixture' })!;
+  return { ...task, state: 'Completed', targetFilePath, totalBytes, bytesDownloaded: totalBytes, profileId: currentProfileId() };
+}
+
+function fixturePlayer(proxy: MediaProxy, compatibility: boolean, task?: DownloadTask) {
+  const completed = new CompletedMedia(new Map(task ? [[task.id, task]] : []));
+  if (task) completed.remember(task, fs.statSync(task.targetFilePath), task.totalBytes);
+  const playback = new PlaybackEngine({
+    proxy, transcoder, compatibility,
+    completedDownload: source => completed.find(source),
+    nativeEngine: () => ({ available: false, policy: 'off' }),
+    fetchText: async () => null,
+    describeUnreadable: async url => {
+      if (!task) return { reason: 'Unreadable', dead: false };
+      const response = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+      await response.body?.cancel();
+      return { status: response.status, reason: 'Range refused', dead: true };
+    },
+    diagnostics: { record() {} },
+  });
+  playback.setCapabilities(PLAIN);
+  return playback;
+}
+
+test('a full HTTP download rescues a range-refusing origin and pins the decoded file revision', async () => {
+  const bytes = fs.readFileSync(synthesise('tail-index.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+  ]));
+  let full = 0, ranged = 0;
+  const server = http.createServer((request, response) => {
+    if (request.headers.range) {
+      ranged++;
+      response.writeHead(416, { 'Content-Range': 'bytes */' + bytes.length }).end();
+    } else {
+      full++;
+      response.writeHead(200, { 'Content-Length': bytes.length }).end(bytes);
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/movie?sig=private';
+  const proxy = new MediaProxy((target, options) => fetch(target, options));
+  const file = path.join(WORK, 'finished.mp4');
+  try {
+    const totalBytes = await new Promise<number>((resolve, reject) => {
+      startHttpDownload({ url, targetPath: file, onProgress() {}, onComplete: resolve, onError: reject });
+    });
+    const task = completedTask(url, file, totalBytes);
+    const request = { url, provider: 'Fixture' };
+    const legacy = await fixturePlayer(proxy, false, task).prepare(request);
+    assert.equal(legacy.ok, false);
+    assert.equal(legacy.capability.failure?.status, 416);
+    const player = fixturePlayer(proxy, true, task);
+    const [recovered, concurrent] = await Promise.all([player.prepare(request), player.prepare(request)]);
+    assert.ok(recovered.ok, recovered.error ?? 'Recovery failed');
+    assert.equal(concurrent.playbackUrl, recovered.playbackUrl, 'concurrent preparations share one local probe');
+    assert.equal(recovered.capability.recovery, 'download-range');
+    assert.equal(recovered.capability.requiredStrategy, 'DIRECT');
+    assert.equal(recovered.capability.supportsRangeRequests, true);
+    assert.match(recovered.playbackUrl, /^http:\/\/127\.0\.0\.1:\d+\/local\/[a-f0-9]+$/);
+    assert.ok(!JSON.stringify(recovered).includes('sig=private'));
+    assert.ok(!JSON.stringify(player.getDiagnostics()).includes('sig=private'));
+    assert.equal(player.getDiagnostics().at(-1)?.recovery, 'download-range');
+    assert.ok(!JSON.stringify(recovered).includes('finished.mp4'));
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-i', recovered.playbackUrl, '-frames:v', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    assert.equal(full, 1);
+    assert.ok(ranged > 0);
+    fs.writeFileSync(file, Buffer.alloc(totalBytes));
+    assert.equal((await fetch(recovered.playbackUrl)).status, 410);
+    assert.equal((await player.prepare(request)).ok, false);
+  } finally {
+    proxy.shutdown();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('a 502 recovers through the audio-only conversion plan while a 403 stops before any second request', async () => {
+  const file = synthesise('recover-ac3.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-ac', '6',
+  ]);
+  const url = 'https://cdn.example/ac3';
+  const task = completedTask(url, file, fs.statSync(file).size);
+  let calls = 0;
+  const proxy = new MediaProxy(async () => new Response(null, { status: ++calls === 1 ? 403 : 502 }));
+  const request = { url, provider: task.providerName };
+  const player = fixturePlayer(proxy, true, task);
+  try {
+    const denied = await player.prepare(request);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.capability.failure?.status, 403);
+    assert.equal(calls, 1);
+    const recovered = await player.prepare({ ...request, refresh: true });
+    assert.equal(recovered.capability.recovery, 'download-transport');
+    assert.equal(recovered.capability.requiredStrategy, 'AUDIO_TRANSCODE');
+    assert.equal(recovered.capability.transformationPlan.videoAction, 'copy');
+    const response = await fetch(recovered.playbackUrl);
+    assert.equal(response.status, 200);
+    const output = path.join(WORK, 'recovered-audio.mp4');
+    fs.writeFileSync(output, Buffer.from(await response.arrayBuffer()));
+    player.close(recovered.sessionId);
+    const tracks = probeJson(output);
+    assert.equal(videoOf(tracks)?.codec_name, 'h264');
+    assert.equal(audioOf(tracks)?.codec_name, 'aac');
+    assert.equal(audioOf(tracks)?.channels, 2);
+    assert.equal(player.getTelemetry().at(-1)?.recovery, 'download-transport');
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a mislabeled Matroska download recovers the requested track and produces a decodable MP4', async () => {
+  const file = synthesise('actually-matroska.mp4', [
+    '-map', '0:v', '-map', '1:a', '-map', '1:a',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    '-c:a:0', 'ac3', '-metadata:s:a:0', 'language=eng',
+    '-c:a:1', 'aac', '-metadata:s:a:1', 'language=hin', '-f', 'matroska',
+  ]);
+  const url = 'https://cdn.example/movie.jpg';
+  const task = completedTask(url, file, fs.statSync(file).size);
+  const proxy = new MediaProxy(async () => new Response(null, { status: 502 }));
+  const player = fixturePlayer(proxy, true, task);
+  try {
+    const result = await player.prepare({ url, provider: task.providerName, preferredAudioLanguage: 'hin' });
+    assert.equal(result.capability.recovery, 'download-transport');
+    assert.equal(result.capability.metadata?.audio.length, 2);
+    assert.equal(result.capability.transformationPlan.selectedAudioIndex, 1);
+    assert.equal(result.capability.requiredStrategy, 'REMUX_CONTAINER');
+    const output = path.join(WORK, 'matroska-remuxed.mp4');
+    const response = await fetch(result.playbackUrl);
+    assert.ok(response.ok);
+    fs.writeFileSync(output, Buffer.from(await response.arrayBuffer()));
+    const tracks = probeJson(output);
+    assert.equal(audioOf(tracks)?.codec_name, 'aac');
+    assert.ok(Number((tracks.format as { duration: string }).duration) >= 3.9);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-xerror', '-i', output, '-map', '0:v', '-map', '0:a', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    player.close(result.sessionId);
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a WebM video without audio keeps its measured format and plays directly', async () => {
+  const file = synthesise('actually-webm.mkv', [
+    '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-an', '-f', 'webm',
+  ]);
+  const url = 'https://cdn.example/video.bin';
+  const task = completedTask(url, file, fs.statSync(file).size);
+  const proxy = new MediaProxy(async () => new Response(null, { status: 502 }));
+  try {
+    const result = await fixturePlayer(proxy, true, task).prepare({ url, provider: task.providerName });
+    assert.equal(result.capability.recovery, 'download-transport');
+    assert.equal(result.capability.requiredStrategy, 'DIRECT');
+    assert.equal(result.capability.metadata?.audio.length, 0);
+    assert.equal((await fetch(result.playbackUrl, { method: 'HEAD' })).headers.get('content-type'), 'video/webm');
+    const decoded = await runTool(FFMPEG!, ['-v', 'error', '-i', result.playbackUrl, '-frames:v', '1', '-f', 'null', '-'], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+function audioFile(name: string, codec: string, format: string): string {
+  const file = path.join(WORK, name);
+  execFileSync(FFMPEG!, [
+    '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+    '-c:a', codec, '-f', format, file,
+  ]);
+  return file;
+}
+
+test('offline audio-only AC-3 becomes fragmented AAC with no video encoder or network access', async () => {
+  let network = 0;
+  const proxy = new MediaProxy(async () => { network++; throw Error('unexpected upstream'); });
+  try {
+    const url = await proxy.serveFile(audioFile('audio-only.mka', 'ac3', 'matroska'));
+    const player = fixturePlayer(proxy, true);
+    for (const force of [false, true]) {
+      const result = await player.prepare({ url, force });
+      assert.equal(result.capability.requiredStrategy, 'AUDIO_TRANSCODE');
+      assert.equal(result.capability.transformationPlan.videoAction, 'none');
+      const response = await fetch(result.playbackUrl);
+      assert.equal(response.headers.get('content-type'), 'audio/mp4');
+      const data = Buffer.from(await response.arrayBuffer());
+      const output = path.join(WORK, 'audio-only-out.m4a');
+      fs.writeFileSync(output, data);
+      const tracks = probeJson(output);
+      assert.equal(videoOf(tracks), undefined);
+      assert.equal(audioOf(tracks)?.codec_name, 'aac');
+      assert.ok(data.indexOf('moof') !== data.lastIndexOf('moof'), 'audio flushes without waiting for EOF');
+      const decoded = await runTool(FFMPEG!, ['-v', 'error', '-xerror', '-i', output, '-map', '0:a', '-f', 'null', '-'], 10_000);
+      assert.ok(decoded.ok, decoded.stderr);
+      player.close(result.sessionId);
+    }
+    assert.equal(network, 0);
+  } finally { proxy.shutdown(); }
+});
+
+test('structural audio recovery keeps supported tracks direct through the correct loopback MIME', async () => {
+  for (const [codec, format, mime] of [
+    ['flac', 'flac', 'audio/flac'], ['libopus', 'ogg', 'audio/ogg'],
+    ['pcm_s16le', 'wav', 'audio/wav'], ['libmp3lame', 'mp3', 'audio/mpeg'],
+  ]) {
+    const file = audioFile('audio-' + format + '.mp4', codec, format);
+    const url = 'https://cdn.example/' + format + '.png';
+    const task = completedTask(url, file, fs.statSync(file).size);
+    const proxy = new MediaProxy(async () => new Response(null, { status: 502 }));
+    try {
+      const player = fixturePlayer(proxy, true, task);
+      const local = await player.prepare({ url: await proxy.serveFile(file) });
+      assert.equal(local.capability.requiredStrategy, 'DIRECT', format);
+      assert.equal((await fetch(local.playbackUrl, { method: 'HEAD' })).headers.get('content-type'), mime);
+      const result = await player.prepare({ url, provider: task.providerName });
+      assert.equal(result.capability.recovery, 'download-transport', format);
+      assert.equal(result.capability.requiredStrategy, 'DIRECT', format);
+      assert.equal((await fetch(result.playbackUrl, { method: 'HEAD' })).headers.get('content-type'), mime);
+      const decoded = await runTool(FFMPEG!, ['-v', 'error', '-xerror', '-i', result.playbackUrl, '-map', '0:a', '-f', 'null', '-'], 10_000);
+      assert.ok(decoded.ok, decoded.stderr);
+    } finally { proxy.shutdown(); }
+  }
+});
+
+test('a renderer retry gains seeking without a blind transcode and never contaminates the remote measurement', async () => {
+  const file = synthesise('no-range.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',
+  ]);
+  const media = fs.readFileSync(file);
+  const url = 'https://cdn.example/opaque';
+  const proxy = new MediaProxy(async () => new Response(media, {
+    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(media.length) },
+  }));
+  try {
+    const task = completedTask(url, file, media.length);
+    const player = fixturePlayer(proxy, true, task);
+    const request = { url: await proxy.wrap(url), provider: task.providerName };
+    const initial = await player.prepare(request);
+    assert.equal(initial.capability.supportsRangeRequests, false);
+    assert.equal(initial.capability.recovery, undefined);
+    const retry = await player.prepare({ ...request, force: true, refresh: true });
+    assert.equal(retry.capability.recovery, 'download-range');
+    assert.equal(retry.capability.requiredStrategy, 'DIRECT');
+    assert.equal((await player.inspect(request)).supportsRangeRequests, false);
+    const seek = await fetch(retry.playbackUrl, { headers: { Range: 'bytes=100-109' } });
+    assert.equal(seek.status, 206);
+    assert.deepEqual(Buffer.from(await seek.arrayBuffer()), media.subarray(100, 110));
+    const unguarded = await proxy.serveFile(file);
+    assert.notEqual(unguarded, retry.playbackUrl);
+    task.state = 'Failed';
+    assert.equal((await fetch(retry.playbackUrl)).status, 410);
+    assert.equal((await fetch(unguarded, { method: 'HEAD' })).status, 200);
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a media playlist served as JPEG is recovered from the existing request and decodes through the proxy', async () => {
+  const dir = path.join(WORK, 'mislabelled');
+  generateHls(dir);
+  const url = 'https://cdn.example/media/cover.jpg';
+  const requests: string[] = [];
+  const proxy = new MediaProxy(async (source, options) => {
+    requests.push(source);
+    assert.equal(new Headers(options?.headers).get('Referer'), 'https://player.example/');
+    const file = source === url ? 'index.m3u8' : path.basename(source);
+    return new Response(fs.readFileSync(path.join(dir, file)), { headers: { 'Content-Type': 'image/jpeg' } });
+  });
+  try {
+    const response = await fixturePlayer(proxy, true).prepare({ url, headers: { Referer: 'https://player.example/' } });
+    assert.equal(response.capability.requiredStrategy, 'HLS_NATIVE');
+    assert.deepEqual(requests, [url]);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', ...hlsDemuxerOptions(), '-i', response.playbackUrl, '-frames:v', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    assert.ok(requests.includes('https://cdn.example/media/seg0.png'));
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a bounded JSON envelope plays the embedded HLS VOD using the original request context', async () => {
+  const dir = path.join(WORK, 'inline-vod');
+  generateHls(dir);
+  const url = 'https://origin.example/film/metadata';
+  const calls: string[] = [];
+  const proxy = new MediaProxy(async (source, options) => {
+    calls.push(source);
+    assert.equal(new Headers(options?.headers).get('Referer'), 'https://origin.example/watch');
+    if (source === url) return Response.json({ type: 'hls', manifest: fs.readFileSync(path.join(dir, 'index.m3u8'), 'utf8') });
+    assert.equal(new URL(source).origin, new URL(url).origin);
+    assert.equal(options?.redirect, 'error');
+    return new Response(fs.readFileSync(path.join(dir, path.basename(source))));
+  });
+  try {
+    const result = await fixturePlayer(proxy, true).prepare({ url, headers: { Referer: 'https://origin.example/watch' } });
+    assert.equal(result.capability.requiredStrategy, 'HLS_NATIVE');
+    assert.ok(result.capability.metadata?.durationSeconds);
+    assert.deepEqual(calls, [url]);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-xerror', ...hlsDemuxerOptions(), '-i', result.playbackUrl, '-frames:v', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    assert.ok(calls.includes('https://origin.example/film/seg0.png'));
+  } finally { proxy.shutdown(); }
+});
+
+test('an opaque HLS master decodes separate audio and video through checked rendition routes', async () => {
+  const dir = path.join(WORK, 'renditions');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const track of ['audio', 'video']) {
+    execFileSync(FFMPEG!, [
+      '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+      ...(track === 'audio' ? ['sine=duration=4', '-c:a', 'aac']
+        : ['testsrc2=size=320x180:rate=15:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast']),
+      '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', path.join(dir, track + '.m3u8'),
+    ]);
+  }
+  const url = 'https://origin.example/film/art.jpg';
+  const master = ['#EXTM3U', '#EXT-X-VERSION:3',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180,CODECS="avc1.42E01E,mp4a.40.2",AUDIO="a"', 'video.m3u8',
+  ].join('\n');
+  const calls: string[] = [];
+  const proxy = new MediaProxy(async (source, options) => {
+    calls.push(source);
+    assert.equal(new Headers(options?.headers).get('Authorization'), 'session');
+    if (source === url) return new Response(master, { headers: { 'Content-Type': 'image/jpeg' } });
+    assert.equal(options?.redirect, 'error');
+    return new Response(fs.readFileSync(path.join(dir, path.basename(source))));
+  });
+  try {
+    const result = await fixturePlayer(proxy, true).prepare({ url, headers: { Authorization: 'session' } });
+    assert.equal(result.capability.requiredStrategy, 'HLS_NATIVE');
+    assert.equal(result.capability.metadata?.audio[0].language, 'en');
+    assert.deepEqual(calls, [url]);
+    const decoded = await runTool(FFMPEG!, [
+      '-v', 'error', '-xerror', ...hlsDemuxerOptions(), '-i', result.playbackUrl,
+      '-map', '0:v:0', '-map', '0:a:0', '-t', '1', '-f', 'null', '-',
+    ], 15_000);
+    assert.ok(decoded.ok, decoded.stderr);
+    for (const track of ['audio', 'video']) assert.ok(calls.includes('https://origin.example/film/' + track + '0.ts'));
+  } finally { proxy.shutdown(); }
+});
+
+test('a real JPEG and a mislabeled login page are never sent to the transcoder', async () => {
+  const jpeg = execFileSync(FFMPEG!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=32x32', '-frames:v', '1', '-f', 'mjpeg', '-']);
+  for (const [kind, data] of [['image', jpeg], ['login', '<html>Sign in to watch</html>']] as const) {
+    const proxy = new MediaProxy(async () => new Response(data, { headers: { 'Content-Type': 'video/mp4' } }));
+    try {
+      const response = await fixturePlayer(proxy, true).prepare({ url: 'https://cdn.example/stream' });
+      assert.equal(response.ok, false);
+      assert.equal(response.capability.failure?.kind, kind);
+      assert.equal(response.playbackUrl, '');
+    } finally {
+      proxy.shutdown();
+    }
+  }
+});
+
+/*
+ * "Too many requests, stop abuse": ffmpeg was told to reconnect at the end of
+ * a file, and a site that ignores `Range` answers that from the top. A film was
+ * downloaded again and again, and a playlist was asked for without ever opening.
+ */
+test('a film and a playlist are each asked for once, from a site that ignores Range', async () => {
+  const film = fs.readFileSync(synthesise('once.mkv', ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac']));
+  const dir = path.join(WORK, 'once');
+  generateHls(dir);
+  const calls: string[] = [];
+  const proxy = new MediaProxy(async source => {
+    calls.push(path.basename(source));
+    const body = source.endsWith('.mkv') ? film : fs.readFileSync(path.join(dir, path.basename(source)));
+    return new Response(body, { headers: { 'Content-Type': source.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4', 'Content-Length': String(body.length) } });
+  });
+  try {
+    for (const [name, transport] of [['film.mkv', 'progressive'], ['index.m3u8', 'hls']] as const) {
+      calls.length = 0;
+      const url = await proxy.wrap(`https://site.example/${name}`);
+      const read = await runTool(FFMPEG!, ['-v', 'error', ...inputOptionsFor(url, transport), '-i', url, '-c', 'copy', '-f', 'null', '-'], 10_000);
+      assert.ok(read.ok, `${name}: ${read.timedOut ? `still asking after ${calls.length} requests` : read.stderr}`);
+      assert.equal(calls.filter(call => call === name).length, 1);
+    }
+  } finally {
+    proxy.shutdown();
+  }
+});
+
+test('a normal progressive source takes the same route and request count with recovery on or off', async () => {
+  const media = fs.readFileSync(synthesise('parity.mp4', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',
+  ]));
+  const measurements = [];
+  for (const compatibility of [false, true]) {
+    let requests = 0;
+    const proxy = new MediaProxy(async () => {
+      requests++;
+      return new Response(media, { headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(media.length) } });
+    });
+    try {
+      const response = await fixturePlayer(proxy, compatibility).prepare({ url: 'https://cdn.example/stream' });
+      assert.equal(response.capability.requiredStrategy, 'DIRECT');
+      assert.equal(response.capability.supportsRangeRequests, false);
+      measurements.push(requests);
+    } finally {
+      proxy.shutdown();
+    }
+  }
+  assert.ok(measurements[0] > 0);
+  assert.equal(measurements[1], measurements[0]);
+});
+
 // --- encryption ------------------------------------------------------------
 
 /**
@@ -570,6 +1000,13 @@ test('a CENC file read without the key decodes to garbage rather than failing', 
     '-encryption_kid', CENC_KID,
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
   ]);
+  const task = completedTask('https://cdn.example/movie', encrypted, fs.statSync(encrypted).size);
+  const completed = new CompletedMedia(new Map([[task.id, task]]));
+  const stat = fs.statSync(encrypted);
+  completed.remember(task, stat, stat.size);
+  const receipt = completed.find({ url: task.link.url, provider: task.providerName });
+  assert.ok(receipt);
+  assert.equal(await completedContainer(receipt), null);
 
   // The probe succeeds and reports the right codecs — this is the lie.
   const inspection = await inspector.inspect(encrypted);
@@ -678,6 +1115,118 @@ test('HDR re-encoded without tone-mapping comes out washed out, and with it does
     tonemapped > untouched * 2,
     `tone-mapping should restore colour: ${untouched} -> ${tonemapped}`
   );
+});
+
+test('overlapping seek requests on the same transcode session never kill the newer stream', async () => {
+  const file = synthesise('overlap-seek.mkv', [
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-ac', '2', '-shortest',
+  ]);
+  const url = await transcoder.createSession(
+    file,
+    {
+      videoAction: 'copy',
+      audioAction: 'copy',
+      selectedAudioIndex: 0,
+      containerAction: 'mp4_fragmented',
+      subtitleAction: 'ignore',
+    },
+    'progressive'
+  );
+  assert.ok(url);
+  const token = url!.split('/').pop()!;
+  try {
+    // Open request 1 and hold its socket open without draining, then immediately
+    // issue request 2 (?t=1) and destroy request 1 once request 2 is in flight.
+    const req1 = http.get(url!);
+    req1.on('error', () => undefined);
+    await new Promise<void>((resolve) => req1.once('response', () => resolve()));
+
+    const req2Promise = fetch(`${url!}?t=1`);
+    // Destroy request 1 after request 2 has been dispatched so res1's close event
+    // races with proc2 — previously res1.on('close') called kill(token) and killed proc2.
+    req1.destroy();
+
+    const res2 = await req2Promise;
+    assert.equal(res2.status, 200);
+    const bytes = Buffer.from(await res2.arrayBuffer());
+    assert.ok(bytes.length > 4096, `seeked stream was truncated (${bytes.length} bytes)`);
+
+    const out = path.join(WORK, 'out-overlap-seek.mp4');
+    fs.writeFileSync(out, bytes);
+    const streams = streamsOf(probeJson(out));
+    assert.ok(streams.some((s) => s.codec_type === 'video'), 'video stream survived overlap seek');
+    assert.ok(streams.some((s) => s.codec_type === 'audio'), 'audio stream survived overlap seek');
+  } finally {
+    transcoder.closeSession(token);
+  }
+});
+
+test('dual-input trailer seek does not stretch the first audio packet across the keyframe preroll', async () => {
+  const vid = path.join(WORK, 'dual-vid.mp4');
+  const aud = path.join(WORK, 'dual-aud.m4a');
+  execFileSync(
+    FFMPEG!,
+    [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=12',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '120', '-keyint_min', '120',
+      '-sc_threshold', '0', '-bf', '2', '-pix_fmt', 'yuv420p',
+      '-movflags', 'frag_keyframe+dash+default_base_moof',
+      vid,
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] }
+  );
+  execFileSync(
+    FFMPEG!,
+    [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12',
+      '-c:a', 'aac', '-b:a', '128k',
+      '-movflags', 'frag_keyframe+dash+default_base_moof', '-frag_duration', '5000000',
+      aud,
+    ],
+    { stdio: ['ignore', 'ignore', 'pipe'] }
+  );
+
+  const url = await transcoder.createSession(
+    vid,
+    {
+      videoAction: 'copy',
+      audioAction: 'copy',
+      selectedAudioIndex: 0,
+      containerAction: 'mp4_fragmented',
+      subtitleAction: 'ignore',
+    },
+    'progressive',
+    { audioUrl: aud, outputs: { video: 'h264', audio: 'aac' } }
+  );
+  assert.ok(url);
+  const token = url!.split('/').pop()!;
+  try {
+    // Seek to 7s (2s past the 5s keyframe). With empty_moov the first AAC sample
+    // duration was stretched to ~2.08s; delay_moov keeps every AAC frame ~0.023s.
+    const res = await fetch(`${url!}?t=7`);
+    assert.equal(res.status, 200);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const out = path.join(WORK, 'out-dual-seek.mp4');
+    fs.writeFileSync(out, bytes);
+
+    const raw = execFileSync(
+      FFPROBE!,
+      ['-v', 'error', '-select_streams', 'a:0', '-print_format', 'json', '-show_packets', '-read_intervals', '%+#3', out],
+      { encoding: 'utf8' }
+    );
+    const packets = (JSON.parse(raw) as { packets?: Array<{ duration_time?: string }> }).packets ?? [];
+    assert.ok(packets.length >= 2, 'expected audio packets in muxed trailer');
+    const firstDur = Number(packets[0].duration_time);
+    assert.ok(
+      Number.isFinite(firstDur) && firstDur > 0 && firstDur < 0.1,
+      `first audio sample duration must be a normal AAC frame (<0.1s), got ${firstDur}s`
+    );
+  } finally {
+    transcoder.closeSession(token);
+  }
 });
 
 // --- runner ----------------------------------------------------------------

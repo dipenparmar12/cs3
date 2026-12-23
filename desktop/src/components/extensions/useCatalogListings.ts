@@ -5,7 +5,7 @@ import type { SitePlugin } from '../../types/plugin';
  * The plugin lists the main process already holds for catalogue repositories,
  * read without fetching anything (`extension:peekRepository`).
  *
- * Asked for only while a Browse search or filter is active — that is when a
+ * Asked for only while a search or filter is active — that is when a
  * search has to reach *into* repositories — and kept for the session, so typing
  * does not re-ask. A list is looked up under both addresses a repository is
  * known by: the background refresh stores it under the catalogue `url`,
@@ -14,6 +14,7 @@ import type { SitePlugin } from '../../types/plugin';
 
 const listings = new Map<string, SitePlugin[] | null>();
 const inFlight = new Map<string, Promise<void>>();
+let cachedAdultAllowed: boolean | null = null;
 
 async function readListing(key: string, addresses: string[]): Promise<void> {
   for (const address of addresses) {
@@ -33,10 +34,20 @@ async function readListing(key: string, addresses: string[]): Promise<void> {
 
 export function useCatalogListings(
   repositories: Array<{ rawRepoUrl: string; url: string }>,
-  enabled: boolean
+  enabled: boolean,
+  adultAllowed = true
 ): ReadonlyMap<string, SitePlugin[] | null> {
   const [, setVersion] = useState(0);
   const wanted = repositories.map((repository) => repository.rawRepoUrl).join('\n');
+
+  useEffect(() => {
+    if (cachedAdultAllowed !== null && cachedAdultAllowed !== adultAllowed) {
+      listings.clear();
+      inFlight.clear();
+      setVersion((version) => version + 1);
+    }
+    cachedAdultAllowed = adultAllowed;
+  }, [adultAllowed]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -61,7 +72,7 @@ export function useCatalogListings(
     };
     // `wanted` stands for the list's contents; the array itself is rebuilt every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wanted, enabled]);
+  }, [wanted, enabled, adultAllowed]);
 
   return listings;
 }

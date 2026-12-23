@@ -24,7 +24,13 @@ export const SelectionToolbar: React.FC<{
   onSelectAll: () => void;
   onInvert: () => void;
   onSelectNone: () => void;
-  onDone: () => void;
+  /**
+   * Leaves selection mode. Absent where selecting is the screen's whole job
+   * (the series download panel), so there is no mode to leave.
+   */
+  onDone?: () => void;
+  /** While the screen's own work runs, the bar holds still. */
+  disabled?: boolean;
   /** Absent when the screen offers no removal. */
   onRemove?: () => void | Promise<void>;
   removeLabel?: string;
@@ -45,6 +51,7 @@ export const SelectionToolbar: React.FC<{
   confirmRemove = true,
   status,
   children,
+  disabled = false,
 }) => {
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,13 +87,13 @@ export const SelectionToolbar: React.FC<{
         {count} of {total} {word} selected
       </span>
       <div className="ui-selection-bar__scope">
-        <Button size="compact" variant="ambient" icon={CheckCheck} onClick={onSelectAll} disabled={count === total}>
+        <Button size="compact" variant="ambient" icon={CheckCheck} onClick={onSelectAll} disabled={disabled || count === total}>
           All
         </Button>
-        <Button size="compact" variant="ambient" icon={FlipVertical2} onClick={onInvert} disabled={total === 0}>
+        <Button size="compact" variant="ambient" icon={FlipVertical2} onClick={onInvert} disabled={disabled || total === 0}>
           Invert
         </Button>
-        <Button size="compact" variant="ambient" icon={Square} onClick={onSelectNone} disabled={count === 0}>
+        <Button size="compact" variant="ambient" icon={Square} onClick={onSelectNone} disabled={disabled || count === 0}>
           None
         </Button>
       </div>
@@ -104,9 +111,11 @@ export const SelectionToolbar: React.FC<{
             {arming ? `${removeLabel} ${count}? Press again` : `${removeLabel}${count > 0 ? ` ${count}` : ''}`}
           </Button>
         )}
-        <Button size="compact" variant="ambient" icon={X} onClick={onDone}>
-          Done
-        </Button>
+        {onDone && (
+          <Button size="compact" variant="ambient" icon={X} onClick={onDone}>
+            Done
+          </Button>
+        )}
       </div>
       {status && (
         <span className="ui-selection-bar__status" role="status">

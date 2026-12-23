@@ -35,11 +35,30 @@ export interface MediaSanityInput {
  */
 export function looksLikeWrongMedia(input: MediaSanityInput): boolean {
   if (input.isLive) return false;
-  return (
+  if (
     validateContent({ kind: 'movie', expectedSeconds: input.expectedSeconds, detectedSeconds: input.actualSeconds })
       .identity === 'confirmed-mismatch'
+  ) {
+    return true;
+  }
+  // A feature-length film is not a documentary, a making-of or a trailer reel:
+  // 22 minutes against a 2 h 30 film played "The Odyssey" from a source named
+  // for it. The band between the placeholder ceiling and a different cut is
+  // judged only for long films, where nothing legitimate is that short.
+  const { actualSeconds: actual, expectedSeconds: expected } = input;
+  return (
+    expected !== undefined &&
+    Number.isFinite(actual) &&
+    actual > 0 &&
+    expected >= FEATURE_MINUTES * 60 &&
+    actual < EXTRA_CEILING_MINUTES * 60 &&
+    actual < expected * EXTRA_RATIO
   );
 }
+
+const FEATURE_MINUTES = 75;
+const EXTRA_CEILING_MINUTES = 40;
+const EXTRA_RATIO = 0.3;
 
 /**
  * The length a stream may be judged by — `undefined` when nothing measured it.
@@ -65,6 +84,11 @@ export function judgeableDuration(input: {
   return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
+/** Whether a site swapped the picture for a short notice and left the title's own sound. */
+export function pictureReplaced(meta: { durationSeconds?: number; soundSeconds?: number } | null | undefined): boolean {
+  return Boolean(meta?.durationSeconds && meta.soundSeconds && meta.durationSeconds < meta.soundSeconds / 2);
+}
+
 /**
  * The same verdict before anything is attached, from the length the probe
  * measured while preparing (ffprobe's format duration, or a finished HLS
@@ -74,17 +98,29 @@ export function judgeableDuration(input: {
  * length is missing or the stream is not plainly wrong; the after-start check
  * still runs.
  */
-export function wrongMediaBeforePlay(input: { sourceSeconds?: number; expectedSeconds?: number }): string | null {
+export function wrongMediaBeforePlay(input: {
+  sourceSeconds?: number;
+  /** The length of the stream's own sound, when that is separate. */
+  soundSeconds?: number;
+  expectedSeconds?: number;
+}): string | null {
   const actual = judgeableDuration({ reportedSeconds: 0, converted: true, sourceSeconds: input.sourceSeconds });
-  if (actual === undefined || input.expectedSeconds === undefined) return null;
+  if (actual === undefined) return null;
+  // Needs no expected length, so it holds for an episode and an unknown title too.
+  if (pictureReplaced({ durationSeconds: actual, soundSeconds: input.soundSeconds })) {
+    return `The site sent a ${minutes(actual)} notice in place of the picture, usually "too many requests, wait a few minutes". Asking again at once does not help; another source may.`;
+  }
+  if (input.expectedSeconds === undefined) return null;
   return looksLikeWrongMedia({ actualSeconds: actual, expectedSeconds: input.expectedSeconds })
     ? wrongMediaReason(actual, input.expectedSeconds)
     : null;
 }
 
+function minutes(seconds: number): string {
+  return seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
+}
+
 /** The sentence shown on the source that was skipped. */
 export function wrongMediaReason(actualSeconds: number, expectedSeconds: number): string {
-  const minutes = (seconds: number) =>
-    seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
-  return `This source plays a ${minutes(actualSeconds)} clip, not the ${minutes(expectedSeconds)} title — likely an advert or a notice.`;
+  return `This source plays a ${minutes(actualSeconds)} clip, not the ${minutes(expectedSeconds)} title — likely an advert, a trailer or an extra, not the film.`;
 }

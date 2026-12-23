@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 
 /**
  * The JVM sidecar's entry point: a line-delimited JSON-RPC server over stdio.
@@ -49,6 +50,9 @@ public final class Main {
     private final ExecutorService waiters =
             Executors.newCachedThreadPool(daemonFactory("cs3-rpc-waiter"));
 
+    /** Calls not answered yet, so one can be stopped when nobody waits for it any more. */
+    private final Map<Object, Future<?>> running = new ConcurrentHashMap<>();
+
     private static ThreadFactory daemonFactory(String name) {
         return r -> {
             Thread t = new Thread(r, name);
@@ -66,7 +70,7 @@ public final class Main {
      */
     private final HostChannel hostChannel = new HostChannel(this::emitRaw);
 
-    private Main(PluginHost host, PrintStream out) {
+    Main(PluginHost host, PrintStream out) {
         this.host = host;
         this.out = out;
         host.setHostChannel(hostChannel);
@@ -81,7 +85,7 @@ public final class Main {
      * feature.
      */
     private static final List<String> METHODS = List.of(
-            "ping", "status", "inspect", "load", "unload", "hostCapabilities",
+            "ping", "status", "cancel", "inspect", "load", "unload", "hostCapabilities",
             "providers", "providerSearch", "providerLoad", "providerLoadLinks",
             "providerMainPageSections", "providerMainPage", "clearTranslationCache");
 
@@ -143,7 +147,7 @@ public final class Main {
                 "The desktop app closed the connection while the request was in flight.");
     }
 
-    private void handle(String line) {
+    void handle(String line) {
         Map<String, Object> req;
         try {
             req = Json.parseObject(line);
@@ -164,11 +168,24 @@ public final class Main {
         Map<String, Object> params = req.get("params") instanceof Map<?, ?> m
                 ? (Map<String, Object>) m : Map.of();
 
+        // Nobody waits for that call any more. It is interrupted, which also ends
+        // its open web requests, and needs no answer.
+        if (method.equals("cancel")) {
+            Future<?> stopped = running.get(params.get("id"));
+            if (stopped != null) stopped.cancel(true);
+            return;
+        }
+
         long timeout = params.get("timeoutMs") instanceof Number n
                 ? n.longValue() : DEFAULT_TIMEOUT_MS;
 
-        RpcLanes.Submitted<Map<String, Object>> call = lanes.submit(method, () -> dispatch(method, params));
+        boolean urgent = Boolean.TRUE.equals(params.get("urgent"));
+        RpcLanes.Submitted<Map<String, Object>> call = lanes.submit(method, urgent, () -> {
+            HostChannel.CALL.set(String.valueOf(id));
+            return dispatch(id, method, params);
+        });
         Future<Map<String, Object>> future = call.future;
+        running.put(id, future);
         waiters.execute(() -> {
             Map<String, Object> reply = new LinkedHashMap<>();
             reply.put("id", id);
@@ -190,12 +207,17 @@ public final class Main {
                 // nothing else, so it goes to stderr, where the supervisor
                 // surfaces it.
                 cause.printStackTrace();
+            } catch (CancellationException e) {
+                reply.put("ok", false);
+                reply.put("errorKind", "CANCELLED");
+                reply.put("error", method + " was cancelled: nobody was waiting for it any more.");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 reply.put("ok", false);
                 reply.put("errorKind", "INTERRUPTED");
                 reply.put("error", "Call interrupted.");
             }
+            running.remove(id);
             // How long it waited for a worker: the host subtracts it from the
             // provider's latency and logs it when it is long enough to matter.
             reply.put("queuedMs", call.queuedMs());
@@ -286,7 +308,7 @@ public final class Main {
         return "PLUGIN_ERROR";
     }
 
-    private Map<String, Object> dispatch(String method, Map<String, Object> params) throws Exception {
+    private Map<String, Object> dispatch(Object id, String method, Map<String, Object> params) throws Exception {
         return switch (method) {
             case "ping" -> Map.of(
                     "pong", true,
@@ -374,8 +396,13 @@ public final class Main {
             case "providerLoad" -> Map.of("json", host.loadFromProvider(
                     str(params, "provider"), str(params, "url"), timeoutFor(params)));
 
-            case "providerLoadLinks" -> Map.of("json", host.loadLinksFromProvider(
-                    str(params, "provider"), str(params, "data"), timeoutFor(params)));
+            // `stream`: each link also goes out by itself, as {"partOf": id, "json": link}, before the reply.
+            case "providerLoadLinks" -> {
+                Consumer<String> onLink = Boolean.TRUE.equals(params.get("stream"))
+                        ? link -> emit(Map.of("partOf", id, "json", link)) : null;
+                yield Map.of("json", host.loadLinksFromProvider(
+                        str(params, "provider"), str(params, "data"), timeoutFor(params), onLink));
+            }
 
             case "providerMainPageSections" -> Map.of("json",
                     host.mainPageSectionsFromProvider(str(params, "provider")));

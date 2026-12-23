@@ -56,9 +56,9 @@ Show in Folder/Play here/open media details/copy debug info; batch rows with Can
 Dialogs: `DownloadConfirmDialog`, `DeleteDownloadDialog`.
 
 ## Extensions (`components/extensions/ExtensionsScreen.tsx`)
-`JobsTray` always on top. Tabs: **Installed** (`SourceTree` of repository ▸ extension ▸ provider with enable switches,
-`FilterBar`, `BulkActionBar`, provenance and compatibility panels), **Browse** (`RepositoryCatalog` with a full-width listing panel;
-`ExtensionCatalog`), **Built-in Sources** (`BuiltInSources`: native providers, Stremio addons, Jellyfin/Emby), **Updates**
+`JobsTray` always on top. Tabs: **Installed** (Extensions | Repositories `DataTable`s with the docked `EntityInspector`),
+**Browse** (`RepositoryCatalog`: Catalogue | Added by you switch, one `DataTable` whose Filters row holds `ExtensionFilterMenus`;
+details drawer with `ExtensionCatalog`; every tab's filters share `extensionFacets.ts`), **Built-in Sources** (`BuiltInSources`: native providers, Stremio addons, Jellyfin/Emby), **Updates**
 (`ExtensionUpdates`: check, update one/all, policy). Search reaches through a repository to its extensions/providers.
 
 ## Streaming service page (`OttPlatformView.tsx`)
@@ -70,17 +70,19 @@ Opened from Navbar (.torrent) or a magnet: "Reading the torrent…", file list w
 **Stream this file now** and **Download only this file**, info hash.
 
 ## Settings (`SettingsView.tsx`)
-Left column nav (+ search "Find a setting"): **General**, **Playback**, **Subtitles**, **Downloads**, **Sources**,
-**Privacy & safety**, **Storage & backup**; then **Help & repair** (parts of the app — extension engine, download tools,
+One strip of tabs above the page (+ search "Find a setting"). It opens on **All settings**, every page in order; the other
+tabs narrow it to one: **General**, **Appearance**, **Playback**, **Subtitles**, **Downloads**, **Sources**,
+**Privacy**, **Storage**; then **Help** (parts of the app — extension engine, download tools,
 audio & video converter; badge counts what is missing — plus sites that will not load, the **Technical details** switch and
-the folded reports for troubleshooting), **Keyboard shortcuts**, **About**; then **All settings on one page**. Each page is a
-heading and one line, then titled groups of rows on one card; every row says in one plain line what it does, with the long
-text behind ⓘ. Rarer rows fold under each group's **More options**; a search shows them wherever they match, grouped by page.
+the folded reports for troubleshooting), **Keyboard shortcuts**, **About**. Each page is a heading, then titled groups of
+rows on one card; what a row does is behind its ⓘ. Rarer rows fold under each group's **More options**; a search shows them
+wherever they match, grouped by page.
 Panels include Home rows, regions, poster marks, the player and other players, subtitle appearance, download folder and
 confirmations, finding videos (prefetch, find other copies, how many sources at once), torrent sites and quality filters,
 source scores (provider ranking), Incognito, adult content, erase my data, the extension sandbox, storage, backup/restore
 and Android import, blocked-site DNS ("Look up sites with"), diagnostics (startup profile, playback sessions, extension
-issues, provider errors), updates, support, developer and licences. A one-line Support strip sits at the top of General (dismissible; the full entry stays under About).
+issues, provider errors), updates, support, developer and licences. A one-line Support strip sits at the top of All settings
+(dismissible; the full entry stays under About).
 
 ## Player — see [../architecture/player.md](../architecture/player.md)
 

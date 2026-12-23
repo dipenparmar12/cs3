@@ -1,5 +1,7 @@
 # Documentation audit — 2026-10-20
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 5 file name(s) here that no longer exist in the code, e.g. `cs3ArchiveLoader.ts`, `jvmProviderBridge.ts`, `electron/cs3ArchiveLoader.ts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 Status of every PRD against the code, and where the docs disagree with it.
 This is a **first pass**: the 40+ undeclared PRDs and the `docs_cs3/` Android
 set are not yet verified line by line. Each row says what was checked.

@@ -40,6 +40,24 @@ test('a torrent stream still maps to a torrent, unchanged', () => {
   assert.equal(raw.directUrl, undefined);
 });
 
+test('Comet and Meteor rows are read the way they write them', () => {
+  const [comet] = stremioStreamToRaw({
+    infoHash: 'a'.repeat(40),
+    description: '📄 Night.of.the.Living.Dead.1968.2160p-GHD.mkv\n📹 hevc • HDR\n⭐ BluRay REMUX\n👤 3 💾 55.5 GB 🔎 Comet|Ygg API\n🌎',
+  });
+  assert.equal(comet.title, 'Night.of.the.Living.Dead.1968.2160p-GHD.mkv');
+  assert.equal(comet.seeders, 3);
+  assert.equal(comet.category, 'Comet|Ygg API');
+
+  const [meteor] = stremioStreamToRaw({
+    infoHash: 'b'.repeat(40),
+    description: '📄 Night.of.the.Living.Dead.1968.BDRip.mkv\n📺 bluray | h264\n💾 2.77 GiB   👥 12 seeders',
+  });
+  assert.equal(meteor.title, 'Night.of.the.Living.Dead.1968.BDRip.mkv');
+  assert.equal(meteor.seeders, 12);
+  assert.ok((meteor.sizeBytes ?? 0) > 2.7e9);
+});
+
 test('a url stream is kept rather than filtered away', () => {
   // The whole bug, in one assertion: this used to return nothing at all.
   const out = stremioStreamToRaw({

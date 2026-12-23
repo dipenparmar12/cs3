@@ -49,9 +49,18 @@ export const MediaComponentsCard: React.FC = () => {
 
   // The download is ~100 MB; without live progress the dialog looks hung.
   useEffect(() => {
-    const dispose = window.cloudstream?.onBinarySetupProgress(setProgress);
-    return () => dispose?.();
-  }, []);
+    const disposeProgress = window.cloudstream?.onBinarySetupProgress(setProgress);
+    const disposeDeps = window.cloudstream?.onDependenciesChanged?.((snap) => {
+      const ffmpeg = snap.items.find((item) => item.id === 'ffmpeg');
+      if (ffmpeg && (ffmpeg.state === 'ready' || ffmpeg.state === 'not-installed')) {
+        void refresh();
+      }
+    });
+    return () => {
+      disposeProgress?.();
+      disposeDeps?.();
+    };
+  }, [refresh]);
 
   const install = useCallback(async () => {
     setInstalling(true);

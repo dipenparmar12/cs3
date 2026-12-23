@@ -42,16 +42,24 @@ export interface YtDlpFormat {
   ext?: string;
   vcodec?: string;
   acodec?: string;
+  audio_channels?: number;
   height?: number;
   width?: number;
   tbr?: number;
   filesize?: number;
   filesize_approx?: number;
   http_headers?: Record<string, string>;
+  /** The HLS master playlist this rung was listed in, with its audio beside it. */
+  manifest_url?: string;
+  language?: string;
+  /** Highest on the language the video was made in; -1 on a dub. */
+  language_preference?: number;
 }
 
 export interface YtDlpInfo {
   title?: string;
+  /** The language the video was made in. */
+  language?: string;
   webpage_url?: string;
   extractor?: string;
   extractor_key?: string;
@@ -88,10 +96,19 @@ function isPlayable(format: YtDlpFormat): boolean {
   if (!format.url) return false;
   // A manifest names its own tracks, so its top-level codec fields are often
   // unset — refusing those would drop every HLS and DASH row.
-  if (isManifest(format.protocol)) return true;
+  // Set to `none` it is a claim, though: an HLS rung without sound plays only
+  // from the master playlist that lists its audio.
+  if (isManifest(format.protocol)) {
+    return format.vcodec !== 'none' && (format.acodec !== 'none' || Boolean(format.manifest_url));
+  }
   // `mhtml` is yt-dlp's storyboard format: a grid of thumbnails, not video.
   if (format.protocol === 'mhtml' || format.ext === 'mhtml') return false;
   return !NONE(format.vcodec) && !NONE(format.acodec);
+}
+
+/** Where a format plays with its sound. */
+function addressOf(format: YtDlpFormat): string {
+  return (isHls(format.protocol) && format.acodec === 'none' && format.manifest_url) || (format.url as string);
 }
 
 function isManifest(protocol: string | undefined): boolean {
@@ -140,15 +157,16 @@ export function mapYtDlpInfo(info: YtDlpInfo, pageUrl: string): TorrentResult[] 
 
   for (const format of [...playable].sort(byQualityDescending)) {
     const key = `${format.height ?? 0}:${isHls(format.protocol)}:${isDash(format.protocol)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const address = addressOf(format);
+    if (seen.has(key) || seen.has(address)) continue;
+    seen.add(key).add(address);
 
     const label = format.format_note || (format.height ? `${format.height}p` : format.ext) || 'stream';
     const parsed = parseReleaseName(`${title} ${format.height ? `${format.height}p` : ''}`.trim());
 
     rows.push({
-      infoHash: directSourceIdentity(format.url as string, format.http_headers ?? info.http_headers),
-      directUrl: format.url as string,
+      infoHash: directSourceIdentity(address, format.http_headers ?? info.http_headers),
+      directUrl: address,
       // Many sites 403 without the Referer and User-Agent yt-dlp negotiated;
       // the per-format headers win, because a manifest and its segments can be
       // served from different hosts.
@@ -207,10 +225,9 @@ function byQualityDescending(a: YtDlpFormat, b: YtDlpFormat): number {
  * transcoder. The cap keeps this on the cheap path; nobody is studying grain
  * structure in a teaser.
  *
- * **A manifest is the fallback, never the preference.** Some extractors publish
- * only HLS. It plays — `media:prepare` classifies it and hls.js handles it —
- * but it costs a manifest fetch and a ladder, so it is taken only when there is
- * no muxed file at all.
+ * **An HLS ladder wins when it is taller than that file.** On YouTube the one
+ * muxed file is 360p and the separate rungs stop partway; the ladder plays to
+ * the end in hls.js without ffmpeg. See {@link pickPromoStream}.
  */
 export const MAX_PROMO_HEIGHT = 1080;
 
@@ -228,6 +245,8 @@ export interface PromoStream {
   audioHeaders?: Record<string, string>;
   isM3u8?: boolean;
   isDash?: boolean;
+  /** Which of a playlist's audio languages is the original. */
+  audioLanguage?: string;
   /** Height, where the extractor reported one. For the caller's diagnostics. */
   height?: number;
   vcodec?: string;
@@ -237,6 +256,11 @@ export interface PromoStream {
 function isH264(format: YtDlpFormat): boolean {
   const v = (format.vcodec ?? '').toLowerCase();
   return v.startsWith('avc') || v.startsWith('h264');
+}
+
+function isAac(format: YtDlpFormat): boolean {
+  const a = (format.acodec ?? '').toLowerCase();
+  return a === 'mp4a' || a.startsWith('mp4a.40') || a.startsWith('aac');
 }
 
 /**
@@ -278,6 +302,31 @@ export function pickPromoStream(info: YtDlpInfo, canMux: boolean): PromoStream |
 
   const within = (format: YtDlpFormat) => (format.height ?? 0) <= MAX_PROMO_HEIGHT;
 
+  /**
+   * An HLS ladder that lists its own audio, when it is taller than any one file
+   * with both tracks. It outranks the pair below.
+   *
+   * Measured 2026-12-22 on YouTube: the separate files of one trailer in three
+   * answered 206 for their first part (1 MB of audio, about 9 MB of video) and
+   * 403 for everything after it, so the trailer stopped partway whatever was
+   * retried. The HLS parts of the same trailers answered 200 to the last one.
+   */
+  const ladder = formats
+    .filter((format) => isHls(format.protocol) && format.manifest_url && isH264(format) && within(format))
+    .sort(byQualityDescending)[0];
+  const oneFile = formats
+    .filter((format) => isPlayable(format) && !isManifest(format.protocol) && within(format))
+    .sort(byQualityDescending)[0];
+  if (ladder?.manifest_url && (ladder.height ?? 0) > (oneFile?.height ?? 0)) {
+    return {
+      url: ladder.manifest_url,
+      headers: ladder.http_headers ?? info.http_headers,
+      isM3u8: true,
+      audioLanguage: info.language,
+      height: ladder.height,
+    };
+  }
+
   if (canMux) {
     /**
      * A video-only rung and an audio-only rung, both progressive.
@@ -302,16 +351,25 @@ export function pickPromoStream(info: YtDlpInfo, canMux: boolean): PromoStream |
       videoCandidates.filter(isH264).sort(byQualityDescending)[0] ??
       videoCandidates.sort(byQualityDescending)[0];
 
-    const audio = formats
-      .filter(
-        (format) =>
-          format.url &&
-          NONE(format.vcodec) &&
-          !NONE(format.acodec) &&
-          !isManifest(format.protocol) &&
-          format.ext === 'm4a'
-      )
-      .sort((a, b) => (b.tbr ?? 0) - (a.tbr ?? 0))[0];
+    // Only copy AAC audio rungs — YouTube also serves higher-bitrate E-AC-3 /
+    // AC-3 (`ec-3` / `ac-3`) inside `.m4a` containers which Chromium cannot
+    // decode, and 5.1 surround AAC (`audio_channels: 6`) misroutes dialogue on
+    // desktop stereo setups. Prefer stereo AAC first.
+    const audioCandidates = formats.filter(
+      (format) =>
+        format.url &&
+        NONE(format.vcodec) &&
+        !NONE(format.acodec) &&
+        !isManifest(format.protocol) &&
+        format.ext === 'm4a' &&
+        isAac(format)
+    );
+    const stereoAudio = audioCandidates.filter(
+      (format) => format.audio_channels === undefined || format.audio_channels <= 2
+    );
+    const audio = (stereoAudio.length > 0 ? stereoAudio : audioCandidates)
+      // The original before a dub: dubs are listed at the same bitrate or higher.
+      .sort((a, b) => (b.language_preference ?? 0) - (a.language_preference ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0))[0];
 
     if (video?.url && audio?.url) {
       return {
@@ -347,7 +405,7 @@ export function pickPromoStream(info: YtDlpInfo, canMux: boolean): PromoStream |
 
   if (!chosen?.url) return null;
   return {
-    url: chosen.url,
+    url: addressOf(chosen),
     headers: chosen.http_headers ?? info.http_headers,
     isM3u8: isHls(chosen.protocol) || undefined,
     isDash: isDash(chosen.protocol) || undefined,

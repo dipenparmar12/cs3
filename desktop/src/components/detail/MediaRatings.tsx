@@ -10,6 +10,7 @@ import {
   settleRatings,
   type RatingsView,
 } from './ratingsRow.ts';
+import { Button } from '../ui';
 
 interface MediaRatingsProps {
   identity: CanonicalMediaIdentity;
@@ -233,15 +234,7 @@ export const MediaRatings: React.FC<MediaRatingsProps> = ({ identity }) => {
           })
         )}
         {ratings.length > 0 && (
-          <button
-            type="button"
-            className={`media-ratings__refresh${refreshing ? ' media-ratings__refresh--spinning' : ''}`}
-            onClick={handleRefresh}
-            title="Refresh ratings"
-            aria-label="Refresh ratings"
-          >
-            <RefreshCw size={12} />
-          </button>
+          <Button variant="ambient" iconOnly icon={RefreshCw} className={`media-ratings__refresh${refreshing ? ' media-ratings__refresh--spinning' : ''}`} onClick={handleRefresh} title="Refresh ratings" aria-label="Refresh ratings" />
         )}
       </div>
     </div>

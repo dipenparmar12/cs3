@@ -110,6 +110,8 @@ export function isDolbyVisionTag(tag: string | undefined): boolean {
  */
 const PLAYABLE_CONTAINERS = ['mp4', 'mov', 'm4a', 'm4v', '3gp', '3g2', 'webm', 'ogg'];
 
+const SOUND_CONTAINERS = new Set(['mp3', 'aac', 'flac']);
+
 const WEBM_VIDEO = new Set(['vp8', 'vp9', 'av1']);
 const WEBM_AUDIO = new Set(['opus', 'vorbis']);
 
@@ -306,8 +308,12 @@ export function canPlayContainer(
     return (!video || WEBM_VIDEO.has(video)) && (!audio || WEBM_AUDIO.has(audio));
   }
 
+  // Sound on its own, as radio stations send it.
+  if (!videoCodec && names.some((name) => SOUND_CONTAINERS.has(name))) return true;
   return names.some((name) => PLAYABLE_CONTAINERS.includes(name));
 }
+
+
 
 /**
  * Known language name and code aliases for ISO 639-1 / 639-2 matching.
@@ -432,6 +438,7 @@ export function planForAudioTrack(
   track: AudioStreamMetadata | undefined
 ): TransformationPlan {
   if (!track) return { ...plan, selectedAudioIndex: -1, audioAction: 'none' };
+  if (plan.audioOnly) return audioFilePlan(track.index, track.channels <= 2 && track.codec === 'aac');
   const playable = track.playable && track.channels <= MAX_DIRECT_CHANNELS;
   return {
     ...plan,
@@ -439,6 +446,14 @@ export function planForAudioTrack(
     audioAction: playable ? 'copy' : 'transcode',
     targetAudioCodec: playable ? undefined : 'aac',
     copiedAudioCodec: playable ? track.codec : undefined,
+  };
+}
+
+export function audioFilePlan(index: number, copyAac = false): TransformationPlan {
+  return {
+    audioOnly: true, videoAction: 'none', audioAction: copyAac ? 'copy' : 'transcode',
+    ...(copyAac ? { copiedAudioCodec: 'aac' } : { targetAudioCodec: 'aac' as const }),
+    selectedAudioIndex: index, containerAction: 'mp4_fragmented', subtitleAction: 'ignore',
   };
 }
 
@@ -709,6 +724,27 @@ function decideBrowserStrategy(
     }
     // Falls through: FFmpeg decrypts and converts in one pass. The keys are
     // attached to whichever plan the ladder below produces.
+  }
+
+  if (metadata.audioOnly && !video && track && transport === 'progressive' && drm.type === 'none') {
+    const first = metadata.audio.find(a => a.isDefault) ?? metadata.audio[0];
+    const standalone = ['mp3', 'flac', 'aac'].includes(metadata.formatName);
+    const pcm = metadata.formatName === 'wav' && ['pcm_s16le', 'pcm_u8', 'pcm_f32le'].includes(track.codec);
+    if (track.index === first.index && ((audioPlayable && (standalone || containerPlayable)) ||
+        (pcm && track.channels <= 2))) {
+      return {
+        directPlayable: true, strategy: 'DIRECT',
+        plan: { videoAction: 'none', audioAction: 'none', selectedAudioIndex: track.index,
+          containerAction: 'passthrough', subtitleAction: 'ignore' },
+        explanation: `Playing ${track.codec} audio directly.`,
+      };
+    }
+    const copy = track.codec === 'aac' && audioPlayable;
+    return {
+      directPlayable: false, strategy: copy ? 'REMUX_CONTAINER' : 'AUDIO_TRANSCODE',
+      plan: audioFilePlan(track.index, copy),
+      explanation: copy ? 'Repackaging the selected AAC track.' : 'Converting the selected audio track to stereo AAC.',
+    };
   }
 
   /**
@@ -999,7 +1035,12 @@ export function shouldRouteToNativeEngine(
 
   if (native.policy === 'aggressive') return true;
 
-  if (decision.strategy === 'VIDEO_TRANSCODE' || decision.strategy === 'FULL_TRANSCODE') {
+  if (
+    decision.strategy === 'VIDEO_TRANSCODE' ||
+    decision.strategy === 'FULL_TRANSCODE' ||
+    decision.plan.videoAction === 'transcode' ||
+    decision.plan.videoAction === 'downscale'
+  ) {
     return true;
   }
 

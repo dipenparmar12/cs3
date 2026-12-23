@@ -7,9 +7,25 @@ import renderer from 'vite-plugin-electron-renderer';
 import electronBin from 'electron';
 
 import pkg from './package.json' with { type: 'json' };
+import { RESTART_EXIT_CODE } from './electron/restart';
 import { sourceLocator } from './vite-plugins/sourceLocator';
 
 let electronProcess: ChildProcess | null = null;
+
+/**
+ * The plugin ends the dev server when the app quits. The app asks to be started
+ * again instead (a reset, "Restart now") by leaving with an agreed exit code;
+ * it cannot start itself, because the page comes from this server.
+ */
+function restartWhenAsked(start: () => Promise<unknown>) {
+  const app = (process as { electronApp?: ChildProcess }).electronApp;
+  if (!app) return;
+  app.removeListener('exit', process.exit);
+  app.once('exit', (code) => {
+    if (code !== RESTART_EXIT_CODE) process.exit(code ?? 0);
+    void start().then(() => restartWhenAsked(start));
+  });
+}
 
 function sampleRate(value: string | undefined, fallback: number) {
   const rate = value?.trim() ? Number(value) : NaN;
@@ -33,6 +49,16 @@ const telemetry = {
   errorSample: sampleRate(process.env.CS3_SENTRY_ERROR_SAMPLE, 1),
   traceSample: sampleRate(process.env.CS3_SENTRY_TRACE_SAMPLE, 0.05),
 };
+/**
+ * Community source ratings (issue #38): the project's Supabase URL and its
+ * publishable key, which only allows the two functions in
+ * tools/community/supabase/schema.sql. Absent → every vote stays local.
+ */
+const community = {
+  url: httpsEndpoint(process.env.CS3_COMMUNITY_URL),
+  key: /^[\w.-]{20,400}$/.test(process.env.CS3_COMMUNITY_KEY ?? '') ? process.env.CS3_COMMUNITY_KEY : '',
+};
+
 const telemetrySourceMaps = process.env.CS3_SENTRY_SOURCEMAPS === '1' ? 'hidden' as const : false;
 
 /**
@@ -90,6 +116,7 @@ export default defineConfig({
           for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
               await options.startup();
+              restartWhenAsked(() => options.startup());
               return;
             } catch (err) {
               console.warn(
@@ -108,7 +135,7 @@ export default defineConfig({
           }
         },
         vite: {
-          define: { __CS3_TELEMETRY__: JSON.stringify(telemetry) },
+          define: { __CS3_TELEMETRY__: JSON.stringify(telemetry), __CS3_COMMUNITY__: JSON.stringify(community) },
           build: {
             outDir: 'dist-electron',
             sourcemap: telemetrySourceMaps,

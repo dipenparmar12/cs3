@@ -1,0 +1,34 @@
+/*
+ * SourceVote: the player's thumbs beside the provider's name. Same manner as
+ * the title's search button: small, borderless, quiet until hovered or
+ * pressed, so it never competes with the title.
+ */
+.source-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: .35rem;
+}
+/* Part of the provider's name, not another fact on the line: no dot before it. */
+.player__provenance > .source-vote::before { content: none; }
+
+.source-vote .source-vote__btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-color: transparent;
+  color: rgba(255, 255, 255, .8);
+  opacity: .55;
+  transition: opacity var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+.source-vote .source-vote__btn:hover:not(:disabled),
+.source-vote .source-vote__btn:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, .14);
+  border-color: transparent;
+  color: #fff;
+}
+.source-vote .source-vote__btn[aria-pressed='true'] { opacity: 1; color: var(--accent-light); }
+.source-vote .source-vote__btn--down[aria-pressed='true'] { color: var(--status-warning); }
+.source-vote .source-vote__btn[aria-pressed='true'] svg { fill: currentColor; fill-opacity: .25; }
+.player--mini .source-vote { display: none; }

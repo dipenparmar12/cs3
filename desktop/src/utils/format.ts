@@ -231,3 +231,80 @@ export function formatEta(seconds: number): string {
   const duration = formatEtaDuration(seconds);
   return duration ? `${duration} remaining` : '';
 }
+
+const SIZE_UNIT_BYTES: Record<string, number> = {
+  kb: 1e3,
+  kib: 1024,
+  mb: 1e6,
+  mib: 1024 ** 2,
+  gb: 1e9,
+  gib: 1024 ** 3,
+  tb: 1e12,
+  tib: 1024 ** 4,
+};
+
+const MIN_EXTRACTED_MEDIA_BYTES = 1_000_000; // 1 MB — excludes tiny noise / bitrate false hits
+const MAX_EXTRACTED_MEDIA_BYTES = 500_000_000_000; // 500 GB
+const SIZE_TOKEN_RE = /(?:^|[^a-z0-9])(\d+(?:[.,]\d+)?)\s*(tib|tb|gib|gb|mib|mb|kib|kb)(?:[^a-z0-9]|$)/i;
+const URL_BYTE_PARAMS = ['size', 'filesize', 'bytes', 'clen', 'content_length', 'length'];
+
+function parseSizeToken(text: string): number {
+  const match = SIZE_TOKEN_RE.exec(text);
+  if (!match) return 0;
+  const amount = parseFloat(match[1].replace(/,/g, '.'));
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const bytes = Math.round(amount * (SIZE_UNIT_BYTES[match[2].toLowerCase()] ?? 0));
+  return bytes >= MIN_EXTRACTED_MEDIA_BYTES && bytes <= MAX_EXTRACTED_MEDIA_BYTES ? bytes : 0;
+}
+
+/**
+ * Extracts a file size in bytes from a stream's title or URL when the provider
+ * did not supply a structured `sizeBytes` field (e.g. `HubCloud [2.03 GB]`,
+ * `Movie.1080p.1.8GB.mkv`, or `?clen=1456789012`). Returns 0 when none is found.
+ */
+export function extractSizeBytes(title?: string, url?: string): number {
+  if (title) {
+    const fromTitle = parseSizeToken(title);
+    if (fromTitle > 0) return fromTitle;
+  }
+  if (!url) return 0;
+
+  try {
+    const parsed = new URL(url);
+    for (const key of URL_BYTE_PARAMS) {
+      const raw = parsed.searchParams.get(key);
+      if (!raw) continue;
+      const trimmed = raw.trim();
+      if (/^\d+$/.test(trimmed)) {
+        const bytes = Number(trimmed);
+        if (bytes >= MIN_EXTRACTED_MEDIA_BYTES && bytes <= MAX_EXTRACTED_MEDIA_BYTES) return bytes;
+      } else {
+        const fromParam = parseSizeToken(trimmed);
+        if (fromParam > 0) return fromParam;
+      }
+    }
+    let decodedPath = parsed.pathname;
+    try {
+      decodedPath = decodeURIComponent(parsed.pathname);
+    } catch {
+      // Keep raw pathname if percent-encoding is malformed.
+    }
+    const fromPath = parseSizeToken(decodedPath);
+    if (fromPath > 0) return fromPath;
+  } catch {
+    const fromRaw = parseSizeToken(url);
+    if (fromRaw > 0) return fromRaw;
+  }
+  return 0;
+}
+
+/** Returns `source.sizeBytes` when known, else extracts size from title or URL. */
+export function resolveSourceSize(source: {
+  sizeBytes?: number;
+  title?: string;
+  directUrl?: string;
+  torrentUrl?: string;
+}): number {
+  if (source.sizeBytes && source.sizeBytes > 0) return source.sizeBytes;
+  return extractSizeBytes(source.title, source.directUrl || source.torrentUrl);
+}

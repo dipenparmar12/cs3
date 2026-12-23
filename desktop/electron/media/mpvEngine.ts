@@ -15,6 +15,7 @@ import { scopedLogger } from '../logging/logger.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { COALESCE_MS, isSignificantChange } from './mpvEmitPolicy.ts';
 import { appStorage } from '../storage/appStorage.ts';
+import { MPV_DEFAULT_AUDIO, audioAtLaunch, rememberObserved, rememberRequested, type MpvAudio } from './mpvAudioState.ts';
 
 /** `sun_path` is 104 bytes on macOS and 108 on Linux; leave room for the terminator. */
 const MAX_SOCKET_PATH_BYTES = 100;
@@ -75,6 +76,7 @@ const OBSERVED = [
   'paused-for-cache',
   'demuxer-cache-time',
   'demuxer-cache-state',
+  'cache-speed',
   'track-list',
   'aid',
   'sid',
@@ -255,6 +257,13 @@ export class MpvEngine {
 
   /** Last known value of every observed property, keyed by mpv's own name. */
   private properties = new Map<string, unknown>();
+  /**
+   * Volume, mute and speed, kept outside {@link properties} because that map is
+   * cleared on every `loadfile` and every exit, and mpv does not report an
+   * unchanged level again. Reading them from the map made the snapshot say 0
+   * after a clear, which the player saved as the viewer's volume (#52).
+   */
+  private audio: MpvAudio = { ...MPV_DEFAULT_AUDIO };
   private currentSubtitleProperties: Record<string, unknown> | null = null;
   private state: MpvSnapshot['state'] = 'idle';
   private lastLoggedState: MpvSnapshot['state'] | null = null;
@@ -433,6 +442,10 @@ export class MpvEngine {
     this.state = 'loading';
 
     if (!this.process) {
+      // Only the volume is a launch argument; mute and speed go per file below.
+      this.audio = audioAtLaunch({
+        volume: typeof request.volume === 'number' ? clampVolume(request.volume) : undefined,
+      });
       const started = await this.launch(binary, request);
       if (!started.ok) {
         /**
@@ -449,6 +462,15 @@ export class MpvEngine {
     this.sessionId = String(this.nextSession++);
     this.properties.clear();
     this.startedAt = Date.now();
+    // The per-file options `loadfileOptions` is about to send. A reused process
+    // keeps its volume: `loadfile` does not change it.
+    this.audio = rememberRequested(this.audio, {
+      muted: typeof request.muted === 'boolean' ? request.muted : undefined,
+      speed:
+        typeof request.speed === 'number' && Number.isFinite(request.speed)
+          ? Math.max(0.25, Math.min(4, request.speed))
+          : undefined,
+    });
 
     const result = await this.command([
       'loadfile',
@@ -692,6 +714,7 @@ export class MpvEngine {
        */
       '--cache=yes',
       '--demuxer-max-bytes=256MiB',
+      '--demuxer-max-back-bytes=128MiB',
       '--demuxer-readahead-secs=30',
       /**
        * Seekability is read from the stream, never forced.
@@ -946,7 +969,10 @@ export class MpvEngine {
   private handleEvent(frame: Record<string, unknown>): void {
     switch (frame.event) {
       case 'property-change': {
-        if (typeof frame.name === 'string') this.properties.set(frame.name, frame.data);
+        if (typeof frame.name === 'string') {
+          this.properties.set(frame.name, frame.data);
+          this.audio = rememberObserved(this.audio, frame.name, frame.data);
+        }
         this.deriveState();
         this.emit();
         break;
@@ -967,11 +993,19 @@ export class MpvEngine {
         this.emit();
         break;
       }
-      case 'file-loaded':
-      case 'playback-restart': {
-        if (this.state !== 'error') this.state = 'playing';
+      case 'file-loaded': {
+        this.deriveState();
         void this.applyStoredSubtitleStyle();
         this.emit();
+        break;
+      }
+      case 'playback-restart': {
+        // Fires after every seek as well as initial load: do not re-send the 8
+        // subtitle style commands per seek, preserve paused state via deriveState(),
+        // and deliver immediately so the UI sees the landed position without waiting
+        // for the 200ms playhead coalesce window.
+        this.deriveState();
+        this.deliver(this.snapshot());
         break;
       }
       case 'end-file': {
@@ -1078,6 +1112,16 @@ export class MpvEngine {
       .filter((range) => Number.isFinite(range.start) && Number.isFinite(range.end) && range.end > range.start);
   }
 
+  private cachedByteCount(): number {
+    const state = this.properties.get('demuxer-cache-state') as
+      | { 'total-bytes'?: unknown; 'fw-bytes'?: unknown }
+      | undefined;
+    const total = Number(state?.['total-bytes']);
+    if (Number.isFinite(total) && total > 0) return total;
+    const forward = Number(state?.['fw-bytes']);
+    return Number.isFinite(forward) && forward > 0 ? forward : 0;
+  }
+
   private numberProperty(name: string): number {
     const value = this.properties.get(name);
     return typeof value === 'number' && Number.isFinite(value) ? value : 0;
@@ -1135,10 +1179,13 @@ export class MpvEngine {
       /** Absolute, like `<video>`'s buffered ranges — not a delta from `time-pos`. */
       bufferedSeconds: cacheTime > 0 ? cacheTime : position,
       bufferedRanges: this.cachedRanges(),
+      cachedBytes: this.cachedByteCount(),
+      cacheSpeedBytes: this.numberProperty('cache-speed'),
       paused: this.properties.get('pause') === true,
-      volume: this.numberProperty('volume'),
-      muted: this.properties.get('mute') === true,
-      speed: this.numberProperty('speed') || 1,
+      // Last known, not last observed this session: see `audio`.
+      volume: this.audio.volume,
+      muted: this.audio.muted,
+      speed: this.audio.speed,
       fullscreen: this.properties.get('fullscreen') === true,
 
       width: typeof params?.w === 'number' ? (params.w as number) : 0,
@@ -1293,32 +1340,61 @@ export class MpvEngine {
     return this.command(['set_property', 'pause', paused]);
   }
 
-  public seek(seconds: number): Promise<MpvCommandResult> {
-    return this.command(['seek', Math.max(0, seconds), 'absolute']);
+  private seekInFlight = false;
+  private queuedSeek: {
+    seconds: number;
+    mode: 'fast' | 'exact';
+    resolve: (result: MpvCommandResult) => void;
+  } | null = null;
+
+  public seek(seconds: number, mode: 'fast' | 'exact' = 'exact'): Promise<MpvCommandResult> {
+    const target = Math.max(0, seconds);
+    if (this.seekInFlight) {
+      if (this.queuedSeek) {
+        this.queuedSeek.resolve({ ok: true, sessionId: this.sessionId });
+      }
+      return new Promise<MpvCommandResult>((resolve) => {
+        this.queuedSeek = { seconds: target, mode, resolve };
+      });
+    }
+    return this.dispatchSeek(target, mode);
+  }
+
+  private async dispatchSeek(
+    target: number,
+    mode: 'fast' | 'exact'
+  ): Promise<MpvCommandResult> {
+    this.seekInFlight = true;
+    const flags = mode === 'fast' ? 'absolute+keyframes' : 'absolute';
+    try {
+      return await this.command(['seek', target, flags]);
+    } finally {
+      this.seekInFlight = false;
+      const next = this.queuedSeek;
+      if (next) {
+        this.queuedSeek = null;
+        void this.dispatchSeek(next.seconds, next.mode).then(next.resolve);
+      }
+    }
   }
 
   public setVolume(volume: number): Promise<MpvCommandResult> {
-    return this.command(['set_property', 'volume', clampVolume(volume)]);
+    const level = clampVolume(volume);
+    if (this.process) this.audio = rememberRequested(this.audio, { volume: level });
+    return this.command(['set_property', 'volume', level]);
   }
 
   public setMuted(muted: boolean): Promise<MpvCommandResult> {
+    if (this.process) this.audio = rememberRequested(this.audio, { muted });
     return this.command(['set_property', 'mute', muted]);
   }
 
   public setSpeed(speed: number): Promise<MpvCommandResult> {
-    return this.command(['set_property', 'speed', Math.max(0.25, Math.min(4, speed))]);
+    const rate = Math.max(0.25, Math.min(4, speed));
+    if (this.process) this.audio = rememberRequested(this.audio, { speed: rate });
+    return this.command(['set_property', 'speed', rate]);
   }
 
-  /**
-   * Pins mpv's window above every other window on the desktop.
-   *
-   * This is what "floating player" means for a stream routed to the native
-   * engine, and it is a different mechanism from the `<video>` element's
-   * Picture-in-Picture and from the app window's own always-on-top. mpv already
-   * renders into its own OS window — there is no surface to move anywhere, only
-   * a window level to change — which is why this is one property set rather
-   * than an embedding problem.
-   */
   /**
    * Drops or restores the video track, for audio-only background playback.
    *
@@ -1336,10 +1412,6 @@ export class MpvEngine {
 
   public setVideoTrack(id: number | 'auto' | 'no'): Promise<MpvCommandResult> {
     return this.command(['set_property', 'vid', id === 'auto' ? 'auto' : id === 'no' ? 'no' : Number(id)]);
-  }
-
-  public setOnTop(onTop: boolean): Promise<MpvCommandResult> {
-    return this.command(['set_property', 'ontop', onTop]);
   }
 
   public async setVideoScaling(mode: AspectRatioMode): Promise<MpvCommandResult> {
@@ -1372,12 +1444,15 @@ export class MpvEngine {
    * the list without selecting it, which reads as a subtitle track that does
    * nothing when clicked.
    */
-  public async addSubtitle(url: string, title?: string, language?: string): Promise<MpvCommandResult> {
-    const res = await this.command(['sub-add', url, 'select', title ?? 'Subtitles', language ?? '']);
-    if (res.ok) {
-      void this.applyStoredSubtitleStyle();
-    }
-    return res;
+  /** Behind any stop or open already asked for: it was chosen for that film, not the one before. */
+  public addSubtitle(url: string, title?: string, language?: string, select = true): Promise<MpvCommandResult> {
+    return this.serialize(async () => {
+      const res = await this.command(['sub-add', url, select ? 'select' : 'auto', title ?? 'Subtitles', language ?? '']);
+      if (res.ok) {
+        void this.applyStoredSubtitleStyle();
+      }
+      return res;
+    });
   }
 
   public setSubtitleDelay(seconds: number): Promise<MpvCommandResult> {
@@ -1499,6 +1574,11 @@ export class MpvEngine {
   }
 
   private teardown(): void {
+    this.seekInFlight = false;
+    if (this.queuedSeek) {
+      this.queuedSeek.resolve({ ok: false, error: 'The native engine stopped.' });
+      this.queuedSeek = null;
+    }
     if (this.coalesceTimer) {
       clearTimeout(this.coalesceTimer);
       this.coalesceTimer = null;

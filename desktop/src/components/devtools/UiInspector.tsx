@@ -12,18 +12,24 @@ import {
   X,
 } from 'lucide-react';
 import {
-  analyzeDependencies,
   classifyState,
+  findImmediateChildren,
+  findRepeatedItemPosition,
   firstHostNode,
   formatForAgent,
+  groupChildComponents,
   inspect,
+  isAppSourcePath,
   parseLocation,
   preview,
   shortLocation,
+  type ClassifiedState,
   type ComponentInfo,
   type Inspection,
+  type SourceNodeDetails,
 } from './inspectorModel';
 import './uiInspector.css';
+import { Button } from '../ui';
 
 /**
  * The Developer mode UI inspector: point at anything, learn which component
@@ -43,7 +49,6 @@ import './uiInspector.css';
 const EDITOR_KEY = 'cs3.uiInspector.editor';
 const WIDTH_KEY = 'cs3.uiInspector.width';
 const SECTIONS_KEY = 'cs3.uiInspector.sections';
-const LIBRARY_KEY = 'cs3.uiInspector.showLibrary';
 const PINNED_KEY = 'cs3.uiInspector.pinned';
 export const UI_INSPECTOR_EVENT = 'cs3:ui-inspector';
 
@@ -157,20 +162,7 @@ const CopyButton: React.FC<{ value: string; label?: string; onCopied: (what: str
   label = 'Copy',
   onCopied,
 }) => (
-  <button
-    type="button"
-    className="ui-inspector__icon"
-    title={label}
-    aria-label={label}
-    onClick={() => {
-      void navigator.clipboard.writeText(value).then(
-        () => onCopied('Copied'),
-        () => onCopied('Copy failed')
-      );
-    }}
-  >
-    <Copy size={12} />
-  </button>
+  <Button variant="ambient" iconOnly icon={Copy} className="ui-inspector__icon" title={label} aria-label={label} onClick={() => { void navigator.clipboard.writeText(value).then( () => onCopied('Copied'), () => onCopied('Copy failed') ); }} />
 );
 
 const Section: React.FC<{
@@ -196,12 +188,11 @@ const Section: React.FC<{
 );
 
 const DEFAULT_SECTIONS: Record<string, boolean> = {
+  content: true,
   hierarchy: true,
-  dependencies: true,
   props: true,
-  state: true,
-  interaction: true,
-  element: false,
+  state: false,
+  interaction: false,
 };
 
 export const UiInspector: React.FC = () => {
@@ -215,7 +206,8 @@ export const UiInspector: React.FC = () => {
     ...DEFAULT_SECTIONS,
     ...readStore<Record<string, boolean>>(SECTIONS_KEY, {}),
   }));
-  const [showLibrary, setShowLibrary] = useState<boolean>(() => readStore(LIBRARY_KEY, false));
+  const [sourceNode, setSourceNode] = useState<SourceNodeDetails | null>(null);
+  const sourceCache = useRef<Map<string, Promise<SourceNodeDetails | null>>>(new Map());
   /**
    * Unpinned, the panel is a popover: a press anywhere else in the app closes
    * it, like every other temporary panel. Pinned, it stays while the app is
@@ -339,10 +331,48 @@ export const UiInspector: React.FC = () => {
 
   // --- what is highlighted ---------------------------------------------------
   const focused: ComponentInfo | undefined = selection?.inspection.hierarchy[selection.focus];
-  const analysis = useMemo(() => {
-    if (!focused) return null;
-    return analyzeDependencies(focused, selection?.inspection.owner);
-  }, [focused, selection?.inspection.owner]);
+  const element = selection?.inspection.element;
+  const sourceQueryLoc = element?.writtenAt ?? focused?.renderedAt;
+
+  // Fetch exact JSX snippet, expressions, and enclosing .map()/if conditions from the dev server
+  useEffect(() => {
+    if (!sourceQueryLoc || !isAppSourcePath(sourceQueryLoc)) {
+      setSourceNode(null);
+      return;
+    }
+    let cancelled = false;
+    let pending = sourceCache.current.get(sourceQueryLoc);
+    if (!pending) {
+      pending = fetch(`/__cs3-debug/node?loc=${encodeURIComponent(sourceQueryLoc)}`)
+        .then((res) => (res.ok ? (res.json() as Promise<SourceNodeDetails | null>) : null))
+        .catch(() => null);
+      sourceCache.current.set(sourceQueryLoc, pending);
+    }
+    void pending.then((details) => {
+      if (!cancelled) setSourceNode(details);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceQueryLoc]);
+
+  const childGroups = useMemo(() => {
+    if (!focused) return selection?.inspection.renderedItems?.children ?? [];
+    return groupChildComponents(findImmediateChildren(focused.fiber));
+  }, [focused, selection?.inspection.renderedItems?.children]);
+
+  const itemPosition = useMemo(() => {
+    if (!selection) return null;
+    const mapLoc = sourceNode?.conditions.find((c) => c.type === 'map' && c.loc)?.loc;
+    if (mapLoc) {
+      const fromMap = findRepeatedItemPosition(selection.element, mapLoc);
+      if (fromMap) return fromMap;
+    }
+    const existing = selection.inspection.renderedItems;
+    return existing?.itemIndex !== undefined && existing.totalItems
+      ? { itemIndex: existing.itemIndex, totalItems: existing.totalItems }
+      : null;
+  }, [selection, sourceNode]);
 
   const focusNode = useMemo(() => {
     if (!selection || !focused) return selection?.element ?? null;
@@ -363,6 +393,7 @@ export const UiInspector: React.FC = () => {
   // --- actions ---------------------------------------------------------------
   const openSource = useCallback(
     async (location: string | undefined) => {
+      if (!isAppSourcePath(location)) return;
       const parsed = parseLocation(location);
       if (!parsed) return;
       const result = await window.cloudstream?.openInEditor?.(parsed.file, parsed.line, parsed.column, editor);
@@ -408,25 +439,29 @@ export const UiInspector: React.FC = () => {
 
   // --- render ------------------------------------------------------------------
   const hierarchy = selection?.inspection.hierarchy ?? [];
-  const shownHierarchy = hierarchy
-    .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => showLibrary || entry.kind === 'app');
-  const hiddenCount = hierarchy.length - shownHierarchy.length;
-  const element = selection?.inspection.element;
   const props = Object.entries(focused?.props ?? {});
+  const visibleState = (focused?.state ?? [])
+    .map((value, index) => classifyState(value, index))
+    .filter((entry): entry is ClassifiedState => entry !== null);
   const handlers = element
     ? [
-        ...element.handlers.map((handler) => ({
-          name: handler.name,
-          where: `on <${handler.on}>`,
-          at: handler.at,
-        })),
+        ...element.handlers
+          .filter((handler) => isAppSourcePath(handler.at))
+          .map((handler) => ({
+            name: handler.name,
+            where: `on <${handler.on}>`,
+            at: handler.at,
+          })),
         ...props
           .filter(([key, value]) => /^on[A-Z]/.test(key) && typeof value === 'function')
           .map(([key]) => ({ name: key, where: `prop of ${focused?.name}`, at: undefined as string | undefined })),
       ]
     : [];
-  const primaryLocation = focused?.definedAt ?? element?.writtenAt;
+  const primaryLocation = element?.writtenAt ?? focused?.definedAt;
+  const content = selection?.inspection.content;
+  const hasContentSection = Boolean(
+    content || itemPosition || childGroups.length > 0 || (sourceNode && (sourceNode.bindings.length > 0 || sourceNode.conditions.length > 0))
+  );
 
   return (
     <div data-cs3-inspector>
@@ -448,44 +483,33 @@ export const UiInspector: React.FC = () => {
           <div className="ui-inspector__resize" onPointerDown={startResize} aria-hidden />
           <header className="ui-inspector__head">
             <span className="ui-inspector__title">UI Inspector</span>
-            <button
-              type="button"
-              className={`ui-inspector__icon${pinned ? ' ui-inspector__icon--on' : ''}`}
-              onClick={() => {
-                setPinned((current) => {
-                  writeStore(PINNED_KEY, !current);
-                  return !current;
-                });
-              }}
-              aria-pressed={pinned}
-              aria-label={pinned ? 'Unpin the inspector' : 'Pin the inspector open'}
-              title={pinned ? 'Pinned: stays open while you use the app' : 'Pin: keep open when clicking elsewhere'}
-            >
-              {pinned ? <Pin size={14} /> : <PinOff size={14} />}
-            </button>
-            <button
-              type="button"
-              className="ui-inspector__icon"
-              onClick={() => setSelection(null)}
-              aria-label="Close the inspector"
-              title="Close (Esc)"
-            >
-              <X size={15} />
-            </button>
+            <div className="ui-inspector__head-actions">
+              <Button variant="ambient" iconOnly icon={ArrowUpToLine} className="ui-inspector__icon" onClick={() => { const parent = selection.element.parentElement; if (parent && parent !== document.documentElement) select(parent); }} aria-label="Select parent element" title="Parent element (Alt+↑)" />
+              <Button variant="ambient" iconOnly icon={ArrowDownToLine} className="ui-inspector__icon" disabled={!selection.element.firstElementChild} onClick={() => { const child = selection.element.firstElementChild; if (child) select(child); }} aria-label="Select first child element" title="First child (Alt+↓)" />
+              <button
+                type="button"
+                className={`ui-inspector__icon${pinned ? ' ui-inspector__icon--on' : ''}`}
+                onClick={() => {
+                  setPinned((current) => {
+                    writeStore(PINNED_KEY, !current);
+                    return !current;
+                  });
+                }}
+                aria-pressed={pinned}
+                aria-label={pinned ? 'Unpin the inspector' : 'Pin the inspector open'}
+                title={pinned ? 'Pinned: stays open while you use the app' : 'Pin: keep open when clicking elsewhere'}
+              >
+                {pinned ? <Pin size={14} /> : <PinOff size={14} />}
+              </button>
+              <Button variant="ambient" iconOnly icon={X} className="ui-inspector__icon" onClick={() => setSelection(null)} aria-label="Close the inspector" title="Close (Esc)" />
+            </div>
           </header>
 
           <div className="ui-inspector__scroll">
             <div className="ui-inspector__identity">
               <div className="ui-inspector__name">
-                {focused?.name ?? `<${element.tag}>`}
-                {analysis && (
-                  <span className="ui-inspector__badge" title={analysis.roleSummary}>
-                    {analysis.role}
-                  </span>
-                )}
-                {focused && focused.kind !== 'app' && (
-                  <span className="ui-inspector__kind">{focused.kind}</span>
-                )}
+                {focused?.name ?? 'App Source'}
+                <span className="ui-inspector__tag-inline">&lt;{sourceNode?.tag ?? element.tag}&gt;</span>
               </div>
               {primaryLocation ? (
                 <div className="ui-inspector__location">
@@ -502,16 +526,28 @@ export const UiInspector: React.FC = () => {
                 </div>
               ) : (
                 <p className="ui-inspector__muted">
-                  No source location. Source stamps exist only in a development run (`bun run dev`).
+                  No app source stamp. Run with <code>bun run dev</code> for exact source locations.
                 </p>
               )}
-              {analysis && (
-                <p className="ui-inspector__role-summary">{analysis.roleSummary}</p>
+              {sourceNode?.snippet && (
+                <div className="ui-inspector__snippet" title={sourceNode.snippet}>
+                  {sourceNode.snippet}
+                </div>
               )}
               <dl className="ui-inspector__facts">
-                {focused?.renderedAt && (
+                {focused?.definedAt && focused.definedAt !== primaryLocation && (
                   <>
-                    <dt>Rendered at</dt>
+                    <dt>Defined at</dt>
+                    <dd>
+                      <button type="button" className="ui-inspector__link" onClick={() => void openSource(focused.definedAt)}>
+                        {shortLocation(focused.definedAt)}
+                      </button>
+                    </dd>
+                  </>
+                )}
+                {focused?.renderedAt && focused.renderedAt !== primaryLocation && (
+                  <>
+                    <dt>Used at</dt>
                     <dd>
                       <button type="button" className="ui-inspector__link" onClick={() => void openSource(focused.renderedAt)}>
                         {shortLocation(focused.renderedAt)}
@@ -519,160 +555,132 @@ export const UiInspector: React.FC = () => {
                     </dd>
                   </>
                 )}
-                {element.writtenAt && element.writtenAt !== primaryLocation && (
-                  <>
-                    <dt>Element JSX</dt>
-                    <dd>
-                      <button type="button" className="ui-inspector__link" onClick={() => void openSource(element.writtenAt)}>
-                        {shortLocation(element.writtenAt)}
-                      </button>
-                    </dd>
-                  </>
-                )}
-                {selection.inspection.owner && selection.inspection.owner.fiber !== focused?.fiber && (
-                  <>
-                    <dt>Drawn by</dt>
-                    <dd>{selection.inspection.owner.name}</dd>
-                  </>
-                )}
-                <dt>Element</dt>
-                <dd>
-                  &lt;{element.tag}&gt; {element.size.width}×{element.size.height}
-                </dd>
               </dl>
             </div>
 
-            <Section
-              id="hierarchy"
-              title="Component hierarchy"
-              count={shownHierarchy.length}
-              open={sections.hierarchy}
-              onToggle={toggleSection}
-            >
-              <ol className="ui-inspector__tree">
-                {shownHierarchy.map(({ entry, index }, depth) => (
-                  <li key={index} style={{ paddingLeft: `${Math.min(depth, 14) * 10}px` }}>
-                    <button
-                      type="button"
-                      className={`ui-inspector__node${index === selection.focus ? ' is-focused' : ''}${
-                        entry.kind !== 'app' ? ' is-dim' : ''
-                      }`}
-                      title={entry.definedAt ?? 'No source location'}
-                      onClick={() => setSelection({ ...selection, focus: index })}
-                    >
-                      {depth > 0 && <span className="ui-inspector__branch">└</span>}
-                      {entry.name}
-                      {index === selection.focus && <span className="ui-inspector__dot" aria-label="selected" />}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              <label className="ui-inspector__toggle">
-                <input
-                  type="checkbox"
-                  checked={showLibrary}
-                  onChange={(event) => {
-                    setShowLibrary(event.target.checked);
-                    writeStore(LIBRARY_KEY, event.target.checked);
-                  }}
-                />
-                Show library and framework components{hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ''}
-              </label>
-              {analysis && analysis.immediateChildren.length > 0 && (
-                <div className="ui-inspector__children-block">
-                  <span className="ui-inspector__subheading">
-                    Immediate children ({analysis.immediateChildren.length}):
-                  </span>
-                  <div className="ui-inspector__chip-grid">
-                    {analysis.immediateChildren.map((child, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        className="ui-inspector__chip"
-                        title={child.definedAt ?? child.name}
-                        onClick={() => {
-                          const childNode = firstHostNode(child.fiber);
-                          if (childNode) select(childNode);
-                        }}
-                      >
-                        {child.name}
-                      </button>
-                    ))}
+            {hasContentSection && (
+              <Section
+                id="content"
+                title="Content & Rendered Items"
+                open={sections.content}
+                onToggle={toggleSection}
+              >
+                {content && (
+                  <div className="ui-inspector__content-row">
+                    {content.kind !== 'text' && <span className="ui-inspector__kind">{content.kind}</span>}
+                    <span className="ui-inspector__content-text" title={content.text}>
+                      {content.text}
+                    </span>
+                    <CopyButton value={content.text} label="Copy content" onCopied={notify} />
                   </div>
-                </div>
-              )}
-              {focused && !firstHostNode(focused.fiber) && (
-                <p className="ui-inspector__muted">This component renders no element of its own.</p>
-              )}
-            </Section>
+                )}
 
-            <Section
-              id="dependencies"
-              title="Data & Dependencies"
-              open={sections.dependencies}
-              onToggle={toggleSection}
-            >
-              {analysis ? (
-                <div className="ui-inspector__dep-panel">
-                  <div className="ui-inspector__dep-item">
-                    <span className="ui-inspector__dep-label">Role:</span>
-                    <span className="ui-inspector__dep-value">
-                      <strong>{analysis.role}</strong> — {analysis.roleSummary}
+                {itemPosition && (
+                  <div className="ui-inspector__item-row">
+                    <span className="ui-inspector__badge">
+                      Item {itemPosition.itemIndex + 1} of {itemPosition.totalItems}
                     </span>
                   </div>
-                  {analysis.contexts.length > 0 && (
-                    <div className="ui-inspector__dep-item">
-                      <span className="ui-inspector__dep-label">Contexts ({analysis.contexts.length}):</span>
-                      <ul className="ui-inspector__dep-list">
-                        {analysis.contexts.map((ctx) => (
-                          <li key={ctx.name}>
-                            <code>{ctx.name}</code>
-                            {ctx.value !== undefined && (
-                              <span className="ui-inspector__dep-preview"> = {preview(ctx.value)}</span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {analysis.dataProps.length > 0 && (
-                    <div className="ui-inspector__dep-item">
-                      <span className="ui-inspector__dep-label">
-                        Data Props ({analysis.dataProps.length} from parent):
-                      </span>
-                      <div className="ui-inspector__chip-grid">
-                        {analysis.dataProps.map(([k, v]) => (
-                          <span key={k} className="ui-inspector__prop-chip" title={`${k}: ${preview(v)}`}>
-                            <code>{k}</code>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {analysis.callbackProps.length > 0 && (
-                    <div className="ui-inspector__dep-item">
-                      <span className="ui-inspector__dep-label">
-                        Action Callbacks ({analysis.callbackProps.length}):
-                      </span>
-                      <div className="ui-inspector__chip-grid">
-                        {analysis.callbackProps.map((k) => (
-                          <span key={k} className="ui-inspector__action-chip">
-                            <code>{k}</code>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <p className="ui-inspector__muted">No dependency information.</p>
-              )}
-            </Section>
+                )}
 
-            <Section id="props" title={`Props${focused ? ` — ${focused.name}` : ''}`} count={props.length} open={sections.props} onToggle={toggleSection}>
-              {props.length === 0 ? (
-                <p className="ui-inspector__muted">None.</p>
-              ) : (
+                {sourceNode && sourceNode.bindings.length > 0 && (
+                  <div className="ui-inspector__bindings">
+                    {sourceNode.bindings.map((binding, idx) => (
+                      <div key={idx} className="ui-inspector__binding">
+                        {binding.name && <span className="ui-inspector__binding-name">{binding.name}=</span>}
+                        <code>{`{${binding.expression}}`}</code>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {sourceNode && sourceNode.conditions.length > 0 && (
+                  <div className="ui-inspector__conditions">
+                    {sourceNode.conditions.map((cond, idx) => (
+                      <div key={idx} className="ui-inspector__condition">
+                        <span className="ui-inspector__kind">{cond.type}</span>
+                        <code title={cond.expression}>
+                          {cond.type === 'map'
+                            ? `${cond.expression}.map(${cond.alias ?? 'item'})`
+                            : cond.expression}
+                        </code>
+                        <button
+                          type="button"
+                          className="ui-inspector__link"
+                          onClick={() => void openSource(`${sourceNode.file}:${cond.line}:1`)}
+                        >
+                          :{cond.line}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {childGroups.length > 0 && (
+                  <div className="ui-inspector__children-block">
+                    <span className="ui-inspector__subheading">
+                      Rendered items ({childGroups.reduce((sum, g) => sum + g.count, 0)})
+                    </span>
+                    <div className="ui-inspector__chip-grid">
+                      {childGroups.map((group) => (
+                        <button
+                          key={`${group.name}-${group.definedAt ?? ''}`}
+                          type="button"
+                          className="ui-inspector__chip"
+                          title={group.definedAt ?? group.name}
+                          onClick={() => {
+                            const childNode = firstHostNode(group.fiber);
+                            if (childNode) select(childNode);
+                          }}
+                        >
+                          {group.name}
+                          {group.count > 1 && <span className="ui-inspector__chip-dim">×{group.count}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </Section>
+            )}
+
+            {hierarchy.length > 0 && (
+              <Section
+                id="hierarchy"
+                title="Source tree"
+                count={hierarchy.length}
+                open={sections.hierarchy}
+                onToggle={toggleSection}
+              >
+                <ol className="ui-inspector__tree">
+                  {hierarchy.map((entry, index) => (
+                    <li key={index} style={{ paddingLeft: `${Math.min(index, 14) * 10}px` }}>
+                      <button
+                        type="button"
+                        className={`ui-inspector__node${index === selection.focus ? ' is-focused' : ''}`}
+                        title={entry.definedAt ?? entry.name}
+                        onClick={() => setSelection({ ...selection, focus: index })}
+                      >
+                        {index > 0 && <span className="ui-inspector__branch">└</span>}
+                        {entry.name}
+                        {entry.definedAt && (
+                          <span className="ui-inspector__node-file">{shortLocation(entry.definedAt)?.split('/').pop()}</span>
+                        )}
+                        {index === selection.focus && <span className="ui-inspector__dot" aria-label="selected" />}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </Section>
+            )}
+
+            {props.length > 0 && (
+              <Section
+                id="props"
+                title={`Props${focused ? ` — ${focused.name}` : ''}`}
+                count={props.length}
+                open={sections.props}
+                onToggle={toggleSection}
+              >
                 <table className="ui-inspector__table">
                   <tbody>
                     {props.map(([key, value]) => (
@@ -686,44 +694,36 @@ export const UiInspector: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
-              )}
-            </Section>
+              </Section>
+            )}
 
-            <Section id="state" title="State" count={focused?.state.length ?? 0} open={sections.state} onToggle={toggleSection}>
-              {!focused?.state.length ? (
-                <p className="ui-inspector__muted">No useState or useReducer values.</p>
-              ) : (
+            {visibleState.length > 0 && (
+              <Section id="state" title="State" count={visibleState.length} open={sections.state} onToggle={toggleSection}>
                 <table className="ui-inspector__table">
                   <tbody>
-                    {focused.state.map((value, index) => {
-                      const classified = classifyState(value, index);
-                      const cat = classified?.category ?? 'general';
-                      return (
-                        <tr key={index}>
-                          <th>
-                            [{index}]
-                            {cat !== 'general' && (
-                              <span className={`ui-inspector__cat-tag ui-inspector__cat-tag--${cat}`}>
-                                {cat}
-                              </span>
-                            )}
-                          </th>
-                          <td title={preview(value)}>{preview(value)}</td>
-                          <td>
-                            <CopyButton value={preview(value)} label={`Copy state ${index}`} onCopied={notify} />
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {visibleState.map((entry) => (
+                      <tr key={entry.index}>
+                        <th>
+                          [{entry.index}]
+                          {entry.category !== 'general' && (
+                            <span className={`ui-inspector__cat-tag ui-inspector__cat-tag--${entry.category}`}>
+                              {entry.category}
+                            </span>
+                          )}
+                        </th>
+                        <td title={entry.preview}>{entry.preview}</td>
+                        <td>
+                          <CopyButton value={entry.preview} label={`Copy state ${entry.index}`} onCopied={notify} />
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-              )}
-            </Section>
+              </Section>
+            )}
 
-            <Section id="interaction" title="Interaction" count={handlers.length} open={sections.interaction} onToggle={toggleSection}>
-              {handlers.length === 0 ? (
-                <p className="ui-inspector__muted">No handlers on this element or component.</p>
-              ) : (
+            {handlers.length > 0 && (
+              <Section id="interaction" title="Interaction" count={handlers.length} open={sections.interaction} onToggle={toggleSection}>
                 <ul className="ui-inspector__list">
                   {handlers.map((handler) => (
                     <li key={`${handler.name}-${handler.where}-${handler.at ?? ''}`}>
@@ -736,57 +736,8 @@ export const UiInspector: React.FC = () => {
                     </li>
                   ))}
                 </ul>
-              )}
-            </Section>
-
-            <Section id="element" title="Element" open={sections.element} onToggle={toggleSection}>
-              <table className="ui-inspector__table">
-                <tbody>
-                  <tr>
-                    <th>tag</th>
-                    <td>{element.tag}</td>
-                    <td />
-                  </tr>
-                  {element.classes.length > 0 && (
-                    <tr>
-                      <th>class</th>
-                      <td title={element.classes.join(' ')}>{element.classes.join(' ')}</td>
-                      <td>
-                        <CopyButton value={element.classes.join(' ')} label="Copy classes" onCopied={notify} />
-                      </td>
-                    </tr>
-                  )}
-                  {element.text && (
-                    <tr>
-                      <th>text</th>
-                      <td title={element.text}>{element.text}</td>
-                      <td />
-                    </tr>
-                  )}
-                  {element.attributes.map(([name, value]) => (
-                    <tr key={name}>
-                      <th>{name}</th>
-                      <td title={value}>{value}</td>
-                      <td />
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="ui-inspector__nav">
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
-                  const parent = selection.element.parentElement;
-                  if (parent && parent !== document.documentElement) select(parent);
-                }} title="Alt+↑">
-                  <ArrowUpToLine size={13} /> Parent element
-                </button>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={!selection.element.firstElementChild} onClick={() => {
-                  const child = selection.element.firstElementChild;
-                  if (child) select(child);
-                }} title="Alt+↓">
-                  <ArrowDownToLine size={13} /> First child
-                </button>
-              </div>
-            </Section>
+              </Section>
+            )}
           </div>
 
           <footer className="ui-inspector__foot">
@@ -808,15 +759,13 @@ export const UiInspector: React.FC = () => {
               <option value="system">Default app</option>
             </select>
             <span className="ui-inspector__spacer" />
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPicking(true)}>
-              <Crosshair size={13} /> Inspect another
-            </button>
+            <Button size="compact" icon={Crosshair} onClick={() => setPicking(true)}>Inspect another</Button>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => {
                 void navigator.clipboard
-                  .writeText(formatForAgent(selection.inspection, focused))
+                  .writeText(formatForAgent(selection.inspection, focused, sourceNode))
                   .then(
                     () => notify('Inspection copied'),
                     () => notify('Copy failed')

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { LiveAdded, LivePage, LiveQuery } from '../src/types/live';
 import type { AspectRatioMode } from '../src/types/player';
 import type { LogLevel } from './logging/logger';
 import type {
@@ -57,7 +58,15 @@ export interface SourceProfileSnapshot {
 }
 import type { NativeProviderSummary } from './cs3/nativeProviderRegistry';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
-import type { BackupAnalysis, RestorePlan, RestoreSummary } from '../src/types/backup';
+import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset';
+import type {
+  BackupAnalysis,
+  BackupOverview,
+  BackupSaveRequest,
+  BackupSaveResult,
+  RestorePlan,
+  RestoreSummary,
+} from '../src/types/backup';
 import type { SwarmReport } from '../src/types/torrent';
 import type { SourceVerdict } from '../src/utils/sourceVerdict';
 import type { TorrentContents } from './torrent/torrentContents';
@@ -114,6 +123,15 @@ import type {
   RankingCriterionInfo,
 } from '../src/types/analytics';
 import type {
+  CommunityContentKind,
+  CommunitySettings,
+  CommunityState,
+  DownReason,
+  RateResult,
+  ViewerStanding,
+  VoteResult,
+} from '../src/types/community';
+import type {
   AvailableUpdate,
   IgnoredExtensionUpdate,
   UpdateCheckResult,
@@ -124,9 +142,13 @@ import type { BatchDownloadRequest, BatchProgress } from './cs3/batchDownloader'
 import type {
   AdultStateSnapshot,
   BootstrapProgress,
+  EverythingOffer,
+  EverythingStarted,
   RegionAffectedRepository,
+  RegionalPreview,
   RegionState,
 } from './cs3/bootstrap';
+import type { EverythingOptions } from './cs3/everythingPlan.ts';
 import type { TitleOutcome, TitleOutcomeKind } from './cs3/titleOutcomes';
 import type { UserDataResetRequest, UserDataResetResult, UserDataSummary } from '../src/types/userData';
 import type {
@@ -151,7 +173,7 @@ import type {
   WatchStatus,
 } from './cs3/libraryStore';
 import type { StreamHandle } from './torrent/torrentEngine';
-import type { PlaybackSnapshot } from './playbackSession';
+import type { PlaybackSnapshot, SourceExpansion } from './playbackSession';
 import type { SubtitleFindResult, SubtitleQuery, SubtitleSearchResult } from './subtitleService';
 import type { SavedSubtitle, SaveRequest as SubtitleSaveRequest } from './subtitles/subtitleLibrary';
 export type { SavedSubtitle };
@@ -165,6 +187,7 @@ import type {
   RendererCapabilities,
   SourceCapabilityModel,
   PlaybackRuntimeReport,
+  FormatSupportReport,
 } from '../src/types/media';
 import type { RendererFailure, TelemetryConsent, TelemetryScreen, TelemetrySettings } from '../src/types/telemetry';
 import type {
@@ -218,6 +241,11 @@ export interface CloudStreamElectronAPI {
     options?: SearchOptions
   ) => Promise<Envelope & { snapshot: SearchSnapshot | null }>;
   cancelSearch: (id: string) => Promise<Envelope & { snapshot: SearchSnapshot | null }>;
+  /**
+   * The search now on screen, when several run at once (null: none of them).
+   * Its provider requests go ahead of the others'; nothing else changes.
+   */
+  focusSearch: (id: string | null) => Promise<Envelope>;
   /** Returns an unsubscribe function. */
   onSearchUpdate: (callback: (snapshot: SearchSnapshot) => void) => () => void;
   /**
@@ -366,6 +394,8 @@ export interface CloudStreamElectronAPI {
    * every other source.
    */
   resolvePromoVideo: (pageUrl: string) => Promise<PromoResolution>;
+  /** Reads a trailer's page ahead of the press, so it starts sooner. */
+  prefetchPromoVideo: (pageUrl: string) => Promise<void>;
   getSources: (request: {
     mediaUrl: string;
     season?: number;
@@ -414,7 +444,7 @@ export interface CloudStreamElectronAPI {
    * `sources` says which catalogue failed, so a failure never reads as "none".
    */
   findSubtitles: (
-    query: SubtitleQuery & { mediaUrl?: string }
+    query: SubtitleQuery & { mediaUrl?: string; sourceUrl?: string }
   ) => Promise<Envelope & Partial<SubtitleFindResult> & { results: SubtitleSearchResult[] }>;
   /** Downloads one subtitle, already converted from SubRip to WebVTT. */
   fetchSubtitle: (url: string) => Promise<Envelope & { vtt: string }>;
@@ -431,9 +461,11 @@ export interface CloudStreamElectronAPI {
   ) => () => void;
   getTelemetrySettings: () => Promise<TelemetrySettings>;
   setTelemetryConsent: (key: keyof TelemetryConsent, enabled: boolean) => Promise<TelemetrySettings>;
+  /** Notes that the viewer was shown what is shared, so it is said once. */
+  acknowledgeSharing: () => Promise<void>;
   resetTelemetryIdentity: () => Promise<TelemetrySettings>;
   recordTelemetryScreen: (screen: TelemetryScreen) => Promise<void>;
-  reportRendererError: (failure: RendererFailure, stack?: string) => Promise<void>;
+  reportRendererError: (failure: RendererFailure, stack?: string, errorName?: string) => Promise<void>;
   /** Saves a subtitle to the subtitle folder; reuses an existing copy unless `refresh`. */
   downloadSubtitle: (request: SubtitleDownloadRequest) => Promise<Envelope & { entry: SavedSubtitle | null; reused: boolean }>;
   /** Subtitles saved for one title (and episode). */
@@ -509,26 +541,23 @@ export interface CloudStreamElectronAPI {
   skipPlaybackSource: (
     sessionId: string,
     reason: string,
-    verdict?: SourceVerdict
+    verdict?: SourceVerdict,
+    failedHash?: string
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
   playbackPlayNow: (
     sessionId: string
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
   playbackSelectSource: (
     sessionId: string,
-    infoHash: string
+    infoHash: string,
+    options?: { failover?: boolean }
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
-  /**
-   * Re-runs discovery for a live session.
-   *
-   * `widen` is the difference between "ask again" and "ask everyone". The
-   * default re-asks the providers this title was found on — the Android
-   * behaviour — and widening reaches every enabled provider and every torrent
-   * indexer, which is a deliberate choice rather than the default.
-   */
+  /** Refresh, continue within the selected scope, or retry unsuccessful providers. */
   playbackRefreshSources: (
     sessionId: string,
-    widen?: boolean
+    widen?: boolean | SourceExpansion,
+    origin?: string,
+    removeOnly?: boolean
   ) => Promise<Envelope & { snapshot: PlaybackSnapshot | null }>;
   /**
    * Finds sources without starting one — the detail screen's picker.
@@ -596,8 +625,26 @@ export interface CloudStreamElectronAPI {
    */
   setRegions: (
     selection: string[],
-    options?: { crossRegion?: boolean }
+    options?: {
+      crossRegion?: boolean;
+      /** Onboarding's review: extensions added to, or left out of, the plan. */
+      include?: string[];
+      exclude?: string[];
+      /** Then read every repository and queue every eligible extension. */
+      downloadAll?: boolean;
+    }
   ) => Promise<Envelope & { state: RegionState; affected: RegionAffectedRepository[] }>;
+  /** What a selection would install, for onboarding's review. Adds nothing. */
+  previewRegions: (selection: string[], options?: { crossRegion?: boolean }) => Promise<Envelope & RegionalPreview>;
+  /** What "Install everything" would do. Reads every repository's list and adds nothing. */
+  offerEverything: () => Promise<Envelope & { offer?: EverythingOffer }>;
+  onEverythingReading: (callback: (progress: { read: number; total: number }) => void) => () => void;
+  /** Queues it, from the lists the offer was made on; progress is the extension queue's. */
+  installEverything: (
+    options: EverythingOptions
+  ) => Promise<Envelope & Partial<EverythingStarted & { snapshot: ExtensionJobsSnapshot }>>;
+  /** The choices of a run that was stopped or cut short, to go on with. */
+  getUnfinishedEverything: () => Promise<EverythingOptions | null>;
   setAdultMode: (
     mode: 'off' | 'ask' | 'on',
     options?: { blurred?: boolean; doNotAskAgain?: boolean }
@@ -634,6 +681,7 @@ export interface CloudStreamElectronAPI {
   getProviderTree: () => Promise<
     Envelope & {
       tree: ProviderTreeRepository[];
+      progress: ProviderLoadProgress;
       disabled: string[];
       disabledExtensions: string[];
       disabledRepositories: string[];
@@ -651,6 +699,8 @@ export interface CloudStreamElectronAPI {
   setRepositoriesEnabled: (repositoryIds: string[], enabled: boolean) => Promise<string[]>;
   setExtensionEnabled: (internalName: string, enabled: boolean) => Promise<string[]>;
   setExtensionsEnabled: (internalNames: string[], enabled: boolean) => Promise<string[]>;
+  /** Turns video platforms on, or back to off by default, by `ext:`/`provider:` key. */
+  setDefaultOffAllowed: (keys: string[], allowed: boolean) => Promise<string[]>;
 
   /** The repository → extension → provider tree, plus the current narrowing. */
   /** DNS configuration, and a reachability check against real indexer hosts. */
@@ -674,19 +724,14 @@ export interface CloudStreamElectronAPI {
     }>;
   }>;
 
-  /**
-   * @param ensureLoaded pay for the one-time load of every installed extension.
-   * Pass `false` for an instant answer from whatever is already registered —
-   * which is what a component should do when it mounts, so it can render
-   * something rather than waiting minutes for a list it could partly show now.
-   */
-  getSearchScopeOptions: (ensureLoaded?: boolean) => Promise<
+  /** What is known now; on a first run it grows (`onProviderLoadProgress`). */
+  getSearchScopeOptions: () => Promise<
     Envelope & {
       repositories: ProviderTreeRepository[];
       disabledProviders: string[];
       indexers: Array<{ id: string; name: string }>;
       scope: SearchScope;
-      /** False while extensions are still being loaded into the sidecar. */
+      /** False until something has loaded, on a first run. */
       ready: boolean;
       progress: ProviderLoadProgress;
     }
@@ -761,7 +806,8 @@ export interface CloudStreamElectronAPI {
    * created the race PRD-37 §4.1 describes, where the element failed on an
    * unsupported bitstream before the probe it was racing had returned.
    */
-  preparePlaybackStream: (request: PlaybackStreamRequest) => Promise<PlaybackStreamResponse>;
+  preparePlaybackStream: (request: PlaybackStreamRequest, id?: string) => Promise<PlaybackStreamResponse>;
+  cancelMediaPreparation: (id: string) => Promise<Envelope>;
   /**
    * Maps a different audio track and resumes at the current position.
    *
@@ -776,6 +822,11 @@ export interface CloudStreamElectronAPI {
     positionSeconds: number
   ) => Promise<Envelope & { url?: string }>;
   closePlaybackStream: (sessionId: string) => Promise<Envelope>;
+  /**
+   * The keyframe a seek to `seconds` in a muxed trailer stream will start from,
+   * or `null` when that is unknown. Seeking to it keeps the clock on the picture.
+   */
+  keyframeAt: (playbackUrl: string, seconds: number) => Promise<Envelope & { keyframe?: number | null }>;
   /** What the element measured for a prepared stream, sent once when it is left. */
   reportPlayback: (telemetryId: string, report: PlaybackRuntimeReport) => Promise<Envelope>;
   /** Strategy, codecs and encoder timings for every playback attempt. */
@@ -789,6 +840,11 @@ export interface CloudStreamElectronAPI {
       summary?: TelemetrySummary;
     }
   >;
+  /**
+   * What this machine's ffmpeg and mpv can read, format by format (issue #64).
+   * Remembered per binary; `refresh` asks the tools again.
+   */
+  getFormatSupport: (options?: { refresh?: boolean }) => Promise<Envelope & { report?: FormatSupportReport }>;
   /** Codec strings to hand `canPlayType`, keyed by ffprobe's name for each. */
   getCodecProbes: () => Promise<Record<string, string>>;
   /**
@@ -886,7 +942,7 @@ export interface CloudStreamElectronAPI {
   getExternalSnapshot: () => Promise<Envelope & { snapshot: ExternalPlaybackSnapshot | null }>;
   onExternalUpdate: (callback: (snapshot: ExternalPlaybackSnapshot) => void) => () => void;
   externalSetPaused: (paused: boolean) => Promise<Envelope>;
-  externalSeek: (seconds: number) => Promise<Envelope>;
+  externalSeek: (seconds: number, mode?: 'fast' | 'exact') => Promise<Envelope>;
   externalSetVolume: (percent: number) => Promise<Envelope>;
   externalSetMuted: (muted: boolean) => Promise<Envelope>;
   externalSetSpeed: (rate: number) => Promise<Envelope>;
@@ -910,7 +966,7 @@ export interface CloudStreamElectronAPI {
   setMpvViewport: (sessionId: string, bounds: MpvViewport | null) => Promise<boolean>;
   openInNativeEngine: (request: MpvOpenRequest) => Promise<MpvCommandResult>;
   mpvSetPaused: (paused: boolean) => Promise<MpvCommandResult>;
-  mpvSeek: (seconds: number) => Promise<MpvCommandResult>;
+  mpvSeek: (seconds: number, mode?: 'fast' | 'exact') => Promise<MpvCommandResult>;
   mpvSetVolume: (volume: number) => Promise<MpvCommandResult>;
   mpvSetMuted: (muted: boolean) => Promise<MpvCommandResult>;
   mpvSetSpeed: (speed: number) => Promise<MpvCommandResult>;
@@ -920,7 +976,8 @@ export interface CloudStreamElectronAPI {
   mpvSetVideoTrack: (id: number | 'auto' | 'no') => Promise<MpvCommandResult>;
   mpvSetAudioTrack: (id: number | null) => Promise<MpvCommandResult>;
   mpvSetSubtitleTrack: (id: number | null) => Promise<MpvCommandResult>;
-  mpvAddSubtitle: (url: string, title?: string, language?: string) => Promise<MpvCommandResult>;
+  /** Shown at once unless `select` is false, which only adds it to the menu. */
+  mpvAddSubtitle: (url: string, title?: string, language?: string, select?: boolean) => Promise<MpvCommandResult>;
   mpvSetSubtitleDelay: (seconds: number) => Promise<MpvCommandResult>;
   /** Appearance, already translated to mpv property names. */
   mpvSetSubtitleStyle: (properties: Record<string, unknown>) => Promise<MpvCommandResult>;
@@ -1125,23 +1182,26 @@ export interface CloudStreamElectronAPI {
         /** How a cue is separated from the picture behind it. */
         subtitleBackground: 'none' | 'shadow' | 'outline' | 'box';
         subtitleWeight: 'normal' | 'bold';
-        /** Percent of frame height to lift cues by, for hard-subbed releases. */
+        /** How far up the frame cues sit, 0 (bottom) to 100 (top) of the free space. */
         subtitlePosition: number;
+        /** Where across the frame cues sit, 0 (left) to 1 (right); 0.5 is centred. */
+        subtitlePositionX?: number;
         /**
          * What "minimise" does. `pip` is Chromium's native Picture-in-Picture
          * and is only reachable while the `<video>` element is what is playing
          * — mpv and an external player have their own windows and there is no
          * surface for PiP to detach.
          */
-        floatingMode: 'mini' | 'floating' | 'pip' | 'background';
+        floatingMode: 'mini' | 'pip' | 'background';
         /** Whether the film keeps running when it is out of sight. */
         backgroundPlayback: 'continue' | 'audio-only' | 'pause';
         /** Pin the app above other windows while a floating player is showing. */
-        alwaysOnTop: boolean;
         /** The small in-app player floats above other apps while the viewer is in one. */
         floatWhenAway: boolean;
         /** Mouse wheel scroll action in player: 'volume' (default) or 'seek' (timeline). */
         wheelAction?: 'volume' | 'seek';
+        /** Whether a video starts at the last volume or muted. */
+        startVolume?: 'last' | 'muted';
       };
     }
   >;
@@ -1156,26 +1216,16 @@ export interface CloudStreamElectronAPI {
     subtitleBackground?: 'none' | 'shadow' | 'outline' | 'box';
     subtitleWeight?: 'normal' | 'bold';
     subtitlePosition?: number;
-    floatingMode?: 'mini' | 'floating' | 'pip' | 'background';
+    subtitlePositionX?: number;
+    floatingMode?: 'mini' | 'pip' | 'background';
     backgroundPlayback?: 'continue' | 'audio-only' | 'pause';
-    alwaysOnTop?: boolean;
     floatWhenAway?: boolean;
     wheelAction?: 'volume' | 'seek';
+    startVolume?: 'last' | 'muted';
   }) => Promise<Envelope>;
   onPlayerPreferencesChanged: (
     callback: (preferences: StoredPlayerPreferences) => void
   ) => () => void;
-  /**
-   * Pins the application window above everything else.
-   *
-   * The one floating mechanism that is indifferent to what is playing. Native
-   * Picture-in-Picture detaches the element's surface and cannot help a stream
-   * routed to mpv; mpv's own `ontop` cannot help one playing in the element.
-   * This changes a window level, so a torrent stream, a 4K file the native
-   * engine is decoding and an ordinary MP4 all float equally.
-   */
-  setWindowAlwaysOnTop: (onTop: boolean) => Promise<Envelope & { alwaysOnTop: boolean }>;
-  getWindowAlwaysOnTop: () => Promise<Envelope & { alwaysOnTop: boolean }>;
   openFloatingPlayer: (payload: FloatingPlayerPayload) => Promise<Envelope>;
   updateFloatingPlayer: (payload: FloatingPlayerPayload) => Promise<Envelope>;
   closeFloatingPlayer: (opts?: { restoreMain?: boolean }) => Promise<Envelope>;
@@ -1204,14 +1254,6 @@ export interface CloudStreamElectronAPI {
   /** The viewer came back to CloudStream (true) or switched to another app (false). */
   onWindowInAppChanged: (callback: (inApp: boolean) => void) => () => void;
   /**
-   * Pins mpv's own window, for a stream the native engine is holding.
-   *
-   * Answers `applied: false` rather than failing when mpv is not running: the
-   * caller is applying one preference across every engine and only one of them
-   * has the stream.
-   */
-  setMpvOnTop: (onTop: boolean) => Promise<Envelope & { applied: boolean }>;
-  /**
    * Drops mpv's video track for audio-only background playback.
    *
    * Meaningful only on the native engine. An offscreen `<video>` element keeps
@@ -1230,6 +1272,9 @@ export interface CloudStreamElectronAPI {
    * Whether pressing Download asks first. Defaults to `immediate`, which is
    * what the button has always done.
    */
+  /** Transfers Downloads runs at once, 1 to 6 (default 3). */
+  getDownloadConcurrency: () => Promise<Envelope & { concurrency: number }>;
+  setDownloadConcurrency: (value: number) => Promise<Envelope & { concurrency: number }>;
   getDownloadConfirmPreference: () => Promise<Envelope & { preference: 'ask' | 'immediate' }>;
   setDownloadConfirmPreference: (
     preference: 'ask' | 'immediate'
@@ -1258,7 +1303,8 @@ export interface CloudStreamElectronAPI {
    * through `media:prepare` like any other source and is classified before
    * anything is attached to it.
    */
-  getPlayableDownloadUrl: (filePath: string) => Promise<Envelope & { url?: string }>;
+  /** Also the subtitles found beside the file, as WebVTT. */
+  getPlayableDownloadUrl: (filePath: string) => Promise<Envelope & { url?: string; subtitles?: Array<{ name: string; vtt: string }> }>;
   revealInFolder: (filePath?: string) => Promise<void>;
   onDownloadProgress: (callback: (tasks: DownloadTask[]) => void) => () => void;
 
@@ -1267,7 +1313,16 @@ export interface CloudStreamElectronAPI {
     request: BatchDownloadRequest
   ) => Promise<Envelope & { progress: BatchProgress | null }>;
   cancelBatchDownload: (batchId: string) => Promise<boolean>;
+  /** Batches still looking up episodes. */
   getActiveBatches: () => Promise<BatchProgress[]>;
+  /** Every kept batch, finished ones included, newest first. */
+  getBatchDownloads: () => Promise<BatchProgress[]>;
+  pauseBatchDownload: (batchId: string) => Promise<boolean>;
+  resumeBatchDownload: (batchId: string) => Promise<boolean>;
+  /** Looks up again the episodes with no download (or only `keys`); answers how many. */
+  retryBatchDownload: (batchId: string, keys?: string[]) => Promise<number>;
+  /** Forgets a finished batch; its downloads stay. */
+  dismissBatchDownload: (batchId: string) => Promise<boolean>;
   onBatchProgress: (callback: (progress: BatchProgress) => void) => () => void;
 
   // Unified Components & Binaries
@@ -1276,7 +1331,7 @@ export interface CloudStreamElectronAPI {
     missingCount: number;
     runtime: SystemRuntimeStatus;
     binaries: { aria2: boolean; ytdlp: boolean; ffmpeg: boolean; ffprobe: boolean; mpv: boolean };
-    suites: { runtime: boolean; downloads: boolean; media: boolean };
+    suites: { runtime: boolean; downloads: boolean; media: boolean; player: boolean };
   }>;
   checkBinaries: () => Promise<{
     aria2: boolean;
@@ -1303,7 +1358,7 @@ export interface CloudStreamElectronAPI {
     name: 'aria2c' | 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'mpv'
   ) => Promise<{ ok: boolean; version?: string; path?: string; error?: string }>;
   removeBinary: (
-    name: 'aria2c' | 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'media' | 'downloads' | 'all'
+    name: 'aria2c' | 'yt-dlp' | 'ffmpeg' | 'ffprobe' | 'mpv' | 'media' | 'downloads' | 'all'
   ) => Promise<{ ok: boolean }>;
   setupAria2: () => Promise<{ ok: boolean; message: string }>;
   setupYtDlp: () => Promise<{ ok: boolean; message: string }>;
@@ -1372,6 +1427,8 @@ export interface CloudStreamElectronAPI {
     season?: number;
     episode?: number;
     titleOverride?: string;
+    /** Nobody is waiting for it yet: the next episode, while this one plays. */
+    background?: boolean;
   }) => Promise<Envelope>;
   /** Abandons the pending prefetch; safe to call when there is none. */
   cancelSourcePrefetch: () => Promise<Envelope>;
@@ -1630,6 +1687,47 @@ export interface CloudStreamElectronAPI {
     error?: string;
   }) => Promise<Envelope>;
 
+  // Community source ratings (issue #38)
+  getCommunityState: () => Promise<Envelope & { state: CommunityState }>;
+  setCommunitySettings: (
+    next: Partial<CommunitySettings>
+  ) => Promise<Envelope & { settings: CommunitySettings }>;
+  /**
+   * One thumbs vote on a provider for a work. `work` identifies the title on
+   * this machine only (it is stored hashed and never sent). Counts locally at
+   * once; shared only while the viewer shares.
+   */
+  rateSource: (input: {
+    provider: string;
+    work: string;
+    vote: 'up' | 'down';
+    reason?: DownReason;
+    content?: CommunityContentKind;
+  }) => Promise<RateResult>;
+  getSourceRating: (provider: string, work: string) => Promise<Envelope & { vote: 'up' | 'down' | null }>;
+  /**
+   * The player's thumbs: set, change or take back (`vote: null`) this title's
+   * vote on a provider. Answers with where the provider now stands.
+   */
+  setSourceVote: (input: {
+    provider: string;
+    work: string;
+    vote: 'up' | 'down' | null;
+    reason?: DownReason;
+    content?: CommunityContentKind;
+  }) => Promise<VoteResult>;
+  /** Every provider the viewer has rated, with the tier its thumbs put it in. */
+  getViewerStandings: () => Promise<Envelope & { standings: ViewerStanding[] }>;
+  /** Forgets the viewer's thumbs on one provider. */
+  clearProviderVotes: (provider: string) => Promise<Envelope & { standing?: ViewerStanding }>;
+  /** What the player inferred: watched a while, left quickly, or was the wrong media. */
+  observeSourceUse: (
+    provider: string,
+    signal: 'engaged' | 'abandoned' | 'clip',
+    content?: CommunityContentKind
+  ) => Promise<Envelope>;
+  resetCommunity: (kind: 'identity' | 'local') => Promise<Envelope & { state?: CommunityState }>;
+
   // Extensions
   discoverRepositories: () => Promise<{ addresses: string[]; stale: boolean }>;
   getOfficialRepositories: () => Promise<OfficialRepository[]>;
@@ -1664,6 +1762,9 @@ export interface CloudStreamElectronAPI {
    * silently vanishes tells the user the app cannot do that, where a row
    * carrying `unavailableReason` tells them which switch to flip.
    */
+  /** Channels or stations for the Live TV screen. */
+  addLive: (address?: string) => Promise<{ ok: boolean; error?: string; added?: LiveAdded }>;
+  getLiveChannels: (query: LiveQuery) => Promise<{ ok: boolean; error?: string; page?: LivePage }>;
   listNativeProviders: () => Promise<{
     ok: boolean;
     error?: string;
@@ -1840,7 +1941,7 @@ export interface CloudStreamElectronAPI {
   getExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
   cancelExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
   cancelQueuedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
-  retryExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
+  retryExtensionJob: (id: string | string[]) => Promise<ExtensionJobsSnapshot>;
   clearFinishedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
   onExtensionJobs: (callback: (snapshot: ExtensionJobsSnapshot) => void) => () => void;
   onExtensionInstallProgress: (
@@ -1957,6 +2058,7 @@ export interface CloudStreamElectronAPI {
    * saving it as one sends them straight back to a stream that already failed.
    */
   recordPlayedSource: (input: {
+    sessionId?: string;
     title: string;
     year?: number;
     mediaUrl: string;
@@ -2061,6 +2163,8 @@ export interface CloudStreamElectronAPI {
   importBackup: (filePath: string) => Promise<boolean>;
   exportBackup: () => Promise<string>;
   selectDirectory: () => Promise<string | null>;
+  /** Windows: lists CloudStream as a player and opens Default apps. */
+  chooseAsPlayer: () => Promise<Envelope>;
   reloadApp: () => Promise<void>;
   relaunchApp: () => Promise<void>;
 
@@ -2098,18 +2202,36 @@ export interface CloudStreamElectronAPI {
    * which extensions are off, indexer configuration — so a new machine can be
    * made into this one.
    *
-   * `inspectBackup` asks for a file and compares it with this installation
-   * without changing anything: what each category holds, what each restore
-   * mode would do, and the conflicts only the reader can settle.
+   * `inspectBackup` compares a file (asking for one when none is named) with
+   * this installation without changing anything: what each category holds, what
+   * each restore mode would do, and the choices only the reader can make.
    * `restoreUserData` applies a plan built from that; `undoRestore` puts back
-   * what the last restore changed.
+   * what the last restore changed; `finishRestore` runs one again that the app
+   * went away in the middle of.
+   *
+   * `view` holds the preferences the window keeps itself (`utils/viewPrefs.ts`);
+   * a summary's own `view` is what the window has to write. `backupClient` does
+   * both, so a screen calls that and not these.
    */
-  exportUserData: (
-    only?: string[]
-  ) => Promise<Envelope & { path?: string; bytes?: number; cancelled?: boolean }>;
-  inspectBackup: () => Promise<Envelope & { cancelled?: boolean; analysis?: BackupAnalysis }>;
-  restoreUserData: (filePath: string, plan: RestorePlan) => Promise<RestoreSummary>;
-  undoRestore: () => Promise<RestoreSummary>;
+  getBackupOverview: (view: Record<string, string>) => Promise<Envelope & { overview?: BackupOverview }>;
+  saveBackup: (request: BackupSaveRequest, view: Record<string, string>) => Promise<BackupSaveResult>;
+  inspectBackup: (
+    filePath: string | null,
+    view: Record<string, string>
+  ) => Promise<Envelope & { cancelled?: boolean; analysis?: BackupAnalysis }>;
+  restoreUserData: (filePath: string, plan: RestorePlan, view: Record<string, string>) => Promise<RestoreSummary>;
+  undoRestore: (view: Record<string, string>) => Promise<RestoreSummary>;
+  finishRestore: (view: Record<string, string>) => Promise<RestoreSummary>;
+  dismissInterruptedRestore: () => Promise<Envelope>;
+  /** Opens the folder of a backup on this computer; refused for any other file. */
+  showBackupFile: (filePath: string) => Promise<Envelope>;
+
+  /**
+   * "Reset the app": back to its first start, after a backup of every profile.
+   * `runAppReset` answers and then the app closes and starts again.
+   */
+  getAppResetOverview: () => Promise<Envelope & { overview?: AppResetOverview }>;
+  runAppReset: (request: AppResetRequest) => Promise<AppResetResult>;
 
   /**
    * "Erase my data": what each area holds, and erasing the chosen ones.
@@ -2263,6 +2385,7 @@ const api: CloudStreamElectronAPI = {
   searchAll: (query, options) => ipcRenderer.invoke('api:searchAll', query, options),
   startSearch: (query, options) => ipcRenderer.invoke('search:start', query, options),
   cancelSearch: (id) => ipcRenderer.invoke('search:cancel', id),
+  focusSearch: (id) => ipcRenderer.invoke('search:focus', id),
   onSearchUpdate: (callback) => subscribe('search:update', callback),
   browse: (query, provider) => ipcRenderer.invoke('api:browse', query, provider),
   getTitleOutcomes: () => ipcRenderer.invoke('api:getTitleOutcomes'),
@@ -2290,6 +2413,7 @@ const api: CloudStreamElectronAPI = {
   getMediaRatings: (identity) => ipcRenderer.invoke('ratings:get', identity),
   refreshMediaRatings: (identity) => ipcRenderer.invoke('ratings:refresh', identity),
   resolvePromoVideo: (pageUrl) => ipcRenderer.invoke('videos:resolve', pageUrl),
+  prefetchPromoVideo: (pageUrl) => ipcRenderer.invoke('videos:prefetch', pageUrl),
   getSources: (request) => ipcRenderer.invoke('api:getSources', request),
   getPluginRuntimeStatus: () => ipcRenderer.invoke('api:getPluginRuntimeStatus'),
 
@@ -2325,16 +2449,18 @@ const api: CloudStreamElectronAPI = {
     ipcRenderer.invoke('playback:start', request, title, episodeTitle, options),
   playbackPlayNow: (sessionId) => ipcRenderer.invoke('playback:playNow', sessionId),
   getTelemetrySettings: () => ipcRenderer.invoke('telemetry:getSettings'),
+  acknowledgeSharing: () => ipcRenderer.invoke('telemetry:acknowledge'),
   setTelemetryConsent: (key, enabled) => ipcRenderer.invoke('telemetry:setConsent', key, enabled),
   resetTelemetryIdentity: () => ipcRenderer.invoke('telemetry:resetIdentity'),
   recordTelemetryScreen: (screen) => ipcRenderer.invoke('telemetry:screen', screen),
-  reportRendererError: (failure, stack) => ipcRenderer.invoke('telemetry:rendererError', failure, stack),
-  skipPlaybackSource: (sessionId, reason, verdict) =>
-    ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict),
-  playbackSelectSource: (sessionId, infoHash) =>
-    ipcRenderer.invoke('playback:selectSource', sessionId, infoHash),
-  playbackRefreshSources: (sessionId, widen) =>
-    ipcRenderer.invoke('playback:refreshSources', sessionId, widen ?? false),
+  reportRendererError: (failure, stack, errorName) =>
+    ipcRenderer.invoke('telemetry:rendererError', failure, stack, errorName),
+  skipPlaybackSource: (sessionId, reason, verdict, failedHash) =>
+    ipcRenderer.invoke('playback:skipSource', sessionId, reason, verdict, failedHash),
+  playbackSelectSource: (sessionId, infoHash, options) =>
+    ipcRenderer.invoke('playback:selectSource', sessionId, infoHash, options),
+  playbackRefreshSources: (sessionId, widen, origin, removeOnly) =>
+    ipcRenderer.invoke('playback:refreshSources', sessionId, widen ?? false, origin, removeOnly ?? false),
   startSourceDiscovery: (request, title, episodeTitle, options) =>
     ipcRenderer.invoke('playback:startDiscovery', request, title, episodeTitle, options),
   playbackCancelSourceSearch: (sessionId) =>
@@ -2357,6 +2483,11 @@ const api: CloudStreamElectronAPI = {
   getAdultMode: () => ipcRenderer.invoke('extension:getAdultMode'),
   getRegions: () => ipcRenderer.invoke('regions:get'),
   setRegions: (selection, options) => ipcRenderer.invoke('regions:set', selection, options),
+  previewRegions: (selection, options) => ipcRenderer.invoke('regions:preview', selection, options),
+  offerEverything: () => ipcRenderer.invoke('extension:offerEverything'),
+  onEverythingReading: (callback) => subscribe('extension:everythingReading', callback),
+  installEverything: (options) => ipcRenderer.invoke('extension:installEverything', options),
+  getUnfinishedEverything: () => ipcRenderer.invoke('extension:getUnfinishedEverything'),
   setAdultMode: (mode, options) => ipcRenderer.invoke('extension:setAdultMode', mode, options),
   unlockAdultForSession: (options) =>
     ipcRenderer.invoke('extension:unlockAdultForSession', options),
@@ -2376,23 +2507,26 @@ const api: CloudStreamElectronAPI = {
     ipcRenderer.invoke('extension:setExtensionEnabled', internalName, enabled),
   setExtensionsEnabled: (internalNames, enabled) =>
     ipcRenderer.invoke('extension:setExtensionsEnabled', internalNames, enabled),
+  setDefaultOffAllowed: (keys, allowed) => ipcRenderer.invoke('extension:setDefaultOffAllowed', keys, allowed),
   getNetworkSettings: () => ipcRenderer.invoke('network:get'),
   setNetworkSettings: (settings) => ipcRenderer.invoke('network:set', settings),
   resetNetworkSettings: () => ipcRenderer.invoke('network:reset'),
   testNetwork: () => ipcRenderer.invoke('network:test'),
-  getSearchScopeOptions: (ensureLoaded = true) =>
-    ipcRenderer.invoke('search:getScopeOptions', ensureLoaded),
+  getSearchScopeOptions: () => ipcRenderer.invoke('search:getScopeOptions'),
   setSearchScope: (scope) => ipcRenderer.invoke('search:setScope', scope),
   onProviderLoadProgress: (callback) => subscribe('extension:providerLoadProgress', callback),
 
   inspectMediaSource: (request) => ipcRenderer.invoke('media:inspect', request),
-  preparePlaybackStream: (request) => ipcRenderer.invoke('media:prepare', request),
+  preparePlaybackStream: (request, id) => ipcRenderer.invoke('media:prepare', request, id),
+  cancelMediaPreparation: (id) => ipcRenderer.invoke('media:cancelPreparation', id),
   switchAudioTrack: (sessionId, audioIndex, positionSeconds) =>
     ipcRenderer.invoke('media:switchAudio', sessionId, audioIndex, positionSeconds),
   closePlaybackStream: (sessionId) => ipcRenderer.invoke('media:closeStream', sessionId),
+  keyframeAt: (playbackUrl, seconds) => ipcRenderer.invoke('media:keyframeAt', playbackUrl, seconds),
   reportPlayback: (telemetryId, report) => ipcRenderer.invoke('media:reportPlayback', telemetryId, report),
   getPlaybackDiagnostics: (sessionId) =>
     ipcRenderer.invoke('media:getPlaybackDiagnostics', sessionId),
+  getFormatSupport: (options) => ipcRenderer.invoke('media:getFormatSupport', options),
   getCodecProbes: () => ipcRenderer.invoke('media:getCodecProbes'),
   getProbeConfig: () => ipcRenderer.invoke('media:getProbeConfig'),
   setProbeConfig: (config) => ipcRenderer.invoke('media:setProbeConfig', config),
@@ -2412,7 +2546,7 @@ const api: CloudStreamElectronAPI = {
   getExternalSnapshot: () => ipcRenderer.invoke('external:snapshot'),
   onExternalUpdate: (callback) => subscribe('external:update', callback),
   externalSetPaused: (paused) => ipcRenderer.invoke('external:setPaused', paused),
-  externalSeek: (seconds) => ipcRenderer.invoke('external:seek', seconds),
+  externalSeek: (seconds, mode) => ipcRenderer.invoke('external:seek', seconds, mode),
   externalSetVolume: (percent) => ipcRenderer.invoke('external:setVolume', percent),
   externalSetMuted: (muted) => ipcRenderer.invoke('external:setMuted', muted),
   externalSetSpeed: (rate) => ipcRenderer.invoke('external:setSpeed', rate),
@@ -2424,7 +2558,7 @@ const api: CloudStreamElectronAPI = {
   setMpvViewport: (sessionId, bounds) => ipcRenderer.invoke('mpv:setViewport', sessionId, bounds),
   openInNativeEngine: (request) => ipcRenderer.invoke('mpv:open', request),
   mpvSetPaused: (paused) => ipcRenderer.invoke('mpv:setPaused', paused),
-  mpvSeek: (seconds) => ipcRenderer.invoke('mpv:seek', seconds),
+  mpvSeek: (seconds, mode) => ipcRenderer.invoke('mpv:seek', seconds, mode),
   mpvSetVolume: (volume) => ipcRenderer.invoke('mpv:setVolume', volume),
   mpvSetMuted: (muted) => ipcRenderer.invoke('mpv:setMuted', muted),
   mpvSetSpeed: (speed) => ipcRenderer.invoke('mpv:setSpeed', speed),
@@ -2433,7 +2567,7 @@ const api: CloudStreamElectronAPI = {
   mpvSetVideoTrack: (id) => ipcRenderer.invoke('mpv:setVideoTrack', id),
   mpvSetAudioTrack: (id) => ipcRenderer.invoke('mpv:setAudioTrack', id),
   mpvSetSubtitleTrack: (id) => ipcRenderer.invoke('mpv:setSubtitleTrack', id),
-  mpvAddSubtitle: async (url, title, language) => {
+  mpvAddSubtitle: async (url, title, language, select) => {
     let target = url;
     if (url && typeof url === 'string' && url.startsWith('blob:')) {
       try {
@@ -2443,7 +2577,7 @@ const api: CloudStreamElectronAPI = {
         // Fall back to url
       }
     }
-    return ipcRenderer.invoke('mpv:addSubtitle', target, title, language);
+    return ipcRenderer.invoke('mpv:addSubtitle', target, title, language, select);
   },
   mpvSetSubtitleDelay: (seconds) => ipcRenderer.invoke('mpv:setSubtitleDelay', seconds),
   mpvSetSubtitleStyle: (properties) => ipcRenderer.invoke('mpv:setSubtitleStyle', properties),
@@ -2514,8 +2648,6 @@ const api: CloudStreamElectronAPI = {
   getPlayerPreferences: () => ipcRenderer.invoke('player:getPreferences'),
   setPlayerPreferences: (patch) => ipcRenderer.invoke('player:setPreferences', patch),
   onPlayerPreferencesChanged: (callback) => subscribe('player:preferencesChanged', callback),
-  setWindowAlwaysOnTop: (onTop) => ipcRenderer.invoke('window:setAlwaysOnTop', onTop),
-  getWindowAlwaysOnTop: () => ipcRenderer.invoke('window:getAlwaysOnTop'),
   openFloatingPlayer: (payload) => ipcRenderer.invoke('floating:open', payload),
   updateFloatingPlayer: (payload) => ipcRenderer.invoke('floating:update', payload),
   closeFloatingPlayer: (opts) => ipcRenderer.invoke('floating:close', opts),
@@ -2534,7 +2666,6 @@ const api: CloudStreamElectronAPI = {
   getWindowFullScreen: () => ipcRenderer.invoke('window:getFullScreen'),
   onWindowFullScreenChanged: (callback) => subscribe('window:fullScreenChanged', callback),
   onWindowInAppChanged: (callback) => subscribe('window:inAppChanged', callback),
-  setMpvOnTop: (onTop) => ipcRenderer.invoke('mpv:setOnTop', onTop),
   setMpvVideoEnabled: (enabled) => ipcRenderer.invoke('mpv:setVideoEnabled', enabled),
   listSourceProfiles: () => ipcRenderer.invoke('profiles:list'),
   activateSourceProfile: (id) => ipcRenderer.invoke('profiles:activate', id),
@@ -2557,6 +2688,8 @@ const api: CloudStreamElectronAPI = {
   getDeleteDownloadPreference: () => ipcRenderer.invoke('download:getDeletePreference'),
   setDeleteDownloadPreference: (preference) =>
     ipcRenderer.invoke('download:setDeletePreference', preference),
+  getDownloadConcurrency: () => ipcRenderer.invoke('download:getConcurrency'),
+  setDownloadConcurrency: (value) => ipcRenderer.invoke('download:setConcurrency', value),
   getDownloadConfirmPreference: () => ipcRenderer.invoke('download:getConfirmPreference'),
   setDownloadConfirmPreference: (preference) =>
     ipcRenderer.invoke('download:setConfirmPreference', preference),
@@ -2569,6 +2702,11 @@ const api: CloudStreamElectronAPI = {
   startBatchDownload: (request) => ipcRenderer.invoke('download:startBatch', request),
   cancelBatchDownload: (batchId) => ipcRenderer.invoke('download:cancelBatch', batchId),
   getActiveBatches: () => ipcRenderer.invoke('download:getActiveBatches'),
+  getBatchDownloads: () => ipcRenderer.invoke('download:getBatches'),
+  pauseBatchDownload: (batchId) => ipcRenderer.invoke('download:pauseBatch', batchId),
+  resumeBatchDownload: (batchId) => ipcRenderer.invoke('download:resumeBatch', batchId),
+  retryBatchDownload: (batchId, keys) => ipcRenderer.invoke('download:retryBatch', batchId, keys),
+  dismissBatchDownload: (batchId) => ipcRenderer.invoke('download:dismissBatch', batchId),
   onBatchProgress: (callback) => subscribe('download:batchProgress', callback),
 
   // Unified Components & Binaries
@@ -2669,6 +2807,17 @@ const api: CloudStreamElectronAPI = {
   applyProviderAutoEnable: () => ipcRenderer.invoke('analytics:applyAutoEnable'),
   recordProviderOutcome: (input) => ipcRenderer.invoke('analytics:observe', input),
 
+  getCommunityState: () => ipcRenderer.invoke('community:getState'),
+  setCommunitySettings: (next) => ipcRenderer.invoke('community:setSettings', next),
+  rateSource: (input) => ipcRenderer.invoke('community:rate', input),
+  getSourceRating: (provider, work) => ipcRenderer.invoke('community:hasRated', provider, work),
+  setSourceVote: (input) => ipcRenderer.invoke('community:setVote', input),
+  getViewerStandings: () => ipcRenderer.invoke('community:standings'),
+  clearProviderVotes: (provider) => ipcRenderer.invoke('community:clearProviderVotes', provider),
+  observeSourceUse: (provider, signal, content) =>
+    ipcRenderer.invoke('community:observe', provider, signal, content),
+  resetCommunity: (kind) => ipcRenderer.invoke('community:reset', kind),
+
   discoverRepositories: () => ipcRenderer.invoke('extension:discoverRepositories'),
   getOfficialRepositories: () => ipcRenderer.invoke('extension:getOfficialRepositories'),
   fetchRepository: (repoUrl) => ipcRenderer.invoke('extension:fetchRepository', repoUrl),
@@ -2679,6 +2828,8 @@ const api: CloudStreamElectronAPI = {
   uninstallPlugin: (internalName) =>
     ipcRenderer.invoke('extension:uninstallPlugin', internalName),
   getInstalledRepositories: () => ipcRenderer.invoke('extension:getInstalledRepositories'),
+  addLive: (address?: string) => ipcRenderer.invoke('live:add', address),
+  getLiveChannels: (query: LiveQuery) => ipcRenderer.invoke('live:channels', query),
   listNativeProviders: () => ipcRenderer.invoke('natives:list'),
   setNativeProviderEnabled: (id: string, enabled: boolean) =>
     ipcRenderer.invoke('natives:setEnabled', id, enabled),
@@ -2804,6 +2955,7 @@ const api: CloudStreamElectronAPI = {
   importBackup: (filePath) => ipcRenderer.invoke('datastore:importBackup', filePath),
   exportBackup: () => ipcRenderer.invoke('datastore:exportBackup'),
   selectDirectory: () => ipcRenderer.invoke('dialog:selectDirectory'),
+  chooseAsPlayer: () => ipcRenderer.invoke('app:chooseAsPlayer'),
   reloadApp: () => ipcRenderer.invoke('app:reload'),
   relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
   getAppUpdateState: () => ipcRenderer.invoke('appUpdate:getState'),
@@ -2816,10 +2968,16 @@ const api: CloudStreamElectronAPI = {
   installAppUpdate: () => ipcRenderer.invoke('appUpdate:install'),
   onAppUpdateChanged: (callback) => subscribe('appUpdate:changed', callback),
   getStartupProfile: () => ipcRenderer.invoke('app:getStartupProfile'),
-  exportUserData: (only) => ipcRenderer.invoke('backup:export', only),
-  inspectBackup: () => ipcRenderer.invoke('backup:inspect'),
-  restoreUserData: (filePath, plan) => ipcRenderer.invoke('backup:restore', filePath, plan),
-  undoRestore: () => ipcRenderer.invoke('backup:undoRestore'),
+  getBackupOverview: (view) => ipcRenderer.invoke('backup:overview', view),
+  saveBackup: (request, view) => ipcRenderer.invoke('backup:save', request, view),
+  inspectBackup: (filePath, view) => ipcRenderer.invoke('backup:inspect', filePath, view),
+  restoreUserData: (filePath, plan, view) => ipcRenderer.invoke('backup:restore', filePath, plan, view),
+  undoRestore: (view) => ipcRenderer.invoke('backup:undoRestore', view),
+  finishRestore: (view) => ipcRenderer.invoke('backup:finishRestore', view),
+  dismissInterruptedRestore: () => ipcRenderer.invoke('backup:dismissInterrupted'),
+  showBackupFile: (filePath) => ipcRenderer.invoke('backup:showFile', filePath),
+  getAppResetOverview: () => ipcRenderer.invoke('appReset:overview'),
+  runAppReset: (request) => ipcRenderer.invoke('appReset:run', request),
   getUserDataSummary: () => ipcRenderer.invoke('userData:summary'),
   openInEditor: (file, line, column, editor) =>
     ipcRenderer.invoke('dev:openInEditor', file, line, column, editor),
@@ -2834,7 +2992,12 @@ const api: CloudStreamElectronAPI = {
   onToggleInspector: (callback) => subscribe('app:toggleInspector', callback),
   onShowLicences: (callback) => subscribe('app:showLicences', callback),
   onOpenSettings: (callback) => subscribe('app:openSettings', callback),
-  onOpenLocalFile: (callback) => subscribe('app:openLocalFile', callback),
+  onOpenLocalFile: (callback) => {
+    const unsubscribe = subscribe('app:openLocalFile', callback);
+    // What the app was started with is held until someone listens.
+    void ipcRenderer.invoke('app:readyToOpen');
+    return unsubscribe;
+  },
   onOpenShareLink: (callback) => subscribe('app:openShareLink', callback),
 };
 

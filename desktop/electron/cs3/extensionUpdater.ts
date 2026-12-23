@@ -1,10 +1,12 @@
+import { isTurnedOff } from './exclusions.ts';
 import { planNewExtensions } from './newExtensions.ts';
 import type { SitePlugin } from '../../src/types/plugin.ts';
 import type { DatastoreManager } from '../datastore.ts';
-import type { PluginManager } from '../pluginManager.ts';
+import type { PluginManager, StagedPluginArtifact } from '../pluginManager.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { automaticCheckDelay } from './updateSchedule.ts';
+import { clampJobConcurrency, DEFAULT_JOB_CONCURRENCY } from './extensionJobs.ts';
 
 /**
  * The update path, in the per-launch transcript.
@@ -59,6 +61,8 @@ export interface AvailableUpdate {
   /** Whether this update is currently ignored (manually or auto-ignored due to provider errors). */
   ignored?: boolean;
   ignoredReason?: string;
+  /** It, or its repository, is switched off: updated only when the viewer says so. */
+  turnedOff?: boolean;
 }
 
 /**
@@ -149,10 +153,14 @@ export interface UpdateSettings {
   autoInstall: boolean;
   /** Automatically install newly published extensions from repositories already in use. */
   autoInstallNewExtensions: boolean;
-  /** Dynamically sync the live CloudStream community repository directory into Browse. */
+  /** Dynamically sync the live CloudStream community repository directory into the catalogue. */
   syncCommunityDirectory: boolean;
   /** Automatically add newly discovered community repositories from the directory. */
   autoAddRepositories: boolean;
+  /** Update extensions that are turned off too; they stay off. The question's default answer. */
+  updateTurnedOff: boolean;
+  /** Maximum concurrent extension downloads/updates (default 5, range 1..20). */
+  concurrency?: number;
   lastCheckedAt: number;
   /**
    * When the *automatic* check last ran — its own timestamp, so a check the
@@ -160,6 +168,11 @@ export interface UpdateSettings {
    */
   lastAutoCheckAt?: number;
   lastResult?: { updateCount: number; installed: number; failed: number };
+  /**
+   * How many repositories the last check asked, and how many did not answer.
+   * Without it a check made offline read as "everything is up to date".
+   */
+  lastReach?: { repositories: number; unread: number };
   /**
    * Which of the choices a person actually made.
    *
@@ -175,6 +188,8 @@ export interface UpdateSettings {
     autoInstallNewExtensions?: boolean;
     syncCommunityDirectory?: boolean;
     autoAddRepositories?: boolean;
+    updateTurnedOff?: boolean;
+    concurrency?: boolean;
   };
 }
 
@@ -250,6 +265,28 @@ function normaliseHash(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/** The entry as published now, all of it: its language and content types are what filters read. */
+function takePublished(plugin: SitePlugin, fresh: SitePlugin, update: AvailableUpdate): void {
+  const known = { ...plugin };
+  Object.assign(plugin, fresh, {
+    status: plugin.status,
+    version: Number(fresh.version ?? update.availableVersion),
+    repositoryUrl: update.repositoryUrl,
+  });
+  fillDetails(plugin, known);
+}
+
+/** Until 2026-12-23 an update dropped these from the installed record. Says whether any came back. */
+function fillDetails(meta: SitePlugin, published: SitePlugin): boolean {
+  let filled = false;
+  for (const key of ['language', 'tvTypes', 'description', 'iconUrl'] as const) {
+    if (meta[key] !== undefined || published[key] === undefined) continue;
+    Object.assign(meta, { [key]: published[key] });
+    filled = true;
+  }
+  return filled;
+}
+
 export class ExtensionUpdater {
   private datastore: DatastoreManager;
   private plugins: PluginManager;
@@ -273,10 +310,129 @@ export class ExtensionUpdater {
     | ((options: { autoAdd: boolean; adultAllowed: boolean; force?: boolean }) => Promise<DirectorySyncResult>)
     | null = null;
   private adultAllowed: () => boolean = () => false;
+  private onConcurrencyChange: ((limit: number) => void) | null = null;
+
+  // Independent download queue and staged artifact cache so update downloads
+  // begin on discovery and run in parallel without blocking installation.
+  private activeDownloads = 0;
+  private downloadWaiters: Array<() => void> = [];
+  private stagedDownloads = new Map<
+    string,
+    Promise<{ ok: true; staged: StagedPluginArtifact; plugin: SitePlugin } | { ok: false; message: string }>
+  >();
 
   constructor(datastore: DatastoreManager, plugins: PluginManager) {
     this.datastore = datastore;
     this.plugins = plugins;
+  }
+
+  public setOnConcurrencyChange(listener: (limit: number) => void): void {
+    this.onConcurrencyChange = listener;
+  }
+
+  private downloadLimit(): number {
+    return clampJobConcurrency(this.getSettings().concurrency);
+  }
+
+  private pumpDownloads(): void {
+    const limit = this.downloadLimit();
+    while (this.activeDownloads < limit && this.downloadWaiters.length > 0) {
+      const next = this.downloadWaiters.shift();
+      next?.();
+    }
+  }
+
+  private async runInDownloadQueue<T>(work: () => Promise<T>): Promise<T> {
+    if (this.activeDownloads >= this.downloadLimit()) {
+      await new Promise<void>((resolve) => {
+        this.downloadWaiters.push(resolve);
+      });
+    }
+    this.activeDownloads++;
+    try {
+      return await work();
+    } finally {
+      this.activeDownloads--;
+      this.pumpDownloads();
+    }
+  }
+
+  private stagedKeyFor(update: AvailableUpdate): string {
+    return `${update.internalName}@${update.availableVersion}:${update.fileHash ?? update.jarHash ?? update.downloadUrl}`;
+  }
+
+  private buildPluginCandidate(update: AvailableUpdate): SitePlugin {
+    return {
+      // The notice carries no language or content types; what is installed does.
+      ...this.plugins.getInstalledPluginRecords().find((record) => record.internalName === update.internalName)?.meta,
+      url: update.downloadUrl,
+      status: 1,
+      version: update.availableVersion,
+      name: update.name,
+      internalName: update.internalName,
+      repositoryUrl: update.repositoryUrl,
+      fileSize: update.fileSize,
+      description: update.description,
+      fileHash: update.fileHash,
+      jarUrl: update.jarUrl,
+      jarHash: update.jarHash,
+      jarFileSize: update.jarFileSize,
+    };
+  }
+
+  /**
+   * Downloads and verifies an update artifact through the independent download
+   * queue, deduplicating concurrent or prefetched downloads for the same target.
+   */
+  private stageUpdateDownload(
+    update: AvailableUpdate,
+    installRepo: string,
+    refreshLiveMetadata: boolean
+  ): Promise<{ ok: true; staged: StagedPluginArtifact; plugin: SitePlugin } | { ok: false; message: string }> {
+    const key = this.stagedKeyFor(update);
+    const existing = this.stagedDownloads.get(key);
+    if (existing) return existing;
+
+    const promise = this.runInDownloadQueue(async () => {
+      const plugin = this.buildPluginCandidate(update);
+
+      if (refreshLiveMetadata) {
+        try {
+          const repo = await this.plugins.fetchRepository(update.repositoryUrl);
+          const fresh = repo.plugins.find((p) => p.internalName === update.internalName);
+          if (fresh) takePublished(plugin, fresh, update);
+        } catch {
+          // Proceed with cached update metadata rather than blocking the download.
+        }
+      }
+
+      const downloaded = await this.plugins.downloadPluginArtifact(plugin, installRepo);
+      if (!downloaded.ok) {
+        // Evict failed prefetch so an explicit retry can try again.
+        this.stagedDownloads.delete(key);
+        return downloaded;
+      }
+      return { ok: true as const, staged: downloaded.staged, plugin };
+    });
+
+    this.stagedDownloads.set(key, promise);
+    return promise;
+  }
+
+  /**
+   * Starts non-blocking background downloads for newly discovered updates so
+   * archives are ready (or already in flight) before installation begins.
+   */
+  public prefetchUpdates(updates: AvailableUpdate[]): void {
+    if (typeof this.plugins.downloadPluginArtifact !== 'function') return;
+    const records = new Map(
+      this.plugins.getInstalledPluginRecords().map((record) => [record.internalName, record])
+    );
+    for (const update of updates) {
+      if (update.ignored) continue;
+      const installRepo = records.get(update.internalName)?.meta?.repositoryUrl ?? update.repositoryUrl;
+      void this.stageUpdateDownload(update, installRepo, false).catch(() => undefined);
+    }
   }
 
   /** Installs newly published extensions (main: the job queue, as for updates). */
@@ -340,9 +496,15 @@ export class ExtensionUpdater {
         chosen.autoAddRepositories && typeof stored?.autoAddRepositories === 'boolean'
           ? stored.autoAddRepositories
           : DEFAULT_AUTO_ADD_REPOSITORIES,
+      updateTurnedOff: Boolean(chosen.updateTurnedOff && stored?.updateTurnedOff),
+      concurrency:
+        chosen.concurrency && typeof stored?.concurrency === 'number'
+          ? clampJobConcurrency(stored.concurrency)
+          : DEFAULT_JOB_CONCURRENCY,
       lastCheckedAt: stored?.lastCheckedAt ?? 0,
       lastAutoCheckAt: stored?.lastAutoCheckAt ?? 0,
       lastResult: stored?.lastResult,
+      lastReach: stored?.lastReach,
       chosen,
     };
   }
@@ -357,9 +519,12 @@ export class ExtensionUpdater {
    */
   public saveSettings(patch: Partial<UpdateSettings>): UpdateSettings {
     const current = this.getSettings();
+    const clampedConcurrency =
+      'concurrency' in patch ? clampJobConcurrency(patch.concurrency) : current.concurrency;
     const next: UpdateSettings = {
       ...current,
       ...patch,
+      concurrency: clampedConcurrency,
       chosen: {
         ...current.chosen,
         ...('policy' in patch ? { policy: true } : {}),
@@ -367,22 +532,33 @@ export class ExtensionUpdater {
         ...('autoInstallNewExtensions' in patch ? { autoInstallNewExtensions: true } : {}),
         ...('syncCommunityDirectory' in patch ? { syncCommunityDirectory: true } : {}),
         ...('autoAddRepositories' in patch ? { autoAddRepositories: true } : {}),
+        ...('updateTurnedOff' in patch ? { updateTurnedOff: true } : {}),
+        ...('concurrency' in patch ? { concurrency: true } : {}),
       },
     };
     this.datastore.setObject(SETTINGS_KEY, next);
+    if ('concurrency' in patch && clampedConcurrency !== undefined) {
+      this.onConcurrencyChange?.(clampedConcurrency);
+      this.pumpDownloads();
+    }
     this.schedule();
     return next;
   }
 
   /** Bookkeeping — when a check ran, what an update pass did. Never re-arms. */
-  private record(patch: Pick<Partial<UpdateSettings>, 'lastCheckedAt' | 'lastAutoCheckAt' | 'lastResult'>): void {
+  private record(patch: Pick<Partial<UpdateSettings>, 'lastCheckedAt' | 'lastAutoCheckAt' | 'lastResult' | 'lastReach'>): void {
     const stored = this.datastore.getObject<Partial<UpdateSettings>>(SETTINGS_KEY, {});
     this.datastore.setObject(SETTINGS_KEY, { ...stored, ...patch });
   }
 
   public getCachedUpdates(): AvailableUpdate[] {
     const cached = this.datastore.getObject<AvailableUpdate[]>(CACHED_UPDATES_KEY, []);
-    return Array.isArray(cached) ? cached : [];
+    return Array.isArray(cached) ? this.markTurnedOff(cached) : [];
+  }
+
+  /** Read when asked, not when checked: a switch may have moved since. */
+  private markTurnedOff(updates: AvailableUpdate[]): AvailableUpdate[] {
+    return updates.map((update) => ({ ...update, turnedOff: isTurnedOff(this.plugins.exclusionOf(update)) }));
   }
 
   public getIgnoredUpdates(): Record<string, IgnoredExtensionUpdate> {
@@ -488,7 +664,9 @@ export class ExtensionUpdater {
 
       // An ignored update stays ignored: the viewer, or three failures, said so.
       const ignored = this.getIgnoredUpdates();
-      const wanted = result.updates.filter((u) => !u.ignored && !ignored[u.internalName]);
+      const wanted = result.updates.filter(
+        (u) => !u.ignored && !ignored[u.internalName] && (!u.turnedOff || settings.updateTurnedOff)
+      );
       if (settings.autoInstall && wanted.length > 0) {
         const outcomes = this.installer
           ? await this.installer(wanted)
@@ -568,6 +746,7 @@ export class ExtensionUpdater {
     );
 
     const ignoredMap = this.getIgnoredUpdates();
+    let healed = false;
 
     fetched.forEach((outcome, index) => {
       const repoUrl = repoUrls[index];
@@ -586,6 +765,7 @@ export class ExtensionUpdater {
         if (!local) continue;
 
         const isOwnRepository = local.meta?.repositoryUrl === repoUrl;
+        if (isOwnRepository && fillDetails(local.meta, remote)) healed = true;
 
         /**
          * "Marked as not working **by its maintainer**" is a quotation, so it
@@ -707,7 +887,9 @@ export class ExtensionUpdater {
       }
     });
 
-    const updates = [...candidates.values()].sort((a, b) => a.name.localeCompare(b.name));
+    if (healed) this.plugins.persist();
+
+    const updates = this.markTurnedOff([...candidates.values()].sort((a, b) => a.name.localeCompare(b.name)));
 
     // Newly published extensions in repositories already in use. Only reached
     // repositories count: one that failed to answer keeps its known list.
@@ -722,6 +904,7 @@ export class ExtensionUpdater {
       ),
       known: this.datastore.getObject<Record<string, string[]>>(KNOWN_PLUGINS_KEY, {}) ?? {},
       adultAllowed: this.adultAllowed(),
+      exclusionOf: (plugin, repositoryUrl) => this.plugins.exclusionOf(plugin, repositoryUrl),
     });
     this.datastore.setObject(KNOWN_PLUGINS_KEY, plan.known);
     if (plan.install.length > 0 || plan.skipped.length > 0) {
@@ -774,7 +957,10 @@ export class ExtensionUpdater {
     };
 
     this.datastore.setObject(CACHED_UPDATES_KEY, updates);
-    this.record({ lastCheckedAt: result.checkedAt });
+    this.record({
+      lastCheckedAt: result.checkedAt,
+      lastReach: { repositories: repoUrls.length, unread: fetched.filter((outcome) => outcome.status === 'rejected').length },
+    });
     logger.info('extension_update_check', {
       repositories: repoUrls.length,
       unreachable: warnings.length,
@@ -784,6 +970,12 @@ export class ExtensionUpdater {
       notices: result.notices.length,
     });
     this.emit('extension:updateCheckFinished', result);
+    // Begin downloading eligible updates in the background immediately so
+    // installation does not have to wait for sequential fetches.
+    const eligible = updates.filter((u) => !u.ignored && (!u.turnedOff || currentSettings.updateTurnedOff));
+    if (eligible.length > 0) {
+      this.prefetchUpdates(eligible);
+    }
     return result;
   }
 
@@ -930,64 +1122,39 @@ export class ExtensionUpdater {
       installRepository: installRepo,
     });
 
-    const plugin: SitePlugin = {
-      url: update.downloadUrl,
-      status: 1,
-      version: update.availableVersion,
-      name: update.name,
-      internalName: update.internalName,
-      repositoryUrl: update.repositoryUrl,
-      fileSize: update.fileSize,
-      description: update.description,
-      fileHash: update.fileHash,
-      jarUrl: update.jarUrl,
-      jarHash: update.jarHash,
-      jarFileSize: update.jarFileSize,
-    };
+    const stagedKey = this.stagedKeyFor(update);
+    let plugin = this.buildPluginCandidate(update);
+    let preserved = false;
+    let outcome: { ok: boolean; message: string };
 
-    // Re-resolve against the live repository so the hash is the one the
-    // publisher currently advertises. A cached hash from an earlier check could
-    // be stale if the author republished, and a stale hash fails the very
-    // verification it exists to perform.
-    try {
-      const repo = await this.plugins.fetchRepository(update.repositoryUrl);
-      const fresh = repo.plugins.find((p) => p.internalName === internalName);
-      if (fresh) {
-        plugin.fileHash = fresh.fileHash;
-        plugin.url = fresh.url;
-        plugin.version = Number(fresh.version ?? update.availableVersion);
-        /**
-         * The cross-platform artifact travels with the rest, or an update
-         * quietly moves the extension back to the DEX lane.
-         *
-         * The candidate above is built from a stored update record, which
-         * predates these fields — so without copying them here an install that
-         * was running translation-free would, on its next version, start being
-         * translated again with nothing anywhere saying so. `chooseArtifact`
-         * reads exactly these three.
-         */
-        plugin.jarUrl = fresh.jarUrl;
-        plugin.jarHash = fresh.jarHash;
-        plugin.jarFileSize = fresh.jarFileSize;
+    if (
+      typeof this.plugins.downloadPluginArtifact === 'function' &&
+      typeof this.plugins.installStagedPlugin === 'function'
+    ) {
+      // Phase 1: Download & verify via the independent download queue (or reuse
+      // the in-flight/completed background prefetch). Download slot is released
+      // immediately once verified bytes are ready.
+      const downloaded = await this.stageUpdateDownload(update, installRepo, true);
+      this.stagedDownloads.delete(stagedKey);
+      if (!downloaded.ok) {
+        outcome = downloaded;
+      } else {
+        plugin = downloaded.plugin;
+        // Phase 2: Independent installation phase (backup + atomic swap + JVM load).
+        preserved = this.plugins.preserveInstalledVersion(installRepo, internalName);
+        outcome = await this.plugins.installStagedPlugin(downloaded.staged);
       }
-    } catch {
-      // Proceed without a hash rather than blocking the update; the install path
-      // treats an absent hash as "publisher did not supply one", as on install.
+    } else {
+      try {
+        const repo = await this.plugins.fetchRepository(update.repositoryUrl);
+        const fresh = repo.plugins.find((p) => p.internalName === internalName);
+        if (fresh) takePublished(plugin, fresh, update);
+      } catch {
+        // Proceed without a hash rather than blocking the update.
+      }
+      preserved = this.plugins.preserveInstalledVersion(installRepo, internalName);
+      outcome = await this.plugins.installPlugin(plugin, installRepo);
     }
-
-    /**
-     * The working archive is kept before it is overwritten.
-     *
-     * An update that downloads cleanly and verifies its hash can still be built
-     * against a provider API this runtime does not have — and the first anyone
-     * knows is that every provider from that extension has silently vanished.
-     * Copying the old file aside costs a few hundred KB and is the difference
-     * between a recoverable mistake and a broken install with nothing to go
-     * back to.
-     */
-    const preserved = this.plugins.preserveInstalledVersion(installRepo, internalName);
-
-    const outcome = await this.plugins.installPlugin(plugin, installRepo);
 
     if (outcome.ok) {
       /**
@@ -1102,7 +1269,9 @@ export class ExtensionUpdater {
        * presses deliberately, against an operation that is about to download
        * archives anyway.
        */
-      const known = (await this.checkForUpdates()).updates;
+      const known = (await this.checkForUpdates()).updates.filter(
+        (u) => !u.turnedOff || this.getSettings().updateTurnedOff
+      );
       const ignored = this.getIgnoredUpdates();
       // Skip updates that are ignored unless explicitly passed
       targets = known
@@ -1110,17 +1279,28 @@ export class ExtensionUpdater {
         .map((u) => u.internalName);
     }
 
-    logger.info('extension_update_all_started', { count: targets.length });
-    const outcomes: UpdateOutcome[] = [];
+    logger.info('extension_update_all_started', {
+      count: targets.length,
+      concurrency: this.downloadLimit(),
+    });
+    const outcomes: UpdateOutcome[] = new Array(targets.length);
+    let completed = 0;
 
-    for (let i = 0; i < targets.length; i++) {
-      this.emit('extension:updateProgress', {
-        current: i + 1,
-        total: targets.length,
-        internalName: targets[i],
-      });
-      outcomes.push(await this.updatePlugin(targets[i]));
-    }
+    // Downloads overlap up to the configured concurrency limit in the
+    // independent download queue, while installation runs as each download
+    // completes (serialised inside PluginManager.oneAtATime for JVM safety).
+    await Promise.all(
+      targets.map(async (internalName, index) => {
+        const outcome = await this.updatePlugin(internalName);
+        outcomes[index] = outcome;
+        completed++;
+        this.emit('extension:updateProgress', {
+          current: completed,
+          total: targets.length,
+          internalName,
+        });
+      })
+    );
 
     const installed = outcomes.filter((o) => o.ok).length;
     logger.info('extension_update_all_finished', {

@@ -4,6 +4,7 @@
  *   node --experimental-strip-types electron/platform/binarySources.test.mts
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   aria2Mirrors,
   aria2Source,
@@ -11,6 +12,7 @@ import {
   ffmpegSources,
   installHint,
   mpvMacMirrors,
+  mpvWindowsMirrors,
   windowsTar,
   ytDlpAsset,
   ytDlpMirrors,
@@ -103,8 +105,23 @@ test('mpv macOS mirrors return arch-matched stolendata bundles', () => {
   assert.deepEqual(mpvMacMirrors('ia32'), []);
 });
 
+/*
+ * The installs that ended in "Installation incomplete": a rolling daily build
+ * that did not start on an older graphics driver, and a backup address its
+ * publisher had already deleted, in the app and in the packager alike.
+ */
+test('the Windows player is one pinned release of mpv itself, the same in the app and the installer', () => {
+  const [first] = mpvWindowsMirrors();
+  const url = typeof first === 'string' ? first : first.url;
+  assert.match(url, /^https:\/\/github\.com\/mpv-player\/mpv\/releases\/download\/v\d+\.\d+\.\d+\/.*mingw32-full\.zip$/);
+  const packager = fs.readFileSync(new URL('../../../tools/package/build-media-runtime.mjs', import.meta.url), 'utf8');
+  assert.ok(packager.includes(`'${url}'`), 'build-media-runtime.mjs packages the same build');
+  assert.ok(!/releases\/latest|winbuild/.test(packager), 'no rolling mpv build');
+});
+
 test('a third-party mirror is only listed with the digest that verifies it (SEC-03)', () => {
   for (const mirrors of [
+    mpvWindowsMirrors(),
     ytDlpMirrors('win32', 'x64'),
     ytDlpMirrors('darwin', 'arm64'),
     ytDlpMirrors('linux', 'arm64'),

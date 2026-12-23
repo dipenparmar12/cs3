@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, ExternalLink, Info, Loader2, Users } from 'lucide-react';
 import { DetailSection } from './DetailSection';
 import { CollectionDialog } from './CollectionDialog';
+import { HorizontalRail } from '../ui/HorizontalRail';
 
 import { Poster } from '../Poster';
 import type { CreditPerson, ExtendedMetadata, ProductionNote } from '../../types/metadata';
@@ -261,7 +262,7 @@ export const TitleCast: React.FC<TitleCastProps> = ({
       className="detail-facts--cast"
       onViewAll={cast.length > 8 ? () => setViewAll(true) : undefined}
     >
-      <div className="credit-rail">
+      <HorizontalRail label="Cast" trackClassName="credit-rail" itemCount={cast.length}>
         {cast.map((person, index) => (
           <PersonCard
             key={`${person.name}:${person.character ?? ''}:${index}`}
@@ -269,7 +270,7 @@ export const TitleCast: React.FC<TitleCastProps> = ({
             onSelect={onSelectPerson}
           />
         ))}
-      </div>
+      </HorizontalRail>
       {viewAll && (
         <CollectionDialog title="Cast" count={cast.length} icon={<Users size={18} />} layout="people" onClose={() => setViewAll(false)}>
           {cast.map((person, index) => (

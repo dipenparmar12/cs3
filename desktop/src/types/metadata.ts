@@ -389,6 +389,8 @@ export interface PromoResolution {
   subtitles?: Array<{ name: string; url: string }>;
   isM3u8?: boolean;
   isDash?: boolean;
+  /** The original language, for a playlist that also lists dubs. */
+  audioLanguage?: string;
 }
 
 /**

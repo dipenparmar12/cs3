@@ -1,4 +1,5 @@
 import React, { useCallback } from 'react';
+import { Button } from '../ui';
 import { useFlash } from '../../utils/useFlash';
 import {
   AlertTriangle,
@@ -17,6 +18,8 @@ import { ExternalPlayerFallback } from './ExternalPlayerFallback';
 import { provenanceChain, sourceAddress, type SourceProvenance } from '../../utils/sourceExport';
 import { plainMessage } from '../../utils/experienceMode';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
+import { linkFailedLabel, NEXT_LINK_LABEL, RETRYING_LABEL } from '../../utils/resolveStage';
+import { useSettledPhase } from './useSettledPhase';
 
 /**
  * The one surface shown when a stream will not play.
@@ -41,7 +44,7 @@ import { useIsDeveloper } from '../../utils/ExperienceModeContext';
  * film: download it, try another source, convert it, hand it to another player.
  */
 
-export const PlaybackErrorPanel: React.FC<{
+type PlaybackErrorPanelProps = {
   message: string;
   title: string;
   episodeTitle?: string;
@@ -61,7 +64,27 @@ export const PlaybackErrorPanel: React.FC<{
   onChooseAnother: () => void;
   /** Forces the ffmpeg ladder in this window. Only meaningful off the native engine. */
   onConvertHere?: () => void;
-}> = ({
+};
+
+/**
+ * Holds the card back for a moment. A failed source is usually followed at once
+ * by the next attempt, and drawing "This source would not play" for that beat
+ * is the flicker; only an error that stays is shown.
+ */
+export const PlaybackErrorPanel: React.FC<PlaybackErrorPanelProps> = (props) => {
+  const shown = useSettledPhase<'error' | 'wait'>('error', 'wait', 1400, props.message);
+  if (shown === 'wait') {
+    return (
+      <div className="player__overlay player__overlay--simple">
+        <Loader2 className="spin" size={32} />
+        <p>{RETRYING_LABEL}</p>
+      </div>
+    );
+  }
+  return <PlaybackErrorCard {...props} />;
+};
+
+const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
   message,
   title,
   episodeTitle,
@@ -145,9 +168,7 @@ export const PlaybackErrorPanel: React.FC<{
         <div className="player__overlay player__overlay--simple">
           <Loader2 className="spin" size={32} />
           <p>
-            {retrying
-              ? 'Trying another way to play this…'
-              : 'That link did not work — trying another one…'}
+            {retrying ? RETRYING_LABEL : NEXT_LINK_LABEL}
           </p>
         </div>
       );
@@ -157,17 +178,17 @@ export const PlaybackErrorPanel: React.FC<{
         <div className="playback-error">
           <AlertTriangle size={32} className="playback-error__icon" />
           <h3 className="playback-error__headline">
-            {dead ? 'That link is gone' : 'This link would not play'}
+            {linkFailedLabel(dead, false)}
           </h3>
           <p className="playback-error__message">{plain.summary}</p>
           <div className="playback-error__actions">
-            <button type="button" className="btn btn-primary" onClick={onChooseAnother}>
-              <List size={16} /> Try another link
-            </button>
+            <Button variant="prominent" icon={List} onClick={onChooseAnother}>
+              Try another link
+            </Button>
             {onDownload && !dead && (
-              <button type="button" className="btn" onClick={onDownload}>
-                <Download size={16} /> Download instead
-              </button>
+              <Button icon={Download} onClick={onDownload}>
+                Download instead
+              </Button>
             )}
           </div>
         </div>
@@ -181,7 +202,7 @@ export const PlaybackErrorPanel: React.FC<{
         <AlertTriangle size={32} className="playback-error__icon" />
 
         <h3 className="playback-error__headline">
-          {dead ? 'That source is gone' : 'This source would not play'}
+          {linkFailedLabel(dead, true)}
         </h3>
         <p className="playback-error__message">{plain.summary}</p>
 
@@ -211,17 +232,17 @@ export const PlaybackErrorPanel: React.FC<{
         */}
         <div className="playback-error__actions">
           {onDownload && !dead && (
-            <button type="button" className="btn btn-primary" onClick={onDownload}>
-              <Download size={16} /> Download it instead
-            </button>
+            <Button variant="prominent" icon={Download} onClick={onDownload}>
+              Download it instead
+            </Button>
           )}
-          <button type="button" className="btn" onClick={onChooseAnother}>
-            <List size={16} /> Choose another source
-          </button>
+          <Button icon={List} onClick={onChooseAnother}>
+            Choose another source
+          </Button>
           {isNativeEngine && onConvertHere && (
-            <button type="button" className="btn" onClick={onConvertHere}>
-              <RotateCcw size={16} /> Convert and play here
-            </button>
+            <Button icon={RotateCcw} onClick={onConvertHere}>
+              Convert and play here
+            </Button>
           )}
         </div>
 

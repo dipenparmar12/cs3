@@ -86,6 +86,14 @@ export interface SearchResponse {
   imdbId?: string;
   /** Present when the item is the exact selection chosen from search suggestions. */
   isExactMatch?: boolean;
+  /**
+   * Same title as the picked work, but the row states no year, and another
+   * work shares that title. It may be the pick or its namesake; nothing the
+   * provider sent can tell them apart, so it is neither "Your selection" nor noise.
+   */
+  isPossibleMatch?: boolean;
+  /** Same title as the picked work, but a different year or IMDb id: a namesake, not the pick. */
+  isOtherWork?: boolean;
   /** The other providers that returned this same title. */
   alternates?: SearchAlternate[];
 }
@@ -204,10 +212,99 @@ export interface ExactMedia {
   /** The catalogue URL the suggestion came from, so the row always survives. */
   url?: string;
   posterUrl?: string;
+  /**
+   * Another work with this title exists (Dashavatar 2008, 1977 and 2025), so a
+   * provider row that names the title without a year cannot be counted as the
+   * pick. Set by the suggestion list, which saw the namesakes; the main process
+   * also infers it from the catalogue rows a search returns.
+   */
+  ambiguous?: boolean;
+}
+
+export const PROVIDER_BATCH_OPTIONS = [10, 20, 50, 100] as const;
+export type SearchExpansion = (typeof PROVIDER_BATCH_OPTIONS)[number] | 'all' | 'retry';
+export type TitleSearchExpansion = SearchExpansion | 'scroll' | 'resume';
+export const INITIAL_PROVIDER_LIMIT = 'cs3_initial_provider_limit';
+/** How many providers every search asks, all of them. */
+export const DEFAULT_PROVIDER_LIMIT = 30;
+/** How far a search goes on by itself while none of them has the title. */
+export const PROVIDERS_WITHOUT_A_MATCH = 90;
+
+export function initialProviderLimit(value: string): number | 'all' {
+  if (value === 'all') return value;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_PROVIDER_LIMIT;
+}
+
+/**
+ * How a play looks for sources (Settings → Keep looking after the first good source).
+ *
+ * `all` asks every enabled provider; `ranked` walks them in ranked batches and
+ * stops at the first verified source. Every provider is the default: the
+ * ranked walk is an opt-in, because stopping after the first few providers
+ * left titles with one refused link and 578 providers never asked. Only a
+ * stored `ranked` (a viewer who chose it) keeps the walk; anything else,
+ * including never having touched the setting, searches everything.
+ */
+export const DISCOVERY_MODE_KEY = 'cs3_discovery_mode';
+export type DiscoveryMode = 'ranked' | 'all';
+export const DEFAULT_DISCOVERY_MODE: DiscoveryMode = 'all';
+
+export function discoveryModeOf(value: string | null | undefined): DiscoveryMode {
+  return value === 'ranked' ? 'ranked' : 'all';
+}
+
+/**
+ * Which providers a search asks first (Settings → Sources → How to search).
+ *
+ * `balanced`, the default, deals a new order on every search from providers that
+ * proved reliable, fit the viewer or the title, worked lately or are little
+ * tried, and random ones (`mixProviders`). `shuffle` is random alone. Either way
+ * no handful of providers always takes the first lanes. With eight
+ * lanes and hundreds of providers, the configured (install) order put the same
+ * five or six first on every title, and their links led every list whatever
+ * their quality. `configured` keeps the extensions screen's order. Pinned
+ * providers lead and blocked ones trail either way, and scored ranking, when a
+ * viewer turns it on, decides instead of either.
+ */
+export const PROVIDER_ORDER_KEY = 'cs3_provider_order';
+export type ProviderOrder = 'balanced' | 'shuffle' | 'configured';
+export const DEFAULT_PROVIDER_ORDER: ProviderOrder = 'balanced';
+
+/** How many of every so many providers are asked for which reason. */
+export type ProviderMix = Record<'reliable' | 'random' | 'fits' | 'recent' | 'fresh', number>;
+export const DEFAULT_MIX: ProviderMix = { reliable: 4, random: 4, fits: 3, recent: 2, fresh: 2 };
+export const PROVIDER_MIX_KEY = 'cs3_provider_mix';
+export const MAX_MIX_PLACES = 10;
+
+/** The saved mix, or the default when it is not whole. */
+export function mixOf(value: string): ProviderMix {
+  try {
+    const saved = JSON.parse(value) as ProviderMix;
+    const kinds = Object.keys(DEFAULT_MIX) as Array<keyof ProviderMix>;
+    if (kinds.every((kind) => Number.isInteger(saved[kind]) && saved[kind] >= 0 && saved[kind] <= MAX_MIX_PLACES) &&
+      kinds.some((kind) => saved[kind] > 0)) return saved;
+  } catch {
+    // Never saved.
+  }
+  return DEFAULT_MIX;
+}
+
+/** Ask others when the source a title was opened from has nothing. On unless 'false'. */
+export const SOURCE_FALLBACK_KEY = 'cs3_source_fallback';
+/** Answer from links found before. On unless 'false'. */
+export const REUSE_SOURCES_KEY = 'cs3_reuse_sources';
+
+export function providerOrderOf(value: string | null | undefined): ProviderOrder {
+  return value === 'configured' || value === 'shuffle' ? value : 'balanced';
 }
 
 export interface SearchOptions {
   exact?: ExactMedia;
+  /** Only the main process knows which providers the previous search reached. */
+  extend?: { id: string; count: TitleSearchExpansion };
+  /** Discard recently answered searches and ask again within the current scope. */
+  refresh?: boolean;
   /**
    * Ask exactly these providers, for this search only.
    *
@@ -221,6 +318,15 @@ export interface SearchOptions {
    * means "use the stored scope".
    */
   providers?: string[];
+  /**
+   * Keep every other search running (concurrent search sessions, Dec 19).
+   *
+   * Without it a new search stops the one before, which is right for a caller
+   * that owns one search box (a platform page). The main search screen sends
+   * it: an earlier search the viewer moved past keeps going in the Searches
+   * window, and the renderer stops one itself when it means to.
+   */
+  concurrent?: boolean;
 }
 
 /** One past search, newest first. */
@@ -238,6 +344,21 @@ export interface SearchHistoryEntry {
   savedAt?: number;
   /** Result count captured at the time of saving. */
   savedResultCount?: number;
+  /**
+   * How the last run of this query went across sources, filled in when it
+   * finished: how many were asked, how many gave rows, and — when the search
+   * was narrowed — which providers it was narrowed to (at most a dozen named).
+   */
+  sources?: SearchHistorySources;
+}
+
+export interface SearchHistorySources {
+  checked: number;
+  answered: number;
+  /** Present only for a narrowed search. */
+  narrowedTo?: string[];
+  /** How many it was narrowed to, when more than `narrowedTo` names. */
+  narrowedCount?: number;
 }
 
 export interface Episode {
