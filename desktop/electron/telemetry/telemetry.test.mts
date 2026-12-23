@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Telemetry, telemetryOperation } from './telemetry.ts';
+import { readFileSync } from 'node:fs';
+import { featureChannels, sendInterval, Telemetry, telemetryFeature, telemetryOperation } from './telemetry.ts';
 import { Diagnostics, appStack, repeatsPerRun, sentryDist, stackOrigin } from './diagnostics.ts';
 import { rendererFailure } from '../../src/utils/rendererFailure.ts';
-import type { DesktopEvent } from '../../src/types/telemetry.ts';
+import { telemetryFeatures, type DesktopEvent } from '../../src/types/telemetry.ts';
 
-function fixture() {
-  const data = new Map<string, string>();
+function fixture(data = new Map<string, string>()) {
   const bodies: string[] = [];
   let hidden = false;
   let status = 204;
@@ -19,7 +19,7 @@ function fixture() {
       return new Response(null, { status });
     },
   });
-  return { service, bodies, hide(value: boolean) { hidden = value; service.privacyChanged(); },
+  return { service, bodies, data, events: () => bodies.flatMap((body) => JSON.parse(body).events as DesktopEvent[]), hide(value: boolean) { hidden = value; service.privacyChanged(); },
     respond(code: number) { status = code; } };
 }
 
@@ -85,17 +85,174 @@ test('quota failures back off, retries preserve timestamps and shutdown discards
   const { service, bodies, respond } = fixture();
   service.updateConsent('usage', true);
   respond(429);
-  for (let i = 0; i < 200; i++) service.operation('desktop_operation_started', 'search_request');
+  for (let i = 0; i < 40; i++) service.operation('desktop_operation_started', 'search_request');
   await service.flush();
-  assert.equal(JSON.parse(bodies[0]).events.length, 20);
+  assert.equal(JSON.parse(bodies[0]).events.length, 25);
   await service.flush();
   assert.equal(bodies.length, 1);
   respond(204);
   await service.flush(Date.now() + 60_000);
   assert.equal(bodies[1], bodies[0]);
+  assert.equal(bodies.length, 3, 'the rest goes out in the same send');
+  service.operation('desktop_operation_started', 'search_request');
   service.close();
   await service.flush();
+  assert.equal(bodies.length, 3);
+});
+
+test('after the first send, usage goes out every five minutes as one stretch of active time per screen', async () => {
+  const { service, bodies, events } = fixture();
+  const start = Date.now();
+  service.screenViewed('home', true, start);
+  service.activity(true, start + 15_000);
+  await service.flush(start + 15_000);
+  assert.equal(bodies.length, 1);
+  for (let at = 30_000; at <= sendInterval; at += 15_000) {
+    service.activity(true, start + at);
+    await service.flush(start + at);
+  }
+  assert.equal(bodies.length, 1, 'nothing more before the interval is over');
+  service.activity(true, start + sendInterval + 15_000);
+  await service.flush(start + sendInterval + 15_000);
   assert.equal(bodies.length, 2);
+  const engaged = events().filter((event) => event.name === 'desktop_screen_engagement');
+  assert.deepEqual(engaged.map((event) => event.params.engagement_time_msec), [15_000, sendInterval]);
+});
+
+test('switching windows is not another screen view, coming back after half an hour is', async () => {
+  const { service, events } = fixture();
+  const start = Date.now();
+  service.screenViewed('home', true, start);
+  for (const at of [5_000, 60_000, 120_000]) {
+    service.activity(false, start + at);
+    service.activity(true, start + at + 1_000);
+  }
+  service.activity(false, start + 130_000);
+  service.activity(true, start + 40 * 60_000);
+  await service.flush(start + 40 * 60_000);
+  const views = events().filter((event) => event.name === 'desktop_screen_view');
+  assert.equal(views.length, 2);
+  assert.notEqual(views[0].params.session_id, views[1].params.session_id);
+});
+
+test('counts wait for the second send, then leave as rows', async () => {
+  const { service, events } = fixture();
+  const start = Date.now();
+  const source = { repository: 'owner/repo', extension: 'E', provider: 'P', version: 1 };
+  service.screenViewed('search', true, start);
+  service.source({ source, stage: 'search', outcome: 'failed', reason: 'timeout', ms: 5 });
+  service.feature('save_title');
+  await service.flush(start + 15_000);
+  assert.equal(events().some((event) => event.name === 'desktop_source_health'), false);
+  service.source({ source, stage: 'search', outcome: 'worked', ms: 5 });
+  await service.flush(start + 15_000 + sendInterval);
+  const health = events().filter((event) => event.name === 'desktop_source_health');
+  assert.equal(health.length, 1);
+  assert.deepEqual([health[0].params.attempts, health[0].params.worked, health[0].params.failed], [2, 1, 1]);
+  assert.equal(events().find((event) => event.name === 'desktop_feature_used')?.params.uses, 1);
+});
+
+test('what could not leave before closing is sent once by the next launch, unless sharing was turned off', async () => {
+  const first = fixture();
+  first.service.screenViewed('home', true);
+  first.service.source({ source: { repository: 'r/r', extension: 'E', provider: 'P' }, stage: 'links', outcome: 'failed' });
+  first.service.saveUnsent();
+  first.service.close();
+  assert.match(first.data.get('telemetry_unsent')!, /desktop_source_health/);
+
+  const second = fixture(new Map(first.data));
+  assert.equal(second.data.get('telemetry_unsent'), '', 'read once');
+  await second.service.flush();
+  assert.deepEqual(second.events().map((event) => event.name),
+    ['desktop_first_launch', 'desktop_launch', 'desktop_screen_view', 'desktop_source_health']);
+  second.service.saveUnsent();
+  assert.equal(second.data.get('telemetry_unsent'), '');
+
+  const late = fixture(new Map(first.data));
+  await late.service.flush(Date.now() + 49 * 60 * 60 * 1000);
+  assert.equal(late.bodies.length, 0, 'older than two days is dropped');
+
+  const off = fixture(new Map([...first.data, ['telemetry_consent', '{"usage":false}']]));
+  await off.service.flush();
+  assert.equal(off.bodies.length, 0);
+  assert.equal(off.data.get('telemetry_unsent'), '');
+
+  const turnedOff = fixture();
+  turnedOff.service.screenViewed('home', true);
+  turnedOff.service.saveUnsent();
+  turnedOff.service.updateConsent('usage', false);
+  assert.equal(turnedOff.data.get('telemetry_unsent'), '');
+  assert.equal(JSON.stringify([...fixture(new Map([['telemetry_unsent', 'not json']])).data]).includes('not json'), false);
+});
+
+test('a batch on its way when the app closes is kept with its times, so the relay can recognise it', async () => {
+  const data = new Map<string, string>();
+  let answer: (response: Response) => void = () => undefined;
+  const bodies: string[] = [];
+  const service = new Telemetry({
+    version: '1.0.0', channel: 'stable', platform: 'win32', diagnosticsConfigured: true,
+    analyticsUrl: 'https://example.invalid/events', isPrivate: () => false,
+    store: { getString: (key) => data.get(key) ?? '', setString: (key, value) => data.set(key, value) },
+    request: (_, options) => { bodies.push(String(options?.body)); return new Promise((resolve) => { answer = resolve; }); },
+  });
+  service.screenViewed('home', true);
+  void service.flush();
+  service.saveUnsent();
+  assert.deepEqual(JSON.parse(data.get('telemetry_unsent')!), JSON.parse(bodies[0]).events);
+  answer(new Response(null, { status: 204 }));
+  await service.flush();
+  service.saveUnsent();
+  assert.equal(data.get('telemetry_unsent'), '');
+});
+
+test('changing between ordinary viewers keeps the launch, going private drops it', async () => {
+  const { service, events, hide } = fixture();
+  service.screenViewed('home', true);
+  service.privacyChanged();
+  await service.flush();
+  assert.ok(events().some((event) => event.name === 'desktop_launch'));
+  service.feature('save_title');
+  hide(true);
+  hide(false);
+  await service.flush(Date.now() + sendInterval * 2);
+  assert.equal(events().some((event) => event.name === 'desktop_feature_used'), false);
+});
+
+test('a batch the relay refuses is dropped, an answer that says later is not', async () => {
+  const answers = ['invalid', 'retry', 'ok'];
+  const bodies: string[] = [];
+  const data = new Map<string, string>();
+  const service = new Telemetry({
+    version: '1.0.0', channel: 'stable', platform: 'win32', diagnosticsConfigured: true,
+    analyticsUrl: 'https://script.google.com/macros/s/x/exec', isPrivate: () => false,
+    store: { getString: (key) => data.get(key) ?? '', setString: (key, value) => data.set(key, value) },
+    request: async (_, options) => {
+      if (options?.method !== 'POST') return new Response(answers.shift());
+      bodies.push(String(options.body));
+      return new Response(null, { status: 302, headers: { location: 'https://script.googleusercontent.com/x' } });
+    },
+  });
+  service.screenViewed('home', true);
+  let now = Date.now();
+  await service.flush(now);
+  await service.flush(now += sendInterval);
+  assert.equal(bodies.length, 1, 'refused: not sent again');
+  service.operation('desktop_operation_started', 'search_request');
+  await service.flush(now += sendInterval);
+  await service.flush(now += sendInterval);
+  assert.equal(bodies.length, 3);
+  assert.equal(bodies[2], bodies[1]);
+});
+
+test('every feature has a channel, every channel exists, and only a press counts', () => {
+  const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  for (const channel of featureChannels.keys()) {
+    assert.match(main, new RegExp(`ipcMain\\.handle\\(\\s*'${channel}'`), channel);
+  }
+  assert.deepEqual(new Set(featureChannels.values()), new Set(telemetryFeatures));
+  assert.equal(telemetryFeature('floating:open', {}), 'floating_player');
+  assert.equal(telemetryFeature('floating:open', { inBackground: true }), undefined);
+  assert.equal(telemetryFeature('privacy:setActive'), undefined, 'using Incognito is nobody’s business');
 });
 
 test('stacks drop messages, URLs and local roots while preserving spaced install paths and async frames', () => {

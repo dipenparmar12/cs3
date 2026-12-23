@@ -816,6 +816,15 @@ export interface AnalyticsSink {
   ): void;
 }
 
+/** Told how reading a repository, or installing an extension from it, ended (`telemetry/usageReporter.ts`). */
+export interface SourceObserver {
+  repository(url: string, end: { ms: number; extensions: number; error?: string }): void;
+  installed(
+    target: { internalName: string; repositoryUrl?: string; version?: number; update: boolean },
+    end: { ok: boolean; message?: string; ms: number }
+  ): void;
+}
+
 /**
  * One sentence naming the provider and the cause, for the failure kinds that
  * have a plain-language reading.
@@ -920,6 +929,7 @@ export class PluginManager {
 
   /** Where provider outcomes are counted, when the host supplies a store. */
   private analytics: AnalyticsSink | null = null;
+  private sourceObserver: SourceObserver | null = null;
 
   /** Providers registered by loaded plugins, keyed by provider name. */
   /**
@@ -1303,6 +1313,21 @@ export class PluginManager {
   public async fetchRepository(
     repoUrl: string,
     options: { remember?: boolean } = {}
+  ): Promise<RepositoryFetchResult> {
+    const started = Date.now();
+    try {
+      const result = await this.readRepository(repoUrl, options);
+      this.sourceObserver?.repository(repoUrl, { ms: Date.now() - started, extensions: result.plugins.length });
+      return result;
+    } catch (error) {
+      this.sourceObserver?.repository(repoUrl, { ms: Date.now() - started, extensions: 0, error: describeError(error) });
+      throw error;
+    }
+  }
+
+  private async readRepository(
+    repoUrl: string,
+    options: { remember?: boolean }
   ): Promise<RepositoryFetchResult> {
     // A background refresh of a listing is not the viewer adding a repository.
     const remember = options.remember !== false;
@@ -1994,9 +2019,15 @@ export class PluginManager {
     plugin: SitePlugin,
     repositoryUrl?: string
   ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    const started = Date.now();
+    const update = this.installedPlugins.has(plugin.internalName);
     const downloaded = await this.downloadPluginArtifact(plugin, repositoryUrl);
-    if (!downloaded.ok) return downloaded;
-    return this.installStagedPlugin(downloaded.staged);
+    const outcome = downloaded.ok ? await this.installStagedPlugin(downloaded.staged) : downloaded;
+    this.sourceObserver?.installed(
+      { internalName: plugin.internalName, repositoryUrl, version: plugin.version, update },
+      { ok: outcome.ok, message: outcome.message, ms: Date.now() - started }
+    );
+    return outcome;
   }
 
   /**
@@ -2209,6 +2240,11 @@ export class PluginManager {
    */
   public getInstalledPluginRecords(): Array<PluginData & { meta: SitePlugin }> {
     return [...this.installedPlugins.values()];
+  }
+
+  /** The version on disk, for naming which one an outcome belongs to. */
+  public installedVersion(internalName: string | undefined): number | undefined {
+    return internalName ? this.installedPlugins.get(internalName)?.version : undefined;
   }
 
   /** What an installed extension's repository says about it. */
@@ -2435,6 +2471,10 @@ export class PluginManager {
   public setAnalytics(sink: AnalyticsSink): void {
     this.analytics = sink;
     this.publishProvenance();
+  }
+
+  public setSourceObserver(observer: SourceObserver): void {
+    this.sourceObserver = observer;
   }
 
   /**
