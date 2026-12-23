@@ -88,6 +88,25 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+  # Whether usage analytics will arrive from this build. 1.0.2 shipped with no
+  # relay address and nobody was told; a relay older than the build loses what
+  # is new to it. A warning on the run's page, never a reason to stop a release:
+  # nothing needs this job.
+  analytics-relay:
+    name: Analytics relay
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: node --experimental-strip-types tools/telemetry/check-relay.mjs
+        env:
+          CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL || secrets.CS3_ANALYTICS_URL }}
+
   checks:
     name: Checks (${{ matrix.os }})
     needs: version
