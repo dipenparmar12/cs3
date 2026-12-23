@@ -2,7 +2,7 @@ import React from 'react';
 import {
   BUILTIN_THEME_STYLES,
   DEFAULT_APPEARANCE_PREFERENCES,
-  type AppearancePreferences,
+  type AppearanceChoices,
   type ColorAppearance,
   type MotionPreference,
   type SidebarMode,
@@ -14,10 +14,9 @@ import { Button, ChoiceCards } from '../ui';
 import { SettingGroup, SettingRow } from './SettingRow';
 
 export const AppearanceSettings: React.FC = () => {
-  const { preferences, resolved, persistError, updatePreferences, resetAppearance } = useAppearance();
-  const resetOf = (key: keyof AppearancePreferences) =>
-    preferences[key] !== DEFAULT_APPEARANCE_PREFERENCES[key] &&
-    (() => updatePreferences({ [key]: DEFAULT_APPEARANCE_PREFERENCES[key] }));
+  const { preferences, resolved, persistError, updatePreferences, resetPreference, resetAppearance } = useAppearance();
+  const resetOf = (key: keyof AppearanceChoices) =>
+    preferences[key] !== DEFAULT_APPEARANCE_PREFERENCES[key] && (() => resetPreference(key));
   const isClassic = resolved.style === 'classic';
 
   return (
@@ -134,8 +133,7 @@ export const AppearanceSettings: React.FC = () => {
 
         <SettingRow
           label="Reset to defaults"
-          description="Back to Classic, Dark and an expanded sidebar. Your other settings are not touched."
-
+          description="Back to Modern, light or dark with your system, and an expanded sidebar. Your other settings are not touched."
           keywords="reset appearance theme default"
         >
           <Button size="compact" variant="ambient" onClick={resetAppearance}>

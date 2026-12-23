@@ -606,3 +606,14 @@ test('dynamic directory sync and auto-add settings default to enabled and honour
   assert.equal(syncCalls.length, 2);
   assert.equal(third.addedRepositories, undefined);
 });
+
+test('a check remembers how many repositories did not answer', async () => {
+  const { plugins } = fakePlugins({
+    repositories: ['https://a.test/repo.json', 'https://gone.test/repo.json'],
+    catalogue: { 'https://a.test/repo.json': [] },
+    installed: [],
+  });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  await updater.checkForUpdates();
+  assert.deepEqual(updater.getSettings().lastReach, { repositories: 2, unread: 1 });
+});

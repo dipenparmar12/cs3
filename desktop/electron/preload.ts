@@ -142,10 +142,13 @@ import type { BatchDownloadRequest, BatchProgress } from './cs3/batchDownloader'
 import type {
   AdultStateSnapshot,
   BootstrapProgress,
+  EverythingOffer,
+  EverythingStarted,
   RegionAffectedRepository,
   RegionalPreview,
   RegionState,
 } from './cs3/bootstrap';
+import type { EverythingOptions } from './cs3/everythingPlan.ts';
 import type { TitleOutcome, TitleOutcomeKind } from './cs3/titleOutcomes';
 import type { UserDataResetRequest, UserDataResetResult, UserDataSummary } from '../src/types/userData';
 import type {
@@ -631,8 +634,15 @@ export interface CloudStreamElectronAPI {
   ) => Promise<Envelope & { state: RegionState; affected: RegionAffectedRepository[] }>;
   /** What a selection would install, for onboarding's review. Adds nothing. */
   previewRegions: (selection: string[], options?: { crossRegion?: boolean }) => Promise<Envelope & RegionalPreview>;
-  /** Reads every repository and queues every eligible extension; progress on bootstrap progress. */
-  downloadAllRepositories: () => Promise<Envelope>;
+  /** What "Install everything" would do. Reads every repository's list and adds nothing. */
+  offerEverything: () => Promise<Envelope & { offer?: EverythingOffer }>;
+  onEverythingReading: (callback: (progress: { read: number; total: number }) => void) => () => void;
+  /** Queues it, from the lists the offer was made on; progress is the extension queue's. */
+  installEverything: (
+    options: EverythingOptions
+  ) => Promise<Envelope & Partial<EverythingStarted & { snapshot: ExtensionJobsSnapshot }>>;
+  /** The choices of a run that was stopped or cut short, to go on with. */
+  getUnfinishedEverything: () => Promise<EverythingOptions | null>;
   setAdultMode: (
     mode: 'off' | 'ask' | 'on',
     options?: { blurred?: boolean; doNotAskAgain?: boolean }
@@ -1929,7 +1939,7 @@ export interface CloudStreamElectronAPI {
   getExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
   cancelExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
   cancelQueuedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
-  retryExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
+  retryExtensionJob: (id: string | string[]) => Promise<ExtensionJobsSnapshot>;
   clearFinishedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
   onExtensionJobs: (callback: (snapshot: ExtensionJobsSnapshot) => void) => () => void;
   onExtensionInstallProgress: (
@@ -2471,7 +2481,10 @@ const api: CloudStreamElectronAPI = {
   getRegions: () => ipcRenderer.invoke('regions:get'),
   setRegions: (selection, options) => ipcRenderer.invoke('regions:set', selection, options),
   previewRegions: (selection, options) => ipcRenderer.invoke('regions:preview', selection, options),
-  downloadAllRepositories: () => ipcRenderer.invoke('regions:downloadAll'),
+  offerEverything: () => ipcRenderer.invoke('extension:offerEverything'),
+  onEverythingReading: (callback) => subscribe('extension:everythingReading', callback),
+  installEverything: (options) => ipcRenderer.invoke('extension:installEverything', options),
+  getUnfinishedEverything: () => ipcRenderer.invoke('extension:getUnfinishedEverything'),
   setAdultMode: (mode, options) => ipcRenderer.invoke('extension:setAdultMode', mode, options),
   unlockAdultForSession: (options) =>
     ipcRenderer.invoke('extension:unlockAdultForSession', options),

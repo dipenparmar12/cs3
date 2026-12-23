@@ -16,6 +16,7 @@ import {
   type ExtensionJobsSnapshot,
   type RefusedRequest,
 } from '../../../electron/cs3/extensionJobs';
+import type { EverythingOptions } from '../../../electron/cs3/everythingPlan';
 
 export type { ExtensionJob, ExtensionJobRequest, ExtensionJobsSnapshot, RefusedRequest };
 export { targetOf };
@@ -74,6 +75,14 @@ export function useExtensionJobs() {
     return response?.refused ?? [];
   }, []);
 
+  /** "Install everything", with the viewer's two choices; how much was queued and switched on. */
+  const installEverything = useCallback(async (options: EverythingOptions) => {
+    const started = await window.cloudstream?.installEverything?.(options);
+    if (!started?.ok) throw new Error(started?.error || 'It could not be started.');
+    publish(started.snapshot);
+    return { queued: started.queued ?? 0, switchedOn: started.switchedOn ?? 0 };
+  }, []);
+
   const cancel = useCallback(async (id: string) => {
     publish(await window.cloudstream?.cancelExtensionJob?.(id));
   }, []);
@@ -82,7 +91,7 @@ export function useExtensionJobs() {
     publish(await window.cloudstream?.cancelQueuedExtensionJobs?.(scope));
   }, []);
 
-  const retry = useCallback(async (id: string) => {
+  const retry = useCallback(async (id: string | string[]) => {
     publish(await window.cloudstream?.retryExtensionJob?.(id));
   }, []);
 
@@ -92,7 +101,7 @@ export function useExtensionJobs() {
 
   const jobFor = useCallback((target: string) => jobForTarget(snapshot, target), [snapshot]);
 
-  return { snapshot, jobFor, enqueue, cancel, cancelQueued, retry, clearFinished };
+  return { snapshot, jobFor, enqueue, installEverything, cancel, cancelQueued, retry, clearFinished };
 }
 
 /**
@@ -120,10 +129,11 @@ export function useOnJobsSettled(snapshot: ExtensionJobsSnapshot, onSettled: () 
     const fresh = [...finished].some((id) => !seen.current!.has(id));
     seen.current = finished;
     if (!fresh || timer.current) return;
+    // With a thousand on the way, something settles all the time: re-read every few seconds, not twice a second.
     timer.current = setTimeout(() => {
       timer.current = null;
       callback.current();
-    }, 400);
+    }, snapshot.queued > 50 ? 5000 : 400);
   }, [snapshot]);
 
   useEffect(

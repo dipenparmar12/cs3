@@ -25,9 +25,18 @@ import {
   type DefaultOffPlatform,
 } from '../../src/utils/defaultOff.ts';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from '../officialRepositories';
+import { canonicalRepoAddress, repositoryIdentity } from './newRepositories.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { evaluateAdultSessionState } from '../../src/utils/adultContent.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
+import {
+  isPicked,
+  planEverything,
+  previewOf,
+  type EverythingOptions,
+  type EverythingPlan,
+  type EverythingPreview,
+} from './everythingPlan.ts';
 
 /**
  * Makes a fresh install work without the user configuring anything.
@@ -137,6 +146,16 @@ const READ_CONCURRENCY = 6;
 /** A listing read this recently is good enough for the onboarding review. */
 const PREVIEW_LISTING_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * "Install everything" shows what it has once no repository has answered for
+ * this long. A dead host is tried at several addresses and can take a minute;
+ * the seventy that answered are not held up for it.
+ */
+const PREVIEW_STALL_MS = 10_000;
+
+/** The choices of an "Install everything" that has not finished, so it can go on after a restart. */
+const KEY_EVERYTHING = 'cs3_install_everything';
+
 export interface BootstrapProgress {
   /** `needs-regions`: nothing is installed until the viewer has said where their content is from. */
   phase: 'idle' | 'needs-regions' | 'running' | 'done';
@@ -194,15 +213,31 @@ export interface RegionalCustomisation {
   exclude?: string[];
 }
 
-/** What "download everything" set going. */
-export interface DownloadAllSummary {
+/** One download of "Install everything", as it goes on the queue. */
+export interface EverythingInstall {
+  plugin: SitePlugin;
+  repositoryUrl: string;
+  /** The viewer included it although it was held back: switched on once it has arrived. */
+  switchOn: boolean;
+  /** Skipped if adult content has been turned off by the time it starts. */
+  adult: boolean;
+}
+
+/** What "Install everything" can be asked for right now. */
+export interface EverythingOffer extends EverythingPreview {
   repositories: number;
+  /** Repositories the viewer turned off or removed, which including them brings back. */
+  excludedRepositories: number;
+  /** Repositories that could not be read just now; their extensions are missing from the counts. */
   unread: string[];
+  /** Setup is still installing the first extensions, so nothing else can start. */
+  settingUp: boolean;
+}
+
+export interface EverythingStarted {
   queued: number;
-  /** Installed but switched off: outside the viewer's languages. */
-  queuedOff: number;
-  defaultOff: number;
-  alreadyInstalled: number;
+  /** Installed already and switched on again. */
+  switchedOn: number;
 }
 
 /** How bootstrap reaches the stored listings and the install queue (`main.ts`). */
@@ -210,8 +245,15 @@ export interface BootstrapServices {
   peekListing(url: string): { value: RepositoryFetchResult; fetchedAt: number } | null;
   putListing(url: string, value: RepositoryFetchResult): void;
   /** Queues installs on the extensions screen's background queue (`extensionJobs.ts`). */
-  enqueueInstalls(items: Array<{ plugin: SitePlugin; repositoryUrl: string }>): void;
+  enqueueInstalls(items: EverythingInstall[]): void;
+  /** Every repository the Extensions screen offers, the community directory's included. */
+  catalogue?(): OfficialRepository[];
+  /** Download size as the repository gives it. */
+  sizeOf?(plugin: SitePlugin): number | undefined;
 }
+
+type ReadTarget = Pick<OfficialRepository, 'name' | 'rawRepoUrl' | 'adult'>;
+type Lists = Map<string, RepositoryFetchResult | Error>;
 
 export interface RegionState {
   selected: RegionId[];
@@ -729,10 +771,10 @@ export class BootstrapService {
    * preview, which the viewer may cancel).
    */
   private async readRepositories(
-    repos: OfficialRepository[],
-    options: { remember: boolean; maxAgeMs?: number; onRead?: () => void }
-  ): Promise<Map<string, RepositoryFetchResult | Error>> {
-    const results = new Map<string, RepositoryFetchResult | Error>();
+    repos: ReadTarget[],
+    options: { remember: boolean; maxAgeMs?: number; onRead?: () => void },
+    results: Lists = new Map()
+  ): Promise<Lists> {
     let next = 0;
     const worker = async (): Promise<void> => {
       while (next < repos.length) {
@@ -961,31 +1003,15 @@ export class BootstrapService {
   }
 
   /**
-   * Queues "download everything" behind any run in flight, so two never read
-   * and install over each other. Progress arrives on the bootstrap channel.
-   */
-  public requestDownloadAll(): void {
-    if (this.storedRegions() === null) throw new Error('Choose your regions first.');
-    this.pendingDownloadAll = true;
-    this.launch();
-  }
-
-  /**
-   * "Download everything": every catalogue repository's list is read and
-   * stored, and every eligible extension in them is queued for install on the
-   * extensions screen's background queue — the same queue, concurrency and
-   * retry as any install there.
+   * Setup's "download everything": every catalogue repository's list is read
+   * and stored, and every eligible extension in them is queued on the
+   * extensions screen's background queue, as "Install everything" does with
+   * nothing extra ticked. Progress of the reading is setup's own.
    *
-   * Eligible means not already installed, not marked down, not adult-only, not
-   * left out by the viewer (switched off, uninstalled, excluded from bulk
-   * installs) and not a video platform they have not turned on. Repository
-   * availability, installation and activation stay separate: an extension
-   * outside the viewer's languages is installed **switched off**, so turning it
-   * on later costs a click and no download.
+   * What the viewer excluded is not even read, and adult extensions are never
+   * part of it: nobody has asked for them here.
    */
-  private async downloadEverything(): Promise<DownloadAllSummary> {
-    const regions = this.storedRegions() ?? suggestRegions(this.locale);
-    const wantedSet = wantedLanguageSet(regions);
+  private async downloadEverything(): Promise<EverythingStarted> {
     const allowAdult = this.isAdultAllowed();
     const repos = OFFICIAL_REPOSITORIES.filter(
       (repo) =>
@@ -1009,59 +1035,225 @@ export class BootstrapService {
         this.emit();
       },
     });
-
-    const installed = new Set(this.plugins.getInstalledPlugins().map((plugin) => plugin.internalName));
-    const seen = new Set<string>();
-    const items: Array<{ plugin: SitePlugin; repositoryUrl: string }> = [];
-    const off: string[] = [];
-    const summary: DownloadAllSummary = {
-      repositories: 0,
-      unread: [],
-      queued: 0,
-      queuedOff: 0,
-      defaultOff: 0,
-      alreadyInstalled: 0,
-    };
-    for (const repo of repos) {
-      const listed = lists.get(repo.rawRepoUrl);
-      if (!listed || listed instanceof Error) {
-        summary.unread.push(repo.name);
-        continue;
-      }
-      summary.repositories += 1;
-      if (repo.adult) continue; // added when allowed, never installed from
-      for (const plugin of listed.plugins) {
-        if (!plugin?.internalName || !plugin.url || seen.has(plugin.internalName)) continue;
-        seen.add(plugin.internalName);
-        if (installed.has(plugin.internalName)) {
-          summary.alreadyInstalled += 1;
-          continue;
-        }
-        if (Number(plugin.status) === 0 || isAdultPlugin(plugin)) continue;
-        const why = this.plugins.exclusionOf(plugin, listed.repositoryUrl);
-        if (why === 'video-platform') summary.defaultOff += 1;
-        if (why && why !== 'language') continue;
-        items.push({ plugin, repositoryUrl: listed.repositoryUrl });
-        if (wantedSet && !speaksAny(plugin.language, wantedSet)) off.push(plugin.internalName);
-      }
-    }
-    // Off before queued, so none of them answers a search in the meantime.
-    if (off.length > 0) this.plugins.setOffForLanguage(off);
-    if (items.length > 0) this.services?.enqueueInstalls(items);
-    summary.queued = items.length;
-    summary.queuedOff = off.length;
+    const started = this.queueEverything(this.planFrom(repos, lists, false), {});
 
     this.progress = {
       ...this.progress,
       repositoriesRead: undefined,
       repositoriesTotal: undefined,
-      queued: items.length,
+      queued: started.queued,
       message:
-        items.length > 0
-          ? `${items.length} extension${items.length === 1 ? '' : 's'} queued in Extensions`
+        started.queued > 0
+          ? `${started.queued} extension${started.queued === 1 ? '' : 's'} queued in Extensions`
           : 'Every repository is up to date',
     };
     this.emit();
-    return summary;
+    return started;
+  }
+
+  // --- install everything ----------------------------------------------------
+
+  /** Being read, and what the dialog last showed the sums of; only the second is ever installed. */
+  private everythingLists: Lists = new Map();
+  private everythingShown: Lists = new Map();
+  private everythingReading: Promise<Lists> | null = null;
+  private everythingWaiting = new Set<() => void>();
+  private onEverythingRead: ((read: number, total: number) => void) | null = null;
+  /** Stopped in this session; one cut short by closing the app is in the datastore. */
+  private stoppedEverything: EverythingOptions | null = null;
+
+  /** Every repository on the Extensions screen: the catalogue, and the ones the viewer added. */
+  private everythingTargets(): ReadTarget[] {
+    const allowAdult = this.isAdultAllowed();
+    const catalogue = (this.services?.catalogue?.() ?? OFFICIAL_REPOSITORIES).filter(
+      (repo) => repo.verified !== false && (!repo.adult || allowAdult)
+    );
+    const known = new Set(
+      [...OFFICIAL_REPOSITORIES, ...catalogue].flatMap((repo) => [
+        canonicalRepoAddress(repo.rawRepoUrl),
+        repositoryIdentity(repo.rawRepoUrl),
+      ])
+    );
+    const own = this.plugins
+      .getInstalledRepositories()
+      .filter((url) => !known.has(canonicalRepoAddress(url)) && !known.has(repositoryIdentity(url)))
+      .map((url) => ({ name: url, rawRepoUrl: url }));
+    return [...[...catalogue].sort((a, b) => Number(b.bundled === true) - Number(a.bundled === true)), ...own];
+  }
+
+  /** The plan for these lists, against what is installed and excluded now. */
+  private planFrom(targets: ReadTarget[], lists: Lists, adultAllowed: boolean): EverythingPlan {
+    const wanted = wantedLanguageSet(this.storedRegions() ?? suggestRegions(this.locale));
+    const allowed = new Set(this.plugins.getDefaultOffAllowed());
+    return planEverything({
+      repositories: targets.flatMap((target) => {
+        const listed = lists.get(target.rawRepoUrl);
+        return listed && !(listed instanceof Error)
+          ? [{ repositoryUrl: listed.repositoryUrl, adult: target.adult, plugins: listed.plugins }]
+          : [];
+      }),
+      installed: new Map(
+        this.plugins
+          .getInstalledPluginRecords()
+          .map(({ internalName, meta }) => [
+            internalName,
+            { plugin: meta, repositoryUrl: this.plugins.repositoryIdOf(internalName) },
+          ])
+      ),
+      isRepositoryExcluded: (url) => this.plugins.repositoryExclusion(url) !== null,
+      // No repository, so the answer is about the extension alone.
+      exclusionOf: (plugin) => this.plugins.exclusionOf(plugin, ''),
+      isHeldOff: (plugin) => extensionHeldOff(plugin, allowed),
+      isAdult: isAdultPlugin,
+      adultAllowed,
+      isWanted: (plugin) => !wanted || speaksAny(plugin.language, wanted),
+      sizeOf: (plugin) => this.services?.sizeOf?.(plugin),
+    });
+  }
+
+  /**
+   * What "Install everything" would do, for its dialog. Reads every list that
+   * is not fresh and adds nothing. Asked again while it is still reading, it
+   * waits for the same reading rather than starting another.
+   */
+  public async offerEverything(onRead?: (read: number, total: number) => void): Promise<EverythingOffer> {
+    const targets = this.everythingTargets();
+    this.onEverythingRead = onRead ?? null;
+    let stalled: ReturnType<typeof setTimeout> | undefined;
+    let giveUp: () => void = () => {};
+    const quiet = new Promise<void>((resolve) => (giveUp = resolve));
+    const waitOn = () => {
+      clearTimeout(stalled);
+      stalled = setTimeout(giveUp, PREVIEW_STALL_MS);
+    };
+    this.everythingWaiting.add(waitOn);
+    waitOn();
+    if (!this.everythingReading) {
+      const lists: Lists = new Map();
+      this.everythingLists = lists;
+      this.everythingReading = this.readRepositories(
+        targets,
+        {
+          remember: false,
+          maxAgeMs: PREVIEW_LISTING_MAX_AGE_MS,
+          onRead: () => {
+            this.onEverythingRead?.(lists.size, targets.length);
+            for (const waiting of this.everythingWaiting) waiting();
+          },
+        },
+        lists
+      ).finally(() => {
+        this.everythingReading = null;
+      });
+    }
+    await Promise.race([this.everythingReading, quiet]);
+    clearTimeout(stalled);
+    this.everythingWaiting.delete(waitOn);
+
+    const lists: Lists = new Map(this.everythingLists);
+    this.everythingShown = lists;
+    const read = targets.filter((target) => isRead(lists.get(target.rawRepoUrl)));
+    return {
+      ...previewOf(this.planFrom(targets, lists, this.isAdultAllowed())),
+      repositories: read.length,
+      excludedRepositories: read.filter((target) => this.isTargetExcluded(target, lists)).length,
+      unread: targets.filter((target) => !read.includes(target)).map((target) => target.name),
+      settingUp: this.running !== null,
+    };
+  }
+
+  /**
+   * Starts it, from the lists the dialog has just shown.
+   *
+   * An excluded repository is brought back and an installed extension switched
+   * on at once. One that has to be downloaded first keeps its exclusion until
+   * it has arrived (`installAndSwitchOn`), so stopping halfway leaves the rest
+   * exactly as the viewer had it.
+   */
+  public installEverything(options: EverythingOptions): EverythingStarted {
+    if (this.running) throw new Error('Your first extensions are still being installed. Try again when they have finished.');
+    const targets = this.everythingTargets();
+    const lists = this.everythingShown;
+    const plan = this.planFrom(targets, lists, this.isAdultAllowed());
+
+    const back = targets.filter((target) => this.isTargetExcluded(target, lists));
+    const kept = options.includeExcluded ? targets : targets.filter((target) => !back.includes(target));
+    this.plugins.keepRepositories(
+      kept.flatMap((target) => {
+        const listed = lists.get(target.rawRepoUrl);
+        return isRead(listed) && listed.plugins.length > 0 ? [{ asked: target.rawRepoUrl, url: listed.repositoryUrl }] : [];
+      })
+    );
+    if (options.includeExcluded) {
+      const off = new Set(this.plugins.getDisabledRepositories());
+      const repositories = [
+        ...back.flatMap((target) => {
+          const listed = lists.get(target.rawRepoUrl);
+          return isRead(listed) ? [target.rawRepoUrl, listed.repositoryUrl] : [target.rawRepoUrl];
+        }),
+        ...this.plugins
+          .getInstalledPluginRecords()
+          .map((record) => this.plugins.repositoryIdOf(record.internalName)),
+      ].filter((url) => off.has(url));
+      if (repositories.length > 0) this.plugins.setRepositoriesEnabled([...new Set(repositories)], true);
+    }
+    return this.queueEverything(plan, options);
+  }
+
+  /** Off before queued, so none of them answers a search in the meantime. */
+  private queueEverything(plan: EverythingPlan, options: EverythingOptions): EverythingStarted {
+    const switchOn = plan.switchedOff.filter((entry) => isPicked(entry, options));
+    const platforms = switchOn.filter((entry) => entry.platform).map((entry) => allowedExtensionKey(entry.internalName));
+    const own = switchOn
+      .filter((entry) => !entry.platform && this.plugins.exclusionOf(entry, '') === 'off')
+      .map((entry) => entry.internalName);
+    if (platforms.length > 0) this.plugins.setDefaultOffAllowed(platforms, true);
+    if (own.length > 0) this.plugins.setExtensionsEnabled(own, true);
+
+    const entries = plan.entries.filter((entry) => isPicked(entry, options));
+    const off = entries.filter((entry) => entry.off).map((entry) => entry.plugin.internalName);
+    if (off.length > 0) this.plugins.setOffForLanguage(off);
+    this.stoppedEverything = null;
+    if (entries.length > 0) {
+      this.datastore.setObject(KEY_EVERYTHING, {
+        includeExcluded: options.includeExcluded === true,
+        includeVideoPlatforms: options.includeVideoPlatforms === true,
+      });
+      this.services?.enqueueInstalls(
+        entries.map(({ plugin, repositoryUrl, switchOn: held, adult }) => ({ plugin, repositoryUrl, switchOn: held, adult }))
+      );
+    }
+    return { queued: entries.length, switchedOn: switchOn.length };
+  }
+
+  /**
+   * The last job has ended. One that was stopped can be gone on with while the
+   * app is open; trying a failed one again afterwards does not change that.
+   */
+  public everythingEnded(stopped: boolean): void {
+    if (stopped) this.stoppedEverything = this.unfinishedEverything();
+    this.datastore.setObject(KEY_EVERYTHING, null);
+  }
+
+  /** The viewer does not want to go on with it. */
+  public forgetEverything(): void {
+    this.stoppedEverything = null;
+    this.datastore.setObject(KEY_EVERYTHING, null);
+  }
+
+  /** The choices of a run that was stopped, or cut short by closing the app. */
+  public unfinishedEverything(): EverythingOptions | null {
+    return this.stoppedEverything ?? this.datastore.getObject<EverythingOptions | null>(KEY_EVERYTHING, null);
+  }
+
+  private isTargetExcluded(target: ReadTarget, lists: Lists): boolean {
+    const listed = lists.get(target.rawRepoUrl);
+    return (
+      this.plugins.repositoryExclusion(target.rawRepoUrl) !== null ||
+      (isRead(listed) && this.plugins.repositoryExclusion(listed.repositoryUrl) !== null)
+    );
   }
 }
+
+const isRead = (listed: RepositoryFetchResult | Error | undefined): listed is RepositoryFetchResult =>
+  listed !== undefined && !(listed instanceof Error);
