@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `19:35` **fix(backup)** : Restarting right after a restore no longer loses the extensions still being installed (1 of 65 was left in the packaged app). What waits is stored and gone on with at the next launch (`backup/restoredExtensions.ts`).
 - `19:15` **fix(ci)** : A release run says what is not set up (usage analytics, crash reports) as a warning and a note on its page; the *Analytics relay* job no longer shows as failed. Beta run 13 stopped because GitHub had no macOS runner, not because of the relay.
 - `18:10` **fix(backup)** : a restored theme shows at once, and moving the sidebar before a restart no longer writes the old one over it.
 - `18:09` **fix(player)** : `C` and Minimise work at any time, not only once the film plays: the corner player shows the poster and what is going on (finding, starting, buffering, failed), and the film starts there.

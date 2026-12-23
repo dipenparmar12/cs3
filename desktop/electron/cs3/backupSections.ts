@@ -627,13 +627,15 @@ function extensionsSection(deps: BackupSectionDeps): BackupSection {
  * a download and a DEX translation each. What cannot be found is reported by
  * name; nothing here fails the restore.
  */
-async function restoreExtensions(
-  deps: BackupSectionDeps,
+export async function restoreExtensions(
+  deps: Pick<BackupSectionDeps, 'plugins' | 'enqueueExtensionJobs' | 'isAdultAllowed'>,
   rows: KnownPluginRow[]
-): Promise<{ failed: RestoreFailure[]; notes: string[]; unchanged: number }> {
+): Promise<{ failed: RestoreFailure[]; notes: string[]; unchanged: number; unanswered: KnownPluginRow[] }> {
   const installed = new Map(deps.plugins.getInstalledPlugins().map((plugin) => [plugin.internalName, plugin]));
   const failed: RestoreFailure[] = [];
   const jobs: ExtensionJobRequest[] = [];
+  /** Those whose repository did not answer: it may at the next launch. */
+  const unanswered: KnownPluginRow[] = [];
   let unchanged = 0;
 
   // Known first, so a saved `cs3ext://` page can name what to install even if
@@ -667,6 +669,7 @@ async function restoreExtensions(
       } catch (error) {
         const reason = `Its repository could not be reached (${describeError(error)}).`;
         for (const row of list) failed.push({ label: row.name || row.internalName, reason });
+        unanswered.push(...list);
         return;
       }
       const byName = new Map(offered.map((plugin) => [plugin.internalName, plugin]));
@@ -685,9 +688,9 @@ async function restoreExtensions(
 
   if (jobs.length) deps.enqueueExtensionJobs(jobs);
   const notes = jobs.length
-    ? [`${jobs.length} extension${jobs.length === 1 ? ' is' : 's are'} being installed or updated in the background.`]
+    ? [`${jobs.length} extension${jobs.length === 1 ? ' is' : 's are'} being installed or updated in the background. A restart does not stop that.`]
     : [];
-  return { failed, notes, unchanged };
+  return { failed, notes, unchanged, unanswered };
 }
 
 const MARKS: ExtensionMark[] = ['uninstalled', 'leftOut', 'offForLanguage', 'allowed'];
