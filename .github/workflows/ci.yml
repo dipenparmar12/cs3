@@ -1,47 +1,66 @@
-# Checks run only when a tag is created (or manually via workflow_dispatch).
-# Branch pushes and pull requests do not trigger checks to conserve GitHub Actions quota.
-# Packaging and the slow suites run in the release workflow.
-
+# TEMPORARY, scratch branch only: builds the real package and walks through it as
+# a viewer would, on Windows and Linux. Publishes nothing.
 name: CI
-
 on:
-  push:
-    tags:
-      - 'v*'
-      - '[0-9]+.[0-9]+.[0-9]+*'
   workflow_dispatch:
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-# Checks only read the repository (audit SEC-08).
 permissions:
   contents: read
-
 jobs:
-  checks:
-    name: Checks (${{ matrix.os }})
+  walk:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        os: [windows-latest, ubuntu-22.04]
+        mode: [fresh, update]
+    name: Walk ${{ matrix.os }} ${{ matrix.mode }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
+    env:
+      VERSION: 1.1.0-beta.20261223.1
+      # fresh: a build with no relay. update: one whose relay never answers.
+      CS3_ANALYTICS_URL: ${{ matrix.mode == 'update' && 'https://relay.example/exec' || '' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with:
-          node-version: '22'
+        with: { node-version: '22' }
       - uses: oven-sh/setup-bun@v2
-      - name: Install dependencies
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends
+          fakeroot dpkg libarchive-tools xz-utils
+          xvfb xauth libgtk-3-0 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libnotify4
+          libgbm1 libasound2 libdrm2 libxkbcommon0 xdg-utils
+      - uses: actions/cache@v5
+        with:
+          path: .cache/media-runtime
+          key: media-${{ runner.os == 'Windows' && 'windows-x64' || 'linux-x64' }}-${{ hashFiles('tools/package/build-media-runtime.mjs') }}
+      - run: bun install --frozen-lockfile
         working-directory: desktop
-        run: bun install --frozen-lockfile
-      - name: Typecheck (tsc -b)
-        working-directory: desktop
-        run: ./node_modules/.bin/tsc -b
-      - name: Unit tests
-        working-directory: desktop
-        run: bun run test --fast
+      - name: Build
+        run: node tools/package/build-installer.mjs --fast --quick --arch x64 --version "$VERSION"
+      - run: ls desktop/release desktop/media-runtime; cd tools/walk && npm init -y >/dev/null && npm install --no-save --ignore-scripts playwright-core
+      - name: The version people have
+        if: matrix.mode == 'update'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir old && cd old
+          if [ "$RUNNER_OS" = Windows ]; then
+            gh release download v1.0.3 --repo "$GITHUB_REPOSITORY" --pattern '*windows-x64-installer.exe'
+            powershell -Command "Start-Process -Wait -FilePath (Get-Item *.exe).FullName -ArgumentList '/S','/D=C:\cs3old'"; ls /c/cs3old
+          else
+            gh release download v1.0.3 --repo "$GITHUB_REPOSITORY" --pattern '*linux-x64.deb'; dpkg-deb -x ./*.deb root; ls root/opt
+          fi
+      - name: Walk
+        env: { PRINT_SHOTS: '1' }
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            node tools/walk/walk.mjs ${{ matrix.mode }} "$PWD/desktop/release/win-unpacked/CloudStream 3 Desktop.exe" 'C:\cs3old\CloudStream 3 Desktop.exe' "$(cygpath -w "$PWD/desktop/media-runtime/ffmpeg.exe")"
+          else
+            xvfb-run -a -s '-screen 0 1440x900x24' node tools/walk/walk.mjs ${{ matrix.mode }} "$PWD/desktop/release/linux-unpacked/cloudstream3-desktop" "$PWD/old/root/opt/CloudStream 3 Desktop/cloudstream3-desktop" "$PWD/desktop/media-runtime/ffmpeg"
+          fi
