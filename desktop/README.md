@@ -27,7 +27,7 @@ Run all commands from within `desktop/`:
 | `bun run test` | Run all test suites (or `bun run test <alias/filter...>` for single/selected suites) |
 | `bun run test:electron` | Alias for `bun run test` (runs test suite runner) |
 | `bun run test --fast` | Run all unit test suites in ~5s (skips slow ffmpeg/mpv integration suites) |
-| `bun run test --list` | List all 42 available test suites and their aliases |
+| `bun run test --list` | List all test suites and their aliases |
 | `bun run test media` | Run codec decision engine & webview tests |
 | `bun run test pipeline` | Run full media transcode pipeline tests (requires FFmpeg) |
 | `bun run test cache` | Run source-cache expiry and invalidation tests |
@@ -47,7 +47,10 @@ Run all commands from within `desktop/`:
   - `cs3/`: JVM sidecar supervision, plugin management, and title enrichment
   - `torrent/`: WebTorrent streaming engine and indexer integration
   - `datastore.ts`: Android-compatible SharedPreferences JSON persistence
+  - `cs3/`: extensions, backup and reset, extension jobs and updates, live channels
+  - `telemetry/`: opt-in diagnostics and usage analytics
+  - `profiles/`, `storage/`: per-profile data and app reset
 - [`src/`](./src/): React 19 Renderer application
-  - `views/`: Home, Search, Detail, Library, History, Settings
-  - `components/`: Video player, extensions manager, search scope picker, download center
+  - `views/`: Home, Search, Detail, Library, History, Live, OTT platform, Torrent, Settings
+  - `components/`: video player, Extensions screen, Live TV and radio, search and source scope, settings, backup and reset, download center, regions and onboarding
   - `types/`: Shared IPC and domain type definitions
