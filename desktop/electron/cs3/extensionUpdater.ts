@@ -169,6 +169,11 @@ export interface UpdateSettings {
   lastAutoCheckAt?: number;
   lastResult?: { updateCount: number; installed: number; failed: number };
   /**
+   * How many repositories the last check asked, and how many did not answer.
+   * Without it a check made offline read as "everything is up to date".
+   */
+  lastReach?: { repositories: number; unread: number };
+  /**
    * Which of the choices a person actually made.
    *
    * `saveSettings` persisted the whole merged object on every bookkeeping
@@ -499,6 +504,7 @@ export class ExtensionUpdater {
       lastCheckedAt: stored?.lastCheckedAt ?? 0,
       lastAutoCheckAt: stored?.lastAutoCheckAt ?? 0,
       lastResult: stored?.lastResult,
+      lastReach: stored?.lastReach,
       chosen,
     };
   }
@@ -540,7 +546,7 @@ export class ExtensionUpdater {
   }
 
   /** Bookkeeping — when a check ran, what an update pass did. Never re-arms. */
-  private record(patch: Pick<Partial<UpdateSettings>, 'lastCheckedAt' | 'lastAutoCheckAt' | 'lastResult'>): void {
+  private record(patch: Pick<Partial<UpdateSettings>, 'lastCheckedAt' | 'lastAutoCheckAt' | 'lastResult' | 'lastReach'>): void {
     const stored = this.datastore.getObject<Partial<UpdateSettings>>(SETTINGS_KEY, {});
     this.datastore.setObject(SETTINGS_KEY, { ...stored, ...patch });
   }
@@ -951,7 +957,10 @@ export class ExtensionUpdater {
     };
 
     this.datastore.setObject(CACHED_UPDATES_KEY, updates);
-    this.record({ lastCheckedAt: result.checkedAt });
+    this.record({
+      lastCheckedAt: result.checkedAt,
+      lastReach: { repositories: repoUrls.length, unread: fetched.filter((outcome) => outcome.status === 'rejected').length },
+    });
     logger.info('extension_update_check', {
       repositories: repoUrls.length,
       unreachable: warnings.length,
