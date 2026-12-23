@@ -80,6 +80,7 @@ import {
   type InstalledListView,
 } from './drilldownModel';
 import { profileStorage } from '../../utils/profileStorage';
+import { backupClient } from '../../utils/backupClient';
 import { NO_UPDATE_COUNTS, settleUpdateCounts, type UpdateCounts } from './updateCounts';
 import { EntityInspector } from './EntityInspector';
 import { allowedExtensionKey, allowedProviderKey } from '../../utils/defaultOff';
@@ -768,17 +769,12 @@ export const ExtensionsScreen: React.FC<{
     inspectedTarget?.kind === 'provider' ? 'Source' : inspectedTarget?.kind === 'extension' ? 'Extension' : 'Repository';
 
   const exportExtensionsConfig = useCallback(async () => {
-    const api = window.cloudstream;
-    if (!api?.exportUserData) return;
     setExportNotice(null);
     try {
-      const result = await api.exportUserData([
-        'repositories',
-        'extensions',
-        'extensionSwitches',
-        'providerPreferences',
-      ]);
-      if (result.cancelled) return;
+      const result = await backupClient.save({
+        only: ['repositories', 'extensions', 'extensionSwitches', 'providerPreferences'],
+      });
+      if (!result || result.cancelled) return;
       if (!result.ok) {
         setExportNotice(result.error ?? 'Could not export extensions config.');
         return;

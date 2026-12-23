@@ -7,9 +7,25 @@ import renderer from 'vite-plugin-electron-renderer';
 import electronBin from 'electron';
 
 import pkg from './package.json' with { type: 'json' };
+import { RESTART_EXIT_CODE } from './electron/restart';
 import { sourceLocator } from './vite-plugins/sourceLocator';
 
 let electronProcess: ChildProcess | null = null;
+
+/**
+ * The plugin ends the dev server when the app quits. The app asks to be started
+ * again instead (a reset, "Restart now") by leaving with an agreed exit code;
+ * it cannot start itself, because the page comes from this server.
+ */
+function restartWhenAsked(start: () => Promise<void>) {
+  const app = (process as { electronApp?: ChildProcess }).electronApp;
+  if (!app) return;
+  app.removeListener('exit', process.exit);
+  app.once('exit', (code) => {
+    if (code !== RESTART_EXIT_CODE) process.exit(code ?? 0);
+    void start().then(() => restartWhenAsked(start));
+  });
+}
 
 function sampleRate(value: string | undefined, fallback: number) {
   const rate = value?.trim() ? Number(value) : NaN;
@@ -100,6 +116,7 @@ export default defineConfig({
           for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
               await options.startup();
+              restartWhenAsked(() => options.startup());
               return;
             } catch (err) {
               console.warn(

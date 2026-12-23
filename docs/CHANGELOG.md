@@ -6,6 +6,15 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `17:52` **feat(onboarding)** : The first run has a second page: Live TV and radio on or off, Stable or Beta updates, then tools and optional content. "Restore a backup" stands on the first page, and a backup found on this computer is offered at its top.
+- `17:52` **feat(ui)** : `Dialog` takes a `step`, so one with several pages turns them without opening again.
+- `17:46` **feat(settings)** : Back up and Restore open as dialogs. Restore lists the backups on this computer, asks Merge or Replace, and shows what changes, with names, before anything does; settings that differ are one question, and what you removed can be brought back.
+- `17:40` **feat(settings)** : Reset the app (Settings → Storage): back to the first start, after a backup of every profile. Downloads and backups stay; a reset cut off at any step ends as it was or fresh, never in between.
+- `17:40` **fix(app)** : Restart now closes in the usual order, so what a restore just wrote is on disk; it also works for the portable build, the AppImage and `bun run dev`.
+- `17:32` **feat(backup)** : a merge brings two copies of a record together instead of choosing one: addresses, notes, favourites, playlists, set-ups and thumbs of both are kept, and the same backup merged twice changes nothing. [Spec](./roadmap/2026-12-23-reset-restore-and-first-run.md)
+- `17:32` **feat(backup)** : what you removed on purpose after a backup was made is not brought back by it; a restore cut off half way is found again and can be finished or undone.
+- `17:32` **feat(backup)** : theme, table columns, folded sections, thumbs and "do not share" are in a backup; another computer's queue and measurements no longer are. Server keys can be left out.
+- `17:32` **fix(backup)** : Undo belongs to the profile the restore was made in; before, it could replace another person's library.
 - `16:44` **feat(live)** : TV and radio load as you scroll, to the last channel, also with both on the screen; country, language, category and source take several choices, and the countries start from your region. [Spec](./roadmap/2026-12-23-live-tv-scroll-search-regions.md)
 - `16:35` **feat(live)** : channels of installed extensions name their platform, have a row of platforms over the list, and are no longer hidden by a country.
 - `16:35` **feat(live)** : one search: the box at the top finds channels and stations on the Live screen (TV & radio, TV, Radio), and has TV channels and Radio chips elsewhere.

@@ -65,7 +65,7 @@ const KEY = 'cs3_title_visits';
  * rather than a page. Someone browsing for a year should not watch the dimming
  * fall off the front of their history.
  */
-const MAX_VISITS = 4_000;
+export const MAX_VISITS = 4_000;
 
 /**
  * How long a visit is worth remembering.

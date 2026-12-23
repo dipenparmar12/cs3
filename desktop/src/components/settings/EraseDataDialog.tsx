@@ -99,8 +99,8 @@ export const EraseDataDialog: React.FC<{ onClose: () => void }> = ({ onClose }) 
           )}
           {done.backupPath && (
             <p className="erase-data__note">
-              A copy was saved first. To bring it back, open Settings → Storage → Restore from a backup and choose{' '}
-              <code>{done.backupPath}</code>.
+              A copy was saved first. To bring it back, open Settings → Storage → Restore a backup and choose the one
+              “Before erasing data”.
             </p>
           )}
           <p className="erase-data__note">The app reloads so every screen starts fresh.</p>

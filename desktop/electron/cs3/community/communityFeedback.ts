@@ -111,6 +111,14 @@ export interface RateInput {
   content?: CommunityContentKind;
 }
 
+/** One thumb: which provider, a scrambled mark for the title, and when. */
+export interface VoteRecord {
+  provider: string;
+  key: string;
+  vote: 'up' | 'down';
+  at: number;
+}
+
 export class CommunityFeedback {
   private readonly options: CommunityFeedbackOptions;
   private readonly file: string;
@@ -396,6 +404,36 @@ export class CommunityFeedback {
     this.log.delete(provider);
     this.scheduleWrite();
     return this.standing(provider);
+  }
+
+  /** Every thumb given to a title, for a backup; one without a title cannot be told apart. */
+  public exportVotes(): { salt: string; votes: VoteRecord[] } {
+    const votes = [...this.log].flatMap(([provider, entries]) =>
+      entries.filter((entry) => entry.key).map((entry) => ({ provider, ...entry }))
+    );
+    return { salt: this.salt, votes };
+  }
+
+  /** The marks a backup's thumbs were made with; taken over only while there are none here. */
+  public adoptMarks(salt: string): void {
+    if (this.log.size > 0 || typeof salt !== 'string' || salt.length < 16) return;
+    this.salt = salt;
+    this.scheduleWrite();
+  }
+
+  /** Stores the thumbs a backup restore decided on. Nothing is shared by this. */
+  public restoreVotes(votes: VoteRecord[]): void {
+    for (const [provider, entries] of [...this.log]) {
+      const untitled = entries.filter((entry) => !entry.key);
+      if (untitled.length) this.log.set(provider, untitled);
+      else this.log.delete(provider);
+    }
+    this.rated.clear();
+    for (const { provider, key, vote, at } of [...votes].sort((a, b) => a.at - b.at)) {
+      this.appendVote(provider, key, vote, at);
+      this.rated.set(key, { vote, at });
+    }
+    this.scheduleWrite();
   }
 
   private appendVote(provider: string, key: string, vote: 'up' | 'down', at = this.now()): void {
