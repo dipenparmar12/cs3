@@ -132,7 +132,9 @@ import {
   type ToolCapabilities,
 } from './media/toolCapabilities';
 import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
-import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
+import { analyticsInterval, Telemetry, telemetryFeature, telemetryOperation } from './telemetry/telemetry.ts';
+import { createSourceNamer } from './telemetry/sourceNames.ts';
+import { UsageReporter } from './telemetry/usageReporter.ts';
 import { rendererFailures } from '../src/types/telemetry.ts';
 import {
   detectExtensionPicky,
@@ -409,6 +411,8 @@ function errorMeta(error: unknown, channel?: string) {
       }
       return runAsProfile(activeProfileId(), () => {
         const operation = telemetryOperation(channel);
+        const feature = telemetryFeature(channel, args[0]);
+        if (feature) telemetry.feature(feature);
         const epoch = telemetry.epoch;
         const errors = telemetry.permits('errors');
         if (!operation) {
@@ -989,6 +993,28 @@ providerAnalytics.onObserve((record, stage, outcome) =>
     extension: record.extensionInternalName,
     repository: record.repositoryId,
   }));
+
+/**
+ * Usage analytics about sources: which extensions and repositories work, for
+ * everyone who shares usage (`docs/roadmap/2026-12-23-usage-and-reliability-analytics-prd.md`).
+ * Names leave only for repositories on a public list (`telemetry/sourceNames.ts`).
+ */
+const usageReporter = new UsageReporter({
+  telemetry,
+  name: createSourceNamer({
+    repositories: () => [...OFFICIAL_REPOSITORIES, ...repositoryDirectory.getCachedRepositories(datastore)],
+    isBuiltIn: (name) => contentService.getNativeProviders().isBuiltIn(name),
+  }),
+  excuses: (source, kind) => localOutage.excuses(source, kind),
+});
+providerAnalytics.onObserve((record, stage, outcome, { latencyMs, reason }) =>
+  usageReporter.provider({
+    provider: record.provider,
+    repositoryId: record.repositoryId,
+    extensionInternalName: record.extensionInternalName,
+    version: pluginManager.installedVersion(record.extensionInternalName),
+  }, stage, outcome, { ms: latencyMs, reason }));
+pluginManager.setSourceObserver(usageReporter);
 if (communityEndpoint) {
   const tick = () => {
     void communityFeedback.send().catch(() => undefined);
@@ -2520,6 +2546,7 @@ app.whenReady().then(async () => {
     // whether it played: shared as the community's wrong-media signal.
     if (verdict === 'confirmed-mismatch') communityFeedback.observeImplicit(provider, 'clip');
   });
+  playbackSessions.onEnd((end) => usageReporter.playbackEnded(end));
   playbackSessions.setNotifier((snapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('playback:update', snapshot);
@@ -2731,6 +2758,7 @@ app.whenReady().then(async () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('search:update', snapshot);
     }
+    if (snapshot.done) usageReporter.searchEnded(snapshot);
     // The query was recorded when the search opened; this only fills in how
     // many results it turned out to have. A cancelled search never reached a
     // meaningful count, so its entry keeps the one it already had.
@@ -2784,7 +2812,12 @@ async function shutdownServices(): Promise<void> {
    * changed — is routinely still in memory when quit arrives. Flushed first,
    * before the teardowns that can hang, so it is durable even when the deadline
    * below fires.
+   *
+   * Usage not sent yet goes in with it. The send after the teardown is a second
+   * chance, not the plan: it has a second and a half.
    */
+  playbackSessions.reportOpen();
+  telemetry.saveUnsent();
   datastore.flushSync();
   diagnostics.flush();
   providerAnalytics.flush();
@@ -2872,11 +2905,14 @@ app.on('before-quit', async (event) => {
     telemetry.activity(telemetryWindowActive());
     await Promise.race([
       Promise.allSettled([
-        net.isOnline() ? telemetry.flush() : Promise.resolve(),
+        net.isOnline() ? telemetry.flush(Date.now(), true) : Promise.resolve(),
         remoteDiagnostics.flush(1500),
       ]),
       new Promise<void>((resolve) => setTimeout(resolve, 1500)),
     ]);
+    // What was delivered is no longer waiting.
+    telemetry.saveUnsent();
+    datastore.flushSync();
   } catch { /* Never block quit on telemetry delivery. */ }
   telemetry.close();
   remoteDiagnostics.discardPending();
@@ -2975,6 +3011,7 @@ ipcMain.handle('search:start', async (_, query: string, options?: SearchOptions)
       options = { ...options, exact };
     }
     const snapshot = contentService.startSearch(query, options ?? {});
+    usageReporter.searchStarted(snapshot.id);
     /**
      * Recorded now, not when the search finishes.
      *
