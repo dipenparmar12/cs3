@@ -4,6 +4,7 @@ import {
   computeFloatingWindowBounds,
   isPointerTap,
   isTextEntryTarget,
+  minimizeTarget,
   resolveFloatingPresentation,
   shouldFloatWhileAway,
   shouldHandlePlayerKeydown,
@@ -135,6 +136,24 @@ test('pointer tap distinguishes small clicks from window drags', () => {
   assert.equal(isPointerTap(100, 100, 110, 100), false);
 });
 
+test('minimise has somewhere to go in every state of every style', () => {
+  const playing = { isNativeEngine: false, started: true, interrupted: false, canOpenWindow: true };
+  const loading = { ...playing, started: false, canOpenWindow: false };
+  // The reported bug: with the separate window as the style, C and the button
+  // did nothing until the film had started. The corner takes it until then.
+  assert.equal(minimizeTarget({ ...loading, floatingMode: 'pip' }), 'app', 'finding, starting, being looked at');
+  assert.equal(minimizeTarget({ ...playing, floatingMode: 'pip', started: false }), 'app', 'attached, no frame yet');
+  assert.equal(minimizeTarget({ ...playing, floatingMode: 'pip', interrupted: true }), 'app', 'an error, a switch, privacy');
+  assert.equal(minimizeTarget({ ...playing, floatingMode: 'pip', canOpenWindow: false }), 'app', 'a stream no window can take');
+  assert.equal(minimizeTarget({ ...playing, floatingMode: 'pip', isNativeEngine: true }), 'app', 'mpv');
+  // Once it plays, the style is honoured as before.
+  assert.equal(minimizeTarget({ ...playing, floatingMode: 'pip' }), 'window');
+  for (const floatingMode of ['mini', 'background'] as const) {
+    assert.equal(minimizeTarget({ ...playing, floatingMode }), 'app');
+    assert.equal(minimizeTarget({ ...loading, floatingMode }), 'app');
+  }
+});
+
 test('the small player floats while the viewer is in another app, and only then', () => {
   const playing = {
     enabled: true,
@@ -148,9 +167,11 @@ test('the small player floats while the viewer is in another app, and only then'
   assert.equal(shouldFloatWhileAway(playing), true);
   // Each condition alone keeps the film where it is.
   assert.equal(shouldFloatWhileAway({ ...playing, enabled: false }), false, 'setting off');
-  for (const floatingMode of ['pip', 'background'] as const) {
-    assert.equal(shouldFloatWhileAway({ ...playing, floatingMode }), false, `${floatingMode} already floats or shows no picture`);
-  }
+  assert.equal(shouldFloatWhileAway({ ...playing, floatingMode: 'background' }), false, 'audio only shows no picture');
+  // With the separate window as the style, a corner player was minimised before
+  // its film had started. That style has no switch: it always floats.
+  assert.equal(shouldFloatWhileAway({ ...playing, floatingMode: 'pip' }), true);
+  assert.equal(shouldFloatWhileAway({ ...playing, floatingMode: 'pip', enabled: false }), true);
   assert.equal(shouldFloatWhileAway({ ...playing, showingMini: false }), false, 'full player or hidden');
   assert.equal(shouldFloatWhileAway({ ...playing, isPlaying: false }), false, 'paused: nothing to watch');
   assert.equal(shouldFloatWhileAway({ ...playing, isNativeEngine: true }), false, 'mpv has no stream to hand over');

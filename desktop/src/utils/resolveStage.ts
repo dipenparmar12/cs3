@@ -43,3 +43,18 @@ export function stageLabel(
   if (asked === 0) return isDeveloper ? 'Checking cached sources…' : 'Checking saved links…';
   return isDeveloper ? 'Searching for sources…' : 'Finding links…';
 }
+
+/** Why the search ended with nothing playing. One wording for the full player and the small one. */
+export function searchEndedLabel({ searchCancelled, canWiden }: { searchCancelled?: boolean; canWiden?: boolean }): string {
+  if (searchCancelled) return 'Search stopped';
+  return canWiden ? 'No working link yet' : 'This title would not play right now.';
+}
+
+/** One link was tried and does not play. */
+export function linkFailedLabel(dead: boolean | undefined, isDeveloper: boolean): string {
+  const what = isDeveloper ? 'source' : 'link';
+  return dead ? `That ${what} is gone` : `This ${what} would not play`;
+}
+
+export const RETRYING_LABEL = 'Trying another way to play this…';
+export const NEXT_LINK_LABEL = 'That link did not work — trying another one…';

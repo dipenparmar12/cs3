@@ -7,6 +7,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-23
 - `18:10` **fix(backup)** : a restored theme shows at once, and moving the sidebar before a restart no longer writes the old one over it.
+- `18:09` **fix(player)** : `C` and Minimise work at any time, not only once the film plays: the corner player shows the poster and what is going on (finding, starting, buffering, failed), and the film starts there.
+- `18:09` **fix(player)** : a player closed while it was still getting ready no longer opens again by itself; `C` is left alone while a dialog is open.
 - `18:05` **fix(theme)** : In a light theme, a switch that is off is grey. It was the dark theme's navy, which read as on.
 - `18:05` **feat(privacy)** : people who update from a version that did not share are shown the same line once, with **Don't share**; the update would have turned sharing on without a word.
 - `18:00` **feat(extensions)** : **Install everything** on one button: a window first says how many, how big, what is skipped and why, with two ticks for what you excluded and for video platforms. It shows progress on the button, stops, goes on after a restart, and keeps every failure. Settings and first run use the same path (`everythingPlan.ts`). [Spec](./roadmap/2026-12-23-update-button-install-everything-default-theme.md)
