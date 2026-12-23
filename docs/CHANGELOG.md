@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `17:35` **feat(onboarding)** : the first-start dialog says what is shared (anonymous usage, crash reports, timings), with **Don't share** in the same line.
 - `14:53` **feat(telemetry)** : usage analytics count how each extension, repository and provider does, which features are used, and how searches and playback end. Repositories on no public list are never named. [Spec](./roadmap/2026-12-23-usage-and-reliability-analytics-prd.md)
 - `14:53` **feat(telemetry)** : `tools/telemetry/report.gs` fills a private Google Sheet with the figures each morning; set-up in `docs/release/distribution.md` §2.
 - `14:53` **fix(telemetry)** : one event the relay does not know no longer loses the whole batch, and what is unsent at quit goes out at the next launch. **The relay must be deployed again before the next build.**
