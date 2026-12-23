@@ -36,7 +36,7 @@ startup.watch();
  */
 const endServiceGraph = startup.span('constructServices');
 
-import { app, BrowserWindow, ipcMain, dialog, Menu, net, powerMonitor, screen, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeTheme, net, powerMonitor, screen, session, shell } from 'electron';
 import { byteStringHeaders, isElectronHeaderByteStringError } from './util/headerBytes.ts';
 import { isClosedTorrentPeerError } from './torrent/closedPeer.ts';
 import { SMOKE_LAUNCH_KEY, prepareSmokeTest, runSmokeTest, smokeTestRequested } from './smokeTest.ts';
@@ -2001,7 +2001,8 @@ function createWindow() {
     minHeight: 640,
     title: APP_TITLE,
     icon: resolveAppIconPath(),
-    backgroundColor: '#0c0f17',
+    // The edge a resize uncovers before the page fills it: the default theme's own canvas.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1116' : '#f5f6f8',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

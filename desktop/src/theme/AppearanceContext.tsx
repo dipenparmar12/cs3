@@ -2,9 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE_PREFERENCES,
-  parseAppearancePreferences,
+  parseAppearanceChoices,
+  preferencesFrom,
   resolveAppearance,
   resolveSidebarLayout,
+  serializeAppearanceChoices,
+  type AppearanceChoices,
   type AppearancePreferences,
   type ResolvedAppearance,
   type ResolvedSidebarLayout,
@@ -35,11 +38,11 @@ function readSystemSignals(): SystemAppearanceSignals {
   };
 }
 
-function loadPreferences(): AppearancePreferences {
+function loadChoices(): AppearanceChoices {
   try {
-    return parseAppearancePreferences(localStorage.getItem(APPEARANCE_STORAGE_KEY));
+    return parseAppearanceChoices(localStorage.getItem(APPEARANCE_STORAGE_KEY));
   } catch {
-    return { ...DEFAULT_APPEARANCE_PREFERENCES };
+    return {};
   }
 }
 
@@ -58,9 +61,7 @@ export function applyResolvedAppearanceToRoot(resolved: ResolvedAppearance): voi
  * no wrong-palette flash on startup.
  */
 export function initAppearanceBeforePaint(): void {
-  const prefs = loadPreferences();
-  const signals = readSystemSignals();
-  applyResolvedAppearanceToRoot(resolveAppearance(prefs, signals));
+  applyResolvedAppearanceToRoot(resolveAppearance(preferencesFrom(loadChoices()), readSystemSignals()));
 }
 
 interface AppearanceContextValue {
@@ -68,7 +69,10 @@ interface AppearanceContextValue {
   resolved: ResolvedAppearance;
   sidebarLayout: ResolvedSidebarLayout;
   persistError: string | null;
-  updatePreferences: (patch: Partial<Omit<AppearancePreferences, 'version'>>) => void;
+  /** Stores these as the viewer's own choices; everything else keeps following the defaults. */
+  updatePreferences: (patch: AppearanceChoices) => void;
+  /** Forgets one choice, so it follows the default again. */
+  resetPreference: (key: keyof AppearanceChoices) => void;
   toggleSidebar: () => void;
   resetAppearance: () => void;
 }
@@ -87,12 +91,14 @@ const AppearanceContext = createContext<AppearanceContextValue>({
   sidebarLayout: 'expanded',
   persistError: null,
   updatePreferences: () => {},
+  resetPreference: () => {},
   toggleSidebar: () => {},
   resetAppearance: () => {},
 });
 
 export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [preferences, setPreferences] = useState<AppearancePreferences>(loadPreferences);
+  const [choices, setChoices] = useState<AppearanceChoices>(loadChoices);
+  const preferences = useMemo(() => preferencesFrom(choices), [choices]);
   const [signals, setSignals] = useState<SystemAppearanceSignals>(readSystemSignals);
   const [persistError, setPersistError] = useState<string | null>(null);
   const [sidebarLayout, setSidebarLayout] = useState<ResolvedSidebarLayout>(() =>
@@ -121,7 +127,7 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (typeof window === 'undefined') return;
     const onStorage = (event: StorageEvent) => {
       if (event.key === APPEARANCE_STORAGE_KEY) {
-        setPreferences(parseAppearancePreferences(event.newValue));
+        setChoices(parseAppearanceChoices(event.newValue));
       }
     };
     window.addEventListener('storage', onStorage);
@@ -158,10 +164,12 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return () => window.removeEventListener('resize', updateLayout);
   }, [preferences.sidebarMode]);
 
-  const save = useCallback((next: AppearancePreferences) => {
-    setPreferences(next);
+  const save = useCallback((next: AppearanceChoices) => {
+    setChoices(next);
     try {
-      localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(next));
+      const record = serializeAppearanceChoices(next);
+      if (record) localStorage.setItem(APPEARANCE_STORAGE_KEY, record);
+      else localStorage.removeItem(APPEARANCE_STORAGE_KEY);
       setPersistError(null);
     } catch {
       setPersistError('Could not save appearance preference to local storage.');
@@ -169,20 +177,24 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   const updatePreferences = useCallback(
-    (patch: Partial<Omit<AppearancePreferences, 'version'>>) => {
-      save({ ...preferences, ...patch, version: 1 });
+    (patch: AppearanceChoices) => save({ ...choices, ...patch }),
+    [choices, save]
+  );
+
+  const resetPreference = useCallback(
+    (key: keyof AppearanceChoices) => {
+      const rest = { ...choices };
+      delete rest[key];
+      save(rest);
     },
-    [preferences, save]
+    [choices, save]
   );
 
   const toggleSidebar = useCallback(() => {
-    const nextMode = sidebarLayout === 'compact' ? 'expanded' : 'compact';
-    save({ ...preferences, sidebarMode: nextMode, version: 1 });
-  }, [preferences, save, sidebarLayout]);
+    save({ ...choices, sidebarMode: sidebarLayout === 'compact' ? 'expanded' : 'compact' });
+  }, [choices, save, sidebarLayout]);
 
-  const resetAppearance = useCallback(() => {
-    save({ ...DEFAULT_APPEARANCE_PREFERENCES });
-  }, [save]);
+  const resetAppearance = useCallback(() => save({}), [save]);
 
   const value = useMemo<AppearanceContextValue>(
     () => ({
@@ -191,10 +203,11 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       sidebarLayout,
       persistError,
       updatePreferences,
+      resetPreference,
       toggleSidebar,
       resetAppearance,
     }),
-    [preferences, resolved, sidebarLayout, persistError, updatePreferences, toggleSidebar, resetAppearance]
+    [preferences, resolved, sidebarLayout, persistError, updatePreferences, resetPreference, toggleSidebar, resetAppearance]
   );
 
   return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;

@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `17:35` **feat(theme)** : The app opens in Modern, light or dark with the system. A look picked before stays; only what was chosen is stored now, so moving the sidebar is no longer choosing a theme. [Spec](./roadmap/2026-12-23-update-button-install-everything-default-theme.md)
 - `02:12` **fix(search)** : A title is no longer called a match because its letters run across two words ("Sintel" in "Sin Televisión")
 - `02:12` **fix(extensions)** : An extension whose file is missing offers the Reinstall its message asks for
 - `02:02` **feat(extensions)** : Installed, Browse and Updates are one Extensions tab with filters, one control per row, and a search that opens the repositories it matches. [Plan](./roadmap/2026-12-22-viewer-experience-plan.md)
