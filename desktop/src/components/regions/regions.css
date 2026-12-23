@@ -118,6 +118,14 @@
   color: var(--text-subtle);
 }
 
+.region-onboarding__sharing {
+  margin: 0 0 0.65rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.region-onboarding__sharing .link-button { font: inherit; }
+
 .region-onboarding__deps {
   border-top: 1px solid var(--border-color);
   padding-top: 0.75rem;

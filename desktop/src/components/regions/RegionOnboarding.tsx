@@ -8,6 +8,7 @@ import { setAdultMode, useAdultState } from '../../utils/useAdultMode';
 import { isDependencyBusy, useDependencies } from '../../utils/useDependencies';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
 import { RegionExtensionReview } from './RegionExtensionReview';
+import { SharingLine } from './SharingLine';
 import { reviewChanges } from './regionReviewModel';
 import type { RegionalPreview } from '../../../electron/cs3/bootstrap';
 import { InfoHint } from '../settings/InfoHint';
@@ -139,7 +140,8 @@ export const RegionOnboarding: React.FC = () => {
       // Left by a choice only: a stray Escape or click would make one for the viewer.
       dismissable={false}
       onClose={() => undefined}
-      footer={
+      footer={<>
+        <SharingLine />
         <DialogActions>
           <Button disabled={busy} onClick={() => void save(state.suggested, [])}>Not now</Button>
           <Button
@@ -157,7 +159,7 @@ export const RegionOnboarding: React.FC = () => {
                 ? 'Download in background & continue'
                 : 'Continue'}</Button>
         </DialogActions>
-      }
+      </>}
     >
 
         <p className="region-onboarding__lead">
