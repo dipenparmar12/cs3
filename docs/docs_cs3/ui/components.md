@@ -40,14 +40,14 @@ Props below were read from the component files (2026-10-07); anything not listed
 
 | Screen | Components |
 |---|---|
-| Shell | `Sidebar`, `Navbar`, `FirstRunBanner`, `regions/RegionOnboarding`, `ProviderInspector`, `BinarySetupModal`, `FixProvidersModal`, `ProviderRecoveryPanel` |
+| Shell | `Sidebar`, `Navbar`, `FirstRunBanner`, `regions/RegionOnboarding` (+`SetupChoices`), `ProviderInspector`, `BinarySetupModal`, `FixProvidersModal`, `ProviderRecoveryPanel` |
 | Search scope | `SearchScopePicker` (in Navbar), `search/SourceProfileBar`, `search/SourceScopeDialog` (+ `sourceScopeModel.ts`), `search/providerHealth.ts` |
 | Home | `home/HomeRow`, `CategoryGrid`, `RowPicker`, `CataloguePicker`, `StreamingServicePicker` (Sidebar) |
 | Detail | `detail/DetailHero`, `TitleMetadata` (+`metadataSection.ts`), `MediaRatings`, `TrailerGallery`, `TrailerPopup`, `FranchiseRail`, `ReviewsAndExplanations`, `SourcePicker`, `SourceFilterBar` |
 | Library | `library/SavedSourcesList`, `PlayedSourcePanel`, `SavedSearchesList` |
 | Downloads | `DownloadCenter`, `DownloadConfirmDialog`, `DeleteDownloadDialog`, `player/PlayerDownloadPanel` |
 | Extensions | `extensions/ExtensionsScreen`, `SourceTree`, `RepositoryCatalog`, `ExtensionCatalog`, `BuiltInSources`, `JobsTray`, `ProvenancePanel`, `CompatibilityReport` (+`compatibilityVerdict.ts`), `ExtensionUpdates` |
-| Settings | `settings/{AboutPanel,BackupPanel,DiagnosticsPanel,ExtensionIssuesPanel,HomeSettings,PrivacySettings,ProviderRankingPanel,StartupProfilePanel,SubtitleSettings,PlayerShortcutsPanel,CardStatusLegend}`, `PlayerSettings`, `NetworkSettings`, `AdultContentSetting`, `regions/RegionSettings`, `MediaComponentsCard`, `UnifiedComponentManager` |
+| Settings | `backup/{DataCareRows,BackupDialog,RestoreDialog,ResetDialog,CategoryPicker,Say}` (+`restoreModel.ts`), `settings/{AboutPanel,DiagnosticsPanel,ExtensionIssuesPanel,HomeSettings,PrivacySettings,ProviderRankingPanel,StartupProfilePanel,SubtitleSettings,PlayerShortcutsPanel,CardStatusLegend}`, `PlayerSettings`, `NetworkSettings`, `AdultContentSetting`, `regions/RegionSettings`, `MediaComponentsCard`, `UnifiedComponentManager` |
 | Player | `VideoPlayer`, `player/{NativeEngineStage,PlaybackErrorPanel,SourcePanel,EpisodePanel,SubtitlePanel,UpNextCard,SourceResolveOverlay,ExternalPlayerFallback,MiniPlayerBar,HoverMenu,PlayerCopyMenu}` |
 
 ## 4. Reachability guard

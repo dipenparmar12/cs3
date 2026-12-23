@@ -418,8 +418,9 @@ export const PlayerSettings: React.FC = () => {
               <strong>In the app</strong> keeps the video in a corner of CloudStream, and floats it
               above other apps while you are in one (below).{' '}
               <strong>Separate small window</strong> always floats above other apps, and its pin
-              turns that off. <strong>Audio only</strong> hides the picture. A video in the
-              high-performance player stays in the corner instead of the small window.
+              turns that off. <strong>Audio only</strong> hides the picture. A video that has not
+              started yet, or is in the high-performance player, stays in the corner instead of
+              the small window.
             </>
           }
         >

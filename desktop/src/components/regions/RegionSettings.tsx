@@ -5,6 +5,7 @@ import { describeError } from '../../utils/errors';
 import { useFlash } from '../../utils/useFlash';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
 import { SettingFold } from '../settings/SettingRow';
+import { InstallEverythingDialog } from '../extensions/InstallEverything';
 import { Button } from '../ui';
 
 /** Settings' line for the regions: which ones, and the editor under it when opened. */
@@ -43,6 +44,7 @@ export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged
   const [affected, setAffected] = useState<RegionAffectedRepository[]>([]);
   const [crossRegion, setCrossRegion] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [installingEverything, setInstallingEverything] = useState(false);
   const { message, flash } = useFlash();
 
   useEffect(() => {
@@ -124,22 +126,6 @@ export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged
     }
   };
 
-  const downloadAll = async () => {
-    const api = window.cloudstream;
-    if (!api?.downloadAllRepositories) return;
-    setBusy(true);
-    try {
-      const result = await api.downloadAllRepositories();
-      if (!result.ok) throw new Error(result.error);
-      flash('Reading every repository. Installs follow on the Extensions queue.', 5000);
-      onChanged?.();
-    } catch (cause) {
-      flash(describeError(cause), 5000);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const turnOff = async () => {
     const api = window.cloudstream;
     if (!api) return;
@@ -205,14 +191,16 @@ export const RegionSettings: React.FC<{ onChanged?: () => void }> = ({ onChanged
         <Button
           size="compact"
           variant="ambient"
-          disabled={busy || state.needsSelection}
-          onClick={downloadAll}
-          title="Read every repository and install each eligible extension in the background: those in your languages on, the rest switched off. Video platforms and anything you left out are skipped."
+          disabled={busy}
+          onClick={() => setInstallingEverything(true)}
+          title="Install every extension that is available: those in your languages on, the rest switched off. It shows how many, and what it skips, before it starts."
         >
-          Download every repository
+          Install everything…
         </Button>
         {message && <span className="region-settings__note">{message}</span>}
       </div>
+
+      {installingEverything && <InstallEverythingDialog onClose={() => setInstallingEverything(false)} />}
 
       {affected.length > 0 && (
         <div className="region-settings__review">

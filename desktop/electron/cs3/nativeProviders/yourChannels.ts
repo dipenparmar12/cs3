@@ -8,9 +8,9 @@ import {
   type LoadResponse,
   type SearchResponse,
 } from '../../../src/types/api.ts';
-import type { LiveChannel, LivePage, LiveQuery } from '../../../src/types/live.ts';
+import type { LiveChannel } from '../../../src/types/live.ts';
 import { isStreamAddress } from '../../media/networkStream.ts';
-import { livePage } from '../liveChannels.ts';
+import { plain } from '../liveChannels.ts';
 import { nameOfAddress, parseChannelPlaylist, type ChannelPlaylist, type PlaylistEntry } from './channelPlaylist.ts';
 import { KeptList } from './keptList.ts';
 import { downloadGuide, type TvGuide } from './tvGuide.ts';
@@ -98,6 +98,7 @@ export class PlaylistProvider implements NativeProvider {
   readonly description: string;
   readonly types = [TvType.Live];
   readonly liveKinds = ['tv'] as const;
+  readonly yours = true;
   private readonly list: KeptList<ChannelPlaylist>;
   private readonly guide: KeptList<TvGuide>;
   private guideFailedAt = 0;
@@ -136,10 +137,18 @@ export class PlaylistProvider implements NativeProvider {
     return { search: true, catalog: false, resolve: true };
   }
 
-  private async rows(signal: AbortSignal): Promise<LiveChannel[]> {
+  private listed: { playlist: ChannelPlaylist; rows: LiveChannel[] } | null = null;
+
+  async channels(signal: AbortSignal): Promise<readonly LiveChannel[]> {
+    const playlist = await this.list.get(signal);
+    if (this.listed?.playlist !== playlist) this.listed = { playlist, rows: this.rowsOf(playlist) };
+    return this.listed.rows;
+  }
+
+  private rowsOf({ entries }: ChannelPlaylist): LiveChannel[] {
     const seen = new Set<string>();
     const rows: LiveChannel[] = [];
-    for (const entry of (await this.list.get(signal)).entries) {
+    for (const entry of entries) {
       // The same name again is another stream of the same channel.
       if (seen.has(entry.name)) continue;
       seen.add(entry.name);
@@ -159,30 +168,30 @@ export class PlaylistProvider implements NativeProvider {
   }
 
   async search(query: string, signal: AbortSignal): Promise<SearchResponse[]> {
-    if (query.trim().length < 2) return [];
-    return (await this.live({ kind: 'tv', text: query, limit: SEARCH_ROWS }, signal)).channels.map(
-      ({ country: _country, language: _language, categories: _categories, programmes: _programmes, ...row }) => row
-    );
+    const wanted = plain(query.trim());
+    if (wanted.length < 2) return [];
+    return (await this.channels(signal))
+      .filter((row) => plain(row.name).includes(wanted))
+      .slice(0, SEARCH_ROWS)
+      .map(({ country: _country, language: _language, categories: _categories, ...row }) => row);
   }
 
-  /** The viewer's own channels are listed whichever country is chosen: many lists name none. */
-  async live(query: LiveQuery, signal: AbortSignal): Promise<LivePage> {
-    const page = { ...livePage(await this.rows(signal), { ...query, country: '' }), countries: [] };
-    const { guide: address, entries } = await this.list.get(signal);
-    if (!address || Date.now() - this.guideFailedAt < GUIDE_RETRY_MS) return page;
+  async withGuide(rows: LiveChannel[]): Promise<{ rows: LiveChannel[]; pending?: boolean }> {
+    const { guide: address, entries } = await this.list.get(AbortSignal.timeout(GUIDE_WAIT_MS));
+    if (!address || Date.now() - this.guideFailedAt < GUIDE_RETRY_MS) return { rows };
 
     const guide = await this.guide.get(AbortSignal.timeout(GUIDE_WAIT_MS)).catch((error: unknown) =>
       (error as Error)?.name === 'TimeoutError' ? 'pending' : null
     );
-    if (guide === 'pending') return { ...page, pending: true };
+    if (guide === 'pending') return { rows, pending: true };
     const guideIds = new Map(entries.map((entry) => [entry.name, entry.guideId?.toLowerCase() ?? '']));
     const now = Date.now();
     return {
-      ...page,
-      channels: page.channels.map((channel) => ({
-        ...channel,
-        programmes: guide?.[guideIds.get(channel.name) ?? '']?.filter((p) => p.stop > now).slice(0, PROGRAMMES),
-      })),
+      rows: rows.map((channel) =>
+        channel.apiName === this.name
+          ? { ...channel, programmes: guide?.[guideIds.get(channel.name) ?? '']?.filter((p) => p.stop > now).slice(0, PROGRAMMES) }
+          : channel
+      ),
     };
   }
 

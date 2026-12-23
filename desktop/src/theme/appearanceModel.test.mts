@@ -12,9 +12,12 @@ import {
   SIDEBAR_WIDTH_MIN,
   SIDEBAR_WIDTH_STEP,
   clampSidebarWidth,
+  parseAppearanceChoices,
   parseAppearancePreferences,
+  preferencesFrom,
   resolveAppearance,
   resolveSidebarLayout,
+  serializeAppearanceChoices,
   sidebarDragResult,
   sidebarKeyResult,
   type SystemAppearanceSignals,
@@ -34,7 +37,47 @@ const LIGHT_FULL_SIGNALS: SystemAppearanceSignals = {
   prefersDark: false,
 };
 
-test('missing or corrupt storage falls back to Classic Dark defaults', () => {
+test('someone who never chose opens in Modern, light or dark with the system', () => {
+  const prefs = parseAppearancePreferences(null);
+  assert.equal(prefs.appearance, 'system');
+  const dark = resolveAppearance(prefs, DARK_FULL_SIGNALS);
+  const light = resolveAppearance(prefs, LIGHT_FULL_SIGNALS);
+  assert.deepEqual([dark.style, dark.palette], ['glass', 'dark']);
+  assert.deepEqual([light.style, light.palette], ['glass', 'light']);
+});
+
+test('a theme picked before the default changed is kept', () => {
+  // The record older versions wrote: every field, whichever one was changed.
+  const older = (patch: object) =>
+    JSON.stringify({ version: 1, appearance: 'dark', style: 'classic', transparency: 'system', motion: 'system', sidebarMode: 'expanded', sidebarWidth: 240, ...patch });
+  for (const [patch, palette, style] of [
+    [{}, 'dark', 'classic'],
+    [{ appearance: 'light' }, 'light', 'classic'],
+    [{ style: 'glass' }, 'dark', 'glass'],
+    // Only the sidebar was moved, or the theme too: the record cannot say, so the look stays.
+    [{ sidebarMode: 'compact' }, 'dark', 'classic'],
+  ] as const) {
+    const resolved = resolveAppearance(parseAppearancePreferences(older(patch)), LIGHT_FULL_SIGNALS);
+    assert.deepEqual([resolved.palette, resolved.style], [palette, style], JSON.stringify(patch));
+  }
+});
+
+test('only what was chosen is stored, so moving the sidebar does not choose a theme', () => {
+  const stored = serializeAppearanceChoices({ sidebarMode: 'compact', sidebarWidth: 300 });
+  assert.deepEqual(JSON.parse(stored!), { version: 1, sidebarMode: 'compact', sidebarWidth: 300 });
+  const read = parseAppearanceChoices(stored);
+  assert.deepEqual(read, { sidebarMode: 'compact', sidebarWidth: 300 });
+  assert.deepEqual(preferencesFrom(read), { ...DEFAULT_APPEARANCE_PREFERENCES, sidebarMode: 'compact', sidebarWidth: 300 });
+  // Choosing what happens to be the default is still a choice.
+  assert.deepEqual(parseAppearanceChoices(serializeAppearanceChoices({ style: 'glass' })), { style: 'glass' });
+  // Nothing chosen leaves no record behind.
+  assert.equal(serializeAppearanceChoices({}), null);
+  assert.equal(serializeAppearanceChoices({ style: undefined }), null);
+  // A value this version does not know is not a choice, and does not come back on the next save.
+  assert.deepEqual(parseAppearanceChoices(JSON.stringify({ appearance: 'neon', style: 'glass' })), { style: 'glass' });
+});
+
+test('missing or corrupt storage falls back to the defaults', () => {
   assert.deepEqual(parseAppearancePreferences(null), DEFAULT_APPEARANCE_PREFERENCES);
   assert.deepEqual(parseAppearancePreferences(''), DEFAULT_APPEARANCE_PREFERENCES);
   assert.deepEqual(parseAppearancePreferences('{not-json'), DEFAULT_APPEARANCE_PREFERENCES);
@@ -67,7 +110,7 @@ test('valid preferences round-trip and partial objects keep safe defaults', () =
 
   const partial = parseAppearancePreferences(JSON.stringify({ style: 'glass' }));
   assert.equal(partial.style, 'glass');
-  assert.equal(partial.appearance, 'dark');
+  assert.equal(partial.appearance, 'system');
   assert.equal(partial.sidebarMode, 'expanded');
 });
 
@@ -113,7 +156,7 @@ test('forced colors or unsupported backdrop-filter forces solid material', () =>
 });
 
 test('classic style always resolves to solid material without marking degraded', () => {
-  const resolved = resolveAppearance(DEFAULT_APPEARANCE_PREFERENCES, DARK_FULL_SIGNALS);
+  const resolved = resolveAppearance({ ...DEFAULT_APPEARANCE_PREFERENCES, style: 'classic' }, DARK_FULL_SIGNALS);
   assert.equal(resolved.style, 'classic');
   assert.equal(resolved.material, 'solid');
   assert.equal(resolved.materialDegraded, false);
