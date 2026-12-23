@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `19:50` **fix(test)** : `titleOnScreen` no longer fails on a busy machine (it stopped the Mac checks of a release): its cases shared one data folder, and a setting one of them switched off was saved in time for the next to read.
 - `19:35` **fix(backup)** : Restarting right after a restore no longer loses the extensions still being installed (1 of 65 was left in the packaged app). What waits is stored and gone on with at the next launch (`backup/restoredExtensions.ts`).
 - `19:15` **fix(ci)** : A release run says what is not set up (usage analytics, crash reports) as a warning and a note on its page; the *Analytics relay* job no longer shows as failed. Beta run 13 stopped because GitHub had no macOS runner, not because of the relay.
 - `18:10` **fix(backup)** : a restored theme shows at once, and moving the sidebar before a restart no longer writes the old one over it.
