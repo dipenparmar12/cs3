@@ -60,7 +60,12 @@ Every event also carries `app_version`, `release_channel`, `platform`, `distribu
 | `desktop_search_result` | `outcome` (`found`, `nothing`, `stopped`), `duration_ms`, `sources_asked`, `sources_failed` |
 | `desktop_playback_result` | `outcome` (`played`, `failed`, `left`), `startup_ms`, `sources_tried`, `link_type` (`hls`, `dash`, `file`, `torrent`, `other`), `kept` (`under_1_min`, `1_to_5_min`, `over_5_min`) |
 
-`nothing_found` is not a failure: an anime provider with nothing for a western film works. Success rate = `worked / (worked + failed)`.
+In a search, `nothing_found` is not a failure: an anime provider with nothing for a western film works. In `links` and `index` it is: a title page without a link, or an empty repository, leaves the viewer with nothing. Success rate = `worked / (worked + failed)`, with `nothing_found` added below the line for those two.
+
+What is not in the figures:
+
+- Built-in sources are counted for playback and downloads only. Their searches and links do not pass through the app's analytics funnel.
+- Torrent sites are not told apart; a torrent playback is `link_type: torrent`.
 
 ## 5. Limits, and how the volume fits them
 
@@ -74,7 +79,7 @@ Checked 2026-12-23 in Google's own documents (list at the end).
 | Measurement Protocol | 25 events a request, 25 parameters an event, names up to 40 characters, values up to 100, 130 kB a request | At most 25 events, 17 parameters; names are cut at 80 characters |
 | Backdating | 72 hours | 48 hours in the app |
 | Custom definitions | 50 dimensions, 50 metrics | 15 dimensions, 11 metrics |
-| Rows in a report | Above a report's row limit, rare values fold into "(other)"; more than 500 values in a dimension is called high cardinality | The report script says so when it sees "(other)"; BigQuery is the way out (§8) |
+| Rows in a table | Above the table's row limit (Google gives no number for a standard property), rare values fold into "(other)" | The report script says so when Google reports it; BigQuery is the way out (§8) |
 
 Volume: two hours of use a day is about 24 batches of usage and up to 8 of source counts, so 19,000 batches carry about 600 viewers a day. Before, the room ran out at about 30.
 
@@ -86,6 +91,9 @@ The report (`tools/telemetry/report.gs`) gives each extension and repository a w
 - **Reliable**: the low end of the 95% Wilson interval of the success rate is 80% or more.
 - **Failing**: the high end is 50% or less.
 - **Mixed**: anything between.
+- **Many sources**: the `unlisted` row, which is every private repository together.
+
+The word is that of the source's worst stage. A provider that answers every search and never gives a link is failing.
 
 Installs are counted by the random installation id, so one person's bad connection cannot mark an extension as failing.
 
@@ -112,7 +120,9 @@ Two choices are the owner's and are **not** built:
 | C. BigQuery export | Free in the sandbox: no card, 10 GiB, 1 TiB of queries a month, tables expire after 60 days. After that, storage and queries are billed | Every event, no "(other)", any question in SQL | A Google Cloud project, the link in Analytics, the BigQuery connector for Claude |
 | D. The relay writes a sheet itself | Free | Only totals the relay was told to keep | Gives a script that anyone can call write access to a file. Not recommended |
 
-Start with A. Add C when there are more than about 500 extensions a day in use or a question that A cannot answer.
+Start with A. Add C when the summary notes "(other)" or a question comes up that A cannot answer.
+
+The [plan of 2026-12-12](./2026-12-Community-Source-Ratings-and-Product-Analytics.md) §4.2 kept source quality out of Google Analytics, because the long tail could fold into "(other)" and because the app's ranking could not read it back. The second still holds: this feeds the owner's planning, not the ranking. The first is a risk at a volume the app does not have yet, and the sheet says when it happens. The community ratings of that plan stay the way to improve ranking for everyone; they are opt-in and their server is not set up, so they cannot answer the question today.
 
 ## 9. Owner's set-up
 

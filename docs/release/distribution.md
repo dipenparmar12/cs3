@@ -100,18 +100,49 @@ To fill in source maps for a version whose upload failed: fix the token, then re
 Optional, and off in every build until set up. The app never holds the GA4 API secret: it posts batches to a relay that validates every field and forwards them (`tools/telemetry/ga4-relay.mjs`; the Apps Script version is generated from it). Viewers can turn it off: Settings → Privacy, on by default when the build includes the relay (`PRIVACY.md`).
 
 1. Google Analytics → Admin → Data streams → the stream (`G-DKBYRHZX4E` is the default the relay uses) → **Measurement Protocol API secrets** → Create. Copy the secret.
-2. Generate the relay and paste it into a new Apps Script project (script.google.com) as `Code.gs`:
+2. Copy the generated relay to the clipboard and paste it over `Code.gs` in a new Apps Script project (script.google.com):
    ```powershell
-   node tools/telemetry/apps-script.mjs > Code.gs
+   node --experimental-strip-types tools/telemetry/apps-script.mjs | Set-Clipboard
    ```
 3. In the Apps Script project: Project Settings → **Script properties**: `GA4_API_SECRET` = the secret; optional `GA4_MEASUREMENT_ID` for another stream.
-4. Deploy → New deployment → **Web app**, Execute as *Me*, Who has access *Anyone*. Copy the `/exec` URL. A changed script needs Deploy → Manage deployments → Edit → New version, or the URL keeps serving the old code.
+4. Deploy → New deployment → **Web app**, Execute as *Me*, Who has access *Anyone*. Copy the `/exec` URL.
 5. Repository **variable** `CS3_ANALYTICS_URL` = that URL (not a secret: it is compiled into the app and only accepts the validated event shape):
    ```powershell
    gh variable set CS3_ANALYTICS_URL --repo dipenparmar12/cs3 --body "https://script.google.com/macros/s/<id>/exec"
    ```
 
 The next tagged build carries it. A build made before the variable existed sends nothing, whatever the viewer chooses. A repository **secret** of the same name is read when the variable is absent (it was set as one on 2026-12-12); the variable wins when both exist.
+
+#### Updating the relay
+
+Needed whenever `relayVersion` in `desktop/src/types/telemetry.ts` goes up, and **before** the build that needs it goes out. An older relay loses what is new to it; the first version (2026-12-12) loses the whole batch around it.
+
+1. Open the relay in Apps Script, run step 2 above again, paste over `Code.gs`, save.
+2. Deploy → Manage deployments → **Edit** (pencil) → Version: **New version** → Deploy. Not "New deployment": that makes another address, and the app keeps using the old one.
+3. Check it. This sends no usage event:
+   ```powershell
+   node --experimental-strip-types tools/telemetry/check-relay.mjs "https://script.google.com/macros/s/<id>/exec"
+   ```
+   It says `The relay is up, set up and current`, or what is wrong and what to do.
+
+Every release runs the same check (job *Analytics relay*) and shows a warning on the run's page. It never stops a release.
+
+#### Reading the figures
+
+`tools/telemetry/report.gs` fills a private Google Sheet from Google Analytics every morning: which extensions, repositories and providers work, why others fail, features, screens, searches, playback, versions and days. Free, and no key leaves Google. Set it up **before** the first build that sends the new events: Google Analytics splits by a field only from the day the field is registered.
+
+1. Make a new Google Sheet, named `Cloud Stream 3 usage`, with the Google account that owns the Analytics property. Extensions → **Apps Script**.
+2. Paste the script over `Code.gs` and save:
+   ```powershell
+   Get-Content tools/telemetry/report.gs -Raw -Encoding utf8 | Set-Clipboard
+   ```
+3. **Services** → **+** → *Google Analytics Admin API* → Add. Again for *Google Analytics Data API*. Keep the names `AnalyticsAdmin` and `AnalyticsData`.
+4. Choose `setUp` above the code → **Run**. Google asks for permission for your own script, and says it has not verified the app: Advanced → Go to the project. It asks to see and edit Google Analytics (to register the fields), to change this one sheet, and to run each morning.
+5. The Summary tab answers the questions; each has a tab with the detail. **CloudStream → Refresh now** in the sheet's menu refreshes it at once.
+
+A source is called *Reliable* or *Failing* only from 20 tries on 3 installs. When the script changes in the repository, paste it again and run `setUp` again: it registers only what is missing.
+
+To see one event arrive now, open Google Analytics → Reports → **Realtime** with the app running. The sheet follows within a day.
 
 ### Repository settings the pipeline relies on
 
