@@ -78,15 +78,25 @@ export function readViewPrefs(storage: Pick<Storage, 'getItem' | 'key' | 'length
   return cleanViewPrefs(found);
 }
 
-/** Writes what a restore decided; `null` puts one back to its default. */
+/**
+ * Writes what a restore decided; `null` puts one back to its default.
+ *
+ * `announce` hears each one written, by its stored name. A window gets no
+ * `storage` event for its own writes, and the theme keeps the viewer's choices
+ * in memory: unannounced, the next move of the sidebar would write the old
+ * theme over the restored one.
+ */
 export function applyViewPrefs(
   changes: Record<string, string | null>,
   storage: Pick<Storage, 'setItem' | 'removeItem'>,
-  suffix: string
+  suffix: string,
+  announce?: (storedKey: string, value: string | null) => void
 ): void {
   for (const [key, value] of Object.entries(changes)) {
     if (!isViewPref(key)) continue;
-    if (value === null) storage.removeItem(storedName(key, suffix));
-    else storage.setItem(storedName(key, suffix), value);
+    const stored = storedName(key, suffix);
+    if (value === null) storage.removeItem(stored);
+    else storage.setItem(stored, value);
+    announce?.(stored, value);
   }
 }
