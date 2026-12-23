@@ -42,7 +42,7 @@ The line of the first plan (§6) and of issue #48 stays: the app ships open list
 ### 3.2 Region
 
 - With no choice made, the countries are those of the regions chosen in onboarding (`cs3_content_regions`, the only region setting). For each region: the computer's country when it lies in that region, else the region's own countries. *India* on a US-English computer is India; *Europe* on a German one is Germany. Only *Global* or *All*: the computer's country.
-- It follows: change the region in Settings and the list changes, until the viewer picks countries. Their own pick stays, over restarts too, and the country menu then offers **Your region** to go back.
+- It follows: change the region in Settings and the list changes, until the viewer picks countries. Their own pick stays, over restarts too, and **Reset** beside the filters goes back to the region.
 - A country saved by the first version (`live_country`) is kept as their pick.
 - A default without a single channel shows every country, never an empty screen.
 
@@ -50,7 +50,7 @@ The line of the first plan (§6) and of issue #48 stays: the app ships open list
 
 - **Country, Language, Category, Source**: the app's `FacetMenu`, several choices each, with counts, flags and a find field. Within one menu any choice matches; between menus all must.
 - Each menu is counted with the other menus applied and without itself, so no option leads nowhere. A chosen option that now has none stays in the menu, to be taken off.
-- `Clear` appears when anything is set. It leaves the countries at the region's.
+- `Reset` appears when anything is set. It puts the countries back to the region's.
 - Kept over restarts: countries, languages, TV/radio (who the viewer is). Kept until the app closes: category, source, text (what they want now).
 - The six leading categories as chips go: the menu has them all, and the row stays one line.
 
@@ -83,7 +83,7 @@ The line of the first plan (§6) and of issue #48 stays: the app ships open list
 
 ### 3.7 TV and radio together
 
-Both is the default. Two parts under each other, each under its heading: three rows of TV with **All 774 channels**, then radio, endless. With one kind chosen, that list alone is endless. When only one kind has results, only that part is drawn.
+Both is the default. Two parts under each other, each under its heading: three rows of TV with **All 774 channels** under them, then radio, endless. With one kind chosen, that list alone is endless. When only one kind has results, only that part is drawn.
 
 ## 4. Screen
 
@@ -91,19 +91,20 @@ Both is the default. Two parts under each other, each under its heading: three r
 ┌ Search TV and radio…                        ✕ ┐  [ TV & radio | TV | Radio ]   ◐ ⚙ 👤
 
 Live TV & radio                                                        ( + Add )
-[ 🇮🇳 India ▾ ] [ Language · 2 ✕ ] [ Category ▾ ] [ Source ▾ ]   Clear
+[ 🇮🇳 India ✕ ] [ Language · 2 ✕ ] [ Category ▾ ] [ Source ▾ ]   Reset
 
 From your extensions
 ( JioTV 912 ) ( Sony 41 ) ( GTPL 118 ) ( … )
 
 Favourites …      Recent …                      (only without a filter or text)
 
-TV channels · 774                                              All 774 channels
+774 TV channels
 ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐
 │ logo │ │ logo │ │ logo │ │ logo │ │ logo │ │ logo │
 └──────┘ └──────┘ └──────┘ └──────┘ └──────┘ └──────┘
  Name  ♡  …
  Hindi · JioTV
+                              ( All 774 channels )
 
 Radio stations · most played first
  …                                                       endless
@@ -119,7 +120,7 @@ The line under a name: what is on now, else language and, for an extension or an
 | First load, list on disk | The list, at once; refreshed behind |
 | Loading more | Placeholders where the cards will be; nothing moves |
 | End | The last row. No text |
-| Nothing matches | "No channel matches “xyz”." with **Clear filters**, or **Search radio too** when only one kind is on |
+| Nothing matches | "No channel matches “xyz”." with **Clear filters** when one is set, and **Search radio too** when only one kind is on |
 | Offline, list on disk | The list. Radio's part says it needs a connection, with Try again |
 | Offline, nothing on disk | One message with Try again |
 | One source fails | The others show. The source leaves the menu until it answers |

@@ -580,9 +580,9 @@ export class ContentService {
     const channels = new ExtensionChannels({
       providers: () => this.plugins.getProviders().filter((p) => this.plugins.isProviderEnabled(p.name)),
       sections: (provider) => this.plugins.loadCatalog(provider),
-      page: (provider, section) => this.plugins.loadCatalogPage(provider, section, 1),
+      page: (provider, section, page) => this.plugins.loadCatalogPage(provider, section, page),
     });
-    this.natives.setExtensionChannels(() => channels.sources());
+    this.natives.setExtensionChannels(() => channels.lists());
     this.searches = new SearchSessionManager({
       plugins: this.plugins,
       registry: this.registry,

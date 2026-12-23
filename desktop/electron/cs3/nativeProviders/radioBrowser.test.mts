@@ -7,22 +7,32 @@ const STATIONS = [
   { stationuuid: 'b', name: 'News', url_resolved: 'http://news.m3u8', favicon: '', tags: 'news', countrycode: 'GB', language: 'english', codec: 'UNKNOWN', bitrate: 0, hls: 1 },
 ];
 
+const many = (count: number, country: string, first: number) =>
+  Array.from({ length: count }, (_, i) => ({ stationuuid: `${country}${i}`, name: `${country} ${i}`, url_resolved: 'http://x', tags: 'pop', countrycode: country, language: 'hindi', clickcount: first - i * 2 }));
+
 const realFetch = globalThis.fetch;
+let stations: Array<(typeof STATIONS)[number] | ReturnType<typeof many>[number]> = STATIONS;
 let asked: URL[] = [];
 let down: string[] = [];
 
 beforeEach(() => {
   asked = [];
+  stations = STATIONS;
   down = [];
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     asked.push(url);
     if (down.includes(url.hostname)) return new Response('', { status: 503 });
-    const tag = url.searchParams.get('tag');
+    const wants = (name: string) => url.searchParams.get(name);
     const uuid = url.pathname.split('/byuuid/')[1];
+    const offset = Number(wants('offset') ?? 0);
     const body = url.pathname.endsWith('countrycodes')
       ? [{ name: 'GB', stationcount: 2 }]
-      : STATIONS.filter((s) => (!uuid || s.stationuuid === uuid) && (!tag || s.tags.includes(tag)));
+      : stations
+          .filter((s) => (!uuid || s.stationuuid === uuid) && (!wants('tag') || s.tags.includes(wants('tag')!)))
+          .filter((s) => !wants('countrycode') || s.countrycode === wants('countrycode'))
+          .filter((s) => !wants('language') || s.language.split(',').includes(wants('language')!))
+          .slice(offset, offset + Number(wants('limit') ?? 1_000));
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 });
@@ -33,18 +43,47 @@ afterEach(() => {
 const searches = () => asked.filter((url) => url.pathname.endsWith('/search'));
 
 test('a genre narrows the stations, not the genres and languages on offer', async () => {
-  const page = await new RadioBrowserProvider().live({ kind: 'radio', country: 'GB', category: 'jazz', limit: 10 });
+  const page = await new RadioBrowserProvider().live({ kind: 'radio', countries: ['GB'], categories: ['jazz'], limit: 10 });
   assert.deepEqual(page.channels.map((c) => [c.name, c.language, c.posterUrl]), [['Jazz One', 'English', 'j.png']]);
-  assert.deepEqual(page.categories.map((c) => c.value).sort(), ['jazz', 'news', 'smooth jazz']);
-  assert.deepEqual(page.languages, [{ value: 'English', count: 2 }]);
+  assert.deepEqual(page.options.categories.map((c) => c.value).sort(), ['jazz', 'news', 'smooth jazz']);
+  assert.deepEqual(page.options.languages, [{ value: 'English', count: 2 }]);
   assert.ok(searches().every((url) => url.searchParams.get('countrycode') === 'GB'));
 });
 
-test('a name is looked for in every country, and a country with no stations is not asked for', async () => {
+test('several countries are one list, most played first, and it goes on as far as asked', async () => {
+  stations = [...many(700, 'IN', 2_000), ...many(20, 'PK', 1_999)];
   const radio = new RadioBrowserProvider();
-  await radio.live({ kind: 'radio', country: 'GB', text: 'jazz', limit: 10 });
-  assert.equal((await radio.live({ kind: 'radio', country: 'ZZ', limit: 10 })).country, '');
+  const page = (offset: number) => radio.live({ kind: 'radio', countries: ['IN', 'PK'], offset, limit: 60 });
+  const first = await page(0);
+  assert.deepEqual(first.channels.slice(0, 4).map((c) => c.name), ['IN 0', 'PK 0', 'IN 1', 'PK 1']);
+  assert.deepEqual([first.channels.length, first.more], [60, true]);
+  const seen = new Set<string>();
+  for (let offset = 0; ; offset += 60) {
+    const { channels, more, total } = await page(offset);
+    for (const channel of channels) {
+      assert.ok(!seen.has(channel.url), 'never twice');
+      seen.add(channel.url);
+    }
+    if (offset + channels.length >= total && !more) break;
+  }
+  assert.equal(seen.size, 720);
+  assert.equal(searches().filter((url) => url.searchParams.get('countrycode') === 'IN').length, 3, 'each step is asked for once');
+});
+
+test('many choices at once are one question, sorted out here', async () => {
+  stations = [...many(400, 'DE', 9_000), ...many(5, 'IN', 100)];
+  const radio = new RadioBrowserProvider();
+  const countries = ['IN', 'PK', 'BD', 'LK', 'NP', 'BT', 'MV', 'AF', 'IR'];
+  const page = await radio.live({ kind: 'radio', countries, limit: 60 });
+  assert.deepEqual([page.channels.length, page.more], [5, false]);
   assert.ok(searches().every((url) => !url.searchParams.has('countrycode')));
+});
+
+test('without a country every country is asked, and one without stations gives none', async () => {
+  const radio = new RadioBrowserProvider();
+  assert.equal((await radio.live({ kind: 'radio', text: 'jazz', countries: [], limit: 10 })).total, 2);
+  assert.ok(searches().every((url) => !url.searchParams.has('countrycode')));
+  assert.equal((await radio.live({ kind: 'radio', countries: ['ZZ'], limit: 10 })).total, 0);
 });
 
 test('the next mirror is asked when one is down, and a failure is not kept', async () => {

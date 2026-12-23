@@ -1338,6 +1338,7 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .facet__option { padding: 0.36rem 0.45rem; font-size: 0.78rem; gap: 0.5rem; }
 .facet__option:hover, .facet__option:focus-visible { background: var(--control-ambient-hover, var(--bg-card-hover)); outline: none; }
 .facet__option--on { font-weight: 500; }
+.facet__section { margin: 0.35rem 0 0.1rem; padding: 0.2rem 0.45rem; font-size: 0.68rem; font-weight: 600; color: var(--text-subtle); }
 .facet__tick--box {
   width: 14px; height: 14px; justify-content: center; align-items: center;
   border: 1px solid var(--control-border); border-radius: 4px; color: #fff;
