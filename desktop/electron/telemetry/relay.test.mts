@@ -1,8 +1,8 @@
 /**
- * The analytics relay's own tests, run with the app's.
+ * The tests of the analytics relay and of the report that reads its figures,
+ * run with the app's.
  *
- * They live beside the relay in `tools/telemetry/`, where the runner does not
- * look, so a change to the shared event list could break the relay unseen.
+ * They live in `tools/telemetry/`, where the runner does not look, so a change
+ * to the shared event list could break either unseen.
  */
-const suite = '../../../tools/telemetry/ga4-relay.test.mjs';
-await import(suite);
+for (const suite of ['ga4-relay', 'report']) await import(`../../../tools/telemetry/${suite}.test.mjs`);
