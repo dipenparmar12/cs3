@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
-  GitMerge,
   Loader2,
   Replace,
   RotateCw,
@@ -22,6 +21,7 @@ import type {
   RestoreSummary,
   SectionResolution,
 } from '../../types/backup';
+import { backupClient } from '../../utils/backupClient';
 import { useFlash } from '../../utils/useFlash';
 import { formatBytes } from '../../utils/format';
 import { SettingRow } from './SettingRow';
@@ -72,16 +72,10 @@ const MODES: Array<{
 }> = [
   {
     id: 'smart',
-    label: 'Smart restore',
+    label: 'Merge',
     icon: <Sparkles size={16} />,
     text:
-      'Adds what is new, keeps whichever copy changed most recently, and asks you only about things that differ with no way to tell which is right.',
-  },
-  {
-    id: 'merge',
-    label: 'Merge',
-    icon: <GitMerge size={16} />,
-    text: 'Adds everything from the backup and updates what differs. Nothing on this computer is removed.',
+      'Keeps everything here, adds what only the backup has, and brings what differs together: the later change wins.',
   },
   {
     id: 'replace',
@@ -118,7 +112,7 @@ export const BackupPanel: React.FC = () => {
   const exportNow = async () => {
     setBusy('export');
     try {
-      const result = await window.cloudstream?.exportUserData?.();
+      const result = await backupClient.save();
       if (result?.cancelled) return;
       if (result?.ok) flash({ text: `Saved ${formatBytes(result.bytes ?? 0)} to ${result.path}` });
       else flash({ text: result?.error ?? 'The export could not be written.', bad: true });
@@ -130,7 +124,7 @@ export const BackupPanel: React.FC = () => {
   const chooseFile = async () => {
     setBusy('choose');
     try {
-      const result = await window.cloudstream?.inspectBackup?.();
+      const result = await backupClient.inspect();
       if (result?.cancelled) return;
       if (!result?.ok || !result.analysis) {
         flash({ text: result?.error ?? 'That file could not be read.', bad: true });
@@ -158,10 +152,7 @@ export const BackupPanel: React.FC = () => {
     if (!analysis) return;
     setBusy('restore');
     try {
-      const result = await window.cloudstream?.restoreUserData?.(
-        analysis.path,
-        buildPlan(mode, selected, resolutions)
-      );
+      const result = await backupClient.restore(analysis.path, buildPlan(mode, selected, resolutions));
       if (!result?.ok) {
         flash({ text: result?.error ?? 'The restore did not complete.', bad: true });
         return;
@@ -176,7 +167,7 @@ export const BackupPanel: React.FC = () => {
   const undo = async () => {
     setBusy('undo');
     try {
-      const result = await window.cloudstream?.undoRestore?.();
+      const result = await backupClient.undo();
       if (result?.ok) {
         flash({ text: 'Put back what was here before the restore.' });
         close();
@@ -203,7 +194,7 @@ export const BackupPanel: React.FC = () => {
             which repositories and extensions you have and which are switched off, and your
             indexers. Extension files and downloaded videos are not included — they are large and
             can be fetched again; the backup records <em>which</em> ones you had. Sign-in tokens
-            are left out.
+            are left out. Keys of your media servers and indexers are in it as plain text, so keep the file to yourself.
           </>
         }
       >
@@ -673,6 +664,7 @@ const RestoreResult: React.FC<{
                       keep: row.kept + row.skipped,
                       same: row.unchanged,
                       invalid: 0,
+                      leftOut: row.leftOut,
                     })
                   : row.reason ?? 'Not restored'}
               </span>

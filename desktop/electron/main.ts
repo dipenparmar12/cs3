@@ -58,7 +58,13 @@ import {
   type StartVolume,
 } from '../src/components/player/startVolume.ts';
 import { createBackupSections } from './cs3/backupSections.ts';
-import type { RestorePlan } from '../src/types/backup.ts';
+import type {
+  BackupOverview,
+  BackupSaveRequest,
+  BackupSaveResult,
+  RestorePlan,
+  RestoreSummary,
+} from '../src/types/backup.ts';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -110,7 +116,7 @@ import { PlaybackSessionManager, type ResumePreference, type SourceExpansion } f
 import { SearchSuggestionService } from './searchSuggestions';
 import { categoryScope } from '../src/utils/searchCategories';
 import { SearchHistoryStore } from './searchHistory';
-import { SavedSearchStore, type SaveSearchInput } from './savedSearches';
+import { SavedSearchStore, savedSearchKey, type SaveSearchInput } from './savedSearches';
 import { SubtitleService, languageName, type SubtitleQuery, type SubtitleSearchResult } from './subtitleService';
 import {
   PrivacyMode,
@@ -133,7 +139,8 @@ import {
 } from './media/toolCapabilities';
 import { Diagnostics as RemoteDiagnostics } from './telemetry/diagnostics.ts';
 import { analyticsInterval, Telemetry, telemetryOperation } from './telemetry/telemetry.ts';
-import { rendererFailures } from '../src/types/telemetry.ts';
+import { rendererFailures, telemetryConsentKeys } from '../src/types/telemetry.ts';
+import { cleanViewPrefs } from '../src/utils/viewPrefs.ts';
 import {
   detectExtensionPicky,
   detectToneMapSupport,
@@ -265,6 +272,7 @@ import {
 import { PREFERENCE_KEYS } from './profiles/profileKeys.ts';
 import { perProfile } from './profiles/perProfile.ts';
 import { UserProfileService } from './profiles/userProfiles.ts';
+import { RemovalLedger, noteLibraryRemovals, type RemovalKind } from './cs3/backup/removals.ts';
 import type { ProfileAvatarId, ProfileDraft } from '../src/types/profiles';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -365,6 +373,9 @@ const userProfiles = new UserProfileService({
   },
 });
 userProfiles.initialise();
+
+/** What the viewer removed one by one; a merged backup does not bring it back. */
+const removals = new RemovalLedger(datastore);
 userProfiles.onChange((state) =>
   BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('userProfiles:changed', state))
 );
@@ -3173,11 +3184,15 @@ ipcMain.handle('privacy:updateSettings', async (_, partial: Partial<IncognitoSet
 
 ipcMain.handle('api:getSearchHistory', async () => searchHistory.list());
 
-ipcMain.handle('api:removeSearchHistory', async (_, query: string) =>
-  searchHistory.remove(query)
-);
+ipcMain.handle('api:removeSearchHistory', async (_, query: string) => {
+  removals.note('search', [query.trim().toLowerCase()]);
+  return searchHistory.remove(query);
+});
 
-ipcMain.handle('api:clearSearchHistory', async () => searchHistory.clear());
+ipcMain.handle('api:clearSearchHistory', async () => {
+  removals.clear('search');
+  return searchHistory.clear();
+});
 
 /**
  * Search results kept on request — see `savedSearches.ts` for why these are
@@ -3208,7 +3223,11 @@ ipcMain.handle('search:getSaved', async (_, id: string) => {
   return search;
 });
 
-ipcMain.handle('search:removeSaved', async (_, id: string) => savedSearches.remove(id));
+ipcMain.handle('search:removeSaved', async (_, id: string) => {
+  const saved = savedSearches.get(id);
+  if (saved) removals.note('savedSearch', [savedSearchKey(saved)]);
+  return savedSearches.remove(id);
+});
 
 function telemetryWindowActive(): boolean {
   return Boolean(mainWindow?.isFocused() && !mainWindow.isMinimized() && powerMonitor.getSystemIdleTime() < 60);
@@ -3834,6 +3853,7 @@ ipcMain.handle(
         return { ok: false, error: 'Explicit saves are disabled in Incognito mode.', saved: false, bookmark: null };
       }
       const result = bookmarks.toggle(input);
+      if (!result.saved) removals.note('bookmark', [input.mediaUrl]);
       // Saving a page is the same statement as adding a title to the library:
       // keep the copy that lets it open. Unsaving releases it to the cache
       // again rather than deleting it — the page is still worth drawing fast.
@@ -3952,10 +3972,11 @@ ipcMain.handle('bookmarks:removePlayback', async (_, mediaUrl: string, sourceKey
   bookmark: bookmarks.removePlayback(mediaUrl, sourceKey),
 }));
 
-ipcMain.handle('bookmarks:remove', async (_, mediaUrl: string) => ({
-  ok: true,
-  removed: bookmarks.remove(mediaUrl),
-}));
+ipcMain.handle('bookmarks:remove', async (_, mediaUrl: string) => {
+  const removed = bookmarks.remove(mediaUrl);
+  if (removed) removals.note('bookmark', [mediaUrl]);
+  return { ok: true, removed };
+});
 
 ipcMain.handle('bookmarks:setNote', async (_, mediaUrl: string, note?: string) => ({
   ok: true,
@@ -7896,7 +7917,7 @@ ipcMain.handle('library:setUserRating', async (_, key: string, rating?: number) 
 );
 
 ipcMain.handle('library:removeEntry', async (_, key: string, mediaUrl?: string) =>
-  libraryStore.removeEntry(key, mediaUrl)
+  noteLibraryRemovals(removals, libraryStore, () => libraryStore.removeEntry(key, mediaUrl))
 );
 
 
@@ -8254,7 +8275,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle('library:clearProgress', async (_, key: string, season?: number, episode?: number) =>
-  libraryStore.clearProgress(key, season, episode)
+  noteLibraryRemovals(removals, libraryStore, () => libraryStore.clearProgress(key, season, episode))
 );
 
 ipcMain.handle('library:rememberSource', async (_, input: Parameters<LibraryStore['rememberSource']>[0]) => {
@@ -8321,15 +8342,18 @@ ipcMain.handle('history:get', async (_, id: string) =>
   historyStore.get(id)
 );
 
-ipcMain.handle('history:deleteItem', async (_, id: string) =>
-  historyStore.delete(id)
-);
+ipcMain.handle('history:deleteItem', async (_, id: string) => {
+  removals.note('history', [id]);
+  return historyStore.delete(id);
+});
 
-ipcMain.handle('history:deleteItems', async (_, ids: string[]) =>
-  historyStore.deleteMany(ids)
-);
+ipcMain.handle('history:deleteItems', async (_, ids: string[]) => {
+  removals.note('history', ids);
+  return historyStore.deleteMany(ids);
+});
 
 ipcMain.handle('history:clearAll', async () => {
+  removals.clear('history');
   historyStore.clear();
   return { ok: true };
 });
@@ -8376,6 +8400,19 @@ ipcMain.handle('datastore:exportBackup', async () => datastore.exportBackup());
  * as a section with its own rows, schema version and restore rules — see
  * `cs3/backupSections.ts` for the table and `BackupService` for the design.
  */
+/**
+ * The window's own preferences (`utils/viewPrefs.ts`): it sends them with every
+ * call that saves or compares, and writes what a restore decided about them.
+ */
+let windowView: Record<string, string> = {};
+let viewChanges: Record<string, string | null> | undefined;
+
+function withViewChanges(summary: RestoreSummary): RestoreSummary {
+  const view = viewChanges;
+  viewChanges = undefined;
+  return view && Object.keys(view).length ? { ...summary, view } : summary;
+}
+
 const backupService = new BackupService(
   createBackupSections({
     datastore,
@@ -8395,56 +8432,146 @@ const backupService = new BackupService(
     isAdultAllowed: () => bootstrap.isAdultAllowed(),
     indexers: contentService.getRegistry(),
     adult: bootstrap,
+    removals,
+    votes: communityFeedback,
+    sharing: {
+      off: () => {
+        const { consent, available } = telemetry.settings();
+        return telemetryConsentKeys.filter((kind) => available[kind] && !consent[kind]);
+      },
+      switchOff: (kind) => {
+        telemetry.updateConsent(kind, false);
+        remoteDiagnostics.discardPending();
+      },
+    },
+    view: {
+      read: () => windowView,
+      write: (changes) => {
+        viewChanges = { ...viewChanges, ...changes };
+      },
+    },
   }),
   app.getVersion(),
   `${process.platform} ${os.release()}`,
-  { recoveryDir: path.join(app.getPath('userData'), 'backups') }
+  {
+    recoveryDir: path.join(app.getPath('userData'), 'backups'),
+    profile: () => userProfiles.state().profiles.find((profile) => profile.id === currentProfileId()),
+  }
 );
 
-ipcMain.handle('backup:export', async (_, only?: string[]) => {
+/** What the backup and restore dialogs open with. */
+ipcMain.handle('backup:overview', async (_, view: unknown) => {
+  try {
+    windowView = cleanViewPrefs(view);
+    const { profiles } = userProfiles.state();
+    const own = profiles.length > 1 ? profiles.find((profile) => profile.id === currentProfileId()) : undefined;
+    const interrupted = backupService.interrupted();
+    const overview: BackupOverview = {
+      categories: backupService.categories(),
+      secrets: backupService.secrets(),
+      ...(own ? { profileName: own.name } : {}),
+      otherProfiles: Math.max(0, profiles.length - 1),
+      files: backupService.files(),
+      undoAt: backupService.undoAt(),
+      ...(interrupted ? { interrupted } : {}),
+    };
+    return { ok: true, overview };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+ipcMain.handle('backup:save', async (_, request: BackupSaveRequest, view: unknown): Promise<BackupSaveResult> => {
   try {
     if (!mainWindow) return { ok: false, error: 'No window to ask from.' };
     const result = await dialog.showSaveDialog(mainWindow, {
-      title: 'Export CloudStream data',
+      title: 'Save a backup',
       defaultPath: BackupService.suggestedFilename(),
       filters: [{ name: 'CloudStream backup', extensions: ['json'] }],
     });
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
-    return backupService.write(result.filePath, only);
+    windowView = cleanViewPrefs(view);
+    return backupService.save(result.filePath, {
+      only: Array.isArray(request?.only) ? request.only.map(String) : undefined,
+      withoutKeys: request?.withoutKeys === true,
+    });
   } catch (error) {
     return fail(error);
   }
 });
 
 /**
- * Chooses a file and compares it with this installation, changing nothing —
- * the summary, the counts and the conflicts the restore screen shows.
+ * Compares a backup with this installation, changing nothing: what each
+ * category holds, what a restore would do, and what only the reader can decide.
  */
-ipcMain.handle('backup:inspect', async () => {
+ipcMain.handle('backup:inspect', async (_, filePath: string | null, view: unknown) => {
   try {
-    if (!mainWindow) return { ok: false, error: 'No window to ask from.' };
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Choose a CloudStream backup',
-      properties: ['openFile'],
-      filters: [{ name: 'CloudStream backup', extensions: ['json'] }],
-    });
-    if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true };
-    return backupService.analyze(result.filePaths[0]);
+    let chosen = filePath ?? '';
+    if (!chosen) {
+      if (!mainWindow) return { ok: false, error: 'No window to ask from.' };
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Choose a CloudStream backup',
+        properties: ['openFile'],
+        filters: [{ name: 'CloudStream backup', extensions: ['json'] }],
+      });
+      if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true };
+      chosen = result.filePaths[0];
+    }
+    windowView = cleanViewPrefs(view);
+    return backupService.analyze(chosen);
   } catch (error) {
     return fail(error);
   }
 });
 
-ipcMain.handle('backup:restore', async (_, filePath: string, plan: RestorePlan) => {
+ipcMain.handle('backup:restore', async (_, filePath: string, plan: RestorePlan, view: unknown) => {
   try {
     if (!filePath) return { ok: false, error: 'No backup file was chosen.', sections: [] };
     if (!plan || !Array.isArray(plan.sections)) {
       return { ok: false, error: 'Nothing was chosen to restore.', sections: [] };
     }
-    return await backupService.restore(filePath, plan);
+    windowView = cleanViewPrefs(view);
+    return withViewChanges(await backupService.restore(filePath, plan));
   } catch (error) {
     return { ...fail(error), sections: [] };
   }
+});
+
+/** Puts back what the last restore changed, from the copy it saved first. */
+ipcMain.handle('backup:undoRestore', async (_, view: unknown) => {
+  try {
+    windowView = cleanViewPrefs(view);
+    return withViewChanges(await backupService.undo());
+  } catch (error) {
+    return { ...fail(error), sections: [] };
+  }
+});
+
+/** Runs a restore again that the app went away in the middle of. */
+ipcMain.handle('backup:finishRestore', async (_, view: unknown) => {
+  try {
+    windowView = cleanViewPrefs(view);
+    return withViewChanges(await backupService.finish());
+  } catch (error) {
+    return { ...fail(error), sections: [] };
+  }
+});
+
+ipcMain.handle('backup:dismissInterrupted', async () => {
+  try {
+    backupService.dismissInterrupted();
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+ipcMain.handle('backup:showFile', async (_, filePath: string) => {
+  if (!backupService.files().some((file) => file.path === filePath)) {
+    return { ok: false, error: 'That file is no longer there.' };
+  }
+  shell.showItemInFolder(filePath);
+  return { ok: true };
 });
 
 /**
@@ -8492,15 +8619,6 @@ ipcMain.handle('extension:recoverProvider', async (_, provider: string) => {
     return await pluginManager.runProviderRecovery(provider);
   } catch (error) {
     return fail(error);
-  }
-});
-
-/** Puts back what the last restore changed, from the copy it saved first. */
-ipcMain.handle('backup:undoRestore', async () => {
-  try {
-    return await backupService.undo();
-  } catch (error) {
-    return { ...fail(error), sections: [] };
   }
 });
 
@@ -8703,8 +8821,19 @@ const RESET_BACKUP_SECTIONS: Record<string, string[]> = {
   bookmarks: ['bookmarks'],
   searchHistory: ['searchHistory'],
   savedSearches: ['savedSearches'],
-  activity: ['titleOutcomes'],
+  activity: ['titleOutcomes', 'settings.activity'],
+  providerStats: ['votes'],
   downloads: ['downloads'],
+};
+
+/** What was removed one by one is forgotten with the list it was removed from. */
+const ERASED_REMOVALS: Record<string, RemovalKind> = {
+  history: 'history',
+  progress: 'progress',
+  library: 'library',
+  bookmarks: 'bookmark',
+  searchHistory: 'search',
+  savedSearches: 'savedSearch',
 };
 
 ipcMain.handle('userData:summary', async () => {
@@ -8734,13 +8863,13 @@ ipcMain.handle('userData:erase', async (_, request: UserDataResetRequest) => {
       if (sections.length > 0) {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         const target = path.join(app.getPath('userData'), 'backups', `before-erase-${stamp}.json`);
-        const written = backupService.write(target, sections);
+        const written = backupService.write(target, { only: sections, reason: 'erase' });
         if (!written.ok) {
           return {
             ok: false,
             cleared: [],
             failed: [],
-            error: `Nothing was erased: a copy could not be saved first (${written.error ?? 'unknown error'}).`,
+            error: `Nothing was erased, because a copy could not be saved first. ${written.error ?? ''}`.trim(),
           };
         }
         backupPath = written.path;
@@ -8750,6 +8879,7 @@ ipcMain.handle('userData:erase', async (_, request: UserDataResetRequest) => {
     const result = await runReset(userDataAreas, chosen, {
       deleteDownloadedFiles: request.deleteDownloadedFiles === true,
     });
+    removals.clear(...result.cleared.flatMap((id) => ERASED_REMOVALS[id] ?? []));
     datastore.flushSync();
     pageSnapshots.flush();
     savedSearches.flush();

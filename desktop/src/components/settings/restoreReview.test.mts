@@ -13,7 +13,7 @@ import type { BackupAnalysis, BackupSectionAnalysis } from '../../types/backup.t
  * that updates thirty is the failure: the reader confirmed something else.
  */
 
-const zero = { add: 0, update: 0, remove: 0, keep: 0, same: 0, invalid: 0 };
+const zero = { add: 0, update: 0, remove: 0, keep: 0, same: 0, invalid: 0, leftOut: 0 };
 
 function section(overrides: Partial<BackupSectionAnalysis> = {}): BackupSectionAnalysis {
   return {
@@ -24,7 +24,7 @@ function section(overrides: Partial<BackupSectionAnalysis> = {}): BackupSectionA
     status: 'ok',
     backupCount: 10,
     localCount: 10,
-    counts: { same: 0, new: 0, localOnly: 0, backupNewer: 0, localNewer: 0, conflict: 0, invalid: 0 },
+    counts: { same: 0, new: 0, localOnly: 0, backupNewer: 0, localNewer: 0, combinable: 0, conflict: 0, removedHere: 0, invalid: 0 },
     projection: { smart: { ...zero, add: 2 }, merge: { ...zero }, replace: { ...zero } },
     conflicts: [],
     conflictTotal: 0,

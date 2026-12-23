@@ -74,6 +74,7 @@ export function describeCounts(counts: ChangeCounts): string {
   if (counts.remove) parts.push(`${counts.remove} removed`);
   if (counts.keep) parts.push(`${counts.keep} kept as they are here`);
   if (counts.same) parts.push(`${counts.same} already the same`);
+  if (counts.leftOut) parts.push(`${counts.leftOut} you removed stay out`);
   if (counts.invalid) parts.push(`${counts.invalid} unreadable`);
   return parts.length ? parts.join(' · ') : 'Nothing to change';
 }
@@ -83,7 +84,7 @@ export function describeComparison(section: BackupSectionAnalysis): string {
   const { counts } = section;
   const parts: string[] = [];
   if (counts.new) parts.push(`${counts.new} new`);
-  const here = counts.same + counts.backupNewer + counts.localNewer + counts.conflict;
+  const here = counts.same + counts.backupNewer + counts.localNewer + counts.combinable + counts.conflict;
   if (here) parts.push(`${here} already here`);
   if (counts.backupNewer) parts.push(`${counts.backupNewer} newer in the backup`);
   if (counts.conflict) parts.push(`${counts.conflict} to decide`);

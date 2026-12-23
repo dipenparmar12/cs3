@@ -6,6 +6,10 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `17:32` **feat(backup)** : a merge brings two copies of a record together instead of choosing one: addresses, notes, favourites, playlists, set-ups and thumbs of both are kept, and the same backup merged twice changes nothing. [Spec](./roadmap/2026-12-23-reset-restore-and-first-run.md)
+- `17:32` **feat(backup)** : what you removed on purpose after a backup was made is not brought back by it; a restore cut off half way is found again and can be finished or undone.
+- `17:32` **feat(backup)** : theme, table columns, folded sections, thumbs and "do not share" are in a backup; another computer's queue and measurements no longer are. Server keys can be left out.
+- `17:32` **fix(backup)** : Undo belongs to the profile the restore was made in; before, it could replace another person's library.
 - `16:44` **feat(live)** : TV and radio load as you scroll, to the last channel, also with both on the screen; country, language, category and source take several choices, and the countries start from your region. [Spec](./roadmap/2026-12-23-live-tv-scroll-search-regions.md)
 - `16:35` **feat(live)** : channels of installed extensions name their platform, have a row of platforms over the list, and are no longer hidden by a country.
 - `16:35` **feat(live)** : one search: the box at the top finds channels and stations on the Live screen (TV & radio, TV, Radio), and has TV channels and Radio chips elsewhere.

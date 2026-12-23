@@ -38,13 +38,13 @@ Development and installed copies keep separate folders, by app name (`CloudStrea
 | Repositories and extensions | `extensions/`, datastore, `cs3-provider-registry.json` | removed | which ones, not their files | missing ones installed, none removed | same |
 | What extensions stored, sign-ins inside them | `cs3-runtime/plugin-data/`, `Partitions/` | removed | **no** | untouched | untouched |
 | Download list | datastore | removed; running downloads stop | yes | missing records added, none removed | same |
-| **Downloaded files** | the download folder | **kept, never touched** | no | untouched | untouched |
+| **Downloaded files**, saved subtitles | the download folder | **kept, never touched** | no | untouched | untouched |
 | Media tools (mpv, FFmpeg, aria2c, yt-dlp) | `bin/` | removed, or kept when ticked | no | untouched | untouched |
 | Extension runtime | `cs3-runtime/` | removed; put back at the next start | no | untouched | untouched |
 | Provider statistics, thumbs, diagnostics | `cs3-provider-analytics.json`, `cs3-community.json`, `cs3-diagnostics.json`, `cs3-extension-issues.json` | removed | choices yes, measurements no | choices as the backup | §4 |
 | Usage sharing | datastore | choice and anonymous id removed: like a new install | an "off", never an "on" | an off stays off | an off on either side stays off |
 | Profiles, their locks | datastore | removed; another profile's lock asks for its PIN first | the profile's name only | untouched | untouched |
-| Caches, temp, logs, window position, saved subtitles, updates | `cache/`, `temp/`, `logs/`, `updates/`, `subtitles/`, datastore | removed | no | untouched | untouched |
+| Caches, temp, logs, window position, updates | `cache/`, `temp/`, `logs/`, `updates/`, datastore | removed | no | untouched | untouched |
 | **Backups and safety copies** | `backups/` | **kept** | – | – | – |
 | Browser engine files (cookies, code cache) | their own folders | removed | no | untouched | untouched |
 | A file the app does not know | anywhere | kept, and named in the log | no | untouched | untouched |
@@ -86,21 +86,23 @@ Two choices, not three: **Merge** (default) and **Replace**. Files, plans and te
 | Record | Same record when | Both have it and it differs | Only in the backup | Only here |
 |---|---|---|---|---|
 | Library title, list, rating | same title and year | the later change wins; addresses of both are kept | added | kept |
-| Watch progress | same title, season, episode | the later one wins | added | kept |
-| Watch history | same event | the later one wins | added, in order of time | kept |
+| Watch progress | same title, season, episode | the later one wins; taken off Continue Watching in either stays off | added | kept |
+| Watch history | same event | the one watched further on | added, in order of time | kept |
 | Source that played, remembered source | same title, season, episode | the later one wins | added | kept |
 | Saved page | same address | the later save wins; a note, a poster and saved sources of the other are kept | added | kept |
 | Search | same words | the later one wins | added; the newest 50 stay | kept |
 | Saved search | same words, same sources | the later one wins | added; the newest 50 stay | kept |
 | Visited titles | same title | first visit of either, last visit of either, higher count | added | kept |
 | Favourite channels | same address | this computer's | added after the ones here | kept |
-| Playlists, add-ons, media servers | same address (server: address and user) | this computer's | added | kept |
+| Playlists, add-ons, media servers | same address | this computer's | added | kept |
 | Search set-ups | same name | this computer's | added | kept |
 | Services shown | same service | this computer's choice | added | kept |
-| Pinned services, sources switched off | same name | – | added after the ones here | kept |
+| Pinned services | same service | – | added after the ones here | kept |
+| Sources switched off | same name | – | added, unless the source is here and on: that is this computer's choice | kept |
+| Your thumbs on sources | same title and source | the later one | added | kept |
 | Repository, extension | same address / name | higher version installs | installed in the background | kept |
 | Download record | same record | this computer's | added, and checked against the disk | kept |
-| Indexer | same indexer | this computer's, with its key | added | kept |
+| Indexer | same indexer | this computer's, with its key; one never connected here takes the backup's connection | added | kept |
 | A single setting | same setting | **asked once for all**: keep mine (default) or use the backup's; each can be changed | added | kept |
 | Usage sharing | same kind | an off wins | – | kept |
 
@@ -146,7 +148,7 @@ The region question stays first, and gets a second page instead of a longer firs
 
 *Not now* on either page keeps the suggested regions and leaves the other choices as they are.
 
-A restore from here brings everything back: nothing on a fresh install is worth keeping over the backup. If the backup holds the regions, the first run is over.
+A restore from here brings everything back: where nothing says which copy is newer, the backup speaks first. If the backup holds the regions, the first run is over.
 
 ## 7. Not in this work
 
