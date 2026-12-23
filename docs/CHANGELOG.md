@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `18:09` **fix(player)** : `C` and Minimise work at any time, not only once the film plays: the corner player shows the poster and what is going on (finding, starting, buffering, failed), and the film starts there.
+- `18:09` **fix(player)** : a player closed while it was still getting ready no longer opens again by itself; `C` is left alone while a dialog is open.
 - `02:12` **fix(search)** : A title is no longer called a match because its letters run across two words ("Sintel" in "Sin Televisión")
 - `02:12` **fix(extensions)** : An extension whose file is missing offers the Reinstall its message asks for
 - `02:02` **feat(extensions)** : Installed, Browse and Updates are one Extensions tab with filters, one control per row, and a search that opens the repositories it matches. [Plan](./roadmap/2026-12-22-viewer-experience-plan.md)
