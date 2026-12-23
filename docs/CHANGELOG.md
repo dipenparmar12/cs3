@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `17:46` **feat(settings)** : Back up and Restore open as dialogs. Restore lists the backups on this computer, asks Merge or Replace, and shows what changes, with names, before anything does; settings that differ are one question, and what you removed can be brought back.
 - `17:40` **feat(settings)** : Reset the app (Settings → Storage): back to the first start, after a backup of every profile. Downloads and backups stay; a reset cut off at any step ends as it was or fresh, never in between.
 - `17:40` **fix(app)** : Restart now closes in the usual order, so what a restore just wrote is on disk; it also works for the portable build, the AppImage and `bun run dev`.
 - `17:32` **feat(backup)** : a merge brings two copies of a record together instead of choosing one: addresses, notes, favourites, playlists, set-ups and thumbs of both are kept, and the same backup merged twice changes nothing. [Spec](./roadmap/2026-12-23-reset-restore-and-first-run.md)

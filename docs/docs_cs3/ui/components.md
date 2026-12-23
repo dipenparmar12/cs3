@@ -47,7 +47,7 @@ Props below were read from the component files (2026-10-07); anything not listed
 | Library | `library/SavedSourcesList`, `PlayedSourcePanel`, `SavedSearchesList` |
 | Downloads | `DownloadCenter`, `DownloadConfirmDialog`, `DeleteDownloadDialog`, `player/PlayerDownloadPanel` |
 | Extensions | `extensions/ExtensionsScreen`, `SourceTree`, `RepositoryCatalog`, `ExtensionCatalog`, `BuiltInSources`, `JobsTray`, `ProvenancePanel`, `CompatibilityReport` (+`compatibilityVerdict.ts`), `ExtensionUpdates` |
-| Settings | `settings/{AboutPanel,BackupPanel,DiagnosticsPanel,ExtensionIssuesPanel,HomeSettings,PrivacySettings,ProviderRankingPanel,StartupProfilePanel,SubtitleSettings,PlayerShortcutsPanel,CardStatusLegend}`, `PlayerSettings`, `NetworkSettings`, `AdultContentSetting`, `regions/RegionSettings`, `MediaComponentsCard`, `UnifiedComponentManager` |
+| Settings | `backup/{DataCareRows,BackupDialog,RestoreDialog,ResetDialog,CategoryPicker,Say}` (+`restoreModel.ts`), `settings/{AboutPanel,DiagnosticsPanel,ExtensionIssuesPanel,HomeSettings,PrivacySettings,ProviderRankingPanel,StartupProfilePanel,SubtitleSettings,PlayerShortcutsPanel,CardStatusLegend}`, `PlayerSettings`, `NetworkSettings`, `AdultContentSetting`, `regions/RegionSettings`, `MediaComponentsCard`, `UnifiedComponentManager` |
 | Player | `VideoPlayer`, `player/{NativeEngineStage,PlaybackErrorPanel,SourcePanel,EpisodePanel,SubtitlePanel,UpNextCard,SourceResolveOverlay,ExternalPlayerFallback,MiniPlayerBar,HoverMenu,PlayerCopyMenu}` |
 
 ## 4. Reachability guard

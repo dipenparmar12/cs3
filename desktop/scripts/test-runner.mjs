@@ -46,7 +46,7 @@ const PRESET_ALIASES = {
     'electron/cs3/backup/backupFiles.test.mts',
     'electron/cs3/backup/removals.test.mts',
     'electron/download/restoredTask.test.mts',
-    'src/components/settings/restoreReview.test.mts',
+    'src/components/backup/restoreModel.test.mts',
   ],
   recovery: ['electron/cs3/providerRecovery.test.mts'],
   media: [
