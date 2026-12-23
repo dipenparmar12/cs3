@@ -3368,6 +3368,7 @@ ipcMain.handle('telemetry:setConsent', (_, key: unknown, enabled: unknown) => {
     remoteDiagnostics.discardPending();
   }
 });
+ipcMain.handle('telemetry:acknowledge', () => telemetry.acknowledge());
 ipcMain.handle('telemetry:resetIdentity', () => telemetry.resetIdentity());
 ipcMain.handle('telemetry:screen', (event, screen: unknown) => {
   if (event.sender === mainWindow?.webContents) {

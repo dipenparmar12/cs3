@@ -2032,13 +2032,23 @@ export class PluginManager {
     }
   }
 
-  public async installPlugin(
+  public installPlugin(
     plugin: SitePlugin,
     repositoryUrl?: string
+  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    return this.fetchAndInstall(plugin, repositoryUrl);
+  }
+
+  /** `arrived` runs when the download is here and before it is put in place. */
+  private async fetchAndInstall(
+    plugin: SitePlugin,
+    repositoryUrl: string | undefined,
+    arrived?: () => void
   ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
     const started = Date.now();
     const update = this.installedPlugins.has(plugin.internalName);
     const downloaded = await this.downloadPluginArtifact(plugin, repositoryUrl);
+    if (downloaded.ok) arrived?.();
     const outcome = downloaded.ok ? await this.installStagedPlugin(downloaded.staged) : downloaded;
     this.sourceObserver?.installed(
       { internalName: plugin.internalName, repositoryUrl, version: plugin.version, update },
@@ -2052,15 +2062,14 @@ export class PluginManager {
    * on. Only once the download is here: one that fails, or is never reached,
    * leaves their choice as it was.
    */
-  public async installAndSwitchOn(
+  public installAndSwitchOn(
     plugin: SitePlugin,
     repositoryUrl?: string
   ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
-    const downloaded = await this.downloadPluginArtifact(plugin, repositoryUrl);
-    if (!downloaded.ok) return downloaded;
-    if (isDefaultOffExtension(plugin)) this.setDefaultOffAllowed([allowedExtensionKey(plugin.internalName)], true);
-    else this.setExtensionsEnabled([plugin.internalName], true);
-    return this.installStagedPlugin(downloaded.staged);
+    return this.fetchAndInstall(plugin, repositoryUrl, () => {
+      if (isDefaultOffExtension(plugin)) this.setDefaultOffAllowed([allowedExtensionKey(plugin.internalName)], true);
+      else this.setExtensionsEnabled([plugin.internalName], true);
+    });
   }
 
   /**

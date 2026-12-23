@@ -461,6 +461,8 @@ export interface CloudStreamElectronAPI {
   ) => () => void;
   getTelemetrySettings: () => Promise<TelemetrySettings>;
   setTelemetryConsent: (key: keyof TelemetryConsent, enabled: boolean) => Promise<TelemetrySettings>;
+  /** Notes that the viewer was shown what is shared, so it is said once. */
+  acknowledgeSharing: () => Promise<void>;
   resetTelemetryIdentity: () => Promise<TelemetrySettings>;
   recordTelemetryScreen: (screen: TelemetryScreen) => Promise<void>;
   reportRendererError: (failure: RendererFailure, stack?: string, errorName?: string) => Promise<void>;
@@ -2447,6 +2449,7 @@ const api: CloudStreamElectronAPI = {
     ipcRenderer.invoke('playback:start', request, title, episodeTitle, options),
   playbackPlayNow: (sessionId) => ipcRenderer.invoke('playback:playNow', sessionId),
   getTelemetrySettings: () => ipcRenderer.invoke('telemetry:getSettings'),
+  acknowledgeSharing: () => ipcRenderer.invoke('telemetry:acknowledge'),
   setTelemetryConsent: (key, enabled) => ipcRenderer.invoke('telemetry:setConsent', key, enabled),
   resetTelemetryIdentity: () => ipcRenderer.invoke('telemetry:resetIdentity'),
   recordTelemetryScreen: (screen) => ipcRenderer.invoke('telemetry:screen', screen),

@@ -11,6 +11,7 @@ import { useAppUpdate } from '../../utils/useAppUpdate';
 import { isDependencyBusy, useDependencies } from '../../utils/useDependencies';
 import { rereadLiveBeta, useLiveBeta } from '../../utils/useLiveBeta';
 import { RestoreDialog } from '../backup/RestoreDialog';
+import { SharingLine } from '../sharing/SharingLine';
 import { backupToOffer } from '../backup/restoreModel';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
 import { RegionExtensionReview } from './RegionExtensionReview';
@@ -67,6 +68,8 @@ export const RegionOnboarding: React.FC = () => {
   const [channel, setChannel] = useState<'stable' | 'beta' | null>(null);
   const [offer, setOffer] = useState<{ file: BackupFileInfo; path?: string } | null>(null);
   const [restoring, setRestoring] = useState<{ path?: string } | null>(null);
+  /** Counts restores, so what is said about sharing is read again: a backup can switch it off. */
+  const [restores, setRestores] = useState(0);
 
   const optionalMissing = useMemo(
     () =>
@@ -129,6 +132,7 @@ export const RegionOnboarding: React.FC = () => {
       file={restoring.path}
       onRestored={() => {
         rereadLiveBeta();
+        setRestores((count) => count + 1);
         void window.cloudstream?.updateDependencyReminderPrefs?.({ onboardingSeen: true, firstSeenAt: Date.now() });
       }}
       // Read again first: with the regions back, neither dialog has anything left to ask.
@@ -191,36 +195,40 @@ export const RegionOnboarding: React.FC = () => {
         dismissable={false}
         onClose={() => undefined}
         footer={
-          <DialogActions
-            start={
-              setup ? (
-                <Button variant="ambient" icon={ChevronLeft} disabled={busy} onClick={() => setPage('regions')}>
-                  Back
-                </Button>
-              ) : (
-                <Button variant="ambient" icon={Archive} disabled={busy} onClick={() => setRestoring({})}>
-                  Restore a backup
-                </Button>
-              )
-            }
-          >
-            {!setup && <Button disabled={busy} onClick={() => void save(state.suggested, [])}>Not now</Button>}
-            <Button
-              variant="prominent"
-              loading={busy}
-              disabled={selected.length === 0}
-              onClick={() =>
-                setup
-                  ? void save(selected, effectiveSelectedDeps, {
-                      ...reviewChanges(preview?.extensions ?? [], overrides),
-                      downloadAll,
-                    })
-                  : setPage('setup')
+          <>
+            {/* On both pages, and the same one, so an answer on the first still shows on the second. */}
+            <SharingLine key={restores} />
+            <DialogActions
+              start={
+                setup ? (
+                  <Button variant="ambient" icon={ChevronLeft} disabled={busy} onClick={() => setPage('regions')}>
+                    Back
+                  </Button>
+                ) : (
+                  <Button variant="ambient" icon={Archive} disabled={busy} onClick={() => setRestoring({})}>
+                    Restore a backup
+                  </Button>
+                )
               }
             >
-              {setup ? 'Finish' : 'Next'}
-            </Button>
-          </DialogActions>
+              {!setup && <Button disabled={busy} onClick={() => void save(state.suggested, [])}>Not now</Button>}
+              <Button
+                variant="prominent"
+                loading={busy}
+                disabled={selected.length === 0}
+                onClick={() =>
+                  setup
+                    ? void save(selected, effectiveSelectedDeps, {
+                        ...reviewChanges(preview?.extensions ?? [], overrides),
+                        downloadAll,
+                      })
+                    : setPage('setup')
+                }
+              >
+                {setup ? 'Finish' : 'Next'}
+              </Button>
+            </DialogActions>
+          </>
         }
       >
         {setup ? (

@@ -31,6 +31,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewSkeleton } from './components/ViewSkeleton';
 import { FirstRunBanner } from './components/FirstRunBanner';
 import { RegionOnboarding } from './components/regions/RegionOnboarding';
+import { SharingNotice } from './components/sharing/SharingLine';
 import { AdultSessionPrompt } from './components/AdultSessionPrompt';
 import { ExtensionUpdateNotice } from './components/extensions/ExtensionUpdateNotice';
 import { BatchTray } from './components/downloads/BatchTray';
@@ -2617,6 +2618,8 @@ export const App: React.FC = () => {
         <FirstRunBanner />
         {/* Asked once, before anything installs (PRD-54). */}
         <RegionOnboarding />
+        {/* Once, for people whose update switched sharing on. */}
+        <SharingNotice />
         {/* "Ask every time" asks, once per launch, after onboarding. */}
         <AdultSessionPrompt />
 
