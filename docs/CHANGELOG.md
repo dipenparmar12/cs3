@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `21:08` **fix(package)** : `build-media-runtime.mjs` and `binarySources.ts` now resolve the newest stable GitHub release assets dynamically (with SHA-256 verification and pinned fallbacks), retry transient download failures, and log `error.cause` instead of bare `fetch failed`.
 - `20:30` **docs(readme)** : root README rewritten for the current state: extensions screen, live TV, backup and reset, onboarding, telemetry, architecture, release workflow and corrected links; `desktop/README.md` scripts and layout updated.
 - `19:50` **fix(test)** : `titleOnScreen` no longer fails on a busy machine (it stopped the Mac checks of a release): its cases shared one data folder, and a setting one of them switched off was saved in time for the next to read.
 - `19:35` **fix(backup)** : Restarting right after a restore no longer loses the extensions still being installed (1 of 65 was left in the packaged app). What waits is stored and gone on with at the next launch (`backup/restoredExtensions.ts`).

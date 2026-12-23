@@ -6,7 +6,7 @@ import {
   ffmpegSources,
   installHint,
   mpvMacMirrors,
-  mpvWindowsMirrors,
+  resolveMpvWindowsMirrors,
   windowsTar,
   ytDlpMirrors,
 } from './platform/binarySources.ts';
@@ -1048,8 +1048,9 @@ export class BinaryDownloader {
       emit('downloading', 'Downloading the high-performance player (66 MB)...', 8);
 
       try {
+        const mirrors = await resolveMpvWindowsMirrors(options?.signal);
         await FastChunkDownloader.download({
-          mirrors: mpvWindowsMirrors(),
+          mirrors,
           targetPath: archivePath,
           maxConnections: 8,
           signal: options?.signal,
