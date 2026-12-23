@@ -92,6 +92,7 @@ const EXCLUDED_KEYS = new Set([
   'download_directory',
   'extension_available_updates',
   'extension_displaced_archives',
+  'cs3_install_everything',
   'cs3_bootstrap_completed_version',
   'window_bounds',
   // What another computer was in the middle of, or had measured.

@@ -90,13 +90,14 @@ export const BUILTIN_THEME_STYLES: readonly ThemeStyleDefinition[] = [
 ] as const;
 
 /**
- * Default for existing installations (and safe fallback): preserves Classic Dark
- * and expanded navigation so an upgrade never silently changes a user's look.
+ * What anyone who never chose sees: Modern, light or dark with the system
+ * (decided 2026-12-23; it was Classic Dark). A choice is never touched by a
+ * change here, because only choices are stored (`AppearanceChoices`).
  */
 export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   version: 1,
-  appearance: 'dark',
-  style: 'classic',
+  appearance: 'system',
+  style: 'glass',
   transparency: 'system',
   motion: 'system',
   sidebarMode: 'expanded',
@@ -116,30 +117,68 @@ export function getRegisteredStyle(
 }
 
 /**
- * Parses and validates a raw persisted JSON string (or object).
- * Missing, corrupt, or unknown values safely fall back to Classic Dark defaults.
+ * What the viewer set themselves, and all that is stored. A field they never
+ * touched is absent, so it keeps following the defaults: moving the sidebar is
+ * not choosing a theme.
+ *
+ * Versions before 2026-12-23 stored every field on any change, the theme with
+ * it. Such a record is read as chosen throughout: someone who picked Classic
+ * Dark and someone who only moved the sidebar left the same record, and the
+ * first must keep their look.
+ */
+export type AppearanceChoices = Partial<Omit<AppearancePreferences, 'version'>>;
+
+const CHOICE_KEYS = ['appearance', 'style', 'transparency', 'motion', 'sidebarMode', 'sidebarWidth'] as const;
+
+/** The stored choices, without anything missing, corrupt or unknown. */
+export function parseAppearanceChoices(
+  raw: string | null | undefined,
+  registry: readonly ThemeStyleDefinition[] = BUILTIN_THEME_STYLES
+): AppearanceChoices {
+  if (!raw) return {};
+  let stored: unknown;
+  try {
+    stored = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!stored || typeof stored !== 'object') return {};
+  const valid = normalizeAppearancePreferences(stored, registry);
+  const kept = CHOICE_KEYS.filter((key) => {
+    const value = (stored as Record<string, unknown>)[key];
+    // A width is pulled into range rather than dropped; anything else is either valid or not a choice.
+    return key === 'sidebarWidth' ? typeof value === 'number' && Number.isFinite(value) : value !== undefined && value === valid[key];
+  });
+  return Object.fromEntries(kept.map((key) => [key, valid[key]])) as AppearanceChoices;
+}
+
+/** What to store, or null for nothing chosen: the record is then removed. */
+export function serializeAppearanceChoices(choices: AppearanceChoices): string | null {
+  const set = CHOICE_KEYS.filter((key) => choices[key] !== undefined);
+  if (set.length === 0) return null;
+  return JSON.stringify({ version: 1, ...Object.fromEntries(set.map((key) => [key, choices[key]])) });
+}
+
+/** The defaults with the viewer's own choices over them. */
+export function preferencesFrom(choices: AppearanceChoices): AppearancePreferences {
+  return { ...DEFAULT_APPEARANCE_PREFERENCES, ...choices, version: 1 };
+}
+
+/**
+ * Parses and validates a raw persisted JSON string.
+ * Missing, corrupt, or unknown values fall back to the defaults.
  */
 export function parseAppearancePreferences(
   raw: string | null | undefined,
   registry: readonly ThemeStyleDefinition[] = BUILTIN_THEME_STYLES
 ): AppearancePreferences {
-  if (!raw) return { ...DEFAULT_APPEARANCE_PREFERENCES };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { ...DEFAULT_APPEARANCE_PREFERENCES };
-  }
-  return normalizeAppearancePreferences(parsed, registry);
+  return preferencesFrom(parseAppearanceChoices(raw, registry));
 }
 
-export function normalizeAppearancePreferences(
-  input: unknown,
-  registry: readonly ThemeStyleDefinition[] = BUILTIN_THEME_STYLES
+function normalizeAppearancePreferences(
+  input: object,
+  registry: readonly ThemeStyleDefinition[]
 ): AppearancePreferences {
-  if (!input || typeof input !== 'object') {
-    return { ...DEFAULT_APPEARANCE_PREFERENCES };
-  }
   const obj = input as Record<string, unknown>;
   const appearance =
     typeof obj.appearance === 'string' && VALID_APPEARANCES.has(obj.appearance as ColorAppearance)

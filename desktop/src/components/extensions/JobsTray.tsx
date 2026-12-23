@@ -3,16 +3,16 @@
  *
  * Collapsed to one line by default — "Installing 2 · 5 waiting" — because the
  * rows themselves already show their own state; the tray exists for the work
- * that is *not* on screen (an Install-all's forty extensions, an update started
- * from another tab) and for the failures, which stay here with a Retry until
- * cleared.
+ * that is *not* on screen (an Install-all's forty extensions) and for the
+ * failures, which stay here with a Retry until cleared. Updates and "Install
+ * everything" are not here: each has its own button in the header.
  */
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock, Loader2, RotateCcw, X } from 'lucide-react';
 import { ProgressBar } from './primitives';
 import { useExtensionJobs, type ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
-import { plainMessage } from '../../utils/experienceMode';
+import { plainJobFailure } from './jobFailure';
 import { Button } from '../ui';
 import { FloatingTray, type FloatingTrayView } from '../ui/FloatingTray';
 
@@ -48,7 +48,7 @@ function outcomeText(job: ExtensionJob, technical: boolean): string | undefined 
     if (job.kind === 'update') return 'Updated';
     return job.message;
   }
-  return plainMessage(job.message).summary;
+  return plainJobFailure(job.message);
 }
 
 export const JobRow: React.FC<{
@@ -102,13 +102,14 @@ const POSITION_KEY = 'cs3.jobsTray.position';
  * until new work starts. A failure always brings it back open, because a
  * failure is the one outcome that needs a decision.
  */
-export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) => {
+export const JobsTray: React.FC = () => {
   const { snapshot, cancel, cancelQueued, retry, clearFinished } = useExtensionJobs();
   const [view, setView] = useState<FloatingTrayView>('collapsed');
   // Jobs that were already there when the tray was closed stay hidden; anything newer brings it back.
   const [hiddenBefore, setHiddenBefore] = useState<number | null>(null);
 
-  const jobs = snapshot.jobs.filter(job => !hideUpdates || job.kind !== 'update');
+  // Updates and "Install everything" have their own buttons in the header, with everything they do behind them.
+  const jobs = snapshot.jobs.filter((job) => !job.group);
   const queued = jobs.filter(job => job.state === 'queued');
   const running = jobs.filter(job => job.state === 'running').length;
   const failed = jobs.filter(job => job.state === 'failed').length;
@@ -153,12 +154,12 @@ export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) =
           <>
             <span className="ui-tray__hint">Keeps going if you leave this screen</span>
             {queued.length > 0 ? (
-              <Button size="compact" onClick={() => void cancelQueued(hideUpdates ? 'other' : undefined)}>
+              <Button size="compact" onClick={() => void cancelQueued('other')}>
                 Cancel {queued.length} waiting
               </Button>
             ) : null}
             {finished > 0 ? (
-              <Button size="compact" variant="ambient" onClick={() => void clearFinished(hideUpdates ? 'other' : undefined)}>
+              <Button size="compact" variant="ambient" onClick={() => void clearFinished('other')}>
                 Clear finished
               </Button>
             ) : null}
