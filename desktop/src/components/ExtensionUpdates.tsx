@@ -78,9 +78,11 @@ export interface StatusMessage {
 export interface ExtensionUpdatesProps {
   onUpdated?: () => void;
   onCountsChange?: (counts: UpdateCounts) => void;
+  /** Given, this is the banner above the extension table: one line, gone when nothing waits. */
+  onSee?: () => void;
 }
 
-export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, onCountsChange }) => {
+export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, onCountsChange, onSee }) => {
   /*
    * The screen may hand over new callbacks on every render (inline arrows).
    * Effects here call the newest one through a ref and never re-run because
@@ -406,6 +408,8 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
   const lastResult = settings?.lastResult;
   const concurrency = clampJobConcurrency(settings?.concurrency);
 
+  if (onSee && waiting.length === 0 && !busyUpdating && failed.length === 0) return null;
+
   return (
     <div className="ext-updates">
       <div className="ext-updates__summary">
@@ -422,7 +426,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
               : waitingOn.length > 0 ? waitingOn.length + (waitingOn.length === 1 ? ' update available' : ' updates available')
               : 'No pending updates'}
           </strong>
-          <span className="ext-updates__meta">
+          <span className="ext-updates__meta" hidden={onSee !== undefined}>
             {[
               settings ? describeLastCheck(settings.lastCheckedAt) : null,
               busyUpdating
@@ -439,17 +443,21 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </div>
 
         <div className="ext-updates__actions">
-          <Button
-            size="compact"
-            variant="ambient"
-            icon={RefreshCw}
-            loading={checking}
-            disabled={busyUpdating}
-            onClick={check}
-          >
-            {checking ? 'Checking…' : 'Check now'}
-          </Button>
-          {settings && mode && (
+          {onSee ? (
+            <Button size="compact" variant="ambient" onClick={onSee}>See</Button>
+          ) : (
+            <Button
+              size="compact"
+              variant="ambient"
+              icon={RefreshCw}
+              loading={checking}
+              disabled={busyUpdating}
+              onClick={check}
+            >
+              {checking ? 'Checking…' : 'Check now'}
+            </Button>
+          )}
+          {!onSee && settings && mode && (
             <>
               <span className="ext-updates__auto" title="Checks once a day and installs updates in the background">
                 <Switch
@@ -597,6 +605,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </p>
       ))}
 
+      {onSee ? null : <>
       {updating.length > 0 && (
         <ul className="ext-updates__list ext-updates__work" aria-label="Updates in progress">
           {updating.map(job => <JobRow key={job.id} job={job} showKind={false} onCancel={id => void jobs.cancel(id)} onRetry={id => void jobs.retry(id)} />)}
@@ -648,8 +657,8 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                       variant="ambient"
                       iconOnly
                       icon={EyeOff}
-                      aria-label={`Ignore the update to ${u.name}`}
-                      title="Ignore this update"
+                      aria-label={`Skip this version of ${u.name}`}
+                      title="Skip this version"
                       onClick={() => ignoreUpdate(u.internalName, 'Ignored by user')}
                     />
                     <Button
@@ -686,7 +695,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
                     clear();
                   }}
                 >
-                  Ignore {picked.length}
+                  Skip {picked.length}
                 </Button>
               </>
             )}
@@ -706,7 +715,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
         </section>
       )}
       {ignoredList.length > 0 && (
-        <section className="ext-updates__group" aria-label="Ignored updates">
+        <section className="ext-updates__group" aria-label="Skipped versions">
           <button
             type="button"
             className="ext-updates__disclosure"
@@ -714,11 +723,11 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
             onClick={() => setShowIgnored(!showIgnored)}
           >
             {showIgnored ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-            Ignored ({ignoredList.length})
+            Skipped versions ({ignoredList.length})
           </button>
           {showIgnored && ignoredList.length > 1 && (
             <Button size="compact" variant="ambient" disabled={busyUpdating || checking} onClick={() => void enqueueUpdates(ignoredList)}>
-              Retry all ignored updates
+              Update all skipped
             </Button>
           )}
           {showIgnored && (
@@ -760,6 +769,7 @@ export const ExtensionUpdates: React.FC<ExtensionUpdatesProps> = ({ onUpdated, o
           <Button size="compact" variant="ambient" onClick={() => void jobs.clearFinished('updates')}>Clear update history</Button>
         </details>
       )}
+      </>}
     </div>
   );
 };

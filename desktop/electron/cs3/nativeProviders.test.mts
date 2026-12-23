@@ -329,6 +329,21 @@ for (const [id, name] of [['peertube', 'PeerTube'], ['internet-archive', 'Intern
   });
 }
 
+test('broadcasts answer nothing until the viewer turns the beta on', () => {
+  const store = fakeDatastore();
+  let beta = '';
+  const registry = new NativeProviderRegistry({ ...store, getString: (key: string) => (key === 'live_beta' ? beta : store.getString(key)) } as never);
+  const live = registry.all().filter((p) => p.liveKinds).map((p) => p.name);
+  const asked = () => registry.enabledProviderNames().filter((name) => live.includes(name));
+  assert.ok(live.length >= 2);
+  assert.deepEqual(asked(), [], 'not asked yet');
+  assert.match(registry.summaries().find((s) => s.name === live[0])?.unavailableReason ?? '', /beta/);
+  beta = 'off';
+  assert.deepEqual(asked(), []);
+  beta = 'on';
+  assert.deepEqual(asked(), live);
+});
+
 test('provider names are unique, because the scope and enable list key on them', () => {
   const registry = new NativeProviderRegistry(fakeDatastore() as never);
   const names = registry.all().map((p) => p.name);

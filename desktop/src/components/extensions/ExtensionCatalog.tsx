@@ -31,7 +31,7 @@ import {
 import { Badge, ProgressBar, TriStateCheckbox } from './primitives';
 import { Button } from '../ui/Button';
 import { CompatibilityReport } from './CompatibilityReport';
-import { matchesLanguages, matchesQuery, matchesTags, tagLabel, type FilterState } from './useExtensionFilters';
+import { tagLabel } from './extensionFacets';
 import type { PluginCompatibilityReport, SitePlugin } from '../../types/plugin';
 import type { ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
@@ -43,7 +43,6 @@ interface ExtensionCatalogProps {
   plugins: SitePlugin[];
   warnings: string[];
   installedNames: Set<string>;
-  filters: FilterState;
   loading: boolean;
   error: string | null;
   /** The key of an uninstall in progress, which is still a direct action. */
@@ -147,7 +146,6 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   plugins,
   warnings,
   installedNames,
-  filters,
   loading,
   error,
   busy,
@@ -179,26 +177,15 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   }, []);
 
   const visible = useMemo(
-    () =>
-      plugins.filter((plugin) => {
-        if (!adultAllowed && isAdultOnlyPlugin(plugin)) return false;
-        if (!matchesTags(plugin.tvTypes, filters.tags)) return false;
-        // Canonical codes, as every other language filter: "English" and "en" are one choice.
-        if (!matchesLanguages(plugin.language, filters.languages)) return false;
-        const here = installedNames.has(plugin.internalName);
-        if (filters.status === 'installed' && !here) return false;
-        if (filters.status === 'available' && here) return false;
-        if (filters.status === 'problems' && plugin.status !== 0) return false;
-        return matchesQuery(filters.query, plugin.name, plugin.description);
-      }),
-    [plugins, filters, installedNames, adultAllowed]
+    () => plugins.filter((plugin) => adultAllowed || !isAdultOnlyPlugin(plugin)),
+    [plugins, adultAllowed]
   );
 
   /**
    * Rows that can be selected: shown, and not held by a job. Installed rows are
    * selectable too — a mixed selection offers Install for the ones that are not
    * installed and Uninstall for the ones that are, each with its own count.
-   * A selection the filters hide stays selected and is never acted on.
+   * A selection the search hides stays selected and is never acted on.
    */
   const selectable = useMemo(
     () => visible.filter((plugin) => !isActive(jobFor(plugin.internalName))),
@@ -226,7 +213,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
   if (!repository) {
     return (
       <p className="ext-empty">
-        Pick a repository under <strong>Browse</strong> to see what it offers.
+        Pick a repository to see what it offers.
       </p>
     );
   }
@@ -273,7 +260,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
             {pickedShown.length > 0
               ? `${pickedShown.length} selected`
               : `${visible.length === plugins.length ? plugins.length : `${visible.length} of ${plugins.length}`} extensions · ${installedHere} installed`}
-            {pickedHidden > 0 ? ` · ${pickedHidden} hidden by filters, not included` : ''}
+            {pickedHidden > 0 ? ` · ${pickedHidden} not shown, not included` : ''}
           </span>
           <span className="ext-bulk__spacer" />
           {pickedShown.length > 0 ? (
@@ -416,7 +403,7 @@ export const ExtensionCatalog: React.FC<ExtensionCatalogProps> = ({
       ) : null}
 
       {!loading && plugins.length > 0 && visible.length === 0 ? (
-        <p className="ext-empty">Nothing in this repository matches those filters.</p>
+        <p className="ext-empty">Nothing in this repository matches.</p>
       ) : null}
 
       {!loading && plugins.length === 0 && !error ? (

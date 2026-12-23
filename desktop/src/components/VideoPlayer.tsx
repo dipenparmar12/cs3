@@ -80,6 +80,7 @@ import type { PlaybackPreferences, StoredSource } from '../types/library';
 import { isWorthTryingFirst, matchesRelease } from '../../electron/cs3/playedSource';
 import type { ResumeTarget } from '../types/player';
 import { savedPlaybackTarget, savedSourceName } from '../utils/savedPlayback';
+import { playbacksOf, savesOfTitle } from '../utils/savedTitles';
 import { judgeableDuration, looksLikeWrongMedia, wrongMediaBeforePlay, wrongMediaReason } from '../utils/mediaSanity';
 import { verdictForProbeFailure, type SourceVerdict } from '../utils/sourceVerdict';
 import { validateContent } from '../utils/contentValidation';
@@ -1202,12 +1203,34 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const savedPlaybacks = useMemo(
     () =>
       savedBookmark
-        ? [savedBookmark.playback, ...(savedBookmark.previousPlaybacks ?? [])].filter(
-            (entry): entry is NonNullable<Bookmark['playback']> => Boolean(entry),
-          )
+        ? playbacksOf(savedBookmark)
         : [],
     [savedBookmark],
   );
+
+  /** The same title saved from other pages, whichever provider they belong to. */
+  const [otherSaves, setOtherSaves] = useState<Bookmark[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setOtherSaves([]);
+    const mediaUrl = progress?.mediaUrl;
+    if (!mediaUrl) return;
+    void window.cloudstream?.listBookmarks?.().then((res) => {
+      if (cancelled) return;
+      const playing = {
+        mediaUrl,
+        title,
+        originalTitle,
+        year: progress?.year,
+        type: progress?.season !== undefined ? 'TvSeries' : 'Movie',
+        origin: { imdbId: subtitleContext?.imdbId },
+      };
+      setOtherSaves(savesOfTitle(playing, res?.bookmarks ?? []));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [title, originalTitle, progress?.mediaUrl, progress?.year, progress?.season, subtitleContext?.imdbId]);
 
   const currentPlaybackKey = useMemo(() => {
     if (!activeSource) return null;
@@ -5871,7 +5894,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onEnded={() => {
             if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
           }}
-          onError={(message) => setError(message)}
+          onError={(message) => {
+            setError(message);
+            // No engine is left to try this link with, so the next link gets its turn.
+            if (!hasStartedRef.current) skipRef.current?.(message);
+          }}
           onOpenFailed={(message) => {
             if (inAppFor.current === streamUrl) setError(message);
             else forceTranscodeRef.current?.({ inApp: true, asMeasured: true });
@@ -6278,8 +6305,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <h2>{title}</h2>
             )}
             {progress?.mediaUrl && (() => {
-              const savedCount = savedPlaybacks.length;
-              if (savedBookmark?.mediaUrl !== progress.mediaUrl) {
+              const pageSaved = savedBookmark?.mediaUrl === progress.mediaUrl;
+              const savedCount = pageSaved ? savedPlaybacks.length : 0;
+              const toPlay = [...(pageSaved ? [savedBookmark] : []), ...otherSaves].flatMap((page) =>
+                playbacksOf(page).map((saved) => ({ page, saved })),
+              );
+              if (!pageSaved && toPlay.length === 0) {
                 return (
                   <button
                     type="button"
@@ -6293,7 +6324,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   </button>
                 );
               }
-              const items: MenuItem[] = isCurrentSourceSaved
+              const items: MenuItem[] = !pageSaved
+                ? [
+                    {
+                      label: 'Save this source too',
+                      description: 'Kept with the ones you saved for this title',
+                      icon: BookmarkPlus,
+                      onSelect: () => void saveCurrentPlayback('add'),
+                    },
+                  ]
+                : isCurrentSourceSaved
                 ? [
                     {
                       label: 'Update position & tracks',
@@ -6349,14 +6389,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   ];
               if (onPlaySaved) {
                 const entries: MenuItem[] = [];
-                for (const saved of savedPlaybacks) {
+                for (const { page, saved } of toPlay) {
                   if (!saved.source) continue;
                   const action = isWorthTryingFirst(saved.source) ? 'Play' : 'Find again';
                   entries.push({
                     label: `${action} · ${savedSourceName(saved)}`,
                     description: saved.source.title,
                     icon: Play,
-                    onSelect: () => onPlaySaved(savedPlaybackTarget(savedBookmark, saved)),
+                    onSelect: () => onPlaySaved(savedPlaybackTarget(page, saved)),
                   });
                 }
                 if (entries.length) {
@@ -6366,11 +6406,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 }
               }
               const buttonLabel = isCurrentSourceSaved
-                ? savedCount > 1
-                  ? `Saved (${savedCount})`
+                ? toPlay.length > 1
+                  ? `Saved (${toPlay.length})`
                   : 'Saved'
-                : savedCount > 0
-                  ? `Save (${savedCount})`
+                : toPlay.length > 0
+                  ? `Save (${toPlay.length})`
                   : 'Save';
               return (
                 <Menu
@@ -6378,8 +6418,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   align="start"
                   label="Saved source options"
                   header={
-                    savedCount > 0
-                      ? `${savedCount} saved source${savedCount === 1 ? '' : 's'} for this title`
+                    toPlay.length > 0
+                      ? `${toPlay.length} saved source${toPlay.length === 1 ? '' : 's'} for this title`
                       : 'Saved page'
                   }
                   items={items}

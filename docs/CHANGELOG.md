@@ -5,6 +5,17 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-23
+- `02:12` **fix(search)** : A title is no longer called a match because its letters run across two words ("Sintel" in "Sin Televisión")
+- `02:12` **fix(extensions)** : An extension whose file is missing offers the Reinstall its message asks for
+- `02:02` **feat(extensions)** : Installed, Browse and Updates are one Extensions tab with filters, one control per row, and a search that opens the repositories it matches. [Plan](./roadmap/2026-12-22-viewer-experience-plan.md)
+- `02:02` **fix(extensions)** : An update no longer drops an extension's language and content types; a check restores those already lost
+- `01:38` **feat(onboarding)** : the first-run extension list has a search, a filter, one tick for all that is shown, and languages that fold.
+- `01:34` **fix(player)** : a link its server refuses is left at once instead of after up to 12 s, and the next link is tried when mpv was the last player to fail.
+- `01:34` **feat(live)** : channels from your installed extensions are on the Live screen, and Free-TV's list joins the built-in one; a channel that fails is looked for on your other channel lists, never among films.
+- `01:02` **feat(library)** : one film saved from several providers is one card, with every language and quality to pick from; the player's Save menu lists them all.
+- `00:57` **feat(live)** : Live TV & radio is a beta: off until you say yes, asked once, with a switch in Settings → General.
+
 ## 2026-12-22
 - `23:24` **feat(extensions)** : what you exclude stays excluded from every bulk and automatic action; "Update all" asks about what is turned off, with a setting for the default; "Hidden" is now "Excluded".
 - `23:24` **fix(extensions)** : a removed repository no longer returns after a change of region, and can be added back; a language added later turns on what setup had kept off for it.

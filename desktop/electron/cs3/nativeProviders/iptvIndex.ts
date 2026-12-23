@@ -8,6 +8,9 @@
  * of their own; `channels.json` no longer has any.
  */
 
+import { channelKey } from '../liveChannels.ts';
+import type { PlaylistEntry } from './channelPlaylist.ts';
+
 export interface RawChannel {
   id?: string;
   name?: string;
@@ -98,6 +101,44 @@ const caveats = (stream: RawStream): number =>
 /** `1080p`, `720p`, `480i`… to the vertical resolution. */
 export function parseQuality(quality: string | null | undefined): number {
   return Number(String(quality ?? '').match(/\d{3,4}/)?.[0] ?? 0);
+}
+
+/** Pages with a player of their own, not streams. */
+const VIDEO_SITE = /^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|twitch\.tv|dailymotion\.com)\//i;
+
+/**
+ * Adds a second list to the first: another address for a channel both have, and
+ * the channels only it has. `withdrawn` are the ones iptv-org took down when
+ * their owner asked, which must not come back this way.
+ */
+export function addPlaylist(rows: ChannelRow[], entries: PlaylistEntry[], withdrawn: ReadonlySet<string>): void {
+  const channelId = (id: string) => id.split('@')[0]!.toLowerCase();
+  const nameIn = (name: string, country: string) => `${channelKey(name)}|${country}`;
+  const known = new Map<string, ChannelRow>();
+  const learn = (row: ChannelRow) => {
+    for (const key of [channelId(row.id), nameIn(row.name, row.country)]) if (!known.has(key)) known.set(key, row);
+  };
+  rows.forEach(learn);
+  const addresses = new Set(rows.flatMap((row) => row.streams.map((stream) => stream.url)));
+
+  for (const { name: written, url, logo, country = '', guideId = '', headers } of entries) {
+    const name = written.replace(/\s*[\u24B6-\u24E9\s]+$/u, ''); // its marks for "SD", "geo-blocked"
+    if (!name || country.length !== 2 || addresses.has(url) || VIDEO_SITE.test(url)) continue;
+    if (withdrawn.has(channelId(guideId))) continue;
+    addresses.add(url);
+    const stream: RawStream = { url, user_agent: headers?.['User-Agent'], referrer: headers?.Referer };
+    const row = (guideId && known.get(channelId(guideId))) || known.get(nameIn(name, country));
+    if (row) {
+      row.streams.push(stream);
+      continue;
+    }
+    const added: ChannelRow = {
+      id: guideId ? guideId.split('@')[0]! : `${channelKey(name)}.${country.toLowerCase()}`,
+      name, country, language: '', categories: [], nsfw: false, logo, streams: [stream],
+    };
+    rows.push(added);
+    learn(added);
+  }
 }
 
 export function joinChannels(

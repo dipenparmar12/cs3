@@ -126,3 +126,50 @@ Reconnecting…            (over the last picture, no box)
 Trying another stream…
 This channel is not answering.   [ Try again ]  [ Next channel ]
 ```
+
+## 5. Beta: off until you say yes (2026-12-23)
+
+It works as a prototype and is not called finished. So nobody gets it without choosing it.
+
+| State | Sidebar | Search | Settings |
+|---|---|---|---|
+| Not asked yet | No entry; one small notice asks once | No channels | Switch, off |
+| No thanks, or closed | No entry, not asked again | No channels | Switch, off |
+| Yes | `Live TV & radio  Beta` | Channels and stations | Switch, on |
+
+```
+ +--------------------------------------------------------------+
+ | (tv) Try Live TV & radio? Beta                                |
+ |      Free channels and stations. Some will not play yet.      |
+ |                                [ No thanks ]  [ Try it ]      |
+ +--------------------------------------------------------------+
+```
+
+The notice waits until the first-run questions are answered and never covers a video. One place decides: `NativeProviderRegistry.enabledProviderNames` leaves out sources that only hold broadcasts. Favourites, playlists and history are kept while it is off. Each profile answers for itself.
+
+## 6. What the community has built, and what of it is used (2026-12-23)
+
+Sources read: 69 repositories, 26 of the project's 29 and 43 more from the app's own catalogue, which are submodules now too. `CuxPlug`, `Pitipitii` and `FStream` no longer answer, nor do five others in the catalogue; two more (`allforu-repo`, `mehdigm-stream`) were too large to fetch and were not read. 102 modules in them carry live content, 69 of those nothing else. Sorted by reading their code; only the ones named under *Checked* were run.
+
+| Kind | Modules | On this app |
+|---|---|---|
+| Open lists and broadcasters' own streams: iptv-org, Free-TV, TV Garden, ARD, ZDF, Pluto TV, TRT, Usee TV, iFilm | 17 | **Works.** The first two are built in; the rest work as extensions |
+| Rebroadcasts of pay TV and sport: DaddyLive, Vavoo, Streamed, PPV, CalcioStreaming, EmbedTV and others | 45 | Not built in: they pass on channels they have no right to, and their addresses change by the week. An extension the viewer installs shows on the Live screen like any other |
+| Twitch, YouTube | 4 | Works; a video platform, so off until turned on |
+| Live as a side of a film site | 23 | Rows named live, or items marked live, are shown |
+| Adult cameras | 10 | Never on the Live screen |
+| Needs a paid account and Widevine: Disney+, Prime Video, Izzi Go | 3 | **Cannot work** |
+
+### Built
+
+- **Free-TV's list joins the built-in one.** 10,778 channels became 11,341, and known channels got spare addresses. Of 120 of its streams that were new to us, 49 answered (41%; iptv-org about 70%), so its address is tried after iptv-org's own. Left out: channels on iptv-org's takedown list, links to video sites, and entries that name no country.
+- **Installed extensions are sources on the Live screen.** Nothing to set up: turn the extension on. The first answer never waits for them.
+- **Every source** shows a channel once, whichever list has it first. Extensions do not say which country a channel is from, so with a country chosen their channels show when a name is typed or their list is picked.
+- **A channel whose link fails is looked for on the other lists**, and only there: a channel called "Info" used to be replaced by a film called Info, and torrent sites were asked too.
+- **A refused link is left at once.** The refusal was asked for twice; a ZDF channel abroad took over 30 s to say it cannot play, now 3.7 s. When mpv is the last player to fail on a link, the next link is tried instead of stopping there.
+
+### Checked
+
+In the app, from one country, with six extensions (IptvOrg, TV Garden, Twitch, ARD, ZDF, Pluto TV): 14,108 channels under Every source, first answer 78 ms with the built-in list on disk, all extensions read after 10 to 23 s, 58 ms a page after that. Of seven channels from TV Garden, IptvOrg and Twitch six played, in 1.6 to 12.6 s. ARD's and ZDF's own links are for Germany only and are refused here; *Das Erste* then played from another list. Pluto TV's extension fails on Pluto's answer for this country, so it is not offered.
+
+Not checked: the 45 rebroadcast modules, which were read and not run, and ARD, ZDF and Pluto TV from a country they serve. A name is all there is to match a channel by on another list: *ONE* may find another country's One.

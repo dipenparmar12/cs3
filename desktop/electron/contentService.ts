@@ -52,6 +52,7 @@ import { SharedDiscovery } from './sharedDiscovery';
 import { isTorrentLink } from './cs3/providerLinks';
 import { LinkOrigins, pickRefreshedLink } from './cs3/linkOrigins.ts';
 import { NativeProviderRegistry } from './cs3/nativeProviderRegistry.ts';
+import { ExtensionChannels } from './cs3/extensionChannels.ts';
 import { parseNativeAddress } from './cs3/nativeProviders/types.ts';
 import { classifyFailure } from './cs3/failureTaxonomy.ts';
 import { planSourceScope, shouldEscalateScope } from './cs3/sourceScope';
@@ -576,6 +577,12 @@ export class ContentService {
     // One switch per service, whichever side it was flipped on.
     this.natives.setServiceGate(() => this.plugins.switchedOffServices());
     this.plugins.setServiceGate(() => this.natives.switchedOffServices());
+    const channels = new ExtensionChannels({
+      providers: () => this.plugins.getProviders().filter((p) => this.plugins.isProviderEnabled(p.name)),
+      sections: (provider) => this.plugins.loadCatalog(provider),
+      page: (provider, section) => this.plugins.loadCatalogPage(provider, section, 1),
+    });
+    this.natives.setExtensionChannels(() => channels.sources());
     this.searches = new SearchSessionManager({
       plugins: this.plugins,
       registry: this.registry,
@@ -2210,7 +2217,8 @@ export class ContentService {
     const broad = plan.scopeUsed === 'all' && !prefetch;
     // A continuation is for unasked providers. Repeat indexers only on a
     // refresh or the first step out of an origin-only answer.
-    const askIndexers = broad && plan.askIndexers && (!request.continuation ||
+    // No torrent is a channel that is on now.
+    const askIndexers = broad && plan.askIndexers && detail?.type !== TvType.Live && (!request.continuation ||
       (request.continuation !== 'retry' && [...answers.keys()].every((name) => routes.has(name))));
     const allowedIndexers = new Set(indexers.filter((c) => eligibleIndexers.has(c.id) &&
       (!originNorm || c.name.toLowerCase() === originNorm || c.id.toLowerCase() === originNorm)

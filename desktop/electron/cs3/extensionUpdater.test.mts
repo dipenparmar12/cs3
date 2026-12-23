@@ -50,7 +50,8 @@ interface PluginsOptions {
 
 function fakePlugins(options: PluginsOptions) {
   const calls = {
-    installed: [] as Array<{ internalName: string; repoUrl: string; version?: number }>,
+    installed: [] as Array<{ internalName: string; repoUrl: string; version?: number; language?: string }>,
+    saved: 0,
     preserved: [] as string[],
     rolledBack: [] as string[],
     fetched: [] as string[],
@@ -60,6 +61,7 @@ function fakePlugins(options: PluginsOptions) {
 
   const plugins = {
     exclusionOf: () => null,
+    persist: () => { calls.saved += 1; },
     getInstalledRepositories: () => options.repositories,
     getInstalledPluginRecords: () => options.installed,
     fetchRepository: async (url: string) => {
@@ -77,6 +79,7 @@ function fakePlugins(options: PluginsOptions) {
         internalName: plugin.internalName,
         repoUrl,
         version: plugin.version,
+        language: plugin.language,
       });
       present.add(`${repoUrl}|${plugin.internalName}`);
       return { ok: true, message: 'installed' };
@@ -185,6 +188,40 @@ test('an update replaces the installed archive, not one beside it', async () => 
     [`${PAGE}|ShowBox`],
     'and the backup has to be taken where the archive actually is, or there is none'
   );
+});
+
+test('an update keeps the language and content types the filters read', async () => {
+  const known = local({ language: 'de', tvTypes: ['Anime'] });
+  const publishes = fakePlugins({ repositories: [RAW], catalogue: { [RAW]: [remote({ language: 'fr' })] }, installed: [known] });
+  await new ExtensionUpdater(fakeDatastore(), publishes.plugins).updatePlugin('ShowBox');
+  assert.equal(publishes.calls.installed[0].language, 'fr', 'what is published now wins');
+
+  const silent = fakePlugins({ repositories: [RAW], catalogue: { [RAW]: [remote({ language: undefined })] }, installed: [known] });
+  await new ExtensionUpdater(fakeDatastore(), silent.plugins).updatePlugin('ShowBox');
+  assert.equal(silent.calls.installed[0].language, 'de', 'a list that leaves it out does not erase it');
+});
+
+test('a check fills in the details an older update dropped, and saves once', async () => {
+  const bare = local({ version: 8 });
+  const { plugins, calls } = fakePlugins({
+    repositories: [RAW], catalogue: { [RAW]: [remote({ language: 'de', tvTypes: ['Anime'] })] }, installed: [bare],
+  });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  await updater.checkForUpdates();
+  assert.equal(bare.meta.language, 'de');
+  assert.deepEqual(bare.meta.tvTypes, ['Anime']);
+  await updater.checkForUpdates();
+  assert.equal(calls.saved, 1, 'nothing left to fill, nothing saved');
+});
+
+test('another repository listing the same extension does not describe the installed one', async () => {
+  const bare = local({ version: 8, language: undefined });
+  const mirror = 'https://raw.githubusercontent.com/other/mirror/builds/repo.json';
+  const { plugins } = fakePlugins({
+    repositories: [mirror], catalogue: { [mirror]: [remote({ language: 'fr' })] }, installed: [bare],
+  });
+  await new ExtensionUpdater(fakeDatastore(), plugins).checkForUpdates();
+  assert.equal(bare.meta.language, undefined);
 });
 
 test('the new bytes still come from the repository that published them', async () => {

@@ -238,7 +238,7 @@ Play used to start a 15-provider scrape from cold; the detail-page reading windo
 - Tag filters are multi-select and derived from installed data — the old hardcoded 3-option `<select>` silently omitted NSFW/Live/Documentary. **OR within a facet, AND across facets.**
 - Install progress is real (`onExtensionInstallProgress`); the old code faked a scripted 250ms `setTimeout` sequence plus 500ms of invented delay per action.
 - Provenance (`repository ▸ extension ▸ provider`, maintainers, version, types, hash) on every row.
-- Browse is a full-width panel under the repo's own card, not a third tab that discarded scroll and filter state. Two tabs: **Installed** / **Browse**.
+- Installed, Browse and Updates are filters of one **Extensions** list (2026-12-23); **Excluded** and **Built-in** are the other two tabs.
 - The Providers tab was removed — it was a second, desyncing copy of the tree's leaves.
 
 ---

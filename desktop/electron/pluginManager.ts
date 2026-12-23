@@ -1080,7 +1080,8 @@ export class PluginManager {
     }
   }
 
-  private persist(): void {
+  /** Saves the install records. Public for the updater, which fills in their missing details. */
+  public persist(): void {
     this.datastore.setObject('installed_repositories_urls', [...this.installedRepoUrls]);
     this.datastore.setObject('installed_plugins_list', [...this.installedPlugins.values()]);
   }

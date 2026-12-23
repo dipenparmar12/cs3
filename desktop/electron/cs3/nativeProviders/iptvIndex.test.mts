@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findChannel, joinChannels } from './iptvIndex.ts';
+import { addPlaylist, findChannel, joinChannels } from './iptvIndex.ts';
 import { IptvOrgProvider } from './iptvOrg.ts';
 
 const stream = (channel: string, feed: string | null, url: string, labels: string[] = []) => ({ channel, feed, url, labels });
@@ -84,14 +84,36 @@ test('one abandoned search does not cancel the list for another, and the next st
     abandoned.abort(new Error('typed on'));
     await assert.rejects(first, /typed on/);
     assert.equal((await second).length, 1);
-    assert.equal(asked, 4);
+    assert.equal(asked, 6);
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     const again = new IptvOrgProvider(options);
     assert.equal((await again.search('one', new AbortController().signal)).length, 1);
-    assert.equal(asked, 4);
+    assert.equal(asked, 6);
   } finally {
     globalThis.fetch = realFetch;
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('a second list adds addresses and channels, never one that was taken down', () => {
+  const list = joinChannels([{ id: 'Rai1.it', name: 'Rai 1', country: 'IT' }, { id: 'One.de', name: 'ONE', country: 'DE' }], [], [], [
+    { channel: 'Rai1.it', url: 'https://a/rai1.m3u8' }, { channel: 'One.de', url: 'https://a/one.m3u8' },
+  ]);
+  const entry = (name: string, url: string, country = 'IT', guideId?: string) => ({ name, url, country, guideId, groups: [] });
+  addPlaylist(list, [
+    entry('Rai Uno Ⓖ', 'https://b/rai1.m3u8', 'IT', 'Rai1.it@SD'),
+    entry('One', 'https://b/one.m3u8', 'GB'),
+    entry('RAI 1 Ⓢ', 'https://a/rai1.m3u8'),
+    entry('Tele Golfo Ⓢ', 'https://b/golfo.m3u8'),
+    entry('Tele Golfo', 'https://c/golfo.m3u8'),
+    entry('Taken Down', 'https://b/taken.m3u8', 'IT', 'Taken.it'),
+    entry('On a video site', 'https://www.youtube.com/watch?v=1'),
+    entry('Nowhere', 'https://b/nowhere.m3u8', ''),
+  ], new Set(['taken.it']));
+  assert.deepEqual(list.map((row) => [row.name, row.country, row.streams.length]), [
+    ['Rai 1', 'IT', 2], ['ONE', 'DE', 1], ['One', 'GB', 1], ['Tele Golfo', 'IT', 2],
+  ]);
+  assert.equal(list[0]!.streams[0]!.url, 'https://a/rai1.m3u8', 'its own address stays first');
+  assert.equal(new Set(list.map((row) => row.id)).size, 4);
 });

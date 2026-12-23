@@ -5,7 +5,7 @@ import type { SitePlugin } from '../../types/plugin';
  * The plugin lists the main process already holds for catalogue repositories,
  * read without fetching anything (`extension:peekRepository`).
  *
- * Asked for only while a Browse search or filter is active — that is when a
+ * Asked for only while a search or filter is active — that is when a
  * search has to reach *into* repositories — and kept for the session, so typing
  * does not re-ask. A list is looked up under both addresses a repository is
  * known by: the background refresh stores it under the catalogue `url`,
