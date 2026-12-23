@@ -6,6 +6,10 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `16:35` **feat(live)** : TV and radio load as you scroll, to the last channel; country, language, category and source take several choices, and the countries start from your region. [Spec](./roadmap/2026-12-23-live-tv-scroll-search-regions.md)
+- `16:35` **feat(live)** : channels of installed extensions name their platform, have a row of platforms over the list, and are no longer hidden by a country.
+- `16:35` **feat(live)** : one search: the box at the top finds channels and stations on the Live screen (TV & radio, TV, Radio), and has TV channels and Radio chips elsewhere.
+- `16:35` **feat(live)** : Live TV & radio is on unless you turned it off; a "No thanks" given earlier stands.
 - `02:12` **fix(search)** : A title is no longer called a match because its letters run across two words ("Sintel" in "Sin Televisión")
 - `02:12` **fix(extensions)** : An extension whose file is missing offers the Reinstall its message asks for
 - `02:02` **feat(extensions)** : Installed, Browse and Updates are one Extensions tab with filters, one control per row, and a search that opens the repositories it matches. [Plan](./roadmap/2026-12-22-viewer-experience-plan.md)

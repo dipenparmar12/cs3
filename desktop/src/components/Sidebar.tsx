@@ -340,7 +340,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems: NavItem[] = [
     { id: 'home' as ActiveTab, label: 'Home', icon: Home },
     { id: 'search' as ActiveTab, label: 'Search', icon: Search },
-    ...(live === 'on' ? [{ id: 'live' as ActiveTab, label: 'Live TV & radio', icon: Tv, tag: 'Beta' }] : []),
+    ...(live ? [{ id: 'live' as ActiveTab, label: 'Live TV & radio', icon: Tv, tag: 'Beta' }] : []),
     { id: 'library' as ActiveTab, label: 'Library', icon: Film },
     { id: 'history' as ActiveTab, label: 'History', icon: History },
     { id: 'downloads' as ActiveTab, label: 'Downloads', icon: Download, badge: downloadCount },
