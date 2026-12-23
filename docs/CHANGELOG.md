@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `17:40` **feat(settings)** : Reset the app (Settings → Storage): back to the first start, after a backup of every profile. Downloads and backups stay; a reset cut off at any step ends as it was or fresh, never in between.
+- `17:40` **fix(app)** : Restart now closes in the usual order, so what a restore just wrote is on disk; it also works for the portable build, the AppImage and `bun run dev`.
 - `17:32` **feat(backup)** : a merge brings two copies of a record together instead of choosing one: addresses, notes, favourites, playlists, set-ups and thumbs of both are kept, and the same backup merged twice changes nothing. [Spec](./roadmap/2026-12-23-reset-restore-and-first-run.md)
 - `17:32` **feat(backup)** : what you removed on purpose after a backup was made is not brought back by it; a restore cut off half way is found again and can be finished or undone.
 - `17:32` **feat(backup)** : theme, table columns, folded sections, thumbs and "do not share" are in a backup; another computer's queue and measurements no longer are. Server keys can be left out.

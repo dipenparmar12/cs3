@@ -37,7 +37,7 @@ import { ExtensionIssuesPanel } from '../components/settings/ExtensionIssuesPane
 import { AboutPanel } from '../components/settings/AboutPanel';
 import { AppUpdateSettings } from '../components/settings/AppUpdateSettings';
 import { StoragePanel } from '../components/settings/StoragePanel';
-import { BackupPanel } from '../components/settings/BackupPanel';
+import { DataCareRows } from '../components/backup/DataCareRows';
 import { DeveloperPanel, SupportCard, SupportSettings } from '../components/settings/SupportPanels';
 import { useSupportCardDismissed } from '../components/settings/useSupportCard';
 import { Button, Menu, SearchInput, Select, Switch } from '../components/ui';
@@ -710,10 +710,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
             app and this one.
           */}
           <SettingGroup
-            title="Back up and restore"
-            keywords="backup restore export import move machine file"
+            title="Back up, restore and reset"
+            keywords="backup restore export import move machine file reset factory fresh start over"
           >
-            <BackupPanel />
+            <DataCareRows />
             <SettingRow
               label="Import an Android backup"
               description="Brings over watch history, bookmarks and settings from CloudStream on your phone."

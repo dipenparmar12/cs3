@@ -58,6 +58,7 @@ export interface SourceProfileSnapshot {
 }
 import type { NativeProviderSummary } from './cs3/nativeProviderRegistry';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
+import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset';
 import type {
   BackupAnalysis,
   BackupOverview,
@@ -2214,6 +2215,13 @@ export interface CloudStreamElectronAPI {
   showBackupFile: (filePath: string) => Promise<Envelope>;
 
   /**
+   * "Reset the app": back to its first start, after a backup of every profile.
+   * `runAppReset` answers and then the app closes and starts again.
+   */
+  getAppResetOverview: () => Promise<Envelope & { overview?: AppResetOverview }>;
+  runAppReset: (request: AppResetRequest) => Promise<AppResetResult>;
+
+  /**
    * "Erase my data": what each area holds, and erasing the chosen ones.
    * Infrastructure (media tools, the JVM, extensions, settings) is never in
    * the list — see `cs3/userDataReset.ts`.
@@ -2952,6 +2960,8 @@ const api: CloudStreamElectronAPI = {
   finishRestore: (view) => ipcRenderer.invoke('backup:finishRestore', view),
   dismissInterruptedRestore: () => ipcRenderer.invoke('backup:dismissInterrupted'),
   showBackupFile: (filePath) => ipcRenderer.invoke('backup:showFile', filePath),
+  getAppResetOverview: () => ipcRenderer.invoke('appReset:overview'),
+  runAppReset: (request) => ipcRenderer.invoke('appReset:run', request),
   getUserDataSummary: () => ipcRenderer.invoke('userData:summary'),
   openInEditor: (file, line, column, editor) =>
     ipcRenderer.invoke('dev:openInEditor', file, line, column, editor),
