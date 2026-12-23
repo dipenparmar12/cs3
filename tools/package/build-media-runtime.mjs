@@ -113,7 +113,14 @@ const SOURCES = {
       archive: 'mpv.zip',
       // The build the app downloads too; why this one is in `binarySources.ts`.
       mirrors: [
-        'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip',
+        {
+          url: 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip',
+          sha256: 'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd',
+        },
+        {
+          url: 'https://ghproxy.net/https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip',
+          sha256: 'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd',
+        },
       ],
       members: {
         'mpv.exe': (p) => /(^|\/)mpv\.exe$/i.test(p),
@@ -245,6 +252,25 @@ function cacheEntry(url, archiveName) {
   return path.join(CACHE_DIR, `${digest}-${archiveName}`);
 }
 
+function normalizeMirror(mirror) {
+  return typeof mirror === 'string' ? { url: mirror, sha256: null } : mirror;
+}
+
+function sha256Hex(buffer) {
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+function formatError(error) {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause;
+  if (!cause) return error.message;
+  const code = typeof cause === 'object' && cause && 'code' in cause ? cause.code : null;
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  return `${error.message} (${code ? `${code}: ` : ''}${detail})`;
+}
+
+const MAX_ATTEMPTS = 3;
+
 /**
  * Fetches to `target`, reusing a cached copy of the same URL when there is one.
  *
@@ -261,6 +287,7 @@ function cacheEntry(url, archiveName) {
  * property that matters.
  */
 async function download(mirrors, target, archiveName, legacyName = null) {
+  const entries = mirrors.map(normalizeMirror);
   /**
    * Every mirror is checked against the cache **before** any of them is
    * fetched.
@@ -274,11 +301,15 @@ async function download(mirrors, target, archiveName, legacyName = null) {
   if (!REFRESH) {
     // An exact URL names one platform's build, so an entry cached before
     // names carried the platform (`legacyName`) is still the right file.
-    const exact = mirrors.flatMap((url) =>
-      [archiveName, legacyName].filter(Boolean).map((name) => ({ url, cached: cacheEntry(url, name) }))
+    const exact = entries.flatMap(({ url, sha256 }) =>
+      [archiveName, legacyName].filter(Boolean).map((name) => ({ url, sha256, cached: cacheEntry(url, name) }))
     );
-    for (const { url, cached } of exact) {
+    for (const { url, sha256, cached } of exact) {
       if (!fs.existsSync(cached) || fs.statSync(cached).size === 0) continue;
+      if (sha256 && sha256Hex(fs.readFileSync(cached)) !== sha256.toLowerCase()) {
+        log(`ignoring cached archive with digest mismatch — ${path.basename(cached)}`);
+        continue;
+      }
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.copyFileSync(cached, target);
       log(`cached ${(fs.statSync(target).size / 1048576).toFixed(1)} MB — ${url}`);
@@ -313,77 +344,96 @@ async function download(mirrors, target, archiveName, legacyName = null) {
     }
   }
 
-  for (const url of mirrors) {
+  for (const { url, sha256 } of entries) {
     const cached = cacheEntry(url, archiveName);
-    try {
-      log(`fetching ${url}`);
-      /**
-       * Two deadlines, because one cannot express this.
-       *
-       * A whole-request timeout long enough for 90 MB on a slow line (ten
-       * minutes) is also ten minutes of waiting on a host that will never
-       * answer — which is exactly what happened above. So: a short deadline to
-       * *start* answering, and after that a watchdog that only fires when the
-       * transfer has actually stalled. A download that is progressing is never
-       * interrupted, and a dead mirror costs 20 seconds instead of ten minutes.
-       */
-      const controller = new AbortController();
-      const headers = setTimeout(() => controller.abort(new Error('no response in 20s')), 20_000);
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       let watchdog = null;
-      const resetWatchdog = () => {
-        clearTimeout(watchdog);
-        watchdog = setTimeout(
-          () => controller.abort(new Error('the transfer stalled for 45s')),
-          45_000
-        );
-      };
-
-      const response = await fetch(url, {
-        redirect: 'follow',
-        headers: { 'User-Agent': 'cloudstream-desktop-packager' },
-        signal: controller.signal,
-      }).finally(() => clearTimeout(headers));
-      if (!response.ok) {
-        log(`  ${response.status} ${response.statusText}`);
-        continue;
-      }
-
-      const total = Number(response.headers.get('content-length') ?? 0);
-      const chunks = [];
-      let received = 0;
-      let announced = Date.now();
-      resetWatchdog();
-      for await (const chunk of response.body) {
-        resetWatchdog();
-        chunks.push(chunk);
-        received += chunk.length;
-        if (Date.now() - announced >= 2000) {
-          announced = Date.now();
-          const done = (received / 1048576).toFixed(1);
-          log(total ? `  ${done} MB of ${(total / 1048576).toFixed(1)} MB` : `  ${done} MB`);
+      try {
+        if (attempt === 1) {
+          log(`fetching ${url}`);
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+          log(`  retrying (${attempt}/${MAX_ATTEMPTS}) ${url}`);
         }
-      }
+        /**
+         * Two deadlines, because one cannot express this.
+         *
+         * A whole-request timeout long enough for 90 MB on a slow line (ten
+         * minutes) is also ten minutes of waiting on a host that will never
+         * answer — which is exactly what happened above. So: a short deadline to
+         * *start* answering, and after that a watchdog that only fires when the
+         * transfer has actually stalled. A download that is progressing is never
+         * interrupted, and a dead mirror costs 20 seconds instead of ten minutes.
+         */
+        const controller = new AbortController();
+        const headers = setTimeout(() => controller.abort(new Error('no response in 20s')), 20_000);
+        const resetWatchdog = () => {
+          clearTimeout(watchdog);
+          watchdog = setTimeout(
+            () => controller.abort(new Error('the transfer stalled for 45s')),
+            45_000
+          );
+        };
 
-      clearTimeout(watchdog);
-      const bytes = Buffer.concat(chunks);
-      /*
-       * A short body is a failed download that answered 200 — a proxy error
-       * page, a connection cut mid-stream. Caching it would make every later
-       * build fail identically and instantly, with the cache as the cause.
-       */
-      if (total && bytes.length !== total) {
-        log(`  truncated: ${bytes.length} of ${total} bytes`);
-        continue;
-      }
+        const response = await fetch(url, {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'cloudstream-desktop-packager' },
+          signal: controller.signal,
+        }).finally(() => clearTimeout(headers));
+        if (!response.ok) {
+          log(`  ${response.status} ${response.statusText}`);
+          if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+            break;
+          }
+          continue;
+        }
 
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, bytes);
-      fs.mkdirSync(CACHE_DIR, { recursive: true });
-      fs.writeFileSync(cached, bytes);
-      log(`  ${(bytes.length / 1048576).toFixed(1)} MB (cached for the next build)`);
-      return true;
-    } catch (error) {
-      log(`  ${error instanceof Error ? error.message : String(error)}`);
+        const total = Number(response.headers.get('content-length') ?? 0);
+        const chunks = [];
+        let received = 0;
+        let announced = Date.now();
+        resetWatchdog();
+        for await (const chunk of response.body) {
+          resetWatchdog();
+          chunks.push(chunk);
+          received += chunk.length;
+          if (Date.now() - announced >= 2000) {
+            announced = Date.now();
+            const done = (received / 1048576).toFixed(1);
+            log(total ? `  ${done} MB of ${(total / 1048576).toFixed(1)} MB` : `  ${done} MB`);
+          }
+        }
+
+        clearTimeout(watchdog);
+        const bytes = Buffer.concat(chunks);
+        /*
+         * A short body is a failed download that answered 200 — a proxy error
+         * page, a connection cut mid-stream. Caching it would make every later
+         * build fail identically and instantly, with the cache as the cause.
+         */
+        if (total && bytes.length !== total) {
+          log(`  truncated: ${bytes.length} of ${total} bytes`);
+          continue;
+        }
+
+        if (sha256) {
+          const actual = sha256Hex(bytes);
+          if (actual !== sha256.toLowerCase()) {
+            log(`  sha256 mismatch: got ${actual}, expected ${sha256}`);
+            break;
+          }
+        }
+
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, bytes);
+        fs.mkdirSync(CACHE_DIR, { recursive: true });
+        fs.writeFileSync(cached, bytes);
+        log(`  ${(bytes.length / 1048576).toFixed(1)} MB (cached for the next build)`);
+        return true;
+      } catch (error) {
+        clearTimeout(watchdog);
+        log(`  ${formatError(error)}`);
+      }
     }
   }
 
