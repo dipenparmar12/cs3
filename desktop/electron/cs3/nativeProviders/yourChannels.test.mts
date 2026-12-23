@@ -99,11 +99,14 @@ test('an address is told from a list without reading a stream that never ends', 
   assert.equal(playlistName({ entries: [] }, 'http://tv.example/get/uk.m3u?token=x'), 'uk (tv.example)');
 });
 
-test('a channel named twice is one channel with two streams, listed whatever the country', async () => {
+test('a channel named twice is one channel with two streams', async () => {
   const provider = new PlaylistProvider({ localId: 'playlist:1', name: 'Home', source: `${base}/list.m3u`, addedAt: 0 });
-  const page = await provider.live({ kind: 'tv', country: 'GB', limit: 10 }, new AbortController().signal);
-  assert.deepEqual(page.channels.map((c) => c.name), ['A film', 'Camera', 'One, the first']);
-  assert.deepEqual(page.channels[2]!.categories, ['news', 'Late, Night']);
+  const signal = new AbortController().signal;
+  const channels = await provider.channels(signal);
+  assert.deepEqual(channels.map((c) => c.name).sort(), ['A film', 'Camera', 'One, the first']);
+  assert.deepEqual(channels.find((c) => c.name.startsWith('One'))!.categories, ['news', 'Late, Night']);
+  assert.equal(await provider.channels(signal), channels, 'the same list is the same array');
+  assert.deepEqual((await provider.search('CAM', signal)).map((c) => c.name), ['Camera']);
   assert.deepEqual((await provider.loadLinks('One, the first')).map((l) => [l.url, l.linkType]), [
     ['http://host/one.m3u8', 'M3U8'],
     ['http://host/one-b.ts', 'VIDEO'],

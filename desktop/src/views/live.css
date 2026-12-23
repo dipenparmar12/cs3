@@ -1,13 +1,32 @@
 .live-view { display: flex; flex-direction: column; gap: 1.1rem; }
-.live-kinds { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
-.live-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-.live-filters .ui-select { width: auto; max-width: 15rem; }
-.live-filters__chips .ui-select { max-width: 7rem; }
-.live-filters__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.live-view__more { display: flex; justify-content: center; padding: 1.2rem 0; }
+.live-view > section { min-width: 0; }
+.live-view__ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+
+.live-filters { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.live-filters__reading { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--text-subtle); }
+
+.live-platforms { display: flex; gap: 0.4rem; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.live-platforms > * { flex: none; }
 
 .channel-shelf__title { margin: 0 0 0.6rem; font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
-.channel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.9rem; }
+
+.live-section { position: relative; scroll-margin-top: 1rem; transition: opacity var(--duration-normal) var(--ease-standard) 200ms; }
+.live-section--old { opacity: 0.55; }
+.live-section__note { margin: 0 0 0.6rem; font-size: 0.8rem; color: var(--text-subtle); }
+.live-shelf { margin: 1.1rem 0; transition: opacity var(--duration-normal) var(--ease-standard) 200ms; }
+.live-shelf__head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.35rem; }
+.live-shelf__head .channel-shelf__title { margin: 0; }
+.live-section__error { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 0; font-size: 0.85rem; color: var(--text-muted); }
+.live-section__error p { margin: 0; }
+/* Over the list and out of its way: it takes no height of its own. */
+.live-section__changed { position: sticky; top: 0; z-index: 5; display: flex; justify-content: center; height: 0; }
+.live-section__changed > * { box-shadow: var(--shadow-md); }
+
+/* The sizes here are the ones `channelGridModel.ts` counts with; change them together. */
+.channel-grid { display: grid; gap: 14px; overflow-anchor: none; }
+.channel-grid:focus { outline: none; }
+.channel-grid__row { display: contents; }
+.channel-rail { display: grid; grid-auto-flow: column; grid-auto-columns: 158px; gap: 14px; padding: 4px; margin: -4px; overflow-x: auto; scrollbar-width: none; }
 
 .channel-card { position: relative; min-width: 0; }
 .channel-card__play {
@@ -16,15 +35,23 @@
 }
 /* Mid-tone: logos come drawn for black and for white. */
 .channel-card__logo {
-  display: grid; place-items: center; aspect-ratio: 16 / 9; margin-bottom: 0.45rem;
+  display: grid; place-items: center; aspect-ratio: 16 / 9; margin-bottom: 7px;
   overflow: hidden; border-radius: 8px; background: #5b6475;
 }
 .channel-card__logo img { width: 100%; height: 100%; min-height: 0; padding: 10% 14%; object-fit: contain; }
 .channel-card__initial { font-size: 1.7rem; font-weight: 600; color: rgba(255, 255, 255, 0.75); }
 .channel-card__play:hover .channel-card__logo { filter: brightness(1.15); }
 .channel-card__play:focus-visible { outline: 2px solid var(--primary, #3b82f6); outline-offset: 3px; }
-.channel-card__name { display: block; overflow: hidden; font-size: 0.85rem; text-overflow: ellipsis; white-space: nowrap; }
-.channel-card__detail { display: block; min-height: 1.1em; overflow: hidden; font-size: 0.75rem; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.channel-card__name { display: block; height: 19px; line-height: 19px; overflow: hidden; font-size: 0.85rem; text-overflow: ellipsis; white-space: nowrap; }
+.channel-card__detail { display: block; height: 17px; line-height: 17px; overflow: hidden; font-size: 0.75rem; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+
+.channel-card--place .channel-card__logo { background: var(--skeleton-base); }
+.channel-card--place .channel-card__name,
+.channel-card--place .channel-card__detail {
+  box-sizing: border-box; width: 85%; border: solid transparent; border-width: 5px 0; border-radius: 9px;
+  background: var(--skeleton-base) padding-box;
+}
+.channel-card--place .channel-card__detail { width: 55%; border-width: 4px 0; }
 
 .channel-card__heart {
   position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 30px; height: 30px;

@@ -64,11 +64,11 @@ before(async () => {
 });
 after(() => void server.close());
 
-const page = (provider: PlaylistProvider) => provider.live({ kind: 'tv', limit: 10 }, new AbortController().signal);
+const page = async (provider: PlaylistProvider) => provider.withGuide([...(await provider.channels(new AbortController().signal))]);
 
 test('a packed guide reaches its channel', async () => {
   assert.equal((await downloadGuide(`${base}/guide.xml.gz`, new Set(['one.uk'])))['one.uk']!.length, 2);
-  const { channels } = await page(new PlaylistProvider({ localId: 'playlist:a', name: 'A', source: `${base}/a.m3u`, addedAt: 0 }));
+  const { rows: channels } = await page(new PlaylistProvider({ localId: 'playlist:a', name: 'A', source: `${base}/a.m3u`, addedAt: 0 }));
   assert.deepEqual(channels.map((c) => c.programmes?.[0]?.title), ['News <live>', undefined]);
 });
 
@@ -76,7 +76,7 @@ test('a guide that fails leaves the channels, and is not asked for again at once
   const provider = new PlaylistProvider({ localId: 'playlist:b', name: 'B', source: `${base}/b.m3u`, addedAt: 0 });
   for (let i = 0; i < 3; i++) {
     const answer = await page(provider);
-    assert.equal(answer.channels.length, 2);
+    assert.equal(answer.rows.length, 2);
     assert.ok(!answer.pending);
   }
   assert.equal(asked, 1);

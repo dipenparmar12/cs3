@@ -1,46 +1,64 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import type { SearchResponse } from '../../src/types/api.ts';
 import { ExtensionChannels, type LiveExtensionHost } from './extensionChannels.ts';
+import { readHeading } from './liveHeadings.ts';
 
 const row = (name: string, type = 'Live') => ({ name, url: `cs3ext://${name}`, apiName: 'x', type }) as SearchResponse;
-const settle = async () => { for (let i = 0; i < 20; i++) await turn(); };
-const ask = { kind: 'tv' as const, country: '', limit: 50 };
+const settle = async () => { for (let i = 0; i < 40; i++) await turn(); };
 
-function host(sites: Record<string, { types: string[]; lang?: string; rows: Record<string, SearchResponse[] | Error> }>) {
+type Rows = SearchResponse[] | Error | Record<string, SearchResponse[]>;
+interface Site { types: string[]; lang?: string; rows: Record<string, Rows>; pages?: number }
+
+function host(sites: Record<string, Site>) {
   const read: string[] = [];
   const fake: LiveExtensionHost = {
     providers: () => Object.entries(sites).map(([name, { types, lang }]) => ({ name, lang, supportedTypes: types })),
-    sections: async (name) => ({ sections: Object.keys(sites[name]!.rows).map((section) => ({ name: section, data: '', horizontalImages: false })) }),
-    page: async (name, section) => {
-      read.push(`${name}/${section.name}`);
-      const items = sites[name]!.rows[section.name]!;
-      if (items instanceof Error) throw items;
-      return { items };
+    sections: async (name) => ({ sections: Object.keys(sites[name]!.rows).map((section) => ({ name: section, data: '' })) }),
+    page: async (name, section, page) => {
+      read.push(`${name}/${section.name}${page > 1 ? `/${page}` : ''}`);
+      const site = sites[name]!;
+      const rows = site.rows[section.name]!;
+      if (rows instanceof Error) throw rows;
+      const lists = Array.isArray(rows) ? [{ name: section.name, items: rows }] : Object.entries(rows).map(([heading, items]) => ({ name: heading, items }));
+      const paged = lists.map((list) => ({ ...list, items: page === 1 ? list.items : list.items.map((item) => ({ ...item, url: `${item.url}#${page}` })) }));
+      return { items: paged.flatMap((list) => list.items), lists: paged, hasNext: page < (site.pages ?? 1) };
     },
   };
   return { fake, read };
 }
+const namesOf = (channels: ExtensionChannels) => channels.lists().map((list) => list.rows.map((r) => r.name));
 
-test('the first answer never waits; asking again brings the channels', async () => {
+test('the first answer never waits; asking again brings the channels, read once', async () => {
   const { fake, read } = host({ Tele: { types: ['Live'], lang: 'it', rows: { News: [row('Rai News')], Sport: [row('Rai Sport')] } } });
-  const [source] = new ExtensionChannels(fake).sources();
-  const first = source!.live(ask, new Set());
-  assert.deepEqual([first.channels.length, first.pending], [0, true]);
+  const channels = new ExtensionChannels(fake);
+  const [first] = channels.lists();
+  assert.deepEqual([first!.rows.length, first!.pending, first!.id, first!.language], [0, true, 'ext:Tele', 'Italian']);
   await settle();
-  const second = source!.live(ask, new Set());
-  assert.deepEqual([second.channels.map((c) => c.name), second.pending], [['Rai News', 'Rai Sport'], false]);
-  assert.equal(second.channels[0]!.language, 'Italian');
-  assert.equal(read.length, 2, 'and is not read again');
+  const [second] = channels.lists();
+  assert.deepEqual([second!.rows.map((c) => c.name), second!.pending], [['Rai News', 'Rai Sport'], false]);
+  assert.equal(channels.lists()[0]!.rows, second!.rows, 'the same list is the same array');
+  assert.equal(read.length, 2);
+});
+
+test('a platform answers one unnamed row with its headings, and each says what it can', async () => {
+  const { fake } = host({ JioTV: { types: ['Live'], rows: { '': { 'Hindi News': [row('Aaj Tak')], Pakistan: [row('Geo News')], Premium: [row('Colors')] } } } });
+  const channels = new ExtensionChannels(fake);
+  channels.lists();
+  await settle();
+  assert.deepEqual(
+    channels.lists()[0]!.rows.map((c) => [c.name, c.group, c.country, c.language, c.categories]),
+    [['Aaj Tak', 'Hindi News', '', 'Hindi', ['news']], ['Geo News', 'Pakistan', 'PK', '', []], ['Colors', 'Premium', '', '', []]]
+  );
 });
 
 test('a site with films too gives its live rows, and only the channels in them', async () => {
   const { fake, read } = host({ Mixed: { types: ['Movie', 'Live'], rows: { 'Latest films': [row('Film', 'Movie')], Canales: [row('One'), row('Film', 'Movie')] } } });
-  const [source] = new ExtensionChannels(fake).sources();
-  source!.live(ask, new Set());
+  const channels = new ExtensionChannels(fake);
+  channels.lists();
   await settle();
-  assert.deepEqual(source!.live(ask, new Set()).channels.map((c) => c.name), ['One']);
+  assert.deepEqual(namesOf(channels), [['One']]);
   assert.deepEqual(read, ['Mixed/Canales']);
 });
 
@@ -49,46 +67,74 @@ test('films only and adult extensions are no source, and a broken one empties on
     Films: { types: ['Movie'], rows: {} },
     Cams: { types: ['Live', 'NSFW'], rows: {} },
     Broken: { types: ['Live'], rows: { A: [row('Kept')], B: new Error('down') } },
-    Fine: { types: ['Live'], rows: { A: [row('Two')] } },
+    Fine: { types: ['Live'], rows: { A: [row('Two'), row('')] } },
   });
   const channels = new ExtensionChannels(fake);
-  assert.deepEqual(channels.sources().map((s) => s.name), ['Broken', 'Fine']);
-  for (const source of channels.sources()) source.live(ask, new Set());
+  assert.deepEqual(channels.lists().map((list) => list.name), ['Broken', 'Fine']);
   await settle();
-  const pages = channels.sources().map((s) => s.live(ask, new Set()));
-  assert.deepEqual(pages.map((p) => [p.channels.map((c) => c.name), p.pending]), [[['Kept'], false], [['Two'], false]]);
+  assert.deepEqual(namesOf(channels), [['Kept'], ['Two']]);
+  assert.ok(channels.lists().every((list) => !list.pending));
 });
 
-test('a row called live is live whatever its items say, and an empty source leaves the choice', async () => {
-  const { fake } = host({
+test('a row called live is live whatever its items say; a site that names none is asked for its first', async () => {
+  const { fake, read } = host({
     ZDF: { types: ['Movie', 'Live'], rows: { Livestreams: [row('ZDFneo', 'Movie')], 'TV shows': [row('Show', 'TvSeries')] } },
-    Down: { types: ['Live'], rows: { A: new Error('not in this country') } },
+    Pluto: { types: ['Movie', 'Live'], rows: { '': [row('Film', 'Movie'), row('Channel')], Drama: [] } },
   });
   const channels = new ExtensionChannels(fake);
-  assert.equal(channels.sources().length, 2);
-  for (const source of channels.sources()) source.live(ask, new Set());
+  channels.lists();
   await settle();
-  const [zdf, ...rest] = channels.sources();
-  assert.deepEqual([zdf!.live(ask, new Set()).channels.map((c) => c.name), rest.length], [['ZDFneo'], 0]);
+  assert.deepEqual(namesOf(channels), [['ZDFneo'], ['Channel']]);
+  assert.ok(read.includes('Pluto/') && !read.includes('Pluto/Drama'));
 });
 
-test('a site that names no live row is asked for its first one', async () => {
-  const { fake, read } = host({ Pluto: { types: ['Movie', 'Live'], rows: { '': [row('Film', 'Movie'), row('Channel')], Drama: [] } } });
-  const [source] = new ExtensionChannels(fake).sources();
-  source!.live(ask, new Set());
+test('further pages are read, three at most, and not again when a site repeats itself', async () => {
+  const { fake, read } = host({ Long: { types: ['Live'], pages: 9, rows: { A: [row('One')] } } });
+  const channels = new ExtensionChannels(fake);
+  channels.lists();
   await settle();
-  assert.deepEqual([source!.live(ask, new Set()).channels.map((c) => c.name), read], [['Channel'], ['Pluto/']]);
+  assert.deepEqual([channels.lists()[0]!.rows.length, read], [3, ['Long/A', 'Long/A/2', 'Long/A/3']]);
+
+  const same = host({ Same: { types: ['Live'], rows: { A: [row('One')] } } });
+  const page = same.fake.page;
+  same.fake.page = async (name, section) => ({ ...(await page(name, section, 1)), hasNext: true });
+  const repeating = new ExtensionChannels(same.fake);
+  repeating.lists();
+  await settle();
+  assert.deepEqual([repeating.lists()[0]!.rows.length, same.read.length], [1, 2]);
 });
 
-test('beside other sources only what they lack is shown; chosen, all of it is', async () => {
-  const { fake } = host({ Tele: { types: ['Live'], rows: { A: [row('Rai 1 (1080p)'), row('Rai 9')] } } });
-  const [source] = new ExtensionChannels(fake).sources();
-  source!.live(ask, new Set());
-  await settle();
-  const names = (query: object, listed: string[] = ['rai1']) => source!.live({ ...ask, ...query }, new Set(listed)).channels.map((c) => c.name);
-  assert.deepEqual(names({}), ['Rai 9']);
-  assert.deepEqual(names({ source: 'ext:Tele', country: 'IT' }), ['Rai 1 (1080p)', 'Rai 9']);
-  assert.deepEqual(names({ country: 'IT' }), [], 'one country is chosen, and it names none');
-  assert.deepEqual(names({ country: undefined }), [], 'the viewer\'s own country is one country');
-  assert.deepEqual(names({ country: 'IT', text: 'rai' }), ['Rai 9']);
+test('a new reading replaces the last one, which stays in view until it is complete', async () => {
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  try {
+    let reading = 0;
+    const { fake } = host({ Tele: { types: ['Live'], rows: { A: [row('One')] } } });
+    fake.page = async () => ({ items: [{ ...row('One'), url: `cs3ext://one?token=${++reading}` }], hasNext: false });
+    const channels = new ExtensionChannels(fake);
+    channels.lists();
+    await settle();
+    mock.timers.tick(11 * 60_000);
+    const [again] = channels.lists();
+    assert.deepEqual([again!.pending, again!.rows.map((r) => r.url)], [true, ['cs3ext://one?token=1']]);
+    await settle();
+    assert.deepEqual(channels.lists()[0]!.rows.map((r) => r.url), ['cs3ext://one?token=2']);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a heading is read for a country, a language and a category', () => {
+  const read = (heading: string) => {
+    const { country, language, categories } = readHeading(heading);
+    return [country, language, categories.join()];
+  };
+  assert.deepEqual(read('INDIA | Hindi News'), ['IN', 'Hindi', 'news']);
+  assert.deepEqual(read('🇵🇰 Entertainment'), ['PK', '', 'entertainment']);
+  assert.deepEqual(read('South Korea'), ['KR', '', '']);
+  assert.deepEqual(read('Cricket & Football'), ['', '', 'sports']);
+  assert.deepEqual(read('Romania'), ['RO', '', ''], 'not Oman');
+  assert.deepEqual(read('Indian Channels'), ['', '', ''], 'a guess is not made');
+  assert.deepEqual(read(''), ['', '', '']);
+  assert.equal(readHeading('Bangla Movies').language, readHeading('Bengali').language);
+  assert.deepEqual(read('Bangla Movies').slice(2), ['movies']);
 });

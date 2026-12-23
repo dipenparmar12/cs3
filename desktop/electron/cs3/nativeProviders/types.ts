@@ -64,7 +64,8 @@ import type {
   TvType,
 } from '../../../src/types/api';
 
-import type { LiveKind, LivePage, LiveQuery } from '../../../src/types/live';
+import type { LiveChannel, LiveKind, LiveQuery } from '../../../src/types/live';
+import type { LivePageCore } from '../liveChannels.ts';
 
 /** The address scheme every native provider answers to. */
 export const NATIVE_SCHEME = 'cs3native://';
@@ -144,9 +145,16 @@ export interface NativeProvider {
   sections?(): NativeCatalogSection[];
   catalog?(request: NativeCatalogRequest, signal: AbortSignal): Promise<SearchResponse[]>;
 
-  /** What the Live TV screen may ask this provider for, through `live()`. */
+  /** What the Live TV screen may ask this provider for, through `channels()` or `live()`. */
   readonly liveKinds?: readonly LiveKind[];
-  live?(query: LiveQuery, signal: AbortSignal): Promise<LivePage>;
+  /** Its whole list, the same array until the list changes; the screen filters and pages it. */
+  channels?(signal: AbortSignal): Promise<readonly LiveChannel[]>;
+  /** The viewer's own: listed whichever countries are chosen. */
+  readonly yours?: boolean;
+  /** Adds what is on now to the few rows about to be shown. */
+  withGuide?(rows: LiveChannel[]): Promise<{ rows: LiveChannel[]; pending?: boolean }>;
+  /** For a directory too large to hold, which answers each question itself. */
+  live?(query: LiveQuery, signal: AbortSignal): Promise<LivePageCore>;
 }
 
 /**

@@ -3,7 +3,8 @@
  *
  * Keyless; 70,041 stations on 2026-12-22, checked by the directory itself, so
  * the ones it found broken are not asked for. It is asked rather than copied:
- * the whole list is some 85 MB. A country's list is its 300 most played.
+ * the whole list is some 85 MB. The most played come first, and more are asked
+ * for as somebody scrolls to them.
  *
  * Not part of a title search: "Dune" would find a dozen dance stations.
  */
@@ -14,15 +15,22 @@ import {
   type LoadResponse,
   type SearchResponse,
 } from '../../../src/types/api.ts';
-import type { LiveChannel, LiveOption, LivePage, LiveQuery } from '../../../src/types/live.ts';
+import type { LiveChannel, LiveOption, LiveQuery } from '../../../src/types/live.ts';
+import { filtersOf, type LivePageCore } from '../liveChannels.ts';
 import type { NativeCapabilities, NativeProvider } from './types.ts';
 import { nativeAddress } from './types.ts';
 
 /** Mirrors of one directory; the next is asked when one does not answer. */
 const HOSTS = ['de1', 'fi1', 'all'].map((name) => `https://${name}.api.radio-browser.info/json`);
 const TIMEOUT_MS = 12_000;
-const MOST_PLAYED = 300;
-const CATEGORIES = 40;
+/** Asked for at a time. */
+const STEP = 300;
+/** It takes one country, language and genre a question; more pairs than this are asked for as one and sorted out here. */
+const MAX_QUESTIONS = 8;
+const MOST_READ = 6_000;
+const CATEGORIES = 60;
+/** Questions whose answers are kept. A page of stations is some 300 KB. */
+const KEPT = 60;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
 interface RawStation {
@@ -37,6 +45,27 @@ interface RawStation {
   codec?: string;
   bitrate?: number;
   hls?: number;
+  clickcount?: number;
+}
+
+interface Question {
+  country?: string;
+  language?: string;
+  category?: string;
+  text?: string;
+}
+
+type Filters = ReturnType<typeof filtersOf>;
+
+/** A choice that was not part of the question is checked here. */
+function fits(station: RawStation, { countries, languages, categories }: Filters): boolean {
+  const spoken = list(station.language).map((language) => language.toLowerCase());
+  const tags = list(station.tags).map((tag) => tag.toLowerCase());
+  return (
+    (countries.length === 0 || countries.includes(station.countrycode ?? '')) &&
+    (languages.length === 0 || languages.some((language) => spoken.includes(language.toLowerCase()))) &&
+    (categories.length === 0 || categories.some((category) => tags.includes(category)))
+  );
 }
 
 const list = (text: string | undefined): string[] =>
@@ -97,55 +126,98 @@ export class RadioBrowserProvider implements NativeProvider {
       }
       throw failure;
     })();
+    this.answers.delete(path);
     this.answers.set(path, { at: Date.now(), answer });
+    if (this.answers.size > KEPT) this.answers.delete(this.answers.keys().next().value!);
     answer.catch(() => this.answers.delete(path));
     return answer;
   }
 
-  private stations(filter: { country?: string; text?: string; language?: string; category?: string }) {
-    const params = new URLSearchParams({
-      limit: String(MOST_PLAYED),
-      hidebroken: 'true',
-      order: 'clickcount',
-      reverse: 'true',
-    });
-    if (filter.text) params.set('name', filter.text);
-    if (filter.country) params.set('countrycode', filter.country);
-    if (filter.language) {
-      params.set('language', filter.language.toLowerCase());
-      params.set('languageExact', 'true');
+  /** The first `count` answers to one question, most played first, a step at a time. */
+  private async stations({ country, language, category, text }: Question, count: number): Promise<{ stations: RawStation[]; more: boolean }> {
+    const stations: RawStation[] = [];
+    for (let offset = 0; offset < count; offset += STEP) {
+      const params = new URLSearchParams({
+        limit: String(STEP),
+        offset: String(offset),
+        hidebroken: 'true',
+        order: 'clickcount',
+        reverse: 'true',
+      });
+      if (text) params.set('name', text);
+      if (country) params.set('countrycode', country);
+      if (language) {
+        params.set('language', language.toLowerCase());
+        params.set('languageExact', 'true');
+      }
+      if (category) {
+        params.set('tag', category);
+        params.set('tagExact', 'true');
+      }
+      const answer = await this.ask<RawStation[]>(`stations/search?${params}`);
+      stations.push(...answer);
+      if (answer.length < STEP) return { stations, more: false };
     }
-    if (filter.category) {
-      params.set('tag', filter.category);
-      params.set('tagExact', 'true');
-    }
-    return this.ask<RawStation[]>(`stations/search?${params}`);
+    return { stations, more: true };
   }
 
-  async live(query: LiveQuery): Promise<LivePage> {
+  /** Every choice of one filter matches; the answers together, most played first. */
+  private async matching(filters: Filters, text: string, count: number): Promise<{ stations: RawStation[]; more: boolean }> {
+    const each = (values: string[]): Array<string | undefined> => (values.length > 0 ? values : [undefined]);
+    const questions: Question[] = each(filters.countries).flatMap((country) =>
+      each(filters.languages).flatMap((language) => each(filters.categories).map((category) => ({ country, language, category, text })))
+    );
+    if (questions.length > MAX_QUESTIONS) return this.sortedOut(filters, text, count);
+
+    const answers = await Promise.all(questions.map((question) => this.stations(question, count)));
+    const found = new Map(answers.flatMap((answer) => answer.stations).map((station) => [station.stationuuid, station]));
+    return {
+      stations: questions.length === 1 ? [...found.values()] : [...found.values()].sort((a, b) => (b.clickcount ?? 0) - (a.clickcount ?? 0)),
+      more: answers.some((answer) => answer.more),
+    };
+  }
+
+  /** One question without the filters that have several choices, and those applied to what comes back. */
+  private async sortedOut(filters: Filters, text: string, count: number): Promise<{ stations: RawStation[]; more: boolean }> {
+    const one = (values: string[]) => (values.length === 1 ? values[0] : undefined);
+    const question = { country: one(filters.countries), language: one(filters.languages), category: one(filters.categories), text };
+    for (let asked = count; ; asked *= 2) {
+      const answer = await this.stations(question, Math.min(asked, MOST_READ));
+      const stations = answer.stations.filter((station) => fits(station, filters));
+      const enough = stations.length >= count;
+      if (enough || !answer.more || asked >= MOST_READ) return { stations, more: enough && answer.more };
+    }
+  }
+
+  async live(query: LiveQuery): Promise<LivePageCore> {
     const text = query.text?.trim() ?? '';
+    const filters = filtersOf(query);
+    const offset = query.offset ?? 0;
     const countries = (await this.ask<Array<{ name: string; stationcount: number }>>('countrycodes'))
       .filter((c) => c.name)
       .map((c) => ({ value: c.name, count: c.stationcount }));
-    // A name is looked for everywhere, as on the television side.
-    const wanted = text ? '' : (query.country ?? '');
-    const country = countries.some((option) => option.value === wanted) ? wanted : '';
 
-    const base = { country, text };
-    const [everything, matching] = await Promise.all([
-      this.stations(base),
-      this.stations({ ...base, language: query.language, category: query.category }),
+    const wanted = offset + query.limit;
+    const [offered, { stations, more }] = await Promise.all([
+      this.matching({ ...filters, languages: [], categories: [] }, text, STEP),
+      this.matching(filters, text, wanted),
     ]);
-    const rows = everything.map((raw) => toStation(raw, this.id, this.name));
+    const choices = offered.stations.map((raw) => toStation(raw, this.id, this.name));
 
     return {
-      channels: matching.slice(0, query.limit).map((raw) => toStation(raw, this.id, this.name)),
-      total: matching.length,
-      mostPlayed: matching.length === MOST_PLAYED,
-      country,
-      countries,
-      languages: count(rows.map((row) => row.language)),
-      categories: count(rows.flatMap((row) => row.categories)).slice(0, CATEGORIES),
+      channels: stations.slice(offset, offset + query.limit).map((raw) => toStation(raw, this.id, this.name)),
+      offset,
+      total: stations.length,
+      more,
+      revision: 'radio',
+      countries: filters.countries,
+      options: {
+        // Counts are the directory's own, so they are of no use beside a name.
+        countries: text ? count(offered.stations.map((raw) => raw.countrycode ?? '')) : countries,
+        languages: count(choices.map((row) => row.language)),
+        categories: count(choices.flatMap((row) => row.categories)).slice(0, CATEGORIES),
+        sources: [],
+      },
     };
   }
 

@@ -184,7 +184,7 @@ import { classifyTorrentFailure } from './torrent/torrentFailure.ts';
 import { parseReleaseName } from './torrent/releaseParser';
 import { buildDownloadTask } from '../src/utils/downloadIdentity';
 import { BatchDownloader, type BatchDownloadRequest } from './cs3/batchDownloader';
-import { wantedLanguages } from './cs3/regions.ts';
+import { liveCountries, wantedLanguages } from './cs3/regions.ts';
 import { BootstrapService } from './cs3/bootstrap';
 import { TitleOutcomeStore, type TitleOutcomeKind } from './cs3/titleOutcomes';
 import { TitleInteractionStore } from './cs3/titleInteractions';
@@ -7137,12 +7137,11 @@ ipcMain.handle('natives:list', async () => {
   }
 });
 
-/** A page of the Live TV screen; without a country, the one this computer is set to. */
+/** A page of the Live TV screen; without countries, those of the viewer's regions. */
 ipcMain.handle('live:channels', async (_event, query: LiveQuery) => {
   try {
-    const page = await contentService
-      .getNativeProviders()
-      .live({ ...query, country: query.country ?? app.getLocaleCountryCode() }, AbortSignal.timeout(90_000));
+    const region = liveCountries(bootstrap.getRegionState().selected, app.getLocaleCountryCode());
+    const page = await contentService.getNativeProviders().live(query, region, AbortSignal.timeout(90_000));
     return { ok: true, page };
   } catch (error) {
     return fail(error);
