@@ -320,7 +320,7 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
   width: 34px;
   height: 20px;
   border-radius: var(--radius-full);
-  background: #3a4459;
+  background: var(--switch-off);
   transition: background-color 0.15s ease;
 }
 .ui-switch__thumb {
