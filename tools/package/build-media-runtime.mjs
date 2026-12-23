@@ -100,7 +100,8 @@ const SOURCES = {
       archive: 'ffmpeg.zip',
       mirrors: [
         'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
-        'https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip',
+        { githubRelease: 'GyanD/codexffmpeg', assetPattern: /^ffmpeg-[\d.]+-essentials_build\.zip$/i },
+        'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip',
         'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
       ],
       members: {
@@ -111,8 +112,14 @@ const SOURCES = {
     mpv: {
       required: true,
       archive: 'mpv.zip',
-      // The build the app downloads too; why this one is in `binarySources.ts`.
+      // Resolves the newest stable official mpv-player/mpv release first, then
+      // falls back to the pinned release shared with `binarySources.ts`.
       mirrors: [
+        {
+          githubRelease: 'mpv-player/mpv',
+          assetPattern: /^mpv-v[\d.]+-x86_64-w64-mingw32-full\.zip$/i,
+          proxyPrefix: 'https://ghproxy.net/',
+        },
         {
           url: 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip',
           sha256: 'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd',
@@ -272,6 +279,77 @@ function formatError(error) {
 const MAX_ATTEMPTS = 3;
 
 /**
+ * Resolves the newest stable GitHub release asset matching `assetPattern`.
+ *
+ * Scans the five most recent releases (skipping drafts and prereleases) so a
+ * newly tagged release whose Windows asset is still building does not break the
+ * packager. Any third-party proxy mirror is emitted only when GitHub provides a
+ * SHA-256 digest for the asset (SEC-03).
+ */
+async function resolveGithubRelease({ githubRelease, assetPattern, proxyPrefix = null }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), 8_000);
+  try {
+    const headers = {
+      'User-Agent': 'cloudstream-desktop-packager',
+      Accept: 'application/vnd.github+json',
+    };
+    const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const response = await fetch(
+      `https://api.github.com/repos/${githubRelease}/releases?per_page=5`,
+      { headers, signal: controller.signal }
+    );
+    if (!response.ok) return [];
+    const releases = await response.json();
+    if (!Array.isArray(releases)) return [];
+
+    for (const release of releases) {
+      if (!release || release.draft || release.prerelease) continue;
+      const asset = Array.isArray(release.assets)
+        ? release.assets.find((a) => typeof a?.name === 'string' && assetPattern.test(a.name))
+        : null;
+      if (!asset?.browser_download_url) continue;
+
+      const match = typeof asset.digest === 'string'
+        ? /^sha256:([0-9a-f]{64})$/i.exec(asset.digest.trim())
+        : null;
+      const sha256 = match ? match[1].toLowerCase() : null;
+      const resolved = [{ url: asset.browser_download_url, sha256 }];
+      if (proxyPrefix && sha256) {
+        resolved.push({ url: `${proxyPrefix}${asset.browser_download_url}`, sha256 });
+      }
+      return resolved;
+    }
+  } catch (error) {
+    log(`could not query latest release for ${githubRelease}: ${formatError(error)} (using pinned fallback)`);
+  } finally {
+    clearTimeout(timer);
+  }
+  return [];
+}
+
+async function resolveMirrors(mirrors) {
+  const seen = new Set();
+  const out = [];
+  const push = (entry) => {
+    if (!entry?.url || seen.has(entry.url)) return;
+    seen.add(entry.url);
+    out.push(entry);
+  };
+  for (const mirror of mirrors) {
+    if (mirror && typeof mirror === 'object' && 'githubRelease' in mirror) {
+      const resolved = await resolveGithubRelease(mirror);
+      for (const item of resolved) push(item);
+    } else {
+      push(normalizeMirror(mirror));
+    }
+  }
+  return out;
+}
+
+/**
  * Fetches to `target`, reusing a cached copy of the same URL when there is one.
  *
  * Two things beyond the cache, both about a build that looked like it had hung:
@@ -287,7 +365,7 @@ const MAX_ATTEMPTS = 3;
  * property that matters.
  */
 async function download(mirrors, target, archiveName, legacyName = null) {
-  const entries = mirrors.map(normalizeMirror);
+  const entries = await resolveMirrors(mirrors);
   /**
    * Every mirror is checked against the cache **before** any of them is
    * fetched.
@@ -314,33 +392,6 @@ async function download(mirrors, target, archiveName, legacyName = null) {
       fs.copyFileSync(cached, target);
       log(`cached ${(fs.statSync(target).size / 1048576).toFixed(1)} MB — ${url}`);
       return true;
-    }
-
-    // If no exact mirror URL was found in cache, check if ANY valid cached archive exists for this component
-    if (fs.existsSync(CACHE_DIR)) {
-      const cachedFiles = fs
-        .readdirSync(CACHE_DIR)
-        .filter(
-          (file) =>
-            file.endsWith(`-${archiveName}`) &&
-            fs.statSync(path.join(CACHE_DIR, file)).size > 1024 * 1024
-        )
-        .map((file) => ({
-          path: path.join(CACHE_DIR, file),
-          mtime: fs.statSync(path.join(CACHE_DIR, file)).mtimeMs,
-          size: fs.statSync(path.join(CACHE_DIR, file)).size,
-        }))
-        .sort((a, b) => b.mtime - a.mtime);
-
-      if (cachedFiles.length > 0) {
-        const fallback = cachedFiles[0];
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(fallback.path, target);
-        log(
-          `cached ${(fallback.size / 1048576).toFixed(1)} MB — ${path.basename(fallback.path)} (using cached archive)`
-        );
-        return true;
-      }
     }
   }
 
