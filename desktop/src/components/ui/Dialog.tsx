@@ -44,6 +44,12 @@ interface DialogProps {
    * button and the backdrop still call `onClose`.
    */
   onEscape?: () => void;
+  /**
+   * Which page a dialog with several is on. A change starts the page at its top
+   * and puts the focus on its title, which is then read out. Give every page to
+   * one `<Dialog>`: a new one for each would open, and flash, again.
+   */
+  step?: string;
 }
 
 /**
@@ -70,6 +76,7 @@ export const Dialog: React.FC<DialogProps> = ({
   className,
   dismissable = true,
   onEscape,
+  step,
 }) => {
   const panel = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
@@ -126,6 +133,15 @@ export const Dialog: React.FC<DialogProps> = ({
     };
   }, [initialFocus]);
 
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current === step) return;
+    shown.current = step;
+    const body = panel.current?.querySelector('.ui-dialog__body');
+    if (body) body.scrollTop = 0;
+    panel.current?.querySelector<HTMLElement>('.ui-dialog__titles h3')?.focus({ preventScroll: true });
+  }, [step]);
+
   return (
     <div className="modal-backdrop" onClick={() => dismissable && onClose()} role="presentation">
       <div
@@ -140,7 +156,7 @@ export const Dialog: React.FC<DialogProps> = ({
         <header className="ui-dialog__head">
           {icon ? <span className={`ui-dialog__icon ui-dialog__icon--${tone}`}>{icon}</span> : null}
           <div className="ui-dialog__titles">
-            <h3 id={titleId}>{title}</h3>
+            <h3 id={titleId} tabIndex={step === undefined ? undefined : -1}>{title}</h3>
             {description ? (
               <p id={descriptionId} className="ui-dialog__description">
                 {description}

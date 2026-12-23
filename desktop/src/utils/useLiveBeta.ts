@@ -3,6 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 const KEY = 'live_beta';
 const CHANGED = 'cs3:live-beta';
 
+/** After something else wrote it, like a restore: every reader looks again. */
+export const rereadLiveBeta = () => void window.dispatchEvent(new Event(CHANGED));
+
 /**
  * On unless it was turned off; null, not read yet. `off` is also what "No
  * thanks" to the old notice left, and it stands. Main reads the same key

@@ -110,6 +110,11 @@ const normalise = (query: string) => query.trim().toLowerCase().replace(/\s+/g, 
 const scopeKey = (providers: string[], indexers: string[]) =>
   [...providers].sort().join('\u0001') + '\u0002' + [...indexers].sort().join('\u0001');
 
+/** What makes two saved searches the same one: the words and the sources. */
+export function savedSearchKey(search: Pick<SavedSearch, 'query' | 'providers' | 'indexers'>): string {
+  return `${normalise(search.query)}\u0002${scopeKey(search.providers ?? [], search.indexers ?? [])}`;
+}
+
 function summarise(search: SavedSearch): SavedSearchSummary {
   return {
     id: search.id,

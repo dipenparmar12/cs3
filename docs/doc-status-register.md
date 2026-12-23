@@ -225,6 +225,7 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/roadmap/2026-12-22-any-file-player-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-live-tv-and-radio-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-23-live-tv-scroll-search-regions.md | proposal | 0 |  |
+| docs/roadmap/2026-12-23-reset-restore-and-first-run.md | proposal | 0 |  |
 | docs/roadmap/2026-12-23-saved-sources-across-providers.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-torrent-engines-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-23-usage-and-reliability-analytics-prd.md | proposal | 0 |  |

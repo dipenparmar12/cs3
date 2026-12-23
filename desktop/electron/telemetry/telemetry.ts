@@ -62,7 +62,7 @@ const features = new Map<string, TelemetryFeature>([
   ['extension:addRepository', 'add_repository'], ['extension:setExtensionEnabled', 'switch_extension'],
   ['extension:setExtensionsEnabled', 'switch_extension'], ['extension:setProviderEnabled', 'switch_provider'],
   ['extension:setRepositoryEnabled', 'switch_repository'], ['analytics:setPreference', 'pin_or_block_provider'],
-  ['backup:export', 'export_backup'], ['backup:restore', 'restore_backup'],
+  ['backup:save', 'export_backup'], ['backup:restore', 'restore_backup'],
 ]);
 
 export function telemetryFeature(channel: string, request?: unknown): TelemetryFeature | undefined {

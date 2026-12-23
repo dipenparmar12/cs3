@@ -67,7 +67,7 @@ Counted over `src/**/*.tsx` and the four stylesheets, 2026-10-07.
 | Component | What | Notes |
 |---|---|---|
 | `Button` | every button | `variant`, `size="compact"`, `icon` (lucide, sized by `BUTTON_ICON_SIZE`), `loading` (spinner, `aria-busy`, disabled), `iconOnly` (TypeScript requires `aria-label`). |
-| `Dialog`, `DialogActions` | every modal | `title`, `description`, `icon`, `tone`, `size` sm/md/lg/xl (xl: poster grids — "View all", filmography), `footer`, `initialFocus`, `dismissable`. |
+| `Dialog`, `DialogActions` | every modal | `title`, `description`, `icon`, `tone`, `size` sm/md/lg/xl (xl: poster grids — "View all", filmography), `footer`, `initialFocus`, `dismissable`, `step` (a dialog with pages: one `Dialog`, a new `step` for each page; a new `Dialog` would open and flash again). |
 | `FormField` | label + control + helper/error | render-prop gives the control its id and aria wiring. |
 | `Input` | text-like input | `.ui-input`; `size="compact"`; `aria-invalid` turns it red. |
 | `SearchInput` | every search field | variants `default` / `compact` / `ambient`; `meta` (a count), `shortcut` hint, clear button. The navbar's media search is deliberately its own, larger control. |
@@ -116,7 +116,7 @@ Still to migrate — each is a bounded follow-up, listed so nobody re-audits:
 | Where | What | Why it was left |
 |---|---|---|
 | `VideoPlayer`, `MiniPlayerBar`, `PlayerDownloadPanel`, `SubtitlePanel` | player overlay buttons | The player is a deliberate "glass over video" variant; it needs a `player` tone on `Button` designed against video, not a mechanical swap. Since 2026-12-18 the main player's top and bottom bars share one look, scoped in `styles/playerChrome.css` after the trailer player; the remaining raw `icon-button`s there still want the `Button` swap. |
-| `SourcePicker`, `BinarySetupModal`, `RegionOnboarding`, `TrailerPopup` | dialog shells | Large custom layouts (and a focus trap in `BinarySetupModal`); move the shell to `Dialog` one at a time, with a look at each. |
+| `SourcePicker`, `BinarySetupModal`, `TrailerPopup` | dialog shells | Large custom layouts (and a focus trap in `BinarySetupModal`); move the shell to `Dialog` one at a time, with a look at each. |
 | `ProviderInspector`, `HistoryView` inspector drawer | `position: fixed` side panels | A drawer is a different pattern from a dialog; add `ui/Drawer` first. |
 | `HomeView` (one `marginLeft`), `ProviderInspector` (developer tool) | 1–2 inline-styled buttons each | Small; take them with the next change to each file. `SubtitleSettings` swatches and `StreamingServicePicker` tiles keep an inline *data* colour on purpose. |
 | `CopyErrorButton`, `PlayerCopyMenu`, `SourceProfileBar`, `CataloguePicker`, `Sidebar`, `LibraryBucketSelector` (detail variant) | own `role="menu"` implementations | Move to `Menu` (or `FacetMenu` where they select a value). |

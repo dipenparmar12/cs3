@@ -58,7 +58,15 @@ export interface SourceProfileSnapshot {
 }
 import type { NativeProviderSummary } from './cs3/nativeProviderRegistry';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
-import type { BackupAnalysis, RestorePlan, RestoreSummary } from '../src/types/backup';
+import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset';
+import type {
+  BackupAnalysis,
+  BackupOverview,
+  BackupSaveRequest,
+  BackupSaveResult,
+  RestorePlan,
+  RestoreSummary,
+} from '../src/types/backup';
 import type { SwarmReport } from '../src/types/torrent';
 import type { SourceVerdict } from '../src/utils/sourceVerdict';
 import type { TorrentContents } from './torrent/torrentContents';
@@ -2182,18 +2190,36 @@ export interface CloudStreamElectronAPI {
    * which extensions are off, indexer configuration — so a new machine can be
    * made into this one.
    *
-   * `inspectBackup` asks for a file and compares it with this installation
-   * without changing anything: what each category holds, what each restore
-   * mode would do, and the conflicts only the reader can settle.
+   * `inspectBackup` compares a file (asking for one when none is named) with
+   * this installation without changing anything: what each category holds, what
+   * each restore mode would do, and the choices only the reader can make.
    * `restoreUserData` applies a plan built from that; `undoRestore` puts back
-   * what the last restore changed.
+   * what the last restore changed; `finishRestore` runs one again that the app
+   * went away in the middle of.
+   *
+   * `view` holds the preferences the window keeps itself (`utils/viewPrefs.ts`);
+   * a summary's own `view` is what the window has to write. `backupClient` does
+   * both, so a screen calls that and not these.
    */
-  exportUserData: (
-    only?: string[]
-  ) => Promise<Envelope & { path?: string; bytes?: number; cancelled?: boolean }>;
-  inspectBackup: () => Promise<Envelope & { cancelled?: boolean; analysis?: BackupAnalysis }>;
-  restoreUserData: (filePath: string, plan: RestorePlan) => Promise<RestoreSummary>;
-  undoRestore: () => Promise<RestoreSummary>;
+  getBackupOverview: (view: Record<string, string>) => Promise<Envelope & { overview?: BackupOverview }>;
+  saveBackup: (request: BackupSaveRequest, view: Record<string, string>) => Promise<BackupSaveResult>;
+  inspectBackup: (
+    filePath: string | null,
+    view: Record<string, string>
+  ) => Promise<Envelope & { cancelled?: boolean; analysis?: BackupAnalysis }>;
+  restoreUserData: (filePath: string, plan: RestorePlan, view: Record<string, string>) => Promise<RestoreSummary>;
+  undoRestore: (view: Record<string, string>) => Promise<RestoreSummary>;
+  finishRestore: (view: Record<string, string>) => Promise<RestoreSummary>;
+  dismissInterruptedRestore: () => Promise<Envelope>;
+  /** Opens the folder of a backup on this computer; refused for any other file. */
+  showBackupFile: (filePath: string) => Promise<Envelope>;
+
+  /**
+   * "Reset the app": back to its first start, after a backup of every profile.
+   * `runAppReset` answers and then the app closes and starts again.
+   */
+  getAppResetOverview: () => Promise<Envelope & { overview?: AppResetOverview }>;
+  runAppReset: (request: AppResetRequest) => Promise<AppResetResult>;
 
   /**
    * "Erase my data": what each area holds, and erasing the chosen ones.
@@ -2926,10 +2952,16 @@ const api: CloudStreamElectronAPI = {
   installAppUpdate: () => ipcRenderer.invoke('appUpdate:install'),
   onAppUpdateChanged: (callback) => subscribe('appUpdate:changed', callback),
   getStartupProfile: () => ipcRenderer.invoke('app:getStartupProfile'),
-  exportUserData: (only) => ipcRenderer.invoke('backup:export', only),
-  inspectBackup: () => ipcRenderer.invoke('backup:inspect'),
-  restoreUserData: (filePath, plan) => ipcRenderer.invoke('backup:restore', filePath, plan),
-  undoRestore: () => ipcRenderer.invoke('backup:undoRestore'),
+  getBackupOverview: (view) => ipcRenderer.invoke('backup:overview', view),
+  saveBackup: (request, view) => ipcRenderer.invoke('backup:save', request, view),
+  inspectBackup: (filePath, view) => ipcRenderer.invoke('backup:inspect', filePath, view),
+  restoreUserData: (filePath, plan, view) => ipcRenderer.invoke('backup:restore', filePath, plan, view),
+  undoRestore: (view) => ipcRenderer.invoke('backup:undoRestore', view),
+  finishRestore: (view) => ipcRenderer.invoke('backup:finishRestore', view),
+  dismissInterruptedRestore: () => ipcRenderer.invoke('backup:dismissInterrupted'),
+  showBackupFile: (filePath) => ipcRenderer.invoke('backup:showFile', filePath),
+  getAppResetOverview: () => ipcRenderer.invoke('appReset:overview'),
+  runAppReset: (request) => ipcRenderer.invoke('appReset:run', request),
   getUserDataSummary: () => ipcRenderer.invoke('userData:summary'),
   openInEditor: (file, line, column, editor) =>
     ipcRenderer.invoke('dev:openInEditor', file, line, column, editor),

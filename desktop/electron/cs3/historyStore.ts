@@ -11,7 +11,7 @@ import { isPrivateSession } from './privacyMode.ts';
 import { episodeTerms, matchesScreenQuery } from '../../src/utils/screenSearch.ts';
 
 const HISTORY_KEY = 'media_history_events_v1';
-const MAX_HISTORY_EVENTS = 10_000;
+export const MAX_HISTORY_EVENTS = 10_000;
 
 /**
  * Whether a history row answers the History screen's find query.
