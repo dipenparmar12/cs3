@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `18:25` **fix(theme)** : In a light theme, a switch that is off is grey. It was the dark theme's navy, which read as on.
 - `18:05` **feat(extensions)** : **Install everything** on one button: a window first says how many, how big, what is skipped and why, with two ticks for what you excluded and for video platforms. It shows progress on the button, stops, goes on after a restart, and keeps every failure. Settings and first run use the same path (`everythingPlan.ts`). [Spec](./roadmap/2026-12-23-update-button-install-everything-default-theme.md)
 - `17:40` **feat(extensions)** : Updating is one button in the Extensions header, with its count, progress and failures. The banner and the status row are gone, so nothing moves the list. [Spec](./roadmap/2026-12-23-update-button-install-everything-default-theme.md)
 - `17:40` **fix(extensions)** : A check made offline no longer reads as "up to date"; a long run keeps every failure with its reason and Retry (only the last 60 jobs were kept); a stopped job can be tried again; a failed update is explained as an update, not as a video source.
