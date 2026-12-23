@@ -40,7 +40,7 @@ Props below were read from the component files (2026-10-07); anything not listed
 
 | Screen | Components |
 |---|---|
-| Shell | `Sidebar`, `Navbar`, `FirstRunBanner`, `regions/RegionOnboarding`, `ProviderInspector`, `BinarySetupModal`, `FixProvidersModal`, `ProviderRecoveryPanel` |
+| Shell | `Sidebar`, `Navbar`, `FirstRunBanner`, `regions/RegionOnboarding` (+`SetupChoices`), `ProviderInspector`, `BinarySetupModal`, `FixProvidersModal`, `ProviderRecoveryPanel` |
 | Search scope | `SearchScopePicker` (in Navbar), `search/SourceProfileBar`, `search/SourceScopeDialog` (+ `sourceScopeModel.ts`), `search/providerHealth.ts` |
 | Home | `home/HomeRow`, `CategoryGrid`, `RowPicker`, `CataloguePicker`, `StreamingServicePicker` (Sidebar) |
 | Detail | `detail/DetailHero`, `TitleMetadata` (+`metadataSection.ts`), `MediaRatings`, `TrailerGallery`, `TrailerPopup`, `FranchiseRail`, `ReviewsAndExplanations`, `SourcePicker`, `SourceFilterBar` |

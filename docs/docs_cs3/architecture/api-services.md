@@ -55,7 +55,8 @@ editing by hand (a lexical scan of `electron/**/*.ts`, multi-line registrations 
 | `home:` | 4 | listProviders, selectProvider, setCustomCatalogUrl, setTmdbKey |
 | `player:` | 4 | getPreferences, listExternal, openExternal, setPreferences |
 | `network:` | 4 | get, reset, set, test |
-| `backup:` | 4 | export, inspect, restore, undoRestore |
+| `backup:` | 8 | dismissInterrupted, finishRestore, inspect, overview, restore, save, showFile, undoRestore |
+| `appReset:` | 2 | overview, run |
 | `interactions:` | 3 | clearVisits, summarise, visit |
 | `privacy:` | 3 | getState, setActive, updateSettings |
 | `pages:` | 3 | getSnapshot, remember, setPinned |

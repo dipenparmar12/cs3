@@ -40,6 +40,8 @@
 .ui-dialog__icon--danger { background: rgba(239, 68, 68, 0.14); color: #f87171; }
 .ui-dialog__titles { flex: 1 1 auto; min-width: 0; }
 .ui-dialog__titles h3 { margin: 0; font-size: 1rem; font-weight: 700; color: var(--text-main); }
+/* Focused when a dialog turns its page, so it is read out; it is not a control, so no ring. */
+.ui-dialog__titles h3:focus, .ui-dialog__titles h3:focus-visible { outline: none; box-shadow: none; }
 .ui-dialog__description { margin: 0.3rem 0 0; font-size: 0.82rem; line-height: 1.45; color: var(--text-muted); }
 .ui-dialog__close {
   flex: 0 0 auto;
