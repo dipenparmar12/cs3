@@ -11,6 +11,7 @@ import { nextCandidateSources, originOf, selectedProviderOf } from '../src/utils
 import { pickReplacement } from './cs3/playedSource.ts';
 import { releaseKeyOf } from './sourceCache.ts';
 import type { StoredSource } from '../src/types/library';
+import type { PlaybackEnd } from './telemetry/usageReporter.ts';
 
 /**
  * Owns one "the user pressed play" interaction, from the first click to the
@@ -170,6 +171,11 @@ interface Session {
   widened: boolean;
   picked?: boolean;
   startedAt?: number;
+  /** When Play was pressed; absent for a list that was only opened to look at. */
+  openedAt?: number;
+  /** When a picture was first confirmed, and the source it came from. */
+  playedAt?: number;
+  playedSource?: TorrentResult;
   /**
    * Keep trying without being asked: every source in turn, then everywhere.
    *
@@ -258,6 +264,12 @@ export class PlaybackSessionManager {
     this.verdictListener = listener;
   }
 
+  /** Told how each session went when it closes: outcomes and counts, no title. */
+  private endListener: (end: PlaybackEnd) => void = () => {};
+  public onEnd(listener: (end: PlaybackEnd) => void): void {
+    this.endListener = listener;
+  }
+
   private snapshot(session: Session): PlaybackSnapshot {
     return {
       sessionId: session.id,
@@ -334,6 +346,7 @@ export class PlaybackSessionManager {
       staleSources: [],
       generation: 0,
       started: false,
+      openedAt: Date.now(),
       disposed: false,
       resume: options.resume,
     };
@@ -712,6 +725,7 @@ export class PlaybackSessionManager {
   ): Promise<PlaybackSnapshot | null> {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
+    session.openedAt ??= Date.now();
 
     const chosen = session.sources.find((s) => s.infoHash === infoHash);
     const staleRow = chosen ? undefined : session.staleSources.find((s) => s.infoHash === infoHash);
@@ -1226,6 +1240,8 @@ export class PlaybackSessionManager {
     const source = session.sources.find((row) => row.infoHash === infoHash);
     if (!source) return;
     session.sourceStates.set(infoHash, { state: 'played' });
+    session.playedAt ??= Date.now();
+    session.playedSource ??= source;
     const { mediaUrl, season, episode } = session.request;
     if (!session.searchDone) {
       // What a search finds is saved when it ends, and the mark below is made on a saved row.
@@ -1562,6 +1578,7 @@ export class PlaybackSessionManager {
     if (!session) return;
 
     session.disposed = true;
+    this.reportEnd(session);
     // Closing the player must stop the search too, or a walk keeps running and
     // starting swarms for a session nobody is watching.
     session.inFlight?.abort();
@@ -1571,6 +1588,23 @@ export class PlaybackSessionManager {
     if (session.activeInfoHash) {
       await this.content.getEngine().stopStream(session.activeInfoHash, keepFiles);
     }
+  }
+
+  private reportEnd(session: Session): void {
+    this.endListener({
+      openedAt: session.openedAt,
+      playedAt: session.playedAt,
+      failed: session.phase === 'error',
+      sourcesTried: session.sourceStates.size,
+      link: session.playedSource ?? session.sources.find((source) => source.infoHash === session.activeInfoHash),
+    });
+    // Once: quitting reports what is open, and a late `stop` must not say it again.
+    session.openedAt = undefined;
+  }
+
+  /** The app is closing with these still open; nothing will call `stop` for them. */
+  public reportOpen(): void {
+    for (const session of this.sessions.values()) this.reportEnd(session);
   }
 
   public async stopAll(): Promise<void> {

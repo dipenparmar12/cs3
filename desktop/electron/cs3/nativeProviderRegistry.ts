@@ -126,6 +126,8 @@ export class NativeProviderRegistry {
   private readonly defaultOffAllowed: DefaultOffAllowance;
   private readonly providers = new Map<string, NativeProvider>();
   private generation = 0;
+  /** Names of the sources that ship with the app, never of one the viewer added. */
+  private builtInNames: ReadonlySet<string> = new Set();
   private directory: string | undefined;
   private readonly addresses = new StreamAddressProvider();
 
@@ -139,6 +141,10 @@ export class NativeProviderRegistry {
     this.disabled = new DisabledSet(datastore, DISABLED_KEY);
     this.defaultOffAllowed = new DefaultOffAllowance(datastore);
     this.rebuild();
+  }
+
+  public isBuiltIn(name: string): boolean {
+    return this.builtInNames.has(name);
   }
 
   /** Where providers with a large list keep it between starts. */
@@ -159,12 +165,16 @@ export class NativeProviderRegistry {
     this.providers.clear();
     const adultAllowed = () => this.adultAllowed();
 
-    for (const provider of [
+    const builtIn = [
       new InternetArchiveProvider({ adultAllowed }),
       new PeerTubeProvider({ adultAllowed }),
       new IptvOrgProvider({ adultAllowed, directory: this.directory }),
       new RadioBrowserProvider(),
       this.addresses,
+    ];
+    this.builtInNames = new Set(builtIn.map((provider) => provider.name));
+    for (const provider of [
+      ...builtIn,
       ...this.storedPlaylists().map((stored) => new PlaylistProvider(stored, this.directory)),
     ]) {
       this.providers.set(provider.id, provider);
