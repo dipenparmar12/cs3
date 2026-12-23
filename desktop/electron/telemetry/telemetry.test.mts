@@ -34,6 +34,28 @@ test('consent is on by default and an unavailable service stays off', () => {
   assert.deepEqual(unconfigured.settings().consent, { errors: false, usage: false, performance: false });
 });
 
+test('a viewer is told once what is shared, and being told changes no switch', () => {
+  const data = new Map<string, string>();
+  const start = (diagnosticsConfigured = true) => new Telemetry({
+    version: '1.1.0', channel: 'stable', platform: 'win32', diagnosticsConfigured,
+    analyticsUrl: 'https://relay.example/events', isPrivate: () => false,
+    store: { getString: (key) => data.get(key) ?? '', setString: (key, value) => { data.set(key, value); } },
+  });
+  // 1.0.3 saved nothing unless a switch was touched, so an update from it looks like this.
+  const updated = start(false);
+  assert.equal(updated.settings().told, false);
+  updated.acknowledge();
+  assert.equal(updated.settings().told, true);
+  const next = start().settings();
+  assert.equal(next.told, true);
+  assert.deepEqual(next.consent, { errors: true, usage: true, performance: true });
+
+  data.clear();
+  start().updateConsent('usage', false);
+  assert.deepEqual(start().settings().told, true);
+  assert.equal(start().settings().consent.usage, false);
+});
+
 test('consent is independent and private transitions discard unsent activity', async () => {
   const { service, bodies, hide } = fixture();
   for (const key of ['errors', 'usage', 'performance'] as const) service.updateConsent(key, false);

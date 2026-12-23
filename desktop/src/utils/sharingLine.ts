@@ -12,6 +12,11 @@ export function sharedKinds({ consent, available }: TelemetrySettings): Kind[] {
   return telemetryConsentKeys.filter((kind) => consent[kind] && available[kind]);
 }
 
+/** Whether the line is owed outside the first-run dialog, which has it already. */
+export function needsSharingNotice(settings: TelemetrySettings, firstRun: boolean): boolean {
+  return !firstRun && !settings.told && sharedKinds(settings).length > 0;
+}
+
 /** Names everything that is shared, so a line about usage cannot hide that crash reports go too. */
 export function sharingLine(kinds: readonly Kind[]): string {
   const shared = order.filter((kind) => kinds.includes(kind)).map((kind) => names[kind]);

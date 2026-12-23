@@ -8,10 +8,10 @@ import { setAdultMode, useAdultState } from '../../utils/useAdultMode';
 import { isDependencyBusy, useDependencies } from '../../utils/useDependencies';
 import { CrossRegionOption, RegionPicker } from './RegionPicker';
 import { RegionExtensionReview } from './RegionExtensionReview';
-import { SharingLine } from './SharingLine';
 import { reviewChanges } from './regionReviewModel';
 import type { RegionalPreview } from '../../../electron/cs3/bootstrap';
 import { InfoHint } from '../settings/InfoHint';
+import { SharingLine } from '../sharing/SharingLine';
 import { Button, Checkbox, Dialog, DialogActions } from '../ui';
 
 /**
