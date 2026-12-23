@@ -155,7 +155,7 @@ export const UpdateButton: React.FC<{
       <Button
         size="compact"
         variant={view.state === 'ready' ? 'prominent' : 'default'}
-        className={`ext-progress-button ext-update__main${attention ? ' ext-update__main--attention' : ''}${view.state === 'updated' ? ' ext-update__main--done' : ''}`}
+        className={`ext-progress-button ext-update__main${attention ? ' ext-progress-button--attention' : ''}${view.state === 'updated' ? ' ext-progress-button--done' : ''}`}
         style={view.percent === undefined ? undefined : ({ '--progress': `${view.percent}%` } as React.CSSProperties)}
         // Not `disabled` while it checks: a disabled button drops the keyboard's place.
         aria-disabled={view.press === 'nothing' || undefined}

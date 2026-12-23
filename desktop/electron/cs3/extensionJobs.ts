@@ -43,6 +43,8 @@ export type ExtensionJobRequest =
       everything?: boolean;
       /** The viewer included this one although it was excluded: it is switched on once it has arrived. */
       switchOn?: boolean;
+      /** Adult-only: skipped if adult content has been turned off since it was queued. */
+      adult?: boolean;
     }
   | { kind: 'update'; internalName: string; name?: string; bulk?: boolean }
   | { kind: 'uninstall'; internalName: string; name?: string }
@@ -50,7 +52,7 @@ export type ExtensionJobRequest =
   | { kind: 'installRepository'; url: string; name?: string; limit?: number; bulk?: boolean };
 
 export type ExtensionJobKind = ExtensionJobRequest['kind'];
-export type ExtensionJobScope = 'updates' | 'other';
+export type ExtensionJobScope = ExtensionJobGroup | 'other';
 
 export type ExtensionJobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
@@ -78,6 +80,8 @@ export interface ExtensionJob {
   finishedAt?: number;
   /** Repository URL this job belongs to, if known. */
   repositoryUrl?: string;
+  /** The run it is counted with. Each run has its own button; the rest is in the tray. */
+  group?: ExtensionJobGroup;
 }
 
 /** Work counted together: every update, or one "Install everything". */
@@ -205,10 +209,13 @@ function labelOf(request: ExtensionJobRequest): string {
   }
 }
 
-function groupOf(request: ExtensionJobRequest): ExtensionJobGroup | null {
+function groupOf(request: ExtensionJobRequest): ExtensionJobGroup | undefined {
   if (request.kind === 'update') return 'updates';
-  return request.kind === 'install' && request.everything ? 'everything' : null;
+  return request.kind === 'install' && request.everything ? 'everything' : undefined;
 }
+
+const inScope = (job: ExtensionJob, scope: ExtensionJobScope | undefined): boolean =>
+  !scope || scope === (job.group ?? 'other');
 
 const isActive = (job: ExtensionJob) => job.state === 'queued' || job.state === 'running';
 
@@ -254,6 +261,8 @@ export class ExtensionJobQueue {
   private batches: Partial<Record<ExtensionJobGroup, ExtensionJobBatch>> = {};
   /** The batch each grouped job counts towards. */
   private batchOf = new Map<string, ExtensionJobBatch>();
+  /** Jobs of "Install everything" that were pressed by themselves since. */
+  private hurried = new Set<string>();
   private sequence = 0;
   private idleWaiters: Array<() => void> = [];
   /** Callers waiting on particular jobs, with the final records collected so far. */
@@ -309,6 +318,7 @@ export class ExtensionJobQueue {
         continue;
       }
       if (existing) {
+        if (existing.state === 'queued') this.hurry(existing, request);
         ids.push(existing.id);
         continue;
       }
@@ -327,6 +337,7 @@ export class ExtensionJobQueue {
         state: 'queued',
         enqueuedAt: this.now(),
         repositoryUrl: repoUrl,
+        group: groupOf(request),
       });
       this.requests.set(id, request);
       this.count(id, request);
@@ -335,6 +346,18 @@ export class ExtensionJobQueue {
     this.pump();
     this.changed();
     return { ids, refused, snapshot: this.snapshot() };
+  }
+
+  /**
+   * One of a thousand that is pressed by itself goes next, as the viewer's own
+   * install: it is still counted with its run, but nothing skips it.
+   */
+  private hurry(job: ExtensionJob, request: ExtensionJobRequest): void {
+    const waiting = this.requests.get(job.id);
+    if (waiting?.kind !== 'install' || !waiting.everything) return;
+    if (request.kind !== 'install' || request.everything || request.bulk) return;
+    this.requests.set(job.id, { ...request, everything: true });
+    this.hurried.add(job.id);
   }
 
   /** Adds a job to its group's batch, starting a new one when the last has ended. */
@@ -383,7 +406,7 @@ export class ExtensionJobQueue {
   public cancelQueued(scope?: ExtensionJobScope): ExtensionJobsSnapshot {
     let touched = false;
     for (const job of this.jobs) {
-      if (job.state !== 'queued' || (scope && (scope === 'updates') !== (job.kind === 'update'))) continue;
+      if (job.state !== 'queued' || !inScope(job, scope)) continue;
       job.state = 'cancelled';
       job.finishedAt = this.now();
       this.keepForRetry(job.id);
@@ -398,22 +421,26 @@ export class ExtensionJobQueue {
     return this.snapshot();
   }
 
-  /** Runs a failed or cancelled job again, as a new job for the same target. */
-  public retry(id: string): ExtensionJobsSnapshot {
-    const job = this.jobs.find((entry) => entry.id === id);
-    const request = job ? this.retained.get(id) : undefined;
-    if (!job || !request || isActive(job)) return this.snapshot();
-    this.jobs = this.jobs.filter((entry) => entry.id !== id);
-    this.retained.delete(id);
-    this.uncount(job);
-    return this.enqueue([request]).snapshot;
+  /** Runs failed or cancelled jobs again, each as a new job for the same target. */
+  public retry(ids: string | readonly string[]): ExtensionJobsSnapshot {
+    const requests: ExtensionJobRequest[] = [];
+    for (const id of typeof ids === 'string' ? [ids] : ids) {
+      const job = this.jobs.find((entry) => entry.id === id);
+      const request = job ? this.retained.get(id) : undefined;
+      if (!job || !request || isActive(job)) continue;
+      this.jobs = this.jobs.filter((entry) => entry.id !== id);
+      this.retained.delete(id);
+      this.uncount(job);
+      requests.push(request);
+    }
+    return requests.length > 0 ? this.enqueue(requests).snapshot : this.snapshot();
   }
 
   /** Forgets finished jobs. Queued and running ones are untouched. */
   public clearFinished(scope?: ExtensionJobScope): ExtensionJobsSnapshot {
     const before = this.jobs.length;
     this.jobs = this.jobs.filter((job) => {
-      if (isActive(job) || (scope && (scope === 'updates') !== (job.kind === 'update'))) return true;
+      if (isActive(job) || !inScope(job, scope)) return true;
       this.retained.delete(job.id);
       this.batchOf.delete(job.id);
       return false;
@@ -478,7 +505,10 @@ export class ExtensionJobQueue {
 
   private pump(): void {
     let running = this.jobs.filter((job) => job.state === 'running').length;
-    for (const job of this.jobs) {
+    if (running >= this.concurrency) return;
+    // Anything pressed by itself goes before the thousand nobody is waiting on.
+    const canWait = (job: ExtensionJob) => job.group === 'everything' && !this.hurried.has(job.id);
+    for (const job of [...this.jobs.filter((job) => !canWait(job)), ...this.jobs.filter(canWait)]) {
       if (running >= this.concurrency) break;
       if (job.state !== 'queued') continue;
       const request = this.requests.get(job.id);
@@ -520,6 +550,7 @@ export class ExtensionJobQueue {
   private keepForRetry(id: string): void {
     const request = this.requests.get(id);
     this.requests.delete(id);
+    this.hurried.delete(id);
     if (request) this.retained.set(id, request);
   }
 

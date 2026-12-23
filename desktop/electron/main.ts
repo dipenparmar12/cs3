@@ -75,7 +75,7 @@ import {
 import { Aria2Engine } from './aria2Engine';
 import { DownloadService } from './downloadService';
 import { resolveSafeRevealTarget } from './download/revealTarget.ts';
-import { PluginManager } from './pluginManager';
+import { PluginManager, chooseArtifact } from './pluginManager';
 import type { SearchScopeEdit } from './searchScope';
 import {
   DNS_PRESETS,
@@ -154,12 +154,13 @@ import { AspectRatioMode } from '../src/types/player';
 import { MPV_OVERLAY_FRAME, type MpvOpenRequest, type MpvViewport } from '../src/types/mpv';
 import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { mergeCatalogueRepositories } from './cs3/newRepositories';
-import { OFFICIAL_REPOSITORIES } from './officialRepositories';
+import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
 import { EXCLUSION_TEXT, isTurnedOff } from './cs3/exclusions.ts';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
+  batchLeft,
   type ExtensionJobRequest,
   type ExtensionJobScope,
 } from './cs3/extensionJobs';
@@ -186,6 +187,7 @@ import { buildDownloadTask } from '../src/utils/downloadIdentity';
 import { BatchDownloader, type BatchDownloadRequest } from './cs3/batchDownloader';
 import { wantedLanguages } from './cs3/regions.ts';
 import { BootstrapService } from './cs3/bootstrap';
+import type { EverythingOptions } from './cs3/everythingPlan.ts';
 import { TitleOutcomeStore, type TitleOutcomeKind } from './cs3/titleOutcomes';
 import { TitleInteractionStore } from './cs3/titleInteractions';
 import { DiagnosticsLog } from './cs3/diagnostics';
@@ -863,24 +865,39 @@ const JOB_STEP_LABEL: Record<string, string | undefined> = {
   analyzing: 'Setting up',
   complete: 'Finishing',
 };
+/** Whether an "Install everything" was going at the last change, to notice its end. */
+let installingEverything = false;
 const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
   concurrency: extensionUpdater.getSettings().concurrency ?? DEFAULT_JOB_CONCURRENCY,
-  notify: () => {
+  notify: ({ batches, jobs }) => {
+    const everything = batches?.everything;
+    const going = everything !== undefined && batchLeft(everything) > 0;
+    if (installingEverything && !going) bootstrap.everythingEnded((everything?.cancelled ?? 0) > 0);
+    installingEverything = going;
     if (jobsPushTimer) return;
     jobsPushTimer = setTimeout(() => {
       jobsPushTimer = null;
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('extension:jobsUpdate', extensionJobs.snapshot());
       }
-    }, 120);
+      // The whole queue is sent each time: a thousand jobs, less often.
+    }, jobs.length > 200 ? 500 : 120);
   },
   run: async (request, report) => {
     switch (request.kind) {
       case 'install': {
-        const why = request.bulk ? pluginManager.exclusionOf(request.plugin, request.repositoryUrl) : null;
+        if (request.adult && !bootstrap.isAdultAllowed()) return { ok: true, message: 'Skipped: adult content is off' };
+        // One the viewer included is excluded by itself; its repository was brought back when they did.
+        const why = !request.bulk
+          ? null
+          : request.switchOn
+            ? pluginManager.repositoryExclusion(request.repositoryUrl)
+            : pluginManager.exclusionOf(request.plugin, request.repositoryUrl);
         // One in another language is downloaded switched off, so turning it on later is instant.
         if (why && why !== 'language') return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
-        return pluginManager.installPlugin(request.plugin, request.repositoryUrl);
+        return request.switchOn
+          ? pluginManager.installAndSwitchOn(request.plugin, request.repositoryUrl)
+          : pluginManager.installPlugin(request.plugin, request.repositoryUrl);
       }
       case 'update': {
         const why = request.bulk ? pluginManager.exclusionOf(request) : null;
@@ -2581,15 +2598,18 @@ app.whenReady().then(async () => {
       mainWindow.webContents.send('extension:bootstrapProgress', progress);
     }
   });
-  // Lists read during set-up are the ones Browse shows; "download everything"
+  // Lists read during set-up are the ones Browse shows; "install everything"
   // queues on the same background queue as any install from Extensions.
   bootstrap.setServices({
     peekListing: (url) => repositoryListings.peek(url),
     putListing: (url, value) => repositoryListings.put(url, value),
-    enqueueInstalls: (items) =>
-      extensionJobs.enqueue(
-        items.map((item) => ({ kind: 'install' as const, plugin: item.plugin, repositoryUrl: item.repositoryUrl, bulk: true }))
-      ),
+    enqueueInstalls: (items) => {
+      extensionJobs.enqueue(items.map((item) => ({ kind: 'install' as const, ...item, bulk: true, everything: true })));
+      // Every one of them was being installed already, so there is no run to end.
+      if (!installingEverything) bootstrap.everythingEnded(false);
+    },
+    catalogue: catalogueRepositories,
+    sizeOf: (plugin) => chooseArtifact(plugin).declaredSize,
   });
   bootstrap.start(app.getLocale());
 
@@ -6784,6 +6804,13 @@ ipcMain.handle('deps:recordUsage', async (_, elapsedMs: number) =>
 
 ipcMain.handle('extension:discoverRepositories', async () => repositoryDirectory.read(fetch));
 
+/** Every repository the Extensions screen offers, as last read from the community directory. */
+function catalogueRepositories(): OfficialRepository[] {
+  if (!extensionUpdater.getSettings().syncCommunityDirectory) return bootstrap.visibleRepositories();
+  const cached = repositoryDirectory.getCachedRepositories(datastore);
+  return mergeCatalogueRepositories(OFFICIAL_REPOSITORIES, cached, bootstrap.isAdultAllowed());
+}
+
 /** Adult repositories are absent from this list until the user opts in. */
 ipcMain.handle('extension:getOfficialRepositories', async () => {
   const settings = extensionUpdater.getSettings();
@@ -6806,7 +6833,7 @@ ipcMain.handle('extension:getOfficialRepositories', async () => {
       })
       .catch(() => {});
   }
-  return mergeCatalogueRepositories(OFFICIAL_REPOSITORIES, cached, bootstrap.isAdultAllowed());
+  return catalogueRepositories();
 });
 
 ipcMain.handle('extension:getBootstrapProgress', async () => bootstrap.getProgress());
@@ -6925,15 +6952,35 @@ ipcMain.handle('regions:preview', async (_, selection: string[], options?: { cro
   }
 });
 
-/** Reads every repository and queues every eligible extension (progress on `extension:bootstrapProgress`). */
-ipcMain.handle('regions:downloadAll', async () => {
+/** What "Install everything" would do. Reads lists (progress on `extension:everythingReading`); adds nothing. */
+ipcMain.handle('extension:offerEverything', async () => {
   try {
-    bootstrap.requestDownloadAll();
-    return { ok: true };
+    const offer = await bootstrap.offerEverything((read, total) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('extension:everythingReading', { read, total });
+      }
+    });
+    return { ok: true, offer };
   } catch (error) {
     return fail(error);
   }
 });
+
+/** Starts it with the viewer's two choices; progress is the queue's (`extension:jobsUpdate`). */
+ipcMain.handle('extension:installEverything', async (_, options?: EverythingOptions) => {
+  try {
+    const started = bootstrap.installEverything({
+      includeExcluded: options?.includeExcluded === true,
+      includeVideoPlatforms: options?.includeVideoPlatforms === true,
+    });
+    return { ok: true, ...started, snapshot: extensionJobs.snapshot() };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+/** The choices of a run that was stopped or cut short, or null. */
+ipcMain.handle('extension:getUnfinishedEverything', async () => bootstrap.unfinishedEverything());
 
 /**
  * Full adult content availability, visual privacy, and startup prompt state.
@@ -7092,9 +7139,13 @@ ipcMain.handle('extension:cancelJob', async (_, id: string) => extensionJobs.can
 
 ipcMain.handle('extension:cancelQueuedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.cancelQueued(scope));
 
-ipcMain.handle('extension:retryJob', async (_, id: string) => extensionJobs.retry(id));
+ipcMain.handle('extension:retryJob', async (_, ids: string | string[]) => extensionJobs.retry(ids));
 
-ipcMain.handle('extension:clearFinishedJobs', async (_, scope?: ExtensionJobScope) => extensionJobs.clearFinished(scope));
+ipcMain.handle('extension:clearFinishedJobs', async (_, scope?: ExtensionJobScope) => {
+  // Letting go of a run is letting go of what it had left, too.
+  if (scope === 'everything' && !installingEverything) bootstrap.forgetEverything();
+  return extensionJobs.clearFinished(scope);
+});
 
 ipcMain.handle(
   'extension:installRepository',

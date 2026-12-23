@@ -23,6 +23,7 @@ import {
 import { useExtensionCatalog } from './useExtensionCatalog';
 import { ExtensionUpdates } from '../ExtensionUpdates';
 import { UpdateButton } from './UpdateButton';
+import { InstallEverythingButton } from './InstallEverything';
 import { useExtensionUpdates } from './useExtensionUpdates';
 import { Button, Chip, Dialog, Menu } from '../ui';
 import { AddRepositoryDialog } from './AddRepositoryDialog';
@@ -773,16 +774,17 @@ export const ExtensionsScreen: React.FC<{
         </div>
         <p className="ext-header__summary">
           {state.loading ? (
-            <>
+            <span>
               <Loader2 size={13} className="spin" /> Reading what is installed…
-            </>
+            </span>
           ) : (
-            <>
+            <span>
               {inventoryAll.repositoryCount} repositories · {installedNames.size} installed ·{' '}
               <strong>{inventoryAll.enabledProviderCount}</strong> of {inventoryAll.providerCount} providers enabled
-            </>
+            </span>
           )}
         </p>
+        <InstallEverythingButton />
         <UpdateButton updates={updates} onOpen={() => setTab('updates')} />
         <Button
           size="compact"
@@ -790,8 +792,9 @@ export const ExtensionsScreen: React.FC<{
           icon={Plus}
           onClick={() => setAddingRepository(true)}
           title="Add a repository by its address"
+          aria-label="Add repository"
         >
-          Add repository
+          <span className="ext-header__label">Add repository</span>
         </Button>
         <Menu
           label="Extension options"
