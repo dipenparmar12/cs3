@@ -272,6 +272,10 @@ import {
 import { PREFERENCE_KEYS } from './profiles/profileKeys.ts';
 import { perProfile } from './profiles/perProfile.ts';
 import { UserProfileService } from './profiles/userProfiles.ts';
+import { RESTART_EXIT_CODE, relaunchOptions } from './restart.ts';
+import { planMoves, requestReset, resetAtStart, tidyAfterReset } from './storage/appReset.ts';
+import { measure } from './storage/storageCleanup.ts';
+import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset.ts';
 import { RemovalLedger, noteLibraryRemovals, type RemovalKind } from './cs3/backup/removals.ts';
 import type { ProfileAvatarId, ProfileDraft } from '../src/types/profiles';
 
@@ -301,6 +305,15 @@ app.name = APP_NAME;
 app.setAppUserModelId(APP_ID);
 // A release smoke run gets a throwaway profile before anything reads userData.
 prepareSmokeTest(app);
+/*
+ * A reset asked for before the last quit (`storage/appReset.ts`). Before every
+ * line below that opens something in the data folder, and only in the copy
+ * that holds the app's lock.
+ */
+const resetStart = resetAtStart(app.getPath('userData'), {
+  appId: APP_ID,
+  holdsLock: () => app.requestSingleInstanceLock(),
+});
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -1934,6 +1947,31 @@ function resolveAppIconPath(): string | undefined {
   return candidates.find((candidate) => fs.existsSync(candidate));
 }
 
+/** A reset that could not be done, said once. Everything is where it was. */
+let failedReset = resetStart.state === 'failed' ? resetStart : null;
+function tellAboutFailedReset(): void {
+  if (!failedReset || !mainWindow) return;
+  const { error, left } = failedReset;
+  failedReset = null;
+  void dialog
+    .showMessageBox(mainWindow, {
+      type: 'warning',
+      title: 'The app was not reset',
+      message: 'The app was not reset, and nothing was removed.',
+      detail:
+        `${error} Close other programs that may be using CloudStream’s files, such as a player or a virus scanner, then try again.` +
+        (left ? ` A few files could not be put back and are in the folder “${left}”.` : ''),
+      buttons: left ? ['Show the folder', 'OK'] : ['OK'],
+      defaultId: left ? 1 : 0,
+      cancelId: left ? 1 : 0,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (left && response === 0) shell.showItemInFolder(path.join(app.getPath('userData'), left));
+    })
+    .catch(() => {});
+}
+
 /**
  * The saved data could not be read at launch and was kept aside, unchanged
  * (`util/jsonFileStore.ts` readJsonOrSetAside). The app starts fresh; this
@@ -2161,6 +2199,7 @@ function createWindow() {
     mainWindow?.show();
     reportStartupOnce();
     tellAboutSetAsideDatastore();
+    tellAboutFailedReset();
   });
 
   mainWindow.webContents.once('did-finish-load', () => {
@@ -2691,6 +2730,20 @@ app.whenReady().then(async () => {
   // Every catalogue card opens from a stored listing, so the first expand of a
   // session never says "Reading the list…". Own lane: it shares nothing with
   // the JVM warm-up, and one failing repository costs only itself.
+  if (resetStart.state === 'fresh') {
+    logger.info('app', 'app_reset', { now: resetStart.now, kept: resetStart.unknown.join(', ') });
+    background.add({
+      id: 'reset-tidy',
+      label: 'Removing what the reset moved aside',
+      priority: 30,
+      delayMs: 15_000,
+      lane: 'storage',
+      run: () => tidyAfterReset(app.getPath('userData')),
+    });
+  } else if (resetStart.state === 'failed') {
+    logger.warn('app', 'app_reset_failed', { error: resetStart.error });
+  }
+
   background.add({
     id: 'storage-sweep',
     label: 'Tidying the app’s cache and temporary files',
@@ -2840,6 +2893,8 @@ async function shutdownServices(): Promise<void> {
 
 let quitting = false;
 
+/** What the app leaves with; the dev server reads it (`restart.ts`). */
+let exitCode = 0;
 app.on('before-quit', async (event) => {
   if (quitting) return;
   quitting = true;
@@ -2896,8 +2951,18 @@ app.on('before-quit', async (event) => {
   storage.disposeSession();
   // Last, and synchronous: nothing after this point gets written.
   logger.shutdown();
-  app.exit(0);
+  app.exit(exitCode);
 });
+
+/**
+ * Closes in the usual order and starts again. `app.exit` alone would leave the
+ * last seconds of every store unwritten, among them what a restore just wrote.
+ */
+function restartApp(): void {
+  if (process.env.VITE_DEV_SERVER_URL) exitCode = RESTART_EXIT_CODE;
+  else app.relaunch(relaunchOptions(process.env, process.argv));
+  app.quit();
+}
 
 /** Normalises a thrown value into an IPC-safe result envelope. */
 function fail(error: unknown): { ok: false; error: string } {
@@ -8670,6 +8735,94 @@ ipcMain.handle(
   }
 );
 
+// --- reset the app ----------------------------------------------------------
+
+/**
+ * Folders a reset never touches, wherever they are: the download folder, the
+ * one it was before the viewer chose another, and that of every listed file.
+ */
+function downloadFolders(): string[] {
+  const files = downloadService.getTasks().map((task) => path.dirname(task.targetFilePath));
+  return [...new Set([storage.downloadsDir(), downloadsDir, ...files])].filter((dir) => dir && path.isAbsolute(dir));
+}
+
+ipcMain.handle('appReset:overview', async (): Promise<{ ok: boolean; error?: string; overview?: AppResetOverview }> => {
+  try {
+    const root = app.getPath('userData');
+    const tasks = downloadService.getTasks();
+    const [tools, runtime] = await Promise.all(
+      ['bin', path.join('cs3-runtime', 'runtime')].map(async (name) => (await measure(path.join(root, name))).bytes)
+    );
+    const inDataFolder = planMoves(root, { keepTools: false, protect: downloadFolders() }).moves.length === 0;
+    return {
+      ok: true,
+      overview: {
+        appName: APP_TITLE,
+        development: IS_DEV,
+        titles: libraryStore.exportAll().entries.length,
+        events: historyStore.getStats().total,
+        extensions: pluginManager.getInstalledPlugins().length,
+        repositories: pluginManager.getInstalledRepositories().length,
+        downloadFolder: storage.downloadsDir(),
+        finishedDownloads: tasks.filter((task) => task.state === DownloadState.Completed).length,
+        runningDownloads: tasks.filter((task) => !FINISHED_DOWNLOAD_STATES.has(task.state) && task.state !== DownloadState.Paused).length,
+        toolBytes: tools + runtime,
+        // The one in use was unlocked to get here.
+        profiles: userProfiles
+          .state()
+          .profiles.map(({ id, name, locked }) => ({ id, name, needsSecret: locked && id !== currentProfileId() })),
+        secrets: backupService.secrets(),
+        ...(inDataFolder
+          ? { blocked: 'Your downloads are in the app’s own data folder. Choose another download folder first, in Settings → Downloads.' }
+          : {}),
+      },
+    };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+/**
+ * Saves a backup of every profile, notes the reset and starts the app again;
+ * the next start does the rest (`storage/appReset.ts`). Whatever goes wrong
+ * here ends it with nothing removed.
+ */
+ipcMain.handle('appReset:run', async (_, request: AppResetRequest): Promise<AppResetResult> => {
+  const saved: string[] = [];
+  try {
+    const { profiles } = userProfiles.state();
+    for (const profile of profiles) {
+      if (!profile.locked || profile.id === currentProfileId()) continue;
+      const answer = await userProfiles.verify(profile.id, String(request?.secrets?.[profile.id] ?? ''));
+      if (!answer.ok) return { ok: false, error: answer.error, profileId: profile.id };
+    }
+    if (request?.backup !== false) {
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      for (const [index, profile] of profiles.entries()) {
+        const file = path.join(backupService.backupsDir, `before-reset-${stamp}${index ? `-${index + 1}` : ''}.json`);
+        windowView = cleanViewPrefs(request.views?.[profile.id]);
+        const written = runAsProfile(profile.id, () => backupService.write(file, { reason: 'reset' }));
+        if (written.ok) saved.push(file);
+        const problem = written.missing?.length ? `${written.missing.join(', ')} could not be read.` : written.error;
+        if (problem) throw new Error(`The app was not reset, because the backup is not complete. ${problem}`);
+      }
+    }
+    requestReset(app.getPath('userData'), {
+      appId: APP_ID,
+      keepTools: request?.keepTools === true,
+      protect: downloadFolders(),
+    });
+    logger.info('app', 'app_reset_asked', { backups: saved.length, keepTools: request?.keepTools === true });
+    // After the answer has reached the window, which says that it is closing.
+    setTimeout(restartApp, 400);
+    return { ok: true };
+  } catch (error) {
+    // Written a moment ago, for a reset that is not happening.
+    for (const file of saved) fs.rmSync(file, { force: true });
+    return fail(error);
+  }
+});
+
 // --- erase my data ----------------------------------------------------------
 
 /**
@@ -8953,8 +9106,7 @@ ipcMain.handle('app:reload', async () => {
 });
 
 ipcMain.handle('app:relaunch', async () => {
-  app.relaunch();
-  app.exit(0);
+  restartApp();
 });
 
 /**

@@ -1,0 +1,32 @@
+/* Back up, Restore and Reset: three dialogs with one body layout. */
+.care { display: flex; flex-direction: column; gap: 1rem; color: var(--text-muted); font-size: 0.85rem; line-height: 1.45; }
+.care p { margin: 0; }
+.care strong { color: var(--text-main); font-weight: 600; }
+
+/* A heading over a part of the dialog: quieter than the title, louder than text. */
+.care-title { margin: 0 0 0.45rem; color: var(--text-main); font-size: 0.85rem; font-weight: 600; }
+
+/* What goes beside what stays. */
+.care-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.25rem; }
+.care-sides ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
+.care-sides li { display: grid; grid-template-columns: 16px 1fr; gap: 0.5rem; align-items: start; }
+.care-sides li > svg { margin-top: 0.15rem; color: var(--text-subtle); }
+.care-sides--stay li > svg { color: var(--status-success); }
+.care-sides small { display: block; color: var(--text-subtle); font-size: 0.78rem; overflow-wrap: anywhere; }
+
+/* One message that needs reading: said in words, the colour only supports it. */
+.care-say { display: flex; gap: 0.55rem; align-items: flex-start; padding: 0.6rem 0.75rem; border-radius: var(--control-radius); background: var(--surface-subtle); }
+.care-say > svg { flex: none; margin-top: 0.15rem; }
+.care-say > div { min-width: 0; flex: 1 1 auto; }
+.care-say--warn > svg { color: var(--status-warning); }
+.care-say--bad > svg { color: var(--status-error); }
+.care-say--good > svg { color: var(--status-success); }
+
+.care-choices { display: grid; gap: 0.75rem; }
+
+/* The state after the last press: nothing to choose, one thing to watch. */
+.care-busy { display: flex; align-items: center; justify-content: center; gap: 0.6rem; min-height: 7rem; color: var(--text-main); }
+
+@media (max-width: 620px) {
+  .care-sides { grid-template-columns: 1fr; }
+}
