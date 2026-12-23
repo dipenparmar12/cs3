@@ -106,12 +106,13 @@ Installs are counted by the random installation id, so one person's bad connecti
 - Turning off "Share anonymous usage analytics" or resetting the identifier deletes what is waiting on disk.
 - `PRIVACY.md` and the setting's own words name the new counts.
 
-**A line on first start** (owner's yes, 2026-12-23) stands above the buttons of the first-start dialog: *CloudStream shares anonymous usage, crash reports and timings, never titles, searches or links.* with **Don't share** beside it (`SharingLine.tsx`). It names only what is on in that build. Pressed before the first send, about 15 seconds after the start, nothing leaves at all.
+**A line on first start** (owner's yes, 2026-12-23) stands above the buttons of the first-start dialog: *CloudStream shares anonymous usage, crash reports and timings, never titles, searches or links.* with **Don't share** beside it (`components/sharing/SharingLine.tsx`). It names only what is on in that build. Pressed before the first send, about 15 seconds after the start, nothing leaves at all.
 
-Two choices are the owner's and are **not** built:
+**The same line, one time, after an update** (owner's yes, 2026-12-23). Sharing was off in 1.0.3 unless the viewer turned it on, and that default was never saved, so the update turns it on; the first-start dialog is not shown again. The line stands in the page under the search bar with an **OK**, and is not shown a second time (`SharingNotice`, `telemetry_told`). People on a beta, who were not told either, see it once too. Whoever has set a sharing switch does not.
+
+One choice is the owner's and is **not** built:
 
 - **Country.** Not known today: Google sees the relay's address, not the viewer's. It could be sent as the country set in the operating system (never from the IP address). Recommended only if regional planning needs it.
-- **People who update from 1.0.3 or older.** Sharing was off there unless they turned it on, and that default was never saved, so the update turns it on. The first-start dialog is not shown to them, so nothing tells them. Recommended: the same line once, after the update.
 
 ## 8. Reading the results
 
@@ -141,6 +142,7 @@ Steps are in [`docs/release/distribution.md` §2, Google Analytics](../release/d
 - [x] The daily sheet's script writes every tab from what the relay passes on, run in tests with Google's services replaced (`tools/telemetry/report.test.mjs`).
 - [x] `tsc -b` and the test suite pass on Windows and Linux (CI run 51325445340, 2026-12-23: 322 of 322 test files).
 - [x] The first-start line switches all sharing off and on. The component was run inside the published beta's own dialog, with this branch's styles, in both themes and in a narrow window; with sharing off, nothing was sent.
+- [x] A profile made by the published 1.0.3 and opened by the published beta goes from all sharing off to all on without the first-start dialog. The one-time line, run inside that beta on that profile, shows, switches all three off, and closes with OK.
 - [ ] The new counts were seen leaving the real app.
 - [ ] `node tools/telemetry/check-relay.mjs` says the deployed relay is current (needs the owner's update).
 - [ ] Realtime shows `desktop_launch` from the owner's own computer.

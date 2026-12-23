@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-23
+- `18:05` **feat(privacy)** : people who update from a version that did not share are shown the same line once, with **Don't share**; the update would have turned sharing on without a word.
 - `17:35` **feat(onboarding)** : the first-start dialog says what is shared (anonymous usage, crash reports, timings), with **Don't share** in the same line.
 - `14:53` **feat(telemetry)** : usage analytics count how each extension, repository and provider does, which features are used, and how searches and playback end. Repositories on no public list are never named. [Spec](./roadmap/2026-12-23-usage-and-reliability-analytics-prd.md)
 - `14:53` **feat(telemetry)** : `tools/telemetry/report.gs` fills a private Google Sheet with the figures each morning; set-up in `docs/release/distribution.md` §2.
