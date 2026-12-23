@@ -39,7 +39,9 @@ export const toggleKind = (kinds: readonly LiveKind[], kind: LiveKind): LiveKind
   LIVE_CHIPS.map((chip) => chip.kind).filter((each) => (each === kind ? !kinds.includes(each) : kinds.includes(each)));
 
 let current: LiveSearch = { text: '', scope: 'both' };
-let read = false;
+let asked = false;
+/** Chosen in this run: what was saved no longer matters. */
+let chosen = false;
 const listeners = new Set<() => void>();
 
 export const getLiveSearch = (): LiveSearch => current;
@@ -48,7 +50,7 @@ export function setLiveSearch(change: Partial<LiveSearch>): void {
   const next = { ...current, ...change };
   if (next.text === current.text && next.scope === current.scope) return;
   if (next.scope !== current.scope) {
-    read = true;
+    chosen = true;
     void globalThis.window?.cloudstream?.setSetting?.(SCOPE_KEY, next.scope);
   }
   current = next;
@@ -57,11 +59,11 @@ export function setLiveSearch(change: Partial<LiveSearch>): void {
 
 export function subscribeLiveSearch(listener: () => void): () => void {
   listeners.add(listener);
-  if (!read) {
-    read = true;
+  if (!asked) {
+    asked = true;
     void globalThis.window?.cloudstream?.getSetting?.(SCOPE_KEY, 'both').then((saved) => {
       const scope = LIVE_SCOPES.find(({ value }) => value === saved)?.value;
-      if (!scope || scope === current.scope) return;
+      if (chosen || !scope || scope === current.scope) return;
       current = { ...current, scope };
       for (const each of listeners) each();
     });

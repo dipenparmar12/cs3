@@ -13,7 +13,9 @@
 .live-section { position: relative; scroll-margin-top: 1rem; transition: opacity var(--duration-normal) var(--ease-standard) 200ms; }
 .live-section--old { opacity: 0.55; }
 .live-section__note { margin: 0 0 0.6rem; font-size: 0.8rem; color: var(--text-subtle); }
-.live-section__all { display: flex; justify-content: center; padding-top: 0.9rem; }
+.live-shelf { margin: 1.1rem 0; transition: opacity var(--duration-normal) var(--ease-standard) 200ms; }
+.live-shelf__head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.35rem; }
+.live-shelf__head .channel-shelf__title { margin: 0; }
 .live-section__error { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 0; font-size: 0.85rem; color: var(--text-muted); }
 .live-section__error p { margin: 0; }
 /* Over the list and out of its way: it takes no height of its own. */
@@ -45,8 +47,11 @@
 
 .channel-card--place .channel-card__logo { background: var(--skeleton-base); }
 .channel-card--place .channel-card__name,
-.channel-card--place .channel-card__detail { height: 9px; margin: 5px 0; border-radius: 4px; background: var(--skeleton-base); }
-.channel-card--place .channel-card__detail { width: 55%; margin: 4px 0; }
+.channel-card--place .channel-card__detail {
+  box-sizing: border-box; width: 85%; border: solid transparent; border-width: 5px 0; border-radius: 9px;
+  background: var(--skeleton-base) padding-box;
+}
+.channel-card--place .channel-card__detail { width: 55%; border-width: 4px 0; }
 
 .channel-card__heart {
   position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 30px; height: 30px;
