@@ -14,7 +14,10 @@ const view = () => readViewPrefs(localStorage, profileSuffix());
 
 async function applied(answer: Promise<RestoreSummary> | undefined): Promise<RestoreSummary | undefined> {
   const summary = await answer;
-  if (summary?.view) applyViewPrefs(summary.view, localStorage, profileSuffix());
+  if (summary?.view) {
+    applyViewPrefs(summary.view, localStorage, profileSuffix(), (key, newValue) =>
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue })));
+  }
   return summary;
 }
 
