@@ -34,7 +34,16 @@ import type { SitePlugin } from '../../src/types/plugin';
 
 export type ExtensionJobRequest =
   /** `bulk`: part of an action on many, so what the viewer excluded is skipped, asked when it starts. */
-  | { kind: 'install'; plugin: SitePlugin; repositoryUrl: string; bulk?: boolean }
+  | {
+      kind: 'install';
+      plugin: SitePlugin;
+      repositoryUrl: string;
+      bulk?: boolean;
+      /** Part of "Install everything", which is counted as one run. */
+      everything?: boolean;
+      /** The viewer included this one although it was excluded: it is switched on once it has arrived. */
+      switchOn?: boolean;
+    }
   | { kind: 'update'; internalName: string; name?: string; bulk?: boolean }
   | { kind: 'uninstall'; internalName: string; name?: string }
   | { kind: 'addRepository'; url: string; name?: string }
@@ -71,12 +80,34 @@ export interface ExtensionJob {
   repositoryUrl?: string;
 }
 
+/** Work counted together: every update, or one "Install everything". */
+export type ExtensionJobGroup = 'updates' | 'everything';
+
+/**
+ * How far a group has got, from its first press while idle to its last job.
+ *
+ * Counted as jobs end, not from the list: the list forgets finished jobs, so
+ * "120 of 1,050" cannot be read off it.
+ */
+export interface ExtensionJobBatch {
+  total: number;
+  done: number;
+  failed: number;
+  cancelled: number;
+}
+
 export interface ExtensionJobsSnapshot {
   jobs: ExtensionJob[];
   queued: number;
   running: number;
   failed: number;
+  /** The latest batch of each group; one with nothing left is finished. */
+  batches?: Partial<Record<ExtensionJobGroup, ExtensionJobBatch>>;
 }
+
+/** Jobs of a batch that have not ended yet. */
+export const batchLeft = (batch: ExtensionJobBatch): number =>
+  batch.total - batch.done - batch.failed - batch.cancelled;
 
 export interface JobOutcome {
   ok: boolean;
@@ -101,6 +132,12 @@ export interface ExtensionJobQueueOptions {
 
 /** Finished jobs kept so the tray can say what happened, oldest dropped first. */
 const MAX_FINISHED = 60;
+
+/**
+ * Failures are counted apart and kept far longer: a run of a thousand dropped
+ * its first failures, reason and Retry with them, sixty successes later.
+ */
+const MAX_FAILED = 1000;
 
 /**
  * How many installs and updates run side by side, chosen on the Updates tab or
@@ -168,6 +205,11 @@ function labelOf(request: ExtensionJobRequest): string {
   }
 }
 
+function groupOf(request: ExtensionJobRequest): ExtensionJobGroup | null {
+  if (request.kind === 'update') return 'updates';
+  return request.kind === 'install' && request.everything ? 'everything' : null;
+}
+
 const isActive = (job: ExtensionJob) => job.state === 'queued' || job.state === 'running';
 
 /**
@@ -209,6 +251,9 @@ export class ExtensionJobQueue {
   private requests = new Map<string, ExtensionJobRequest>();
   /** Requests for finished jobs, kept so Retry does not need the renderer to resend them. */
   private retained = new Map<string, ExtensionJobRequest>();
+  private batches: Partial<Record<ExtensionJobGroup, ExtensionJobBatch>> = {};
+  /** The batch each grouped job counts towards. */
+  private batchOf = new Map<string, ExtensionJobBatch>();
   private sequence = 0;
   private idleWaiters: Array<() => void> = [];
   /** Callers waiting on particular jobs, with the final records collected so far. */
@@ -284,11 +329,39 @@ export class ExtensionJobQueue {
         repositoryUrl: repoUrl,
       });
       this.requests.set(id, request);
+      this.count(id, request);
       ids.push(id);
     }
     this.pump();
     this.changed();
     return { ids, refused, snapshot: this.snapshot() };
+  }
+
+  /** Adds a job to its group's batch, starting a new one when the last has ended. */
+  private count(id: string, request: ExtensionJobRequest): void {
+    const group = groupOf(request);
+    if (!group) return;
+    let batch = this.batches[group];
+    if (!batch || batchLeft(batch) === 0) {
+      batch = { total: 0, done: 0, failed: 0, cancelled: 0 };
+      this.batches[group] = batch;
+    }
+    batch.total++;
+    this.batchOf.set(id, batch);
+  }
+
+  private countEnd(job: ExtensionJob): void {
+    const batch = this.batchOf.get(job.id);
+    if (batch && (job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')) batch[job.state]++;
+  }
+
+  /** A job tried again while its batch runs is that batch's job again, not one more. */
+  private uncount(job: ExtensionJob): void {
+    const batch = this.batchOf.get(job.id);
+    this.batchOf.delete(job.id);
+    if (!batch || batchLeft(batch) === 0 || (job.state !== 'failed' && job.state !== 'cancelled')) return;
+    batch[job.state]--;
+    batch.total--;
   }
 
   /** Cancels a job that has not started. A running job is left to finish. */
@@ -297,7 +370,7 @@ export class ExtensionJobQueue {
     if (job && job.state === 'queued') {
       job.state = 'cancelled';
       job.finishedAt = this.now();
-      this.requests.delete(id);
+      this.keepForRetry(id);
       this.noteFinished(job);
       this.trim();
       this.changed();
@@ -313,7 +386,7 @@ export class ExtensionJobQueue {
       if (job.state !== 'queued' || (scope && (scope === 'updates') !== (job.kind === 'update'))) continue;
       job.state = 'cancelled';
       job.finishedAt = this.now();
-      this.requests.delete(job.id);
+      this.keepForRetry(job.id);
       this.noteFinished(job);
       touched = true;
     }
@@ -332,6 +405,7 @@ export class ExtensionJobQueue {
     if (!job || !request || isActive(job)) return this.snapshot();
     this.jobs = this.jobs.filter((entry) => entry.id !== id);
     this.retained.delete(id);
+    this.uncount(job);
     return this.enqueue([request]).snapshot;
   }
 
@@ -341,6 +415,7 @@ export class ExtensionJobQueue {
     this.jobs = this.jobs.filter((job) => {
       if (isActive(job) || (scope && (scope === 'updates') !== (job.kind === 'update'))) return true;
       this.retained.delete(job.id);
+      this.batchOf.delete(job.id);
       return false;
     });
     if (this.jobs.length !== before) this.changed();
@@ -370,6 +445,7 @@ export class ExtensionJobQueue {
       queued: jobs.filter((job) => job.state === 'queued').length,
       running: jobs.filter((job) => job.state === 'running').length,
       failed: jobs.filter((job) => job.state === 'failed').length,
+      batches: Object.fromEntries(Object.entries(this.batches).map(([group, batch]) => [group, { ...batch }])),
     };
   }
 
@@ -433,8 +509,7 @@ export class ExtensionJobQueue {
     job.percent = outcome.ok ? 100 : job.percent;
     job.step = undefined;
     job.finishedAt = this.now();
-    this.requests.delete(job.id);
-    this.retained.set(job.id, request);
+    this.keepForRetry(job.id);
     this.noteFinished(job);
     this.trim();
     this.changed();
@@ -442,21 +517,33 @@ export class ExtensionJobQueue {
     this.settleIfIdle();
   }
 
-  private trim(): void {
-    const finished = this.jobs.filter((job) => !isActive(job));
-    const excess = finished.length - MAX_FINISHED;
-    if (excess <= 0) return;
-    const drop = new Set(
-      finished
-        .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0))
-        .slice(0, excess)
-        .map((job) => job.id)
-    );
-    this.jobs = this.jobs.filter((job) => !drop.has(job.id));
-    for (const id of drop) this.retained.delete(id);
+  private keepForRetry(id: string): void {
+    const request = this.requests.get(id);
+    this.requests.delete(id);
+    if (request) this.retained.set(id, request);
   }
 
+  private trim(): void {
+    const finished = this.jobs
+      .filter((job) => !isActive(job))
+      .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0));
+    const failed = finished.filter((job) => job.state === 'failed');
+    const rest = finished.filter((job) => job.state !== 'failed');
+    const drop = new Set(
+      [...rest.slice(0, Math.max(0, rest.length - MAX_FINISHED)), ...failed.slice(0, Math.max(0, failed.length - MAX_FAILED))]
+        .map((job) => job.id)
+    );
+    if (drop.size === 0) return;
+    this.jobs = this.jobs.filter((job) => !drop.has(job.id));
+    for (const id of drop) {
+      this.retained.delete(id);
+      this.batchOf.delete(id);
+    }
+  }
+
+  /** Every job that ends passes here once, before it can be trimmed. */
   private noteFinished(job: ExtensionJob): void {
+    this.countEnd(job);
     if (this.settleWaiters.length === 0) return;
     this.settleWaiters = this.settleWaiters.filter((waiter) => {
       if (waiter.ids.includes(job.id)) waiter.records.set(job.id, { ...job });

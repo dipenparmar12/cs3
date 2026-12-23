@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  batchLeft,
   clampJobConcurrency,
   DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
@@ -415,4 +416,69 @@ test('every count from 1 to the limit can be chosen, and the quick list always h
   assert.deepEqual(quickConcurrencyChoices(DEFAULT_JOB_CONCURRENCY), [1, 3, 5, 10, 20]);
   assert.deepEqual(quickConcurrencyChoices(7), [1, 3, 5, 7, 10, 20], 'a count set in Settings shows as the pick');
   assert.deepEqual(quickConcurrencyChoices(100), [1, 3, 5, 10, 20], 'out of range is clamped, never added');
+});
+
+const update = (name: string): ExtensionJobRequest => ({ kind: 'update', internalName: name });
+const everything = (name: string): ExtensionJobRequest => ({ ...(install(name) as object), everything: true }) as ExtensionJobRequest;
+
+test('a run of a thousand is counted whole, and keeps every failure with its retry', async () => {
+  const queue = new ExtensionJobQueue({
+    run: async (request) => {
+      const name = targetOf(request).slice(4);
+      return Number(name) % 10 === 0 ? { ok: false, message: `no ${name}` } : { ok: true, message: 'done' };
+    },
+    concurrency: 20,
+  });
+  queue.enqueue(Array.from({ length: 1000 }, (_, i) => everything(String(i))));
+  await queue.whenIdle();
+
+  const { batches, jobs } = queue.snapshot();
+  assert.deepEqual(batches?.everything, { total: 1000, done: 900, failed: 100, cancelled: 0 });
+  const failed = jobs.filter((job) => job.state === 'failed');
+  assert.equal(failed.length, 100, 'the first failure is still there after 900 successes');
+  assert.equal(failed[0]!.message, 'no 0');
+  assert.equal(jobs.length, 160, 'finished work is still trimmed');
+
+  queue.retry(failed[0]!.id);
+  assert.deepEqual(queue.snapshot().batches?.everything, { total: 1, done: 0, failed: 0, cancelled: 0 });
+  await queue.whenIdle();
+});
+
+test('each group counts its own work, and a new press after the last one ended starts again', async () => {
+  const gate = gatedRunner();
+  const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 5 });
+  assert.deepEqual(queue.snapshot().batches, {});
+
+  queue.enqueue([update('a'), update('b'), install('c')]);
+  await gate.finish('ext:a');
+  // Pressed while the first are still going: the same run, now longer. One it already holds is not counted twice.
+  queue.enqueue([update('b'), update('d')]);
+  assert.deepEqual(queue.snapshot().batches, { updates: { total: 3, done: 1, failed: 0, cancelled: 0 } });
+
+  await gate.finish('ext:b', { ok: false, message: 'down' });
+  await gate.finish('ext:d');
+  assert.equal(batchLeft(queue.snapshot().batches!.updates!), 0);
+
+  queue.enqueue([update('e')]);
+  assert.deepEqual(queue.snapshot().batches!.updates, { total: 1, done: 0, failed: 0, cancelled: 0 });
+});
+
+test('a failure tried again while its run goes on is not counted as one more', async () => {
+  const gate = gatedRunner();
+  const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 1 });
+  queue.enqueue([everything('a'), everything('b')]);
+  await gate.finish('ext:a', { ok: false, message: 'down' });
+  queue.retry(queue.snapshot().jobs.find((job) => job.state === 'failed')!.id);
+  assert.deepEqual(queue.snapshot().batches!.everything, { total: 2, done: 0, failed: 0, cancelled: 0 });
+});
+
+test('stopping a run counts what was left, and a stopped job can be tried again', async () => {
+  const gate = gatedRunner();
+  const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 1 });
+  queue.enqueue([everything('a'), everything('b'), everything('c')]);
+  queue.cancelQueued('other');
+  assert.deepEqual(queue.snapshot().batches!.everything, { total: 3, done: 0, failed: 0, cancelled: 2 });
+
+  const stopped = queue.snapshot().jobs.find((job) => job.target === 'ext:b')!;
+  assert.equal(queue.retry(stopped.id).jobs.find((job) => job.target === 'ext:b')!.state, 'queued');
 });
