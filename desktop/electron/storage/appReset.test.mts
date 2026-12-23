@@ -124,11 +124,15 @@ test('cut off at every single move, the next start goes on and ends fresh', asyn
   const results = Array.from({ length: count }, (_, at) => {
     const root = used();
     ask(root);
-    const code = `import { resetAtStart } from ${JSON.stringify(module)};
+    const code = `import { writeSync } from 'node:fs';
+      import { resetAtStart } from ${JSON.stringify(module)};
       let n = 0;
-      resetAtStart(${JSON.stringify(root)}, { appId: '${APP}', holdsLock: () => true, beforeMove: () => { if (n++ === ${at}) process.kill(process.pid, 'SIGKILL'); } });`;
-    const run = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', code]);
-    assert.equal(run.signal, 'SIGKILL');
+      const cut = () => { writeSync(1, 'cut'); process.kill(process.pid, 'SIGKILL'); };
+      resetAtStart(${JSON.stringify(root)}, { appId: '${APP}', holdsLock: () => true, beforeMove: () => { if (n++ === ${at}) cut(); } });`;
+    const run = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', code], { encoding: 'utf8' });
+    // Windows has no signals: a killed process only ends with code 1, as a crashed one does. So the cut says it was reached.
+    assert.equal(run.stdout, 'cut', run.stderr);
+    assert.notEqual(run.status, 0, 'it went on after the cut');
     return root;
   });
   for (const root of results) {
