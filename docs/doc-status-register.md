@@ -13,7 +13,7 @@ Categories: active (kept current), prd-reference, built-prd, proposal, issue, au
 | upstream | Android app reference; describes upstream code (34 files) |
 | built-prd | Built feature spec, history (25 files) |
 | issue | Filed issue, history (30 files) |
-| proposal | Plan; may describe files never built (70 files) |
+| proposal | Plan; may describe files never built (71 files) |
 
 ## Active files that still cite names
 
@@ -226,6 +226,7 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/roadmap/2026-12-22-live-tv-and-radio-plan.md | proposal | 0 |  |
 | docs/roadmap/2026-12-23-saved-sources-across-providers.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-torrent-engines-plan.md | proposal | 0 |  |
+| docs/roadmap/2026-12-23-usage-and-reliability-analytics-prd.md | proposal | 0 |  |
 | docs/roadmap/2026-12-22-viewer-experience-plan.md | proposal | 3 | windowManager.ts, windowPolicy.ts, electron/cs3/exclusions.ts |
 | docs/roadmap/2026-12-Community-Source-Ratings-and-Product-Analytics.md | proposal | 4 | provider-ratings.json, .github/workflows/ratings.yml, data/provider-ratings.json, ratings.yml |
 | docs/roadmap/2026-12-extensions-manager-redesign-review.md | proposal | 4 | SourceTree.tsx, BulkActionBar.tsx, src/components/extensions/inventoryModel.ts, cs3/extensionIntent.ts |
