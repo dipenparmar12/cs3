@@ -4,8 +4,8 @@
  * Collapsed to one line by default — "Installing 2 · 5 waiting" — because the
  * rows themselves already show their own state; the tray exists for the work
  * that is *not* on screen (an Install-all's forty extensions) and for the
- * failures, which stay here with a Retry until cleared. Updates are not here:
- * they have the header's button and the Updates filter.
+ * failures, which stay here with a Retry until cleared. Updates and "Install
+ * everything" are not here: each has its own button in the header.
  */
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock, Loader2, RotateCcw, X } from 'lucide-react';
@@ -108,8 +108,8 @@ export const JobsTray: React.FC = () => {
   // Jobs that were already there when the tray was closed stay hidden; anything newer brings it back.
   const [hiddenBefore, setHiddenBefore] = useState<number | null>(null);
 
-  // Updates have their own place: the button in the header and the Updates filter.
-  const jobs = snapshot.jobs.filter((job) => job.kind !== 'update');
+  // Updates and "Install everything" have their own buttons in the header, with everything they do behind them.
+  const jobs = snapshot.jobs.filter((job) => !job.group);
   const queued = jobs.filter(job => job.state === 'queued');
   const running = jobs.filter(job => job.state === 'running').length;
   const failed = jobs.filter(job => job.state === 'failed').length;

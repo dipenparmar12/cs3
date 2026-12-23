@@ -476,9 +476,29 @@ test('stopping a run counts what was left, and a stopped job can be tried again'
   const gate = gatedRunner();
   const queue = new ExtensionJobQueue({ run: gate.run, concurrency: 1 });
   queue.enqueue([everything('a'), everything('b'), everything('c')]);
-  queue.cancelQueued('other');
+  queue.cancelQueued('everything');
   assert.deepEqual(queue.snapshot().batches!.everything, { total: 3, done: 0, failed: 0, cancelled: 2 });
 
   const stopped = queue.snapshot().jobs.find((job) => job.target === 'ext:b')!;
   assert.equal(queue.retry(stopped.id).jobs.find((job) => job.target === 'ext:b')!.state, 'queued');
+});
+
+test('a press of its own goes before the thousand queued by "Install everything", and nothing skips it', async () => {
+  const { run, started, finish } = gatedRunner();
+  const bulk: unknown[] = [];
+  const queue = new ExtensionJobQueue({
+    run: (request) => {
+      bulk.push((request as { bulk?: boolean }).bulk);
+      return run(request);
+    },
+    concurrency: 1,
+  });
+  queue.enqueue(['a', 'b', 'c', 'd'].map((name) => ({ ...(everything(name) as object), bulk: true }) as ExtensionJobRequest));
+  queue.enqueue([install('mine')]);
+  queue.enqueue([install('c')]);
+  assert.equal(queue.snapshot().batches!.everything!.total, 4, 'c is still one of the run');
+  assert.deepEqual(queue.snapshot().jobs.map((job) => job.group ?? 'other'), ['everything', 'everything', 'everything', 'everything', 'other']);
+  for (const name of ['a', 'c', 'mine', 'b', 'd']) await finish(`ext:${name}`);
+  assert.deepEqual(started, ['ext:a', 'ext:c', 'ext:mine', 'ext:b', 'ext:d']);
+  assert.deepEqual(bulk, [true, undefined, undefined, true, true]);
 });

@@ -34,7 +34,7 @@ One split button in the header, on every tab. Its main part does the obvious thi
 
 ## 3. Install everything
 
-A button beside the update button. It opens a dialog first, then the work runs in the background queue that every install already uses. It is the existing "Download every repository" step (Settings, first run) with a dialog, a choice and a way to continue, not a second path; Settings opens the same dialog.
+A button beside the update button. It opens a window first, then the work runs in the background queue that every install already uses, behind anything pressed by itself. It is the existing "Download every repository" step (Settings, first run) with a window, a choice and a way to continue, not a second path; Settings opens the same window.
 
 **What it installs.** Every extension listed by every repository the screen shows: the catalogue, the community directory and the viewer's own.
 
@@ -42,9 +42,10 @@ A button beside the update button. It opens a dialog first, then the work runs i
 |---|---|---|
 | In the viewer's languages | Installed, on | |
 | In another language | Installed, **off** until the language is added | |
-| Turned off, uninstalled or left out by the viewer; from a repository they turned off or removed | Left alone | Yes: installed and switched on |
+| Turned off, uninstalled or left out by the viewer | Left alone | Yes: installed and switched on |
+| From a repository they turned off or removed | Left alone | Yes, the same tick: the repository comes back, and its extensions are treated like any other |
 | Video platform (YouTube, Twitch…), off by default | Left alone | Yes, its own tick |
-| Adult | Only when adult content is on in the app | No. The dialog cannot change that setting |
+| Adult | Only when adult content is on in the app, and said so | No. The window cannot change that setting, and each download asks again when it starts |
 | Marked as not working by its maker | Skipped | No |
 | Already installed | Skipped | |
 
@@ -52,15 +53,17 @@ Two ticks and not one, because one is the viewer's own decision and the other is
 
 **Other languages stay off** because every extension that is on is asked by a search and started once by the app (about 1 s each, measured 2026-12-22). One that is off costs its download only.
 
-| State | Dialog or button |
+| State | Window or button |
 |---|---|
-| Reading lists | Dialog: spinner, "Reading 71 repositories…", Cancel |
+| Reading lists | Window: "Reading repositories, 12 of 71", Cancel. A repository that does not answer for 10 s holds nothing up |
+| First set-up still installing | Window: says so; Install waits for it |
 | Ready | How many, download size, in your languages and in others, the two ticks, what is skipped and why |
-| Some lists could not be read | Named, with Try again; the rest can go ahead |
-| Nothing left | "You have everything", the ticks if they would add something |
-| Running | Button: "Installing 120 of 1,050", with a line that fills. Press opens the activity window: Stop, failures with Retry |
-| Stopped, or the app was closed | Button: "Continue installing". The dialog opens with the same ticks and only what is left |
-| Finished with failures | The activity window opens once. Every failure stays there with its reason and Retry |
+| Some lists could not be read | How many, named on hover, with Try again; the rest can go ahead |
+| Nothing left | "Everything available is installed", the ticks if they would add something |
+| Running | Button: "Installing 120 of 1,050", with a line that fills. Press opens the window: how far, what is being installed, Stop, failures with Retry |
+| Stopped, or the app was closed | Button: "Continue installing". The window opens with the same ticks and only what is left, or lets go of it. A stop is forgotten when the app closes; a run the app was closed on is not |
+| Finished with failures | Button: "19 not installed". The window lists each with its reason and Retry, all at once too, until they are cleared |
+| Finished | Button: "Installed 1,050", for 6 s |
 
 **Done when:** what the viewer excluded is untouched with the tick off, and installed and on with it on; an exclusion is lifted only once its download has arrived; adult extensions never come in while adult content is off; a run of 1,000 keeps every failure; stopping and pressing again installs only the rest.
 

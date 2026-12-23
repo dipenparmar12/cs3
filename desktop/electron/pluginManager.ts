@@ -1452,6 +1452,20 @@ export class PluginManager {
   }
 
   /**
+   * Adds repositories whose lists were read already, so nothing is fetched
+   * again. One the viewer had removed is theirs again. `asked` is the address
+   * it was read at, which gives way to the one it resolved to.
+   */
+  public keepRepositories(repositories: ReadonlyArray<{ asked: string; url: string }>): void {
+    for (const { asked, url } of repositories) {
+      if (asked !== url) this.installedRepoUrls.delete(asked);
+      this.installedRepoUrls.add(url);
+      clearRemovedRepository(this.datastore, url);
+    }
+    if (repositories.length > 0) this.persist();
+  }
+
+  /**
    * Installs a repository's extensions in one action.
    *
    * The catalogue could be browsed and extensions installed one at a time, and
@@ -1996,6 +2010,22 @@ export class PluginManager {
   ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
     const downloaded = await this.downloadPluginArtifact(plugin, repositoryUrl);
     if (!downloaded.ok) return downloaded;
+    return this.installStagedPlugin(downloaded.staged);
+  }
+
+  /**
+   * Installs one the viewer had excluded, or a video platform, and switches it
+   * on. Only once the download is here: one that fails, or is never reached,
+   * leaves their choice as it was.
+   */
+  public async installAndSwitchOn(
+    plugin: SitePlugin,
+    repositoryUrl?: string
+  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    const downloaded = await this.downloadPluginArtifact(plugin, repositoryUrl);
+    if (!downloaded.ok) return downloaded;
+    if (isDefaultOffExtension(plugin)) this.setDefaultOffAllowed([allowedExtensionKey(plugin.internalName)], true);
+    else this.setExtensionsEnabled([plugin.internalName], true);
     return this.installStagedPlugin(downloaded.staged);
   }
 
@@ -3661,7 +3691,7 @@ export class PluginManager {
    * every other sideloaded archive, which is correct: they are one group in the
    * tree and the user switches them as one.
    */
-  private repositoryIdOf(internalName: string): string {
+  public repositoryIdOf(internalName: string): string {
     const record = this.installedPlugins.get(internalName);
     return record?.meta?.repositoryUrl || SIDELOADED_REPOSITORY_ID;
   }

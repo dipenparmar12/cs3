@@ -38,7 +38,11 @@
 
 /* --- header --- */
 
-.ext-header { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+/* One line at every width: the summary gives way first, then the words on "Add repository". */
+.ext-header { container: ext-header / inline-size; display: flex; align-items: center; gap: 0.6rem; }
+.ext-header > .btn, .ext-header > .ext-update, .ext-header__title { flex-shrink: 0; }
+@container ext-header (max-width: 900px) { .ext-header__summary > * { display: none; } }
+@container ext-header (max-width: 700px) { .ext-header__label { display: none; } }
 .ext-header__title { display: flex; align-items: center; gap: 0.45rem; color: var(--accent-light); }
 .ext-header__title h2 { margin: 0; font-size: 1.05rem; color: var(--text-main); }
 
@@ -51,8 +55,10 @@
   gap: 0.35rem;
   color: var(--text-muted);
   font-size: 0.8rem;
+  white-space: nowrap;
 }
 
+.ext-header__summary > span { overflow: hidden; text-overflow: ellipsis; }
 .ext-header__summary strong { color: var(--text-main); }
 
 /* One button for updating: a common action and, behind the arrow, the rest. */
@@ -72,14 +78,14 @@
   box-shadow: inset 1px 0 0 var(--border-strong);
 }
 .ext-update__more.btn-primary { box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.28); }
-.ext-update__main--attention svg { color: var(--status-warning); }
-.ext-update__main--done svg { color: var(--status-success); }
 .ext-update__main[aria-disabled="true"] { cursor: default; }
 .ext-update__about { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.74rem; color: var(--text-subtle); }
 .ext-update__about strong { font-size: 0.82rem; color: var(--text-main); }
 
 /* A button that is also its own progress: a line along its foot fills as the work goes. */
 .ext-progress-button { position: relative; overflow: hidden; font-variant-numeric: tabular-nums; }
+.ext-progress-button--attention svg { color: var(--status-warning); }
+.ext-progress-button--done svg { color: var(--status-success); }
 .ext-progress-button::after {
   content: "";
   position: absolute;
@@ -90,6 +96,23 @@
   background: var(--accent-primary);
   transition: width var(--duration-normal) var(--ease-standard);
 }
+
+/* Install everything: what it would do, how far it is, what did not work. */
+.ext-everything { min-width: 9.5rem; justify-content: center; }
+.ext-everything__body { display: flex; flex-direction: column; gap: 0.9rem; }
+.ext-everything__sum { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; color: var(--text-muted); }
+.ext-everything__sum strong { font-size: 1.05rem; color: var(--text-main); }
+.ext-everything__choices { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.ext-everything__skipped, .ext-everything__none { margin: 0; font-size: 0.78rem; color: var(--text-subtle); }
+.ext-everything__none { font-size: 0.85rem; color: var(--text-main); }
+.ext-everything__unread { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.78rem; color: var(--text-muted); }
+.ext-everything__now { margin: 0; min-height: 1.1rem; font-size: 0.78rem; color: var(--text-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-everything__failures { display: flex; flex-direction: column; gap: 0.4rem; }
+.ext-everything__failures h4 { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.ext-everything__list { max-height: 16rem; overflow-y: auto; }
+.ext-everything__list .ext-job__note { white-space: normal; }
+.ext-everything__body .ext-progress__track { height: 6px; background: var(--border-strong); }
+.ext-everything__body .ext-progress__label { font-size: 0.8rem; }
 
 /* --- tabs --- */
 
