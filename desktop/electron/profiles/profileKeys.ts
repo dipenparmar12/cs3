@@ -30,6 +30,8 @@ export const PERSONAL_KEYS: ReadonlySet<string> = new Set([
   'cs3_title_visits',
   'cs3_provider_attempts',
   'live_favourites',
+  // What this person removed one by one (`cs3/backup/removals.ts`).
+  'cs3_removed_since',
   'source_cache_v1',
   // Never copied, so a duplicate of an adult profile starts with adult content off.
   'cs3_adult_content_enabled',

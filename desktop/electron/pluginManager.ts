@@ -456,6 +456,9 @@ const SETTINGS_KEY_PROVIDER_ORIGINS = 'cs3_provider_origins';
  */
 const SETTINGS_KEY_KNOWN_PLUGINS = 'cs3_known_plugins';
 
+/** Uninstalled by the viewer, left out of installs, off for its language, or a video platform turned on. */
+export type ExtensionMark = 'uninstalled' | 'leftOut' | 'offForLanguage' | 'allowed';
+
 /** One extension a backup says the user had, and where it came from. */
 export interface KnownPlugin {
   internalName: string;
@@ -3814,6 +3817,24 @@ export class PluginManager {
   /** Remembers extensions the viewer chose to leave out of installs (onboarding's review). */
   public addBulkExcluded(internalNames: string[]): void {
     if (internalNames.length > 0) this.bulkExcludedExtensions.set(internalNames, false);
+  }
+
+  /** The viewer's choices about extensions beyond the switches, for a backup. */
+  public extensionMarks(): Record<ExtensionMark, string[]> {
+    return {
+      uninstalled: this.uninstalledExtensions.list(),
+      leftOut: this.bulkExcludedExtensions.list(),
+      offForLanguage: this.languageOffExtensions.list(),
+      allowed: this.defaultOffAllowed.list(),
+    };
+  }
+
+  /** Writes one kind of those marks as a restore decided it, and nothing beside it. */
+  public setExtensionMark(mark: ExtensionMark, names: string[], marked: boolean): void {
+    if (mark === 'uninstalled') this.uninstalledExtensions.set(names, !marked);
+    else if (mark === 'leftOut') this.bulkExcludedExtensions.set(names, !marked);
+    else if (mark === 'offForLanguage') this.languageOffExtensions.set(names, !marked);
+    else this.defaultOffAllowed.set(names, marked);
   }
 
   public isProviderEnabled(name: string): boolean {

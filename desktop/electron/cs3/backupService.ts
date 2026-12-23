@@ -3,7 +3,11 @@ import path from 'path';
 import { describeError } from '../../src/utils/errors.ts';
 import type {
   BackupAnalysis,
+  BackupCategory,
+  BackupFileInfo,
   BackupGroup,
+  BackupReason,
+  BackupSaveResult,
   BackupSectionAnalysis,
   ConflictItem,
   ConflictResolution,
@@ -20,9 +24,11 @@ import {
   planPart,
   projectPart,
   type BackupPart,
+  type DiffContext,
   type PartDiff,
   type PartPlan,
 } from './backup/collection.ts';
+import { fileProblem, listBackups, peekBackup, rememberSaved, writeChecked } from './backup/backupFiles.ts';
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
@@ -30,8 +36,10 @@ import {
   readEnvelope,
   upgradeSection,
   type BackupEnvelope,
+  type BackupProfile,
   type ReadResult,
   type SectionMigrations,
+  type SectionPayload,
 } from './backup/envelope.ts';
 
 export { BACKUP_FORMAT_VERSION };
@@ -63,6 +71,11 @@ export { BACKUP_FORMAT_VERSION };
  * logs (they describe the machine they were captured on); caches (everything
  * in them expires, and a stale cache is worse than an empty one).
  *
+ * **In, as plain text, unless the viewer says otherwise:** the keys of their
+ * media servers and indexers, and the addresses of their playlists and
+ * add-ons, which can hold a password. The file is not locked. A part names
+ * these through `withoutKeys`, and the dialog says so before it is saved.
+ *
  * ## Restoring
  *
  * 1. **Read everything before writing anything.** Every chosen section is
@@ -74,7 +87,9 @@ export { BACKUP_FORMAT_VERSION };
  *    point — a restore without a way back is the one this exists to prevent.
  * 3. **Write each section once.** A part's whole intended collection is
  *    committed in one store write, so an interrupted restore leaves each store
- *    either as it was or as intended, never half-merged.
+ *    either as it was or as intended, never half-merged. A note on disk says a
+ *    restore is running, and is removed when it is done: finding one means the
+ *    app went away in between, and the restore can be finished or undone.
  *
  * Running the same restore twice changes nothing the second time: every row
  * the first run wrote now compares as `same`.
@@ -93,6 +108,8 @@ export interface BackupSection {
   parts: BackupPart[];
   /** Carried so it can be read, never written back. */
   exportOnly?: boolean;
+  /** Holds paths of the system it was made on; of no use on another one. */
+  sameSystemOnly?: boolean;
   /** The store reads it at startup; a restart completes the restore. */
   restartAfterRestore?: boolean;
   /** Runs after every part committed, for side effects a store owes its readers. */
@@ -100,14 +117,33 @@ export interface BackupSection {
 }
 
 export interface BackupServiceOptions {
-  /** Where the pre-restore recovery copy is kept. */
+  /** The app's backups folder; the pre-restore recovery copy is kept there too. */
   recoveryDir: string;
+  /** The viewer profile in use. A backup, its Undo and a cut-off restore belong to one. */
+  profile?: () => BackupProfile | undefined;
+}
+
+export interface CollectOptions {
+  only?: string[];
+  withoutKeys?: boolean;
+  reason?: BackupReason;
+}
+
+/** On disk while a restore is writing, so one that was cut off is found again. */
+interface RunningRestore {
+  kind: 'restore' | 'undo';
+  file: string;
+  plan: RestorePlan;
+  profileId?: string;
 }
 
 /** Conflicts listed per section. The rest are counted and follow the default. */
 const CONFLICT_LIST_LIMIT = 200;
 const NEW_SAMPLE_LIMIT = 6;
 const RECOVERY_FILE = 'before-restore.json';
+const RUNNING_FILE = 'restore-running.json';
+/** In the backups folder and not a backup to offer. */
+const OWN_FILES: ReadonlySet<string> = new Set([RECOVERY_FILE, RUNNING_FILE]);
 
 interface Prepared {
   section: BackupSection;
@@ -124,7 +160,10 @@ export class BackupService {
   private readonly sections: BackupSection[];
   private readonly appVersion: string;
   private readonly platform: string;
+  private readonly directory: string;
+  private readonly profile: () => BackupProfile | undefined;
   private readonly recoveryPath: string;
+  private readonly runningPath: string;
   private running = false;
 
   constructor(
@@ -141,67 +180,127 @@ export class BackupService {
     this.sections = sections;
     this.appVersion = appVersion;
     this.platform = platform;
+    this.directory = options.recoveryDir;
+    this.profile = options.profile ?? (() => undefined);
     this.recoveryPath = path.join(options.recoveryDir, RECOVERY_FILE);
+    this.runningPath = path.join(options.recoveryDir, RUNNING_FILE);
   }
 
-  /** The categories this version can back up, in display order. */
-  public describeSections(): Array<Pick<BackupSection, 'id' | 'label' | 'description' | 'group'>> {
-    return this.sections.map(({ id, label, description, group }) => ({ id, label, description, group }));
+  /** The app's backups folder, for copies it makes itself. */
+  public get backupsDir(): string {
+    return this.directory;
+  }
+
+  /** What a backup made now would hold, in display order. */
+  public categories(): BackupCategory[] {
+    return this.sections
+      .filter((section) => !section.exportOnly)
+      .map(({ id, label, description, group, parts }) => {
+        let count: number | null = 0;
+        try {
+          for (const part of parts) if (!part.quiet) count += part.local().length;
+        } catch {
+          count = null;
+        }
+        return { id, label, description, group, count };
+      });
   }
 
   /**
-   * Builds the envelope. A section that throws is left out and logged rather
-   * than failing the whole export: a backup missing one store is far more
-   * useful than no backup.
+   * What a file would hold that opens something, in words: "2 indexers".
+   * Counted from the rows themselves, so an install without any is not asked.
    */
-  public collect(only?: string[]): BackupEnvelope {
+  public secrets(): string[] {
+    const found: string[] = [];
+    for (const section of this.sections) {
+      for (const part of section.parts) {
+        if (!part.withoutKeys) continue;
+        try {
+          for (const row of part.local()) {
+            const bare = part.withoutKeys(row);
+            if (bare !== row) found.push(part.describe(row));
+          }
+        } catch {
+          /* A store that cannot be read is not in the file either. */
+        }
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Builds the envelope. A section that throws is left out and named in
+   * `missing` rather than failing the whole export: a backup missing one store
+   * is far more useful than no backup, as long as nobody takes it for whole.
+   */
+  public collect(options: CollectOptions = {}): { envelope: BackupEnvelope; missing: string[] } {
     // An empty selection means everything. A caller that filtered its list
     // down to nothing still meant to take a backup.
-    const wanted = only && only.length > 0 ? new Set(only) : null;
+    const wanted = options.only && options.only.length > 0 ? new Set(options.only) : null;
     const sections: BackupEnvelope['sections'] = {};
+    const missing: string[] = [];
     for (const section of this.sections) {
       if (wanted && !wanted.has(section.id)) continue;
       try {
-        const data: Record<string, unknown[]> = {};
-        for (const part of section.parts) data[part.id] = part.local();
-        sections[section.id] = { schemaVersion: section.schemaVersion, count: countRows(data), data };
+        sections[section.id] = exportSection(section, options.withoutKeys === true);
       } catch (error) {
+        missing.push(section.label);
         console.warn(`[backup] section "${section.id}" could not be read:`, error);
       }
     }
+    const profile = this.profile();
     return {
-      format: BACKUP_FORMAT,
-      formatVersion: BACKUP_FORMAT_VERSION,
-      createdAt: Date.now(),
-      app: { version: this.appVersion, platform: this.platform },
-      sections,
+      missing,
+      envelope: {
+        format: BACKUP_FORMAT,
+        formatVersion: BACKUP_FORMAT_VERSION,
+        createdAt: Date.now(),
+        app: { version: this.appVersion, platform: this.platform },
+        ...(profile ? { profile: { name: profile.name, id: profile.id } } : {}),
+        reason: options.reason ?? 'manual',
+        ...(options.withoutKeys ? { withoutKeys: true } : {}),
+        sections,
+      },
     };
   }
 
-  public write(
-    filePath: string,
-    only?: string[]
-  ): { ok: boolean; path?: string; bytes?: number; error?: string } {
+  /** Writes a backup and reads it back; answers `ok` only for a file that is whole. */
+  public write(filePath: string, options: CollectOptions = {}): BackupSaveResult {
     try {
-      const json = JSON.stringify(this.collect(only), null, 2);
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      // Temp file and rename, so an interrupted write cannot leave a
-      // half-file that looks like a backup.
-      const temp = `${filePath}.part`;
-      fs.writeFileSync(temp, json, 'utf-8');
-      fs.renameSync(temp, filePath);
-      return { ok: true, path: filePath, bytes: Buffer.byteLength(json) };
+      const { envelope, missing } = this.collect(options);
+      const json = JSON.stringify(envelope, null, 2);
+      writeChecked(filePath, json);
+      return {
+        ok: true,
+        path: filePath,
+        bytes: Buffer.byteLength(json),
+        items: Object.values(envelope.sections).reduce((sum, section) => sum + section.count, 0),
+        missing,
+      };
     } catch (error) {
-      return { ok: false, error: describeError(error) };
+      return { ok: false, error: fileProblem(error, 'write') };
     }
+  }
+
+  /** A backup the viewer asked for, remembered so Restore can offer it later. */
+  public save(filePath: string, options: CollectOptions = {}): BackupSaveResult {
+    const result = this.write(filePath, options);
+    if (result.ok) rememberSaved(this.directory, filePath);
+    return result;
+  }
+
+  /** The backups on this computer, newest first. */
+  public files(): BackupFileInfo[] {
+    return listBackups(this.directory, OWN_FILES);
   }
 
   public read(filePath: string): ReadResult {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      // A byte order mark is what an editor adds on saving; it is not damage.
+      parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8').replace(/^\uFEFF/, ''));
     } catch (error) {
-      return { ok: false, error: describeError(error) };
+      return { ok: false, error: fileProblem(error, 'read') };
     }
     return readEnvelope(parsed);
   }
@@ -217,7 +316,7 @@ export class BackupService {
     // Registry order first, so the screen groups the way the app does.
     for (const section of this.sections) {
       const stored = envelope.sections[section.id];
-      if (stored) analyses.push(this.analyzeSection(section, stored));
+      if (stored) analyses.push(this.analyzeSection(section, stored, envelope));
     }
     for (const [id, stored] of Object.entries(envelope.sections)) {
       if (known.has(id)) continue;
@@ -238,6 +337,8 @@ export class BackupService {
         platform: envelope.app.platform,
         formatVersion: envelope.migratedFrom ?? envelope.formatVersion,
         newerFormat: envelope.formatVersion > BACKUP_FORMAT_VERSION,
+        ...(envelope.profile ? { profileName: envelope.profile.name } : {}),
+        withoutKeys: envelope.withoutKeys === true,
         sections: analyses,
       },
     };
@@ -245,7 +346,8 @@ export class BackupService {
 
   private analyzeSection(
     section: BackupSection,
-    stored: BackupEnvelope['sections'][string]
+    stored: SectionPayload,
+    envelope: BackupEnvelope
   ): BackupSectionAnalysis {
     const analysis = blankAnalysis(section.id, section.label, section.description, section.group);
     analysis.restartAfterRestore = section.restartAfterRestore === true;
@@ -255,6 +357,7 @@ export class BackupService {
     analysis.canRemove = visible.some((part) => part.removable !== false);
 
     if (section.exportOnly) return { ...analysis, status: 'exportOnly', reason: 'Kept for reference only.' };
+    if (this.fromOtherSystem(section, envelope)) return { ...analysis, status: 'unsupported', reason: OTHER_SYSTEM };
     const upgraded = upgradeSection(stored, section.schemaVersion, section.migrations);
     if (!upgraded.ok) return { ...analysis, status: 'unsupported', reason: upgraded.reason };
     analysis.migratedFrom = upgraded.migratedFrom;
@@ -263,7 +366,7 @@ export class BackupService {
       analysis.backupCount = 0;
       for (const part of section.parts) {
         if (part.quiet) continue;
-        const diff = diffPart(part, upgraded.data[part.id] ?? []);
+        const diff = diffPart(part, upgraded.data[part.id] ?? [], contextOf(part, stored, envelope));
         addPartAnalysis(analysis, part, diff);
       }
     } catch (error) {
@@ -276,8 +379,63 @@ export class BackupService {
     return analysis;
   }
 
+  /** `win32 10.0` and `win32 11` are one system; `linux 6.8` is another. */
+  private fromOtherSystem(section: BackupSection, envelope: BackupEnvelope): boolean {
+    if (!section.sameSystemOnly || envelope.app.platform === 'unknown') return false;
+    return envelope.app.platform.split(' ')[0] !== this.platform.split(' ')[0];
+  }
+
   public hasUndo(): boolean {
-    return fs.existsSync(this.recoveryPath);
+    return this.undoAt() !== undefined;
+  }
+
+  /**
+   * When the copy behind Undo was made. Only for the profile it holds: put
+   * into another one it would replace that person's library with this one's.
+   */
+  public undoAt(): number | undefined {
+    const copy = peekBackup(this.recoveryPath);
+    return copy && this.isOwn(copy.profileId) ? copy.createdAt : undefined;
+  }
+
+  private isOwn(profileId: string | undefined): boolean {
+    const own = this.profile()?.id;
+    return profileId === undefined || own === undefined || profileId === own;
+  }
+
+  /** A restore the app went away in the middle of; null while one is running. */
+  public interrupted(): { kind: 'restore' | 'undo'; canFinish: boolean; fileName: string } | null {
+    if (this.running) return null;
+    const note = this.readRunning();
+    if (!note || !this.isOwn(note.profileId)) return null;
+    return { kind: note.kind, canFinish: fs.existsSync(note.file), fileName: path.basename(note.file) };
+  }
+
+  private readRunning(): RunningRestore | null {
+    try {
+      const note = JSON.parse(fs.readFileSync(this.runningPath, 'utf-8')) as RunningRestore;
+      if ((note.kind !== 'restore' && note.kind !== 'undo') || typeof note.file !== 'string') return null;
+      return Array.isArray(note.plan?.sections) ? note : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Runs a cut-off restore again. The copy saved before it is left alone: it
+   * holds what was here *before* the first attempt, and taking a new one now
+   * would make Undo return to the half-restored state.
+   */
+  public async finish(): Promise<RestoreSummary> {
+    const note = this.readRunning();
+    if (!note) return { ...emptySummary(), ok: false, error: 'There is no unfinished restore.' };
+    if (note.kind === 'undo') return this.undo();
+    return this.run(note.file, note.plan, { keepRecovery: false, kind: 'restore' });
+  }
+
+  /** Leaves a cut-off restore as it is. */
+  public dismissInterrupted(): void {
+    fs.rmSync(this.runningPath, { force: true });
   }
 
   /**
@@ -285,7 +443,7 @@ export class BackupService {
    * section, and only a file that cannot be read at all fails the whole call.
    */
   public async restore(filePath: string, plan: RestorePlan): Promise<RestoreSummary> {
-    return this.run(filePath, plan, true);
+    return this.run(filePath, plan, { keepRecovery: true, kind: 'restore' });
   }
 
   /**
@@ -303,7 +461,7 @@ export class BackupService {
     const summary = await this.run(
       this.recoveryPath,
       { mode: 'replace', sections: Object.keys(read.envelope.sections) },
-      false
+      { keepRecovery: false, kind: 'undo' }
     );
     if (summary.ok) {
       // Kept beside rather than deleted, so a mistaken undo is still on disk.
@@ -316,13 +474,13 @@ export class BackupService {
     return { ...summary, undoAvailable: this.hasUndo() };
   }
 
-  private async run(filePath: string, plan: RestorePlan, keepRecovery: boolean): Promise<RestoreSummary> {
+  private async run(filePath: string, plan: RestorePlan, how: RunOptions): Promise<RestoreSummary> {
     if (this.running) {
       return { ...emptySummary(), ok: false, error: 'A restore is already running.' };
     }
     this.running = true;
     try {
-      return await this.runExclusive(filePath, plan, keepRecovery);
+      return await this.runExclusive(filePath, plan, how);
     } finally {
       this.running = false;
     }
@@ -331,7 +489,7 @@ export class BackupService {
   private async runExclusive(
     filePath: string,
     plan: RestorePlan,
-    keepRecovery: boolean
+    how: RunOptions
   ): Promise<RestoreSummary> {
     const mode: RestoreMode =
       plan.mode === 'merge' || plan.mode === 'replace' ? plan.mode : 'smart';
@@ -360,6 +518,10 @@ export class BackupService {
         Object.assign(result, { status: 'skipped', reason: 'Kept for reference only.' });
         continue;
       }
+      if (this.fromOtherSystem(section, read.envelope)) {
+        Object.assign(result, { status: 'skipped', reason: OTHER_SYSTEM });
+        continue;
+      }
       const upgraded = upgradeSection(stored, section.schemaVersion, section.migrations);
       if (!upgraded.ok) {
         Object.assign(result, { status: 'skipped', reason: upgraded.reason });
@@ -373,10 +535,10 @@ export class BackupService {
           section,
           migratedFrom: upgraded.migratedFrom,
           plans: section.parts.map((part) => {
-            const diff = diffPart(part, upgraded.data[part.id] ?? []);
+            const diff = diffPart(part, upgraded.data[part.id] ?? [], contextOf(part, stored, read.envelope));
             return {
               part,
-              plan: planPart(part, diff, mode, resolutionFor(part.id)),
+              plan: planPart(part, diff, mode, resolutionFor(part.id), { bringBack: plan.bringBack === true }),
               invalid: diff.invalid,
             };
           }),
@@ -390,17 +552,29 @@ export class BackupService {
     const touches = prepared.filter(({ plans }) =>
       plans.some(({ plan: p }) => p.change.put.length > 0 || p.change.remove.length > 0)
     );
-    if (keepRecovery && touches.length > 0) {
-      const saved = this.write(
-        this.recoveryPath,
-        touches.map(({ section }) => section.id)
-      );
-      if (!saved.ok) {
+    if (how.keepRecovery && touches.length > 0) {
+      const saved = this.write(this.recoveryPath, { only: touches.map(({ section }) => section.id) });
+      // A category left out of the copy could not be put back by Undo.
+      const problem = saved.ok ? (saved.missing?.length ? `${saved.missing.join(', ')} could not be read.` : '') : saved.error;
+      if (problem) {
         return {
           ...emptySummary(),
           ok: false,
           mode,
-          error: `Nothing was restored: a copy of your current data could not be saved first (${saved.error}).`,
+          error: `Nothing was restored, because a copy of what is here now could not be saved first. ${problem}`,
+        };
+      }
+    }
+    if (touches.length > 0) {
+      const note: RunningRestore = { kind: how.kind, file: filePath, plan, profileId: this.profile()?.id };
+      try {
+        writeChecked(this.runningPath, JSON.stringify(note));
+      } catch (error) {
+        return {
+          ...emptySummary(),
+          ok: false,
+          mode,
+          error: `Nothing was restored. ${fileProblem(error, 'write')}`,
         };
       }
     }
@@ -434,6 +608,7 @@ export class BackupService {
           result.unchanged += partPlan.unchanged + notNeeded;
           result.kept += partPlan.kept + partPlan.retained;
           result.skipped += partPlan.skipped;
+          result.leftOut += partPlan.leftOut;
           if (partPlan.retained > 0) {
             result.notes.push(
               `${partPlan.retained} ${part.label} only on this computer were kept — a restore never removes these.`
@@ -453,6 +628,8 @@ export class BackupService {
         result.reason = describeError(error);
       }
     }
+
+    this.dismissInterrupted();
 
     const restartRecommended = prepared.some(
       ({ section }) => {
@@ -475,6 +652,42 @@ export class BackupService {
     const stamp = now.toISOString().slice(0, 19).replace(/[:T]/g, '-');
     return `cloudstream-backup-${stamp}.json`;
   }
+}
+
+interface RunOptions {
+  /** Save what is here first, for Undo. */
+  keepRecovery: boolean;
+  kind: RunningRestore['kind'];
+}
+
+const OTHER_SYSTEM = 'These name programs on another kind of computer, so they are of no use here.';
+
+function exportSection(section: BackupSection, withoutKeys: boolean): SectionPayload {
+  const data: Record<string, unknown[]> = {};
+  const leftOut: Record<string, string[]> = {};
+  for (const part of section.parts) {
+    const rows = part.local();
+    if (!withoutKeys || !part.withoutKeys) {
+      data[part.id] = rows;
+      continue;
+    }
+    data[part.id] = [];
+    for (const row of rows) {
+      const bare = part.withoutKeys(row);
+      if (bare !== null) data[part.id].push(bare);
+      else (leftOut[part.id] ??= []).push(part.identify(row) ?? '');
+    }
+  }
+  return {
+    schemaVersion: section.schemaVersion,
+    count: countRows(data),
+    data,
+    ...(Object.keys(leftOut).length ? { leftOut } : {}),
+  };
+}
+
+function contextOf(part: BackupPart, stored: SectionPayload, envelope: BackupEnvelope): DiffContext {
+  return { createdAt: envelope.createdAt, leftOutOfFile: new Set(stored.leftOut?.[part.id] ?? []) };
 }
 
 function blankAnalysis(
@@ -510,9 +723,11 @@ function addPartAnalysis(
   const counts = emptyStatusCounts();
   counts.invalid = diff.invalid;
   const samples: string[] = [];
+  const removed: string[] = [];
   for (const row of diff.rows) {
     counts[row.status]++;
     if (row.status === 'new' && samples.length < NEW_SAMPLE_LIMIT) samples.push(safeDescribe(part, row.backup));
+    if (row.status === 'removedHere' && removed.length < NEW_SAMPLE_LIMIT) removed.push(safeDescribe(part, row.backup));
     if (row.status === 'conflict') {
       analysis.conflictTotal++;
       if (analysis.conflicts.length < CONFLICT_LIST_LIMIT) {
@@ -535,6 +750,7 @@ function addPartAnalysis(
     localCount: diff.localCount,
     counts,
     newSamples: samples,
+    removedSamples: removed,
   });
 }
 
@@ -575,6 +791,7 @@ function blankResult(section: BackupSection): RestoreSectionResult {
     unchanged: 0,
     kept: 0,
     skipped: 0,
+    leftOut: 0,
     failed: [],
     notes: [],
   };
