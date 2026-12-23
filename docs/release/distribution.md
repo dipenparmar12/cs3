@@ -157,6 +157,8 @@ Settings that only the owner can change, and what each must be:
 
 **Do not push to `master` while a release or beta run is building.** `GITHUB_TOKEN` may create a tag only at a branch head. A tag push no longer names its commit when creating the release, so it is safe (fixed after v1.0.0 and v1.0.1 both failed publishing with `403 Resource not accessible by integration` on 2026-12-12, each because `master` had moved on during its build). A beta run still names its commit, because its tag does not exist yet: pushing to `master` during a beta build fails it the same way. Re-run it, or wait for it to finish before pushing.
 
+**A Mac job cancelled after 15 minutes without a single step** ("The job was not acquired by Runner") means GitHub had no Mac machine free. Nothing is wrong with the code, and nothing is published, because no release goes out without its Mac packages. Wait a little, then press **Re-run failed jobs** on the run's page. Beta run 13 stopped this way, and so did the trial build after it (2026-12-23).
+
 A run that failed after building can be finished without rebuilding: `gh run rerun <run-id> --failed`. It runs with the workflow file from the tag's own commit, so a workflow fix needs a new tag.
 
 ### Turning signing on as a requirement
