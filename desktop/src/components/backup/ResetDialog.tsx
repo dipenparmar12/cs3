@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Loader2, Minus, RotateCcw } from 'lucide-react';
+import { Check, Loader2, Minus, RotateCcw } from 'lucide-react';
 import type { AppResetOverview } from '../../types/appReset';
 import { describeError } from '../../utils/errors';
 import { formatBytes } from '../../utils/format';
 import { profileSuffix } from '../../utils/profileStorage';
 import { readViewPrefs } from '../../utils/viewPrefs';
 import { Button, Checkbox, Dialog, DialogActions, FormField, SecretInput } from '../ui';
+import { Say } from './Say';
 import './dataCare.css';
 
 /**
@@ -102,10 +103,7 @@ export const ResetDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             )}
             <WhatChanges overview={overview} keepTools={keepTools} />
             {overview.blocked ? (
-              <div className="care-say care-say--bad" role="alert">
-                <AlertTriangle size={15} aria-hidden />
-                <div>{overview.blocked}</div>
-              </div>
+              <Say tone="bad">{overview.blocked}</Say>
             ) : (
               <Choices
                 overview={overview}
@@ -137,12 +135,7 @@ export const ResetDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               ))}
           </>
         )}
-        {error && !error.profileId && (
-          <div className="care-say care-say--bad" role="alert">
-            <AlertTriangle size={15} aria-hidden />
-            <div>{error.text}</div>
-          </div>
-        )}
+        {error && !error.profileId && <Say tone="bad">{error.text}</Say>}
       </div>
     </Dialog>
   );

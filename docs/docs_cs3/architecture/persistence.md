@@ -57,7 +57,7 @@ repositories, extensions (plugins, origins), extensionSwitches. Channels: `backu
 `backup:restore`, `backup:undoRestore`. Restore **merges** (a preference added since the backup does not revert), takes
 a pre-restore snapshot (`before-restore.json`), records a section that throws while the rest restore, and refuses an unrelated JSON by its
 format marker. `datastore:exportBackup` writes the **Android** format separately for phone↔desktop moves.
-Review UI: `BackupPanel.tsx`, `restoreReview.ts`.
+Review UI: `components/backup/RestoreDialog.tsx`, `restoreModel.ts`.
 
 ## 5. Distinguishing data kinds
 | Kind | Examples |

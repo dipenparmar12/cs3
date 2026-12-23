@@ -611,7 +611,7 @@ export class BackupService {
           result.leftOut += partPlan.leftOut;
           if (partPlan.retained > 0) {
             result.notes.push(
-              `${partPlan.retained} ${part.label} only on this computer were kept — a restore never removes these.`
+              `Kept, because a restore never removes them: ${partPlan.retained} ${part.label} that only this computer has.`
             );
           }
           if (invalid > 0) {
