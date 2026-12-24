@@ -133,8 +133,9 @@ Priority tiers:
 | Protocol | Priority | Engine | How & Missing Work |
 |---|---|---|---|
 | **HTTP / HTTPS (with Range, custom headers, redirects)** | P0 | `MediaProxy` → Chromium / mpv | Built. Handles forbidden browser headers (`Referer`, `Origin`, `Cookie`, `User-Agent`), token security, abort-on-close, and DNS-rebinding protection. |
-| **HLS (`.m3u8`, MPEG-TS & fMP4/CMAF)** | P0 | `hls.js` / mpv | Built. Includes playlist rewriting, PNG-disguised segment stripping, and FFmpeg 7.1+ `-extension_picky 0`. |
-| **MPEG-DASH (`.mpd`)** | P0 | Shaka (`DASH_NATIVE`) / mpv | Built with directory-route proxy rewriting (`/base/<token>/...`). **Missing:** Shaka audio track switching. |
+| **HLS (`.m3u8`, MPEG-TS, fMP4/CMAF, AV1-in-HLS, Byte-Range, Discontinuity)** | P0 | `hls.js` / mpv | Built. Includes playlist rewriting, PNG-disguised segment stripping, and FFmpeg 7.1+ `-extension_picky 0`. Verify `#EXT-X-BYTERANGE`, `#EXT-X-DISCONTINUITY`, and AV1-in-HLS CMAF playlists. |
+| **MPEG-DASH (`.mpd` — `SegmentTemplate`, `SegmentTimeline`, `SegmentList`, `SegmentBase`)** | P0 | Shaka (`DASH_NATIVE`) / mpv | Built with directory-route proxy rewriting (`/base/<token>/...`). **Missing:** Shaka audio track switching; verify all four MPD addressing modes (`SegmentTemplate`, `SegmentTimeline`, `SegmentList`, `SegmentBase` with `sidx` byte ranges). |
+| **CMAF Multi-DRM (`cenc` & `cbcs` unified HLS + DASH)** | P1 | Shaka / `hls.js` + EME | Standard modern delivery for Widevine + PlayReady + FairPlay using one encrypted fMP4 segment set. Requires `cbcs` + `cenc` EME negotiation and PSSH parsing (§5.6). |
 | **BitTorrent / Magnet (`magnet:`, `.torrent`)** | P0 | WebTorrent → loopback → Chromium / mpv | Built with sparse piece storage and sequential head/tail windowing. |
 | **Local Files (`file://`, drag-drop, Open With, CLI arg)** | P0 | Local proxy / mpv | Built. Single extension list in `mediaContainers.ts`. |
 | **Icecast / SHOUTcast (HTTP audio + ICY metadata)** | P0 | Chromium / mpv | Built for radio. **Missing:** live ICY `StreamTitle` updates surfaced to the audio bar. |
@@ -164,18 +165,24 @@ Priority tiers:
 | **Display Rotation Metadata (`rotate` tag)** | P1 | mpv (`video-rotate=auto`) / Chromium | Mobile phone recordings carry 90°/180°/270° rotation tags; mpv honors them by default (`video-rotate=auto`). |
 | **3D (SBS/TAB/MVC), 180°/360° VR, Alpha Video** | P2 / No | — | Play 3D as 2D (mpv default); play alpha as opaque video; no VR projection shader planned. |
 
-### 3.7 Encryption & DRM
+### 3.7 Encryption, Widevine CDM & Multi-DRM
 
-| System | Priority | Can Ship Today? | Architecture & Licensing Gate |
-|---|---|---|---|
-| **Unencrypted Media** | P0 | Yes | All engines. |
-| **HLS `AES-128`** | P0 | Yes | `hls.js` / mpv (when key URI is reachable via `MediaProxy`). |
-| **HLS `SAMPLE-AES`** | P1 | Verify | `hls.js` supports identity fMP4; verify with test vector. |
-| **W3C ClearKey (CENC / CBCS)** | P0 | Yes | Chromium EME (`src/utils/clearKeySession.ts`) + progressive FFmpeg `-decryption_keys`. |
-| **Google Widevine (L3 / L1)** | Gated (P3) | **Requires decision + agreement** | Requires replacing stock Electron with **castLabs Electron for Content Security (ECS)**, signing a **Google Widevine License Agreement** (free, requires approval), signing release binaries via **castLabs EVS** (VMP), and calling `components.whenReady()` at startup so Google's updater downloads the CDM on first run (never bundled). Linux has no VMP; persistent offline licenses are deprecated in modern Chromium CDMs. |
-| **Microsoft PlayReady** | Gated (P3) | No (licence required) | Windows EME (`com.microsoft.playready.recommendation`) via Shaka; requires Microsoft PlayReady licensing and a CDM not present in stock Electron. |
-| **Apple FairPlay** | No | No | macOS Safari/AVFoundation only; not available in Chromium/Electron. |
-| **Marlin, Adobe Access, AACS, BD+, DVD CSS** | No | No | Refuse clearly with human-readable message. |
+Widevine CDM is the single most widely adopted DRM format across modern web, OTT, IPTV, and DASH/HLS streaming ecosystems, followed by Microsoft PlayReady (Windows hardware-backed 4K/HDR), HLS `AES-128`/`SAMPLE-AES`, and W3C ClearKey. Stock Electron does **not** ship a Widevine CDM, which is why supporting Widevine requires a dedicated runtime & signing pipeline (§5.6).
+
+| System / Format | Key System ID / Scheme | Priority | Current Status | OS Support (with ECS) | Architecture & Licensing Gate |
+|---|---|---|---|---|---|
+| **Unencrypted Media** | `none` | P0 | Shipped | Win / macOS / Linux | All engines. |
+| **HLS `AES-128`** | `METHOD=AES-128` | P0 | Shipped | Win / macOS / Linux | `hls.js` / mpv (when key URI is reachable via `MediaProxy` with provider headers). |
+| **HLS `SAMPLE-AES` / `SAMPLE-AES-CTR`** | `METHOD=SAMPLE-AES` | P1 | Verify | Win / macOS / Linux | `hls.js` / Shaka handles identity fMP4 and MPEG-TS `SAMPLE-AES`; verify with test vectors. |
+| **W3C ClearKey (`cenc` / `cbcs`)** | `org.w3.clearkey` | P0 | Shipped | Win / macOS / Linux | Chromium EME (`src/utils/clearKeySession.ts` / Shaka) + progressive FFmpeg `-decryption_keys`. |
+| **Google Widevine CDM (L3 Software & L1 Hardware)** | `com.widevine.alpha` (`cenc` & `cbcs`) | **P1 (High Adoption)** | Not integrated (`EME_NATIVE` classifies & reports by name) | **Win** (L3 + L1/VMP), **macOS** (L3 + VMP), **Linux** (L3 only, no VMP) | Requires **castLabs Electron for Content Security (ECS)**, `components.whenReady()` runtime CDM fetch (never bundled in installer), **castLabs EVS** (`castlabs-evs`) production VMP signing, and a Google Widevine license agreement (free for qualified apps). Full blueprint in **§5.6**. |
+| **Microsoft PlayReady (SL2000 / SL3000)** | `com.microsoft.playready.recommendation` (`cenc` & `cbcs`) | **P1 / P2** | Not integrated | **Windows 10/11 only** (OS Media Foundation CDM) | Supported via Shaka Player EME on Windows when running a PlayReady-enabled Chromium/Edge/ECS build; required by some 4K HDR Windows OTT streams (SL3000 hardware security). |
+| **CMAF Multi-DRM (`cenc` + `cbcs` + `pssh`)** | Combined Widevine + PlayReady + ClearKey | **P1** | Partial (ClearKey only) | Win / macOS / Linux (per CDM) | Single fMP4 segment set with multiple `<ContentProtection>` / `PSSH` boxes; Shaka automatically picks the highest-robustness key system available on the host OS. |
+| **Apple FairPlay Streaming (FPS)** | `com.apple.fps.1_0` | No | Unsupported | macOS Safari / AVFoundation only | Not exposed in Chromium/Electron EME; refuse clearly with reason. |
+| **Marlin, Adobe Access, Nagra, Verimatrix (non-EME)** | Proprietary | No | Unsupported | — | No EME CDM exists; refuse clearly. |
+| **Optical Disc DRM (Blu-ray AACS / BD+, DVD CSS)** | Disc encryption | No | Unsupported | — | No licensed decryption path; refuse clearly. |
+
+> **Important architectural rule:** `mpv` and `FFmpeg` have **no DRM CDM**. Every stream where `MediaInspector` detects `requiresEmeDecryption` (`widevine`, `playready`, `clearkey`, `unknown`) **must stay on the Chromium / Shaka EME path** (`DASH_NATIVE` / `EME_NATIVE`) and never be routed to `NATIVE_MPV` or FFmpeg transcoding (already enforced in `decisionEngine.ts`).
 
 ### 3.8 Standalone Audio, Music, Audiobooks & Radio (Missing Domain Added)
 
@@ -183,8 +190,8 @@ A truly universal desktop media player must handle pure audio files and live rad
 
 | Capability | Priority | Implementation Path |
 |---|---|---|
-| **Lossless & High-Res Audio** (FLAC, ALAC, WAV, AIFF, WavPack, APE, TTA, DSD) | P0 | Already in `AUDIO_EXTENSIONS` (add `.aif`, `.tta`, `.caf`). Route lossless/hi-res/surround audio to mpv with `--vid=no` (or `--audio-display=no` + separate cover art extraction) so bit-depth and sample rate aren't resampled unnecessarily. |
-| **Embedded Metadata & Cover Art** | P1 | Extract `format.tags` (`title`, `artist`, `album`, `track`, `date`, `genre`) and attached picture stream (`disposition.attached_pic === 1`) via `ffprobe`/FFmpeg or mpv `metadata` property; render in the audio player bar (`2026-12-24-audio-player-sidebar-services-live-ux.md`). |
+| **Lossless & High-Res Audio** (FLAC, FLAC-in-MP4, ALAC, Opus-in-MP4, WAV, AIFF, WavPack, APE, TTA, DSD) | P0 | Already in `AUDIO_EXTENSIONS` (add `.aif`, `.tta`, `.caf`). Route lossless/hi-res/surround audio to mpv with `--vid=no` (or `--audio-display=no` + separate cover art extraction) so bit-depth and sample rate aren't resampled unnecessarily. |
+| **Embedded Metadata & Cover Art (JPEG, PNG, WebP, AVIF)** | P1 | Extract `format.tags` (`title`, `artist`, `album`, `track`, `date`, `genre`) and attached picture stream (`disposition.attached_pic === 1`) via `ffprobe`/FFmpeg or mpv `metadata` property; support modern WebP/AVIF artwork in addition to JPEG/PNG; render in the audio player bar (`2026-12-24-audio-player-sidebar-services-live-ux.md`). |
 | **Chapters & Audiobooks (`.m4b`, `.opus`, `.mka`, `.cue`)** | P1 | Read `chapter-list` from mpv (or `ffprobe -show_chapters`) and `.cue` track timestamps; display chapter markers on the seekbar and a chapter picker. |
 | **Gapless Playback & Queue** | P1 | Use mpv's playlist (`loadfile <url> append` + `--gapless-audio=yes`) for multi-track albums/playlists so live albums and classical tracks transition with zero silence. |
 | **ReplayGain / Loudness Normalization** | P2 | Expose mpv `--replaygain=track|album|no` in Settings → Picture & Sound. |
@@ -375,6 +382,53 @@ Concrete file-level tasks to eliminate the remaining gaps in Chromium / hls.js /
    - Parse dropped/opened playlists into a playable queue (supporting local paths, HTTP/RTSP/RTMP/SRT/Icecast URLs, `#EXTVLCOPT:http-referrer=`/`http-user-agent=` headers, and `.cue` track offsets).
    - Register playlist extensions alongside `VIDEO_CONTAINER_EXTENSIONS` and `AUDIO_EXTENSIONS`.
 
+### 5.6 Widevine CDM, PlayReady & Multi-DRM Implementation Blueprint
+
+CloudStream's type system (`desktop/src/types/media.ts`) and `MediaInspector` already classify `widevine`, `playready`, `clearkey`, `aes-128`, `sample-aes`, `fairplay`, `marlin`, and `unknown`, and `decisionEngine.ts` already keeps protected streams off FFmpeg and `mpv`. Enabling real **Widevine CDM** (and optional **PlayReady** on Windows) out of the box requires five concrete engineering steps:
+
+#### 1. Swap Electron Runtime to castLabs ECS (`desktop/package.json`)
+- Replace stock `electron` with the matching **castLabs Electron for Content Security (ECS)** release (`https://github.com/castlabs/electron-releases`, e.g., `v43.x.y+wvcus` matching our current Electron major).
+- **Important:** Do **not** bundle the proprietary Widevine CDM binary inside the GPL-3.0 installer. ECS uses Google's Component Updater to download and verify the Widevine CDM into `userData` on first run.
+- Keep stock Electron compatibility as a clean fallback flag (or gracefully handle missing `components` API) so local forks and offline Linux builds still boot cleanly.
+
+#### 2. Explicit CDM Initialization at Startup (`desktop/electron/main.ts`)
+- Starting in **ECS v46+** (and best practice on all ECS versions), Widevine CDM is no longer installed implicitly at launch. Call `components.whenReady()` (from `'electron'`) before opening DRM playback—ideally non-blocking in the background after `app.whenReady()` so cold startup is never delayed for non-DRM users, and awaited on-demand inside `PlaybackEngine.prepare()` when `requiresEmeDecryption` is true:
+  ```ts
+  // desktop/electron/media/drmRuntime.ts
+  import { components } from 'electron';
+
+  let cdmReadyPromise: Promise<void> | null = null;
+  export function ensureWidevineCdmReady(): Promise<void> {
+    if (!components?.whenReady) return Promise.resolve();
+    cdmReadyPromise ??= components.whenReady().catch((err) => {
+      cdmReadyPromise = null; // allow retry if user was offline at launch
+      throw err;
+    });
+    return cdmReadyPromise;
+  }
+  ```
+- Expose live CDM status (`available` / `downloading` / `unavailable` / `cdmVersion` / `robustnessLevel`) via `media:getFormatSupport` so Settings → Help → **Media compatibility** reports the real Widevine CDM state on the user's machine (never a static guess).
+
+#### 3. Multi-DRM Shaka Player Configuration & License Header Proxying (`desktop/src/components/VideoPlayer.tsx` + `desktop/electron/mediaProxy.ts`)
+- Wire `ProviderDrm` (`licenseUrl`, `licenseHeaders`, `serverCertificate`, `drmType`, `clearKeys`) straight into Shaka Player's `player.configure({ drm: ... })`:
+  - **`drm.servers`**: map `'com.widevine.alpha'` and `'com.microsoft.playready.recommendation'` (and `'com.microsoft.playready'` legacy alias) to the provider's license URL (proxied through `MediaProxy` whenever forbidden browser headers like `Referer`/`Origin`/`Cookie` are required, or directly via `networkingEngine.registerRequestFilter` for `RequestType.LICENSE` custom headers such as `Authorization` / `X-AxDRM-Message`).
+  - **`drm.advanced`**: configure `videoRobustness` / `audioRobustness` (`HW_SECURE_ALL` / `SW_SECURE_CRYPTO` fallback ladder for Widevine; `SL3000` / `SL2000` for PlayReady), plus optional `serverCertificate` (`Uint8Array`) to avoid an extra license round-trip.
+  - **`cenc` & `cbcs` CMAF**: Shaka handles both `cenc` (AES-CTR) and `cbcs` (AES-CBC pattern encryption used in CMAF) automatically once the CDM supports them.
+- **Keep `MediaProxy` DRM-safe:** Never strip `<ContentProtection>` or `cenc:pssh` elements when rewriting `.mpd` manifests or `#EXT-X-KEY` (`urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed` for Widevine, `urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95` for PlayReady) when rewriting `.m3u8` playlists.
+
+#### 4. Production VMP Signing in CI (`castlabs-evs` in `.github/workflows/release.yml`)
+- Prebuilt ECS binaries carry **development VMP signatures** (sufficient for Widevine UAT / Shaka demo test vectors during development).
+- Production Widevine license servers require **Verified Media Path (VMP)** signing on **Windows and macOS** (Linux does not use VMP):
+  1. Register with castLabs **EVS** (Electron Verification Service) and obtain a **Google Widevine License Agreement** (no license fee; required for production CDM access).
+  2. In `release.yml`, right after `electron-builder` creates the unpacked bundle and **before** OS code-signing / installer creation (`.exe`/`.dmg`), run `python3 -m castlabs_evs.vmp sign-pkg <unpacked-dir>` using CI secrets (`EVS_ACCOUNT`, `EVS_PASSWORD`).
+  3. Then run normal Windows Authenticode / SignPath signing and macOS Developer-ID signing + notarization (`docs/release/distribution.md`).
+  4. Verify VMP signatures in `tools/package/verify-signatures.mjs`.
+
+#### 5. Honest UX & Fallback Matrix for DRM
+- **Offline / CDM not yet downloaded:** Show a clear status ("Downloading Widevine playback component…") with retry if offline, never a generic "corrupt file" error.
+- **L1 vs L3 resolution caps:** Some providers restrict Widevine L3 (software CDM, standard on Linux and non-VMP/virtualized setups) to 720p/1080p; surface the active security level in playback diagnostics (`media:getPlaybackDiagnostics`).
+- **Missing license URL:** If a manifest is Widevine/PlayReady-encrypted but the extension supplied no `licenseUrl`, fail immediately with an explicit message ("This stream is protected by Widevine DRM and did not include a license server") instead of hanging on a blank player.
+
 ---
 
 ## 6. Deterministic Format Verification Corpus & Truthful Compatibility UI
@@ -392,7 +446,8 @@ Today, `formatCatalog.ts` + `formatInventory.ts` (`Settings → Help → Media c
   - xHE-AAC / USAC, IAMF, APE, DSD (`.dsf`), RealMedia RMVB (RV40 + Cook), Lagarith
   - H.266 / VVC, AVS2 / AVS3
   - Bitmap subtitles: PGS (`.sup` in MKV), VobSub (`.idx`+`.sub`), DVB-Sub (`.ts`), CEA-608/708 captions
-  - HLS `AES-128`, HLS `SAMPLE-AES`, LL-HLS, LL-DASH
+  - HLS `AES-128`, HLS `SAMPLE-AES`, LL-HLS, LL-DASH, AV1-in-HLS, DASH `SegmentList`/`SegmentBase`
+  - **Multi-DRM & Widevine CDM vectors:** Shaka / DASH-IF Widevine UAT (`com.widevine.alpha`, both `cenc` and `cbcs` CMAF) and PlayReady test manifests (run when ECS CDM is active)
 
 ### 6.2 Automated Matrix Runner (`tools/e2e/format-matrix.mjs`)
 
@@ -437,6 +492,402 @@ Each phase ships independently without breaking existing playback:
 1. **D-1 (DRM):** Adopt castLabs ECS + Google Widevine License Agreement + EVS signing (Phase 6), or keep Widevine/PlayReady explicitly unsupported?
 2. **D-2 (macOS/Linux mpv bundling):** Confirm bundling `mpv`/`libmpv` inside macOS `.dmg`/`.zip` (~35–45 MB increase) and Linux AppImage, while `.deb`/`.rpm` declare `mpv` as a distro package dependency.
 3. **D-3 (Native addon in release matrix):** Approve adding the `cs3-libmpv` N-API prebuild step to `release.yml` across Windows, macOS, and Linux for Phase 5.
+
+---
+
+## 9. User-Facing Refusal Copy (Approved Wording)
+
+When the app cannot play a file, it must say why in plain words. No error codes. No generic "unsupported format" without a reason. These are the approved messages for each refused category (the UI uses them verbatim):
+
+| Refused category | Approved user-facing message |
+|---|---|
+| DRM-protected content (Widevine/PlayReady/FairPlay) | "This file is protected by DRM. This app does not support DRM-protected content." |
+| Disc menus (DVD ISO, Blu-ray ISO/BDMV) | "Disc menus are not supported. The video files on the disc can still be played if you open them directly." |
+| Flash (SWF) | "Flash (SWF) files are not supported." |
+| Legacy streaming (Smooth Streaming, HDS/F4M) | "This streaming format is no longer supported." |
+| WebRTC / WHEP | "Live WebRTC streams are not supported." |
+| WebTransport / MoQ | "This protocol is not supported." |
+| LCEVC enhancement layer | "The base video plays without the LCEVC enhancement layer." |
+| 3D / VR / alpha video | "3D, VR and alpha-channel video play as flat 2D video." |
+| Missing decoder (AC-4, MPEG-H, xHE-AAC without FDK-AAC) | "This audio codec is not supported on this machine. The video may still play without sound." |
+| Disc DRM (AACS, BD+, DVD CSS) | "This disc is protected by DRM and cannot be played." |
+| Marlin / Adobe Access | "This DRM system is not supported." |
+| Missing hardware (HDR on SDR display, Atmos without receiver) | "This feature needs hardware this machine does not have. [Feature name] is unavailable." |
+
+Rules for refusal copy:
+
+- Never say "all media" or "everything" in any message.
+- Never promise a format the catalogue marks `not-integrated` or `unverified`.
+- Name the real reason (missing decoder, DRM, dead format, missing hardware), not a generic error.
+- If a fallback exists (base layer without LCEVC, 2D instead of 3D), say so.
+- The compatibility page (Settings → Help → Media compatibility) lists every row with its status on this machine.
+
+---
+
+## 10. Per-Format Sample Manifest with Expected Tracks
+
+Phase 1 (`tools/media-corpus/generate-corpus.mjs`) must produce a deterministic manifest (`corpus-manifest.json`) listing every format row with its expected tracks. Each entry has:
+
+```json
+{
+  "id": "mkv-hevc-ac3-5.1",
+  "container": "MKV",
+  "video": { "codec": "hevc", "bitDepth": 10, "chroma": "4:2:0", "resolution": "1920x1080", "fps": 24 },
+  "audio": [{ "codec": "ac3", "channels": 6, "sampleRate": 48000, "bitRate": 640000 }],
+  "subtitles": [{ "format": "srt", "language": "en" }],
+  "chapters": 3,
+  "expectedEngine": "NATIVE_MPV",
+  "expectedPlayheadMin": 2.0,
+  "expectedAudioFramesMin": 100,
+  "expectedVideoFramesMin": 48,
+  "hardwareDependent": false,
+  "tier": 1
+}
+```
+
+Fields every entry must include:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | Unique slug matching `formatCatalog.ts` row id |
+| `container` | string | Container format (MKV, MP4, TS, etc.) |
+| `video` | object or null | `{ codec, bitDepth, chroma, resolution, fps, hdr, dv }` or null for audio-only |
+| `audio` | array | List of `{ codec, channels, sampleRate, bitRate, language }` |
+| `subtitles` | array | List of `{ format, language, embedded }` |
+| `chapters` | number | Expected chapter count (0 if none) |
+| `expectedEngine` | string | `DIRECT` / `HLS_NATIVE` / `DASH_NATIVE` / `NATIVE_MPV` / `CLEARKEY_EME` |
+| `expectedPlayheadMin` | number | Minimum playhead position (seconds) to count as "played" |
+| `expectedAudioFramesMin` | number | Minimum decoded audio frames |
+| `expectedVideoFramesMin` | number | Minimum decoded video frames (0 for audio-only) |
+| `hardwareDependent` | boolean | True if HDR/Atmos/DTS:X/bitstream needs real hardware |
+| `tier` | 1 or 2 | Tier 1 = synthesized; Tier 2 = curated public vector |
+| `source` | string or null | Public URL for Tier 2 vectors (null for Tier 1) |
+| `sha256` | string or null | SHA-256 of the file (for Tier 2 vectors) |
+| `impossibleReason` | string or null | If no sample can be made, the reason (licence, no encoder, etc.) |
+
+Tier 1 (synthesized by FFmpeg, ~45 files) covers every container, codec, bit-depth, chroma, interlaced, HDR10/HLG, subtitle format, and ClearKey CENC MP4 that FFmpeg can encode.
+
+Tier 2 (curated public test vectors, SHA-256 pinned) covers what FFmpeg cannot synthesize: Dolby Vision P5/P7/P8, HDR10+, Atmos, DTS-HD MA, DTS:X, xHE-AAC/USAC, IAMF, APE, DSD, RMVB, Lagarith, H.266/VVC, AVS2/AVS3, PGS, VobSub, DVB-Sub, CEA-608/708, HLS SAMPLE-AES, LL-HLS, LL-DASH.
+
+Every row in `formatCatalog.ts` must map to a manifest entry or be marked `impossibleReason` (with the reason). The matrix runner (`tools/e2e/format-matrix.mjs`) reads this manifest and produces `format-verification-report.json`.
+
+---
+
+## 11. Migration and Rollout Plan for Flipping Defaults
+
+Today the page engine (Chromium + hls.js + Shaka) is the default for everything it can decode. The plan flips the default to mpv for formats the page engine handles poorly (MKV, AC-3, HEVC, etc.) without breaking existing playback. The flip is staged:
+
+### Stage 0: Current state (no change)
+- Page engine handles MP4/WebM (H.264/VP8/VP9/AV1 + AAC/Opus/MP3/FLAC), HLS, DASH, ClearKey.
+- mpv handles everything else via `shouldRouteToNativeEngine` in `decisionEngine.ts`.
+- No in-window mpv on macOS/Linux (standalone window fallback).
+
+### Stage 1: Windows in-window mpv (Phase 2, Step A)
+- Flip: Windows users with `mpvWindowsSurface` get in-window mpv instead of standalone window.
+- No routing change: same formats go to mpv, just displayed differently.
+- Rollback: if `mpvWindowsSurface` fails to create the child window, fall back to standalone `mpv.exe`.
+- Gate: `nativePolicy` setting `mpvPresentation: 'in-window' | 'standalone' | 'auto'` (default `auto`).
+
+### Stage 2: libmpv render API on Windows (Phase 5, Step B)
+- Flip: Windows users get `libmpv` shared-texture rendering instead of `--wid` child window.
+- Rollback: if the addon fails to load or shared texture import fails, fall back to Step A (`--wid`).
+- Gate: `nativePolicy` setting `mpvRenderApi: 'shared-texture' | 'child-window' | 'auto'` (default `auto`).
+
+### Stage 3: macOS and Linux in-window mpv (Phase 5, Step B)
+- Flip: macOS and Linux get in-window mpv for the first time (no more standalone window).
+- Gate: `nativePolicy` setting `mpvPresentation: 'in-window' | 'standalone' | 'auto'` (default `auto`), but on macOS/Linux `auto` means `in-window` only if the addon loads successfully.
+- Rollback: if the addon fails, fall back to standalone `mpv` (which requires bundled mpv on macOS — Phase 2 must ship first).
+
+### Stage 4: HDR and audio settings (Phase 3)
+- Flip: HDR defaults to `Auto` (pass-through on HDR displays, tone-map on SDR).
+- Flip: Audio passthrough defaults to `Off` (safe default; user opts in for receiver bitstream).
+- Gate: settings persisted in app config; no routing change.
+
+### Stage 5: Codec additions (Phase 5)
+- Flip: VVC, AVS2/AVS3, AC-4 (if licensed) move from `unverified` to `verified` after fixture tests pass.
+- Flip: xHE-AAC moves from `conditional` to `verified` (FFmpeg 7.1+ native decoder).
+- Gate: `formatInventory` marks row `verified` only after `format-matrix.mjs` passes.
+
+### Stage 6: Page fixes (Phase 4)
+- Flip: DASH audio picker, separate audio files, CEA-608/708, TTML, SAMPLE-AES enabled.
+- No routing change: these are page-engine improvements, not new routes.
+- Gate: each feature behind a setting (`pageEngine.dashAudioPicker`, etc.) defaulting to `true`.
+
+### Stage 7: DRM decision (Phase 6)
+- If adopted: Widevine L3 test stream plays in Shaka; non-DRM installs remain functional offline.
+- If not adopted: DRM stays "not supported" with clear message (§9).
+- Gate: owner decision D-1.
+
+### Rollback policy
+- Every stage has a rollback path documented above.
+- If a stage causes regressions (crashes, black screens, audio drops), revert the gate setting to its previous default via a patch release.
+- No stage removes the previous code path until the next stage has been stable for one release cycle.
+
+---
+
+## 12. Performance Budgets per Format
+
+Each format must meet these budgets when played through the universal pipeline. Budgets are measured on a mid-range machine (4-core CPU, 8 GB RAM, integrated GPU, 1080p display) unless noted.
+
+| Format / Scenario | Metric | Budget | Measurement |
+|---|---|---|---|
+| H.264 1080p 30fps (DIRECT) | CPU usage | < 15% | Chromium `<video>` decode, no mpv |
+| H.264 1080p 30fps (NATIVE_MPV) | CPU usage | < 10% | mpv hwdec, shared texture |
+| HEVC 10-bit 4K 30fps (NATIVE_MPV) | CPU usage | < 25% | mpv hwdec (d3d11va/videotoolbox/vaapi) |
+| HEVC 10-bit 4K 30fps (software fallback) | CPU usage | < 80% | mpv swdec; warn user if > 80% |
+| AV1 4K 30fps (NATIVE_MPV) | CPU usage | < 30% | mpv libdav1d hwdec |
+| VP9 4K 60fps (DIRECT) | CPU usage | < 40% | Chromium hwdec |
+| AC-3 / E-AC-3 5.1 (NATIVE_MPV) | CPU usage | < 5% | mpv decode + passthrough |
+| DTS-HD MA 7.1 (NATIVE_MPV) | CPU usage | < 10% | mpv decode to PCM |
+| TrueHD 7.1 (NATIVE_MPV) | CPU usage | < 15% | mpv decode to PCM |
+| FLAC 24-bit 96kHz stereo (DIRECT) | CPU usage | < 3% | Chromium decode |
+| FLAC 24-bit 96kHz 5.1 (NATIVE_MPV) | CPU usage | < 5% | mpv decode |
+| DSD 2.8 MHz (NATIVE_MPV) | CPU usage | < 20% | mpv dsd_lsbf decode |
+| HDR10 4K (NATIVE_MPV, SDR display) | CPU usage | < 35% | mpv libplacebo tone-map |
+| HDR10 4K (NATIVE_MPV, HDR display) | CPU usage | < 25% | mpv pass-through, no tone-map |
+| Dolby Vision P7 (NATIVE_MPV) | CPU usage | < 35% | mpv RPU read + tone-map |
+| Live HLS 1080p (HLS_NATIVE) | CPU usage | < 20% | hls.js segment fetch + decode |
+| Live DASH 1080p (DASH_NATIVE) | CPU usage | < 20% | Shaka segment fetch + decode |
+| RTSP 1080p (NATIVE_MPV) | CPU usage | < 15% | mpv rtsp decode |
+| SRT stream 1080p (NATIVE_MPV) | CPU usage | < 15% | mpv srt decode |
+| BitTorrent 1080p (NATIVE_MPV) | CPU usage | < 30% | WebTorrent + mpv (head/tail window) |
+| First-frame time (any format) | Latency | < 3 s | From `playback:start` to first decoded frame |
+| First-frame time (mpv spawn) | Latency | < 1.5 s | From mpv process start to first frame |
+| First-frame time (libmpv addon) | Latency | < 0.5 s | From addon load to first frame |
+| Engine switch (page → mpv) | Latency | < 2 s | Including mpv spawn and seek to position |
+| Subtitle load (local sidecar) | Latency | < 0.5 s | From file open to subtitle visible |
+| Chapter seek (mpv) | Latency | < 0.3 s | From seek command to new frame |
+| Memory (idle, no video) | RSS | < 150 MB | Electron + main process |
+| Memory (1080p H.264 playing) | RSS | < 300 MB | Including mpv + shared texture |
+| Memory (4K HEVC HDR playing) | RSS | < 600 MB | Including mpv + shared texture + tone-map |
+| Memory (mpv crash recovery) | RSS | < 200 MB after recovery | After utility process restart |
+
+Budgets that exceed these values should trigger a warning in the compatibility page ("This format may not play smoothly on this machine") and a log entry in the playback telemetry record.
+
+---
+
+## 13. Telemetry Fields for New Formats
+
+The playback telemetry record (`media:reportPlayback`, `player/playbackStats.ts`) must be extended with these fields when new formats are played:
+
+| Field | Type | When recorded | Description |
+|---|---|---|---|
+| `engine` | string | Prepare | `DIRECT` / `HLS_NATIVE` / `DASH_NATIVE` / `NATIVE_MPV` / `CLEARKEY_EME` / `FFMPEG_FALLBACK` |
+| `container` | string | Inspect | Container format (MKV, MP4, TS, etc.) |
+| `videoCodec` | string or null | Inspect | Video codec (h264, hevc, av1, vvc, etc.) |
+| `videoBitDepth` | number or null | Inspect | 8, 10, or 12 |
+| `videoChroma` | string or null | Inspect | 4:2:0, 4:2:2, or 4:4:4 |
+| `videoResolution` | string or null | Inspect | e.g. "1920x1080", "3840x2160" |
+| `videoFps` | number or null | Inspect | Frames per second |
+| `hdrType` | string or null | Inspect | `SDR`, `HDR10`, `HLG`, `HDR10+`, `DV_P5`, `DV_P7`, `DV_P8`, `DV_P9` |
+| `audioCodec` | string or null | Inspect | Audio codec (aac, ac3, eac3, dts, truehd, etc.) |
+| `audioChannels` | number or null | Inspect | Number of audio channels |
+| `audioSampleRate` | number or null | Inspect | Sample rate in Hz |
+| `subtitleFormat` | string or null | Inspect | Subtitle format (srt, ass, pgs, vobsub, etc.) |
+| `hardwareDecode` | boolean | Play | Whether hardware decoding was used |
+| `hwdecBackend` | string or null | Play | `d3d11va`, `videotoolbox`, `vaapi`, `nvdec`, `vulkan`, or `software` |
+| `hdrPassthrough` | boolean or null | Play | Whether HDR was passed through (vs tone-mapped) |
+| `audioPassthrough` | boolean or null | Play | Whether audio was bitstreamed to receiver |
+| `mpvRenderApi` | string or null | Play | `child-window`, `shared-texture-d3d11`, `shared-texture-iosurface`, `shared-texture-dmabuf`, or null |
+| `firstFrameMs` | number or null | Play | Time from prepare to first decoded frame |
+| `mpvSpawnMs` | number or null | Play | Time from mpv process start to first frame |
+| `addonLoadMs` | number or null | Play | Time from addon load to first frame (Step B only) |
+| `engineSwitchMs` | number or null | Play | Time for engine switch (page → mpv) |
+| `stallCount` | number | Play | Number of playback stalls |
+| `stallDurationMs` | number | Play | Total stall duration in ms |
+| `seekCount` | number | Play | Number of seeks |
+| `seekLatencyMs` | number | Play | Average seek latency in ms |
+| `compatibilityPageViewed` | boolean | Session | Whether user opened Media compatibility page |
+| `refusalShown` | string or null | Session | Which refusal message was shown (if any) |
+
+These fields feed into Settings → Playback sessions and the provider audit (S10). They must be included in the `media:reportPlayback` IPC payload and stored in the playback telemetry record.
+
+---
+
+## 14. Accessibility Notes for Media Playback
+
+Media playback must be accessible. These requirements apply to all engines (page, mpv, FFmpeg fallback):
+
+### 14.1 Keyboard and screen reader
+
+- **All player controls must be keyboard-navigable** (Tab, Space, Enter, Arrow keys, Esc). No mouse-only interactions.
+- **Screen reader announcements**: play/pause state, volume change, seek position, track change, subtitle toggle, fullscreen toggle.
+- **Focus management**: when the player opens, focus moves to the play button. When the player closes, focus returns to the triggering element.
+- **Skip links**: "Skip to video" and "Skip to controls" links at the top of the player.
+
+### 14.2 Captions and subtitles
+
+- **Closed captions (CEA-608/708)** must be available when present in the stream, not just when sidecar files exist.
+- **Subtitle styling**: user-configurable font size, color, background, position (Settings → Subtitles). Must meet WCAG 2.1 AA contrast ratio (4.5:1 minimum) for text on background.
+- **Audio descriptions**: if an audio description track exists, it must be selectable in the audio track picker.
+- **Sign language**: if a sign language video track exists, it must be displayable in a picture-in-picture overlay (future, not in this plan).
+
+### 14.3 Visual and motor
+
+- **High contrast mode**: player controls must remain visible in Windows High Contrast mode and macOS Increase Contrast.
+- **Reduced motion**: disable non-essential animations (seek bar thumbnails, transition effects) when `prefers-reduced-motion: reduce` is set.
+- **Large text**: player controls must scale with system font size settings (up to 200% without clipping).
+- **Touch targets**: minimum 44×44 CSS pixels for all interactive elements (buttons, sliders, track selectors).
+- **Focus indicators**: visible focus ring (2px solid, high-contrast color) on all focusable elements.
+
+### 14.4 Audio and hearing
+
+- **Volume control**: must be adjustable in fine increments (1% steps) via keyboard and screen reader.
+- **Mute toggle**: single-key shortcut (M) with screen reader announcement.
+- **Audio balance**: stereo balance control for users with hearing differences (future, not in this plan).
+- **Mono audio option**: downmix stereo to mono for users with single-ear hearing (future, not in this plan).
+
+### 14.5 mpv-specific accessibility
+
+- **mpv OSD**: when mpv plays in-window, its OSD (on-screen display) must not conflict with React controls. OSD should be disabled (`--osd-level=0`) and all status information shown through React UI.
+- **mpv keyboard shortcuts**: mpv's built-in shortcuts must be disabled (`--input-default-bindings=no`) so they don't conflict with the app's keyboard shortcuts. All input goes through React → IPC → mpv command.
+- **Screen reader compatibility**: mpv's window must not steal focus from the React UI. The in-window mpv surface is a rendering target only, not an interactive window.
+
+---
+
+## 15. End-to-End Application Integration Blueprint
+
+This section maps every capability in §3–§14 onto the **actual files, IPC channels, service boundaries, and build scripts** in CloudStream 3 Desktop so everything integrates cleanly into one cohesive pipeline without duplicate engines, race conditions, or IPC drift.
+
+### 15.1 End-to-End Wiring Map (Main ↔ Preload ↔ Renderer ↔ Packaging)
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ RENDERER (desktop/src/)                                                      │
+│  • App.tsx (mount) ──► media:setCapabilities (canPlayType + EME keySystems)  │
+│  • VideoPlayer.tsx (single player shell; INV-RACE-1: only attaches after     │
+│    media:prepare returns)                                                    │
+│      ├── DIRECT / EME_NATIVE ──► <video> + clearKeySession.ts                │
+│      ├── HLS_NATIVE          ──► hls.js (+ CEA-708 + LL-HLS + SAMPLE-AES)    │
+│      ├── DASH_NATIVE         ──► shakaSession.ts (audio/subs/Widevine/PR)    │
+│      └── NATIVE_MPV          ──► LibMpvCanvas.tsx (Step B sharedTexture)     │
+│                                  OR mpvWindowsSurface + overlay (Step A)     │
+│                                  OR NativeEngineStage (standalone fallback)  │
+│  • PlayerSettings.tsx ──► "Picture & Sound" group (HDR, hwdec, passthrough)  │
+│  • MediaCompatibilityPanel.tsx ──► live tool + CDM + verified-corpus status  │
+└───────────────────────────────┬──────────────────────────────────────────────┘
+                                │ Typed IPC (preload.ts + electron.d.ts)
+                                │ Pinned by `bun run test ipc`
+┌───────────────────────────────▼──────────────────────────────────────────────┐
+│ ELECTRON MAIN PROCESS (desktop/electron/)                                    │
+│  • main.ts ──► boots MediaProxy, MediaTranscoder, MpvEngine, PlaybackEngine, │
+│                FormatSupportService, drmRuntime (non-blocking CDM init),     │
+│                powerSaveBlocker, file-open/CLI/playlist intake               │
+│  • media/playbackEngine.ts ──► single prepare() gate (SharedDiscovery,       │
+│      MediaInspector, decisionEngine.ts, InspectionStore, PlaybackTelemetry)  │
+│  • media/mpvEngine.ts ──► owns MpvBackend interface:                         │
+│      ├── LibMpvUtilityBackend (Step B: utilityProcess + N-API + sharedTex)   │
+│      └── SpawnedMpvBackend (Step A: mpvWindowsSurface.ts / standalone IPC)   │
+│  • media/formatSupportService.ts ──► ffmpeg + mpv + CDM + corpus report      │
+│  • media/playlistParser.ts ──► .m3u/.m3u8/.pls/.xspf/.cue → player queue     │
+└───────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+┌───────────────────────────────▼──────────────────────────────────────────────┐
+│ PACKAGING & VERIFICATION (tools/package/ + desktop/ + .github/workflows/)    │
+│  • build-media-runtime.mjs ──► Win/macOS/Linux ffmpeg+ffprobe+mpv+libmpv,    │
+│      rejects --enable-nonfree, verifies codec/filter parity + SHA-256        │
+│  • electron-builder.yml + after-pack.cjs ──► MIME/UTI file associations,     │
+│      macOS dylib rpath/signing, Linux deb/rpm mpv deps                       │
+│  • release.yml ──► castlabs-evs VMP signing (before OS code-signing)         │
+│  • verify-package.mjs + smoke-package.mjs --deep + tools/e2e/format-matrix   │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 15.2 Concrete File-by-File Integration Changes (Including Bugs Found in Code)
+
+#### A. Shaka Player Multi-DRM, Audio & Captions (`desktop/src/utils/shakaSession.ts`)
+Auditing `shakaSession.ts` revealed three concrete seams to fix during integration:
+1. **Fix license request header injection (existing bug):** `shakaSession.ts` currently sets `advanced: { [keySystem]: { headers: drm.licenseHeaders } }`. Shaka Player ignores `advanced[keySystem].headers`; custom license headers **must** be registered on `player.getNetworkingEngine().registerRequestFilter((type, request) => { ... })` when `type === shaka.net.NetworkingEngine.RequestType.LICENSE`. Forbidden browser headers (`Referer`, `Origin`, `Cookie`) must route the license URL through `MediaProxy` first.
+2. **Add modern PlayReady & robustness/certificate support:** Map `playready` to both `'com.microsoft.playready.recommendation'` (Windows 10/11 hardware SL3000) and `'com.microsoft.playready'` (legacy SL2000); pass `videoRobustness`/`audioRobustness` and optional `serverCertificate` (`Uint8Array`) under `drm.advanced`.
+3. **Expose DASH audio & text tracks on `ShakaAttachment`:** Add `audioTracks`, `selectAudioTrack(language, role)`, `textTracks`, and `selectTextTrack(id)` using `player.getAudioLanguagesAndRoles()` / `player.selectAudioLanguage()` and `player.getTextTracks()` / `player.selectTextTrack()` so `VideoPlayer.tsx` drives DASH multi-audio, TTML/IMSC1, and CEA-608/708 captions through the existing unified track menus without reloading the stream.
+
+#### B. `PlaybackEngine` & `decisionEngine.ts` (`desktop/electron/media/`)
+1. **Lazy Widevine CDM readiness (`desktop/electron/media/drmRuntime.ts`):** When `PlaybackEngine.prepare()` sees `drm.type === 'widevine'` and ECS is active, await `ensureWidevineCdmReady()` before returning `DASH_NATIVE`/`EME_NATIVE`, emitting a clear status ("Downloading Widevine playback component…") rather than failing with an opaque EME error.
+2. **Separate audio tracks (`ExtractorLink.audioTracks`) & bitmap sidecars (`.idx`/`.sub`):** Extend `decisionEngine.ts` so a stream carrying external audio tracks or an active VobSub/PGS/DVB track routes to `NATIVE_MPV` (when mpv is available). In `playbackEngine.ts`, proxy each external audio URL through `MediaProxy` and pass them on `MpvOpenRequest.externalAudioTracks` so `mpvEngine.ts` attaches them with `audio-add`.
+3. **Preserve all four race invariants (`INV-RACE-1`..`INV-RACE-4`):** Never bypass `media:prepare`, never cache verdicts in `InspectionStore` (only measurements), and always add any new source fields (such as `externalAudioTracks` or `drm.serverCertificate`) to `activeSourceKey` in `VideoPlayer.tsx`, never as raw object dependencies.
+
+#### C. `MpvEngine` Clean Backend Split (`desktop/electron/media/mpvEngine.ts`)
+1. **Extract a thin `MpvBackend` interface** (`start`, `sendCommand`, `observeProperty`, `onEvent`, `stop`) with two implementations:
+   - `SpawnedMpvBackend` — existing JSON-RPC over Windows named pipe / Unix socket (used for Windows Step A `--wid` and standalone fallback).
+   - `LibMpvUtilityBackend` — Step B Electron `utilityProcess` hosting `native/cs3-libmpv` and forwarding `sharedTexture` handles to `mainWindow.webContents`.
+   - Because `MpvEngine` keeps the exact same public API, `mpvEmitPolicy.ts`, `mpvAudioState.ts`, `MpvSnapshot`, `NATIVE_KEY_BINDINGS`, and all existing tests in `mpvEngine.test.mts` remain valid across both backends.
+2. **Live Picture & Sound profile updates:** Add `applyMediaOutputSettings(settings)` to `MpvEngine` that maps Settings → Picture & Sound (§5.4) into launch flags and live `set_property` calls (`target-colorspace-hint`, `target-colorspace-hint-mode`, `hwdec`, `audio-channels`, `audio-spdif`, `audio-exclusive`, `deinterlace`, `replaygain`).
+3. **Observe chapters & radio metadata:** Add `'chapter-list'`, `'edition-list'`, and `'metadata/by-key/icy-title'` to `OBSERVED` in `mpvEngine.ts`, and register the new `MpvSnapshot` fields in `mpvEmitPolicy.ts` (so the exhaustiveness test stays green).
+
+#### D. Unified File Types, Playlists & Subtitles
+1. **`desktop/src/utils/mediaContainers.ts`:** Add missing audio extensions (`aif`, `caf`, `tta`) to `AUDIO_EXTENSIONS` and export `PLAYLIST_EXTENSIONS = ['m3u', 'm3u8', 'pls', 'xspf', 'asx', 'cue']` alongside `isPlayableFile()` so open dialog, drag-drop, CLI launch args, and OS associations all read from one source of truth.
+2. **`desktop/electron/media/playlistParser.ts` (+ `playlistParser.test.mts`):** Pure parser for M3U/M3U8 (with `#EXTINF` and `#EXTVLCOPT` headers), PLS, XSPF, and CUE sheets (track start/end offsets for single-file FLAC/APE/WAV albums). Dropping a playlist populates the player queue directly.
+3. **`desktop/electron/subtitles/convert.ts` (+ tests):** Add standalone TTML/DFXP XML → WebVTT conversion; detect companion `<basename>.idx` + `<basename>.sub` VobSub pairs beside local video files and pass them to mpv via `sub-add`.
+
+#### E. `FormatSupportService` & `MediaCompatibilityPanel`
+1. **Extend `FormatSupportService` (`desktop/electron/media/formatSupportService.ts`):** Alongside `ffmpeg` and `mpv` probes, include a live **DRM CDM probe** (`widevine` CDM version/status from `drmRuntime.ts` + renderer `requestMediaKeySystemAccess` results sent via `media:setCapabilities` for Widevine L3/L1 and PlayReady SL2000/SL3000).
+2. **Join verified corpus results:** Load optional `format-verification-report.json` (shipped or generated by `tools/e2e/format-matrix.mjs`) inside `formatInventory.ts` so `MediaCompatibilityPanel.tsx` distinguishes **Verified** from **Tool Ready (Unverified)** and **Hardware / Receiver Dependent**.
+
+#### F. Player Shell, OS Media Controls & Accessibility (`desktop/src/components/VideoPlayer.tsx`)
+1. **Shared `LibMpvCanvas.tsx` stage:** Render the Step B `sharedTexture` `<canvas>` inside the exact same `.player__video` stage slot as `<video>` so mini-player CSS (`useMiniFrame.ts`), React controls, subtitle overlays, shortcuts, and focus management work identically with zero separate overlay window.
+2. **Unified OS Media Controls (`navigator.mediaSession`):** Drive `mediaSession.metadata` (respecting `mediaSessionRecord(privacy.state, ...)` in `player/playbackPrivacy.ts` so incognito never leaks titles) and action handlers (`play`, `pause`, `seekbackward`, `seekforward`, `previoustrack`, `nexttrack`, `seekto`) for **both** `<video>` and `mpv` sessions—giving Windows SMTC, macOS Now Playing, and Linux MPRIS control over every engine.
+3. **Power-save blocker (`desktop/electron/main.ts`):** Tie `powerSaveBlocker.start('prevent-display-sleep')` to active playback state across both `<video>` and `mpv`, releasing on pause, idle, or player close.
+
+### 15.3 Four-Side IPC Contract (`AGENTS.md` §4.1)
+
+Every new or extended IPC channel must be updated in all four places together (`electron/media/*`, `electron/main.ts`, `electron/preload.ts`, `src/types/electron.d.ts` + renderer caller) and verified with `bun run test ipc`:
+
+| Channel | Direction | Purpose | Files Touched |
+|---|---|---|---|
+| `media:setPictureAndSound` / `media:getPictureAndSound` | Renderer → Main (`invoke`) | Persist & live-apply HDR, hwdec, audio channels, `audio-spdif` passthrough, deinterlace, ReplayGain; invalidates capability cache when needed | `main.ts`, `preload.ts`, `mpvEngine.ts`, `PlayerSettings.tsx` |
+| `media:getDrmStatus` | Renderer → Main (`invoke`) | Returns Widevine CDM / PlayReady availability, version, download state, and robustness level | `drmRuntime.ts`, `main.ts`, `preload.ts`, `MediaCompatibilityPanel.tsx` |
+| `media:openPlaylist` | Renderer → Main (`invoke`) | Parses local `.m3u`/`.m3u8`/`.pls`/`.xspf`/`.cue` into ordered queue items with headers & offsets | `playlistParser.ts`, `main.ts`, `preload.ts`, `App.tsx` |
+| `mpv:setChapter` / `mpv:setEdition` | Renderer → Main (`invoke`) | Jumps to MKV/M4B chapter or switches MKV ordered edition | `mpvEngine.ts`, `main.ts`, `preload.ts`, `VideoPlayer.tsx` |
+| `mpv:addAudioTrack` | Renderer → Main (`invoke`) | Attaches proxied external audio track (`ExtractorLink.audioTracks`) to running mpv session | `mpvEngine.ts`, `main.ts`, `preload.ts`, `VideoPlayer.tsx` |
+| `mpv:sharedFrame` (Step B) | Main → Renderer (`sendSharedTexture`) | Zero-copy GPU `VideoFrame` handoff from `mpvUtilityWorker.ts` to `LibMpvCanvas.tsx` | `mpvUtilityWorker.ts`, `main.ts`, `preload.ts`, `LibMpvCanvas.tsx` |
+
+### 15.4 Settings UI Integration (`desktop/src/components/PlayerSettings.tsx` & `settingsSearch.ts`)
+
+- Add a single collapsible **Picture and sound** group inside `PlayerSettings.tsx` using `SettingRow.tsx` and existing design-system tokens (`docs/agents/design-system.md`), keeping Settings calm and scannable (`settings-plan.md`).
+- Register every control label and plain-English synonym (`HDR`, `Dolby Vision`, `Atmos`, `DTS:X`, `Passthrough`, `HDMI`, `Hardware decoding`, `Deinterlace`, `ReplayGain`, `Widevine`, `DRM`) in `desktop/src/components/settings/settingsSearch.ts` so Settings search finds them immediately.
+- Include the new settings keys in backup/restore (`desktop/electron/backup/`) while keeping machine-local caches (`cs3-media-format-inventory.json`, `InspectionStore.recoveries`, downloaded Widevine CDM) **excluded** from backups.
+
+### 15.5 Packaging, CI & Release Integration
+
+1. **`tools/package/build-media-runtime.mjs`:**
+   - Enable `required: true` for `mpv` + `libmpv.2.dylib` on `darwin-arm64` and `darwin-x64` (rewriting `@loader_path` rpaths at staging time).
+   - Add an automated `--verify` gate that parses `ffmpeg -version` / `ffmpeg -decoders` / `ffmpeg -filters` / `mpv --vd=help` and **fails the build** if `--enable-nonfree` is present or if any required P0 decoder/filter (`zscale`, `bwdif`, `libdav1d`, `dca`, `truehd`, `hevc`, `vvc`) is missing.
+2. **`desktop/scripts/after-pack.cjs` & `desktop/electron-builder.yml`:**
+   - Ad-hoc / Developer-ID sign every Mach-O binary and `.dylib` inside `Resources/media/` before signing the macOS `.app` bundle.
+   - Generate macOS `CFBundleDocumentTypes` and Linux `.desktop` `MimeType=` entries from `VIDEO_CONTAINER_EXTENSIONS`, `AUDIO_EXTENSIONS`, and `PLAYLIST_EXTENSIONS`.
+   - Declare `mpv` in `electron-builder.yml` Linux `deb.depends` / `rpm.depends` (while AppImage bundles fallback `mpv`).
+3. **`.github/workflows/release.yml`:**
+   - Step B: build/stage `native/cs3-libmpv` N-API prebuild per OS/arch before `electron-builder`.
+   - Phase 6 (if D-1 approved): run `castlabs-evs` VMP signing on unpacked Windows & macOS bundles **after** `electron-builder --dir` and **before** OS code-signing / installer packaging, and verify VMP in `tools/package/verify-signatures.mjs`.
+4. **`tools/package/verify-package.mjs` & `smoke-package.mjs --deep`:**
+   - Verify target-CPU PE/Mach-O/ELF headers for `libmpv` and `cs3-libmpv.node` alongside `ffmpeg`, `ffprobe`, and `mpv`.
+   - Run `smoke-package.mjs --deep` against an MKV+E-AC-3 5.1 fixture and a 10-bit HEVC fixture end-to-end.
+
+### 15.6 Integration Anti-Patterns to Avoid & Verification Checklist
+
+**Do not introduce:**
+- A second decision engine or URL/extension-based codec guessing (all routing stays in `decisionEngine.ts`).
+- Stale-runtime shadowing: always resolve bundled `resources/media/` before stale `userData/bin/` copies (`toolResolver.ts` System-First / App-Fallback rules).
+- Un-coalesced mpv property spam: every new `OBSERVED` property must be classified in `mpvEmitPolicy.ts`.
+- Synchronous main-thread tool probing: all `ffmpeg`/`mpv` inventory probes must stay off-thread (`runToolOffThread`).
+- `mpv` or `ffmpeg` touching encrypted streams (`requiresEmeDecryption` always stays on Chromium/Shaka EME).
+
+**Verification commands after each integration phase:**
+```powershell
+# Typecheck (never plain `tsc`)
+cd desktop; .\node_modules\.bin\tsc -b
+
+# Targeted media, IPC, subtitle, and compatibility suites
+bun run test ipc media native playbackEngine playbackRecovery formatInventory formatSupport mediaCompatibilityModel mediaContainers subtitles
+
+# Full fast test suite (CI parity)
+bun run test --fast
+
+# Format corpus verification & packaged smoke checks (from repo root)
+node --experimental-strip-types tools/e2e/format-matrix.mjs
+node tools/package/verify-package.mjs --version <v>
+node tools/package/smoke-package.mjs --installed --version <v> --deep
+```
 
 ---
 
