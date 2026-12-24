@@ -340,6 +340,6 @@ in-flight promise each fails a test).
 
 **Unified extension list (`src/utils/mediaContainers.ts`):** 27 video container extensions (`VIDEO_CONTAINER_EXTENSIONS`) + 21 audio extensions (`AUDIO_EXTENSIONS`); `.iso` stays excluded.
 
-**Open universal-player roadmap:** Full 9-domain format matrix, cross-platform `mpv`/`libmpv` bundling parity, Step B `libmpv` + Electron `sharedTexture` (`utilityProcess`), Picture & Sound HDR/passthrough settings, playlist ingestion (`.m3u`/`.pls`/`.xspf`/`.cue`), Shaka DASH audio + `ExtractorLink.audioTracks`, and the deterministic format-verification corpus are specified in [`docs/roadmap/2026-12-24-universal-media-support-plan.md`](../roadmap/2026-12-24-universal-media-support-plan.md).
+**Open universal-player roadmap:** Full 9-domain format matrix (including **Widevine CDM L3/L1** via castLabs ECS + `components.whenReady()` + `castlabs-evs` VMP signing, **PlayReady**, and **CMAF `cenc`/`cbcs` Multi-DRM**), cross-platform `mpv`/`libmpv` bundling parity, Step B `libmpv` + Electron `sharedTexture` (`utilityProcess`), Picture & Sound HDR/passthrough settings, playlist ingestion (`.m3u`/`.pls`/`.xspf`/`.cue`), Shaka DASH audio + `ExtractorLink.audioTracks`, and the deterministic format-verification corpus are specified in [`docs/roadmap/2026-12-24-universal-media-support-plan.md`](../roadmap/2026-12-24-universal-media-support-plan.md).
 
 ---
