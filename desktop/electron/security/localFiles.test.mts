@@ -5,10 +5,15 @@ import { isInside, mayServeLocalFile } from './localFiles.ts';
 
 const W = path.win32;
 
-test('a video or subtitle plays wherever the viewer keeps it', () => {
+test('a video, playlist or subtitle plays wherever the viewer keeps it', () => {
   assert.equal(mayServeLocalFile('D:\\Films\\Dune (2021).mkv', [], 'win32'), true);
   assert.equal(mayServeLocalFile('/home/a/Videos/clip.MP4', [], 'linux'), true);
   assert.equal(mayServeLocalFile('/home/a/Videos/film.srt', [], 'linux'), true);
+  assert.equal(mayServeLocalFile('/home/a/Videos/film.ttml', [], 'linux'), true);
+  assert.equal(mayServeLocalFile('/home/a/Videos/film.idx', [], 'linux'), true);
+  assert.equal(mayServeLocalFile('/home/a/Videos/film.sup', [], 'linux'), true);
+  assert.equal(mayServeLocalFile('/home/a/Music/album.cue', [], 'linux'), true);
+  assert.equal(mayServeLocalFile('/home/a/Music/radio.pls', [], 'linux'), true);
 });
 
 test('anything else only from the download folders — never app data or secrets', () => {
