@@ -103,20 +103,25 @@ function readDrm(value: unknown): ProviderDrm | undefined {
   const scheme = DRM_SCHEMES.find((name) => name === raw.scheme);
   const kid = typeof raw.kid === 'string' && raw.kid ? raw.kid : undefined;
   const key = typeof raw.key === 'string' && raw.key ? raw.key : undefined;
+  const clearKeys = readStringMap(raw.clearKeys);
   const licenseUrl =
     typeof raw.licenseUrl === 'string' && raw.licenseUrl ? raw.licenseUrl : undefined;
   const uuid = typeof raw.uuid === 'string' && raw.uuid ? raw.uuid : undefined;
+  const serverCertificate =
+    typeof raw.serverCertificate === 'string' && raw.serverCertificate ? raw.serverCertificate : undefined;
 
-  if (!scheme && !kid && !key && !licenseUrl && !uuid) return undefined;
+  if (!scheme && !kid && !key && !clearKeys && !licenseUrl && !uuid) return undefined;
 
   return {
     scheme: scheme ?? 'unknown',
     uuid,
     kid,
     key,
+    clearKeys,
     keyType: typeof raw.keyType === 'string' ? raw.keyType : undefined,
     licenseUrl,
     keyRequestParameters: readStringMap(raw.keyRequestParameters),
+    serverCertificate,
   };
 }
 
@@ -217,5 +222,6 @@ export function drmFromProvider(drm: ProviderDrm | undefined): DrmConfiguration 
     clearKeys: clearKeys ?? undefined,
     licenseUrl: drm.licenseUrl,
     licenseHeaders: drm.keyRequestParameters,
+    serverCertificate: drm.serverCertificate,
   };
 }

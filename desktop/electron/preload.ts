@@ -5,6 +5,7 @@ import type { LogLevel } from './logging/logger';
 import type {
   ProviderCatalog,
   ProviderCatalogPage,
+  ProviderDrm,
   SearchHistoryEntry,
   SearchOptions,
   SearchResponse,
@@ -196,6 +197,7 @@ import type {
   MpvOpenRequest,
   MpvViewport,
   MpvSnapshot,
+  PictureAndSoundSettings,
 } from '../src/types/mpv';
 
 /**
@@ -994,6 +996,10 @@ export interface CloudStreamElectronAPI {
   setNativeEnginePolicy: (
     policy: 'off' | 'auto' | 'aggressive'
   ) => Promise<Envelope & { policy?: string }>;
+  getPictureAndSound: () => Promise<Envelope & { settings: PictureAndSoundSettings }>;
+  setPictureAndSound: (
+    patch: Partial<PictureAndSoundSettings>
+  ) => Promise<Envelope & { settings: PictureAndSoundSettings }>;
   /** Fetches mpv. Not part of `setupAllBinaries` — it is the biggest download. */
   setupMpv: () => Promise<Envelope & { status: MpvEngineStatus }>;
 
@@ -1303,8 +1309,16 @@ export interface CloudStreamElectronAPI {
    * through `media:prepare` like any other source and is classified before
    * anything is attached to it.
    */
-  /** Also the subtitles found beside the file, as WebVTT. */
-  getPlayableDownloadUrl: (filePath: string) => Promise<Envelope & { url?: string; subtitles?: Array<{ name: string; vtt: string }> }>;
+  /** Also the subtitles found beside the file (text as WebVTT, bitmap as session token), plus playlist metadata. */
+  getPlayableDownloadUrl: (filePath: string) => Promise<
+    Envelope & {
+      url?: string;
+      subtitles?: Array<{ name: string; vtt?: string; url?: string; bitmap?: boolean }>;
+      title?: string;
+      startSeconds?: number;
+      drm?: ProviderDrm;
+    }
+  >;
   revealInFolder: (filePath?: string) => Promise<void>;
   onDownloadProgress: (callback: (tasks: DownloadTask[]) => void) => () => void;
 
@@ -2588,6 +2602,8 @@ const api: CloudStreamElectronAPI = {
   onMpvAction: (callback) => subscribe('mpv:action', callback),
   getNativeEnginePolicy: () => ipcRenderer.invoke('mpv:getPolicy'),
   setNativeEnginePolicy: (policy) => ipcRenderer.invoke('mpv:setPolicy', policy),
+  getPictureAndSound: () => ipcRenderer.invoke('mpv:getPictureAndSound'),
+  setPictureAndSound: (patch) => ipcRenderer.invoke('mpv:setPictureAndSound', patch),
   setupMpv: () => ipcRenderer.invoke('binary:setupMpv'),
 
   getSourceCacheStats: () => ipcRenderer.invoke('sources:getCacheStats'),

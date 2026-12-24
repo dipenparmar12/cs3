@@ -36,7 +36,8 @@ startup.watch();
  */
 const endServiceGraph = startup.span('constructServices');
 
-import { app, BrowserWindow, ipcMain, dialog, Menu, nativeTheme, net, powerMonitor, screen, session, shell } from 'electron';
+import * as electronNs from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeTheme, net, powerMonitor, powerSaveBlocker, screen, session, shell } from 'electron';
 import { byteStringHeaders, isElectronHeaderByteStringError } from './util/headerBytes.ts';
 import { isClosedTorrentPeerError } from './torrent/closedPeer.ts';
 import { SMOKE_LAUNCH_KEY, prepareSmokeTest, runSmokeTest, smokeTestRequested } from './smokeTest.ts';
@@ -261,9 +262,13 @@ import { describeError } from '../src/utils/errors.ts';
 import { asSourceVerdict } from '../src/utils/sourceVerdict.ts';
 import type { TitleInteractionQuery } from '../src/types/interactions';
 import { SHARE_SCHEME } from '../src/utils/shareLink.ts';
-import { AUDIO_EXTENSIONS, VIDEO_CONTAINER_EXTENSIONS } from '../src/utils/mediaContainers.ts';
+import { AUDIO_EXTENSIONS, PLAYLIST_EXTENSIONS, VIDEO_CONTAINER_EXTENSIONS, isPlaylistFile } from '../src/utils/mediaContainers.ts';
 import { openableFromArgv } from './util/launchArgument.ts';
 import { readCompanions } from './subtitles/companionReader.ts';
+import { parsePlaylist } from './media/playlistParser.ts';
+import { DrmRuntime, type EcsComponentsApi } from './media/drmRuntime.ts';
+import { normalizePictureAndSound } from './media/mpvMediaProfile.ts';
+import { DEFAULT_PICTURE_AND_SOUND, type PictureAndSoundSettings } from '../src/types/mpv.ts';
 import { registerWindowsPlayer, WINDOWS_PLAYER_NAME } from './windowsPlayer.ts';
 import { subtitleMpvProperties, subtitleStyleFromPreferences } from '../src/utils/subtitleStyle.ts';
 import { clampSubtitleLift, clampSubtitleX } from '../src/utils/subtitlePlacement.ts';
@@ -1291,10 +1296,39 @@ function watchSurfacePointer(): void {
   surfacePointer.unref();
 }
 
+const PICTURE_AND_SOUND_KEY = 'mpv_picture_and_sound';
+function storedPictureAndSound(): PictureAndSoundSettings {
+  return normalizePictureAndSound(datastore.getObject(PICTURE_AND_SOUND_KEY, DEFAULT_PICTURE_AND_SOUND));
+}
+
+const drmRuntime = new DrmRuntime(
+  () => (electronNs as unknown as { components?: EcsComponentsApi }).components ?? null
+);
+
+let mpvSleepBlockerId: number | null = null;
+function syncMpvSleepBlocker(playing: boolean): void {
+  if (playing) {
+    if (mpvSleepBlockerId === null || !powerSaveBlocker.isStarted(mpvSleepBlockerId)) {
+      mpvSleepBlockerId = powerSaveBlocker.start('prevent-display-sleep');
+    }
+  } else if (mpvSleepBlockerId !== null) {
+    if (powerSaveBlocker.isStarted(mpvSleepBlockerId)) {
+      powerSaveBlocker.stop(mpvSleepBlockerId);
+    }
+    mpvSleepBlockerId = null;
+  }
+}
+
+/** Verified local bitmap subtitle sidecars (`.idx`/`.sup`) minted for this session. */
+const localSubtitleTokens = new Map<string, string>();
+const LOCAL_SUBTITLE_PREFIX = 'cs3-local-sub:';
+
 const mpvEngine = new MpvEngine({
   resolveBinary: (name) => binaryDownloader.resolveBinary(name),
   getSubtitleStyle: () => getStoredMpvSubtitleProperties(),
+  getPictureAndSound: () => storedPictureAndSound(),
   onUpdate: (snapshot) => {
+    syncMpvSleepBlocker(snapshot.state === 'playing');
     mainWindow?.webContents.send('mpv:update', snapshot);
     mainWindow?.webContents.send('external:update', mpvToExternalSnapshot(snapshot));
   },
@@ -1859,10 +1893,9 @@ async function openLocalMediaDialog(): Promise<void> {
     properties: ['openFile'],
     filters: [
       {
-        // Both in one filter, because "open" is one gesture. The renderer sends
-        // each to the handler its extension names, and each verifies.
-        name: 'Video, audio and torrents',
-        extensions: [...VIDEO_CONTAINER_EXTENSIONS, ...AUDIO_EXTENSIONS, 'torrent'],
+        // Video, audio, playlists/manifests and torrents in one filter, because "open" is one gesture.
+        name: 'Video, audio, playlists and torrents',
+        extensions: [...VIDEO_CONTAINER_EXTENSIONS, ...AUDIO_EXTENSIONS, ...PLAYLIST_EXTENSIONS, 'torrent'],
       },
       { name: 'Torrent', extensions: ['torrent'] },
       { name: 'All files', extensions: ['*'] },
@@ -2472,6 +2505,8 @@ app.whenReady().then(async () => {
    */
   setHttpFetch((input, init) => resilientFetch.fetch(input, init));
   network.apply();
+  // Non-blocking warmup for castLabs ECS Widevine CDM when running under ECS.
+  void drmRuntime.ensureReady();
 
   /**
    * Response headers `net.fetch` can survive. A non-Latin-1 header value — a
@@ -2973,6 +3008,7 @@ app.on('before-quit', async (event) => {
   if (quitting) return;
   quitting = true;
   event.preventDefault();
+  syncMpvSleepBlocker(false);
   privacyMode.shutdown();
 
   /**
@@ -5369,6 +5405,9 @@ ipcMain.handle('media:prepare', async (event, request: PlaybackStreamRequest, id
       preparations.set(key, controller);
       sender.once('destroyed', cancel);
     }
+    if (request?.drm?.scheme === 'widevine') {
+      await drmRuntime.ensureReady();
+    }
     return await playbackEngine.prepare(request, controller.signal);
   } catch (error) {
     return { ...fail(error), playbackUrl: '', sessionId: '', subtitles: [] };
@@ -5482,7 +5521,20 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
       console.warn('[mpv] Could not create the in-app video surface:', error);
     }
   }
-  const result = await mpvEngine.open(request, handle);
+  const externalAudioTracks = request.externalAudioTracks
+    ? await Promise.all(
+        request.externalAudioTracks.map(async (ext) => ({
+          ...ext,
+          url: /^https?:\/\//i.test(ext.url)
+            ? await contentService.getProxy().wrap(ext.url, request.headers ?? {})
+            : ext.url,
+        }))
+      )
+    : undefined;
+  const result = await mpvEngine.open(
+    externalAudioTracks ? { ...request, externalAudioTracks } : request,
+    handle
+  );
   if (revision === surfaceRevision && result.embedded) surfaceSession = result.sessionId;
   if (!result.ok) {
     diagnostics.record({
@@ -5517,7 +5569,13 @@ ipcMain.handle('mpv:setSubtitleTrack', async (_, id: number | null) =>
 );
 ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, language?: string, select?: boolean) => {
   let target = url;
-  if (url && (url.startsWith('WEBVTT') || url.includes('-->'))) {
+  if (url && url.startsWith(LOCAL_SUBTITLE_PREFIX)) {
+    const resolved = localSubtitleTokens.get(url);
+    if (!resolved) {
+      return { ok: false, error: 'That local subtitle file is no longer registered for this session.' };
+    }
+    target = resolved;
+  } else if (url && (url.startsWith('WEBVTT') || url.includes('-->'))) {
     try {
       // This launch's temp directory: removed on quit, swept after a crash.
       const tempPath = storage.tempFile('mpv-subtitle', 'vtt');
@@ -5821,6 +5879,18 @@ ipcMain.handle('mpv:setPolicy', async (_, policy: NativeEngineCapability['policy
    */
   playbackEngine.invalidateCapabilityCache();
   return { ok: true, policy };
+});
+
+ipcMain.handle('mpv:getPictureAndSound', async () => ({
+  ok: true,
+  settings: storedPictureAndSound(),
+}));
+
+ipcMain.handle('mpv:setPictureAndSound', async (_, patch: Partial<PictureAndSoundSettings>) => {
+  const next = normalizePictureAndSound({ ...storedPictureAndSound(), ...(patch ?? {}) });
+  datastore.setObject(PICTURE_AND_SOUND_KEY, next);
+  await mpvEngine.setPictureAndSound(next);
+  return { ok: true, settings: next };
 });
 
 /**
@@ -6735,11 +6805,63 @@ ipcMain.handle('download:getPlayableUrl', async (_, filePath: string) => {
     }
     // Read here, not at module scope: it is a datastore lookup (§12).
     contentService.getProxy().addAllowedDirectory(storage.downloadsDir());
-    const [url, subtitles] = await Promise.all([
+
+    const mapCompanions = (list: Awaited<ReturnType<typeof readCompanions>>) =>
+      list.map((sub) => {
+        if (sub.filePath) {
+          const token = `${LOCAL_SUBTITLE_PREFIX}${crypto.randomUUID()}`;
+          localSubtitleTokens.set(token, sub.filePath);
+          return { name: sub.name, url: token, bitmap: true };
+        }
+        return { name: sub.name, ...(sub.vtt ? { vtt: sub.vtt } : {}) };
+      });
+
+    if (isPlaylistFile(filePath)) {
+      const stat = await fs.promises.stat(filePath);
+      if (stat.size <= 4 * 1024 * 1024) {
+        const content = await fs.promises.readFile(filePath, 'utf8');
+        const parsed = parsePlaylist(content, filePath);
+        if (parsed.kind === 'playlist') {
+          if (parsed.entries.length === 0) {
+            return { ok: false, error: 'This playlist has no playable tracks or streams.' };
+          }
+          const entry = parsed.entries[0];
+          if (/^[a-z][a-z0-9+.-]*:\/\//i.test(entry.target)) {
+            const url = /^https?:\/\//i.test(entry.target)
+              ? await contentService.getProxy().wrap(entry.target, entry.headers ?? {})
+              : entry.target;
+            return {
+              ok: true,
+              url,
+              subtitles: [],
+              title: entry.title ?? parsed.title,
+              startSeconds: entry.startSeconds,
+              drm: entry.drm,
+            };
+          }
+          if (!fs.existsSync(entry.target)) {
+            return { ok: false, error: `The file named by this playlist could not be found: ${path.basename(entry.target)}` };
+          }
+          const [url, companions] = await Promise.all([
+            contentService.serveLocalFile(entry.target),
+            readCompanions(entry.target, mediaTranscoder.resolveFfmpeg()),
+          ]);
+          return {
+            ok: true,
+            url,
+            subtitles: mapCompanions(companions),
+            title: entry.title ?? parsed.title,
+            startSeconds: entry.startSeconds,
+          };
+        }
+      }
+    }
+
+    const [url, companions] = await Promise.all([
       contentService.serveLocalFile(filePath),
       readCompanions(filePath, mediaTranscoder.resolveFfmpeg()),
     ]);
-    return { ok: true, url, subtitles };
+    return { ok: true, url, subtitles: mapCompanions(companions) };
   } catch (error) {
     logger.warn('download', 'local_playback_failed', { error: String(error) });
     if (downloadService.getTasks().some(task => task.targetFilePath === filePath && task.state === DownloadState.Completed)) {
