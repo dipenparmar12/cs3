@@ -224,6 +224,28 @@ SOURCES['linux-arm64'] = {
   },
 };
 
+/* Windows on ARM: native aarch64 mpv + BtbN/Gyan FFmpeg (x64 fallback on Windows 11 Prism). */
+SOURCES['win32-arm64'] = {
+  ffmpeg: {
+    ...SOURCES['win32-x64'].ffmpeg,
+    mirrors: [
+      'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-winarm64-gpl.zip',
+      ...SOURCES['win32-x64'].ffmpeg.mirrors,
+    ],
+  },
+  mpv: {
+    ...SOURCES['win32-x64'].mpv,
+    mirrors: [
+      {
+        githubRelease: 'mpv-player/mpv',
+        assetPattern: /^mpv-v[\d.]+-aarch64-w64-mingw32-full\.zip$/i,
+        proxyPrefix: 'https://ghproxy.net/',
+      },
+      ...SOURCES['win32-x64'].mpv.mirrors,
+    ],
+  },
+};
+
 const key = `${platformArg}-${archArg}`;
 const plan = SOURCES[key];
 if (!plan) {
@@ -616,6 +638,11 @@ async function stage(name, component) {
  * on the JVM side, and the jlink module list is the precedent — a bundle that
  * builds is not a bundle that runs.
  */
+const REQUIRED_FFMPEG_DECODERS = [
+  'h264', 'hevc', 'aac', 'ac3', 'eac3', 'dca', 'truehd', 'flac', 'opus', 'subrip', 'ass', 'pgssub', 'dvdsub',
+];
+const REQUIRED_FFMPEG_FILTERS = ['zscale', 'bwdif'];
+
 function verify(entries) {
   const versionFlag = { 'mpv.exe': '--version', mpv: '--version' };
   let ok = true;
@@ -626,6 +653,37 @@ function verify(entries) {
     try {
       const out = execFileSync(binary, [flag], { encoding: 'utf8', timeout: 20_000, windowsHide: true });
       log(`verified ${target}: ${out.split('\n')[0].trim()}`);
+
+      // GPL-3.0 redistribution guard + P0 format parity gate on packaged FFmpeg.
+      if (target === 'ffmpeg' || target === 'ffmpeg.exe') {
+        if (/--enable-nonfree\b/i.test(out)) {
+          ok = false;
+          console.error(`  FAILED  ${target} was compiled with --enable-nonfree and cannot be redistributed.`);
+        }
+        const decodersOut = execFileSync(binary, ['-hide_banner', '-decoders'], {
+          encoding: 'utf8',
+          timeout: 20_000,
+          windowsHide: true,
+        });
+        const filtersOut = execFileSync(binary, ['-hide_banner', '-filters'], {
+          encoding: 'utf8',
+          timeout: 20_000,
+          windowsHide: true,
+        });
+        const missingDecoders = REQUIRED_FFMPEG_DECODERS.filter(
+          (name) => !new RegExp(`\\s${name}\\s`, 'm').test(decodersOut)
+        );
+        const missingFilters = REQUIRED_FFMPEG_FILTERS.filter(
+          (name) => !new RegExp(`\\s${name}\\s`, 'm').test(filtersOut)
+        );
+        if (missingDecoders.length > 0 || missingFilters.length > 0) {
+          ok = false;
+          console.error(
+            `  FAILED  ${target} is missing required P0 capabilities: ` +
+              [...missingDecoders.map((d) => `decoder:${d}`), ...missingFilters.map((f) => `filter:${f}`)].join(', ')
+          );
+        }
+      }
     } catch (error) {
       ok = false;
       console.error(`  FAILED  ${target} did not run: ${error instanceof Error ? error.message : error}`);
