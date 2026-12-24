@@ -269,15 +269,27 @@ function asksAbout(inventory: ToolInventory, kind: RequirementKind): boolean {
   return true;
 }
 
+/** True when `version` starts with major.minor >= `minMajor.minMinor` (e.g. `9.1-essentials` >= 7.1). */
+function versionAtLeast(version: string | null, minMajor: number, minMinor: number): boolean {
+  if (!version) return false;
+  const match = /^v?(\d+)\.(\d+)/i.exec(version.trim());
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major > minMajor || (major === minMajor && minor >= minMinor);
+}
+
 /**
  * One catalogue row's verdict for this machine. Pure.
  *
  * The order is the argument:
- *  1. No pipeline in CS3 → `not-integrated`, whatever the tools carry.
- *  2. A requirement no tool answered about → `unknown` (never `missing`: an
+ *  1. Live EME key-system capability measured in the renderer (`widevine`,
+ *     `playready`, `clearkey`) upgrades a runtime-dependent DRM row to `ready`.
+ *  2. No pipeline in CS3 → `not-integrated`, whatever the tools carry.
+ *  3. A requirement no tool answered about → `unknown` (never `missing`: an
  *     absent ffmpeg is a setup problem, not a missing decoder).
- *  3. Asked and absent everywhere → `missing`.
- *  4. Otherwise the route decides: `routed` → `ready`, else as named.
+ *  4. Asked and absent everywhere → `missing`.
+ *  5. Otherwise the route decides: `routed` → `ready`, else as named.
  */
 export function decideFormat(
   entry: FormatCatalogEntry,
@@ -298,9 +310,30 @@ export function decideFormat(
     }
   }
 
+  const emeReady = Boolean(entry.emeScheme && renderer?.eme?.[entry.emeScheme] === true);
+  if (emeReady && entry.emeScheme) {
+    foundIn.push(`eme:${entry.emeScheme}`);
+  }
+
+  // FFmpeg 7.1+ added a native LGPL USAC/xHE-AAC decoder inside `aac`.
+  const nativeUsacReady =
+    entry.id === 'usac' &&
+    inventories.some(
+      (inv) =>
+        inv.tool === 'ffmpeg' &&
+        inv.complete &&
+        inv.decoders.includes('aac') &&
+        versionAtLeast(inv.version, 7, 1)
+    );
+  if (nativeUsacReady) {
+    foundIn.push('ffmpeg:aac(usac)');
+  }
+
   const required = (entry.requires ?? []).length > 0;
   let status: FormatStatus;
-  if (entry.route === 'not-integrated') {
+  if (emeReady || nativeUsacReady) {
+    status = 'ready';
+  } else if (entry.route === 'not-integrated') {
     status = 'not-integrated';
   } else if (required && !anyAsked) {
     status = 'unknown';

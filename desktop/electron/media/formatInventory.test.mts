@@ -177,9 +177,26 @@ test('an incomplete inventory is not asked, so a timeout is not a missing decode
   assert.equal(decideFormat(entry('hevc'), [timedOut], null).status, 'unknown');
 });
 
-test('not-integrated outranks a present decoder', () => {
+test('not-integrated outranks a present decoder, unless live EME CDM support is measured on this machine', () => {
   assert.equal(decideFormat(entry('bluray'), [ffmpeg61], null).status, 'not-integrated');
   assert.equal(decideFormat(entry('widevine'), [ffmpeg61, mpv037], null).status, 'not-integrated');
+  assert.equal(decideFormat(entry('widevine'), [ffmpeg61, mpv037], { video: {}, eme: { widevine: false } }).status, 'not-integrated');
+
+  const ecsWidevine = decideFormat(entry('widevine'), [ffmpeg61, mpv037], { video: {}, eme: { widevine: true } });
+  assert.equal(ecsWidevine.status, 'ready');
+  assert.deepEqual(ecsWidevine.foundIn, ['eme:widevine']);
+
+  const winPlayReady = decideFormat(entry('playready'), [ffmpeg61, mpv037], { video: {}, eme: { playready: true } });
+  assert.equal(winPlayReady.status, 'ready');
+  assert.deepEqual(winPlayReady.foundIn, ['eme:playready']);
+});
+
+test('FFmpeg 7.1+ upgrades native USAC / xHE-AAC support to ready while 6.1 stays unverified', () => {
+  assert.equal(decideFormat(entry('usac'), [ffmpeg61, mpv037], null).status, 'unverified');
+  const ffmpeg91: ToolInventory = { ...ffmpeg61, version: '9.1-essentials_build' };
+  const usac = decideFormat(entry('usac'), [ffmpeg91, mpv037], null);
+  assert.equal(usac.status, 'ready');
+  assert.deepEqual(usac.foundIn, ['ffmpeg:aac(usac)']);
 });
 
 test('a protocol found only through mpv still counts', () => {

@@ -1,4 +1,4 @@
-import type { FormatCategory, FormatPriority } from '../../src/types/media.ts';
+import type { DrmType, FormatCategory, FormatPriority } from '../../src/types/media.ts';
 
 /**
  * Every media format CS3 is expected to meet, and what each one needs.
@@ -50,6 +50,8 @@ export interface FormatCatalogEntry {
   browserCodec?: string;
   /** The codec name mpv's `--hwdec=help` lists hardware decoders under. */
   hwdecCodec?: string;
+  /** EME DRM key system probed by the renderer (`widevine`, `playready`, `clearkey`). */
+  emeScheme?: DrmType;
   engines: string[];
   route: FormatRoute;
   dependsOn?: string;
@@ -84,6 +86,7 @@ export const FORMAT_CATALOG: readonly FormatCatalogEntry[] = [
   { id: 'mxf', category: 'container', label: 'MXF', requires: demuxer('mxf'), engines: MPV, route: 'routed', priority: 'P1' },
   { id: 'nut', category: 'container', label: 'NUT', requires: demuxer('nut'), engines: MPV, route: 'routed', priority: 'P1' },
   { id: 'divx', category: 'container', label: 'DivX (.divx)', requires: demuxer('avi'), engines: MPV, route: 'routed', priority: 'P1' },
+  { id: 'playlists', category: 'container', label: 'Playlists (M3U / PLS / XSPF / ASX / CUE)', engines: ['Playlist parser', 'mpv'], route: 'routed', priority: 'P1' },
   { id: 'dvd', category: 'container', label: 'DVD ISO / VIDEO_TS', engines: MPV, route: 'not-integrated', priority: 'P2', note: 'Needs disc menu navigation, which CS3 does not have.' },
   { id: 'bluray', category: 'container', label: 'Blu-ray ISO / BDMV', requires: protocol('bluray'), engines: MPV, route: 'not-integrated', priority: 'P2', note: 'Needs disc navigation, which CS3 does not have.' },
   { id: 'swf', category: 'container', label: 'SWF (Flash)', engines: [], route: 'not-integrated', note: 'No Flash runtime.' },
@@ -156,8 +159,8 @@ export const FORMAT_CATALOG: readonly FormatCatalogEntry[] = [
   { id: 'microdvd', category: 'subtitle', label: 'MicroDVD', requires: decoder('microdvd'), engines: CHROMIUM_MPV, route: 'routed', note: 'Read from a file beside the film.' },
   { id: 'mpl2', category: 'subtitle', label: 'MPL2', requires: decoder('mpl2'), engines: CHROMIUM_MPV, route: 'routed', note: 'Read from a file beside the film.' },
   { id: 'sami', category: 'subtitle', label: 'SAMI / SMI', requires: decoder('sami'), engines: CHROMIUM_MPV, route: 'routed', note: 'Read from a file beside the film.' },
-  { id: 'ttml', category: 'subtitle', label: 'TTML / DFXP / IMSC1', engines: ['Shaka'], route: 'conditional', dependsOn: 'Only inside DASH, through Shaka' },
-  { id: 'cea608', category: 'subtitle', label: 'CEA-608 / CEA-708 captions', requires: decoder('cc_dec'), engines: ['hls.js', 'mpv'], route: 'unverified', priority: 'P1' },
+  { id: 'ttml', category: 'subtitle', label: 'TTML / DFXP / IMSC1', engines: ['Chromium (converted)', 'Shaka', 'hls.js', 'mpv'], route: 'routed', note: 'Standalone and sidecar files convert to WebVTT; DASH and HLS render natively.' },
+  { id: 'cea608', category: 'subtitle', label: 'CEA-608 / CEA-708 captions', requires: decoder('cc_dec'), engines: ['hls.js', 'Shaka', 'mpv'], route: 'routed', priority: 'P1' },
   { id: 'teletext', category: 'subtitle', label: 'Teletext subtitles', requires: decoder('libzvbi_teletextdec'), engines: MPV, route: 'unverified' },
   { id: 'lrc', category: 'subtitle', label: 'LRC lyrics', requires: demuxer('lrc'), engines: CHROMIUM_MPV, route: 'routed', note: 'Read from a file beside the film.' },
 
@@ -168,8 +171,8 @@ export const FORMAT_CATALOG: readonly FormatCatalogEntry[] = [
   { id: 'torrent', category: 'protocol', label: 'Torrent / Magnet', engines: ['WebTorrent'], route: 'routed' },
   { id: 'local', category: 'protocol', label: 'Local files', requires: protocol('file'), engines: ['Media proxy'], route: 'routed' },
   { id: 'hls-fmp4', category: 'protocol', label: 'HLS fMP4 / CMAF', engines: ['hls.js', 'mpv'], route: 'routed' },
-  { id: 'll-hls', category: 'protocol', label: 'Low-Latency HLS', engines: ['hls.js'], route: 'unverified', priority: 'P1' },
-  { id: 'll-dash', category: 'protocol', label: 'Low-Latency DASH', engines: ['Shaka'], route: 'unverified', priority: 'P1' },
+  { id: 'll-hls', category: 'protocol', label: 'Low-Latency HLS', engines: ['hls.js', 'mpv'], route: 'routed', priority: 'P1' },
+  { id: 'll-dash', category: 'protocol', label: 'Low-Latency DASH', engines: ['Shaka'], route: 'routed', priority: 'P1' },
   { id: 'rtsp', category: 'protocol', label: 'RTSP', requires: [...protocol('rtsp'), ...demuxer('rtsp')], engines: MPV, route: 'routed' },
   { id: 'rtmp', category: 'protocol', label: 'RTMP / RTMPS', requires: protocol('rtmps', 'rtmp'), engines: MPV, route: 'routed', note: 'Played over RTMP; RTMPS not tried.' },
   { id: 'rtp', category: 'protocol', label: 'RTP / SRTP', requires: protocol('rtp', 'srtp'), engines: MPV, route: 'unverified', priority: 'P1' },
@@ -208,10 +211,10 @@ export const FORMAT_CATALOG: readonly FormatCatalogEntry[] = [
   { id: 'clear', category: 'protection', label: 'Unencrypted media', engines: ['All engines'], route: 'routed' },
   { id: 'hls-aes', category: 'protection', label: 'HLS AES-128', engines: ['hls.js'], route: 'conditional', dependsOn: 'A reachable key' },
   { id: 'hls-sample-aes', category: 'protection', label: 'HLS SAMPLE-AES', engines: ['hls.js'], route: 'unverified' },
-  { id: 'clearkey', category: 'protection', label: 'ClearKey', engines: ['Chromium EME', 'FFmpeg (progressive only)'], route: 'routed' },
-  { id: 'cenc', category: 'protection', label: 'CENC / CBCS', engines: ['Chromium EME'], route: 'conditional', dependsOn: 'A key system CS3 has; today that is ClearKey' },
-  { id: 'widevine', category: 'protection', label: 'Widevine (L3 and L1)', engines: [], route: 'not-integrated', priority: 'P3', note: 'Needs a licensed content decryption module.' },
-  { id: 'playready', category: 'protection', label: 'Microsoft PlayReady', engines: [], route: 'not-integrated', priority: 'P3', note: 'Needs a licensed integration.' },
+  { id: 'clearkey', category: 'protection', label: 'ClearKey', emeScheme: 'clearkey', engines: ['Chromium EME', 'Shaka', 'FFmpeg (progressive only)'], route: 'routed' },
+  { id: 'cenc', category: 'protection', label: 'CENC / CBCS (CMAF Multi-DRM)', engines: ['Shaka', 'Chromium EME'], route: 'conditional', dependsOn: 'Active EME key systems on this machine (ClearKey today; Widevine/PlayReady when CDM is present)' },
+  { id: 'widevine', category: 'protection', label: 'Widevine CDM (L3 and L1)', emeScheme: 'widevine', engines: ['Shaka', 'Chromium EME'], route: 'not-integrated', priority: 'P1', note: 'Ready automatically when running under a Widevine-capable runtime (castLabs ECS); absent in stock Electron.' },
+  { id: 'playready', category: 'protection', label: 'Microsoft PlayReady (SL2000 / SL3000)', emeScheme: 'playready', engines: ['Shaka', 'Chromium EME'], route: 'not-integrated', priority: 'P1', note: 'Ready automatically when Windows PlayReady EME CDM is available; absent in stock Electron.' },
   { id: 'fairplay', category: 'protection', label: 'Apple FairPlay', engines: [], route: 'not-integrated', priority: 'P3' },
   { id: 'other-drm', category: 'protection', label: 'Marlin, Adobe Access and other DRM', engines: [], route: 'not-integrated', priority: 'P3' },
   { id: 'disc-drm', category: 'protection', label: 'Blu-ray AACS / BD+, DVD CSS', engines: [], route: 'not-integrated' },

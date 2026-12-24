@@ -55,6 +55,8 @@ const base: MpvSnapshot = {
   subtitleTracks: [],
   selectedAudioId: 1,
   selectedSubtitleId: null,
+  chapters: [{ index: 0, title: 'Opening', timeSeconds: 0 }],
+  streamTitle: 'Artist - Track 1',
   error: null,
   startupLatencyMs: 900,
 };
@@ -214,6 +216,8 @@ test('every field of the snapshot is accounted for', () => {
     subtitleTracks: [track(9, true)],
     selectedAudioId: 99,
     selectedSubtitleId: 99,
+    chapters: [{ index: 0, title: 'Credits', timeSeconds: 5000 }],
+    streamTitle: 'Artist - Track 2',
     error: 'other',
   };
 

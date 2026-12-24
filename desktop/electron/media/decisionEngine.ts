@@ -1057,6 +1057,21 @@ export function shouldRouteToNativeEngine(
   if ((metadata.video?.height ?? 0) > ABOVE_UHD_HEIGHT) return true;
 
   /**
+   * Bitmap subtitles (PGS, VobSub, DVB) cannot be converted to WebVTT: the
+   * browser path lists and drops them. When every subtitle in the container is
+   * bitmap — or a bitmap track is flagged default/forced — routing to mpv is
+   * the only way the viewer sees subtitles at all.
+   */
+  if (
+    metadata.subtitles.length > 0 &&
+    metadata.subtitles.some((sub) => sub.isBitmap) &&
+    (!metadata.subtitles.some((sub) => !sub.isBitmap) ||
+      metadata.subtitles.some((sub) => sub.isBitmap && (sub.isDefault || sub.isForced)))
+  ) {
+    return true;
+  }
+
+  /**
    * The plan names the track it selected; asking about any other one would
    * reason about audio nobody is going to hear.
    */

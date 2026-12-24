@@ -3,17 +3,25 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
-import type {
-  MpvCommandResult,
-  MpvEngineStatus,
-  MpvOpenRequest,
-  MpvSnapshot,
-  MpvTrack,
-} from '../../src/types/mpv';
+import {
+  DEFAULT_PICTURE_AND_SOUND,
+  type MpvChapter,
+  type MpvCommandResult,
+  type MpvEngineStatus,
+  type MpvOpenRequest,
+  type MpvSnapshot,
+  type MpvTrack,
+  type PictureAndSoundSettings,
+} from '../../src/types/mpv.ts';
 import { AspectRatioMode } from '../../src/types/player.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { COALESCE_MS, isSignificantChange } from './mpvEmitPolicy.ts';
+import {
+  normalizePictureAndSound,
+  pictureAndSoundArgs,
+  pictureAndSoundProperties,
+} from './mpvMediaProfile.ts';
 import { appStorage } from '../storage/appStorage.ts';
 import { MPV_DEFAULT_AUDIO, audioAtLaunch, rememberObserved, rememberRequested, type MpvAudio } from './mpvAudioState.ts';
 
@@ -87,6 +95,8 @@ const OBSERVED = [
   'estimated-vf-fps',
   'frame-drop-count',
   'media-title',
+  'chapter-list',
+  'metadata/by-key/icy-title',
   'fullscreen',
 ] as const;
 
@@ -219,6 +229,8 @@ export interface MpvEngineDeps {
   resolveBinary: (name: string) => string | null;
   /** Current or default subtitle style properties to apply to the engine. */
   getSubtitleStyle?: () => Record<string, unknown>;
+  /** Current or default Picture & Sound profile (HDR, hwdec, passthrough, deinterlace). */
+  getPictureAndSound?: () => PictureAndSoundSettings;
   /** Snapshots are pushed here; `main.ts` forwards them to the renderer. */
   onUpdate: (snapshot: MpvSnapshot) => void;
   /**
@@ -265,6 +277,7 @@ export class MpvEngine {
    */
   private audio: MpvAudio = { ...MPV_DEFAULT_AUDIO };
   private currentSubtitleProperties: Record<string, unknown> | null = null;
+  private currentPictureAndSound: PictureAndSoundSettings | null = null;
   private state: MpvSnapshot['state'] = 'idle';
   private lastLoggedState: MpvSnapshot['state'] | null = null;
   private lastError: string | null = null;
@@ -482,6 +495,19 @@ export class MpvEngine {
     if (!result.ok) {
       this.fail(result.error ?? 'The native engine refused the stream.');
       return result;
+    }
+
+    if (request.externalAudioTracks && request.externalAudioTracks.length > 0) {
+      for (const [index, ext] of request.externalAudioTracks.entries()) {
+        if (!ext?.url) continue;
+        await this.command([
+          'audio-add',
+          ext.url,
+          index === 0 ? 'select' : 'auto',
+          ext.title ?? `Audio ${index + 1}`,
+          ext.language ?? '',
+        ]);
+      }
     }
 
     this.emit();
@@ -705,9 +731,8 @@ export class MpvEngine {
        */
       '--ytdl=no',
       '--load-scripts=no',
-      /** The whole reason for this engine. `auto-safe` falls back on its own. */
-      '--hwdec=auto-safe',
       `--vo=${videoOutput}`,
+      ...pictureAndSoundArgs(this.effectivePictureAndSound(), process.platform, videoOutput),
       /**
        * A network stream is not a local file: with no demuxer cache mpv re-reads
        * over HTTP on every seek and stutters on any jitter.
@@ -1162,6 +1187,35 @@ export class MpvEngine {
     return { audio, subtitles, video };
   }
 
+  private chapters(): MpvChapter[] | undefined {
+    const raw = this.properties.get('chapter-list');
+    if (!Array.isArray(raw) || raw.length === 0) return undefined;
+    const list: MpvChapter[] = [];
+    for (const [index, entry] of (raw as Array<Record<string, unknown>>).entries()) {
+      const time = Number(entry?.time);
+      if (!Number.isFinite(time) || time < 0) continue;
+      const title =
+        typeof entry?.title === 'string' && entry.title.trim()
+          ? entry.title.trim()
+          : `Chapter ${index + 1}`;
+      list.push({ index, title, timeSeconds: time });
+    }
+    return list.length > 0 ? list : undefined;
+  }
+
+  private icyStreamTitle(): string | undefined {
+    const raw = this.properties.get('metadata/by-key/icy-title');
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+
+  private effectivePictureAndSound(): PictureAndSoundSettings {
+    return normalizePictureAndSound(
+      this.currentPictureAndSound ?? this.deps.getPictureAndSound?.() ?? DEFAULT_PICTURE_AND_SOUND
+    );
+  }
+
   public snapshot(): MpvSnapshot {
     const { audio, subtitles, video } = this.tracks();
     const params = this.properties.get('video-params') as Record<string, unknown> | undefined;
@@ -1234,6 +1288,9 @@ export class MpvEngine {
         typeof this.properties.get('sid') === 'number'
           ? (this.properties.get('sid') as number)
           : null,
+
+      ...(this.chapters() ? { chapters: this.chapters() } : {}),
+      ...(this.icyStreamTitle() ? { streamTitle: this.icyStreamTitle() } : {}),
 
       error: this.state === 'error' ? this.lastError : null,
       startupLatencyMs: this.startedAt ? Date.now() - this.startedAt : 0,
@@ -1435,6 +1492,38 @@ export class MpvEngine {
 
   public setSubtitleTrack(id: number | null): Promise<MpvCommandResult> {
     return this.command(['set_property', 'sid', id === null ? 'no' : id]);
+  }
+
+  public setChapter(index: number): Promise<MpvCommandResult> {
+    if (!Number.isSafeInteger(index) || index < 0) {
+      return Promise.resolve({ ok: false, error: 'Invalid chapter index.' });
+    }
+    return this.command(['set_property', 'chapter', index]);
+  }
+
+  /** Attaches a separate external audio stream (`ExtractorLink.audioTracks`) to the running session. */
+  public addAudioTrack(
+    url: string,
+    title?: string,
+    language?: string,
+    select = true
+  ): Promise<MpvCommandResult> {
+    return this.serialize(async () =>
+      this.command(['audio-add', url, select ? 'select' : 'auto', title ?? 'Audio', language ?? ''])
+    );
+  }
+
+  /** Updates HDR, hardware decoding, deinterlacing, channels, passthrough and ReplayGain live. */
+  public async setPictureAndSound(settings: PictureAndSoundSettings): Promise<MpvCommandResult> {
+    const normalized = normalizePictureAndSound(settings);
+    this.currentPictureAndSound = normalized;
+    if (!this.socket || this.socket.destroyed) {
+      return { ok: true };
+    }
+    for (const [name, value] of pictureAndSoundProperties(normalized, process.platform, this.videoOutput)) {
+      await this.command(['set_property', name, value]);
+    }
+    return { ok: true };
   }
 
   /**
