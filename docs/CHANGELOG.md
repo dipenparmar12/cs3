@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-24
+- `21:00` **feat(player)** : `audioPresentation.ts` decides when a stream is to be listened to only (a station, a file with no picture, a video element with no frame).
 - `20:55` **docs(roadmap)** : plan and screens for the audio bar, sidebar order, the streaming services dialog, live TV and radio views and region-first channels; nothing built. [Plan](./roadmap/2026-12-24-audio-player-sidebar-services-live-ux.md)
 
 ## 2026-12-23

@@ -171,7 +171,7 @@ One commit per task or sub-task. A box is ticked only when its tests pass, `tsc 
 
 ### A. Audio player
 
-- [ ] **A1. Know when it is sound only.** `audioPresentation.ts` with tests for all three signals and the video case.
+- [x] **A1. Know when it is sound only.** `audioPresentation.ts` with tests for all three signals and the video case.
 - [ ] **A2. The bar.** A station opens the bar, no full-player flash; playback continues across every screen; ✕ stops and frees the stream. *After A1.*
 - [ ] **A3. Stays inside the app.** No float-when-away, PiP, floating window or mpv window for sound; a trailer pauses it. *After A2.*
 - [ ] **A4. Expanded panel.** Sources, favourite, programme, timeline only where seekable, Try again after it gives up; expanded state remembered. *After A2.*
