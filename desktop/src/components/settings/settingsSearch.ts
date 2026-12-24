@@ -46,7 +46,7 @@ const fold = (text: string) =>
  */
 const SYNONYM_GROUPS: string[][] = [
   ['subtitle', 'caption', 'cc', 'srt'],
-  ['audio', 'sound', 'volume', 'mute', 'loud', 'quiet'],
+  ['audio', 'sound', 'volume', 'mute', 'loud', 'quiet', 'surround', 'atmos', 'passthrough', 'bitstream', 'receiver', 'soundbar', 'hdmi'],
   ['language', 'region', 'country', 'locale'],
   ['size', 'bigger', 'smaller', 'larger', 'font'],
   ['colour', 'color'],
@@ -60,7 +60,8 @@ const SYNONYM_GROUPS: string[][] = [
   // "multi-connection" download. VPN and ISP belong to both.
   ['blocked', 'block', 'isp', 'dns', 'vpn', 'censor', 'unreachable'],
   ['connection', 'internet', 'network', 'online', 'wifi', 'vpn', 'isp'],
-  ['quality', 'resolution', 'hd', '4k', '1080p', '720p', 'uhd', 'hdr'],
+  ['quality', 'resolution', 'hd', '4k', '1080p', '720p', 'uhd', 'hdr', 'dolby', 'tonemap'],
+  ['drm', 'widevine', 'playready', 'clearkey', 'encrypted', 'compatibility', 'codec', 'format'],
   ['speed', 'faster', 'slower'],
   ['update', 'upgrade', 'version', 'release'],
   ['backup', 'export', 'import', 'restore', 'transfer', 'migrate'],
