@@ -1,4 +1,7 @@
 import type { SitePlugin } from '../../src/types/plugin';
+import { providerAdultKind } from '../../src/utils/adultContent.ts';
+import { extensionHeldOff, type AllowedKeys } from '../../src/utils/defaultOff.ts';
+import { normaliseLanguage } from './regions.ts';
 
 /**
  * Which extensions a new install starts with, from each bundled repository.
@@ -20,9 +23,6 @@ import type { SitePlugin } from '../../src/types/plugin';
  * Pure, so the rule can be tested without a network or an Electron app.
  */
 
-/** Declared by providers that serve several languages, or declared by nobody. */
-const UNIVERSAL = new Set(['', 'multi', 'mul', 'all', 'global', 'xx']);
-
 /** Upstream's status codes, ranked by what a first search should draw on. */
 const STATUS_RANK: Record<number, number> = { 1: 0, 3: 1, 2: 2 };
 
@@ -43,6 +43,17 @@ export interface StarterPreferences {
   strictLanguage?: boolean;
   allowAdult: boolean;
   limit: number;
+  /**
+   * At most this many from any one language. Without it the first language in
+   * the ranking takes every slot: phisher98 lists more English extensions than
+   * a repository's whole allowance, so an Indian viewer got no Tamil ones.
+   */
+  perLanguage?: number;
+  /**
+   * The viewer's allowances for video-platform extensions
+   * (`src/utils/defaultOff.ts`); anything not in it is left out.
+   */
+  defaultOffAllowed?: AllowedKeys;
 }
 
 /** The viewer's own language first, then English: `en-IN` → `['en']`, `de-DE` → `['de', 'en']`. */
@@ -75,32 +86,48 @@ export function repositorySpeaks(declared: string | undefined, languages: string
 }
 
 export function isAdultPlugin(plugin: SitePlugin): boolean {
-  return (plugin.tvTypes ?? []).some((type) => String(type).toUpperCase() === 'NSFW');
+  return providerAdultKind(plugin.tvTypes) === 'adult';
 }
 
-function languageOf(plugin: SitePlugin): string {
-  return String(plugin.language ?? '').trim().toLowerCase();
+const NOTHING_ALLOWED: AllowedKeys = new Set<string>();
+
+/** A plugin's declared language as a code (`pt-br` → `pt`, `mx` → `es`); `null` = several or unsaid. */
+function languageOf(plugin: SitePlugin): string | null {
+  return normaliseLanguage(plugin.language);
 }
 
-export function pickStarterPlugins(plugins: SitePlugin[], preferences: StarterPreferences): SitePlugin[] {
-  const wanted = preferences.languages.map((code) => code.toLowerCase());
+/**
+ * Every plugin a repository could start with, ranked, before any cap: what the
+ * onboarding review lists, with the capped pick ticked.
+ */
+export function rankStarterCandidates(plugins: SitePlugin[], preferences: StarterPreferences): SitePlugin[] {
+  return rankCandidates(plugins, preferences).map(({ plugin }) => plugin);
+}
+
+function rankCandidates(
+  plugins: SitePlugin[],
+  preferences: StarterPreferences
+): Array<{ plugin: SitePlugin; language: number; code: string }> {
+  const wanted = preferences.languages.map((code) => normaliseLanguage(code) ?? code.toLowerCase());
   const languageRank = (plugin: SitePlugin): number => {
     const language = languageOf(plugin);
-    const index = wanted.indexOf(language);
+    const index = language === null ? -1 : wanted.indexOf(language);
     if (index >= 0) return index;
     if (preferences.strictLanguage) return -1;
-    if (UNIVERSAL.has(language)) return wanted.length;
+    if (language === null) return wanted.length;
     return preferences.anyLanguage ? wanted.length + 1 : -1;
   };
 
   return plugins
-    .map((plugin, order) => ({ plugin, order, language: languageRank(plugin) }))
+    .map((plugin, order) => ({ plugin, order, language: languageRank(plugin), code: languageOf(plugin) ?? '*' }))
     .filter(({ plugin, language }) => {
       if (!plugin?.url || !plugin?.internalName) return false;
       // The maintainer's own word that it is down: installing it would spend
       // the viewer's first minute on an empty result.
       if (Number(plugin.status) === 0) return false;
       if (!preferences.allowAdult && isAdultPlugin(plugin)) return false;
+      // A video platform answers every search with noise; off until allowed.
+      if (extensionHeldOff(plugin, preferences.defaultOffAllowed ?? NOTHING_ALLOWED)) return false;
       return language >= 0;
     })
     .sort(
@@ -108,7 +135,20 @@ export function pickStarterPlugins(plugins: SitePlugin[], preferences: StarterPr
         a.language - b.language ||
         (STATUS_RANK[Number(a.plugin.status)] ?? 1) - (STATUS_RANK[Number(b.plugin.status)] ?? 1) ||
         a.order - b.order
-    )
-    .slice(0, preferences.limit)
-    .map(({ plugin }) => plugin);
+    );
+}
+
+export function pickStarterPlugins(plugins: SitePlugin[], preferences: StarterPreferences): SitePlugin[] {
+  const ranked = rankCandidates(plugins, preferences);
+  const cap = preferences.perLanguage ?? Number.POSITIVE_INFINITY;
+  const taken = new Map<string, number>();
+  const picked: SitePlugin[] = [];
+  for (const { plugin, code } of ranked) {
+    if (picked.length >= preferences.limit) break;
+    const count = taken.get(code) ?? 0;
+    if (count >= cap) continue;
+    taken.set(code, count + 1);
+    picked.push(plugin);
+  }
+  return picked;
 }

@@ -112,6 +112,8 @@ export interface ProviderTreeProvider {
   repositoryName?: string;
   /** Declares upstream's NSFW `TvType`. */
   adult?: boolean;
+  /** Present while it is a video platform the viewer has not turned on (`utils/defaultOff.ts`). */
+  defaultOff?: string;
 }
 
 export interface ProviderTreeExtension {
@@ -125,10 +127,14 @@ export interface ProviderTreeExtension {
    * nothing — never invent a provider to stand in for it.
    */
   unavailableReason?: string;
+  /** It has not loaded once yet: it is waiting its turn, or for its switch. */
+  notLoaded?: boolean;
   /** False when switched off by the user. The archive is kept either way. */
   enabled?: boolean;
   /** False when its repository is switched off, whatever its own state. */
   effectivelyEnabled?: boolean;
+  /** Present while it is a video platform the viewer has not turned on (`utils/defaultOff.ts`). */
+  defaultOff?: string;
   version?: number;
   authors?: string[];
   description?: string;

@@ -10,6 +10,7 @@ import type {
   TransformationPlan,
 } from '../src/types/media';
 import { inputOptionsFor, toneMapFilters } from './media/mediaInspector.ts';
+import { keyframeAtOrBefore, keyframeTimes } from './media/segmentIndex.ts';
 import { runTool } from './media/runTool.ts';
 import { scopedLogger } from './logging/logger.ts';
 
@@ -137,6 +138,11 @@ interface Session {
    * dropped connection at its offset, and MP4s whose `moov` sits at the end.
    */
   sequentialInput?: boolean;
+  /**
+   * The video input's keyframe times, read once from its segment index.
+   * `null` when it has none to read; unset until first asked.
+   */
+  keyframes?: Promise<number[] | null | undefined>;
 }
 
 /** Codecs a session's caller guarantees, for a probe that can then be skipped. */
@@ -198,6 +204,11 @@ export class MediaTranscoder {
   /** Filters are listed by ffmpeg, not ffprobe — see `detectToneMapSupport`. */
   public resolveFfmpeg(): string | null {
     return this.binaries.resolveBinary('ffmpeg');
+  }
+
+  /** Drops the cached hardware-encoder probe after ffmpeg is installed or switched. */
+  public invalidateEncoderCache(): void {
+    this.videoEncoder = null;
   }
 
   // --- host capability -----------------------------------------------------
@@ -332,6 +343,38 @@ export class MediaTranscoder {
   }
 
   /**
+   * The keyframe a seek to `seconds` will really start from, for a session
+   * whose video and audio are separate inputs; `null` where that is unknown.
+   *
+   * See `media/segmentIndex.ts` for why the trailer popup needs it: a stream
+   * copy starts at the keyframe before the target, so a caller that restarts
+   * at `t` and counts its clock from `t` runs ahead of the picture by up to a
+   * whole segment. Asked first, the caller can seek to the keyframe itself and
+   * count from where the stream truly begins.
+   *
+   * Two-input sessions only, because those are the ones whose inputs are known
+   * to be DASH rungs with a segment index at the top (`pickPromoStream` picks
+   * them). The index is one bounded read of the first 64 KB through the proxy,
+   * done once per session and shared by every later seek.
+   */
+  public async keyframeAtOrBefore(
+    url: string,
+    seconds: number,
+    fetchImpl: (input: string, init?: RequestInit) => Promise<Response> = fetch,
+  ): Promise<number | null> {
+    const session = this.describeSession(url);
+    if (!session?.audioUrl || !Number.isFinite(seconds) || seconds < 0) return null;
+    if (!session.keyframes) {
+      session.keyframes = readKeyframes(session.url, fetchImpl);
+    }
+    const pending = session.keyframes;
+    const times = await pending;
+    // A read that failed is asked again next time; a rung with no index is not.
+    if (times === undefined && session.keyframes === pending) session.keyframes = undefined;
+    return times ? keyframeAtOrBefore(times, seconds) : null;
+  }
+
+  /**
    * Replaces a live session's plan, for an audio-track switch.
    *
    * Takes the whole plan rather than an index, because switching track can
@@ -366,10 +409,12 @@ export class MediaTranscoder {
     this.sessions.delete(token);
   }
 
-  private kill(token: string): void {
-    const proc = this.active.get(token);
+  private kill(token: string, expected?: ChildProcessWithoutNullStreams): void {
+    const proc = expected ?? this.active.get(token);
     if (!proc) return;
-    this.active.delete(token);
+    if (!expected || this.active.get(token) === expected) {
+      this.active.delete(token);
+    }
     try {
       proc.kill('SIGKILL');
     } catch {
@@ -403,7 +448,9 @@ export class MediaTranscoder {
     const encoder = this.videoEncoder ?? SOFTWARE_ENCODER;
 
     const videoArgs: string[] = [];
-    if (plan.videoAction === 'copy') {
+    if (plan.audioOnly) {
+      videoArgs.push('-vn');
+    } else if (plan.videoAction === 'copy') {
       videoArgs.push('-c:v', 'copy');
     } else if (plan.videoAction === 'transcode' || plan.videoAction === 'downscale') {
       /**
@@ -522,7 +569,12 @@ export class MediaTranscoder {
     const seek = seekSeconds > 0 ? ['-ss', String(seekSeconds)] : [];
     // Sequential demux of an origin that ignores Range: Matroska's opening seek
     // to its index would be refused (416) and take the whole session with it.
-    const seekableOpt = session.sequentialInput && seekSeconds === 0 ? ['-seekable', '0'] : [];
+    // A broadcast arrives no faster than it plays, so ffmpeg's usual 5 s of study
+    // was 5 s of black screen; what it holds has been measured already.
+    const seekableOpt =
+      session.sequentialInput && seekSeconds === 0
+        ? ['-seekable', '0', '-analyzeduration', '1000000']
+        : [];
 
     return [
       '-hide_banner', '-loglevel', 'error',
@@ -549,13 +601,13 @@ export class MediaTranscoder {
       ...(session.audioUrl
         ? [...inputOptionsFor(session.audioUrl, 'progressive'), ...seek, '-i', session.audioUrl]
         : []),
-      '-map', '0:v:0',
+      ...(plan.audioOnly ? [] : ['-map', '0:v:0']),
       ...(session.audioUrl
         ? // The whole point of the second input: take its audio, not the first
           // input's, which has none.
           ['-map', '1:a:0']
         : plan.selectedAudioIndex >= 0
-          ? ['-map', `0:a:${plan.selectedAudioIndex}?`]
+          ? ['-map', `0:a:${plan.selectedAudioIndex}${plan.audioOnly ? '' : '?'}`]
           : ['-an']),
       ...videoArgs,
       ...audioArgs,
@@ -564,7 +616,16 @@ export class MediaTranscoder {
       // increasing dts" and drops frames.
       '-fflags', '+genpts+discardcorrupt',
       '-avoid_negative_ts', 'make_zero',
-      '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+      // Separate video + audio inputs (YouTube DASH trailers) land on different
+      // start timestamps after a keyframe seek; `delay_moov` delays the moov box
+      // until both tracks emit their first packet so FFmpeg writes proper edit
+      // lists instead of stretching the first AAC sample across the preroll gap.
+      '-movflags',
+      session.audioUrl
+        ? 'frag_keyframe+delay_moov+default_base_moof'
+        : 'frag_keyframe+empty_moov+default_base_moof',
+      // No video keyframes will arrive to flush an audio-only stream.
+      ...(plan.audioOnly ? ['-frag_duration', '1000000'] : []),
       '-f', 'mp4',
       'pipe:1',
     ];
@@ -627,7 +688,7 @@ export class MediaTranscoder {
     this.active.set(token, proc);
 
     res.writeHead(200, {
-      'Content-Type': 'video/mp4',
+      'Content-Type': session.plan.audioOnly ? 'audio/mp4' : 'video/mp4',
       // Ranges cannot be honoured on a live pipe; saying so stops the player
       // from issuing range requests it will not get an answer to.
       'Accept-Ranges': 'none',
@@ -644,8 +705,8 @@ export class MediaTranscoder {
      * process. Neither is worth reporting — a killed transcode is what seeking
      * *is*, and a closed socket is the viewer leaving.
      */
-    proc.stdout.on('error', () => this.kill(token));
-    res.on('error', () => this.kill(token));
+    proc.stdout.on('error', () => this.kill(token, proc));
+    res.on('error', () => this.kill(token, proc));
 
     const seekStartTime = Date.now();
     let firstChunkMeasured = false;
@@ -674,6 +735,9 @@ export class MediaTranscoder {
     });
 
     proc.on('close', (code) => {
+      if (this.active.get(token) === proc) {
+        this.active.delete(token);
+      }
       // Code 255 is the kill this issues itself on seek or teardown, which is
       // routine and not worth reporting.
       if (code === 0 || code === null || code === 255) return;
@@ -686,7 +750,7 @@ export class MediaTranscoder {
       });
     });
 
-    const cleanup = () => this.kill(token);
+    const cleanup = () => this.kill(token, proc);
     res.on('close', cleanup);
     proc.on('error', (error) => {
       console.warn('[transcode] ffmpeg failed to start:', error.message);
@@ -781,5 +845,43 @@ export class MediaTranscoder {
     this.subtitleCache.clear();
     this.server?.close();
     this.server = null;
+  }
+}
+
+/** How much of a rung is read for its segment index; YouTube's sits in the first few KB. */
+const INDEX_PROBE_BYTES = 64 * 1024;
+
+async function readKeyframes(
+  url: string,
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
+): Promise<number[] | null | undefined> {
+  try {
+    const response = await fetchImpl(url, {
+      headers: { Range: `bytes=0-${INDEX_PROBE_BYTES - 1}` },
+      signal: AbortSignal.timeout(4_000),
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    // Read no further than the probe, whatever the origin chose to send.
+    const reader = response.body.getReader();
+    const buffer = new Uint8Array(INDEX_PROBE_BYTES);
+    let filled = 0;
+    try {
+      while (filled < INDEX_PROBE_BYTES) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        const take = Math.min(value.byteLength, INDEX_PROBE_BYTES - filled);
+        buffer.set(value.subarray(0, take), filled);
+        filled += take;
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+    return keyframeTimes(buffer.subarray(0, filled));
+  } catch {
+    // Not knowing is fine: the caller seeks to its own target, as before.
+    return undefined;
   }
 }

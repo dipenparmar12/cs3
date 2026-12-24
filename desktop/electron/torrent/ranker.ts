@@ -204,11 +204,11 @@ function scoreExtras(result: TorrentResult, prefs: SourcePreferences): Contribut
 }
 
 /** Reasons a result is rejected outright rather than merely ranked low. */
-function hardRejectReason(result: TorrentResult, ctx: RankContext): string | null {
+export function hardRejectReason(result: TorrentResult, ctx: RankContext): string | null {
   const prefs = ctx.preferences;
   const p = result.parsed;
 
-  if (!result.seedersUnknown && result.seeders < prefs.minSeeders) {
+  if (!result.directUrl && !result.seedersUnknown && result.seeders < prefs.minSeeders) {
     return `Below minimum seeders (${result.seeders} < ${prefs.minSeeders})`;
   }
   if (prefs.excludeLowQualitySources && LOW_QUALITY_SOURCES.includes(p.source)) {

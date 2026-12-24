@@ -1,5 +1,5 @@
 import React from 'react';
-import { SettingGroup, SettingRow } from './SettingRow';
+import { SettingFold, SettingGroup, SettingRow } from './SettingRow';
 import { EMERGENCY_BLUR_KEY_LABEL } from '../../utils/emergencyBlur';
 
 interface ShortcutItem {
@@ -17,10 +17,11 @@ interface ShortcutCategory {
 const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
     title: 'Playing',
-    note: 'Pause, full screen and closing panels.',
-    keywords: 'play pause space k fullscreen f exit escape',
+    note: 'Pause, mini player, full screen and closing panels.',
+    keywords: 'play pause space k mini player pip collapse expand c fullscreen f exit escape',
     items: [
       { action: 'Play or pause', keys: ['Space', 'K'] },
+      { action: 'Mini player on or off', keys: ['C'] },
       { action: 'Full screen', keys: ['F'] },
       { action: 'Leave full screen or close a panel', keys: ['Esc'] },
     ],
@@ -52,10 +53,9 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   {
     title: 'Subtitles',
     note: 'Turn them on, switch language, or fix their timing.',
-    keywords: 'subtitles cc captions tracks cycle c v s drawer sync',
+    keywords: 'subtitles cc captions tracks cycle toggle v s drawer sync',
     items: [
-      { action: 'Subtitles on or off', keys: ['C'] },
-      { action: 'Next subtitle language', keys: ['V'] },
+      { action: 'Toggle or cycle subtitles', keys: ['V'] },
       { action: 'Find subtitles or fix timing', keys: ['S'] },
     ],
   },
@@ -84,6 +84,15 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
  * "keyboard" lists them all, while "captions" lists only the subtitle keys.
  */
 const PAGE_KEYWORDS = 'keyboard shortcuts keys hotkeys';
+
+const KEY_COUNT = SHORTCUT_CATEGORIES.reduce((count, category) => count + category.items.length, 0);
+
+/** The whole reference as one line, for the end of All settings. */
+export const PlayerShortcutsFold: React.FC = () => (
+  <SettingFold label="Keys in the player" summary={`${KEY_COUNT} keys: Space plays, F is full screen`}>
+    <PlayerShortcutsPanel />
+  </SettingFold>
+);
 
 /**
  * The player's keys, as a reference list: one group per subject, one row per

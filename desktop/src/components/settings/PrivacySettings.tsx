@@ -10,7 +10,7 @@ import type { TelemetryConsent, TelemetrySettings } from '../../types/telemetry'
 
 const sharingOptions = [
   ['errors', 'Share crash and error reports', 'Send Sentry application error categories, stack locations and build details.'],
-  ['usage', 'Share anonymous usage analytics', 'Send Google Analytics screen names, feature usage and timing with a resettable random identifier.'],
+  ['usage', 'Share anonymous usage analytics', 'Send Google Analytics the screens and features used, and which extensions and repositories worked or failed, with a resettable random identifier. A repository that is on no public list is never named.'],
   ['performance', 'Share performance diagnostics', 'Send Sentry a sample of startup and operation timings.'],
 ] as const;
 
@@ -42,16 +42,17 @@ function TelemetrySettingsGroup() {
 
   return (
     <SettingGroup title="Diagnostics and analytics" keywords="privacy telemetry crash reports usage performance analytics"
-      description="Sharing is optional and pauses in Incognito and while adult content is enabled. Reports exclude searches, media titles, links, local paths and account information.">
+      description="Optional. Pauses in Incognito and adult mode. Never includes searches, titles or links.">
       {sharingOptions.map(([key, label, description]) => (
         <SettingRow key={key} label={label} description={description}
-          hint={telemetry && !telemetry.available[key] ? 'This service is unavailable in this build.' : undefined}>
+          unavailable={!telemetry?.available[key] && !telemetry?.consent[key] && 'This build has no service to send it to.'}>
           <Switch label={label} checked={telemetry?.consent[key] ?? false}
             disabled={pending || !telemetry || (!telemetry.available[key] && !telemetry.consent[key])}
             onChange={(checked) => update(key, checked)} />
         </SettingRow>
       ))}
-      <SettingRow label="Reset analytics identifier" description="Discard queued usage events and start with a new random identifier.">
+      <SettingRow label="Reset analytics identifier" description="Discard queued usage events and start with a new random identifier."
+        unavailable={!telemetry?.available.usage && 'This build has no service to send it to.'}>
         <Button size="compact" disabled={pending || !telemetry} onClick={() => {
           if (api) void save(api.resetTelemetryIdentity(), 'Analytics identifier reset.');
         }}>Reset</Button>
@@ -103,6 +104,7 @@ export const PrivacySettings: React.FC<{
         </SettingRow>
         <SettingRow
           label="Stay in Incognito next time"
+          onReset={settings?.rememberPreference === true && (() => update({ rememberPreference: false }))}
           description="Off means every launch starts in normal mode."
           keywords="start in incognito if I left it on remember"
         >
@@ -110,6 +112,7 @@ export const PrivacySettings: React.FC<{
         </SettingRow>
         <SettingRow
           label="Allow downloads"
+          onReset={settings?.allowDownloads === false && (() => update({ allowDownloads: true }))}
           level="advanced"
           description="Files you download in Incognito are kept afterwards."
           keywords="incognito downloads"
@@ -118,6 +121,7 @@ export const PrivacySettings: React.FC<{
         </SettingRow>
         <SettingRow
           label="Allow saving pages"
+          onReset={settings?.allowExplicitSaves === false && (() => update({ allowExplicitSaves: true }))}
           level="advanced"
           description="A page you save on purpose is kept; pages you only open are not."
           keywords="incognito saving pages bookmarks"
@@ -137,7 +141,7 @@ export const PrivacySettings: React.FC<{
         <SettingRow
           label="Erase my data"
           description="Clears history, library, progress, saved pages, searches and the downloads list."
-          hint="Keeps everything the app needs to run: media tools, the Java runtime, extensions, repositories and your settings. A copy is saved first so it can be restored from Storage & backup."
+          hint="Keeps everything the app needs to run: media tools, the Java runtime, extensions, repositories and your settings. A copy is saved first so it can be restored from Storage."
           keywords="erase delete wipe clear reset data history library progress profile"
         >
           <Button size="compact" icon={Trash2} onClick={() => setErasing(true)}>

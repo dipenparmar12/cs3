@@ -6,13 +6,17 @@
 import assert from 'node:assert/strict';
 import {
   DEFAULT_FILTER_STATE,
+  adjacentSources,
   buildFacet,
   detectResolutionCategory,
   filterAndSortSources,
   foldTorrents,
   groupSourcesByOrigin,
   isFilterActive,
+  isPlayableAsIs,
+  nextCandidateSources,
   matchesLanguage,
+  selectedProviderOf,
   matchesSize,
 } from './sourceFilter.ts';
 import type { TorrentResult, ParsedRelease } from '../types/torrent.ts';
@@ -234,6 +238,82 @@ test('sources group by origin in order of their best row, ranking kept inside', 
   const groups = groupSourcesByOrigin([a1, b1, a2, p1]);
   assert.deepEqual(groups.map((g) => [g.origin, g.sources.map((s) => s.infoHash)]), [['Torrentio', ['a1', 'a2']], ['YTS', ['b1']], ['HDO', ['p1']]]);
   assert.equal(groupSourcesByOrigin([]).length, 0);
+});
+
+test('adjacentSources walks in SourcePanel grouped order, deduplicates, and bounds first/last', () => {
+  const empty = adjacentSources([], undefined);
+  assert.equal(empty.ordered.length, 0);
+  assert.equal(empty.currentIndex, -1);
+  assert.equal(empty.previous, null);
+  assert.equal(empty.next, null);
+
+  const a1 = createSource({ infoHash: 'a1', providerName: 'ProviderA', score: 100 });
+  const b1 = createSource({ infoHash: 'b1', providerName: 'ProviderB', score: 95 });
+  const a2 = createSource({ infoHash: 'a2', providerName: 'ProviderA', score: 90 });
+  const dupA1 = createSource({ infoHash: 'a1', providerName: 'ProviderA', score: 85 });
+
+  const atFirst = adjacentSources([a1, b1, a2, dupA1], 'a1');
+  assert.deepEqual(atFirst.ordered.map((s) => s.infoHash), ['a1', 'a2', 'b1']);
+  assert.equal(atFirst.currentIndex, 0);
+  assert.equal(atFirst.previous, null);
+  assert.equal(atFirst.next?.infoHash, 'a2');
+
+  const atMiddle = adjacentSources([a1, b1, a2, dupA1], 'a2');
+  assert.equal(atMiddle.currentIndex, 1);
+  assert.equal(atMiddle.previous?.infoHash, 'a1');
+  assert.equal(atMiddle.next?.infoHash, 'b1');
+
+  const atLast = adjacentSources([a1, b1, a2, dupA1], 'b1');
+  assert.equal(atLast.currentIndex, 2);
+  assert.equal(atLast.previous?.infoHash, 'a2');
+  assert.equal(atLast.next, null);
+});
+
+test('a cached row whose link went stale is never an automatic candidate', () => {
+  const live = createSource({ infoHash: 'live', score: 10 });
+  const expired = createSource({ infoHash: 'old', score: 99, lifecycle: 'expired' });
+  const failing = createSource({ infoHash: 'bad', score: 98, lifecycle: 'failed' });
+  const flaky = createSource({ infoHash: 'flaky', score: 97, lifecycle: 'temporarily-unavailable' });
+  const played = createSource({ infoHash: 'played', score: 5, lifecycle: 'previously-played' });
+  const walk = nextCandidateSources([expired, failing, flaky, live, played], new Set()).map((s) => s.infoHash);
+  assert.deepEqual(walk.sort(), ['live', 'played']);
+  // Only stale rows: nothing to start, rather than starting a dead link.
+  assert.deepEqual(nextCandidateSources([expired], new Set()), []);
+  assert.equal(isPlayableAsIs(live), true);
+  assert.equal(isPlayableAsIs(played), true);
+  assert.equal(isPlayableAsIs(expired), false);
+});
+
+// Issue #80: the provider the title was opened from is tried first.
+test('the provider a cs3ext address names is the one the title was opened from', () => {
+  assert.equal(selectedProviderOf('cs3ext://HDO%20Box/https%3A%2F%2Fx'), 'HDO Box');
+  assert.equal(selectedProviderOf('cs3ext://ABC/handle'), 'ABC');
+  assert.equal(selectedProviderOf('https://example.org/film'), undefined);
+  assert.equal(selectedProviderOf('magnet:?xt=urn:btih:abc'), undefined);
+  assert.equal(selectedProviderOf('cs3ext://no-slash'), undefined);
+  assert.equal(selectedProviderOf(undefined), undefined);
+});
+
+test('the opened provider leads the groups whatever its rows score; the rest keep their order', () => {
+  const x1 = createSource({ infoHash: 'x1', providerName: 'XYZ', score: 99 });
+  const d1 = createSource({ infoHash: 'd1', providerName: 'DEF', score: 90 });
+  const a1 = createSource({ infoHash: 'a1', providerName: 'ABC', score: 10 });
+  const groups = groupSourcesByOrigin([x1, d1, a1], 'abc');
+  assert.deepEqual(groups.map((g) => g.origin), ['ABC', 'XYZ', 'DEF']);
+  // Without a lead, or with one that has no rows, nothing moves.
+  assert.deepEqual(groupSourcesByOrigin([x1, d1, a1]).map((g) => g.origin), ['XYZ', 'DEF', 'ABC']);
+  assert.deepEqual(groupSourcesByOrigin([x1, d1, a1], 'Nobody').map((g) => g.origin), ['XYZ', 'DEF', 'ABC']);
+});
+
+test('the automatic walk and the next-source buttons start with the opened provider', () => {
+  const x1 = createSource({ infoHash: 'x1', providerName: 'XYZ', score: 99 });
+  const a1 = createSource({ infoHash: 'a1', providerName: 'ABC', score: 10 });
+  const a2 = createSource({ infoHash: 'a2', providerName: 'ABC', score: 5 });
+  assert.deepEqual(nextCandidateSources([x1, a1, a2], new Set(), undefined, { leadOrigin: 'ABC' }).map((s) => s.infoHash), ['a1', 'a2', 'x1']);
+  // Once its sources are tried, the walk falls back to the others.
+  assert.deepEqual(nextCandidateSources([x1, a1, a2], new Set(['a1', 'a2']), undefined, { leadOrigin: 'ABC' }).map((s) => s.infoHash), ['x1']);
+  assert.deepEqual(nextCandidateSources([x1, a1, a2], new Set()).map((s) => s.infoHash), ['x1', 'a1', 'a2']);
+  assert.deepEqual(adjacentSources([x1, a1, a2], 'a1', 'ABC').ordered.map((s) => s.infoHash), ['a1', 'a2', 'x1']);
 });
 
 let failed = 0;

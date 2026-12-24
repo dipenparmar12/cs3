@@ -2,6 +2,8 @@
 
 # 41 — The Desktop Extension Platform, and a community standard of our own
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 30 file name(s) here that no longer exist in the code, e.g. `MainAPI.kt`, `library/src/commonMain/kotlin/com/lagradost/cloudstream3/MainAPI.kt`, `repo.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status:** proposed. Nothing in §6–§23 is built unless a line says `[measured]`.
 **Expands:** doc 39 (which sketched four lanes; this specifies five and the metadata model it lacked).
 **Supersedes:** doc 27 §6–§9.

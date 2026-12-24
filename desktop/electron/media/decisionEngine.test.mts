@@ -136,6 +136,13 @@ test('Matroska is judged by its contents, not its name', () => {
   assert.equal(canPlayContainer('mov,mp4,m4a,3gp,3g2,mj2', 'h264', 'aac'), true);
 });
 
+test('sound on its own plays as it is, and with a picture it does not', () => {
+  // A radio station converted for no reason took 10 s to start, in the other engine.
+  assert.equal(canPlayContainer('mp3', undefined, 'mp3'), true);
+  assert.equal(canPlayContainer('aac', undefined, 'aac'), true);
+  assert.equal(canPlayContainer('mp3', 'mjpeg', 'mp3'), false);
+});
+
 test('an unrecognised container is assumed unplayable', () => {
   // Remuxing something that would have played costs one stream copy; not
   // remuxing something that will not play costs the viewer the film.
@@ -960,6 +967,15 @@ test('DASH routes only when the browser path would have re-encoded it', () => {
     'dash'
   );
   assert.equal(hevc.strategy, 'NATIVE_MPV');
+
+  // Under the default `auto` policy too: HEVC DASH would otherwise require a
+  // video transcode in FFmpeg, which is exactly what the native engine avoids.
+  const hevcAuto = decideNative(
+    media({ formatName: 'dash', video: video({ codec: 'hevc' }) }),
+    MPV_AUTO,
+    'dash'
+  );
+  assert.equal(hevcAuto.strategy, 'NATIVE_MPV');
 });
 
 test('an encrypted DASH stream is never handed to mpv, which holds no CDM', () => {

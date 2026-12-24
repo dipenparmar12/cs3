@@ -12,11 +12,27 @@ file you are in. **If this contradicts the code, the code wins — fix this file
 
 ## 6. Playback and the media engine
 
+For an opaque JSON response, `responseEvidence.ts` recognizes exactly one inline `manifest` or `playlist` string, optionally accompanied by `type` (`hls` or `dash`). One outer `data` object is allowed. The ordinary 64 KiB evidence limit, HLS and DASH structural gates and same-origin child checks all apply. No URL indirection, script execution or credential configuration is accepted. Playback revalidates each load of the original endpoint so a moving live window can change without storing the body. A cross-origin final URL cannot mint child routes. Nonzero byte offsets into a recovered wrapper are refused.
+
+`PlaybackPreparation` gives each player or trailer operation its own ID. `media:cancelPreparation` is scoped to the sending window. `SharedDiscovery` keeps a physical inspection alive until its last subscriber leaves. The final cancellation reaches manifest and segment reads, retry delays, unreadable-source checks and ffprobe. A cancelled preparation must never attach, cache a late result or skip a source. If a conversion opens during cancellation, the main process or the renderer that received the late reply closes it. `inspectMultiple` uses at most eight workers per batch. `probeInput.ts` cancels the body reader at the requested byte limit even for HTTP 200.
+
+For measured, clear progressive audio under the compatibility flag, `audioOnly` keeps the selected track through initial conversion, renderer retry and track switches. The transcoder uses `-vn`, requires the selected audio stream and flushes one-second fragments without video keyframes. The local proxy uses the measured audio MIME type. `audioContainer.ts` examines at most 64 KiB for FLAC STREAMINFO, Ogg Opus/Vorbis, PCM/float WAV or consecutive MPEG Layer III frames. ffprobe must still find usable tracks. Audio verification uses actual playhead movement without a video frame requirement.
+
+`InspectionStore.recoveries` records one preference under the compatibility flag. On forced progressive renderer retries with automatic engine selection, a previously verified in-app conversion may take priority over mpv. Initial preparation, explicit player choices and protected media bypass this preference. Only opted-in trials sample actual movement and presented frames in `PlaybackStats`. An eligible report needs five seconds each of playing time and forward media progress, video frames when applicable, and no fatal error or unresolved mismatch. The seven-day cache holds at most 128 hashes and counters. Profile and privacy transitions discard outstanding trials. The runtime fingerprint includes the tool revisions and renderer capabilities. Keep this machine-local cache excluded from backups.
+
 ### 6.1 Chromium cannot decode much of what people actually stream
 
 Measured with `canPlayType`. Audio: AAC/MP3/FLAC/Opus fine; **AC-3, E-AC-3, DTS return `""`** in both MP4 and MKV. Worst failure mode: bare `video/x-matroska` reports `"maybe"` — container opens, video decodes, **audio silently dropped** (measured: 65,397 bytes video / 0 bytes audio, correct duration, no `error` event). Hits **series** hardest (HDTV/WEB-DL carries broadcast AC-3/E-AC-3 where film web-rips carry AAC) — the provider was never the variable. Video: H.264/VP8/VP9/AV1 only; no HEVC without platform decoders, no MPEG-2, VC-1, MPEG-4 Part 2, WMV. Android has none of this (ExoPlayer → hardware decoders).
 
 ### 6.2 Inspect, decide, execute — in that order
+
+The developer opt-in `CS3_MEDIA_COMPATIBILITY=1` checks opaque responses using bytes from the existing proxy request. `media/responseEvidence.ts` bounds inspection to 64 KiB and accepts same-origin clear HLS playlists and a restricted DASH SegmentTemplate subset. The proxy rechecks recovered playlists on playback. Unsupported structures, genuine images and HTML yield a failure. Unset the variable and restart for the normal route. Declared DRM stays on the licensed path even on a forced retry. `DASH_NATIVE` goes directly to Shaka.
+
+Recovered HLS masters can name up to 64 distinct same-origin playlists. Each selected variant or rendition uses a dedicated route that requires a validated media playlist on every load. No child prefetch occurs during preparation. A protected rendition, redirect or nested master stops that route. Keep segment and rendition tokens separate even when the upstream path matches.
+
+The same flag lets `PlaybackEngine.prepare` consult `media/completedMedia.ts` on eligible range or transport failures. Keep this out of background inspection and the remote measurement cache. The audit sniffer selects candidates. Validate MP4 boxes or the Matroska/WebM track table under a 2 MiB structural read budget before choosing a built-in demuxer. Unknown EBML lengths, linked segments and track encodings are excluded. At most two local inspections run at once, one per origin. Identical receipts share a probe and each caller chooses tracks independently. The five-second budget includes one ffprobe. The proxy checks ownership and revision on the open descriptor for each range. See [recovery checks](../troubleshooting/completed-media-recovery.md).
+
+Measurement version 5 uses a digest over viewer, full origin URL, request headers, manifest hints and the feature switch. Compatible concurrent inspections share work. Private measurements stay in memory. Recovered playlists must be examined again and do not enter the persistent store.
 
 | File | Role |
 |---|---|
@@ -97,7 +113,7 @@ Test traps: **`MediaProxy.wrap` returns loopback URLs untouched**, so a 127.0.0.
 - The URL handed over is the **proxied** one; headers go per-file via `loadfile`'s option map (one process serves a whole series and headers differ per episode).
 - `--no-config` (a user's own config would silently change behaviour); `--ytdl=no` (wastes ~8s on failures already diagnosed).
 - `video-params/pixelformat` reports the **GPU surface type** once hardware decoding runs — read `hw-pixelformat` for the real format.
-- **`mpv.com`, not `.exe`** — the GUI-subsystem binary has no stdout. 7z extraction needs bsdtar (Windows' own `tar`, not `Expand-Archive`). mpv is wired into `before-quit`, else it outlives the app.
+- **`mpv.com`, not `.exe`** — the GUI-subsystem binary has no stdout. The Windows build is pinned to mpv's own `mingw32-full` release, which needs only Windows' own libraries (`platform/binarySources.ts`). Copies in the app's `bin` are used because they exist, so one that does not start is deleted (`discardDeadMpv`, at start-up and after a failed install). mpv is wired into `before-quit`, else it outlives the app.
 - **mpv draws its own window**, so `--osc=yes`/`--osd-level=1`/`--input-vo-keyboard=yes`. But **`--input-default-bindings` stays `no`**: defaults quit on `q`/`Q`/`Ctrl+q`, and mpv exiting while playing reports `ended` → advances to the next episode. Bindings enumerated manually (`NATIVE_KEY_BINDINGS`) to match `VideoPlayer`'s (`SKIP_SECONDS` = 10 in both). `end-file` reason `quit` reports `idle`, not `ended`.
 - **`--force-seekable=yes` is removed.** Three host shapes: (a) 206 + `Content-Range` + `Accept-Ranges`; (b) 206 + `Content-Range`, no `Accept-Ranges` (honest but silent); (c) `video-downloads.googleusercontent.com` — **200 and the whole file from byte 0 regardless of the Range asked**. On (c) mpv accepted the seek and satisfied it by reading-and-discarding from 0, so the timeline never moved — and **every Continue-Watching resume hit this, since resume is a seek before the first frame**. Measured: the flag never helps and actively hangs.
 - **`--volume-max=100`.** mpv's default is 130 and VLC's scale goes to 512; a >100 value divided by 100 and assigned to `HTMLMediaElement.volume` throws `IndexSizeError` **inside a `useEffect`, unmounting the player**. `clampVolume` is a second line of defence in both `VideoPlayer` and `mpvEngine`.
@@ -157,7 +173,7 @@ Known, not changed: `WebViewHost`'s `MAX_CONCURRENT` of 3 — three hidden Chrom
 | Module | State (2026-10-20) | Evidence |
 |---|---|---|
 | `media/sourceLease.ts` (`bun run test lease`) | **Wired, inert.** `PlaybackEngine.prepare` builds a `SourceLease` for each prepare and passes it to `MediaProxy.wrapLease`; `MediaProxy` keeps leases in `this.leases` and would refresh expired signed URLs through `refreshSource()`, which needs a resolver that is **never supplied** (`new SourceLease({ initialSource })` only, `playbackEngine.ts:235`): it throws "not refreshable" and a 401/403 falls through unrefreshed (checked 2026-10-21) | `playbackEngine.ts` (`new SourceLease`, `wrapLease`); `mediaProxy.ts` (`leases`) |
-| `media/playbackTelemetry.ts` (`bun run test telemetry`) | **Wired.** one record per session (2026-10-23). `PlaybackEngine` opens it at prepare (a failed prepare is recorded at once, `fatal-error`). `VideoPlayer` measures the element with `player/playbackStats.ts` (first frame, play time, seeks, stalls; a wait after a seek is not a stall) and sends `media:reportPlayback(telemetryId, report)` once when the stream is left; that ends the record (`completed` if the film ended, else `user-abort`). Without a report, `close` ends it (`user-abort`) or the next prepare does (`engine-switch`); a report arriving after that amends the closed record and keeps its state. Logged as `playback_session_telemetry` and `playback_session_runtime`. Not filled: lease refreshes, reconnects, mpv runtime (mpv fires no element events). Read through `media:getPlaybackDiagnostics` (`telemetry`, `summary`) and Settings → Help & repair → Reports for troubleshooting → **Playback sessions** (`settings/PlaybackTelemetryPanel.tsx`); `media:getPlaybackDiagnostics` still returns the ring buffer | `playbackEngine.test.mts` (one record per session; a late report amends) and `playbackStats.test.mts` |
+| `media/playbackTelemetry.ts` (`bun run test telemetry`) | **Wired.** one record per session (2026-10-23). `PlaybackEngine` opens it at prepare (a failed prepare is recorded at once, `fatal-error`). `VideoPlayer` measures the element with `player/playbackStats.ts` (first frame, play time, seeks, stalls; a wait after a seek is not a stall) and sends `media:reportPlayback(telemetryId, report)` once when the stream is left; that ends the record (`completed` if the film ended, else `user-abort`). Without a report, `close` ends it (`user-abort`) or the next prepare does (`engine-switch`); a report arriving after that amends the closed record and keeps its state. Logged as `playback_session_telemetry` and `playback_session_runtime`. Not filled: lease refreshes, reconnects, mpv runtime (mpv fires no element events). Read through `media:getPlaybackDiagnostics` (`telemetry`, `summary`) and Settings → Help → Reports for troubleshooting → **Playback sessions** (`settings/PlaybackTelemetryPanel.tsx`); `media:getPlaybackDiagnostics` still returns the ring buffer | `playbackEngine.test.mts` (one record per session; a late report amends) and `playbackStats.test.mts` |
 
 Remaining 40.1 work: the §6 Definition of Done is not checked (the 2-hour playback with zero 403s is not measured); telemetry has no lease-refresh or mpv runtime figures (ROADMAP H2).
 
@@ -173,15 +189,18 @@ The cache was once keyed on the loopback address (`/stream/1`, a token minted pe
 
 - **The mini player never remounts `<video>`.** Minimising is a CSS geometry change (unmounting stops the stream, loses position, renegotiates the swarm). Chrome hidden with CSS, not conditional rendering. Shortcuts disarmed in mini mode. Drag/resize is owned, not `resize:both` (can't hold aspect ratio); resizing supports Windows-style 4-corner (`nw`, `ne`, `se`, `sw`) and 4-edge handles (`n`, `s`, `e`, `w`) with 16:9 aspect locking and viewport clamping (`src/components/player/useMiniFrame.ts`).
 - **Mini player mode is sticky across stream lifecycles.** Minimising persists through source resolution, failover, and episode autoplay — `startSession` and stream loaders never reset `playerMini`, so playback stays docked until the viewer explicitly clicks Expand or Close. Entering mini mode while in OS fullscreen exits fullscreen first; `toggleFullscreen` is disarmed while mini.
-- **Player shortcuts are centralized and documented in Settings.** Includes Play/Pause (`Space`, `K`), Fullscreen (`F`, `Esc`), Mute (`M`), Volume (`↑`, `↓`), Seeking (`←`, `→`, `J`, `L`, `0`–`9`, `Home`, `End`), Subtitles (`C`, `V`, `S`), Speed (`>`, `<`), and Series (`N`, `P`, `E`). Focus blurs range/button controls on shortcut keypresses to prevent focus loss, while preserving real text inputs (`isTextInput`). Documented and searchable in Settings ▸ Player (`src/components/settings/PlayerShortcutsPanel.tsx`).
-- **Floating playback is four mechanisms, not a scale**: in-app mini (CSS, always works), native PiP (moves the `<video>` surface; **unavailable for exactly what this app most often plays**, since mpv/VLC render in their own windows), app-window always-on-top, and mpv `ontop`. `isPipSupported` checks readiness *and* that the native engine isn't holding the stream. Audio-only hides the picture via `visibility`, not `display` — layout removal can stop decoding on some builds; it genuinely stops decoding on mpv (`vid=no`) but is a no-op on the element, and says so in its own help text. PiP rejection reasons are surfaced as sentences — a silent no-op button is the worst outcome.
+- **Minimise always has somewhere to go** (2026-12-23). `C`, the button and its tooltip ask `minimizeTarget` (`player/miniPlayerModel.ts`): the separate window only for a stream that has started, is not covered by a search, switch, error or privacy, and is not in mpv; the in-app corner in every other state. Each used to decide alone, and with "Separate small window" chosen both did nothing until the film played, because the window's opener needs a prepared stream. A film minimised that way starts in the corner and floats when the viewer leaves the app. Without a picture the corner shows `miniStatus` (one line, `MiniPlayerStatus.tsx`) in place of the full overlays, which stay mounted and hidden. A resume asks `PendingStart` before it opens a session, so a player closed while getting ready stays closed.
+- **Player shortcuts are centralized and documented in Settings.** Keys as handled in `VideoPlayer.tsx` (2026-12-17): Play/Pause (`Space`, `K`), Fullscreen (`F`; `Esc` leaves fullscreen only when nothing else consumes it), Mute (`M`), Volume (`↑`, `↓`), Seeking (`←`, `→`, `J`, `L`, `0`–`9`, `Home`, `End`), Subtitles (`V` cycles tracks, `S` opens the subtitles panel), Mini player (`C`), Speed faster (`>`, `.`, `]`) and slower (`<`, `,`, `[`), Episodes (`E` opens the episode panel, `N` next, `P` previous). Focus blurs range/button controls on shortcut keypresses to prevent focus loss. _Doc correction: earlier text listed `C` as subtitles and `>`/`<` only; the code maps `C` to the mini player._ Documented and searchable in Settings ▸ Player (`src/components/settings/PlayerShortcutsPanel.tsx`).
+- **Floating playback is two mechanisms, not a scale**: in-app mini (CSS, always works), native PiP (moves the `<video>` surface; **unavailable for exactly what this app most often plays**, since mpv/VLC render in their own windows; mpv minimises to the in-app corner instead). The CloudStream window itself is never pinned (`codeRules.test.mts`): it covered whatever the viewer switched to. `isPipSupported` checks readiness *and* that the native engine isn't holding the stream. Audio-only hides the picture via `visibility`, not `display` — layout removal can stop decoding on some builds; it genuinely stops decoding on mpv (`vid=no`) but is a no-op on the element, and says so in its own help text. PiP rejection reasons are surfaced as sentences — a silent no-op button is the worst outcome.
 - **Volume/mute/speed/track languages persist by language, never index** — track 2 is a different thing on every release.
 - **Controls hide from one place** — a state machine polled on a timer, not `setTimeout` chains. A zero-`movementX/Y` `mousemove` is never activity: Chromium synthesises exactly that when hiding controls changes what's under the cursor, which caused a flashing feedback loop.
 - **One failure surface**: `player/PlaybackErrorPanel.tsx` (`.player__overlay` z-index 4, above `.native-stage` 3, below `.player__top` 5 and `.player-panel` 7); two stacking overlays used to render through each other. **The first action offered is Download** — decoding and fetching are different capabilities, and a 10-bit HEVC file can be undecodable here and download fine. Suppressed only when the source is dead (`describeUnreadableSource`).
 - Messages flow in two columns (`.player__messages--top`/`--bottom`) with `pointer-events:none` on the stack and `auto` per child.
-- `NativeEngineStage` keeps only mpv track selection and fullscreen. It once drew a duplicate transport row under `z-index:3`, beneath `.player__controls` — unclickable, and its flex overflow caused a scrollbar with nothing to scroll to (**a flex item never shrinks below its content unless told to**). `onPausedChange` reports the engine's own `paused` upward, because the element's events never fire for mpv. Buffering is deliberately **not** forwarded — that overlay's copy is torrent-specific and would lie about an HTTP stream.
+- `NativeEngineStage` keeps only mpv track selection and fullscreen. It once drew a duplicate transport row under `z-index:3`, beneath `.player__controls` — unclickable, and its flex overflow caused a scrollbar with nothing to scroll to (**a flex item never shrinks below its content unless told to**). `NativeEngineStage` receives the engine's own `paused` as a prop (`src/components/player/NativeEngineStage.tsx`); the element's events never fire for mpv. _Doc correction (2026-12-17): the earlier name `onPausedChange` does not exist in the code._ Buffering is deliberately **not** forwarded — that overlay's copy is torrent-specific and would lie about an HTTP stream.
 - **The preparation effect keys on a serialised `activeSourceKey`, not object identity.** `activeSource?.directHeaders`/`.drm` are new objects on every `playback:update`, causing stall→teardown→re-prepare→stall loops. **Add new source fields to the key, not the dependency array.**
 - **`MpvEngine.serialize` queues `open`/`stop`/`shutdown`.** `mpv:stop` (cleanup) and `mpv:open` (new mount) once fired in the same tick unordered, so the old kill landed on the newly-started process. `shutdownNow` awaits the child's actual `exit`. **`playback:stop` no longer stops mpv at all** — not every session owns a stream, and the detail page's picker starting a scrape used to kill the mini-player's film. Closing the player closes mpv. Idle mpv (`--idle=yes`) left a blank window after `stop()`; it now quits.
+- **Seeking is immediate on the leading edge and coalesced on bursts** (`src/components/player/seekController.ts`, 8 tests; 2026-12-16). Single clicks and skips on direct/HLS/DASH/mpv dispatch at 0 ms (50 ms trailing coalesce for rapid bursts; 100 ms debounce for live FFmpeg transcodes). Skips `|delta| >= 5 s` and live scrubbing use mpv `absolute+keyframes` (`mode: 'fast'`), while fine ±3 s nudges and final drops use `absolute` (`mode: 'exact'`). `MpvEngine.seek` coalesces in-flight seeks, runs `--demuxer-max-back-bytes=128MiB`, applies subtitle styles on `file-loaded` only (not every `playback-restart`), and delivers `playback-restart` snapshots immediately via `deliver()`.
+- **Minimal player toolbar controlled from the Options (`...`) menu** (`PlayerCopyMenu.tsx`, 2026-12-16): Playback speed, Aspect ratio, Player switcher button, and Buffered time default to off (`false`); Download button defaults to on (`true`). All five persist to settings and toggle live without closing the menu. External media apps appear in a dedicated **Open in player** section with app icons.
 
 ### 6.14 Subtitles
 
@@ -260,5 +279,67 @@ restoring any one fix fails at least one test. `isDolbyVisionTag` and the fail-c
 fallbacks were also exercised against a real `ffprobe` 7.1 with a `dvh1`-tagged fixture.
 Full matrix (both files' formats plus MPEG-2/Xvid/VC-1/ProRes/TrueHD/8K/Hi10P) resolves to
 a working strategy in every row, with and without mpv — nothing falls through.
+
+### 6.17 Format compatibility: the catalogue and the tool inventory (issue #64)
+
+Issue #64 asked what CloudStream can play, per container, codec, subtitle, protocol, video
+technology and protection, and asked that the answer come from the binaries actually
+installed, not from a hand-kept table. Three pieces, all under `electron/media/`:
+
+- **`formatCatalog.ts`** — one row per format from the issue's tables: what the format needs
+  from a tool (any-of: `decoder vvc` or `decoder libvvdec`), which engines play it, and how
+  CloudStream routes it (`routed`, `unverified`, `conditional`, `not-integrated`). Adding a
+  format is one row. The catalogue says what CloudStream *does*; the tools say what they *can*.
+- **`formatInventory.ts`** — parsers for `ffmpeg -decoders/-demuxers/-protocols/-filters/-hwaccels`
+  and `mpv --vd=help/--ad=help/--hwdec=help/--list-protocols`, and `decideFormat`, which joins
+  a row with the inventories. Order matters and is tested: `not-integrated` first; then
+  **`unknown` when no tool that answers that kind of question answered** (mpv does not list
+  demuxers or filters, and a timed-out tool is incomplete) — never `missing`, which would tell
+  the viewer to install a decoder they already have; then `missing` with the names lacking.
+  Parsers are pinned to real output from ffmpeg 6.1.1 and mpv 0.37.0 in `fixtures/tool-help/`.
+- **`formatSupportService.ts`** — asks each tool once (off the main thread, 15 s each), caches
+  in `cs3-media-format-inventory.json` keyed by the binary's path, size and mtime, and only
+  keeps complete answers, so a timeout is asked again next time. IPC
+  `media:getFormatSupport({refresh?})`; Settings → Help → **Media compatibility**
+  (`settings/MediaCompatibilityPanel.tsx`, words in `mediaCompatibilityModel.ts`). The group
+  is folded, so nothing is asked until someone opens it.
+
+**Listed is not played.** `ready` means the tools can read it and the route exists; real
+playback of each format is the fixture matrix #64 still asks for. Hardware decoders come
+from mpv's `--hwdec=help`, which lists what mpv was built with, not what this GPU does.
+
+**Played through the app, 2026-12-22**: 31 short samples made with FFmpeg 9.1, first movement 0.25 to 2 s.
+Those rows are `routed` now, and a row whose family was only partly tried says which part was not
+(RMVB, RV30/40, Lagarith, WMA Pro, AMR-WB). The rest of the list still needs real files.
+
+Subtitles reach mpv as text: the renderer reads its own `blob:` and passes the contents over IPC, so
+`index.html` must keep `blob:` in `connect-src`. Without it every online, saved or neighbouring
+subtitle failed silently in mpv (fixed 2026-12-22, pinned by `addNativeSubtitle.test.mts`). The stage
+attaches the stream's own subtitles and selects only the chosen one.
+
+The torrent file picker, the download filename, the resume check and everything that opens a local
+file share one extension list, `src/utils/mediaContainers.ts`; before, they disagreed (a `.3gp` feature
+downloaded as `.mp4`). `.iso` stays out: no player here opens a disc image as a file.
+
+Verified: `bun run test formatInventory formatSupport mediaCompatibilityModel mediaContainers`, mutation-checked (dropping
+the `unknown` branch, the demuxer family split, the complete-only cache filter or the shared
+in-flight promise each fails a test).
+
+### 6.18 Bundled media runtime per OS & universal format gaps
+
+`tools/package/build-media-runtime.mjs` stages `desktop/media-runtime/` → `resources/media/` per target platform (resolved System-First, App-Fallback via `electron/platform/toolResolver.ts`, PRD-57):
+
+- **Windows x64:** bundles **FFmpeg 9.1** (`ffmpeg.exe`, `ffprobe.exe`) and **mpv v0.42.0** (`mpv.exe`, `mpv.com`). In-window presentation uses Win32 child HWND (`mpvWindowsSurface.ts`) + transparent owned overlay (`mpvOverlayWindow.ts`).
+- **macOS (`darwin-x64`, `darwin-arm64`):** bundles signed/notarized **FFmpeg 9.1 + FFprobe** (Martin Riedl static builds); **mpv is not bundled yet** (`required: false`; falls back to Homebrew/in-app download).
+- **Linux (`linux-x64`, `linux-arm64`):** bundles BtbN GPL **FFmpeg + FFprobe**; **mpv is not bundled yet** (`required: false`; relies on distro `mpv` for VA-API/VDPAU).
+
+**Codec & licensing facts (FFmpeg 7.1+ / mpv 0.42+):**
+- **H.266 / VVC**, **xHE-AAC / USAC** (inside native `aac`), and **IAMF** demuxing are **native LGPL v2.1+** in FFmpeg 7.1+ (xHE-AAC does *not* require non-free FDK-AAC).
+- **mpv 0.42+** adds native `libmpv` D3D11 render API, Dolby Vision Profile 7 enhancement layer in `vo=gpu-next`, zero-copy 4:4:4/10-bit D3D11VA, and `target-colorspace-hint=auto` by default.
+- **`libmpeghdec` (MPEG-H 3D Audio)** and **`libfdk_aac`** require `--enable-nonfree` and **must never be bundled** in redistributed builds.
+
+**Unified extension list (`src/utils/mediaContainers.ts`):** 27 video container extensions (`VIDEO_CONTAINER_EXTENSIONS`) + 21 audio extensions (`AUDIO_EXTENSIONS`); `.iso` stays excluded.
+
+**Open universal-player roadmap:** Full 9-domain format matrix (including **Widevine CDM L3/L1** via castLabs ECS + `components.whenReady()` + `castlabs-evs` VMP signing, **PlayReady**, and **CMAF `cenc`/`cbcs` Multi-DRM**), cross-platform `mpv`/`libmpv` bundling parity, Step B `libmpv` + Electron `sharedTexture` (`utilityProcess`), Picture & Sound HDR/passthrough settings, playlist ingestion (`.m3u`/`.pls`/`.xspf`/`.cue`), Shaka DASH audio + `ExtractorLink.audioTracks`, and the deterministic format-verification corpus are specified in [`docs/roadmap/2026-12-24-universal-media-support-plan.md`](../roadmap/2026-12-24-universal-media-support-plan.md).
 
 ---

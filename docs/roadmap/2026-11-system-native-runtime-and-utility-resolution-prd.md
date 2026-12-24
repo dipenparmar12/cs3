@@ -1,5 +1,7 @@
 # PRD-57: System-Native Runtime & Utility Resolution (System-First, App-Fallback)
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `userData/tool-probes.json`, `src/types/electron.d.ts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Project:** CS3 Desktop  
 **Feature:** Prefer Verified System-Wide Java & Utility Tools Over App-Level Wrapping / Duplication (Dev & Production)  
 **Document Status:** Implemented (2026-11-21; unit-tested & verified via `tsc -b` and `doctor.mjs`)  

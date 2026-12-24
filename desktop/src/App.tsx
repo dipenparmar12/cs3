@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileDown, WifiOff, Link2,
 } from 'lucide-react';
 import type { PlayedSource } from './types/library';
@@ -6,6 +6,11 @@ import { Sidebar } from './components/Sidebar';
 import type { ActiveTab } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
 import { MiniPlayerBar } from './components/player/MiniPlayerBar';
+import { PendingStart } from './components/player/pendingStart';
+import { ResumeLastMediaToast } from './components/player/ResumeLastMediaToast';
+import { pickStartupResumeCandidate } from './components/player/resumePrompt';
+import { pickedQueryText } from './utils/pickedTitle';
+import { useAdultMode } from './utils/useAdultMode';
 import type { OttCategoryState, OttPlatformSummary } from './views/OttPlatformView';
 import type { TorrentPlayRequest } from './views/TorrentView';
 import { ProviderInspector } from './components/ProviderInspector';
@@ -27,20 +32,30 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewSkeleton } from './components/ViewSkeleton';
 import { FirstRunBanner } from './components/FirstRunBanner';
 import { RegionOnboarding } from './components/regions/RegionOnboarding';
+import { SharingNotice } from './components/sharing/SharingLine';
 import { AdultSessionPrompt } from './components/AdultSessionPrompt';
 import { ExtensionUpdateNotice } from './components/extensions/ExtensionUpdateNotice';
+import { BatchTray } from './components/downloads/BatchTray';
+import { SearchSessionsTray } from './components/search/SearchSessionsTray';
+import { useSearchSessions } from './components/search/useSearchSessions';
+import { findSameSearch, keptNotice, sameQuery, shouldKeep } from './components/search/searchSessions';
+import { isAdultMedia } from './utils/adultContent';
 import { AppUpdateNotice } from './components/AppUpdateNotice';
 import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
-import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type SearchOptions, type SearchResponse } from './types/api';
+import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './components/search/sessionSources';
+import type { LiveChannel } from './types/live';
+import { setLiveSearch, type LiveScope } from './components/live/liveSearch';
+import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
 import type { DownloadRequestResult, DownloadTask } from './types/download';
 import { buildDownloadTask } from './utils/downloadIdentity';
+import { QuickSourcesProvider } from './components/search/QuickSources';
 import type { TorrentResult } from './types/torrent';
 import type { ResumeTarget } from './types/player';
 import type { TitleVideo } from './types/metadata';
-import type { PlaybackSnapshot } from '../electron/playbackSession';
+import type { PlaybackSnapshot, SourceExpansion } from '../electron/playbackSession';
 import type { SearchSnapshot } from '../electron/searchSession';
 import { describeError } from './utils/errors';
 import { pickResumePoint, resumeSeconds } from './utils/resumePoint';
@@ -52,14 +67,23 @@ import { ScrollToTop } from './components/ScrollToTop';
 import { durableAddress } from './utils/durableAddress';
 import type { SourceVerdict } from './utils/sourceVerdict';
 import { parseTorrentAddress, torrentAddress } from './utils/torrentAddress';
-import { canonicalKey } from '../electron/cs3/libraryStore';
+import { canonicalKey, type WatchProgress } from '../electron/cs3/libraryStore';
 import { SCREEN_SEARCH_FOCUS_EVENT, screenSearchAvailable } from './utils/screenSearch';
+import { BESIDE_FILE } from './components/player/addNativeSubtitle';
 import { classifyDroppedPaths, droppedLinkKind, isSupportedDrag } from './utils/dropSupport';
 import { useFlash } from './utils/useFlash';
+import {
+  initialQuickSettingsPage,
+  isQuickSettingsShortcut,
+  QUICK_SETTINGS_LAST_PAGE_KEY,
+  type QuickSettingsPageId,
+} from './components/settings/quickSettings';
+import type { SettingsTabId } from './views/SettingsView';
 import { isWindowFullScreen, setWindowFullScreen, useWindowFullScreen } from './utils/useWindowFullScreen';
 import {
   depthOf,
   emptyNavigation,
+  isSameNavigationItem,
   pop,
   push,
   reset,
@@ -67,6 +91,8 @@ import {
   topOf,
   type TabNavigationState,
 } from './utils/tabNavigation';
+import { overlayAnchor, pruneOverlays, takeOverlay, type OverlayAnchor } from './utils/returnOverlays';
+import type { FilmographyPlace, FilmographyView } from './components/detail/FilmographyDialog';
 
 /**
  * Every screen except Home, loaded when it is opened.
@@ -110,6 +136,7 @@ const DetailView = lazy(() =>
 const SearchView = lazy(() =>
   import('./views/SearchView').then((m) => ({ default: m.SearchView }))
 );
+const LiveView = lazy(() => import('./views/LiveView').then((m) => ({ default: m.LiveView })));
 const LibraryView = lazy(() =>
   import('./views/LibraryView').then((m) => ({ default: m.LibraryView }))
 );
@@ -118,6 +145,11 @@ const HistoryView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const QuickSettingsDialog = lazy(() =>
+  import('./components/settings/QuickSettingsDialog').then((m) => ({
+    default: m.QuickSettingsDialog,
+  }))
 );
 const ExtensionsScreen = lazy(() =>
   import('./components/extensions/ExtensionsScreen').then((m) => ({
@@ -138,6 +170,11 @@ const DownloadCenter = lazy(() =>
 /** The year `canonicalKey` appended, for rows (Continue watching) that carry only the key. */
 /** How long a resume waits for the provider page before starting without it. */
 const RESUME_DETAIL_WAIT_MS = 4000;
+
+/** Subtitles read from beside a local file, as the player takes them. */
+function subtitlesBeside(served: { subtitles?: Array<{ name: string; vtt: string }> }): Array<{ name: string; url: string; detail: string }> {
+  return (served.subtitles ?? []).map(({ name, vtt }) => ({ name, detail: BESIDE_FILE, url: URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })) }));
+}
 
 function yearFromKey(key: string | undefined): number | undefined {
   const match = key?.match(/:(\d{4})$/);
@@ -231,6 +268,18 @@ export const App: React.FC = () => {
    * same scroll container.
    */
   const [searchUi, setSearchUi] = useState<SearchUiState>(EMPTY_SEARCH_UI);
+  /**
+   * Searches the viewer moved past, still running in the Searches window
+   * (concurrent search sessions, Dec 19). The search screen shows one search,
+   * the one in `search`; starting another sets that one aside here rather than
+   * stopping it, and opening one from the window swaps the two.
+   */
+  const sessions = useSearchSessions();
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  /** The search on the full screen as last drawn, read when it is set aside. */
+  const onScreenSearch = useRef({ search, searchQuery, searchUi, searchError, startedAt: 0 });
+  onScreenSearch.current = { ...onScreenSearch.current, search, searchQuery, searchUi, searchError };
   // The home row opened with "Show all" — held here for `searchUi`'s reason.
   const [homeCategory, setHomeCategory] = useState<HomeCategoryState | null>(null);
   /** The main scroller, so returning from a title lands where you left. */
@@ -248,6 +297,22 @@ export const App: React.FC = () => {
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const scrollMemory = useRef(new Map<string, number>());
+  /**
+   * "More from …": a person's or studio's work, opened from a title's cast and
+   * crew or picked in the search box. Held here rather than by the page it
+   * opens over so that Back from a title opened in it can bring it back
+   * (`utils/returnOverlays.ts`): the window is kept against the page under it
+   * when a title is opened from it, and reopened, filters and scroll as they
+   * were, when Back returns to that page.
+   */
+  const [filmography, setFilmography] = useState<FilmographyView | null>(null);
+  const filmographyRef = useRef(filmography);
+  filmographyRef.current = filmography;
+  const returnOverlays = useRef(new Map<OverlayAnchor, FilmographyView>());
+  const rememberFilmography = useCallback((view: FilmographyView, place: FilmographyPlace) => {
+    const tab = activeTabRef.current;
+    returnOverlays.current.set(overlayAnchor(topOf(navigationRef.current, tab), tab), { ...view, place });
+  }, []);
   const selectedMedia = topOf(navigation, activeTab);
   const selectedMediaRef = useRef(selectedMedia);
   selectedMediaRef.current = selectedMedia;
@@ -275,39 +340,60 @@ export const App: React.FC = () => {
   const openDetail = useCallback(
     (item: SearchResponse) => {
       const tab = activeTabRef.current;
-      rememberScroll(tab);
-      setNavigation((current) => push(current, tab, item));
+      const currentTop = topOf(navigationRef.current, tab);
+      if (currentTop && isSameNavigationItem(currentTop, item)) return;
+      const next = push(navigationRef.current, tab, item, 30, isSameNavigationItem);
+      const returnDepth = Math.max(0, depthOf(next, tab) - 1);
+      scrollMemory.current.set(scrollKey(tab, returnDepth), viewportRef.current?.scrollTop ?? 0);
+      pruneOverlays(returnOverlays.current, next.stacks);
+      setNavigation((current) => push(current, tab, item, 30, isSameNavigationItem));
       scrollAfterPaint(0);
     },
-    [rememberScroll, scrollAfterPaint]
+    [scrollAfterPaint]
   );
 
   /** One step back on the current screen, to the scroll that level had. */
   const goBack = useCallback(() => {
+    // A window open over the page is the top layer: Back closes it first.
+    if (filmographyRef.current) {
+      setFilmography(null);
+      return;
+    }
     const tab = activeTabRef.current;
     const depth = depthOf(navigationRef.current, tab);
     if (depth === 0) return;
+    const next = pop(navigationRef.current, tab);
+    pruneOverlays(returnOverlays.current, next.stacks);
+    // The cast window this page was left through, if any, opens again.
+    const overlay = takeOverlay(returnOverlays.current, overlayAnchor(topOf(next, tab), tab));
     setNavigation((current) => pop(current, tab));
+    if (overlay) setFilmography(overlay);
     scrollAfterPaint(scrollMemory.current.get(scrollKey(tab, depth - 1)) ?? 0);
   }, [scrollAfterPaint]);
 
   /** Back to a screen's root, forgetting the pages opened on it. */
   const resetScreen = useCallback((tab: string) => {
+    setFilmography(null);
+    pruneOverlays(returnOverlays.current, reset(navigationRef.current, tab).stacks, [tab]);
     setNavigation((current) => reset(current, tab));
     for (const key of [...scrollMemory.current.keys()]) {
       if (key.startsWith(`${tab}:`)) scrollMemory.current.delete(key);
     }
   }, []);
 
-  /** Another screen, exactly as it was left. */
+  /** Another screen, exactly as it was left. Settings alone opens at its top. */
   const switchTab = useCallback(
     (next: ActiveTab) => {
       const current = activeTabRef.current;
       if (next === current) return;
       rememberScroll(current);
+      // The window belongs to the screen it was opened on.
+      setFilmography(null);
       setActiveTab(next);
       scrollAfterPaint(
-        scrollMemory.current.get(scrollKey(next, depthOf(navigationRef.current, next))) ?? 0
+        next === 'settings'
+          ? 0
+          : scrollMemory.current.get(scrollKey(next, depthOf(navigationRef.current, next))) ?? 0
       );
     },
     [rememberScroll, scrollAfterPaint]
@@ -368,7 +454,8 @@ export const App: React.FC = () => {
   const [session, setSession] = useState<ActiveSession | null>(null);
 
   /** Holds the player open between a quick-play click and the session existing. */
-  const [preparing, setPreparing] = useState<{ title: string } | null>(null);
+  const [preparing, setPreparing] = useState<{ title: string; posterUrl?: string } | null>(null);
+  const pendingStart = useRef(new PendingStart());
 
   /**
    * The player is out of the way but still playing.
@@ -412,9 +499,16 @@ export const App: React.FC = () => {
     const unsubBinary = window.cloudstream?.onBinarySetupProgress?.(() => {
       void refreshMissingComponents();
     });
+    // A running install reports several times a second; the count only moves when a tool becomes ready.
+    let ready: number | undefined;
+    const unsubTools = window.cloudstream?.onDependenciesChanged?.(({ activeCount, readyCount }) => {
+      if (activeCount === 0 || readyCount !== ready) void refreshMissingComponents();
+      ready = readyCount;
+    });
     return () => {
       unsubRuntime?.();
       unsubBinary?.();
+      unsubTools?.();
     };
   }, [refreshMissingComponents]);
 
@@ -433,8 +527,7 @@ export const App: React.FC = () => {
 
   // `session`, or it would go stale between episode switches.
   const sessionRef = useRef<ActiveSession | null>(null);
-  /** Mirrors `playback` so the refresh handler below is stable across renders. */
-  const playbackRef = useRef<PlaybackRequest | null>(null);
+  const startingSession = useRef<Map<string, PlaybackSnapshot> | null>(null);
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
@@ -482,13 +575,46 @@ export const App: React.FC = () => {
 
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   /** A person or studio picked from the search box, with the chips in force when it was picked. */
-  const [openEntity, setOpenEntity] = useState<{ entity: EntitySuggestion; categories: SearchCategory[] } | null>(null);
+  const openEntity = useCallback(
+    (entity: EntitySuggestion, categories: SearchCategory[]) =>
+      setFilmography({
+        request: {
+          kind: entity.kind === 'company' ? 'studio' : 'person',
+          name: entity.name,
+          profileUrl: entity.profileUrl,
+        },
+        hint: { imageUrl: entity.imageUrl, subtitle: entity.description },
+        initialRole: filmographyRoles(categories)?.[0],
+      }),
+    []
+  );
   /** The last search was for people or studios only (no Titles chip): shown by PeopleResults, not SearchView. */
   const [peopleSearch, setPeopleSearch] = useState<{ query: string; categories: SearchCategory[] } | null>(null);
   /** The last search was for trailers only (Trailers chip): shown by TrailerResults, not SearchView. */
   const [trailerSearch, setTrailerSearch] = useState<{ query: string; categories: SearchCategory[] } | null>(null);
-  /** Which Settings pane to open on, when something deep-links into it. */
-  const [settingsTab, setSettingsTab] = useState<'general' | 'about' | 'help'>('general');
+  /** Which Settings tab opens next: everything, unless something deep-links to one. */
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('all');
+  // A deep link is for one visit; the next plain visit opens on everything again.
+  useEffect(() => {
+    if (activeTab !== 'settings') setSettingsTab('all');
+  }, [activeTab]);
+  /**
+   * Bumped to reopen the Settings screen on `settingsTab` when it is already
+   * showing: the screen reads its page once, when it mounts.
+   */
+  const [settingsVisit, setSettingsVisit] = useState(0);
+  /** Opens Settings on one tab, from its top, also when Settings is already showing. */
+  const openSettingsTab = useCallback(
+    (tab: SettingsTabId) => {
+      setSettingsTab(tab);
+      setSettingsVisit((visit) => visit + 1);
+      switchTab('settings');
+      scrollAfterPaint(0);
+    },
+    [scrollAfterPaint, switchTab]
+  );
+  /** The quick settings dialog's page while it is open (`quickSettings.ts`). */
+  const [quickSettings, setQuickSettings] = useState<QuickSettingsPageId | null>(null);
   /** Which Extensions tab opens next — Updates when the update notice is followed. */
   const [extensionsTab, setExtensionsTab] = useState<ExtensionsTab | undefined>(undefined);
   useEffect(() => {
@@ -675,6 +801,8 @@ export const App: React.FC = () => {
     // Subscribed once, filtered by session id: the player is driven entirely by
     // these snapshots from the moment it opens until the session ends.
     const disposePlayback = window.cloudstream?.onPlaybackUpdate((snapshot) => {
+      // A cache hit or a pinned source may answer before startPlayback returns.
+      startingSession.current?.set(snapshot.sessionId, snapshot);
       setSession((current) =>
         current && current.id === snapshot.sessionId ? { ...current, snapshot } : current
       );
@@ -684,6 +812,8 @@ export const App: React.FC = () => {
     // id: a cancelled provider can still answer after the user has moved on, and
     // its results belong to a query that is no longer on screen.
     const disposeSearch = window.cloudstream?.onSearchUpdate((snapshot) => {
+      // A search set aside in the Searches window takes its own snapshots.
+      if (sessionsRef.current.route(snapshot)) return;
       setSearch((current) => (current && current.id === snapshot.id ? snapshot : current));
     });
 
@@ -704,6 +834,13 @@ export const App: React.FC = () => {
         // summon is exactly the surprise standard mode exists to prevent.
         if (!isDeveloperRef.current) return;
         setIsInspectorOpen((prev) => !prev);
+        return;
+      }
+
+      // Ctrl+Shift+, opens quick settings over the current screen.
+      if (isQuickSettingsShortcut(e)) {
+        e.preventDefault();
+        openQuickSettingsRef.current();
         return;
       }
 
@@ -751,8 +888,7 @@ export const App: React.FC = () => {
 
     // Help → Licences. A menu item that does nothing is worse than no menu item.
     const disposeLicences = window.cloudstream?.onShowLicences?.(() => {
-      setSettingsTab('about');
-      switchTab('settings');
+      openSettingsTab('about');
     });
 
     return () => {
@@ -800,7 +936,7 @@ export const App: React.FC = () => {
       mimeType: 'video/mp4',
       title: name.replace(/\.[^.]+$/, ''),
       infoHash: `local:${filePath}`,
-      subtitles: [],
+      subtitles: subtitlesBeside(served),
     });
   }, []);
 
@@ -1095,6 +1231,64 @@ export const App: React.FC = () => {
   }, [handleOpenLocalFile, handleOpenTorrentFiles, handleOpenMagnet]);
 
   /**
+   * Takes the search off the full screen before something else goes there.
+   *
+   * Kept running in the Searches window when it is worth coming back to
+   * (`shouldKeep`), stopped otherwise: the main process no longer stops the
+   * previous search by itself, so a search that is not kept must be stopped
+   * here. `nextQuery` is what replaces it; null for a swap the viewer asked
+   * for, which keeps anything with results or still running.
+   */
+  const setAsideSearch = useCallback((nextQuery: string | null) => {
+    const current = onScreenSearch.current;
+    const snapshot = current.search;
+    if (!snapshot) return;
+    const keep = nextQuery === null
+      ? shouldKeep({ snapshot, startedAt: 0 }, '\u0000', Number.POSITIVE_INFINITY)
+      : shouldKeep({ snapshot, startedAt: current.startedAt }, nextQuery, Date.now());
+    if (keep) {
+      sessionsRef.current.keep({
+        key: snapshot.id,
+        snapshot,
+        query: current.searchQuery || snapshot.query,
+        options: lastQuery.current?.options,
+        ui: current.searchUi,
+        error: current.searchError,
+        startedAt: current.startedAt,
+      });
+      // A new search moved it; say where it went. A swap the viewer asked for needs no notice.
+      if (nextQuery !== null) setActionNotice(keptNotice(snapshot, current.searchQuery));
+    } else if (!snapshot.done && !snapshot.id.startsWith('saved:')) {
+      void window.cloudstream?.cancelSearch(snapshot.id);
+    }
+    // Set aside: a snapshot arriving before the next search's must not land on screen.
+    onScreenSearch.current = { ...current, search: null };
+  }, []);
+
+  /**
+   * Brings a search from the Searches window to the full screen, with its
+   * results, filters and progress as it had them. The search that was there
+   * takes its place in the window.
+   */
+  const openKeptSearch = useCallback((key: string) => {
+    const entry = sessionsRef.current.take(key);
+    if (!entry) return;
+    setAsideSearch(null);
+    lastQuery.current = { query: entry.snapshot.query, options: entry.options };
+    onScreenSearch.current.startedAt = entry.startedAt;
+    setPeopleSearch(null);
+    setTrailerSearch(null);
+    setSavedView(null);
+    setSearchQuery(entry.query);
+    setSearch(entry.snapshot);
+    setSearchUi(entry.ui);
+    setSearchError(entry.error);
+    resetScreen('search');
+    switchTab('search');
+    scrollAfterPaint(0);
+  }, [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]);
+
+  /**
    * Opens a search. Returns as soon as it has started, not when it has finished.
    *
    * The awaited call only carries the opening snapshot — which sources are being
@@ -1110,11 +1304,27 @@ export const App: React.FC = () => {
       handleShareLink(query);
       return;
     }
+    // Providers picked with "Search with" ride on the request, never on the saved scope.
+    options = withSessionPick(options, getSessionPick());
+    // The same question as a search still running in the Searches window:
+    // bring that one back rather than asking every source twice.
+    const onScreen = onScreenSearch.current.search;
+    const same = findSameSearch(sessionsRef.current.kept, query, options);
+    if (same && !(onScreen && sameQuery(onScreen.query, query))) {
+      openKeptSearch(same.key);
+      return;
+    }
+    // The search on screen keeps running in the Searches window, unless it is
+    // this one asked again, found nothing, or was corrected before it found anything.
+    setAsideSearch(query);
+    onScreenSearch.current.startedAt = Date.now();
     lastQuery.current = { query, options };
     setPeopleSearch(null);
     setTrailerSearch(null);
     setSavedView(null);
-    setSearchQuery(query);
+    // A picked suggestion is searched by title but shown with its year, so the
+    // box keeps saying which work was asked for ("Dashavatar 2008").
+    setSearchQuery(options?.exact ? pickedQueryText(query, options.exact.year) : query);
     setSearch(null); // Instantly clear old search results
     // A new query is a new question, so the previous answer's filters,
     // disclosure state and opened pages say nothing about it.
@@ -1126,7 +1336,9 @@ export const App: React.FC = () => {
 
     if (!window.cloudstream) return;
     try {
-      const response = await window.cloudstream.startSearch(query, options);
+      // `concurrent`: the search set aside above keeps running; one that was
+      // not kept was stopped there.
+      const response = await window.cloudstream.startSearch(query, { ...options, concurrent: true });
       if (response.snapshot) {
         setSearch(response.snapshot);
         // An IMDb link comes back searched as the title it names; say so.
@@ -1136,7 +1348,7 @@ export const App: React.FC = () => {
     } catch (err) {
       setSearchError(describeError(err));
     }
-  }, [handleShareLink, resetScreen, switchTab, scrollAfterPaint]);
+  }, [handleShareLink, resetScreen, switchTab, scrollAfterPaint, setAsideSearch, openKeptSearch]);
   handleSearchRef.current = (query) => void handleSearch(query);
 
   /**
@@ -1150,8 +1362,43 @@ export const App: React.FC = () => {
     const id = search?.id;
     if (!id) return;
     const response = await window.cloudstream?.cancelSearch(id);
-    if (response?.snapshot) setSearch(response.snapshot);
+    if (response?.snapshot) setSearch((current) => current?.id === id ? response.snapshot : current);
   }, [search?.id]);
+
+  const extending = useRef<string | null>(null);
+  const handleExtendSearch = useCallback(async (count: TitleSearchExpansion) => {
+    if (!search || search.cancelled || !window.cloudstream) return;
+    // A running search takes more providers as it goes; a finished one starts
+    // a continuation. Either way, one request per click.
+    const key = search.done ? search.id : `${search.id}:running`;
+    if (extending.current === key) return;
+    extending.current = key;
+    setSearchError(null);
+    try {
+      const { snapshot, error } = await window.cloudstream.startSearch(search.query, {
+        extend: { id: search.id, count },
+        concurrent: true,
+      });
+      if (snapshot?.id === search.id) {
+        // Joined the running search: only the counts move.
+        extending.current = null;
+        setSearch((current) => current?.id === snapshot.id
+          ? { ...current, total: snapshot.total, remainingProviders: snapshot.remainingProviders, outcomes: snapshot.outcomes }
+          : current);
+      } else if (snapshot) {
+        // Keep filters, scroll and cards in place while the next group starts.
+        setSearch((current) => current?.id === search.id
+          ? { ...current, id: snapshot.id, done: false, cancelled: false, emptyReason: undefined }
+          : current);
+      } else {
+        extending.current = null;
+        if (error) setSearchError(error);
+      }
+    } catch (error) {
+      extending.current = null;
+      setSearchError(describeError(error));
+    }
+  }, [search]);
 
   /**
    * Resets active search results, query, and UI filters to empty state without
@@ -1173,7 +1420,7 @@ export const App: React.FC = () => {
   /** Enter with only people or studio chips: no provider search runs, only the lookup. */
   const handleSearchPeople = useCallback(
     async (query: string, categories: SearchCategory[]) => {
-      if (search && !search.done) await window.cloudstream?.cancelSearch(search.id);
+      setAsideSearch(query);
       setSearch(null);
       setSavedView(null);
       setSearchError(null);
@@ -1184,13 +1431,13 @@ export const App: React.FC = () => {
       switchTab('search');
       scrollAfterPaint(0);
     },
-    [search, resetScreen, switchTab, scrollAfterPaint]
+    [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]
   );
 
   /** Enter with only the Trailers chip: no provider search runs, only trailer discovery across public platforms. */
   const handleSearchTrailers = useCallback(
     async (query: string, categories: SearchCategory[]) => {
-      if (search && !search.done) await window.cloudstream?.cancelSearch(search.id);
+      setAsideSearch(query);
       setSearch(null);
       setSavedView(null);
       setSearchError(null);
@@ -1201,7 +1448,18 @@ export const App: React.FC = () => {
       switchTab('search');
       scrollAfterPaint(0);
     },
-    [search, resetScreen, switchTab, scrollAfterPaint]
+    [setAsideSearch, resetScreen, switchTab, scrollAfterPaint]
+  );
+
+  /** Enter with the TV channels or Radio chip: the Live screen, on that search. */
+  const handleSearchLive = useCallback(
+    (text: string, scope: LiveScope) => {
+      setLiveSearch({ text, scope });
+      resetScreen('live');
+      switchTab('live');
+      scrollAfterPaint(0);
+    },
+    [resetScreen, switchTab, scrollAfterPaint]
   );
 
   const hasSearchResults = Boolean(
@@ -1220,6 +1478,7 @@ export const App: React.FC = () => {
   const handleOpenSavedSearch = useCallback(async (id: string) => {
     const saved = await window.cloudstream?.getSavedSearch?.(id);
     if (!saved) return;
+    setAsideSearch(saved.query);
     lastQuery.current = {
       query: saved.query,
       options: saved.providers.length > 0 ? { providers: saved.providers } : undefined,
@@ -1234,9 +1493,16 @@ export const App: React.FC = () => {
       id: `saved:${saved.id}`,
       query: saved.query,
       results: saved.results,
-      settled: 0,
-      total: 0,
-      outcomes: [],
+      // Recorded per-source answers, so the saved copy still says who had it.
+      settled: saved.checked ?? saved.sources?.length ?? 0,
+      total: saved.checked ?? saved.sources?.length ?? 0,
+      outcomes: (saved.sources ?? []).map((source) => ({
+        id: source.name,
+        name: source.name,
+        kind: source.kind,
+        state: source.state,
+        count: source.count,
+      })),
       scope: {
         active: saved.providers.length > 0 || saved.indexers.length > 0,
         providers: saved.providers,
@@ -1250,7 +1516,24 @@ export const App: React.FC = () => {
     setSavedView({ id: saved.id, savedAt: saved.savedAt });
     switchTab('search');
     scrollAfterPaint(0);
-  }, [resetScreen, switchTab, scrollAfterPaint]);
+  }, [resetScreen, switchTab, scrollAfterPaint, setAsideSearch]);
+
+  /**
+   * The search on screen asks its sources first while others run in the
+   * Searches window. Only while it is on screen: off it, they share alike.
+   */
+  const focusedSearch = activeTab === 'search' && search && !search.done && !search.id.startsWith('saved:') ? search.id : null;
+  useEffect(() => {
+    void window.cloudstream?.focusSearch?.(focusedSearch);
+  }, [focusedSearch]);
+
+  // Searches set aside under one privacy mode do not carry into the other.
+  const privacyAtMount = useRef(incognito);
+  useEffect(() => {
+    if (privacyAtMount.current === incognito) return;
+    privacyAtMount.current = incognito;
+    sessionsRef.current.clear();
+  }, [incognito]);
 
   /** Keeps the live search's results to reopen later. */
   const handleSaveSearch = useCallback(async (): Promise<boolean> => {
@@ -1260,6 +1543,17 @@ export const App: React.FC = () => {
       results: search.results,
       providers: search.scope.active ? search.scope.providers : [],
       indexers: search.scope.active ? search.scope.indexers : [],
+      // Who answered and with how many rows, as the screen shows it now.
+      sources: search.outcomes
+        .filter((outcome) => outcome.state === 'failed' || (outcome.state === 'ok' && outcome.count > 0))
+        .map((outcome) => ({
+          name: outcome.name,
+          kind: outcome.kind,
+          count: outcome.count,
+          state: outcome.state === 'failed' ? ('failed' as const) : ('ok' as const),
+        })),
+      checked: search.outcomes.filter((outcome) => outcome.state !== 'pending').length,
+      picked: ranOnPick(search.scope, getSessionPick()),
     });
     if (!response?.ok) {
       setActionNotice(response?.error ?? 'Those results could not be saved.');
@@ -1298,9 +1592,8 @@ export const App: React.FC = () => {
   const handleRetrySearch = useCallback(() => {
     const previous = lastQuery.current;
     if (!previous?.query) return;
-    void handleSearch(previous.query, previous.options);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void handleSearch(previous.query, { ...previous.options, refresh: true });
+  }, [handleSearch]);
 
   const handleSearchAllSources = useCallback(() => {
     const previous = lastQuery.current;
@@ -1313,8 +1606,25 @@ export const App: React.FC = () => {
       // and silently restoring it afterwards would make the next search narrow
       // again for reasons nothing on screen explains.
       await window.cloudstream?.setSearchScope?.({ providers: [], indexers: [] });
-      void handleSearch(previous.query, previous.options);
+      // "Globally" includes a one-session pick, or the next search would narrow again.
+      setSessionPick(null);
+      void handleSearch(previous.query, { exact: previous.options?.exact });
     })();
+  }, [handleSearch]);
+
+  /**
+   * "Search with": run the current query on these providers, and keep them for
+   * searches until the app restarts. Null goes back to the saved sources.
+   *
+   * The saved scope is not touched in either direction — that is the point of
+   * the feature (`sessionSources.ts`). The query re-runs because pressing
+   * "Search N sources" is an explicit search, unlike editing the saved scope.
+   */
+  const handleSearchWith = useCallback((providers: string[] | null) => {
+    setSessionPick(providers);
+    const previous = lastQuery.current;
+    if (!previous?.query) return;
+    void handleSearch(previous.query, previous.options?.exact ? { exact: previous.options.exact } : undefined);
   }, [handleSearch]);
 
   /**
@@ -1442,8 +1752,9 @@ export const App: React.FC = () => {
    * discovery happen rather than a detail page that appears to have ignored the
    * click. Any previous session is ended first so two never hold streams at once.
    */
-  const startSession = useCallback(async (context: PlaybackSessionRequest) => {
+  const startSession = useCallback(async (context: PlaybackSessionRequest, existing?: PlaybackSnapshot) => {
     if (!window.cloudstream) return;
+    pendingStart.current.clear();
     setTrailer(null);
 
     setPlayback(null);
@@ -1451,17 +1762,32 @@ export const App: React.FC = () => {
     setPlayerHidden(false);
 
     const previous = sessionRef.current;
+    if (existing) {
+      startingSession.current = null;
+      // The detail picker has already started this source. Adopt its partial
+      // results and future updates before releasing any previous session.
+      setPlayerMini(false);
+      setSession({ id: existing.sessionId, context, snapshot: existing });
+      if (previous && previous.id !== existing.sessionId) void window.cloudstream.stopPlayback(previous.id, true);
+      return;
+    }
+    const pending = new Map<string, PlaybackSnapshot>();
+    startingSession.current = pending;
     if (previous) await window.cloudstream.stopPlayback(previous.id, true);
+    if (startingSession.current !== pending) return;
 
     const response = await window.cloudstream.startPlayback(
       context.request,
       context.title,
       context.episodeTitle,
-      // Standard mode keeps trying on its own, as the Android player does —
-      // every source, then everywhere. Developer mode stops to show what
-      // failed. See `persistent` in `playbackSession.ts`.
+      // Every Play recovers on its own: when the sources found so far all
+      // fail, the session asks the providers it has not asked yet instead of
+      // stopping. Developer mode used to stop there "for someone to look at",
+      // which left a dead link on screen with 765 of 766 providers unasked
+      // (dpn, The Odyssey, Dec 19). What failed is still in the source panel
+      // and the attempt list; nobody has to stop to read it.
       {
-        persistent: !isDeveloper,
+        persistent: true,
         // Every Play asks for the source that played last time, not only a
         // resume with a position: gating this on `resumeAt > 0` is what made a
         // second Play of a short watch, a finished film or the next episode
@@ -1471,12 +1797,18 @@ export const App: React.FC = () => {
         preferSource: context.preferSource,
       }
     );
+    if (startingSession.current !== pending) {
+      if (response.snapshot) void window.cloudstream.stopPlayback(response.snapshot.sessionId, true);
+      return;
+    }
+    startingSession.current = null;
     if (!response.ok || !response.snapshot) {
       setSwitchError(response.error ?? 'Could not start playback.');
       return;
     }
-    setSession({ id: response.snapshot.sessionId, context, snapshot: response.snapshot });
-  }, [isDeveloper]);
+    const id = response.snapshot.sessionId;
+    setSession({ id, context, snapshot: pending.get(id) ?? response.snapshot });
+  }, []);
 
   /**
    * Switches episode from inside the player.
@@ -1501,6 +1833,8 @@ export const App: React.FC = () => {
   };
 
   const handleClosePlayer = () => {
+    startingSession.current = null;
+    pendingStart.current.clear();
     // The teardown effect above stops the stream once `playback` clears; a
     // session owns its own stream, so it is ended explicitly instead.
     if (session) window.cloudstream?.stopPlayback(session.id, true);
@@ -1591,10 +1925,11 @@ export const App: React.FC = () => {
     async (target: ResumeTarget) => {
       setPlayerHidden(false);
       setPlayerMini(false);
-      setPreparing({ title: target.title });
+      setPreparing({ title: target.title, posterUrl: target.posterUrl });
+      const start = pendingStart.current.begin();
 
       try {
-        const knowsEpisode = target.season !== undefined || target.episode !== undefined;
+        const knowsEpisode = target.season !== undefined || target.episode !== undefined || !!target.preferSource;
 
         // The detail is needed only to choose an episode, and costs a provider
         // round trip — a row that already names its episode skips it.
@@ -1644,7 +1979,7 @@ export const App: React.FC = () => {
          * source was found on, so the same provider is asked again; a search
          * card keeps the provider the viewer just clicked.
          */
-        const played = (
+        const played = target.preferSource ? undefined : (
           await window.cloudstream?.getPlayedSource?.(key, episode?.season, episode?.episode)
         )?.record;
         const pageUrl =
@@ -1667,6 +2002,8 @@ export const App: React.FC = () => {
           if (chain) provenance = { ...provenance, ...chain };
         }
 
+        // Closed, or something else was played, while this was being read.
+        if (!pendingStart.current.wants(start)) return;
         await startSession({
           request: {
             // An episode's own links handle when the list gave one; otherwise
@@ -1694,6 +2031,7 @@ export const App: React.FC = () => {
             season: episode?.season,
             episode: episode?.episode,
             resumeAt,
+            isLive: detail?.isLive ?? target.isLive,
             // What this release measured last time, else what the title should run.
             expectedDurationSeconds:
               played?.durationSeconds ??
@@ -1707,7 +2045,7 @@ export const App: React.FC = () => {
           },
         });
       } finally {
-        setPreparing(null);
+        if (!pendingStart.current.replaced(start)) setPreparing(null);
       }
     },
     [startSession]
@@ -1722,9 +2060,20 @@ export const App: React.FC = () => {
         mediaUrl: item.url,
         posterUrl: item.posterUrl,
         originalTitle: item.originalTitle,
+        isLive: item.type === TvType.Live,
         provenance: item.apiName ? { provider: item.apiName } : undefined,
       }),
     [handleResume]
+  );
+
+  /** The list a channel was opened from, for next and previous in the player. */
+  const [channelList, setChannelList] = useState<LiveChannel[]>([]);
+  const handlePlayChannel = useCallback(
+    (channel: LiveChannel, list: LiveChannel[]) => {
+      setChannelList(list);
+      void handleQuickPlay(channel);
+    },
+    [handleQuickPlay]
   );
 
   const handlePlayFromHistory = useCallback(
@@ -1769,6 +2118,7 @@ export const App: React.FC = () => {
         season: item.season,
         episode: item.episode,
         episodeTitle: item.episodeTitle,
+        isLive: item.type === TvType.Live,
         preferRecordedOrigin: true,
         provenance: {
           provider: item.source?.providerName,
@@ -1791,7 +2141,7 @@ export const App: React.FC = () => {
   const reportedSource = useRef<string | undefined>(undefined);
   useEffect(() => {
     const active = session?.snapshot.activeInfoHash;
-    if (!session || session.snapshot.phase !== 'playing' || !active) return;
+    if (!session || !active || session.snapshot.sourceStates?.[active]?.state !== 'played') return;
 
     // Keyed by session as well as hash: consecutive episodes are often served
     // by the same season pack, and each still needs its own remembered choice.
@@ -1811,160 +2161,41 @@ export const App: React.FC = () => {
     []
   );
 
-  /**
-   * A source started and then would not play; move to the next.
-   *
-   * The distinction the main process cannot make on its own — it saw the stream
-   * start successfully. Without this the viewer sat on a dead frame with a list
-   * of other sources one click away and no reason to believe any of them would
-   * behave differently.
-   */
+  // Bind the failure to the stream that produced it. A late callback from
+  // an old decoder must not skip another episode or a replacement source.
+  const activeSessionId = session?.id;
+  const activeHash = session?.snapshot.activeInfoHash;
   const handleSourceUnplayable = useCallback(
-    async (reason: string, verdict?: SourceVerdict) => {
-      const id = sessionRef.current?.id;
-      if (!id) return;
-      const response = await window.cloudstream?.skipPlaybackSource?.(id, reason, verdict);
-      if (response?.snapshot) {
-        setSession((current) =>
-          current && current.id === response.snapshot!.sessionId
-            ? { ...current, snapshot: response.snapshot! }
-            : current
-        );
+    (reason: string, verdict?: SourceVerdict) => {
+      if (activeSessionId && activeHash) {
+        void window.cloudstream?.skipPlaybackSource(activeSessionId, reason, verdict, activeHash);
       }
     },
-    []
+    [activeSessionId, activeHash]
   );
-
   const handleRefreshSources = useCallback(() => {
     if (!sessionRef.current) return;
     window.cloudstream?.playbackRefreshSources(sessionRef.current.id);
   }, []);
 
-  /**
-   * Ask beyond the providers this title was found on.
-   *
-   * A separate action from refresh, because it is a different question. The
-   * default search asks the providers whose results produced this row — what
-   * the Android app does — and this reaches every other installed provider plus
-   * the torrent indexers. Once asked, the session keeps the wider scope, so a
-   * later refresh does not quietly narrow back.
-   */
-  const handleWidenSources = useCallback(() => {
+  const handleRefreshOrigin = useCallback((origin: string) => {
     if (!sessionRef.current) return;
-    window.cloudstream?.playbackRefreshSources(sessionRef.current.id, true);
+    window.cloudstream?.playbackRefreshSources(sessionRef.current.id, false, origin);
   }, []);
 
+  const handleRemoveOrigin = useCallback((origin: string) => {
+    if (!sessionRef.current) return;
+    window.cloudstream?.playbackRefreshSources(sessionRef.current.id, false, origin, true);
+  }, []);
+
+  const handleWidenSources = useCallback((count?: SourceExpansion) => {
+    if (!sessionRef.current) return;
+    void window.cloudstream?.playbackRefreshSources(sessionRef.current.id, count ?? true);
+  }, []);
   const handleCancelSourceSearch = useCallback(() => {
     if (!sessionRef.current) return;
     window.cloudstream?.playbackCancelSourceSearch(sessionRef.current.id);
   }, []);
-
-  useEffect(() => {
-    playbackRef.current = playback;
-  }, [playback]);
-
-  /**
-   * "Search again" on a player that was opened from the detail page's source list.
-   *
-   * This path had `onRefresh: () => {}` — a button rendered, styled and wired to
-   * nothing, which is the worst of the three possible states because it looks
-   * like the search simply found nothing new. There are three ways into the
-   * player and only one of them (a live `PlaybackSession`) had a working
-   * refresh; the other two are reached by picking a source yourself, which is
-   * exactly when you are most likely to want a different one.
-   *
-   * It runs a real discovery rather than re-reading the cache — a refresh is the
-   * viewer saying the cached answer is wrong, and serving it back is what made
-   * the equivalent button on the detail screen look broken. Results stream in,
-   * so the list grows while the search runs instead of appearing all at once.
-   */
-  const [playbackRefresh, setPlaybackRefresh] = useState<{
-    sessionId: string;
-    searched: number;
-    total: number;
-    done: boolean;
-    error?: string;
-  } | null>(null);
-  const playbackRefreshRef = useRef<string | null>(null);
-
-  const handleRefreshPlaybackSources = useCallback(async () => {
-    const current = playbackRef.current;
-    if (!current || !window.cloudstream) return;
-
-    setPlaybackRefresh({ sessionId: '', searched: 0, total: 0, done: false });
-
-    const response = await window.cloudstream.startSourceDiscovery(
-      {
-        mediaUrl: current.progress?.mediaUrl ?? current.streamUrl,
-        season: current.progress?.season,
-        episode: current.progress?.episode,
-      },
-      current.title,
-      current.episodeTitle,
-      { bypassCache: true }
-    );
-
-    /**
-     * A refresh that cannot start says so. The requirement this satisfies is
-     * "the action must never silently fail" — and the previous no-op failed
-     * that twice over, by neither acting nor reporting.
-     */
-    if (!response?.ok || !response.snapshot) {
-      setPlaybackRefresh({
-        sessionId: '',
-        searched: 0,
-        total: 0,
-        done: true,
-        error: response?.error ?? 'A new source search could not be started.',
-      });
-      return;
-    }
-
-    playbackRefreshRef.current = response.snapshot.sessionId;
-    setPlaybackRefresh({
-      sessionId: response.snapshot.sessionId,
-      searched: 0,
-      total: response.snapshot.totalIndexers ?? 0,
-      done: false,
-    });
-  }, []);
-
-  /**
-   * Streams the refreshed list into the open player.
-   *
-   * Filtered by session id: a discovery that has just been superseded can still
-   * emit once more, and those results answer a different question — the previous
-   * episode, or the search the viewer just replaced.
-   */
-  const refreshSessionId = playbackRefresh?.sessionId;
-  useEffect(() => {
-    if (!refreshSessionId) return;
-
-    const dispose = window.cloudstream?.onPlaybackUpdate((snapshot) => {
-      if (snapshot.sessionId !== playbackRefreshRef.current) return;
-
-      setPlaybackRefresh((state) =>
-        state && state.sessionId === snapshot.sessionId
-          ? {
-              ...state,
-              searched: snapshot.searched,
-              total: snapshot.totalIndexers,
-              done: snapshot.searchDone,
-            }
-          : state
-      );
-
-      // The active source is preserved across a refresh: the viewer asked for
-      // more choices, not for their film to be restarted from a new link.
-      setPlayback((request) =>
-        request?.sources
-          ? { ...request, sources: { ...request.sources, list: snapshot.sources } }
-          : request
-      );
-    });
-
-    return dispose;
-  }, [refreshSessionId]);
 
   /**
    * Whether pressing Download asks first, and the pending question if it does.
@@ -2111,10 +2342,7 @@ export const App: React.FC = () => {
     void window.cloudstream?.checkBinaries?.().then((status) => setHasBinaries(status.aria2));
   };
 
-  const openComponentsSettings = () => {
-    setSettingsTab('help');
-    switchTab('settings');
-  };
+  const openComponentsSettings = () => openSettingsTab('help');
 
 
   /*
@@ -2123,13 +2351,53 @@ export const App: React.FC = () => {
    * front — there, Back belongs to the player.
    */
   const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini);
+
+  /**
+   * Quick settings: a few settings pages over whatever is on screen, the
+   * player included, so nothing behind them stops or is lost.
+   *
+   * On the Settings screen itself the same pages are already there, so it
+   * opens that page on the screen instead of stacking a second copy over it
+   * that the screen would not see change.
+   */
+  const openQuickSettings = useCallback(() => {
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem(QUICK_SETTINGS_LAST_PAGE_KEY);
+    } catch {
+      // Storage unavailable: open on the default page.
+    }
+    const page = initialQuickSettingsPage({ playerOnScreen: playerInFront, last });
+    if (activeTabRef.current === 'settings' && !openTorrent && !playerInFront) {
+      openSettingsTab(page);
+      return;
+    }
+    // A trailer in the browser's own fullscreen would hide the dialog.
+    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+    setQuickSettings(page);
+  }, [playerInFront, openTorrent, openSettingsTab]);
+  const openQuickSettingsRef = useRef(openQuickSettings);
+  openQuickSettingsRef.current = openQuickSettings;
+
+  /** "All settings" in the dialog: the full screen, on the tab of that name. */
+  const openAllSettingsFromQuick = () => {
+    setQuickSettings(null);
+    // The player shrinks rather than closes, as when a title is opened from it.
+    if (playerInFront) {
+      setPlayerMini(true);
+      setPlayerHidden(false);
+    }
+    setOpenTorrent(null);
+    openSettingsTab('all');
+  };
   useEffect(() => {
     const screen = playerInFront ? 'player' : selectedMedia ? 'details' :
       activeTab.startsWith('ott:') ? 'catalogue' : activeTab as Exclude<ActiveTab, `ott:${string}`>;
     void window.cloudstream?.recordTelemetryScreen(screen).catch(() => undefined);
   }, [activeTab, Boolean(selectedMedia), playerInFront]);
   useEffect(() => {
-    const canGoBack = () => !playerInFront && depthOf(navigationRef.current, activeTabRef.current) > 0;
+    const canGoBack = () =>
+      !playerInFront && (Boolean(filmographyRef.current) || depthOf(navigationRef.current, activeTabRef.current) > 0);
     const onMouse = (event: MouseEvent) => {
       if (event.button !== 3 || !canGoBack()) return;
       event.preventDefault();
@@ -2191,6 +2459,56 @@ export const App: React.FC = () => {
     };
   }, [goBack, playerInFront]);
 
+  const [startupResumeRows, setStartupResumeRows] = useState<WatchProgress[]>([]);
+  const [startupResumeDismissed, setStartupResumeDismissed] = useState(false);
+  const adult = useAdultMode();
+  const hideAdultBatch = useCallback(
+    (batch: { title: string; providerName?: string }) =>
+      !adult.allowed && isAdultMedia({ title: batch.title, apiName: batch.providerName }, adult.adultProviders),
+    [adult.allowed, adult.adultProviders]
+  );
+
+  // Fetch recent continue-watching rows once on launch (no reactive deps that
+  // would cancel the in-flight IPC before it resolves).
+  useEffect(() => {
+    let active = true;
+    void window.cloudstream?.getContinueWatching?.(5).then((rows) => {
+      if (active && Array.isArray(rows) && rows.length > 0) {
+        setStartupResumeRows(rows);
+      }
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Dismiss the startup resume prompt as soon as any playback or trailer opens.
+  useEffect(() => {
+    if (session || playback || preparing || trailer) {
+      setStartupResumeDismissed(true);
+    }
+  }, [session, playback, preparing, trailer]);
+
+  const startupResumeItem = useMemo(() => {
+    if (startupResumeDismissed || incognito || session || playback || preparing || trailer) {
+      return null;
+    }
+    return pickStartupResumeCandidate(startupResumeRows, {
+      adultAllowed: adult.allowed,
+      adultProviders: adult.adultProviders,
+    });
+  }, [
+    startupResumeDismissed,
+    incognito,
+    session,
+    playback,
+    preparing,
+    trailer,
+    startupResumeRows,
+    adult.allowed,
+    adult.adultProviders,
+  ]);
+
   const isIncognitoBorderActive = incognito && !isFullscreen && !windowFullScreen;
 
   return (
@@ -2247,9 +2565,13 @@ export const App: React.FC = () => {
           isSearching={Boolean(search && !search.done)}
           onScopeChange={handleScopeChange}
           onOpenInspector={() => setIsInspectorOpen(true)}
-          onOpenEntity={(entity, categories) => setOpenEntity({ entity, categories })}
+          onOpenQuickSettings={openQuickSettings}
+          onOpenEntity={openEntity}
           onSearchPeople={(query, categories) => void handleSearchPeople(query, categories)}
           onSearchTrailers={(query, categories) => void handleSearchTrailers(query, categories)}
+          live={activeTab === 'live' && !openTorrent}
+          onSearchLive={handleSearchLive}
+          onPlayChannel={handlePlayChannel}
           // So a search started from the details page shows in the bar that
           // claims to say what is being searched.
           externalQuery={searchQuery}
@@ -2292,7 +2614,7 @@ export const App: React.FC = () => {
           <div className="offline-banner" role="status">
             <WifiOff size={15} aria-hidden />
             <span>
-              <strong>You are offline.</strong> Saved pages and downloaded files still work;
+              <strong>You are offline.</strong> Bookmarks and downloaded files still work;
               searching and streaming need a connection.
             </span>
           </div>
@@ -2303,6 +2625,8 @@ export const App: React.FC = () => {
         <FirstRunBanner />
         {/* Asked once, before anything installs (PRD-54). */}
         <RegionOnboarding />
+        {/* Once, for people whose update switched sharing on. */}
+        <SharingNotice />
         {/* "Ask every time" asks, once per launch, after onboarding. */}
         <AdultSessionPrompt />
 
@@ -2312,6 +2636,8 @@ export const App: React.FC = () => {
           live while a chunk loads — navigation that blanks itself on the way to
           the next screen is the failure this split would otherwise introduce.
         */}
+        {/* A card's Ready mark opens its sources over whichever screen it is on. */}
+        <QuickSourcesProvider onStartSession={startSession} onEnqueueDownload={handleEnqueueDownload}>
         <main className="view-viewport" ref={viewportRef}>
           {/*
             The player's own boundary, never the routes'.
@@ -2330,6 +2656,7 @@ export const App: React.FC = () => {
               click, before a stream exists, and fills it in as one resolves. */}
           {session ? (
             <VideoPlayer
+              onPlaySaved={handleResume}
               streamUrl={session.snapshot.handle?.streamUrl ?? ''}
               mimeType={session.snapshot.handle?.mimeType ?? ''}
               title={session.context.title}
@@ -2349,6 +2676,8 @@ export const App: React.FC = () => {
               onOpenDownloads={() => handleLeavePlayer('downloads')}
               series={session.context.series}
               progress={session.context.progress}
+              channels={channelList}
+              onSelectChannel={handleQuickPlay}
               playbackPreferences={session.context.preferences}
               switchingTo={switchingTo}
               switchError={switchError}
@@ -2381,6 +2710,7 @@ export const App: React.FC = () => {
                   : undefined
               }
               sourceSession={{
+                id: session.id,
                 phase: session.snapshot.phase,
                 sources: session.snapshot.sources,
                 activeInfoHash: session.snapshot.activeInfoHash,
@@ -2394,8 +2724,14 @@ export const App: React.FC = () => {
                 onPlayNow: handlePlayNow,
                 onSelectSource: handleSelectSource,
                 onRefresh: handleRefreshSources,
+                onRefreshOrigin: handleRefreshOrigin,
+                onRemoveOrigin: handleRemoveOrigin,
+                refreshingOrigin: session.snapshot.refreshingOrigin,
+                restoring: session.snapshot.restoring,
+                staleSources: session.snapshot.staleSources,
                 onWiden: handleWidenSources,
                 canWiden: session.snapshot.canWiden,
+                walk: session.snapshot.walk,
                 widened: session.snapshot.widened,
                 retryingElsewhere: session.snapshot.retryingElsewhere,
                 tried: session.snapshot.tried,
@@ -2414,6 +2750,7 @@ export const App: React.FC = () => {
               streamUrl=""
               mimeType=""
               title={preparing.title}
+              posterUrl={preparing.posterUrl}
               subtitles={[]}
               onBack={handleClosePlayer}
               onSearchTitle={handleSearchFromPlayer}
@@ -2438,6 +2775,7 @@ export const App: React.FC = () => {
             />
           ) : playback ? (
             <VideoPlayer
+              onPlaySaved={handleResume}
               streamUrl={playback.streamUrl}
               mimeType={playback.mimeType}
               title={playback.title}
@@ -2462,24 +2800,7 @@ export const App: React.FC = () => {
                   ? (episode) => handleSwitchEpisode(episode)
                   : undefined
               }
-              /*
-                A manually chosen source gets the same player as a quick-played
-                one. It did not: this path passed a bare stream URL, so choosing
-                a source deliberately produced a player with no source list, no
-                download button and no way past a source that would not play —
-                the more considered action giving the less capable result.
-              */
               onDownloadCurrent={() => {
-                if (playback.sources) {
-                  const current =
-                    playback.sources.list.find(
-                      (source) => source.infoHash === playback.sources!.activeInfoHash
-                    ) ?? playback.sources.list[0];
-                  if (current) {
-                    playback.sources.onDownload(current);
-                    return;
-                  }
-                }
                 const task = buildDownloadTask(null, {
                   title: playback.title,
                   episodeTitle: playback.episodeTitle,
@@ -2491,31 +2812,6 @@ export const App: React.FC = () => {
                 });
                 if (task) void handleEnqueueDownload(task);
               }}
-              sourceSession={
-                playback.sources
-                  ? {
-                      // Discovery is already finished on this path — the viewer
-                      // picked from its results — so the panel opens straight
-                      // onto the list rather than a progress bar.
-                      // A refresh in flight is shown as one: the panel's own
-                      // progress row is what tells the viewer the button did
-                      // something, which is the whole complaint it fixes.
-                      phase: playbackRefresh && !playbackRefresh.done ? 'searching' : 'playing',
-                      sources: playback.sources.list,
-                      activeInfoHash: playback.sources.activeInfoHash,
-                      searched: playbackRefresh?.searched ?? 0,
-                      totalIndexers: playbackRefresh?.total ?? 0,
-                      searchDone: playbackRefresh ? playbackRefresh.done : true,
-                      error: playbackRefresh?.error,
-                      attempts: [],
-                      onPlayNow: () => {},
-                      onSelectSource: playback.sources.onSelect,
-                      onRefresh: handleRefreshPlaybackSources,
-                      onSourceUnplayable: playback.sources.onUnplayable,
-                      onDownloadSource: playback.sources.onDownload,
-                    }
-                  : undefined
-              }
             />
           ) : null}
 
@@ -2538,6 +2834,26 @@ export const App: React.FC = () => {
             />
           )}
 
+          {startupResumeItem && (
+            <ResumeLastMediaToast
+              item={startupResumeItem}
+              onResume={(row) => {
+                setStartupResumeDismissed(true);
+                handleResume({
+                  title: row.title,
+                  mediaUrl: row.mediaUrl,
+                  posterUrl: row.posterUrl,
+                  key: row.key,
+                  season: row.season,
+                  episode: row.episode,
+                  episodeTitle: row.episodeTitle,
+                  preferRecordedOrigin: true,
+                });
+              }}
+              onDismiss={() => setStartupResumeDismissed(true)}
+            />
+          )}
+
           </Suspense>
 
           <Suspense fallback={<ViewSkeleton />}>
@@ -2547,10 +2863,6 @@ export const App: React.FC = () => {
               key={`${activeTab}:${depthOf(navigation, activeTab)}:${selectedMedia.url}`}
               mediaItem={selectedMedia}
               onBack={handleBackToResults}
-              onPlay={(request) => {
-                setPlayerHidden(false);
-                setPlayback(request);
-              }}
               onStartSession={startSession}
               onEnqueueDownload={handleEnqueueDownload}
               onSearch={handleSearchFromDetail}
@@ -2559,6 +2871,7 @@ export const App: React.FC = () => {
               // scroll-restore behaviour.
               onSelectMedia={handleSelectMedia}
               onPlayDirectly={handleQuickPlay}
+              onOpenFilmography={setFilmography}
               onPlayTrailer={(videos, startId, titleName) => {
                 setTrailerMini(false);
                 setTrailer({ videos, startId, titleName, key: Date.now() });
@@ -2665,17 +2978,24 @@ export const App: React.FC = () => {
                     onSelectMedia={handleSelectMedia}
                     onPlayDirectly={handleQuickPlay}
                     onCancel={handleCancelSearch}
+                    onExtend={handleExtendSearch}
                     error={searchError}
                     ui={searchUi}
                     onUiChange={setSearchUi}
                     onSearchAllSources={handleSearchAllSources}
+                    onSearchWith={handleSearchWith}
                     onRetry={handleRetrySearch}
                     savedView={savedView}
                     onSaveResults={handleSaveSearch}
                     onClearResults={handleClearSearchResults}
                     onSearch={(query) => void handleSearch(query)}
-                    onOpenEntity={(entity) => setOpenEntity({ entity, categories: [] })}
+                    onOpenEntity={(entity) => openEntity(entity, [])}
                   />
+                </ErrorBoundary>
+              )}
+              {!openTorrent && activeTab === 'live' && (
+                <ErrorBoundary>
+                  <LiveView watching={playerInFront} onPlay={handlePlayChannel} onOpenExtensions={() => switchTab('extensions')} />
                 </ErrorBoundary>
               )}
               {!openTorrent && activeTab === 'library' && (
@@ -2758,10 +3078,9 @@ export const App: React.FC = () => {
                         infoHash: `download:${task.id}`,
                         // `SubtitleFile` carries a language, not a display
                         // name, and the player's list is labelled by name.
-                        subtitles: (task.subtitles ?? []).map((sub) => ({
-                          name: sub.lang,
-                          url: sub.url,
-                        })),
+                        subtitles: served.subtitles?.length
+                          ? subtitlesBeside(served)
+                          : (task.subtitles ?? []).map((sub) => ({ name: sub.lang, url: sub.url })),
                         progress: task.mediaUrl
                           ? {
                               mediaUrl: task.mediaUrl,
@@ -2783,8 +3102,10 @@ export const App: React.FC = () => {
               {!openTorrent && activeTab === 'settings' && (
                 <ErrorBoundary>
                   <SettingsView
+                    key={settingsVisit}
                     hasBinaries={hasBinaries}
                     onOpenBinarySetup={() => setIsBinaryModalOpen(true)}
+                    missingComponentCount={missingComponents}
                     initialTab={settingsTab}
                   />
                 </ErrorBoundary>
@@ -2793,10 +3114,21 @@ export const App: React.FC = () => {
           )}
           </Suspense>
         </main>
+        </QuickSourcesProvider>
         {/* Hidden while the player is on screen in any form: full-screen it has
             nothing to scroll, and the mini window parks in the same corner. */}
         <ScrollToTop target={viewportRef} hidden={!!session && !playerHidden} />
       </div>
+
+      {quickSettings && (
+        <Suspense fallback={null}>
+          <QuickSettingsDialog
+            initialPage={quickSettings}
+            onClose={() => setQuickSettings(null)}
+            onOpenAllSettings={openAllSettingsFromQuick}
+          />
+        </Suspense>
+      )}
 
       {/* Provider Inspector Panel Drawer — developer mode only. */}
       <ProviderInspector
@@ -2841,6 +3173,26 @@ export const App: React.FC = () => {
         onViewDetails={openComponentsSettings}
       />
 
+      {/* Bulk episode downloads keep going on every screen; the Downloads
+          screen shows the same runs as cards, so the window steps aside there. */}
+      <BatchTray
+        held={playerInFront || activeTab === 'downloads'}
+        hide={hideAdultBatch}
+        onOpenDownloads={() => switchTab('downloads')}
+      />
+
+      {/* Searches set aside keep running here, on every screen; the one on the
+          search screen joins the list while another screen is showing. */}
+      <SearchSessionsTray
+        sessions={sessions}
+        onScreen={activeTab !== 'search' && search && !savedView ? { snapshot: search, query: searchQuery || search.query } : null}
+        held={playerInFront}
+        onOpen={openKeptSearch}
+        onOpenOnScreen={() => switchTab('search')}
+        onStopOnScreen={() => void handleCancelSearch()}
+        onSelectMedia={handleSelectMedia}
+      />
+
       {/* Dismissed by clicking it, because it reports something the viewer
           asked for and may want to read twice — not a status that ages out. */}
       <ExtensionUpdateNotice
@@ -2861,18 +3213,16 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {openEntity && (
+      {filmography && (
         <Suspense fallback={null}>
           <FilmographyDialog
-            key={openEntity.entity.id}
-            request={{
-              kind: openEntity.entity.kind === 'company' ? 'studio' : 'person',
-              name: openEntity.entity.name,
-              profileUrl: openEntity.entity.profileUrl,
-            }}
-            hint={{ imageUrl: openEntity.entity.imageUrl, subtitle: openEntity.entity.description }}
-            initialRole={filmographyRoles(openEntity.categories)?.[0]}
-            onClose={() => setOpenEntity(null)}
+            key={`${filmography.request.kind}:${filmography.request.name}:${filmography.request.profileUrl ?? ''}`}
+            request={filmography.request}
+            hint={filmography.hint}
+            initialRole={filmography.initialRole}
+            place={filmography.place}
+            onLeave={(place) => rememberFilmography(filmography, place)}
+            onClose={() => setFilmography(null)}
             onSelectMedia={handleSelectMedia}
             onPlayDirectly={handleQuickPlay}
             onSearch={handleSearchFromDetail}

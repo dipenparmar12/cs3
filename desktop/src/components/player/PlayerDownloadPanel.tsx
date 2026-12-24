@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useFlash } from '../../utils/useFlash';
+import { Button, Chip } from '../ui';
 import {
   X, Play, Pause, RotateCw, Trash2, Check, Copy, Download, FolderOpen, ArrowUpRight,
   CheckCircle2,
@@ -185,14 +186,7 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
             <span>{summaryFact}</span>
           </div>
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          onClick={onClose}
-          aria-label="Close download panel"
-        >
-          <X size={18} />
-        </button>
+        <Button variant="ambient" iconOnly icon={X} onClick={onClose} aria-label="Close download panel" />
       </header>
 
       {onDownloadCurrent && (
@@ -205,9 +199,9 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
             {currentDetail && <span className="player-dl-current__detail">{currentDetail}</span>}
           </div>
           {!current ? (
-            <button type="button" className="btn btn-primary btn-sm" onClick={onDownloadCurrent}>
-              <Download size={14} /> Download
-            </button>
+            <Button variant="prominent" size="compact" icon={Download} onClick={onDownloadCurrent}>
+              Download
+            </Button>
           ) : current.state === DownloadState.Completed ? (
             <span className="player-dl-current__state player-dl-current__state--done">
               <CheckCircle2 size={14} /> Saved
@@ -224,25 +218,9 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                       : 'Starting…'}
               </span>
               {current.state === DownloadState.Downloading ? (
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => onPause(current.id)}
-                  aria-label="Pause this download"
-                  title="Pause"
-                >
-                  <Pause size={14} />
-                </button>
+                <Button variant="ambient" iconOnly icon={Pause} onClick={() => onPause(current.id)} aria-label="Pause this download" title="Pause" />
               ) : current.state === DownloadState.Paused || (current.state === DownloadState.Failed || current.state === DownloadState.Missing) ? (
-                <button
-                  type="button"
-                  className="icon-button"
-                  onClick={() => onResume(current.id)}
-                  aria-label="Resume this download"
-                  title="Resume"
-                >
-                  <Play size={14} />
-                </button>
+                <Button variant="ambient" iconOnly icon={Play} onClick={() => onResume(current.id)} aria-label="Resume this download" title="Resume" />
               ) : null}
             </div>
           )}
@@ -255,25 +233,16 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
           const isActive = activeFilter === tab.id;
           const showCount = tab.id === 'all' || tab.count > 0;
           return (
-            <button
+            <Chip
               key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`player-dl-tab${isActive ? ' player-dl-tab--active' : ''}`}
+              size="compact"
+              selected={isActive}
+              className={tab.id === 'failed' && tab.count > 0 ? 'player-dl-tab--warn' : undefined}
               onClick={() => setActiveFilter(tab.id)}
+              count={showCount ? tab.count : undefined}
             >
-              <span>{tab.label}</span>
-              {showCount && (
-                <span
-                  className={`player-dl-tab__count${
-                    tab.id === 'failed' && tab.count > 0 ? ' player-dl-tab__count--warn' : ''
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              )}
-            </button>
+              {tab.label}
+            </Chip>
           );
         })}
       </div>
@@ -282,34 +251,19 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
       {hasBulkActions && (
         <div className="player-dl-actions">
           {counts.downloading > 0 && (
-            <button
-              type="button"
-              className="player-dl-action-btn"
-              onClick={handlePauseAll}
-              title="Pause active downloads"
-            >
-              <Pause size={12} /> Pause all
-            </button>
+            <Button size="compact" icon={Pause} onClick={handlePauseAll} title="Pause active downloads">
+              Pause all
+            </Button>
           )}
           {(counts.paused > 0 || counts.failed > 0) && (
-            <button
-              type="button"
-              className="player-dl-action-btn"
-              onClick={handleResumeAll}
-              title="Resume paused or retry failed downloads"
-            >
-              <Play size={12} /> Resume all
-            </button>
+            <Button size="compact" icon={Play} onClick={handleResumeAll} title="Resume paused or retry failed downloads">
+              Resume all
+            </Button>
           )}
           {counts.completed > 0 && (
-            <button
-              type="button"
-              className="player-dl-action-btn"
-              onClick={handleClearCompleted}
-              title="Clear finished items from this list"
-            >
+            <Button size="compact" onClick={handleClearCompleted} title="Clear finished items from this list">
               Clear finished
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -332,13 +286,9 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                     ? 'No failed downloads.'
                     : 'No downloads match this filter.'}
             <div style={{ marginTop: '0.6rem' }}>
-              <button
-                type="button"
-                className="player-dl-action-btn"
-                onClick={() => setActiveFilter('all')}
-              >
+              <Button size="compact" onClick={() => setActiveFilter('all')}>
                 Show all ({tasks.length})
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -380,14 +330,9 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                           ? `${task.totalBytes > 0 ? ' · ' : ''}${formatTransferRate(task.downloadSpeed)}`
                           : ''}
                       </span>
-                      <button
-                        type="button"
-                        className="player-dl-card__pill"
-                        onClick={() => onPause(task.id)}
-                        aria-label="Pause download"
-                      >
-                        <Pause size={11} /> Pause
-                      </button>
+                      <Button size="compact" icon={Pause} onClick={() => onPause(task.id)} aria-label="Pause download">
+                        Pause
+                      </Button>
                     </span>
                   ) : isRefreshing ? (
                     <span className="player-dl-card__status player-dl-card__status--active">
@@ -396,23 +341,13 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
                   ) : isQueued ? (
                     <span className="player-dl-card__status">Waiting</span>
                   ) : isPaused ? (
-                    <button
-                      type="button"
-                      className="player-dl-card__pill"
-                      onClick={() => onResume(task.id)}
-                      aria-label="Resume download"
-                    >
-                      <Play size={11} /> Resume
-                    </button>
+                    <Button size="compact" icon={Play} onClick={() => onResume(task.id)} aria-label="Resume download">
+                      Resume
+                    </Button>
                   ) : isFailed ? (
-                    <button
-                      type="button"
-                      className="player-dl-card__pill player-dl-card__pill--retry"
-                      onClick={() => onResume(task.id)}
-                      aria-label="Retry download"
-                    >
-                      <RotateCw size={11} /> Retry
-                    </button>
+                    <Button variant="prominent" size="compact" icon={RotateCw} onClick={() => onResume(task.id)} aria-label="Retry download">
+                      Retry
+                    </Button>
                   ) : null}
                 </div>
 
@@ -441,38 +376,25 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
 
                   <div className="player-dl-card__actions">
                     {onReveal && (
-                      <button
-                        type="button"
-                        className="player-dl-card__btn"
-                        onClick={() => onReveal(task.targetFilePath)}
-                        title="Show file in folder"
-                        aria-label="Show file in folder"
-                      >
-                        <FolderOpen size={13} />
-                      </button>
+                      <Button variant="ambient" iconOnly icon={FolderOpen} onClick={() => onReveal(task.targetFilePath)} title="Show file in folder" aria-label="Show file in folder" />
                     )}
-                    <button
-                      type="button"
-                      className="player-dl-card__btn"
+                    <Button
+                      variant="ambient"
+                      iconOnly
+                      icon={copiedId === task.id ? Check : Copy}
                       onClick={() => copyTaskMeta(task)}
                       title="Copy technical details"
                       aria-label="Copy technical details"
-                    >
-                      {copiedId === task.id ? (
-                        <Check size={13} style={{ color: '#10b981' }} />
-                      ) : (
-                        <Copy size={13} />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="player-dl-card__btn player-dl-card__btn--danger"
+                    />
+                    <Button
+                      variant="ambient"
+                      className="player-dl-card__remove"
+                      iconOnly
+                      icon={Trash2}
                       onClick={() => onRemove(task.id)}
                       title={isCompleted ? 'Remove from list' : 'Cancel & remove'}
                       aria-label={isCompleted ? 'Remove download from list' : 'Cancel and remove download'}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    />
                   </div>
                 </div>
               </div>
@@ -484,15 +406,10 @@ export const PlayerDownloadPanel: React.FC<PlayerDownloadPanelProps> = ({
       {onOpenDownloads && (
         <footer className="player-dl-footer">
           <span className="player-dl-footer__hint">Playback keeps running</span>
-          <button
-            type="button"
-            className="player-dl-footer__link"
-            onClick={onOpenDownloads}
-            title="Show the full Downloads screen — playback keeps running"
-          >
+          <Button variant="ambient" size="compact" onClick={onOpenDownloads} title="Show the full Downloads screen — playback keeps running">
             Manage all downloads
             <ArrowUpRight size={14} />
-          </button>
+          </Button>
         </footer>
       )}
     </aside>

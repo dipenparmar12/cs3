@@ -4,6 +4,8 @@
  * language, never overwritten by a second copy of the same language.
  */
 
+import { languageName } from '../subtitleService.ts';
+
 const LANGUAGE_CODES: Record<string, string> = {
   english: 'en', eng: 'en', hindi: 'hi', hin: 'hi', gujarati: 'gu', tamil: 'ta', telugu: 'te',
   malayalam: 'ml', kannada: 'kn', bengali: 'bn', marathi: 'mr', punjabi: 'pa', urdu: 'ur',
@@ -26,6 +28,25 @@ export function companionPath(mediaPath: string, tag: string): string {
   const slash = Math.max(mediaPath.lastIndexOf('/'), mediaPath.lastIndexOf('\\'));
   const base = dot > slash ? mediaPath.slice(0, dot) : mediaPath;
   return `${base}.${tag}.srt`;
+}
+
+const COMPANION = /\.(srt|vtt|ass|ssa|smi|sami|sub|mpl|lrc)$/i;
+
+const withoutExtension = (name: string) => name.replace(/\.[^.]+$/, '');
+
+/** The subtitle files that belong to `media` among its neighbours: `Film.srt`, `Film.en.srt`. */
+export function companionsOf(media: string, neighbours: readonly string[]): string[] {
+  const base = withoutExtension(media).toLowerCase();
+  return neighbours
+    .filter((name) => COMPANION.test(name) && (withoutExtension(name).toLowerCase() === base || name.toLowerCase().startsWith(`${base}.`)))
+    .sort();
+}
+
+/** What the player calls it: its language when the name says one, else the file's name. */
+export function companionLabel(media: string, file: string): string {
+  const tag = withoutExtension(file).slice(withoutExtension(media).length + 1);
+  const name = tag && languageName(tag);
+  return name && name !== tag ? name : file;
 }
 
 /**

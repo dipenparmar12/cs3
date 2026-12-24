@@ -289,18 +289,136 @@ export function originSlug(origin: string): string {
   return origin.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
+export function originOf(source: TorrentResult): string {
+  // A row several indexers listed reads 'Torrentio, The Pirate Bay': the first names it.
+  return (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
+}
+
+/**
+ * The provider a `cs3ext://<provider>/…` address names: the one the viewer
+ * opened the title from (a search row, a bookmark, a revisit). Undefined for
+ * catalogue pages, magnets and web pages, which name no provider.
+ */
+export function selectedProviderOf(url: string | undefined): string | undefined {
+  if (!url?.startsWith('cs3ext://')) return undefined;
+  const rest = url.slice('cs3ext://'.length);
+  const slash = rest.indexOf('/');
+  if (slash <= 0) return undefined;
+  try {
+    return decodeURIComponent(rest.slice(0, slash)) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One group per provider or indexer, in the order their best row appears.
+ *
+ * `lead` is the provider the viewer opened the title from. Its group comes
+ * first whatever its rows score, so the list, the automatic walk and the
+ * next-source buttons all try the viewer's choice before anything else
+ * (issue #80). The other groups keep their order.
+ */
 export function groupSourcesByOrigin(
-  sources: TorrentResult[]
+  sources: TorrentResult[],
+  lead?: string
 ): Array<{ origin: string; sources: TorrentResult[] }> {
   const groups = new Map<string, TorrentResult[]>();
   for (const source of sources) {
-    // A row several indexers listed reads 'Torrentio, The Pirate Bay': the first names it.
-    const origin = (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
+    const origin = originOf(source);
     const list = groups.get(origin) ?? [];
     list.push(source);
     groups.set(origin, list);
   }
-  return [...groups.entries()].map(([origin, list]) => ({ origin, sources: list }));
+  const all = [...groups.entries()].map(([origin, list]) => ({ origin, sources: list }));
+  const wanted = lead?.trim().toLowerCase();
+  if (!wanted) return all;
+  const index = all.findIndex((group) => group.origin.toLowerCase() === wanted);
+  return index > 0 ? [all[index], ...all.slice(0, index), ...all.slice(index + 1)] : all;
+}
+
+/**
+ * Flattens `sources` into the exact top-to-bottom order shown in `SourcePanel`
+ * and `SourcePicker` (score-sorted, then grouped by origin, the viewer's
+ * provider first).
+ */
+export function orderedSourcesForWalk(sources: TorrentResult[], lead?: string): TorrentResult[] {
+  return groupSourcesByOrigin(sortSources(sources, 'score'), lead).flatMap((group) => group.sources);
+}
+
+/** Lifecycles whose link must be found again before anything plays it. */
+const STALE_LIFECYCLES: ReadonlySet<string> = new Set(['expired', 'temporarily-unavailable', 'failed']);
+
+/**
+ * True when a row may be started as it is.
+ *
+ * A cached row whose link expired or kept failing is shown so the viewer can
+ * see what was found before, but starting it would only fail: its provider is
+ * asked again first. Rows without a lifecycle are live discovery answers.
+ */
+export function isPlayableAsIs(source: TorrentResult): boolean {
+  return !source.lifecycle || !STALE_LIFECYCLES.has(source.lifecycle);
+}
+
+/**
+ * Untried sources in visual order, starting immediately after `afterInfoHash`
+ * and wrapping around to earlier untried rows once the bottom is reached.
+ */
+export function nextCandidateSources(
+  sources: TorrentResult[],
+  excluded: ReadonlySet<string>,
+  afterInfoHash?: string,
+  options: { requireInfoHash?: boolean; leadOrigin?: string } = {}
+): TorrentResult[] {
+  const ordered = orderedSourcesForWalk(sources, options.leadOrigin);
+  const afterIndex = afterInfoHash
+    ? ordered.findIndex((source) => source.infoHash === afterInfoHash)
+    : -1;
+  const rotated =
+    afterIndex >= 0
+      ? [...ordered.slice(afterIndex + 1), ...ordered.slice(0, afterIndex)]
+      : ordered;
+  // Never an automatic start for a row whose link is known to be stale.
+  return rotated.filter((source) =>
+    isPlayableAsIs(source) && (source.infoHash ? !excluded.has(source.infoHash) : !options.requireInfoHash)
+  );
+}
+
+/**
+ * Previous and next playable sources in `SourcePanel` visual order (deduped by
+ * `infoHash`), for one-click stepping without opening the source panel.
+ */
+export function adjacentSources(
+  sources: TorrentResult[],
+  activeInfoHash?: string,
+  leadOrigin?: string
+): {
+  ordered: TorrentResult[];
+  currentIndex: number;
+  previous: TorrentResult | null;
+  next: TorrentResult | null;
+} {
+  const seen = new Set<string>();
+  const ordered: TorrentResult[] = [];
+  for (const source of orderedSourcesForWalk(sources, leadOrigin)) {
+    const key = source.infoHash || source.directUrl || source.title;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(source);
+  }
+  if (ordered.length === 0) {
+    return { ordered, currentIndex: -1, previous: null, next: null };
+  }
+  const foundIndex = activeInfoHash
+    ? ordered.findIndex((source) => source.infoHash === activeInfoHash)
+    : -1;
+  const currentIndex = foundIndex >= 0 ? foundIndex : 0;
+  return {
+    ordered,
+    currentIndex,
+    previous: currentIndex > 0 ? ordered[currentIndex - 1] : null,
+    next: currentIndex + 1 < ordered.length ? ordered[currentIndex + 1] : null,
+  };
 }
 
 export interface FacetCount {

@@ -60,12 +60,13 @@ test('working before beta before slow, and never what its maintainer marked down
   assert.deepEqual(picked.map((p) => p.internalName), ['Working', 'Beta', 'Slow']);
 });
 
-test('adult providers are not installed unless adult content is on', () => {
+test('adult-only providers are not installed unless adult content is on, while mixed providers stay', () => {
   const nsfw = plugin('Adult', { tvTypes: ['NSFW'] as never });
-  const off = pickStarterPlugins([nsfw, plugin('Film')], { languages: ['en'], allowAdult: false, limit: 10 });
-  assert.deepEqual(off.map((p) => p.internalName), ['Film']);
-  const on = pickStarterPlugins([nsfw, plugin('Film')], { languages: ['en'], allowAdult: true, limit: 10 });
-  assert.equal(on.length, 2);
+  const mixed = plugin('Mixed', { tvTypes: ['Movie', 'TvSeries', 'NSFW'] as never });
+  const off = pickStarterPlugins([nsfw, mixed, plugin('Film')], { languages: ['en'], allowAdult: false, limit: 10 });
+  assert.deepEqual(off.map((p) => p.internalName), ['Mixed', 'Film']);
+  const on = pickStarterPlugins([nsfw, mixed, plugin('Film')], { languages: ['en'], allowAdult: true, limit: 10 });
+  assert.equal(on.length, 3);
 });
 
 test('the limit keeps the best, and the index order breaks ties', () => {
@@ -93,4 +94,50 @@ test('strict language keeps only plugins naming a wanted language', () => {
     { languages: ['en'], strictLanguage: true, allowAdult: false, limit: 10 }
   );
   assert.deepEqual(picked.map((p) => p.internalName), ['En']);
+});
+
+test('spellings of one language count as that language', () => {
+  const picked = pickStarterPlugins(
+    [
+      plugin('Brazil', { language: 'pt-br' }),
+      plugin('Mexico', { language: 'mx' }),
+      plugin('Hindi', { language: 'Hindi' }),
+      plugin('Turkish', { language: 'tr' }),
+    ],
+    { languages: ['pt', 'es', 'hi'], strictLanguage: true, allowAdult: false, limit: 10 }
+  );
+  assert.deepEqual(
+    picked.map((p) => p.internalName),
+    ['Brazil', 'Mexico', 'Hindi']
+  );
+});
+
+test('a per-language cap leaves room for every language the viewer watches', () => {
+  const many = (prefix: string, language: string, count: number) =>
+    Array.from({ length: count }, (_, i) => plugin(`${prefix}${i}`, { language }));
+  const picked = pickStarterPlugins([...many('En', 'en', 30), ...many('Ta', 'ta', 5), ...many('Te', 'te', 2)], {
+    languages: ['hi', 'ta', 'te', 'en'],
+    allowAdult: false,
+    limit: 20,
+    perLanguage: 8,
+  });
+  const count = (prefix: string) => picked.filter((p) => p.internalName.startsWith(prefix)).length;
+  assert.equal(count('Ta'), 5);
+  assert.equal(count('Te'), 2);
+  assert.equal(count('En'), 8, 'English capped, not crowding out Tamil and Telugu');
+});
+
+test('video-platform extensions are left out unless the viewer allowed them', () => {
+  const list = [plugin('YoutubeProvider'), plugin('DailymotionProvider'), plugin('MovieBox')];
+  const base = { languages: ['en'], allowAdult: false, limit: 10 };
+  assert.deepEqual(
+    pickStarterPlugins(list, base).map((p) => p.internalName),
+    ['MovieBox']
+  );
+  assert.deepEqual(
+    pickStarterPlugins(list, { ...base, defaultOffAllowed: new Set(['ext:YoutubeProvider']) }).map(
+      (p) => p.internalName
+    ),
+    ['YoutubeProvider', 'MovieBox']
+  );
 });

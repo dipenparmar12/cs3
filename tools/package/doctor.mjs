@@ -746,9 +746,9 @@ function buildChecks(ctx) {
       platforms: ['win32'],
       inspect() {
         const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-        return fs.existsSync(tar) ? { ok: true, detail: 'present' } : { ok: false, detail: 'missing — mpv ships as .7z' };
+        return fs.existsSync(tar) ? { ok: true, detail: 'present' } : { ok: false, detail: 'missing — ffmpeg and mpv ship as .zip' };
       },
-      hint: 'Windows 10 1803+ includes it; otherwise install 7-Zip and put 7z on PATH',
+      hint: 'Windows 10 1803+ includes it; otherwise put unzip on PATH',
     },
     // Advisory system-utility visibility (PRD-57): never blocks dev/setup, never downloads duplicates.
     {

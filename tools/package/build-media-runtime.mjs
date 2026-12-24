@@ -83,7 +83,7 @@ function readFlag(name) {
  * `members` maps a name we resolve at runtime to a predicate over the paths
  * inside the archive, because every publisher lays theirs out differently:
  * gyan and BtbN both nest the tools one directory down, under a versioned
- * folder and then `bin`, while the mpv Windows build puts `mpv.exe` at the
+ * folder and then `bin`, while mpv's Windows release puts `mpv.exe` at the
  * archive root beside `mpv.com`. Matching on a suffix rather than a full path
  * is what survives the version number changing.
  *
@@ -100,7 +100,8 @@ const SOURCES = {
       archive: 'ffmpeg.zip',
       mirrors: [
         'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
-        'https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip',
+        { githubRelease: 'GyanD/codexffmpeg', assetPattern: /^ffmpeg-[\d.]+-essentials_build\.zip$/i },
+        'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip',
         'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
       ],
       members: {
@@ -110,14 +111,24 @@ const SOURCES = {
     },
     mpv: {
       required: true,
-      archive: 'mpv.7z',
-      // Resolved from the GitHub release API when reachable; this is the floor.
+      archive: 'mpv.zip',
+      // Resolves the newest stable official mpv-player/mpv release first, then
+      // falls back to the pinned release shared with `binarySources.ts`.
       mirrors: [
-        'https://github.com/zhongfly/mpv-winbuild/releases/download/2026-08-18-e7191f2a65/mpv-x86_64-20260818-git-e7191f2a65.7z',
-        'https://ghproxy.net/https://github.com/zhongfly/mpv-winbuild/releases/download/2026-08-18-e7191f2a65/mpv-x86_64-20260818-git-e7191f2a65.7z',
+        {
+          githubRelease: 'mpv-player/mpv',
+          assetPattern: /^mpv-v[\d.]+-x86_64-w64-mingw32-full\.zip$/i,
+          proxyPrefix: 'https://ghproxy.net/',
+        },
+        {
+          url: 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip',
+          sha256: 'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd',
+        },
+        {
+          url: 'https://ghproxy.net/https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip',
+          sha256: 'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd',
+        },
       ],
-      release: 'https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest',
-      releaseAsset: (name) => /^mpv-x86_64-\d/.test(name) && !/debug|dev/.test(name),
       members: {
         'mpv.exe': (p) => /(^|\/)mpv\.exe$/i.test(p),
         // Not an executable we resolve; without it mpv prints nothing to stdout.
@@ -248,6 +259,96 @@ function cacheEntry(url, archiveName) {
   return path.join(CACHE_DIR, `${digest}-${archiveName}`);
 }
 
+function normalizeMirror(mirror) {
+  return typeof mirror === 'string' ? { url: mirror, sha256: null } : mirror;
+}
+
+function sha256Hex(buffer) {
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+function formatError(error) {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause;
+  if (!cause) return error.message;
+  const code = typeof cause === 'object' && cause && 'code' in cause ? cause.code : null;
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  return `${error.message} (${code ? `${code}: ` : ''}${detail})`;
+}
+
+const MAX_ATTEMPTS = 3;
+
+/**
+ * Resolves the newest stable GitHub release asset matching `assetPattern`.
+ *
+ * Scans the five most recent releases (skipping drafts and prereleases) so a
+ * newly tagged release whose Windows asset is still building does not break the
+ * packager. Any third-party proxy mirror is emitted only when GitHub provides a
+ * SHA-256 digest for the asset (SEC-03).
+ */
+async function resolveGithubRelease({ githubRelease, assetPattern, proxyPrefix = null }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), 8_000);
+  try {
+    const headers = {
+      'User-Agent': 'cloudstream-desktop-packager',
+      Accept: 'application/vnd.github+json',
+    };
+    const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const response = await fetch(
+      `https://api.github.com/repos/${githubRelease}/releases?per_page=5`,
+      { headers, signal: controller.signal }
+    );
+    if (!response.ok) return [];
+    const releases = await response.json();
+    if (!Array.isArray(releases)) return [];
+
+    for (const release of releases) {
+      if (!release || release.draft || release.prerelease) continue;
+      const asset = Array.isArray(release.assets)
+        ? release.assets.find((a) => typeof a?.name === 'string' && assetPattern.test(a.name))
+        : null;
+      if (!asset?.browser_download_url) continue;
+
+      const match = typeof asset.digest === 'string'
+        ? /^sha256:([0-9a-f]{64})$/i.exec(asset.digest.trim())
+        : null;
+      const sha256 = match ? match[1].toLowerCase() : null;
+      const resolved = [{ url: asset.browser_download_url, sha256 }];
+      if (proxyPrefix && sha256) {
+        resolved.push({ url: `${proxyPrefix}${asset.browser_download_url}`, sha256 });
+      }
+      return resolved;
+    }
+  } catch (error) {
+    log(`could not query latest release for ${githubRelease}: ${formatError(error)} (using pinned fallback)`);
+  } finally {
+    clearTimeout(timer);
+  }
+  return [];
+}
+
+async function resolveMirrors(mirrors) {
+  const seen = new Set();
+  const out = [];
+  const push = (entry) => {
+    if (!entry?.url || seen.has(entry.url)) return;
+    seen.add(entry.url);
+    out.push(entry);
+  };
+  for (const mirror of mirrors) {
+    if (mirror && typeof mirror === 'object' && 'githubRelease' in mirror) {
+      const resolved = await resolveGithubRelease(mirror);
+      for (const item of resolved) push(item);
+    } else {
+      push(normalizeMirror(mirror));
+    }
+  }
+  return out;
+}
+
 /**
  * Fetches to `target`, reusing a cached copy of the same URL when there is one.
  *
@@ -264,6 +365,7 @@ function cacheEntry(url, archiveName) {
  * property that matters.
  */
 async function download(mirrors, target, archiveName, legacyName = null) {
+  const entries = await resolveMirrors(mirrors);
   /**
    * Every mirror is checked against the cache **before** any of them is
    * fetched.
@@ -277,116 +379,112 @@ async function download(mirrors, target, archiveName, legacyName = null) {
   if (!REFRESH) {
     // An exact URL names one platform's build, so an entry cached before
     // names carried the platform (`legacyName`) is still the right file.
-    const exact = mirrors.flatMap((url) =>
-      [archiveName, legacyName].filter(Boolean).map((name) => ({ url, cached: cacheEntry(url, name) }))
+    const exact = entries.flatMap(({ url, sha256 }) =>
+      [archiveName, legacyName].filter(Boolean).map((name) => ({ url, sha256, cached: cacheEntry(url, name) }))
     );
-    for (const { url, cached } of exact) {
+    for (const { url, sha256, cached } of exact) {
       if (!fs.existsSync(cached) || fs.statSync(cached).size === 0) continue;
+      if (sha256 && sha256Hex(fs.readFileSync(cached)) !== sha256.toLowerCase()) {
+        log(`ignoring cached archive with digest mismatch — ${path.basename(cached)}`);
+        continue;
+      }
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.copyFileSync(cached, target);
       log(`cached ${(fs.statSync(target).size / 1048576).toFixed(1)} MB — ${url}`);
       return true;
     }
-
-    // If no exact mirror URL was found in cache, check if ANY valid cached archive exists for this component
-    if (fs.existsSync(CACHE_DIR)) {
-      const cachedFiles = fs
-        .readdirSync(CACHE_DIR)
-        .filter(
-          (file) =>
-            file.endsWith(`-${archiveName}`) &&
-            fs.statSync(path.join(CACHE_DIR, file)).size > 1024 * 1024
-        )
-        .map((file) => ({
-          path: path.join(CACHE_DIR, file),
-          mtime: fs.statSync(path.join(CACHE_DIR, file)).mtimeMs,
-          size: fs.statSync(path.join(CACHE_DIR, file)).size,
-        }))
-        .sort((a, b) => b.mtime - a.mtime);
-
-      if (cachedFiles.length > 0) {
-        const fallback = cachedFiles[0];
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(fallback.path, target);
-        log(
-          `cached ${(fallback.size / 1048576).toFixed(1)} MB — ${path.basename(fallback.path)} (using cached archive)`
-        );
-        return true;
-      }
-    }
   }
 
-  for (const url of mirrors) {
+  for (const { url, sha256 } of entries) {
     const cached = cacheEntry(url, archiveName);
-    try {
-      log(`fetching ${url}`);
-      /**
-       * Two deadlines, because one cannot express this.
-       *
-       * A whole-request timeout long enough for 90 MB on a slow line (ten
-       * minutes) is also ten minutes of waiting on a host that will never
-       * answer — which is exactly what happened above. So: a short deadline to
-       * *start* answering, and after that a watchdog that only fires when the
-       * transfer has actually stalled. A download that is progressing is never
-       * interrupted, and a dead mirror costs 20 seconds instead of ten minutes.
-       */
-      const controller = new AbortController();
-      const headers = setTimeout(() => controller.abort(new Error('no response in 20s')), 20_000);
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       let watchdog = null;
-      const resetWatchdog = () => {
-        clearTimeout(watchdog);
-        watchdog = setTimeout(
-          () => controller.abort(new Error('the transfer stalled for 45s')),
-          45_000
-        );
-      };
-
-      const response = await fetch(url, {
-        redirect: 'follow',
-        headers: { 'User-Agent': 'cloudstream-desktop-packager' },
-        signal: controller.signal,
-      }).finally(() => clearTimeout(headers));
-      if (!response.ok) {
-        log(`  ${response.status} ${response.statusText}`);
-        continue;
-      }
-
-      const total = Number(response.headers.get('content-length') ?? 0);
-      const chunks = [];
-      let received = 0;
-      let announced = Date.now();
-      resetWatchdog();
-      for await (const chunk of response.body) {
-        resetWatchdog();
-        chunks.push(chunk);
-        received += chunk.length;
-        if (Date.now() - announced >= 2000) {
-          announced = Date.now();
-          const done = (received / 1048576).toFixed(1);
-          log(total ? `  ${done} MB of ${(total / 1048576).toFixed(1)} MB` : `  ${done} MB`);
+      try {
+        if (attempt === 1) {
+          log(`fetching ${url}`);
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+          log(`  retrying (${attempt}/${MAX_ATTEMPTS}) ${url}`);
         }
-      }
+        /**
+         * Two deadlines, because one cannot express this.
+         *
+         * A whole-request timeout long enough for 90 MB on a slow line (ten
+         * minutes) is also ten minutes of waiting on a host that will never
+         * answer — which is exactly what happened above. So: a short deadline to
+         * *start* answering, and after that a watchdog that only fires when the
+         * transfer has actually stalled. A download that is progressing is never
+         * interrupted, and a dead mirror costs 20 seconds instead of ten minutes.
+         */
+        const controller = new AbortController();
+        const headers = setTimeout(() => controller.abort(new Error('no response in 20s')), 20_000);
+        const resetWatchdog = () => {
+          clearTimeout(watchdog);
+          watchdog = setTimeout(
+            () => controller.abort(new Error('the transfer stalled for 45s')),
+            45_000
+          );
+        };
 
-      clearTimeout(watchdog);
-      const bytes = Buffer.concat(chunks);
-      /*
-       * A short body is a failed download that answered 200 — a proxy error
-       * page, a connection cut mid-stream. Caching it would make every later
-       * build fail identically and instantly, with the cache as the cause.
-       */
-      if (total && bytes.length !== total) {
-        log(`  truncated: ${bytes.length} of ${total} bytes`);
-        continue;
-      }
+        const response = await fetch(url, {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'cloudstream-desktop-packager' },
+          signal: controller.signal,
+        }).finally(() => clearTimeout(headers));
+        if (!response.ok) {
+          log(`  ${response.status} ${response.statusText}`);
+          if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+            break;
+          }
+          continue;
+        }
 
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, bytes);
-      fs.mkdirSync(CACHE_DIR, { recursive: true });
-      fs.writeFileSync(cached, bytes);
-      log(`  ${(bytes.length / 1048576).toFixed(1)} MB (cached for the next build)`);
-      return true;
-    } catch (error) {
-      log(`  ${error instanceof Error ? error.message : String(error)}`);
+        const total = Number(response.headers.get('content-length') ?? 0);
+        const chunks = [];
+        let received = 0;
+        let announced = Date.now();
+        resetWatchdog();
+        for await (const chunk of response.body) {
+          resetWatchdog();
+          chunks.push(chunk);
+          received += chunk.length;
+          if (Date.now() - announced >= 2000) {
+            announced = Date.now();
+            const done = (received / 1048576).toFixed(1);
+            log(total ? `  ${done} MB of ${(total / 1048576).toFixed(1)} MB` : `  ${done} MB`);
+          }
+        }
+
+        clearTimeout(watchdog);
+        const bytes = Buffer.concat(chunks);
+        /*
+         * A short body is a failed download that answered 200 — a proxy error
+         * page, a connection cut mid-stream. Caching it would make every later
+         * build fail identically and instantly, with the cache as the cause.
+         */
+        if (total && bytes.length !== total) {
+          log(`  truncated: ${bytes.length} of ${total} bytes`);
+          continue;
+        }
+
+        if (sha256) {
+          const actual = sha256Hex(bytes);
+          if (actual !== sha256.toLowerCase()) {
+            log(`  sha256 mismatch: got ${actual}, expected ${sha256}`);
+            break;
+          }
+        }
+
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, bytes);
+        fs.mkdirSync(CACHE_DIR, { recursive: true });
+        fs.writeFileSync(cached, bytes);
+        log(`  ${(bytes.length / 1048576).toFixed(1)} MB (cached for the next build)`);
+        return true;
+      } catch (error) {
+        clearTimeout(watchdog);
+        log(`  ${formatError(error)}`);
+      }
     }
   }
 
@@ -414,58 +512,18 @@ async function download(mirrors, target, archiveName, legacyName = null) {
 }
 
 /**
- * Resolves the newest asset from a GitHub release, falling back to the pinned
- * mirrors. Pinned URLs go stale — the fallback exists so a build still works
- * when the API is rate-limited or unreachable, not as the normal path.
- */
-async function resolveMirrors(component, cacheName) {
-  if (!component.release) return component.mirrors;
-  // If we already have a valid cached archive for this component, reuse it rather than
-  // querying GitHub API for continuously rolling git tags.
-  if (!REFRESH && fs.existsSync(CACHE_DIR)) {
-    const hasCached = fs
-      .readdirSync(CACHE_DIR)
-      .some(
-        (file) =>
-          file.endsWith(`-${cacheName}`) &&
-          fs.statSync(path.join(CACHE_DIR, file)).size > 1024 * 1024
-      );
-    if (hasCached) {
-      return component.mirrors;
-    }
-  }
-
-  try {
-    const response = await fetch(component.release, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cloudstream-desktop-packager' },
-    });
-    if (response.ok) {
-      const release = await response.json();
-      const asset = (release.assets ?? []).find((candidate) =>
-        component.releaseAsset(candidate.name ?? '')
-      );
-      if (asset?.browser_download_url) return [asset.browser_download_url, ...component.mirrors];
-    }
-  } catch {
-    /* the pinned mirrors below are exactly for this */
-  }
-  return component.mirrors;
-}
-
-/**
  * Unpacks whatever the publisher chose to ship.
  *
- * `tar` is bsdtar on Windows and macOS and reads zip and 7z; on Linux it is GNU
- * tar and reads neither, so `unzip` and `7z` are tried first there. A build
- * machine that has none of them gets told which one to install rather than a
- * confusing extraction error.
+ * `tar` is bsdtar on Windows and macOS and reads zip; on Linux it is GNU tar
+ * and does not, so `unzip` is tried first there. A build machine that has
+ * neither gets told which one to install rather than a confusing extraction
+ * error.
  */
 /**
- * Windows ships a libarchive `tar` in System32 that reads 7z; a Git or MSYS
+ * Windows ships a libarchive `tar` in System32 that reads zip; a Git or MSYS
  * install puts GNU tar - which does not - earlier on PATH. `has('tar')`
- * therefore answers yes for a binary that cannot open the archive, and the
- * mpv download fails with "install 7z or bsdtar" on a machine that has had a
- * capable extractor all along. Name the System32 copy explicitly.
+ * therefore answers yes for a binary that cannot open the archive. Name the
+ * System32 copy explicitly.
  */
 function bsdTar() {
   if (process.platform !== 'win32') return 'tar';
@@ -477,26 +535,17 @@ function extract(archive, dest) {
   fs.mkdirSync(dest, { recursive: true });
   const attempts = archive.endsWith('.tar.xz')
     ? [[bsdTar(), ['-xJf', archive, '-C', dest]]]
-    : archive.endsWith('.7z')
-      ? [
-          ['7z', ['x', '-y', `-o${dest}`, archive]],
-          ['7za', ['x', '-y', `-o${dest}`, archive]],
-          [bsdTar(), ['-xf', archive, '-C', dest]],
-        ]
-      : [
-          ['unzip', ['-qo', archive, '-d', dest]],
-          [bsdTar(), ['-xf', archive, '-C', dest]],
-        ];
+    : [
+        ['unzip', ['-qo', archive, '-d', dest]],
+        [bsdTar(), ['-xf', archive, '-C', dest]],
+      ];
 
   for (const [command, commandArgs] of attempts) {
     if (!has(command)) continue;
     const result = run(command, commandArgs);
     if (result.status === 0) return true;
   }
-  fail(
-    `Could not unpack ${path.basename(archive)}. Install one of: ` +
-      (archive.endsWith('.7z') ? '7z, or bsdtar' : 'unzip, or bsdtar')
-  );
+  fail(`Could not unpack ${path.basename(archive)}. Install one of: unzip, or bsdtar`);
   return false;
 }
 
@@ -530,8 +579,7 @@ async function stage(name, component) {
    * zips were both `ffmpeg.zip`.
    */
   const cacheName = `${key}-${component.archive}`;
-  const mirrors = await resolveMirrors(component, cacheName);
-  if (!(await download(mirrors, archive, cacheName, component.archive))) {
+  if (!(await download(component.mirrors, archive, cacheName, component.archive))) {
     return { name, staged: [], failed: `every mirror for ${name} was unreachable` };
   }
 

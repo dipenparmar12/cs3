@@ -1,5 +1,7 @@
 # Extension reliability & failure roadmap — CloudStream 3 Desktop
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `cs3-diagnostics.json`, `cs3-extension-issues.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Source of truth:** the 2026-10-21T08:08 diagnostic report (app 1.0.0, Electron 43.4.0, win32, java 21.0.2, runtime available, plugins=1076, providers=1006, query `dhobi ghat`).
 
 **Status:** Unverified against the code. This doc proposes work; each item names file:line evidence and a `needs-app-run` where a human must confirm on a real desktop. Treat as a proposal until checked.
