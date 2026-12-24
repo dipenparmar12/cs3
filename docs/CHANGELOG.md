@@ -5,6 +5,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-24
+- `20:55` **docs(roadmap)** : plan and screens for the audio bar, sidebar order, the streaming services dialog, live TV and radio views and region-first channels; nothing built. [Plan](./roadmap/2026-12-24-audio-player-sidebar-services-live-ux.md)
+
 ## 2026-12-23
 - `21:08` **fix(package)** : `build-media-runtime.mjs` and `binarySources.ts` now resolve the newest stable GitHub release assets dynamically (with SHA-256 verification and pinned fallbacks), retry transient download failures, and log `error.cause` instead of bare `fetch failed`.
 - `20:30` **docs(readme)** : root README rewritten for the current state: extensions screen, live TV, backup and reset, onboarding, telemetry, architecture, release workflow and corrected links; `desktop/README.md` scripts and layout updated.
