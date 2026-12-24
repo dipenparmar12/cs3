@@ -325,4 +325,21 @@ Verified: `bun run test formatInventory formatSupport mediaCompatibilityModel me
 the `unknown` branch, the demuxer family split, the complete-only cache filter or the shared
 in-flight promise each fails a test).
 
+### 6.18 Bundled media runtime per OS & universal format gaps
+
+`tools/package/build-media-runtime.mjs` stages `desktop/media-runtime/` → `resources/media/` per target platform (resolved System-First, App-Fallback via `electron/platform/toolResolver.ts`, PRD-57):
+
+- **Windows x64:** bundles **FFmpeg 9.1** (`ffmpeg.exe`, `ffprobe.exe`) and **mpv v0.42.0** (`mpv.exe`, `mpv.com`). In-window presentation uses Win32 child HWND (`mpvWindowsSurface.ts`) + transparent owned overlay (`mpvOverlayWindow.ts`).
+- **macOS (`darwin-x64`, `darwin-arm64`):** bundles signed/notarized **FFmpeg 9.1 + FFprobe** (Martin Riedl static builds); **mpv is not bundled yet** (`required: false`; falls back to Homebrew/in-app download).
+- **Linux (`linux-x64`, `linux-arm64`):** bundles BtbN GPL **FFmpeg + FFprobe**; **mpv is not bundled yet** (`required: false`; relies on distro `mpv` for VA-API/VDPAU).
+
+**Codec & licensing facts (FFmpeg 7.1+ / mpv 0.42+):**
+- **H.266 / VVC**, **xHE-AAC / USAC** (inside native `aac`), and **IAMF** demuxing are **native LGPL v2.1+** in FFmpeg 7.1+ (xHE-AAC does *not* require non-free FDK-AAC).
+- **mpv 0.42+** adds native `libmpv` D3D11 render API, Dolby Vision Profile 7 enhancement layer in `vo=gpu-next`, zero-copy 4:4:4/10-bit D3D11VA, and `target-colorspace-hint=auto` by default.
+- **`libmpeghdec` (MPEG-H 3D Audio)** and **`libfdk_aac`** require `--enable-nonfree` and **must never be bundled** in redistributed builds.
+
+**Unified extension list (`src/utils/mediaContainers.ts`):** 27 video container extensions (`VIDEO_CONTAINER_EXTENSIONS`) + 21 audio extensions (`AUDIO_EXTENSIONS`); `.iso` stays excluded.
+
+**Open universal-player roadmap:** Full 9-domain format matrix, cross-platform `mpv`/`libmpv` bundling parity, Step B `libmpv` + Electron `sharedTexture` (`utilityProcess`), Picture & Sound HDR/passthrough settings, playlist ingestion (`.m3u`/`.pls`/`.xspf`/`.cue`), Shaka DASH audio + `ExtractorLink.audioTracks`, and the deterministic format-verification corpus are specified in [`docs/roadmap/2026-12-24-universal-media-support-plan.md`](../roadmap/2026-12-24-universal-media-support-plan.md).
+
 ---

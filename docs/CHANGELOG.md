@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-24
+- `22:55` **docs(media)** : expanded universal media support spec to a 9-domain format matrix and implementation blueprint (correcting Windows `--wid` baseline, native LGPL FFmpeg 7.1+ VVC/xHE-AAC/IAMF, mpv 0.42 D3D11/DV-P7, macOS/Linux bundling, audio/playlists, `libmpv` `sharedTexture`, and corpus verification); updated `docs/agents/media.md` §6.18 and `ROADMAP.md`. [Spec](./roadmap/2026-12-24-universal-media-support-plan.md)
 - `22:10` **docs(roadmap)** : plan for out-of-box universal media support: in-window mpv (child window, then libmpv render API), shipped binaries per OS, HDR and audio settings, sample per format row, DRM decision gate; nothing built. [Plan](./roadmap/2026-12-24-universal-media-support-plan.md)
 - `21:00` **feat(player)** : `audioPresentation.ts` decides when a stream is to be listened to only (a station, a file with no picture, a video element with no frame).
 - `20:55` **docs(roadmap)** : plan and screens for the audio bar, sidebar order, the streaming services dialog, live TV and radio views and region-first channels; nothing built. [Plan](./roadmap/2026-12-24-audio-player-sidebar-services-live-ux.md)
