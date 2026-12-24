@@ -9,6 +9,43 @@
  * drawing the controls.
  */
 
+export interface MpvChapter {
+  index: number;
+  title: string;
+  timeSeconds: number;
+}
+
+export interface MpvExternalAudioTrack {
+  url: string;
+  title?: string;
+  language?: string;
+}
+
+export type MpvHdrMode = 'auto' | 'tonemap' | 'passthrough';
+export type MpvHwdecMode = 'auto-safe' | 'auto-copy-safe' | 'no';
+export type MpvAudioChannels = 'auto-safe' | 'stereo';
+export type MpvAudioPassthrough = 'off' | 'standard' | 'hd';
+export type MpvDeinterlaceMode = 'auto' | 'yes' | 'no';
+export type MpvReplayGainMode = 'no' | 'track' | 'album';
+
+export interface PictureAndSoundSettings {
+  hdrMode: MpvHdrMode;
+  hwdec: MpvHwdecMode;
+  audioChannels: MpvAudioChannels;
+  audioPassthrough: MpvAudioPassthrough;
+  deinterlace: MpvDeinterlaceMode;
+  replayGain: MpvReplayGainMode;
+}
+
+export const DEFAULT_PICTURE_AND_SOUND: Readonly<PictureAndSoundSettings> = {
+  hdrMode: 'auto',
+  hwdec: 'auto-safe',
+  audioChannels: 'auto-safe',
+  audioPassthrough: 'off',
+  deinterlace: 'auto',
+  replayGain: 'no',
+};
+
 /** One audio or subtitle track as mpv reports it. */
 export interface MpvTrack {
   /**
@@ -91,6 +128,11 @@ export interface MpvSnapshot {
   selectedAudioId: number | null;
   selectedSubtitleId: number | null;
 
+  /** Container chapters (MKV, MP4/M4B, Opus) ordered by timestamp. */
+  chapters?: MpvChapter[];
+  /** Live radio ICY stream title (`Artist - Song`) when broadcast by Icecast/SHOUTcast. */
+  streamTitle?: string;
+
   error: string | null;
   startupLatencyMs: number;
 }
@@ -125,6 +167,8 @@ export interface MpvOpenRequest {
    * `audioTrackId` names one; a file without it keeps its own default.
    */
   audioLanguage?: string;
+  /** Separate audio files (`ExtractorLink.audioTracks`), already proxied. */
+  externalAudioTracks?: MpvExternalAudioTrack[];
   subtitleUrl?: string;
   embed?: boolean;
 }

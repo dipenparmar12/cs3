@@ -20,9 +20,9 @@ export const VIDEO_CONTAINER_EXTENSIONS: readonly string[] = [
   // Common
   'mp4', 'm4v', 'mkv', 'webm', 'mov', 'avi', 'ts', 'm2ts', 'mts',
   // Older or regional
-  'wmv', 'asf', 'flv', 'f4v', 'mpg', 'mpeg', 'vob', 'ogv', 'ogm', '3gp', '3g2', 'divx',
-  // Uncommon but still found in old releases and archives
-  'rm', 'rmvb', 'mxf', 'nut', 'm2v',
+  'wmv', 'asf', 'flv', 'f4v', 'mpg', 'mpeg', 'vob', 'evo', 'ogv', 'ogm', '3gp', '3g2', 'divx',
+  // Uncommon, broadcast or archival
+  'rm', 'rmvb', 'mxf', 'nut', 'm2v', 'gxf', 'y4m', 'dv',
 ];
 
 const KNOWN = new Set(VIDEO_CONTAINER_EXTENSIONS);
@@ -42,19 +42,37 @@ export function videoContainerOf(nameOrUrl: string): string | null {
 
 /** Audio files the player opens from disk. */
 export const AUDIO_EXTENSIONS: readonly string[] = [
-  'mp3', 'm4a', 'm4b', 'aac', 'flac', 'opus', 'ogg', 'oga', 'wav', 'mka', 'wma', 'ac3', 'eac3', 'dts', 'thd',
-  'ape', 'wv', 'amr', 'dsf', 'dff', 'aiff',
+  'mp3', 'mp2', 'mp1', 'm4a', 'm4b', 'aac', 'flac', 'opus', 'ogg', 'oga', 'wav', 'mka', 'wma',
+  'ac3', 'eac3', 'dts', 'thd', 'mlp', 'ape', 'wv', 'tta', 'tak', 'amr', 'spx', 'dsf', 'dff',
+  'aiff', 'aif', 'caf', 'au', 'snd', 'ra',
 ];
 
-const PLAYABLE = new Set([...VIDEO_CONTAINER_EXTENSIONS, ...AUDIO_EXTENSIONS]);
+/** Playlist and local manifest files the player can open or queue from disk. */
+export const PLAYLIST_EXTENSIONS: readonly string[] = [
+  'm3u', 'm3u8', 'pls', 'xspf', 'asx', 'cue', 'mpd',
+];
+
+/** Standalone subtitle and caption files served or paired beside local media. */
+export const SUBTITLE_EXTENSIONS: readonly string[] = [
+  'srt', 'vtt', 'ass', 'ssa', 'ttml', 'dfxp', 'smi', 'sami', 'sub', 'idx', 'sup', 'mpl', 'lrc',
+];
+
+const PLAYLISTS = new Set(PLAYLIST_EXTENSIONS);
+const PLAYABLE = new Set([...VIDEO_CONTAINER_EXTENSIONS, ...AUDIO_EXTENSIONS, ...PLAYLIST_EXTENSIONS]);
 
 export function extensionOf(filePath: string): string {
-  const name = filePath.split(/[\\/]/).pop() ?? '';
+  const withoutQuery = filePath.split(/[?#]/)[0];
+  const name = withoutQuery.split(/[\\/]/).pop() ?? '';
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
 }
 
-/** A video or audio file, by its name. */
+/** True when the path names a playlist or local manifest file. */
+export function isPlaylistFile(filePath: string): boolean {
+  return PLAYLISTS.has(extensionOf(filePath));
+}
+
+/** A video, audio, playlist or manifest file, by its name. */
 export function isPlayableFile(filePath: string): boolean {
   return PLAYABLE.has(extensionOf(filePath));
 }

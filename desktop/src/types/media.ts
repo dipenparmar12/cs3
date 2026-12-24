@@ -245,6 +245,8 @@ export interface DrmConfiguration {
   clearKeys?: Record<string, string>;
   licenseUrl?: string;
   licenseHeaders?: Record<string, string>;
+  /** Base64 or hex service certificate for Widevine EME license privacy/speed. */
+  serverCertificate?: string;
 }
 
 export type PlaybackErrorStage = 'probe' | 'proxy' | 'ffmpeg' | 'transcode' | 'playback' | 'network' | 'renderer';
@@ -330,10 +332,12 @@ export interface ProbeFailure {
   kind?: 'login' | 'update-required' | 'html' | 'rate-limited' | 'image' | 'invalid-manifest' | 'unsupported-manifest';
 }
 
-/** What the renderer measured about its own decoders. Believed over any table. */
+/** What the renderer measured about its own decoders and EME key systems. Believed over any table. */
 export interface RendererCapabilities {
   /** ffprobe codec name → whether `canPlayType` returned anything but "". */
   video: Record<string, boolean>;
+  /** DRM scheme → whether `requestMediaKeySystemAccess` succeeded on this machine. */
+  eme?: Partial<Record<DrmType, boolean>>;
 }
 
 /** Facts about this machine that change the plan rather than the diagnosis. */
@@ -421,6 +425,8 @@ export interface PlaybackStreamRequest {
    * open the stream, or it is a trailer. The built-in player gets it instead.
    */
   avoidNativeEngine?: boolean;
+  /** True when the provider supplied separate external audio files (`ExtractorLink.audioTracks`). */
+  hasExternalAudio?: boolean;
 }
 
 export interface PlaybackStreamResponse {

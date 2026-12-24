@@ -34,6 +34,10 @@ const MEDIA_MIME_TYPES = new Set([
   'application/ogg',
   'application/x-mpegurl',
   'application/vnd.apple.mpegurl',
+  'application/dash+xml',
+  'application/pls+xml',
+  'application/xspf+xml',
+  'application/x-cue',
 ]);
 
 function isOpenableFileType(type: string): boolean {
@@ -87,10 +91,11 @@ export function classifyDroppedPaths(paths: readonly string[]): {
   return { torrents, media, other };
 }
 
-/** A dropped link the app can act on: a magnet, or a web page to search for. */
-export function droppedLinkKind(text: string | undefined | null): 'magnet' | 'page' | null {
+/** A dropped link the app can act on: a magnet, a direct live/network stream, or a web page to search for. */
+export function droppedLinkKind(text: string | undefined | null): 'magnet' | 'stream' | 'page' | null {
   const value = text?.trim() ?? '';
   if (/^magnet:\?/i.test(value)) return 'magnet';
+  if (/^(?:rtsps?|rtmps?|srt|rist|udp|rtp|mms|mmsh|mmst|icecast):\/\/\S+$/i.test(value)) return 'stream';
   if (/^https?:\/\/\S+$/i.test(value)) return 'page';
   return null;
 }

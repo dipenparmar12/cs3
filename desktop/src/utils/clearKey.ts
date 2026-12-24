@@ -120,10 +120,30 @@ export function keyMaterialToHex(base64Url: string): string | null {
  */
 export function clearKeysFromProvider(drm: ProviderDrm | undefined): Record<string, string> | null {
   if (!drm) return null;
-  const kid = normalizeKeyMaterial(drm.kid);
-  const key = normalizeKeyMaterial(drm.key);
-  if (!kid || !key) return null;
-  return { [kid]: key };
+  const out: Record<string, string> = {};
+  const singleKid = normalizeKeyMaterial(drm.kid);
+  const singleKey = normalizeKeyMaterial(drm.key);
+  if (singleKid && singleKey) out[singleKid] = singleKey;
+  if (drm.clearKeys) {
+    for (const [rawKid, rawKey] of Object.entries(drm.clearKeys)) {
+      const kid = normalizeKeyMaterial(rawKid);
+      const key = normalizeKeyMaterial(rawKey);
+      if (kid && key) out[kid] = key;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** Decodes an arbitrary-length hex or base64/base64url DRM server certificate into bytes. */
+export function decodeCertificateBytes(value: string | undefined): Uint8Array | null {
+  const trimmed = value?.trim().replace(/^0x/i, '');
+  if (!trimmed) return null;
+  if (trimmed.length >= 32 && trimmed.length % 2 === 0 && /^[0-9a-f]+$/i.test(trimmed)) {
+    return hexToBytes(trimmed);
+  }
+  if (!/^[A-Za-z0-9+/\-_]+={0,2}$/.test(trimmed)) return null;
+  const bytes = base64UrlToBytes(trimmed);
+  return bytes && bytes.length > 0 ? bytes : null;
 }
 
 /** The same pairs in hex, for FFmpeg. Pairs that will not convert are dropped. */
