@@ -143,6 +143,32 @@ test('an ASS file with no Script Info header is still recognised', () => {
   assert.match(toWebVtt(bare), /00:00:01\.000 --> 00:00:02\.000/);
 });
 
+// --- TTML / DFXP / IMSC1 ---------------------------------------------------
+
+const TTML = `<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="10000000" ttp:frameRate="25">
+  <body>
+    <div>
+      <p begin="00:00:01.250" end="00:00:03.500"><span>Hello &amp; welcome</span><br/>Line two</p>
+      <p begin="4.5s" dur="2000ms">Offset &quot;cue&quot;</p>
+      <p begin="100000000t" end="00:00:12:12">Ticks to frames</p>
+    </div>
+  </body>
+</tt>`;
+
+test('TTML clock, offset, tick and frame timings convert cleanly to WebVTT', () => {
+  const vtt = toWebVtt(TTML);
+  assert.match(vtt, /^WEBVTT/);
+  assert.match(vtt, /00:00:01\.250 --> 00:00:03\.500\nHello & welcome\nLine two/);
+  assert.match(vtt, /00:00:04\.500 --> 00:00:06\.500\nOffset "cue"/);
+  assert.match(vtt, /00:00:10\.000 --> 00:00:12\.480\nTicks to frames/);
+});
+
+test('namespaced TTML (<tt:tt>, <tt:p>, <tt:br/>) is recognised by content', () => {
+  const ns = `<tt:tt xmlns:tt="http://www.w3.org/ns/ttml"><tt:body><tt:div><tt:p begin="00:01:00.000" end="00:01:02.000">One<tt:br/>Two</tt:p></tt:div></tt:body></tt:tt>`;
+  assert.match(toWebVtt(ns), /00:01:00\.000 --> 00:01:02\.000\nOne\nTwo/);
+});
+
 // --- runner ----------------------------------------------------------------
 
 let failed = 0;
