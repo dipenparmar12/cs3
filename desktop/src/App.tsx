@@ -172,8 +172,16 @@ const DownloadCenter = lazy(() =>
 const RESUME_DETAIL_WAIT_MS = 4000;
 
 /** Subtitles read from beside a local file, as the player takes them. */
-function subtitlesBeside(served: { subtitles?: Array<{ name: string; vtt: string }> }): Array<{ name: string; url: string; detail: string }> {
-  return (served.subtitles ?? []).map(({ name, vtt }) => ({ name, detail: BESIDE_FILE, url: URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' })) }));
+function subtitlesBeside(
+  served: { subtitles?: Array<{ name: string; vtt?: string; url?: string; bitmap?: boolean }> }
+): Array<{ name: string; url: string; detail: string }> {
+  return (served.subtitles ?? [])
+    .filter((entry) => Boolean(entry.url || entry.vtt))
+    .map(({ name, vtt, url }) => ({
+      name,
+      detail: BESIDE_FILE,
+      url: url ?? URL.createObjectURL(new Blob([vtt!], { type: 'text/vtt' })),
+    }));
 }
 
 function yearFromKey(key: string | undefined): number | undefined {
@@ -795,7 +803,42 @@ export const App: React.FC = () => {
       for (const [codec, type] of Object.entries(probes)) {
         video[codec] = element.canPlayType(type) !== '';
       }
-      await window.cloudstream?.setMediaCapabilities?.({ video });
+      const eme: Partial<Record<'clearkey' | 'widevine' | 'playready', boolean>> = {};
+      if (typeof navigator.requestMediaKeySystemAccess === 'function') {
+        const emeConfig: MediaKeySystemConfiguration[] = [
+          {
+            initDataTypes: ['cenc'],
+            videoCapabilities: [
+              { contentType: 'video/mp4; codecs="avc1.42E01E"', encryptionScheme: 'cenc' },
+              { contentType: 'video/mp4; codecs="avc1.42E01E"', encryptionScheme: 'cbcs' },
+            ],
+            audioCapabilities: [
+              { contentType: 'audio/mp4; codecs="mp4a.40.2"', encryptionScheme: 'cenc' },
+              { contentType: 'audio/mp4; codecs="mp4a.40.2"', encryptionScheme: 'cbcs' },
+            ],
+          },
+        ];
+        const checkKeySystem = async (ids: readonly string[]): Promise<boolean> => {
+          for (const id of ids) {
+            try {
+              await navigator.requestMediaKeySystemAccess(id, emeConfig);
+              return true;
+            } catch {
+              // Next candidate key system.
+            }
+          }
+          return false;
+        };
+        const [clearkey, widevine, playready] = await Promise.all([
+          checkKeySystem(['org.w3.clearkey']),
+          checkKeySystem(['com.widevine.alpha']),
+          checkKeySystem(['com.microsoft.playready.recommendation', 'com.microsoft.playready']),
+        ]);
+        eme.clearkey = clearkey;
+        eme.widevine = widevine;
+        eme.playready = playready;
+      }
+      await window.cloudstream?.setMediaCapabilities?.({ video, eme });
     })();
 
     // Subscribed once, filtered by session id: the player is driven entirely by
@@ -934,9 +977,12 @@ export const App: React.FC = () => {
     setPlayback({
       streamUrl: served.url,
       mimeType: 'video/mp4',
-      title: name.replace(/\.[^.]+$/, ''),
+      title: served.title || name.replace(/\.[^.]+$/, ''),
       infoHash: `local:${filePath}`,
       subtitles: subtitlesBeside(served),
+      ...(served.startSeconds
+        ? { progress: { mediaUrl: `local:${filePath}`, resumeAt: served.startSeconds } }
+        : {}),
     });
   }, []);
 
@@ -1152,6 +1198,17 @@ export const App: React.FC = () => {
         const link = uri?.trim() || transfer?.getData('text/plain')?.trim();
         const kind = droppedLinkKind(link);
         if (kind === 'magnet') void handleOpenMagnet(link!);
+        else if (kind === 'stream' && link) {
+          setPlayerHidden(false);
+          setPlayback({
+            streamUrl: link,
+            mimeType: 'video/mp4',
+            title: link.replace(/^[a-z0-9+.-]+:\/\//i, '').split(/[/?#]/)[0] || 'Live stream',
+            infoHash: `stream:${link}`,
+            subtitles: [],
+            progress: { mediaUrl: link, isLive: true },
+          });
+        }
         // A page address becomes its own search row, the same as pasting it.
         else if (kind === 'page') handleSearchRef.current?.(link!);
         return;

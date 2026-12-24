@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { MpvCommandResult, MpvSnapshot, MpvTrack } from '../../types/mpv';
+import type { MpvCommandResult, MpvExternalAudioTrack, MpvSnapshot, MpvTrack } from '../../types/mpv';
 import { addNativeSubtitle } from './addNativeSubtitle';
 import { trackMpvViewport } from './mpvViewport';
 import { describeError } from '../../utils/errors';
@@ -31,6 +31,8 @@ interface NativeEngineStageProps {
   initialMuted: boolean;
   /** Subtitles chosen in the app, attached to the engine as external tracks. */
   externalSubtitles?: Array<{ name: string; url: string; language?: string }>;
+  /** Separate audio files supplied by the provider (`ExtractorLink.audioTracks`). */
+  externalAudioTracks?: MpvExternalAudioTrack[];
   /** The one of them to show; the rest only join the menu. */
   selectedSubtitle?: string | null;
   /** Position reporting, so watch progress survives a stream we do not render. */
@@ -74,6 +76,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   initialVolume,
   initialMuted,
   externalSubtitles,
+  externalAudioTracks,
   selectedSubtitle,
   onProgress,
   onEnded,
@@ -125,6 +128,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
         startSeconds,
         startProtected,
         audioLanguage,
+        externalAudioTracks,
         volume: Math.round(initialVolume * 100),
       }).catch((error: unknown): MpvCommandResult => ({
         ok: false,

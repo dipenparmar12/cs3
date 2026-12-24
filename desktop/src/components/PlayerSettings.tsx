@@ -5,6 +5,16 @@ import { useReveal } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
+import {
+  DEFAULT_PICTURE_AND_SOUND,
+  type MpvAudioChannels,
+  type MpvAudioPassthrough,
+  type MpvDeinterlaceMode,
+  type MpvHdrMode,
+  type MpvHwdecMode,
+  type MpvReplayGainMode,
+  type PictureAndSoundSettings,
+} from '../types/mpv';
 import { Button, ChoiceCards, Select, Switch } from './ui';
 import type { ChoiceCardOption } from './ui';
 
@@ -574,9 +584,177 @@ export const PlayerSettings: React.FC = () => {
           </SettingRow>
         )}
 
+        <PictureAndSoundFold available={nativeAvailable !== false} />
         <OtherPlayersFold flash={flash} />
       </SettingGroup>
     </div>
+  );
+};
+
+const HDR_LABELS: Record<MpvHdrMode, string> = {
+  auto: 'Auto HDR',
+  tonemap: 'Tone-map to SDR',
+  passthrough: 'HDR pass-through',
+};
+
+const PASSTHROUGH_LABELS: Record<MpvAudioPassthrough, string> = {
+  off: 'PCM audio',
+  standard: 'AC-3 / DTS passthrough',
+  hd: 'Atmos / TrueHD / DTS:X passthrough',
+};
+
+const PictureAndSoundFold: React.FC<{ available: boolean }> = ({ available }) => {
+  const [settings, setSettings] = useState<PictureAndSoundSettings>(DEFAULT_PICTURE_AND_SOUND);
+
+  useEffect(() => {
+    void window.cloudstream?.getPictureAndSound?.().then((res) => {
+      if (res?.ok && res.settings) setSettings(res.settings);
+    });
+  }, []);
+
+  const update = async (patch: Partial<PictureAndSoundSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    const res = await window.cloudstream?.setPictureAndSound?.(patch);
+    if (res?.ok && res.settings) setSettings(res.settings);
+  };
+
+  const summary = `${HDR_LABELS[settings.hdrMode]} · ${
+    settings.audioChannels === 'stereo' ? 'Stereo' : 'Surround'
+  } · ${PASSTHROUGH_LABELS[settings.audioPassthrough]}`;
+
+  return (
+    <SettingFold
+      label="Picture and sound"
+      summary={summary}
+      description="HDR, Dolby Vision, receiver passthrough (Atmos and DTS:X), deinterlacing and loudness."
+      keywords="hdr dolby vision hdr10 hlg tonemap passthrough bitstream hdmi receiver soundbar atmos dtsx truehd dtshd spdif wasapi deinterlace replaygain hwdec"
+      rows
+    >
+      <SettingRow
+        label="HDR and Dolby Vision output"
+        onReset={settings.hdrMode !== DEFAULT_PICTURE_AND_SOUND.hdrMode && (() => void update({ hdrMode: DEFAULT_PICTURE_AND_SOUND.hdrMode }))}
+        unavailable={!available && 'Available once the high-performance player is installed.'}
+        description="Pass HDR through on HDR screens, or tone-map cleanly to standard dynamic range."
+        keywords="hdr hdr10 hdr10+ hlg dolby vision tonemap colorspace"
+        hint="Automatic passes HDR10 and HLG to an HDR screen and tone-maps on an SDR screen. Dolby Vision RPU metadata is read and rendered as HDR10-style output."
+      >
+        <Select
+          size="compact"
+          value={settings.hdrMode}
+          aria-label="HDR and Dolby Vision output"
+          onChange={(e) => void update({ hdrMode: e.target.value as MpvHdrMode })}
+          options={[
+            { value: 'auto', label: 'Automatic (Recommended)' },
+            { value: 'tonemap', label: 'Always tone-map to SDR' },
+            { value: 'passthrough', label: 'Always pass through HDR' },
+          ]}
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="Hardware video decoding"
+        level="advanced"
+        onReset={settings.hwdec !== DEFAULT_PICTURE_AND_SOUND.hwdec && (() => void update({ hwdec: DEFAULT_PICTURE_AND_SOUND.hwdec }))}
+        unavailable={!available && 'Available once the high-performance player is installed.'}
+        description="How video decoding uses your graphics card."
+        keywords="hardware decoding hwdec gpu d3d11va nvdec videotoolbox vaapi software"
+      >
+        <Select
+          size="compact"
+          value={settings.hwdec}
+          aria-label="Hardware video decoding"
+          onChange={(e) => void update({ hwdec: e.target.value as MpvHwdecMode })}
+          options={[
+            { value: 'auto-safe', label: 'Automatic (Safe)' },
+            { value: 'auto-copy-safe', label: 'Automatic (Copy-back)' },
+            { value: 'no', label: 'Processor only (Software)' },
+          ]}
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="Speaker channels"
+        onReset={settings.audioChannels !== DEFAULT_PICTURE_AND_SOUND.audioChannels && (() => void update({ audioChannels: DEFAULT_PICTURE_AND_SOUND.audioChannels }))}
+        unavailable={!available && 'Available once the high-performance player is installed.'}
+        description="Keep 5.1 and 7.1 surround layouts, or mix down to stereo."
+        keywords="audio channels surround 5.1 7.1 stereo downmix speakers headphones"
+      >
+        <Select
+          size="compact"
+          value={settings.audioChannels}
+          aria-label="Speaker channels"
+          onChange={(e) => void update({ audioChannels: e.target.value as MpvAudioChannels })}
+          options={[
+            { value: 'auto-safe', label: 'Match output device (5.1 / 7.1)' },
+            { value: 'stereo', label: 'Force stereo (2.0)' },
+          ]}
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="Receiver bitstream passthrough (HDMI / S/PDIF)"
+        level="advanced"
+        onReset={settings.audioPassthrough !== DEFAULT_PICTURE_AND_SOUND.audioPassthrough && (() => void update({ audioPassthrough: DEFAULT_PICTURE_AND_SOUND.audioPassthrough }))}
+        unavailable={!available && 'Available once the high-performance player is installed.'}
+        description="Send untouched Dolby or DTS bitstreams to an AV receiver or soundbar."
+        keywords="audio passthrough bitstream spdif hdmi receiver soundbar dolby atmos truehd dts dtsx eac3 ac3 wasapi exclusive"
+        hint="Required for full Dolby Atmos and DTS:X object audio on an AV receiver. While active, your receiver controls the volume instead of CloudStream."
+      >
+        <Select
+          size="compact"
+          value={settings.audioPassthrough}
+          aria-label="Receiver bitstream passthrough"
+          onChange={(e) => void update({ audioPassthrough: e.target.value as MpvAudioPassthrough })}
+          options={[
+            { value: 'off', label: 'Off (Decode in app)' },
+            { value: 'standard', label: 'Standard (AC-3, E-AC-3, DTS)' },
+            { value: 'hd', label: 'Full HD (adds TrueHD / Atmos, DTS-HD / DTS:X)' },
+          ]}
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="Deinterlacing"
+        level="advanced"
+        onReset={settings.deinterlace !== DEFAULT_PICTURE_AND_SOUND.deinterlace && (() => void update({ deinterlace: DEFAULT_PICTURE_AND_SOUND.deinterlace }))}
+        unavailable={!available && 'Available once the high-performance player is installed.'}
+        description="Smooth combing lines on interlaced broadcast TV and DVD video."
+        keywords="deinterlace interlaced 1080i 576i 480i broadcast dvd combing"
+      >
+        <Select
+          size="compact"
+          value={settings.deinterlace}
+          aria-label="Deinterlacing"
+          onChange={(e) => void update({ deinterlace: e.target.value as MpvDeinterlaceMode })}
+          options={[
+            { value: 'auto', label: 'Automatic' },
+            { value: 'yes', label: 'Always on' },
+            { value: 'no', label: 'Off' },
+          ]}
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="Audio ReplayGain"
+        level="advanced"
+        onReset={settings.replayGain !== DEFAULT_PICTURE_AND_SOUND.replayGain && (() => void update({ replayGain: DEFAULT_PICTURE_AND_SOUND.replayGain }))}
+        unavailable={!available && 'Available once the high-performance player is installed.'}
+        description="Even out volume differences across music tracks that carry ReplayGain tags."
+        keywords="replaygain loudness normalize music flac mp3 volume"
+      >
+        <Select
+          size="compact"
+          value={settings.replayGain}
+          aria-label="Audio ReplayGain"
+          onChange={(e) => void update({ replayGain: e.target.value as MpvReplayGainMode })}
+          options={[
+            { value: 'no', label: 'Off' },
+            { value: 'track', label: 'Per track' },
+            { value: 'album', label: 'Per album' },
+          ]}
+        />
+      </SettingRow>
+    </SettingFold>
   );
 };
 

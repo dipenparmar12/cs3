@@ -455,10 +455,14 @@ export interface ProviderDrm {
   kid?: string;
   /** ClearKey key, base64url. */
   key?: string;
+  /** Multiple ClearKey KID → key pairs (hex or base64url). */
+  clearKeys?: Record<string, string>;
   /** JWK key type; `oct` for ClearKey. */
   keyType?: string;
   licenseUrl?: string;
   keyRequestParameters?: Record<string, string>;
+  /** Optional base64 or hex DRM service certificate (e.g. Widevine server certificate). */
+  serverCertificate?: string;
 }
 
 /** One part of a title the provider delivers in several files, in order. */

@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { VIDEO_CONTAINER_EXTENSIONS, videoContainerOf } from './mediaContainers.ts';
+import {
+  AUDIO_EXTENSIONS,
+  PLAYLIST_EXTENSIONS,
+  SUBTITLE_EXTENSIONS,
+  VIDEO_CONTAINER_EXTENSIONS,
+  isPlayableFile,
+  isPlaylistFile,
+  videoContainerOf,
+} from './mediaContainers.ts';
 
 test('every container the three old lists knew is still known', () => {
   // torrentEngine, mediaDownloadResolver and resumePlan, before #64.
@@ -9,16 +17,30 @@ test('every container the three old lists knew is still known', () => {
   for (const extension of before) assert.ok(VIDEO_CONTAINER_EXTENSIONS.includes(extension), extension);
 });
 
-test('legacy containers from the issue are recognised', () => {
-  for (const name of ['Film.rmvb', 'film.RM', 'clip.3g2', 'old.ogm', 'cam.MTS', 'broadcast.mxf', 'flash.f4v', 'stream.asf', 'x.nut']) {
+test('legacy and broadcast containers from the issue are recognised', () => {
+  for (const name of ['Film.rmvb', 'film.RM', 'clip.3g2', 'old.ogm', 'cam.MTS', 'broadcast.mxf', 'flash.f4v', 'stream.asf', 'x.nut', 'hd.evo', 'news.gxf', 'raw.y4m']) {
     assert.notEqual(videoContainerOf(name), null, name);
   }
 });
 
-test('the list is lower case, dot-free and has no duplicates or disc images', () => {
-  assert.equal(new Set(VIDEO_CONTAINER_EXTENSIONS).size, VIDEO_CONTAINER_EXTENSIONS.length);
-  for (const extension of VIDEO_CONTAINER_EXTENSIONS) assert.match(extension, /^[a-z0-9]{2,5}$/);
+test('all extension lists are lower case, dot-free and free of duplicates or disc images', () => {
+  for (const list of [VIDEO_CONTAINER_EXTENSIONS, AUDIO_EXTENSIONS, PLAYLIST_EXTENSIONS, SUBTITLE_EXTENSIONS]) {
+    assert.equal(new Set(list).size, list.length);
+    for (const extension of list) assert.match(extension, /^[a-z0-9]{2,5}$/);
+  }
   assert.equal(videoContainerOf('disc.iso'), null);
+  assert.equal(isPlayableFile('disc.iso'), false);
+});
+
+test('playlists and lossless/audiophile audio files count as playable on disk', () => {
+  for (const file of ['channels.m3u', 'live.m3u8', 'radio.pls', 'queue.xspf', 'album.cue', 'manifest.mpd']) {
+    assert.equal(isPlaylistFile(file), true, file);
+    assert.equal(isPlayableFile(file), true, file);
+  }
+  for (const audio of ['song.flac', 'book.m4b', 'master.aif', 'voice.caf', 'rip.tta', 'sacd.dsf']) {
+    assert.equal(isPlaylistFile(audio), false, audio);
+    assert.equal(isPlayableFile(audio), true, audio);
+  }
 });
 
 test('query strings and fragments are ignored; unknown or missing extensions are null', () => {

@@ -713,11 +713,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       activeSource.isDash ?? null,
       activeSource.drm ?? null,
       activeSource.directHeaders ?? null,
+      activeSource.audioTracks ?? null,
     ]);
   }, [activeSource]);
 
   /**
-   * The three fields `media:prepare` takes from the source, held stable.
+   * The fields `media:prepare` takes from the source, held stable.
    *
    * Recomputed only when {@link activeSourceKey} changes, so this object can be
    * an effect dependency where `activeSource` itself cannot.
@@ -727,6 +728,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       headers: activeSource?.directHeaders,
       isDash: activeSource?.isDash,
       drm: activeSource?.drm,
+      hasExternalAudio: Boolean(activeSource?.audioTracks?.length),
     }),
     // Deliberately keyed on the serialised identity rather than the object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1613,6 +1615,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [quality, setQuality] = useState<number>(AUTO_QUALITY);
 
   const [audioTracks, setAudioTracks] = useState<AudioTrackInfo[]>([]);
+  const [liveStreamTitle, setLiveStreamTitle] = useState<string | null>(null);
   const [activeAudioTrack, setActiveAudioTrack] = useState<string | number>('default');
   const detectAudioTracksRef = useRef<(() => void) | null>(null);
 
@@ -1757,6 +1760,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setQuality(snapshot.selectedVideoId);
       }
     }
+    setLiveStreamTitle(snapshot.streamTitle ?? null);
   };
   const probeFailure = capability?.failure ?? null;
   const probeFailureRef = useRef<typeof probeFailure>(null);
@@ -1991,6 +1995,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
      * at all before this. Shaka drives MSE itself and owns the EME handshake.
      */
     const isDash = prepared.capability.requiredStrategy === 'DASH_NATIVE';
+    let disposeShakaTracks: (() => void) | null = null;
 
     const attach = () => {
       if (isDash) {
@@ -2004,6 +2009,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             shakaRef.current = attachment;
             setStreamLive(attachment.isLive);
             setQualities(attachment.qualities);
+            detectAudioTracksRef.current?.();
+            disposeShakaTracks = attachment.onTracksChanged(() => detectAudioTracksRef.current?.());
             void video.play().catch(() => {
               /* Autoplay may be blocked; a click starts it. */
             });
@@ -2026,7 +2033,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
 
       if (isHls && Hls.isSupported()) {
-        hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+        hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+          enableCEA708Captions: true,
+          enableWebVTT: true,
+          enableIMSC1: true,
+        });
         hlsRef.current = hls;
         hls.loadSource(playbackUrl);
         hls.attachMedia(video);
@@ -2197,6 +2210,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     return () => {
       cancelled = true;
+      disposeShakaTracks?.();
       clearKey?.release();
       void shaka?.destroy();
       shakaRef.current = null;
@@ -2277,6 +2291,25 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
     }
 
+    // 1b. Shaka DASH audio tracks
+    const shaka = shakaRef.current;
+    if (shaka) {
+      const shakaAudio = shaka.getAudioTracks();
+      if (shakaAudio.length > 0) {
+        setAudioTracks(
+          shakaAudio.map((t) => ({
+            id: t.id,
+            label: t.label,
+            language: t.language || undefined,
+            active: t.active,
+          }))
+        );
+        const active = shakaAudio.find((t) => t.active) ?? shakaAudio[0];
+        if (active) setActiveAudioTrack(active.id);
+        return;
+      }
+    }
+
     // 2. Native HTML5 audioTracks (Chromium / Electron)
     const nativeList = (video as any).audioTracks;
     if (nativeList && nativeList.length > 0) {
@@ -2323,8 +2356,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       // list it came from meant: hls.js renditions by position, else the
       // element's own tracks by id alone.
       const hls = hlsRef.current;
+      const shaka = shakaRef.current;
       if (hls && Array.isArray(hls.audioTracks) && hls.audioTracks.length > 0) {
         if (!Number.isNaN(Number(trackId))) hls.audioTrack = Number(trackId);
+      } else if (shaka && shaka.getAudioTracks().length > 0) {
+        shaka.selectAudioTrack(String(trackId));
       } else {
         const nativeList = (video as any).audioTracks;
         if (nativeList && nativeList.length > 0) enableLiveTrack(nativeList, trackId);
@@ -3088,7 +3124,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // The OS media overlay shows this record: nothing identifying while protected.
     metadata: mediaSessionRecord(privacy.state, {
       title,
-      subtitle: episodeTitle,
+      subtitle: liveStreamTitle || episodeTitle,
       artwork: progress?.posterUrl || series?.posterUrl,
     }),
     controls: {
@@ -3783,6 +3819,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // and arrives before it, so an encrypted stream is never sent to
         // ffprobe to be misdiagnosed as a corrupt file.
         drm: sourceConfig.drm,
+        hasExternalAudio: sourceConfig.hasExternalAudio,
         provider: providerProvenance?.provider,
         // The language the viewer keeps choosing, so the engine plans *that* track
         // (remuxing it in where the browser cannot pick it) rather than the default.
@@ -5970,6 +6007,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           initialVolume={audioSettings.current.volume}
           initialMuted={audioSettings.current.muted}
           externalSubtitles={allSubtitles.filter(sub => !handoff || sub.url === activeSubtitle)}
+          externalAudioTracks={activeSource?.audioTracks}
           selectedSubtitle={activeSubtitle}
           onProgress={(position, total) => {
             // The new stream is playing, so the position it was opened at is spent.
