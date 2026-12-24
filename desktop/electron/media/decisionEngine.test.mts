@@ -1019,6 +1019,42 @@ test('at 4K and below a plain remux is still left in the app', () => {
   assert.equal(decision.strategy, 'REMUX_CONTAINER');
 });
 
+test('under `auto` a remux whose only or forced subtitles are bitmap (PGS/VobSub/DVB) routes to mpv so they render', () => {
+  const pgsOnly = decideNative(
+    media({
+      formatName: 'matroska,webm',
+      subtitles: [{ index: 0, codec: 'hdmv_pgs_subtitle', language: 'eng', isDefault: false, isForced: false, isBitmap: true }],
+    }),
+    MPV_AUTO
+  );
+  assert.equal(pgsOnly.strategy, 'NATIVE_MPV');
+
+  const forcedPgsBesideSrt = decideNative(
+    media({
+      formatName: 'matroska,webm',
+      subtitles: [
+        { index: 0, codec: 'subrip', language: 'eng', isDefault: true, isForced: false, isBitmap: false },
+        { index: 1, codec: 'dvd_subtitle', language: 'eng', isDefault: false, isForced: true, isBitmap: true },
+      ],
+    }),
+    MPV_AUTO
+  );
+  assert.equal(forcedPgsBesideSrt.strategy, 'NATIVE_MPV');
+
+  // When an unforced text track exists alongside an optional bitmap track, the browser remux stays valid.
+  const optionalBitmapBesideText = decideNative(
+    media({
+      formatName: 'matroska,webm',
+      subtitles: [
+        { index: 0, codec: 'subrip', language: 'eng', isDefault: true, isForced: false, isBitmap: false },
+        { index: 1, codec: 'hdmv_pgs_subtitle', language: 'jpn', isDefault: false, isForced: false, isBitmap: true },
+      ],
+    }),
+    MPV_AUTO
+  );
+  assert.equal(optionalBitmapBesideText.strategy, 'REMUX_CONTAINER');
+});
+
 test('the explanation keeps the browser-side reason and says what changed', () => {
   const decision = decideNative(HEVC_10BIT_4K, MPV_AUTO);
   assert.match(decision.explanation, /native engine \(mpv\)/);

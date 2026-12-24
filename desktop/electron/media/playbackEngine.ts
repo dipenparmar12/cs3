@@ -293,7 +293,7 @@ export class PlaybackEngine {
   public async inspect(
     request: Pick<
       PlaybackStreamRequest,
-      'url' | 'headers' | 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'provider' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'
+      'url' | 'headers' | 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'provider' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine' | 'hasExternalAudio'
     >,
     signal?: AbortSignal,
   ): Promise<SourceCapabilityModel> {
@@ -352,6 +352,7 @@ export class PlaybackEngine {
       request.preferredAudioLanguage ?? '',
       request.preferredAudioIndex ?? '',
       request.avoidNativeEngine ? 'in-app' : '',
+      request.hasExternalAudio ? 'ext-audio' : '',
     ]);
 
     const measure = async (owner?: AbortSignal, current = () => true) => {
@@ -659,23 +660,45 @@ export class PlaybackEngine {
     resolvedUrl: string,
     inspection: Pick<InspectionResult, 'transport' | 'drm' | 'latencyMs' | 'segmentsUnread'> & { metadata: MediaMetadata },
     host: HostEncodeCapability,
-    request: Pick<PlaybackStreamRequest, 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'>,
+    request: Pick<PlaybackStreamRequest, 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine' | 'hasExternalAudio'>,
   ): SourceCapabilityModel {
     const measured = inspection.metadata;
     const audioOnly = this.compatibility && inspection.transport === 'progressive' &&
       inspection.drm.type === 'none' && !measured.video && measured.audio.length > 0 &&
       /^(mov|mp4|matroska|webm|ogg|flac|mp3|wav|aac|ac3|eac3|aiff|ape|dts)(,|$)/.test(measured.formatName);
     const metadata = audioOnly ? { ...measured, audioOnly: true } : measured;
-    const decision = decideStrategy(
+    const native = request.avoidNativeEngine ? undefined : this.deps.nativeEngine();
+    const baseDecision = decideStrategy(
       metadata,
       inspection.transport,
       this.capabilities,
       host,
       inspection.drm,
-      request.avoidNativeEngine ? undefined : this.deps.nativeEngine(),
+      native,
       request.preferredAudioLanguage,
       request.preferredAudioIndex
     );
+    // Separate external audio tracks (`ExtractorLink.audioTracks`) cannot stay A/V-synced on a single HTML5 <video>.
+    const decision =
+      request.hasExternalAudio &&
+      native?.available &&
+      native.policy !== 'off' &&
+      !drmRequiresEme(inspection.drm) &&
+      baseDecision.strategy !== 'NATIVE_MPV'
+        ? {
+            directPlayable: false,
+            strategy: 'NATIVE_MPV' as const,
+            plan: {
+              videoAction: 'none' as const,
+              audioAction: 'none' as const,
+              selectedAudioIndex: baseDecision.plan.selectedAudioIndex,
+              containerAction: 'passthrough' as const,
+              subtitleAction: 'ignore' as const,
+            },
+            explanation:
+              'Played by the native engine (mpv) to synchronize the external audio tracks supplied by the provider.',
+          }
+        : baseDecision;
     if (audioOnly && decision.directPlayable) this.deps.proxy.identifyLocalAudio(resolvedUrl, metadata.formatName);
 
     return {
