@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -12,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_COPY_SECTIONS,
   classifyState,
   findImmediateChildren,
   findRepeatedItemPosition,
@@ -20,16 +22,19 @@ import {
   groupChildComponents,
   inspect,
   isAppSourcePath,
+  isElementNode,
   parseLocation,
   preview,
   shortLocation,
   type ClassifiedState,
   type ComponentInfo,
+  type CopySections,
   type Inspection,
   type SourceNodeDetails,
 } from './inspectorModel';
 import './uiInspector.css';
 import { Button } from '../ui';
+import { getOverlayWindows, subscribeOverlayWindows } from '../player/useMpvOverlay';
 
 /**
  * The Developer mode UI inspector: point at anything, learn which component
@@ -49,6 +54,7 @@ import { Button } from '../ui';
 const EDITOR_KEY = 'cs3.uiInspector.editor';
 const WIDTH_KEY = 'cs3.uiInspector.width';
 const SECTIONS_KEY = 'cs3.uiInspector.sections';
+const COPY_SECTIONS_KEY = 'cs3.uiInspector.copySections';
 const PINNED_KEY = 'cs3.uiInspector.pinned';
 export const UI_INSPECTOR_EVENT = 'cs3:ui-inspector';
 
@@ -69,7 +75,27 @@ function writeStore(key: string, value: unknown) {
 }
 
 const isInspectorUi = (node: EventTarget | null) =>
-  node instanceof Element && Boolean(node.closest('[data-cs3-inspector]'));
+  isElementNode(node) && Boolean(node.closest('[data-cs3-inspector]'));
+
+/** Ensure the inspector's highlight styles exist in an overlay window's document. */
+function syncInspectorStyles(targetDoc: Document) {
+  if (targetDoc === document || targetDoc.getElementById('cs3-ui-inspector-styles')) return;
+  const rules: string[] = [];
+  for (const sheet of document.styleSheets) {
+    try {
+      for (const rule of sheet.cssRules) {
+        if (rule.cssText.includes('ui-inspector')) rules.push(rule.cssText);
+      }
+    } catch {
+      // Cross-origin sheets cannot be read.
+    }
+  }
+  if (rules.length === 0) return;
+  const style = targetDoc.createElement('style');
+  style.id = 'cs3-ui-inspector-styles';
+  style.textContent = rules.join('\n');
+  targetDoc.head.append(style);
+}
 
 interface Selection {
   element: Element;
@@ -111,17 +137,18 @@ function useTrackedRect(element: Element | null): DOMRect | null {
         }
       });
     };
+    const view = element.ownerDocument?.defaultView ?? window;
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     observer?.observe(element);
-    window.addEventListener('scroll', measure, true);
-    window.addEventListener('resize', measure);
+    view.addEventListener('scroll', measure, true);
+    view.addEventListener('resize', measure);
     const interval = window.setInterval(measure, 400);
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      window.removeEventListener('scroll', measure, true);
-      window.removeEventListener('resize', measure);
+      view.removeEventListener('scroll', measure, true);
+      view.removeEventListener('resize', measure);
       window.clearInterval(interval);
     };
   }, [element]);
@@ -157,12 +184,57 @@ function hoverLabel(element: Element): string {
   return `${owner ? `${owner} · ` : ''}${tag}${cls}  ${Math.round(rect.width)}×${Math.round(rect.height)}`;
 }
 
+/**
+ * Copy text using the document that owns the user gesture (the main window or
+ * the native mpv overlay window). `execCommand('copy')` runs synchronously in
+ * the focused window and works on `about:blank` overlay portals where
+ * `navigator.clipboard.writeText` can resolve without writing to the clipboard.
+ */
+async function copyText(text: string, targetDoc: Document): Promise<boolean> {
+  try {
+    const area = targetDoc.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    area.style.top = '0';
+    targetDoc.body.append(area);
+    const prevFocus = targetDoc.activeElement as HTMLElement | null;
+    area.focus({ preventScroll: true });
+    area.select();
+    const ok = targetDoc.execCommand('copy');
+    area.remove();
+    prevFocus?.focus?.({ preventScroll: true });
+    if (ok) return true;
+  } catch {
+    // Fall through to async Clipboard API.
+  }
+  const view = targetDoc.defaultView ?? window;
+  try {
+    await view.navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const CopyButton: React.FC<{ value: string; label?: string; onCopied: (what: string) => void }> = ({
   value,
   label = 'Copy',
   onCopied,
 }) => (
-  <Button variant="ambient" iconOnly icon={Copy} className="ui-inspector__icon" title={label} aria-label={label} onClick={() => { void navigator.clipboard.writeText(value).then( () => onCopied('Copied'), () => onCopied('Copy failed') ); }} />
+  <Button
+    variant="ambient"
+    iconOnly
+    icon={Copy}
+    className="ui-inspector__icon"
+    title={label}
+    aria-label={label}
+    onClick={(event) => {
+      const targetDoc = event.currentTarget.ownerDocument ?? document;
+      void copyText(value, targetDoc).then((ok) => onCopied(ok ? 'Copied' : 'Copy failed'));
+    }}
+  />
 );
 
 const Section: React.FC<{
@@ -171,8 +243,10 @@ const Section: React.FC<{
   count?: number;
   open: boolean;
   onToggle: (id: string, open: boolean) => void;
+  copyChecked?: boolean;
+  onCopyToggle?: () => void;
   children: React.ReactNode;
-}> = ({ id, title, count, open, onToggle, children }) => (
+}> = ({ id, title, count, open, onToggle, copyChecked, onCopyToggle, children }) => (
   <details
     className="ui-inspector__section"
     open={open}
@@ -180,6 +254,17 @@ const Section: React.FC<{
   >
     <summary>
       <ChevronRight size={13} className="ui-inspector__chevron" aria-hidden />
+      {onCopyToggle !== undefined && (
+        <input
+          type="checkbox"
+          className="ui-inspector__copy-check"
+          checked={Boolean(copyChecked)}
+          aria-label={`Include ${title} in Copy inspection`}
+          title={copyChecked ? `Included in Copy inspection` : `Excluded from Copy inspection`}
+          onClick={(event) => event.stopPropagation()}
+          onChange={onCopyToggle}
+        />
+      )}
       {title}
       {count !== undefined && <span className="ui-inspector__count">{count}</span>}
     </summary>
@@ -189,8 +274,8 @@ const Section: React.FC<{
 
 const DEFAULT_SECTIONS: Record<string, boolean> = {
   content: true,
-  hierarchy: true,
-  props: true,
+  hierarchy: false,
+  props: false,
   state: false,
   interaction: false,
 };
@@ -206,6 +291,17 @@ export const UiInspector: React.FC = () => {
     ...DEFAULT_SECTIONS,
     ...readStore<Record<string, boolean>>(SECTIONS_KEY, {}),
   }));
+  const [copySections, setCopySections] = useState<CopySections>(() => ({
+    ...DEFAULT_COPY_SECTIONS,
+    ...readStore<Partial<CopySections>>(COPY_SECTIONS_KEY, {}),
+  }));
+  const toggleCopySection = useCallback((key: keyof CopySections) => {
+    setCopySections((current) => {
+      const next = { ...current, [key]: !current[key] };
+      writeStore(COPY_SECTIONS_KEY, next);
+      return next;
+    });
+  }, []);
   const [sourceNode, setSourceNode] = useState<SourceNodeDetails | null>(null);
   const sourceCache = useRef<Map<string, Promise<SourceNodeDetails | null>>>(new Map());
   /**
@@ -221,6 +317,10 @@ export const UiInspector: React.FC = () => {
   pickingRef.current = picking;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const pendingInspectRef = useRef<Element | null>(null);
+  const [overlayVersion, setOverlayVersion] = useState(0);
+
+  useEffect(() => subscribeOverlayWindows(() => setOverlayVersion((v) => v + 1)), []);
 
   const flashTimer = useRef<number | null>(null);
   const notify = useCallback((text: string) => {
@@ -238,6 +338,7 @@ export const UiInspector: React.FC = () => {
 
   // --- global gestures -----------------------------------------------------
   useEffect(() => {
+    const windows = [window, ...getOverlayWindows()];
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') {
         event.preventDefault();
@@ -252,6 +353,7 @@ export const UiInspector: React.FC = () => {
           event.stopImmediatePropagation();
           setPicking(false);
           setHovered(null);
+          pendingInspectRef.current = null;
         } else if (selectionRef.current) {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -263,7 +365,7 @@ export const UiInspector: React.FC = () => {
       if (current && event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         const next =
           event.key === 'ArrowUp' ? current.element.parentElement : current.element.firstElementChild;
-        if (next && !isInspectorUi(next) && next !== document.body.parentElement) {
+        if (next && !isInspectorUi(next) && next !== current.element.ownerDocument.documentElement) {
           event.preventDefault();
           select(next);
         }
@@ -273,15 +375,29 @@ export const UiInspector: React.FC = () => {
       setPicking(true);
       setHovered(null);
     };
-    window.addEventListener('keydown', onKey, true);
+    for (const win of windows) {
+      try {
+        syncInspectorStyles(win.document);
+        win.addEventListener('keydown', onKey, true);
+      } catch {
+        // Closed overlay window.
+      }
+    }
     window.addEventListener(UI_INSPECTOR_EVENT, onStart);
     return () => {
-      window.removeEventListener('keydown', onKey, true);
+      for (const win of windows) {
+        try {
+          win.removeEventListener('keydown', onKey, true);
+        } catch {
+          // Closed overlay window.
+        }
+      }
       window.removeEventListener(UI_INSPECTOR_EVENT, onStart);
     };
-  }, [select]);
+  }, [select, overlayVersion]);
 
   useEffect(() => {
+    const windows = [window, ...getOverlayWindows()];
     const swallow = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -289,45 +405,90 @@ export const UiInspector: React.FC = () => {
     };
     const onMove = (event: MouseEvent) => {
       if (!pickingRef.current || isInspectorUi(event.target)) return;
-      const target = event.target instanceof Element ? event.target : null;
+      const target = isElementNode(event.target) ? event.target : null;
       setHovered((current) => (current === target ? current : target));
     };
-    const onPress = (event: MouseEvent) => {
+    const onDown = (event: MouseEvent) => {
       if (isInspectorUi(event.target)) return;
-      if (pickingRef.current || (event.altKey && event.button === 0)) {
+      const wantsInspect = pickingRef.current || (event.altKey && event.button === 0);
+      if (wantsInspect) {
         swallow(event);
+        if (isElementNode(event.target)) pendingInspectRef.current = event.target;
         return;
       }
       // Not swallowed: the press still does what it would have done.
       if (selectionRef.current && !pinnedRef.current) setSelection(null);
     };
-    const onClick = (event: MouseEvent) => {
+    const onUp = (event: MouseEvent) => {
       if (isInspectorUi(event.target)) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (!target) return;
-      if (pickingRef.current || event.altKey) {
+      if (pickingRef.current || pendingInspectRef.current || (event.altKey && event.button === 0)) {
         swallow(event);
-        select(target);
       }
     };
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('pointerdown', onPress, true);
-    window.addEventListener('mousedown', onPress, true);
-    window.addEventListener('mouseup', onPress, true);
-    window.addEventListener('click', onClick, true);
-    return () => {
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('pointerdown', onPress, true);
-      window.removeEventListener('mousedown', onPress, true);
-      window.removeEventListener('mouseup', onPress, true);
-      window.removeEventListener('click', onClick, true);
+    const onClick = (event: MouseEvent) => {
+      if (isInspectorUi(event.target)) return;
+      const pending = pendingInspectRef.current;
+      const wantsInspect = pickingRef.current || Boolean(pending) || (event.altKey && event.button === 0);
+      if (!wantsInspect) return;
+      swallow(event);
+      pendingInspectRef.current = null;
+      const target = isElementNode(event.target) ? event.target : pending;
+      if (target) select(target);
     };
-  }, [select]);
+    const clearPending = () => {
+      pendingInspectRef.current = null;
+    };
+    for (const win of windows) {
+      try {
+        syncInspectorStyles(win.document);
+        win.addEventListener('mousemove', onMove, true);
+        win.addEventListener('pointerdown', onDown, true);
+        win.addEventListener('mousedown', onDown, true);
+        win.addEventListener('mouseup', onUp, true);
+        win.addEventListener('click', onClick, true);
+        win.addEventListener('pointercancel', clearPending, true);
+        win.addEventListener('blur', clearPending);
+      } catch {
+        // Closed overlay window.
+      }
+    }
+    return () => {
+      pendingInspectRef.current = null;
+      for (const win of windows) {
+        try {
+          win.removeEventListener('mousemove', onMove, true);
+          win.removeEventListener('pointerdown', onDown, true);
+          win.removeEventListener('mousedown', onDown, true);
+          win.removeEventListener('mouseup', onUp, true);
+          win.removeEventListener('click', onClick, true);
+          win.removeEventListener('pointercancel', clearPending, true);
+          win.removeEventListener('blur', clearPending);
+        } catch {
+          // Closed overlay window.
+        }
+      }
+    };
+  }, [select, overlayVersion]);
 
   useEffect(() => {
-    document.body.classList.toggle('ui-inspector-picking', picking);
-    return () => document.body.classList.remove('ui-inspector-picking');
-  }, [picking]);
+    const docs = [document, ...getOverlayWindows().map((win) => win.document)];
+    for (const doc of docs) {
+      try {
+        doc.body.classList.toggle('ui-inspector-picking', picking);
+      } catch {
+        // Closed overlay window.
+      }
+    }
+    return () => {
+      for (const doc of docs) {
+        try {
+          doc.body.classList.remove('ui-inspector-picking');
+        } catch {
+          // Closed overlay window.
+        }
+      }
+    };
+  }, [picking, overlayVersion]);
 
   // --- what is highlighted ---------------------------------------------------
   const focused: ComponentInfo | undefined = selection?.inspection.hierarchy[selection.focus];
@@ -388,7 +549,8 @@ export const UiInspector: React.FC = () => {
   const selectedRect = useTrackedRect(focusNode);
   const hoverText = useMemo(() => (hovered ? hoverLabel(hovered) : undefined), [hovered]);
 
-  const dockLeft = selectedRect ? selectedRect.left + selectedRect.width / 2 > window.innerWidth / 2 : false;
+  const dockView = (getOverlayWindows()[0] ?? window);
+  const dockLeft = selectedRect ? selectedRect.left + selectedRect.width / 2 > dockView.innerWidth / 2 : false;
 
   // --- actions ---------------------------------------------------------------
   const openSource = useCallback(
@@ -398,10 +560,7 @@ export const UiInspector: React.FC = () => {
       if (!parsed) return;
       const result = await window.cloudstream?.openInEditor?.(parsed.file, parsed.line, parsed.column, editor);
       if (!result?.ok) {
-        const copied = await navigator.clipboard.writeText(location ?? '').then(
-          () => true,
-          () => false
-        );
+        const copied = await copyText(location ?? '', getOverlayWindows()[0]?.document ?? document);
         notify(`${result?.error ?? 'Could not open the editor'}${copied ? ' — path copied' : ''}`);
       }
     },
@@ -419,22 +578,23 @@ export const UiInspector: React.FC = () => {
 
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault();
+    const view = event.currentTarget.ownerDocument?.defaultView ?? window;
     const startX = event.clientX;
     const startWidth = width;
     const move = (e: PointerEvent) => {
       const delta = dockLeft ? e.clientX - startX : startX - e.clientX;
-      setWidth(Math.max(300, Math.min(window.innerWidth - 120, startWidth + delta)));
+      setWidth(Math.max(300, Math.min(view.innerWidth - 120, startWidth + delta)));
     };
     const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+      view.removeEventListener('pointermove', move);
+      view.removeEventListener('pointerup', up);
       setWidth((current) => {
         writeStore(WIDTH_KEY, current);
         return current;
       });
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    view.addEventListener('pointermove', move);
+    view.addEventListener('pointerup', up);
   };
 
   // --- render ------------------------------------------------------------------
@@ -463,19 +623,36 @@ export const UiInspector: React.FC = () => {
     content || itemPosition || childGroups.length > 0 || (sourceNode && (sourceNode.bindings.length > 0 || sourceNode.conditions.length > 0))
   );
 
+  const activeOverlayDoc = getOverlayWindows()[0]?.document ?? null;
+  const uiTargetDoc = activeOverlayDoc ?? document;
+  if (activeOverlayDoc) syncInspectorStyles(activeOverlayDoc);
+
+  const renderBox = (node: Element | null, rect: DOMRect | null, variant: 'hover' | 'selected', label?: string) => {
+    if (!rect) return null;
+    const box = <Box rect={rect} variant={variant} label={label} />;
+    const targetDoc = node?.ownerDocument ?? uiTargetDoc;
+    if (targetDoc !== document) syncInspectorStyles(targetDoc);
+    return createPortal(box, targetDoc.body);
+  };
+
   return (
-    <div data-cs3-inspector>
-      {picking && <Box rect={hoverRect} variant="hover" label={hoverText} />}
-      {selection && <Box rect={selectedRect} variant="selected" />}
+    <>
+      {picking && renderBox(hovered, hoverRect, 'hover', hoverText)}
+      {selection && renderBox(focusNode, selectedRect, 'selected')}
 
-      {picking && (
-        <div className="ui-inspector__hint" role="status">
-          <Crosshair size={14} /> Click anything to inspect it · Esc to stop
-        </div>
-      )}
+      {picking &&
+        createPortal(
+          <div data-cs3-inspector className="ui-inspector__hint" role="status">
+            <Crosshair size={14} /> Click anything to inspect it · Esc to stop
+          </div>,
+          uiTargetDoc.body
+        )}
 
-      {selection && element && (
+      {selection &&
+        element &&
+        createPortal(
         <aside
+          data-cs3-inspector
           className={`ui-inspector${dockLeft ? ' ui-inspector--left' : ''}`}
           style={{ width }}
           aria-label="UI inspector"
@@ -484,7 +661,7 @@ export const UiInspector: React.FC = () => {
           <header className="ui-inspector__head">
             <span className="ui-inspector__title">UI Inspector</span>
             <div className="ui-inspector__head-actions">
-              <Button variant="ambient" iconOnly icon={ArrowUpToLine} className="ui-inspector__icon" onClick={() => { const parent = selection.element.parentElement; if (parent && parent !== document.documentElement) select(parent); }} aria-label="Select parent element" title="Parent element (Alt+↑)" />
+              <Button variant="ambient" iconOnly icon={ArrowUpToLine} className="ui-inspector__icon" onClick={() => { const parent = selection.element.parentElement; if (parent && parent !== selection.element.ownerDocument.documentElement) select(parent); }} aria-label="Select parent element" title="Parent element (Alt+↑)" />
               <Button variant="ambient" iconOnly icon={ArrowDownToLine} className="ui-inspector__icon" disabled={!selection.element.firstElementChild} onClick={() => { const child = selection.element.firstElementChild; if (child) select(child); }} aria-label="Select first child element" title="First child (Alt+↓)" />
               <button
                 type="button"
@@ -509,7 +686,9 @@ export const UiInspector: React.FC = () => {
             <div className="ui-inspector__identity">
               <div className="ui-inspector__name">
                 {focused?.name ?? 'App Source'}
-                <span className="ui-inspector__tag-inline">&lt;{sourceNode?.tag ?? element.tag}&gt;</span>
+                <span className="ui-inspector__tag-inline">
+                  &lt;{sourceNode?.tag ?? element.tag}&gt; · {element.size.width}×{element.size.height}
+                </span>
               </div>
               {primaryLocation ? (
                 <div className="ui-inspector__location">
@@ -564,6 +743,8 @@ export const UiInspector: React.FC = () => {
                 title="Content & Rendered Items"
                 open={sections.content}
                 onToggle={toggleSection}
+                copyChecked={copySections.content}
+                onCopyToggle={() => toggleCopySection('content')}
               >
                 {content && (
                   <div className="ui-inspector__content-row">
@@ -650,6 +831,8 @@ export const UiInspector: React.FC = () => {
                 count={hierarchy.length}
                 open={sections.hierarchy}
                 onToggle={toggleSection}
+                copyChecked={copySections.hierarchy}
+                onCopyToggle={() => toggleCopySection('hierarchy')}
               >
                 <ol className="ui-inspector__tree">
                   {hierarchy.map((entry, index) => (
@@ -680,6 +863,8 @@ export const UiInspector: React.FC = () => {
                 count={props.length}
                 open={sections.props}
                 onToggle={toggleSection}
+                copyChecked={copySections.props}
+                onCopyToggle={() => toggleCopySection('props')}
               >
                 <table className="ui-inspector__table">
                   <tbody>
@@ -698,7 +883,15 @@ export const UiInspector: React.FC = () => {
             )}
 
             {visibleState.length > 0 && (
-              <Section id="state" title="State" count={visibleState.length} open={sections.state} onToggle={toggleSection}>
+              <Section
+                id="state"
+                title="State"
+                count={visibleState.length}
+                open={sections.state}
+                onToggle={toggleSection}
+                copyChecked={copySections.state}
+                onCopyToggle={() => toggleCopySection('state')}
+              >
                 <table className="ui-inspector__table">
                   <tbody>
                     {visibleState.map((entry) => (
@@ -723,7 +916,15 @@ export const UiInspector: React.FC = () => {
             )}
 
             {handlers.length > 0 && (
-              <Section id="interaction" title="Interaction" count={handlers.length} open={sections.interaction} onToggle={toggleSection}>
+              <Section
+                id="interaction"
+                title="Interaction"
+                count={handlers.length}
+                open={sections.interaction}
+                onToggle={toggleSection}
+                copyChecked={copySections.interaction}
+                onCopyToggle={() => toggleCopySection('interaction')}
+              >
                 <ul className="ui-inspector__list">
                   {handlers.map((handler) => (
                     <li key={`${handler.name}-${handler.where}-${handler.at ?? ''}`}>
@@ -738,6 +939,22 @@ export const UiInspector: React.FC = () => {
                 </ul>
               </Section>
             )}
+          </div>
+
+          <div className="ui-inspector__copy-extras" role="group" aria-label="Additional copy sections">
+            <span className="ui-inspector__copy-label">Copy:</span>
+            <label title="Include Rendered Items in Copy inspection">
+              <input type="checkbox" className="ui-inspector__copy-check" checked={copySections.items} onChange={() => toggleCopySection('items')} />
+              Items
+            </label>
+            <label title="Include JSX Expressions in Copy inspection">
+              <input type="checkbox" className="ui-inspector__copy-check" checked={copySections.expressions} onChange={() => toggleCopySection('expressions')} />
+              JSX
+            </label>
+            <label title="Include Layout dimensions and selector in Copy inspection">
+              <input type="checkbox" className="ui-inspector__copy-check" checked={copySections.layout} onChange={() => toggleCopySection('layout')} />
+              Layout
+            </label>
           </div>
 
           <footer className="ui-inspector__foot">
@@ -763,13 +980,12 @@ export const UiInspector: React.FC = () => {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => {
-                void navigator.clipboard
-                  .writeText(formatForAgent(selection.inspection, focused, sourceNode))
-                  .then(
-                    () => notify('Inspection copied'),
-                    () => notify('Copy failed')
-                  );
+              onClick={(event) => {
+                const targetDoc = event.currentTarget.ownerDocument ?? document;
+                const text = formatForAgent(selection.inspection, focused, sourceNode, copySections);
+                void copyText(text, targetDoc).then((ok) =>
+                  notify(ok ? 'Inspection copied' : 'Copy failed')
+                );
               }}
             >
               {flash === 'Inspection copied' ? <Check size={13} /> : <Copy size={13} />} Copy inspection
@@ -780,9 +996,10 @@ export const UiInspector: React.FC = () => {
               <Check size={12} /> {flash}
             </div>
           )}
-        </aside>
-      )}
-    </div>
+        </aside>,
+          uiTargetDoc.body
+        )}
+    </>
   );
 };
 

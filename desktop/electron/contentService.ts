@@ -88,6 +88,7 @@ import { applyReliability, type ProviderStanding, type ReliabilityInput } from '
 import { staleRowsForPicker } from './cs3/staleRows.ts';
 import { cacheReadiness, servableRows, type CacheServeContext } from './cs3/cacheServe.ts';
 import { extractSizeBytes } from '../src/utils/format.ts';
+import { fileNameIn, judgeQuality, linkWeight, qualityFields, resolutionOf, sharedNames } from '../src/utils/sourceQuality.ts';
 import type { TierInput } from './cs3/community/viewerStanding.ts';
 
 /** The catalogue's answer to "what is this title", as `TitleEnricher` gives it. */
@@ -391,6 +392,18 @@ function catalogueMiss(imdbId: string): Error {
     `The catalogue has no entry for ${imdbId}. It may have been removed, or Cinemeta may be unreachable from this network — Settings → Help can test that.`
   );
 }
+
+/** A link's quality, from its name, its file, the provider's number and its address. */
+const qualityOfLink = (link: ExtractorLink, address: string, shared: ReadonlySet<string>) => judgeQuality({
+  name: link.name || link.source,
+  fileName: link.fileName,
+  url: address,
+  declared: link.quality,
+  numberFirst: link.isM3u8 || link.isDash || shared.has(link.name),
+});
+
+const sizeOfLink = (link: ExtractorLink, address: string): number => link.sizeBytes ||
+  extractSizeBytes(link.name || link.source) || extractSizeBytes(link.fileName || fileNameIn(address), address);
 
 export class ContentService {
   private cinemeta = new CinemetaProvider();
@@ -2370,7 +2383,7 @@ export class ContentService {
             if (fits) satisfactory = true;
             links.push({
               hash: source.infoHash, torrent: !source.directUrl, fits,
-              sharp: source.parsed.resolution >= preferences.preferredResolution,
+              sharp: resolutionOf(source) >= preferences.preferredResolution,
             });
           }
           if (!full && counted().links >= most) full = filled = true;
@@ -2904,9 +2917,11 @@ export class ContentService {
       }));
     });
 
+    const shared = sharedNames(links);
     return expanded
       .map(({ link, address, part, parts }, index) => {
         const parsed = parseReleaseName(link.name || link.source || 'Stream');
+        const quality = qualityOfLink(link, address, shared);
         const torrent = isTorrentLink(link);
 
         /**
@@ -2974,7 +2989,8 @@ export class ContentService {
             parts > 1
               ? `${link.name || link.source || 'Provider stream'} — part ${part} of ${parts}`
               : link.name || link.source || 'Provider stream',
-          sizeBytes: extractSizeBytes(link.name || link.source, link.url),
+          // A part is not as long as the name says the film is.
+          sizeBytes: parts > 1 ? extractSizeBytes(fileNameIn(address), address) : sizeOfLink(link, address),
           // Seeders are meaningless for a direct stream. One keeps it above the
           // `minSeeders` floor that would otherwise filter every provider link.
           seeders: 1,
@@ -2983,11 +2999,9 @@ export class ContentService {
           indexerName: link.source || 'Extension provider',
           providerName,
           providerRevision: providerName ? this.plugins.providerRevision(providerName) : undefined,
-          parsed: {
-            ...parsed,
-            resolution: (link.quality || parsed.resolution) as ParsedRelease['resolution'],
-          },
-          score: link.quality || 0,
+          parsed: { ...parsed, resolution: quality.resolution as ParsedRelease['resolution'] },
+          ...qualityFields(quality),
+          score: linkWeight(quality.resolution),
           scoreReasons: [
             `Supplied directly by ${link.source || 'the extension provider'}`,
             describeLinkShape(link),
@@ -3075,10 +3089,12 @@ export class ContentService {
       };
     }
 
+    const shared = sharedNames(links);
     const sources = links
       .filter((link) => Boolean(link.url))
       .map((link, index) => {
         const release = parseReleaseName(link.name || link.source || 'Stream');
+        const quality = qualityOfLink(link, link.url, shared);
         return {
           infoHash: directSourceIdentity(link.url, link.headers),
           magnet: '',
@@ -3091,7 +3107,7 @@ export class ContentService {
           drm: link.drm,
           audioTracks: link.audioTracks,
           title: link.name || link.source || provider.name,
-          sizeBytes: extractSizeBytes(link.name || link.source, link.url),
+          sizeBytes: sizeOfLink(link, link.url),
           // Meaningless for a direct stream, and 1 keeps it above the
           // `minSeeders` floor that would otherwise drop every one of these.
           seeders: 1,
@@ -3099,13 +3115,11 @@ export class ContentService {
           indexerId: `native:${provider.id}`,
           indexerName: link.source || provider.name,
           providerName: provider.name,
-          parsed: {
-            ...release,
-            resolution: (link.quality || release.resolution) as ParsedRelease['resolution'],
-          },
+          parsed: { ...release, resolution: quality.resolution as ParsedRelease['resolution'] },
+          ...qualityFields(quality),
           // A channel's streams come with the ones that open from anywhere first,
           // which a sharper one that does not must not overtake.
-          score: provider.liveKinds ? links.length - index : link.quality || 0,
+          score: provider.liveKinds ? links.length - index : linkWeight(quality.resolution),
           scoreReasons: [`Supplied directly by ${provider.name}`, describeLinkShape(link)],
           fileIndex: index,
         } satisfies TorrentResult;

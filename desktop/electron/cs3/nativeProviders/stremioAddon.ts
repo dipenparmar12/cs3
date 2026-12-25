@@ -52,6 +52,7 @@
  * the URL they already have.
  */
 import { fetchJson } from '../../torrent/http.ts';
+import { statedResolution } from '../../../src/utils/sourceQuality.ts';
 import {
   TvType,
   type ExtractorLink,
@@ -382,6 +383,7 @@ export class StremioAddonProvider implements NativeProvider {
         .replace(/\s+/g, ' ')
         .trim();
       const headers = stream.behaviorHints?.proxyHeaders?.request;
+      const file = { fileName: stream.behaviorHints?.filename, sizeBytes: stream.behaviorHints?.videoSize };
       const subtitles: SubtitleFile[] = (stream.subtitles ?? [])
         .filter((s) => s.url)
         .map((s) => ({ url: s.url!, lang: s.lang || s.id || 'und' }));
@@ -395,7 +397,8 @@ export class StremioAddonProvider implements NativeProvider {
           name: label || 'Torrent',
           url: `magnet:?xt=urn:btih:${stream.infoHash}`,
           referer: '',
-          quality: qualityFromLabel(label),
+          quality: statedResolution(label),
+          ...file,
           linkType: 'MAGNET',
           ...(subtitles.length ? { subtitles } : {}),
         });
@@ -408,7 +411,8 @@ export class StremioAddonProvider implements NativeProvider {
           name: label || 'Stream',
           url: stream.url,
           referer: headers?.Referer ?? headers?.referer ?? '',
-          quality: qualityFromLabel(label),
+          quality: statedResolution(label),
+          ...file,
           linkType: stream.url.includes('.m3u8') ? 'M3U8' : 'VIDEO',
           ...(headers ? { headers } : {}),
           ...(subtitles.length ? { subtitles } : {}),
@@ -455,17 +459,6 @@ export class StremioAddonProvider implements NativeProvider {
       .filter((s) => s.url)
       .map((s) => ({ url: s.url!, lang: s.lang || 'und' }));
   }
-}
-
-/** `1080p`, `4k`, `720p` out of an addon's free-text label. */
-export function qualityFromLabel(label: string): number {
-  if (/\b(4k|2160p?|uhd)\b/i.test(label)) return 2160;
-  if (/\b1440p?\b/i.test(label)) return 1440;
-  if (/\b1080p?\b/i.test(label)) return 1080;
-  if (/\b720p?\b/i.test(label)) return 720;
-  if (/\b480p?\b/i.test(label)) return 480;
-  if (/\b360p?\b/i.test(label)) return 360;
-  return 0;
 }
 
 /**

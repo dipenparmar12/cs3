@@ -199,6 +199,7 @@
 .player,
 .player-panel,
 .trailer-popup,
+[data-on-media],
 .detail-hero {
   color-scheme: dark;
   --bg-dark: #0a0d14;
@@ -234,6 +235,9 @@
   --control-ambient-hover: rgba(255, 255, 255, 0.10);
   --control-ambient-active: rgba(255, 255, 255, 0.16);
   --control-selected-bg: rgba(59, 130, 246, 0.24);
+  --edge-top: rgba(255, 255, 255, 0.07);
+  --edge-bottom: rgba(0, 0, 0, 0.35);
+  --shadow-popover: 0 12px 28px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.22);
   --accent-light: #7cb2ff;
   --accent-subtle: rgba(110, 168, 255, 0.20);
   --status-error: #f87171;
@@ -880,6 +884,7 @@ body.is-resizing-sidebar * {
 .player,
 .player-panel,
 .trailer-popup,
+[data-on-media],
 .detail-hero {
   --text: var(--text-main);
   --text-normal: var(--text-main);

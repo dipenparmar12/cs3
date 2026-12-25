@@ -15,9 +15,11 @@ import {
   componentPath,
   componentState,
   findImmediateChildren,
+  firstHostNode,
   formatForAgent,
   groupChildComponents,
   isAppSourcePath,
+  isElementNode,
   parseLocation,
   preview,
   shortLocation,
@@ -111,7 +113,12 @@ test('the copied report leads with the component, its source and its nesting', (
     responsible: hierarchy[1],
     immediateChildren: [],
   };
-  const text = formatForAgent(inspection, undefined);
+  const text = formatForAgent(inspection, undefined, null, {
+    hierarchy: true,
+    props: true,
+    state: true,
+    interaction: true,
+  });
   const lines = text.split('\n');
   assert.equal(lines[0], 'UI Component:');
   assert.equal(lines[1], '  PosterCard');
@@ -227,15 +234,46 @@ test('formatForAgent includes rendered items, JSX snippet/bindings, and excludes
     conditions: [{ type: 'map', expression: 'results', alias: 'item', line: 39 }],
   };
 
-  const output = formatForAgent(inspection, inspection.hierarchy[0], sourceNode);
+  const minimal = formatForAgent(inspection, inspection.hierarchy[0], sourceNode);
+  assert.match(minimal, /jsx {7}<PosterCard item=\{item\} \/>/);
+  assert.match(minimal, /Content:\n {2}"Madame Web"/);
+  assert.doesNotMatch(minimal, /JSX Expressions:|Rendered Items:|Source Tree|Props \(|State \(|Layout:|Interaction:/);
+
+  const output = formatForAgent(inspection, inspection.hierarchy[0], sourceNode, {
+    content: true,
+    items: true,
+    expressions: true,
+    hierarchy: true,
+    props: true,
+    state: true,
+    layout: true,
+    interaction: true,
+  });
   assert.match(output, /jsx {7}<PosterCard item=\{item\} \/>/);
   assert.match(output, /Content:\n {2}"Madame Web"/);
   assert.match(output, /Item 2 of 12/);
   assert.match(output, /results\.map\(item\)/);
   assert.match(output, /children {2}PosterCard ×2/);
+  assert.match(output, /JSX Expressions:/);
   assert.match(output, /\[0\] "all"\s+\(filter\)/);
   assert.match(output, /\[1\] true\s+\(flag\)/);
+  assert.match(output, /Layout:\n {2}element {3}div\.search-view {2}\(100×50\)/);
   assert.doesNotMatch(output, /Role:|Contexts:/);
+});
+
+test('isElementNode and firstHostNode work across window realms', () => {
+  const crossRealmEl = { nodeType: 1, tagName: 'BUTTON' };
+  const textNode = { nodeType: 3, textContent: 'Play' };
+  assert.equal(isElementNode(crossRealmEl), true);
+  assert.equal(isElementNode(textNode), false);
+  assert.equal(isElementNode(null), false);
+  assert.equal(isElementNode({}), false);
+
+  const hostFiber = fiber(FiberTag.HostComponent, 'button');
+  hostFiber.stateNode = crossRealmEl;
+  const compFiber = fiber(FiberTag.FunctionComponent, fn('SourcePanelRow', 'src/components/player/SourcePanelRow.tsx:1:1'));
+  compFiber.child = hostFiber;
+  assert.equal(firstHostNode(compFiber), crossRealmEl);
 });
 
 let failed = 0;

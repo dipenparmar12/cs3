@@ -3,7 +3,8 @@ import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import type { TorrentResult } from '../types/torrent';
 import { groupSourcesByOrigin } from '../utils/sourceFilter';
 import { staleBadge } from '../utils/staleSources';
-import { formatBytes, resolveSourceSize } from '../utils/format';
+import { resolveSourceSize } from '../utils/format';
+import { SourceQuality, SourceSize } from './SourceQuality';
 import { Button } from './ui';
 
 /**
@@ -76,7 +77,8 @@ export const StaleSourceList: React.FC<StaleSourceListProps> = ({
                     return (
                       <li key={source.infoHash} className="stale-sources__row">
                         <span className="stale-sources__title" title={source.title}>{source.title}</span>
-                        {size > 0 && <span className="muted">{formatBytes(size)}</span>}
+                        <SourceQuality source={source} chip />
+                        <SourceSize bytes={size} />
                         {badge && (
                           <span className={`stale-sources__badge stale-sources__badge--${badge.tone}`} title={badge.detail}>
                             {badge.label}

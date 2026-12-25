@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { useFlash } from '../utils/useFlash';
 import {
-  X, Users, HardDrive, Loader2, AlertTriangle, Filter, ChevronDown,
+  X, Users, Loader2, AlertTriangle, Filter, ChevronDown,
   ChevronRight, ChevronsDownUp, ChevronsUpDown, Play, Download, Info, Zap,
   ShieldAlert, Square, Link2, Check, ClipboardCopy, Globe, RefreshCw, Eraser,
   FileDown,
@@ -9,7 +9,7 @@ import {
 import type { TorrentResult } from '../types/torrent';
 import type { PlaybackSnapshot } from '../../electron/playbackSession';
 import type { SourceDiagnosis } from '../types/diagnostics';
-import { Resolution } from '../types/torrent';
+import { FacetMenu } from './FacetMenu';
 import { SourceFilterBar } from './SourceFilterBar';
 import { searchPause, searchProgress } from '../utils/searchPause';
 import { SearchPaused, SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from './SourceExpansionMenu';
@@ -35,7 +35,9 @@ import {
   originSlug,
   type SourceFilterState,
 } from '../utils/sourceFilter';
-import { formatBytes, resolveSourceSize } from '../utils/format';
+import { formatReleaseSize, resolveSourceSize } from '../utils/format';
+import { describeQuality } from '../utils/sourceQuality';
+import { SourceQuality, SourceSize } from './SourceQuality';
 import {
   collapseAllOrigins,
   expandAllOrigins,
@@ -48,7 +50,6 @@ import {
   type SourceGroupFoldState,
 } from './player/sourceGroupFold';
 import { Button } from './ui';
-import { Chip } from './ui';
 import { StaleSourceList } from './StaleSourceList';
 
 export interface SourcePickerData {
@@ -126,18 +127,6 @@ function healthClass(seeders: number): string {
   if (seeders >= 10) return 'health-ok';
   if (seeders >= 1) return 'health-weak';
   return 'health-dead';
-}
-
-function resolutionLabel(resolution: number): string {
-  switch (resolution) {
-    case Resolution.UHD_4K: return '4K';
-    case Resolution.QHD: return '1440p';
-    case Resolution.FHD: return '1080p';
-    case Resolution.HD: return '720p';
-    case Resolution.SD: return '480p';
-    case Resolution.LD: return '360p';
-    default: return 'SD?';
-  }
 }
 
 /**
@@ -273,9 +262,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
   const renderSourceRow = (source: TorrentResult, index: number) => {
       const isExpanded = expandedHash === source.infoHash;
       const isTorrent = !source.directUrl && Boolean(source.magnet);
-      const resText = source.parsed.resolution ? resolutionLabel(source.parsed.resolution) : '';
       const effectiveSize = resolveSourceSize(source);
-      const sizeText = effectiveSize > 0 ? formatBytes(effectiveSize) : '';
       const tags: string[] = [];
       if (source.parsed.source !== 'Unknown') tags.push(source.parsed.source);
       if (isDeveloper && source.parsed.videoCodec !== 'Unknown') tags.push(source.parsed.videoCodec);
@@ -310,16 +297,8 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             </div>
 
             <div className="source-row__meta">
-              {resText && (
-                <span className="source-row__highlight" title="Quality">
-                  {resText}
-                </span>
-              )}
-              {sizeText && (
-                <span className="source-row__highlight" title="Size">
-                  <HardDrive size={11} /> {sizeText}
-                </span>
-              )}
+              <SourceQuality source={source} chip />
+              <SourceSize bytes={effectiveSize} />
               {tagText && <span className="source-row__tags">{tagText}</span>}
               {isTorrent && (
                 <span className={healthClass(source.seeders)} title="Seeders">
@@ -384,7 +363,8 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
               : 'Torrent';
             const headerEntries = Object.entries(source.directHeaders ?? {});
             const parsedBits: string[] = [];
-            if (source.parsed.resolution) parsedBits.push(resolutionLabel(source.parsed.resolution));
+            const quality = describeQuality(source);
+            if (quality.label) parsedBits.push(quality.label);
             if (source.parsed.source !== 'Unknown') parsedBits.push(source.parsed.source);
             if (source.parsed.videoCodec !== 'Unknown') parsedBits.push(source.parsed.videoCodec);
             if (source.parsed.hdr.length > 0) parsedBits.push(source.parsed.hdr.join('/'));
@@ -452,7 +432,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                   {effectiveSize > 0 && (
                     <>
                       <dt>Size</dt>
-                      <dd>{formatBytes(effectiveSize)} ({effectiveSize.toLocaleString()} bytes)</dd>
+                      <dd>{formatReleaseSize(effectiveSize)} ({effectiveSize.toLocaleString()} bytes)</dd>
                     </>
                   )}
 
@@ -819,22 +799,22 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
             {groups.length > 1 && (
               <nav className="source-picker__groups" aria-label="Jump to a source">
-                <div className="source-picker__group-chips">
-                  {groups.map((group) => (
-                    <Chip key={group.origin} size="compact" className="source-picker__group-chip"
-                      onClick={() => {
-                        updateFoldState((now) => expandOriginFold(now, group.origin));
-                        requestAnimationFrame(() =>
-                          document
-                            .getElementById(`source-group-${originSlug(group.origin)}`)
-                            ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-                        );
-                      }}
-                    >
-                      {group.origin} <span>{group.total}</span>
-                    </Chip>
-                  ))}
-                </div>
+                <FacetMenu
+                  label={`${groups.length} providers`}
+                  title="Go to a provider"
+                  allLabel="Top of the list"
+                  value="all"
+                  options={groups.map((group) => ({ value: group.origin, label: group.origin, count: group.total }))}
+                  onChange={(origin) => {
+                    const target = origin === 'all' ? groups[0].origin : origin;
+                    if (origin !== 'all') updateFoldState((now) => expandOriginFold(now, origin));
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById(`source-group-${originSlug(target)}`)
+                        ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+                    );
+                  }}
+                />
                 <button
                   type="button"
                   className="icon-button source-picker__fold-toggle"

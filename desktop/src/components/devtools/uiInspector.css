@@ -271,6 +271,41 @@
 .ui-inspector__icon:hover,
 .ui-inspector__icon:focus-visible { background: rgba(148, 163, 184, .16); color: #fff; }
 
+.ui-inspector__copy-check {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent-primary, #3b82f6);
+  cursor: pointer;
+  flex: none;
+}
+.ui-inspector__copy-extras {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+  padding: .35rem .75rem;
+  border-top: 1px solid rgba(148, 163, 184, .12);
+  background: rgba(0, 0, 0, .12);
+  font-size: .72rem;
+  color: #94a3b8;
+}
+.ui-inspector__copy-extras label {
+  display: inline-flex;
+  align-items: center;
+  gap: .28rem;
+  cursor: pointer;
+  user-select: none;
+}
+.ui-inspector__copy-extras label:hover { color: #e2e8f0; }
+.ui-inspector__copy-label {
+  font-size: .68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #64748b;
+}
+
 .ui-inspector__foot {
   display: flex;
   align-items: center;

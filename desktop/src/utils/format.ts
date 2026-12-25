@@ -236,8 +236,10 @@ const SIZE_UNIT_BYTES: Record<string, number> = {
   kb: 1e3,
   kib: 1024,
   mb: 1e6,
+  mo: 1e6,
   mib: 1024 ** 2,
   gb: 1e9,
+  go: 1e9,
   gib: 1024 ** 3,
   tb: 1e12,
   tib: 1024 ** 4,
@@ -245,16 +247,26 @@ const SIZE_UNIT_BYTES: Record<string, number> = {
 
 const MIN_EXTRACTED_MEDIA_BYTES = 1_000_000; // 1 MB — excludes tiny noise / bitrate false hits
 const MAX_EXTRACTED_MEDIA_BYTES = 500_000_000_000; // 500 GB
-const SIZE_TOKEN_RE = /(?:^|[^a-z0-9])(\d+(?:[.,]\d+)?)\s*(tib|tb|gib|gb|mib|mb|kib|kb)(?:[^a-z0-9]|$)/i;
-const URL_BYTE_PARAMS = ['size', 'filesize', 'bytes', 'clen', 'content_length', 'length'];
+/** `1.4 GB`, `1,024.5 MB`, `1,4 Go`; not `15 MB/s`, `8 Mbps`, or the end of a longer number. */
+const SIZE_TOKEN_RE = /(?<![a-z0-9]|\d[.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(tib|tb|gib|gb|go|mib|mb|mo|kib|kb)(?![a-z0-9]|\s*\/\s*s)/gi;
+/** Never `length`: on many sites that is the running time. */
+const URL_BYTE_PARAMS = ['size', 'filesize', 'bytes', 'clen', 'content_length'];
 
+function amountOf(text: string): number {
+  // `1,024` is a thousand and `1,45` one and a half: three digits after the comma tell them apart.
+  return parseFloat(/^\d{1,3}(?:,\d{3})+(?:\.|$)/.test(text) ? text.replace(/,/g, '') : text.replace(',', '.'));
+}
+
+/** The size a text states, or 0: for none, and for several that differ (a pack and one episode of it). */
 function parseSizeToken(text: string): number {
-  const match = SIZE_TOKEN_RE.exec(text);
-  if (!match) return 0;
-  const amount = parseFloat(match[1].replace(/,/g, '.'));
-  if (!Number.isFinite(amount) || amount <= 0) return 0;
-  const bytes = Math.round(amount * (SIZE_UNIT_BYTES[match[2].toLowerCase()] ?? 0));
-  return bytes >= MIN_EXTRACTED_MEDIA_BYTES && bytes <= MAX_EXTRACTED_MEDIA_BYTES ? bytes : 0;
+  const sizes: number[] = [];
+  for (const match of text.matchAll(SIZE_TOKEN_RE)) {
+    const amount = amountOf(match[1]);
+    const bytes = Math.round(amount * (SIZE_UNIT_BYTES[match[2].toLowerCase()] ?? 0));
+    if (bytes >= MIN_EXTRACTED_MEDIA_BYTES && bytes <= MAX_EXTRACTED_MEDIA_BYTES) sizes.push(bytes);
+  }
+  const [first] = sizes;
+  return sizes.length && sizes.every((size) => Math.abs(size - first) <= first * 0.1) ? first : 0;
 }
 
 /**
@@ -298,13 +310,15 @@ export function extractSizeBytes(title?: string, url?: string): number {
   return 0;
 }
 
-/** Returns `source.sizeBytes` when known, else extracts size from title or URL. */
+/** The file's own length once it has played, else what was stated with the link, its name or its address. */
 export function resolveSourceSize(source: {
+  measured?: { sizeBytes?: number };
   sizeBytes?: number;
   title?: string;
   directUrl?: string;
   torrentUrl?: string;
 }): number {
+  if (source.measured?.sizeBytes) return source.measured.sizeBytes;
   if (source.sizeBytes && source.sizeBytes > 0) return source.sizeBytes;
   return extractSizeBytes(source.title, source.directUrl || source.torrentUrl);
 }

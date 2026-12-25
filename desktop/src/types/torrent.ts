@@ -84,6 +84,17 @@ export interface ParsedRelease {
   releaseGroup?: string;
 }
 
+/** Where a source's quality was read (`utils/sourceQuality.ts`). `none`: looked, and nothing says. */
+export type QualityBasis = 'name' | 'file' | 'provider' | 'address' | 'none';
+
+/** What the player read from a source while it played. */
+export interface MeasuredMedia {
+  width: number;
+  height: number;
+  /** The file's length; absent for a playlist. */
+  sizeBytes?: number;
+}
+
 /**
  * A playable candidate.
  *
@@ -109,6 +120,15 @@ export interface TorrentResult {
   directUrl?: string;
   /** Headers the origin requires — typically a Referer that it 403s without. */
   directHeaders?: Record<string, string>;
+  /** Absent on a torrent and on a row stored before 2026-12-25. */
+  qualityBasis?: QualityBasis;
+  /** Other evidence names another quality; the row says it is not certain. */
+  qualityDisputed?: { resolution: number; basis: QualityBasis };
+  /**
+   * Beside `parsed.resolution`, never written into it: that one is part of how
+   * a release is recognised again, and a fresh link has not been measured.
+   */
+  measured?: MeasuredMedia;
   /** True when `directUrl` is an HLS playlist rather than a progressive file. */
   isM3u8?: boolean;
   /**

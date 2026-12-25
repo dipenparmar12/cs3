@@ -2,6 +2,7 @@ import type { TorrentResult } from '../types/torrent';
 import type { PlaybackSnapshot } from '../../electron/playbackSession.ts';
 import { redact, redactHeaders } from '../../electron/logging/redact.ts';
 import { formatMediaSize, resolveSourceSize } from './format.ts';
+import { describeQuality } from './sourceQuality.ts';
 import { verdictLabel } from './sourceVerdict.ts';
 
 /**
@@ -85,7 +86,7 @@ function sourceMetadata(
   return [
     String(index + 1),
     source.title ?? '',
-    parsed?.resolution ? `${parsed.resolution}p` : '',
+    describeQuality(source).label,
     parsed?.source && parsed.source !== 'Unknown' ? parsed.source : '',
     parsed?.videoCodec && parsed.videoCodec !== 'Unknown' ? parsed.videoCodec : '',
     parsed?.audioCodecs?.join('/') ?? '',
@@ -289,7 +290,7 @@ function buildComprehensiveMarkdown(
       ['Name', activeSource.title],
       ['Identity', activeSource.infoHash],
       ['Type', activeSource.directUrl ? (activeSource.isDash ? 'dash' : activeSource.isM3u8 ? 'hls' : 'direct') : 'torrent'],
-      ['Resolution', activeSource.parsed?.resolution ? `${activeSource.parsed.resolution}p` : undefined],
+      ['Resolution', [describeQuality(activeSource).label, describeQuality(activeSource).detail].filter(Boolean).join(' · ')],
       ['Quality', activeSource.parsed?.source && activeSource.parsed.source !== 'Unknown' ? activeSource.parsed.source : undefined],
       ['Video codec', activeSource.parsed?.videoCodec && activeSource.parsed.videoCodec !== 'Unknown' ? activeSource.parsed.videoCodec : undefined],
       ['Audio', activeSource.parsed?.audioCodecs?.length ? activeSource.parsed.audioCodecs.join('/') : undefined],

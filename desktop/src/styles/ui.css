@@ -413,6 +413,34 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ui-menu__trailing { flex: 0 0 auto; display: inline-flex; align-self: center; color: var(--text-subtle); }
 .ui-menu__item--on { color: var(--accent-light); background: var(--control-selected-bg); }
 .ui-menu__item--on .ui-menu__trailing { color: inherit; }
+.ui-menu__row {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.ui-menu__row > .ui-menu__item { flex: 1; min-width: 0; }
+.ui-menu__row-action {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ui-menu__row-action:hover,
+.ui-menu__row-action:focus-visible {
+  outline: none;
+  background: var(--control-ambient-hover);
+  color: var(--text-main);
+}
+.ui-menu__row-action--danger:hover,
+.ui-menu__row-action--danger:focus-visible { color: var(--status-error); }
 .ui-menu__header--label { padding: 0.25rem 0.6rem; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-subtle); }
 /* A library selector for a title already in the library reads as chosen. */
 .bucket-trigger--on { border-color: var(--accent-primary); background: var(--control-selected-bg); color: var(--accent-light); }
@@ -1022,16 +1050,6 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .choice-cards--compact .choice-card:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
 .choice-cards--compact .choice-card__label { font-size: 0.78rem; }
 
-/* Provider chips in the source panel: a thin scrollbar says they scroll, and the
-   mouse wheel moves them sideways (SourcePanel scrollChipsWithWheel). */
-.player-panel__group-chips { scrollbar-width: thin; overscroll-behavior-x: contain; padding-bottom: 3px; }
-.player-panel__group-chips::-webkit-scrollbar { display: block; height: 4px; }
-.player-panel__group-chips::-webkit-scrollbar-thumb { background: var(--control-border-hover); border-radius: 4px; }
-
-/* Source rows: one line of title; the full title and details are on hover. */
-.player-panel__source-head { min-width: 0; }
-.player-panel__source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* Recommended score chips: text must reach 4.5:1 on its tint in both themes.
    The good band used --accent-primary, about 3.4:1 on the dark surface; the
    light accent token clears it on both (dark #6ea8ff ~7:1, light #1d4ed8 ~6:1). */
@@ -1309,9 +1327,6 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .source-group__head:hover {
   background: linear-gradient(var(--control-ambient-hover), var(--control-ambient-hover)), var(--bg-card);
 }
-.player-panel__scroll { padding-top: 0; }
-.player-panel--sources .source-group__bar { padding: 0.35rem 0 0.2rem; background: #0b0e16; }
-.player-panel--sources .source-group__head:hover { background: #1a2132; }
 /* The report menu sits at the foot of cards and dialogs: open it upward so nothing clips it. */
 
 /* ===========================================================================

@@ -102,7 +102,9 @@ function scoreResolution(result: TorrentResult, prefs: SourcePreferences): Contr
   // is penalised harder (visible quality loss).
   const steps = Object.values(Resolution).filter((r) => r > 0).sort((a, b) => b - a);
   const wantIndex = steps.indexOf(prefs.preferredResolution);
-  const gotIndex = steps.indexOf(actual);
+  // 576p and the like sit with the step below them.
+  const nearest = steps.findIndex((step) => actual >= step);
+  const gotIndex = nearest < 0 ? steps.length : nearest;
   const distance = Math.abs(wantIndex - gotIndex);
   const penalty = gotIndex < wantIndex ? distance * 20 : distance * 40;
   const points = Math.max(-120, 120 - penalty);

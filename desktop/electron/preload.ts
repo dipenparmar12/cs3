@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { LiveAdded, LivePage, LiveQuery } from '../src/types/live';
+import type { LiveAdded, LiveKind, LivePage, LiveQuery } from '../src/types/live';
 import type { AspectRatioMode } from '../src/types/player';
 import type { LogLevel } from './logging/logger';
 import type {
@@ -68,7 +68,7 @@ import type {
   RestorePlan,
   RestoreSummary,
 } from '../src/types/backup';
-import type { SwarmReport } from '../src/types/torrent';
+import type { MeasuredMedia, SwarmReport } from '../src/types/torrent';
 import type { SourceVerdict } from '../src/utils/sourceVerdict';
 import type { TorrentContents } from './torrent/torrentContents';
 import type { TorrentImportRecord } from './torrent/torrentImport';
@@ -993,7 +993,7 @@ export interface CloudStreamElectronAPI {
   /** The licence of the protected stream playing allows less than the source has: highest height left, highest there was. */
   onProtectedLimited: (callback: (limit: { height: number; of: number }) => void) => () => void;
   /** A key pressed in mpv's own window asking the app to do something (`mpvEngine.NATIVE_APP_ACTIONS`). */
-  onMpvAction: (callback: (action: 'subtitles') => void) => () => void;
+  onMpvAction: (callback: (action: 'subtitles' | 'sources') => void) => () => void;
   getNativeEnginePolicy: () => Promise<
     Envelope & { policy: 'off' | 'auto' | 'aggressive'; available: boolean }
   >;
@@ -2087,6 +2087,7 @@ export interface CloudStreamElectronAPI {
     season?: number;
     episode?: number;
     source: TorrentResult;
+    measured?: MeasuredMedia;
     positionSeconds?: number;
     durationSeconds?: number;
     provenance?: { provider?: string; extensionName?: string; repositoryName?: string };
@@ -2173,6 +2174,12 @@ export interface CloudStreamElectronAPI {
   deleteHistoryItem: (id: string) => Promise<boolean>;
   deleteHistoryItems: (ids: string[]) => Promise<number>;
   clearHistory: () => Promise<Envelope>;
+  /** The channels and stations played last, each once: up to `limit` of each kind, newest first. */
+  getRecentChannels: (limit: number) => Promise<Envelope & { events: HistoryEvent[] }>;
+  /** Takes one channel off the Recent row. History keeps it. */
+  dismissRecentChannel: (mediaUrl: string) => Promise<Envelope & { removed: boolean }>;
+  /** Empties the Recent row of these kinds. Nothing is deleted from History. */
+  clearRecentChannels: (kinds: LiveKind[]) => Promise<Envelope & { cleared: number }>;
   getHistoryStats: () => Promise<HistoryStats>;
   exportHistory: () => Promise<HistoryEvent[]>;
 
@@ -2373,15 +2380,7 @@ export interface CloudStreamElectronAPI {
   onSourceFix: (callback: (state: SourceFixState) => void) => () => void;
   /** Leaves sources out of searches and their warning. They are listed under Extensions, Excluded. */
   excludeSources: (providers: string[]) => Promise<Envelope>;
-  /**
-   * Commands from the application menu.
-   *
-   * The menu is the only place these are discoverable — a keyboard shortcut with
-   * nothing naming it is a feature only its author knows about, which is what
-   * the provider inspector was for as long as F12 was being swallowed before the
-   * renderer ever saw it.
-   */
-  onToggleInspector: (callback: () => void) => () => void;
+  /** Commands from the application menu. */
   onShowLicences: (callback: () => void) => () => void;
   onOpenSettings: (callback: () => void) => () => void;
   /** A file the user picked from File → Open, to be prepared and played. */
@@ -2980,6 +2979,9 @@ const api: CloudStreamElectronAPI = {
   deleteHistoryItem: (id) => ipcRenderer.invoke('history:deleteItem', id),
   deleteHistoryItems: (ids) => ipcRenderer.invoke('history:deleteItems', ids),
   clearHistory: () => ipcRenderer.invoke('history:clearAll'),
+  getRecentChannels: (limit) => ipcRenderer.invoke('history:recentChannels', limit),
+  dismissRecentChannel: (mediaUrl) => ipcRenderer.invoke('history:dismissRecentChannel', mediaUrl),
+  clearRecentChannels: (kinds) => ipcRenderer.invoke('history:clearRecentChannels', kinds),
   getHistoryStats: () => ipcRenderer.invoke('history:getStats'),
   exportHistory: () => ipcRenderer.invoke('history:exportAll'),
 
@@ -3028,7 +3030,6 @@ const api: CloudStreamElectronAPI = {
   dismissSourceFix: () => ipcRenderer.invoke('extension:dismissSourceFix'),
   onSourceFix: (callback) => subscribe('extension:sourceFixUpdate', callback),
   excludeSources: (providers) => ipcRenderer.invoke('extension:excludeSources', providers),
-  onToggleInspector: (callback) => subscribe('app:toggleInspector', callback),
   onShowLicences: (callback) => subscribe('app:showLicences', callback),
   onOpenSettings: (callback) => subscribe('app:openSettings', callback),
   onOpenLocalFile: (callback) => {

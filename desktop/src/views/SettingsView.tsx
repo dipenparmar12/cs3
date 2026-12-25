@@ -754,7 +754,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ initialTab, missingC
               hint={
                 'On, the app adds the provider and repository behind every source, the playback ' +
                 'engine and codec decisions, swarm and peer counts, source rankings with their ' +
-                'reasons, the extension runtime logs and the provider inspector — and every error ' +
+                'reasons and the extension runtime logs — and every error ' +
                 'keeps its original text instead of a plain summary.'
               }
             >

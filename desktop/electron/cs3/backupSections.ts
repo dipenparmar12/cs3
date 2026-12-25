@@ -267,6 +267,8 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: HistoryEvent) => (hasString(row, 'id') && hasString(row, 'title') ? row.id : null),
           describe: (row: HistoryEvent) => episodeLabel(row.title, row.season, row.episode),
           updatedAt: (row: HistoryEvent) => row.timestamp,
+          // Taken off the Recent row here and not there is no change of what was watched.
+          same: sameExcept<HistoryEvent>('hiddenFromRecent'),
           removedAt: (key) => deps.removals.at('history', key),
           keeps: MAX_HISTORY_EVENTS,
           // An event keeps its first time while it is watched on: the copy that
