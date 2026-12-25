@@ -10,6 +10,7 @@ import {
   type MpvAudioChannels,
   type MpvAudioPassthrough,
   type MpvDeinterlaceMode,
+  type MpvDrawingMode,
   type MpvHdrMode,
   type MpvHwdecMode,
   type MpvReplayGainMode,
@@ -630,6 +631,27 @@ const PictureAndSoundFold: React.FC<{ available: boolean }> = ({ available }) =>
       keywords="hdr dolby vision hdr10 hlg tonemap passthrough bitstream hdmi receiver soundbar atmos dtsx truehd dtshd spdif wasapi deinterlace replaygain hwdec"
       rows
     >
+      <SettingRow
+        label="Smooth playback"
+        onReset={settings.drawing !== DEFAULT_PICTURE_AND_SOUND.drawing && (() => void update({ drawing: DEFAULT_PICTURE_AND_SOUND.drawing }))}
+        unavailable={!available && 'Available once the high-performance player is installed.'}
+        description="Draw each frame with less work when 4K stutters on this computer."
+        keywords="4k 2160p uhd lag laggy stutter smooth slow choppy dropped frames performance fast weak gpu graphics"
+        hint="Automatic starts with the best picture. If frames are dropped it draws more simply within a few seconds, and remembers that this computer needs it. The film keeps its full resolution."
+      >
+        <Select
+          size="compact"
+          value={settings.drawing}
+          aria-label="Smooth playback"
+          onChange={(e) => void update({ drawing: e.target.value as MpvDrawingMode })}
+          options={[
+            { value: 'auto', label: 'Automatic (Recommended)' },
+            { value: 'light', label: 'Always lighter' },
+            { value: 'best', label: 'Always best picture' },
+          ]}
+        />
+      </SettingRow>
+
       <SettingRow
         label="HDR and Dolby Vision output"
         onReset={settings.hdrMode !== DEFAULT_PICTURE_AND_SOUND.hdrMode && (() => void update({ hdrMode: DEFAULT_PICTURE_AND_SOUND.hdrMode }))}

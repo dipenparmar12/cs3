@@ -66,3 +66,12 @@ test('HD bitstream passthrough enables TrueHD/Atmos + DTS-HD spdif and WASAPI ex
   assert.equal(props['audio-spdif'], 'ac3,eac3,dts');
   assert.equal(props['audio-exclusive'], false);
 });
+
+test('light drawing is added only when asked for, and "best" never has it', () => {
+  const light = (drawing: 'auto' | 'light' | 'best', learned?: boolean) =>
+    pictureAndSoundArgs({ ...DEFAULT_PICTURE_AND_SOUND, drawing }, 'win32', 'gpu-next', learned).includes('--scale=bilinear');
+  assert.equal(light('auto'), false);
+  assert.equal(light('auto', true), true);
+  assert.equal(light('light'), true);
+  assert.equal(light('best'), false);
+});

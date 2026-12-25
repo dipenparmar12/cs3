@@ -907,6 +907,19 @@ function decideBrowserStrategy(
     };
   }
 
+  // Sound on its own. The plans below all ask ffmpeg for a picture, and it
+  // stops when there is none: WMA, AC-3, ALAC and WAV files could not be
+  // converted at all.
+  if (!video && track) {
+    const copy = audioPlayable && track.codec === 'aac';
+    return {
+      directPlayable: false,
+      strategy: copy ? 'REMUX_CONTAINER' : 'AUDIO_TRANSCODE',
+      plan: audioFilePlan(track.index, copy),
+      explanation: `${copy ? 'Repackaged' : 'Converted'} as sound only: ${metadata.formatName} / ${track.codec} does not play in the browser.`,
+    };
+  }
+
   const reasons: string[] = [];
   if (!containerPlayable) reasons.push(`${metadata.formatName} cannot be demuxed by the browser`);
   if (!videoPlayable && video) {
@@ -1084,6 +1097,9 @@ export function shouldRouteToNativeEngine(
   );
   if (!selected || decision.plan.audioAction !== 'transcode') return false;
 
+  // Sound on its own that would be re-encoded: mpv decodes it as it is.
+  if (!metadata.video) return true;
+
   /**
    * A downmix is the loss worth a window; a codec swap on stereo is not.
    *
@@ -1109,7 +1125,8 @@ function withFfmpegExtras(
   decision: StrategyDecision,
   metadata: MediaMetadata,
   drm: DrmConfiguration,
-  transport: MediaTransport
+  transport: MediaTransport,
+  host: HostEncodeCapability
 ): StrategyDecision {
   const encoding = decision.plan.videoAction === 'transcode' || decision.plan.videoAction === 'downscale';
   const running = encoding || decision.plan.videoAction === 'copy' || decision.plan.audioAction !== 'none';
@@ -1131,6 +1148,17 @@ function withFfmpegExtras(
   const tonemapHdr = encoding && Boolean(metadata.video?.isHdr);
 
   /**
+   * Tone-mapping is the processor's work whatever encodes the result, and at 4K
+   * it alone does not reach realtime: 0.68x on 4 cores. So a graphics encoder
+   * does not excuse 4K HDR from the guard it excuses everything else from.
+   */
+  const shrink =
+    tonemapHdr &&
+    decision.plan.videoAction === 'transcode' &&
+    (metadata.video?.height ?? 0) > SOFTWARE_ENCODE_MAX_HEIGHT &&
+    host.logicalCores < SOFTWARE_4K_CORE_THRESHOLD;
+
+  /**
    * ClearKey, where FFmpeg is the thing that can use it.
    *
    * Progressive only: measured, the DASH demuxer fails the whole command line
@@ -1145,6 +1173,7 @@ function withFfmpegExtras(
     plan: {
       ...decision.plan,
       ...(tonemapHdr ? { tonemapHdr: true } : {}),
+      ...(shrink ? { videoAction: 'downscale' as const, targetHeight: SOFTWARE_ENCODE_MAX_HEIGHT } : {}),
       ...(keys ? { decryptionKeys: keys } : {}),
     },
     explanation: [
@@ -1191,7 +1220,7 @@ export function decideStrategy(
     preferredAudioLanguage,
     preferredAudioIndex
   );
-  const decision = withFfmpegExtras(browser, metadata, drm, transport);
+  const decision = withFfmpegExtras(browser, metadata, drm, transport, host);
   if (!shouldRouteToNativeEngine(decision, metadata, native)) return decision;
 
   /**

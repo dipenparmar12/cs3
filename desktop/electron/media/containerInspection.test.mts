@@ -283,6 +283,8 @@ test('a picture ffprobe could not name is not "no picture"', () => {
   // A camera's Motion JPEG film is a film; a still JPEG is the cover.
   assert.equal(parseProbeOutput(streams({ codec_name: 'mjpeg', avg_frame_rate: '25/1' }))?.video?.codec, 'mjpeg');
   assert.equal(parseProbeOutput(streams({ codec_name: 'mjpeg', avg_frame_rate: '0/0' }))?.video, null);
+  const image = JSON.stringify({ format: { format_name: 'jpeg_pipe' }, streams: [{ codec_type: 'video', codec_name: 'mjpeg', avg_frame_rate: '25/1' }] });
+  assert.equal(parseProbeOutput(image)?.video ?? null, null);
   assert.equal(parseProbeOutput(streams({ codec_name: 'mjpeg', avg_frame_rate: '25/1', disposition: { attached_pic: 1 } }))?.video, null);
 });
 

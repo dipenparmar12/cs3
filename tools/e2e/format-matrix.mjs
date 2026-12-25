@@ -159,7 +159,7 @@ const ROWS = [
   ...['m3u', 'pls', 'xspf', 'asx', 'cue'].map((ext) => ({ name: `playlist ${ext}`, file: `playlist ${ext}.${ext}`, playlistOf: ext === 'cue' ? 'flac' : 'mp4 h264 aac', listen: ext === 'cue' })),
 ];
 
-const UHD = ['-f', 'lavfi', '-i', 'testsrc2=s=3840x2160:r=24:d=20', '-f', 'lavfi', '-i', 'sine=440:d=20'];
+const UHD = ['-f', 'lavfi', '-i', 'testsrc2=s=3840x2160:r=24:d=30', '-f', 'lavfi', '-i', 'sine=440:d=30'];
 const uhd = (name, ext, ...codec) => ({ name, file: `${name}.${ext}`, make: [...UHD, ...codec, '-shortest'] });
 const ROWS_4K = [
   uhd('4k h264', 'mp4', ...H264, '-b:v', '30M', ...AAC),
@@ -315,6 +315,7 @@ async function play(app, row, file) {
   const started = Date.now();
   await openInApp(file);
   let first = null;
+  let late = null;
   let last;
   while (Date.now() - started < GIVE_UP_MS + WATCH_MS) {
     await sleep(200);
@@ -326,6 +327,8 @@ async function play(app, row, file) {
     const at = inMpv ? now.mpv.at : inPage ? now.video.at : 0;
     if (at <= 0) { if (now.error) break; continue; }
     first ??= { at, when: Date.now(), dropped: inMpv ? now.mpv.dropped : now.video.dropped };
+    const drops = inMpv ? now.mpv.dropped : now.video.dropped;
+    if (at - first.at > (WATCH_MS / 1000) * 0.67) late ??= { at, drops };
     // A short sample may end before the watch does; reaching its end is playing it.
     const watched = (at - first.at) * 1000;
     if (watched < WATCH_MS) continue;
@@ -338,6 +341,7 @@ async function play(app, row, file) {
       startMs: first.when - started,
       pace: watched / (Date.now() - first.when),
       dropped: (inMpv ? now.mpv.dropped : now.video.dropped) - first.dropped,
+      lateDrops: late && fourK ? Math.max(0, drops - late.drops) / Math.max(0.1, at - late.at) : null,
       decoder: inMpv ? now.mpv.hw || 'processor' : '',
     };
   }
@@ -372,7 +376,7 @@ try {
     }
     const r = await play(app, row, file);
     results.push([row, r]);
-    const how = r.ok || r.engine ? `${r.engine}${r.decoder ? `, ${r.decoder}` : ''}, ${(r.startMs / 1000).toFixed(1)}s to start, ${Math.round(r.pace * 100)}% speed, ${r.dropped} dropped` : '';
+    const how = r.ok || r.engine ? `${r.engine}${r.decoder ? `, ${r.decoder}` : ''}, ${(r.startMs / 1000).toFixed(1)}s to start, ${Math.round(r.pace * 100)}% speed, ${r.dropped} dropped${r.lateDrops === null ? '' : `, ${r.lateDrops.toFixed(1)} a second by the end`}` : '';
     console.log(`${r.ok ? 'plays     ' : 'FAILS     '} ${row.name}  ${[r.problem, how].filter(Boolean).join('; ')}`);
   }
 } finally {

@@ -921,7 +921,7 @@ export class PlaybackEngine {
 
     const plan =
       force && !forcedToNative
-        ? capability.metadata?.audioOnly
+        ? capability.metadata && !capability.metadata.video && capability.metadata.audio.length > 0
           ? audioFilePlan(capability.transformationPlan.selectedAudioIndex)
           : blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
         : capability.transformationPlan;

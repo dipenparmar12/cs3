@@ -7,6 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setFfmpegExtensionPicky, setFfmpegToneMapSupport } from './media/mediaInspector.ts';
 import { MediaTranscoder } from './mediaTranscoder.ts';
 import type { BinaryDownloader } from './binaryDownloader.ts';
 
@@ -68,4 +69,28 @@ test('dual-input sessions use delay_moov for edit-list A/V alignment while singl
 
   const single = transcoder.buildArgs({ ...session, audioUrl: undefined }, 13);
   assert.equal(single[single.indexOf('-movflags') + 1], 'frag_keyframe+empty_moov+default_base_moof');
+});
+
+test('a DASH input never gets the option only the HLS demuxer has', () => {
+  setFfmpegExtensionPicky(true);
+  try {
+    const inputs = (transport: 'dash' | 'hls') => transcoder.buildArgs({ ...session, audioUrl: undefined, transport }, 0);
+    assert.equal(inputs('dash').includes('-extension_picky'), false);
+    assert.ok(inputs('dash').includes('-allowed_extensions'));
+    assert.ok(inputs('hls').includes('-extension_picky'));
+  } finally {
+    setFfmpegExtensionPicky(false);
+  }
+});
+
+test('the picture is made smaller before it is tone-mapped', () => {
+  setFfmpegToneMapSupport(true);
+  try {
+    const plan = { ...session.plan, videoAction: 'downscale' as const, targetHeight: 1080, tonemapHdr: true };
+    const args = transcoder.buildArgs({ ...session, plan }, 0);
+    const filters = args[args.indexOf('-vf') + 1];
+    assert.match(filters, /^scale=-2:1080,zscale=/);
+  } finally {
+    setFfmpegToneMapSupport(false);
+  }
 });
