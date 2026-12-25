@@ -2286,6 +2286,16 @@ function createWindow() {
     if (awayCheck) clearTimeout(awayCheck);
     awayCheck = null;
     reportInApp(true);
+    // On Windows, DWM can leave the taskbar visible over a fullscreen Electron
+    // window after Alt+Tab or switching to another app while isFullScreen()
+    // still returns true. Briefly raising and lowering the z-order reasserts
+    // true edge-to-edge fullscreen without flashing out of fullscreen mode.
+    if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen()) {
+      const display = screen.getDisplayMatching(mainWindow.getBounds());
+      mainWindow.setBounds(display.bounds);
+      mainWindow.setAlwaysOnTop(true, 'screen-saver');
+      mainWindow.setAlwaysOnTop(false);
+    }
   });
   mainWindow.on('resize', rememberBounds);
   mainWindow.on('move', rememberBounds);
