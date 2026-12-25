@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `10:55` **feat(player)** : Widevine and PlayReady streams play on Windows, in the app's own player, through the Edge WebView2 that Windows has. Official Electron stays; nothing to sign. Mac and Linux say that it is Windows only. PlayReady still needs a check on a PC with a graphics chip. [Spec](./roadmap/2026-12-25-protected-streams-widevine-playready.md)
+- `10:55` **test(e2e)** : `node tools/e2e/format-matrix.mjs --protected` plays public Widevine and PlayReady test streams (`tools/e2e/protected-streams.m3u`) in the real app.
 - `09:02` **docs(media)** : what the Dec 24 format work broke, how 4K is kept smooth, and what was and was not tested. [Spec](./roadmap/2026-12-25-media-playback-repair-and-smooth-4k.md)
 - `08:54` **fix(player)** : 4K the graphics chip cannot decode goes to mpv instead of the browser player, and 4K HDR conversion is about twice as fast (it scales before it converts the colours). Keys given by a playlist are used, and encrypted films keep their sound.
 - `08:47` **feat(player)** : Settings → Playback → **Smooth playback**. On Automatic, mpv draws with less work once frames are being dropped, and the player says so when a picture is still too large for the computer.
