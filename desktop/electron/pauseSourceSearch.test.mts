@@ -228,3 +228,54 @@ test('the session keeps the list in order, and Stop then Resume goes on', async 
   assert.ok(last.sources.length > stopped.sources.length);
   noRepeats(searched());
 });
+
+test('when every link of a paused search fails, Play goes on by itself with providers not asked yet', async (t) => {
+  const { content, searched } = await app(t);
+  let open!: () => void;
+  const paused = new Promise<void>((resolve) => { open = resolve; });
+  let listed = new Set<string>();
+  Object.assign(content, {
+    startBestStream: async (candidates: Array<{ infoHash: string }>) => {
+      await paused;
+      const [first] = candidates;
+      if (!listed.has(first.infoHash)) return { handle: { infoHash: first.infoHash }, source: first, attempts: [] };
+      throw Object.assign(new Error('HTTP 404'), { attempts: [{ title: '', indexerName: '', infoHash: first.infoHash, error: 'HTTP 404' }] });
+    },
+  });
+  const sessions = new PlaybackSessionManager(content);
+  const { sessionId } = sessions.start(film, 'Film', undefined, { persistent: true });
+  await settle(); await settle();
+  const before = sessions.get(sessionId)!;
+  assert.equal(before.walk?.stoppedBy, 'enough');
+  listed = new Set(before.sources.map((source) => source.infoHash));
+  open();
+  for (let i = 0; i < 40 && sessions.get(sessionId)!.phase !== 'playing'; i++) await settle();
+  const after = sessions.get(sessionId)!;
+  assert.equal(after.phase, 'playing');
+  assert.ok(!listed.has(after.activeInfoHash!), 'a link found after the pause');
+  noRepeats(searched());
+});
+
+test('ten seconds of playback pause a search and say how far it was; Stop right after Resume does too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { content, gate } = await app(t);
+  Object.assign(content, {
+    startBestStream: async ([first]: Array<{ infoHash: string }>) => ({ handle: { infoHash: first.infoHash }, source: first, attempts: [] }),
+  });
+  const sessions = new PlaybackSessionManager(content);
+  gate.left = 5;
+  const { sessionId } = sessions.start(film, 'Film', undefined, { persistent: true });
+  await settle(); await settle();
+  t.mock.timers.tick(2_000);
+  await settle();
+  sessions.recordPlayed(sessionId, sessions.get(sessionId)!.activeInfoHash!);
+  const { walk, searchDone } = sessions.get(sessionId)!;
+  assert.equal(searchDone, true);
+  assert.equal(walk?.stoppedBy, 'playing');
+  // Progress is sent at most every 100 ms, so the last one or two may be missing.
+  assert.ok(walk.checked! >= 2 && walk.checked! <= 6, `${walk.checked} asked`);
+  assert.equal(walk.remaining, COUNT - walk.checked!);
+
+  void sessions.refresh(sessionId, { widen: 'more' }).catch(() => {});
+  assert.equal(sessions.cancelDiscovery(sessionId)!.walk?.remaining, walk.remaining);
+});

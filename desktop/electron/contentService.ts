@@ -2413,9 +2413,8 @@ export class ContentService {
         }
       }
       ++extensionsSettled;
-      report();
       if (!produced && failure && (failure === 'runtime-down' || failure === 'runtime-unavailable' ||
-        failure === 'provider-missing' || failure === 'cancelled' || localOutage.excuses(name, failure))) return;
+        failure === 'provider-missing' || failure === 'cancelled' || localOutage.excuses(name, failure))) return report();
       const mismatch = !candidates.length && wrong;
       const answer: Omit<ProviderAttempt, 'at'> = {
         provider: name, work: workKey, identity, revision: revision(name), page,
@@ -2430,6 +2429,7 @@ export class ContentService {
         answered.push({ ...answer, identity: identityOf(url, season, episode), outcome: links.length ? 'sources' : 'no-sources', detail: undefined });
       }
       answers.set(name, { ...answer, at: Date.now() });
+      report();
     };
 
     report(true);

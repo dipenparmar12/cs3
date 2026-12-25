@@ -115,7 +115,8 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
     asked: totalIndexers,
     asking: lastIndexerName?.startsWith('Asking ') ? lastIndexerName : undefined,
   };
-  const pause = searchDone ? searchPause(walk, sources) : null;
+  // While a link is being tried the search is not what is being waited for.
+  const pause = searchDone && phase !== 'starting' ? searchPause(walk, sources) : null;
   const coverage = pause ? `${pause.title} · ${pause.detail}` : searchDone && providerCoverage(walk);
   const expansion = pause && onWiden ? (
     <Button icon={Play} onClick={() => onWiden('more')}>Resume search</Button>
