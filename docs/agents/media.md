@@ -74,7 +74,8 @@ HLS AES-128 and SAMPLE-AES are **not** DRM here (hls.js handles them in JS). Cle
 
 1. **ClearKey + browser-decodable payload** → `EME_NATIVE` via `src/utils/clearKeySession.ts`.
 2. **ClearKey + browser-undecodable payload** → the ordinary ladder plus `-decryption_keys`. **Progressive only** — the DASH demuxer's `Option decryption_key not found` is fatal to the whole command line.
-3. **Widevine/PlayReady/keyless ClearKey/unrecognised** → named as unplayable (no CDM shipped).
+3. **Widevine/PlayReady** → `PROTECTED` on Windows: `media/protectedEngine.ts` runs `cs3-protected-player.exe`, which opens `src/protected/` (Shaka) in Microsoft Edge WebView2 inside mpv's child window. Same `mpv:*` calls and `MpvSnapshot`; `nativePlayer()` in `main.ts` picks the running one, and `hasOwnSurface()` is the test for "not the video element". Official Electron stays: no castLabs, no signing. Elsewhere refused by name in `prepare`. [Spec](../roadmap/2026-12-25-protected-streams-widevine-playready.md)
+4. **Keyless ClearKey/unrecognised** → named as unplayable.
 
 Hazards in `src/utils/clearKey.ts`: hex vs base64url told apart **by length only** (16 bytes = 32 hex or 22 base64url, unambiguous); EME wants base64url and FFmpeg wants hex, so both conversions live in one file and are tested against each other. `DrmType.unknown` is kept distinct from `none` — folding them sends it back to be misdiagnosed.
 
@@ -354,7 +355,8 @@ in-flight promise each fails a test).
 - **4K the renderer cannot decode in hardware goes to mpv.** `App.tsx` asks `mediaCapabilities.decodingInfo().powerEfficient` per codec (`uhdInHardware`); above 1440p, "not efficient" routes to mpv. Without mpv, 4K HDR is converted to 1080p on machines under 16 threads, and **scaled before it is tone-mapped** (0.88x to 1.68x realtime on 4 cores).
 - **`-extension_picky` belongs to the HLS demuxer only.** Passed to a DASH input, FFmpeg 7.1+ refuses to start.
 - **Encrypted streams never go to mpv**: it has no CDM and plays noise. ClearKey films are inspected with their key, so the sound is converted too. One key uses `-decryption_key`; several use `-decryption_keys k=v:k=v`, which older FFmpeg lacks.
-- **Widevine and PlayReady do not play.** Stock Electron has neither module; the app says so.
+- **Widevine and PlayReady do not play in the renderer.** Official Electron has neither module; on Windows they go to the protected player (section 6.4).
+- **PlayReady cannot be tested in CI**: Windows offers it only with a graphics chip. `node tools/e2e/format-matrix.mjs --protected` on a real PC is the test.
 - **An unnamed codec is not a playable codec.** ffprobe older than the codec returns an empty name; that used to pass and played as sound over black.
 
 **Remaining universal-player roadmap:** macOS/Linux bundled `mpv`/`libmpv` binaries, Step B `libmpv` N-API addon + Electron `sharedTexture` (`utilityProcess`), deterministic fixture corpus runner, and castLabs ECS / EVS release-fork decision gate are specified in [`docs/roadmap/2026-12-24-universal-media-support-plan.md`](../roadmap/2026-12-24-universal-media-support-plan.md).

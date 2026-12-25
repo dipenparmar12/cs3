@@ -119,7 +119,7 @@ export function protectedFailureMessage(failure: ProtectedFailure, system: Prote
       return `This stream’s ${name} licence does not allow playback on this computer or screen. Try another source.`;
     case 'system-unavailable':
       return system === 'playready'
-        ? 'Windows on this computer does not offer PlayReady for this stream. Try another source.'
+        ? 'Windows on this computer did not offer PlayReady for this stream, which needs a graphics chip with a current driver. Try another source.'
         : 'Windows on this computer cannot open this Widevine stream. Try another source.';
     case 'network':
       return `This stream could not be fetched${httpStatus ? ` (HTTP ${httpStatus})` : ''}.`;
