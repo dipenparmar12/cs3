@@ -102,7 +102,8 @@ Run on GitHub's Windows Server 2025 machines, in the real app, 6 s of each strea
 - First protected stream after a fresh start: 10 to 15 s to the picture on those machines, because WebView2 sets up its folder. Later ones: 2.6 to 4.3 s.
 - The same three Widevine streams also played on Windows 11 in the player alone, outside the app.
 - Type check and all 351 test files pass on Windows and Linux.
-CONTROLS
+- Also played from a packaged build (`win-unpacked`), all three.
+- Checked while playing: pause, seek, speed, volume, mute, quality, sound track, the stream's own subtitles, a subtitle file of your own, 16:9, and the controls over the picture.
 
 **PlayReady has not been played anywhere yet.** To test it on a PC with a graphics chip, from `desktop/`:
 

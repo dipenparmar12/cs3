@@ -273,8 +273,11 @@ function selectQuality(id: number | 'auto' | 'no'): void {
   }
   const variants = player.getVariantTracks();
   const now = variants.find((track) => track.active);
+  // The same sound track where this height has it, then the same language.
+  const closeness = (track: (typeof variants)[number]) =>
+    (track.audioId === now?.audioId ? 2 : 0) + (track.language === now?.language ? 1 : 0);
   const target = variants.filter((track) => track.height === id)
-    .sort((a, b) => Number(b.language === now?.language) - Number(a.language === now?.language) || (b.bandwidth ?? 0) - (a.bandwidth ?? 0))[0];
+    .sort((a, b) => closeness(b) - closeness(a) || (b.bandwidth ?? 0) - (a.bandwidth ?? 0))[0];
   if (!target) return;
   player.configure({ abr: { enabled: false } });
   player.selectVariantTrack(target, true);
@@ -312,8 +315,8 @@ function run(command: ProtectedCommand): void | Promise<void> {
       return attached.forEach(delaySubtitles);
     case 'subtitleStyle': cueStyle.textContent = cueCss(command.properties); return;
     case 'scaling':
-      video.style.objectFit = command.fit;
-      video.style.aspectRatio = command.ratio ? String(command.ratio) : '';
+      video.style.objectFit = command.ratio ? 'fill' : command.fit;
+      video.style.setProperty('--ratio', String(command.ratio ?? 1));
       video.classList.toggle('forced-ratio', command.ratio !== null);
   }
 }
