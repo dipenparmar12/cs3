@@ -138,7 +138,7 @@ export const RUNTIME_MISSING =
  * Categories 6xxx are DRM and 1xxx network (shaka.util.Error). Codes not named
  * here are playback errors: the number travels in `detail`.
  */
-export function failureFromShaka(code: number, httpStatus?: number): ProtectedFailure {
+export function failureFromShaka(code: number, httpStatus?: number, hadLicenseServer = false): ProtectedFailure {
   switch (code) {
     case 6000: // NO_RECOGNIZED_KEY_SYSTEMS
     case 6001: // REQUESTED_KEY_SYSTEM_CONFIG_UNAVAILABLE
@@ -149,7 +149,9 @@ export function failureFromShaka(code: number, httpStatus?: number): ProtectedFa
     case 6010: // ENCRYPTED_CONTENT_WITHOUT_DRM_INFO
       return 'system-unavailable';
     case 6012: // NO_LICENSE_SERVER_GIVEN
-      return 'no-license-server';
+      // The source did give one. Shaka means the other systems in the manifest,
+      // which it falls back to when Windows does not offer this one.
+      return hadLicenseServer ? 'system-unavailable' : 'no-license-server';
     case 6007: // LICENSE_REQUEST_FAILED
       return httpStatus && httpStatus >= 400 && httpStatus !== 502 && httpStatus !== 504 ? 'license-refused' : 'license-unreachable';
     case 6006: // FAILED_TO_GENERATE_LICENSE_REQUEST

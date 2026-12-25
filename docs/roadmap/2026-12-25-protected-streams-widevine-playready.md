@@ -53,7 +53,7 @@ player controls (unchanged) ── mpv:* calls ── main process ── Protec
 2. A build without the program works, and says that protected streams need it. A failed build of the program is a warning.
 3. The module and its licence are never written to the installer, a log or a backup.
 4. The page can go nowhere, open nothing and save nothing. Camera, location and clipboard are refused.
-5. Addresses and licence headers are never logged.
+5. Licence headers are never logged.
 6. A protected stream is not offered to external players, conversion or download: each would give a file nothing can open.
 
 ## 5. States

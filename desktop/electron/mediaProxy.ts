@@ -2136,6 +2136,8 @@ export class MediaProxy {
     body: string, baseUrl: string, headers: Record<string, string>, checkedChild?: 'segment' | 'rendition',
   ): string {
     const absolute = (uri: string): string => {
+      // `data:` (Widevine, PlayReady) and `skd:` (FairPlay) keys are not places to fetch from.
+      if (/^(?!https?:)[a-z][a-z\d+.-]*:/i.test(uri)) return uri
       try {
         return this.routeFor(new URL(uri, baseUrl).toString(), headers, true, false, checkedChild)
       } catch {

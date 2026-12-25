@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cueCss, qualityTracks } from './pageModel.ts';
+import { cueCss, drmSettings, hasCurrentPlayReady, qualityTracks } from './pageModel.ts';
 import { failureFromShaka, protectedFailureMessage, RUNTIME_MISSING, type ProtectedFailure } from './protocol.ts';
 import { plainMessage } from '../utils/experienceMode.ts';
 import { DEFAULT_SUBTITLE_STYLE, subtitleMpvProperties } from '../utils/subtitleStyle.ts';
@@ -25,6 +25,7 @@ test('the viewer’s subtitle appearance survives the change of player', () => {
 
 test('Shaka’s codes, told apart by what the viewer can do', () => {
   assert.equal(failureFromShaka(6012), 'no-license-server');
+  assert.equal(failureFromShaka(6012, undefined, true), 'system-unavailable');
   assert.equal(failureFromShaka(6007, 403), 'license-refused');
   assert.equal(failureFromShaka(6007, 504), 'license-unreachable');
   assert.equal(failureFromShaka(6007), 'license-unreachable');
@@ -43,4 +44,24 @@ test('every protected message reaches the viewer as written', () => {
     }
   }
   assert.equal(plainMessage(RUNTIME_MISSING).summary, RUNTIME_MISSING);
+});
+
+test('only the system the source named is asked, under the name each side knows', async () => {
+  const base = { licenseProxy: 'http://127.0.0.1/x/license', hasLicenseServer: true };
+  assert.deepEqual(drmSettings({ ...base, system: 'widevine' }), {
+    preferredKeySystems: ['com.widevine.alpha'], keySystemsMapping: {}, servers: { 'com.widevine.alpha': base.licenseProxy },
+  });
+  const playready = drmSettings({ ...base, system: 'playready' });
+  // Manifests say the plain name, and Shaka finds the licence server by it.
+  assert.deepEqual(playready.servers, { 'com.microsoft.playready': base.licenseProxy });
+  assert.deepEqual(playready.keySystemsMapping, { 'com.microsoft.playready': 'com.microsoft.playready.recommendation' });
+  assert.deepEqual(drmSettings({ ...base, system: 'playready' }, { currentPlayReady: false }).keySystemsMapping, {});
+  assert.equal('servers' in drmSettings({ ...base, system: 'playready', hasLicenseServer: false }), false);
+
+  const windows = (...names: string[]) => ({
+    requestMediaKeySystemAccess: async (name: string) => { if (!names.includes(name)) throw new Error('NotSupportedError'); return {} as MediaKeySystemAccess; },
+  });
+  assert.equal(await hasCurrentPlayReady(windows('com.microsoft.playready', 'com.microsoft.playready.recommendation')), true);
+  assert.equal(await hasCurrentPlayReady(windows('com.microsoft.playready')), false);
+  assert.equal(await hasCurrentPlayReady(windows()), true);
 });

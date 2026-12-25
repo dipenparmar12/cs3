@@ -6901,7 +6901,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ]
           .filter(Boolean)
           .join(' · ')}
-        onDownloadCurrent={() => void handleDownloadCurrentMedia()}
+        onDownloadCurrent={isProtectedStream ? undefined : () => void handleDownloadCurrentMedia()}
         onClose={() => setDownloadPanelOpen(false)}
         onPause={(id) => window.cloudstream?.pauseDownload(id)}
         onResume={(id) => window.cloudstream?.resumeDownload(id)}
