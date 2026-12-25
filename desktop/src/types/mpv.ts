@@ -8,6 +8,7 @@
  * uses, and for the same reason: the thing that knows the state is not the thing
  * drawing the controls.
  */
+import type { DrmConfiguration, MediaTransport } from './media.ts';
 
 export interface MpvChapter {
   index: number;
@@ -178,6 +179,8 @@ export interface MpvOpenRequest {
   externalAudioTracks?: MpvExternalAudioTrack[];
   subtitleUrl?: string;
   embed?: boolean;
+  /** Set for a `PROTECTED` stream: opened by the protected player instead of mpv. */
+  protection?: { drm: DrmConfiguration; transport: MediaTransport };
 }
 
 export const MPV_OVERLAY_FRAME = 'cs3-mpv-overlay';

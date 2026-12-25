@@ -175,6 +175,8 @@ export default defineConfig({
   build: {
     sourcemap: telemetrySourceMaps,
     rollupOptions: {
+      // The second page is the protected player's, shown in WebView2.
+      input: ['index.html', 'protected-player.html'],
       output: {
         /**
          * Three libraries that are large, stable, and wanted at different times.
