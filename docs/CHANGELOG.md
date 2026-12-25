@@ -6,10 +6,14 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
-- `09:35` **test(e2e)** : `tools/e2e/format-matrix.mjs` opens 95 generated samples in the real app and checks that the playhead moves and a picture is there; also `--dir` for your own files, `--4k` for dropped frames, `--no-mpv` for the fallback.
-- `09:30` **fix(media)** : a video stream ffprobe cannot name (H.266 on an older ffprobe) is no longer played as sound over black, and Motion JPEG films are no longer taken for cover art.
-- `08:40` **fix(player)** : mpv starts again. `--video-rotate=auto` (added Dec 24) is not a value mpv takes, so it exited on every start and each stream meant for it failed or was re-encoded, 4K included. An optional option that an mpv build refuses is now left out, and a refused first video output no longer leaves the player on "error" (that one is older).
-- `08:40` **fix(player)** : subtitles and separate audio files handed to mpv while a film is still opening are attached once it is open; about half were lost. Local files with `#` or `?` in their name open again.
+- `09:02` **docs(media)** : what the Dec 24 format work broke, how 4K is kept smooth, and what was and was not tested. [Spec](./roadmap/2026-12-25-media-playback-repair-and-smooth-4k.md)
+- `08:54` **fix(player)** : 4K the graphics chip cannot decode goes to mpv instead of the browser player, and 4K HDR conversion is about twice as fast (it scales before it converts the colours). Keys given by a playlist are used, and encrypted films keep their sound.
+- `08:47` **feat(player)** : Settings → Playback → **Smooth playback**. On Automatic, mpv draws with less work once frames are being dropped, and the player says so when a picture is still too large for the computer.
+- `08:47` **fix(player)** : DASH conversion works again on FFmpeg 7.1 and later, sound-only files can be converted when mpv is missing, and two Shaka settings that Shaka does not have are gone.
+- `08:30` **test(e2e)** : `tools/e2e/format-matrix.mjs` opens 95 generated samples in the real app and checks that the playhead moves and a picture is there; also `--dir` for your own files, `--4k` for dropped frames, `--no-mpv` for the fallback.
+- `08:30` **fix(media)** : a video stream ffprobe cannot name (H.266 on an older ffprobe) is no longer played as sound over black, and Motion JPEG films are no longer taken for cover art.
+- `08:21` **fix(player)** : mpv starts again. `--video-rotate=auto` (added Dec 24) is not a value mpv takes, so it exited on every start and each stream meant for it failed or was re-encoded, 4K included. An optional option that an mpv build refuses is now left out, and a refused first video output no longer leaves the player on "error" (that one is older).
+- `08:21` **fix(player)** : subtitles and separate audio files handed to mpv while a film is still opening are attached once it is open; about half were lost. Local files with `#` or `?` in their name open again.
 
 ## 2026-12-24
 - `23:32` **feat(media)** : out-of-the-box universal media expansion — playlist parser (`.m3u`/`.m3u8` with `#EXTVLCOPT` & `#KODIPROP` DRM, `.pls`, `.xspf`, `.asx`, `.cue`) + live stream drops; standalone TTML/DFXP → WebVTT + VobSub (`.idx`+`.sub`)/PGS (`.sup`) sidecars + bitmap-sub routing to `mpv`; Shaka `RequestType.LICENSE` header fix, PlayReady/Widevine/LL-DASH, DASH audio picker, ECS `DrmRuntime`, live EME & FFmpeg 7.1+ USAC detection; `ExtractorLink.audioTracks` via `mpv` `audio-add`; Settings → **Picture and sound** (HDR, hwdec, surround, Atmos/TrueHD/DTS:X passthrough, deinterlace, ReplayGain); `mpv` chapters, ICY radio titles & `powerSaveBlocker`; `win32-arm64` + `--enable-nonfree`/P0 packaging guard.

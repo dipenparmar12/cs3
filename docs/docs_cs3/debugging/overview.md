@@ -45,7 +45,7 @@ Under a blocking proxy these report `FAIL` with the real reason, by design.
 
 ## 4. Traps worth knowing before you start
 * `tsc` in `bun run build` typechecks nothing (solution-style root); use `bun run typecheck` (`tsc -b`).
-* Electron cannot launch in a headless container; do not claim you ran the app unless you did.
+* Electron launches in a headless container only under Xvfb with `--no-sandbox` (see `AGENTS.md` §3.3); do not claim you ran the app unless you did.
 * The renderer is a *copy* of nothing — but the **sidecar runtime is a provisioned copy** (see [../architecture/extensions.md](../architecture/extensions.md#4-the-stale-runtime-trap)).
 * An unregistered IPC channel rejects (no `{ok:false}`) — check `ipcSurface` first for "button does nothing".
 * A links handle is not a page address; a failing `load()` with a JSON-ish URL is our bug, not the provider's.
