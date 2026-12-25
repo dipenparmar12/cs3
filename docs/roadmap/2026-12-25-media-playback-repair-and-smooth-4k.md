@@ -23,6 +23,7 @@ Each was reproduced before it was changed.
 | 4K HDR was converted to normal colours at full size, then scaled | older | Conversion slower than playback |
 | An HLS-only option was passed for DASH | older | DASH conversion never started on FFmpeg 7.1+ |
 | Keys from playlists were dropped, and encrypted films lost their sound | older / Dec 24 | No picture, or silence |
+| The retry after the built-in player refused an encrypted film gave up, even with its key in hand | older | "This link would not play"; HEVC on Windows, H.264 everywhere |
 | A codec ffprobe could not name counted as playable; Motion JPEG counted as cover art | older | Sound over a black picture |
 
 `--enable-nonfree` in `build-media-runtime.mjs` is a check that **rejects** such FFmpeg builds. It adds nothing that cannot be distributed.
@@ -32,7 +33,7 @@ Each was reproduced before it was changed.
 1. An mpv option that is not essential may be refused without stopping playback. It is left out and logged.
 2. The browser player is used only for what it can decode. Above 1440p it must also decode it in hardware, or mpv plays it.
 3. With mpv missing, everything FFmpeg can decode still plays, converted.
-4. Encrypted streams never go to mpv.
+4. Encrypted streams never go to mpv. A film whose ClearKey is known is converted when the built-in player refuses it.
 5. No setting is needed for smooth playback. The setting exists to override.
 
 ## 4. States: Settings, Playback, Picture and sound, Smooth playback
@@ -61,10 +62,11 @@ Measured in the real app on 4 cores with **no graphics chip**, 15 s of 4K, frame
 ## 6. Acceptance
 
 - [x] 351 of 351 test suites, `tsc -b` clean.
-- [x] 96 of 96 samples play in the real app with mpv (Linux).
+- [x] 97 of 97 samples play in the real app with mpv (Linux).
 - [x] Without mpv, the samples that need converting play converted. H.266 needs FFmpeg 7.1 or later, which the app ships.
 - [x] Live HLS, MPEG-TS over HTTP, SRT, UDP, AAC and MP3 radio: 7 of 7.
-- [ ] Windows, section 7.
+- [x] Windows Server 2025, GitHub's machine, no graphics chip: 94 of 94 samples play. Three more (AV1 twice, H.266) could not be made there, because that FFmpeg has no encoder for them.
+- [ ] A real Windows PC, section 7.
 
 Not tested: RTSP, RTMP, trailers, extension links, the packaged build, sound passthrough to a receiver, Dolby Vision, DTS-HD, Atmos, VC-1/WMV3, APE, DSD, RV30/40, AC-4, HLS SAMPLE-AES, low-latency HLS and DASH.
 
@@ -82,3 +84,5 @@ node ..\tools\e2e\format-matrix.mjs --4k
 ```
 
 Pass: each line says `plays`. For `--4k`, the decoder should name the graphics chip (`d3d11va`, `nvdec`), and dropped frames stay near 0. `--dir "D:\Films"` checks your own files.
+
+A computer with **no sound device** cannot play a sound-only file through mpv: it ends as "This link would not play". GitHub's machine has none, so those 16 samples were run there with `--audio-fallback-to-null=yes`, which the app does not pass. Films play without sound.
