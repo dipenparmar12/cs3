@@ -32,7 +32,8 @@ export function usePageTable(
     const measure = () => {
       root.current?.style.setProperty('--dt-stick', `${stick.current?.offsetHeight ?? 0}px`);
       const width = table.current?.offsetWidth ?? 0;
-      setWide(width > box.clientWidth + 1 ? width : 0);
+      // A few pixels are the last column's padding, not a reason for a bar.
+      setWide(width > box.clientWidth + 8 ? width : 0);
     };
     measure();
     const observer = new ResizeObserver(measure);
