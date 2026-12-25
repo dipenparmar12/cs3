@@ -27,6 +27,7 @@ import {
 import { useDismissable } from '../../utils/useDismissable';
 import { Button, Menu, type MenuItem } from '../ui';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
+import { describeQuality } from '../../utils/sourceQuality';
 
 /**
  * Copy actions for the player, grouped into one menu.
@@ -216,7 +217,7 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
     [
       block('Source', [
         ['Name', activeSource?.title],
-        ['Resolution', activeSource?.parsed?.resolution],
+        ['Resolution', activeSource ? describeQuality(activeSource).label : undefined],
         ['Quality', activeSource?.parsed?.source],
         ['Video codec', activeSource?.parsed?.videoCodec],
         ['Audio', activeSource?.parsed?.audioCodecs?.join('/')],

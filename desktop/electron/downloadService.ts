@@ -12,6 +12,7 @@ import {
   variantFromTask,
 } from '../src/utils/downloadIdentity.ts';
 import { formatInfoFileSize } from '../src/utils/format.ts';
+import { keptResolution } from '../src/utils/sourceQuality.ts';
 import { historyEventForTask } from '../src/utils/historyEvent.ts';
 import type { DatastoreManager } from './datastore';
 import {
@@ -215,6 +216,7 @@ export class DownloadService {
        * orphan the `.part` file beside it and lose the bytes already fetched.
        */
       if (!task.variantKey) task.variantKey = downloadVariantKey(variantFromTask(task));
+      task.resolution = keptResolution(task.resolution, task.link?.name);
       this.queue.set(task.id, task);
     }
   }

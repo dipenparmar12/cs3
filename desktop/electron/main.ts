@@ -250,7 +250,7 @@ import { refusedLink, unansweredSource } from './media/responseEvidence.ts';
 import type { DownloadTask } from '../src/types/download';
 import { DownloadState } from '../src/types/download';
 import type { SitePlugin } from '../src/types/plugin';
-import type { IndexerConfig, SourcePreferences, TorrentResult } from '../src/types/torrent';
+import type { IndexerConfig, MeasuredMedia, SourcePreferences, TorrentResult } from '../src/types/torrent';
 import type { SearchCategory, SearchOptions } from '../src/types/api';
 import type { HistoryEvent, HistoryFilter } from '../src/types/history';
 import type {
@@ -8364,6 +8364,8 @@ ipcMain.handle(
       season?: number;
       episode?: number;
       source: TorrentResult;
+      /** Beside the source: what the player read from the picture. */
+      measured?: MeasuredMedia;
       positionSeconds?: number;
       durationSeconds?: number;
       provenance?: { provider?: string; extensionName?: string; repositoryName?: string };
@@ -8375,8 +8377,8 @@ ipcMain.handle(
   ) => {
     try {
       const key = canonicalKey(input.title, input.year);
-      const stored = torrentResultToStoredSource(input.source);
-      if (input.sessionId) playbackSessions.recordPlayed(input.sessionId, input.source.infoHash);
+      const stored = torrentResultToStoredSource({ ...input.source, measured: input.measured ?? input.source.measured });
+      if (input.sessionId) playbackSessions.recordPlayed(input.sessionId, input.source.infoHash, input.measured);
 
       /**
        * The deadline is read from the URL now, while we have it.

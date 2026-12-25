@@ -68,7 +68,7 @@ import type {
   RestorePlan,
   RestoreSummary,
 } from '../src/types/backup';
-import type { SwarmReport } from '../src/types/torrent';
+import type { MeasuredMedia, SwarmReport } from '../src/types/torrent';
 import type { SourceVerdict } from '../src/utils/sourceVerdict';
 import type { TorrentContents } from './torrent/torrentContents';
 import type { TorrentImportRecord } from './torrent/torrentImport';
@@ -2082,6 +2082,7 @@ export interface CloudStreamElectronAPI {
     season?: number;
     episode?: number;
     source: TorrentResult;
+    measured?: MeasuredMedia;
     positionSeconds?: number;
     durationSeconds?: number;
     provenance?: { provider?: string; extensionName?: string; repositoryName?: string };

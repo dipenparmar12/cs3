@@ -48,7 +48,6 @@ import {
   fetchManifest,
   normaliseBase,
   packHandle,
-  qualityFromLabel,
   unpackHandle,
 } from './nativeProviders/stremioAddon.ts';
 import {
@@ -536,13 +535,6 @@ test('two deployments of one addon are two providers', () => {
   assert.notEqual(a, b);
   // Namespaced, so an addon can never claim a built-in provider's id.
   assert.ok(a.startsWith('addon:'));
-});
-
-test('quality is read out of an addon\'s free-text label', () => {
-  assert.equal(qualityFromLabel('Torrentio 4k HDR | RARBG'), 2160);
-  assert.equal(qualityFromLabel('1080p WEB-DL'), 1080);
-  assert.equal(qualityFromLabel('720p'), 720);
-  assert.equal(qualityFromLabel('some release with no resolution'), 0);
 });
 
 test('capabilities are declared from the manifest, not assumed', () => {

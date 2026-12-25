@@ -29,6 +29,7 @@
  * says never to reintroduce.
  */
 import { directSourceIdentity } from './torrent/indexers/base.ts';
+import { linkWeight, pictureResolution, statedResolution } from '../src/utils/sourceQuality.ts';
 import { parseReleaseName } from './torrent/releaseParser.ts';
 import type { ParsedRelease, TorrentResult } from '../src/types/torrent';
 
@@ -162,7 +163,8 @@ export function mapYtDlpInfo(info: YtDlpInfo, pageUrl: string): TorrentResult[] 
     seen.add(key).add(address);
 
     const label = format.format_note || (format.height ? `${format.height}p` : format.ext) || 'stream';
-    const parsed = parseReleaseName(`${title} ${format.height ? `${format.height}p` : ''}`.trim());
+    const parsed = parseReleaseName(title);
+    const resolution = pictureResolution(format.width, format.height) || statedResolution(label);
 
     rows.push({
       infoHash: directSourceIdentity(address, format.http_headers ?? info.http_headers),
@@ -184,9 +186,10 @@ export function mapYtDlpInfo(info: YtDlpInfo, pageUrl: string): TorrentResult[] 
       indexerName: origin,
       parsed: {
         ...parsed,
-        resolution: (format.height || parsed.resolution) as ParsedRelease['resolution'],
+        resolution: resolution as ParsedRelease['resolution'],
       },
-      score: format.height ?? 0,
+      qualityBasis: resolution ? 'provider' : 'none',
+      score: linkWeight(resolution),
       scoreReasons: [
         `Resolved by yt-dlp from ${origin}`,
         isHls(format.protocol) ? 'HLS playlist' : isDash(format.protocol) ? 'DASH manifest' : 'Progressive file',
