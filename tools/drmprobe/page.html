@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf8><body style="margin:0;background:#000"><video id=v style="width:100%;height:100vh"></video>
+<script src="/shaka.js"></script><script>
+const say=m=>chrome.webview.postMessage(m);
+async function eme(){const out={};
+ for(const [ks,robs] of [['com.widevine.alpha',['','SW_SECURE_CRYPTO','SW_SECURE_DECODE','HW_SECURE_ALL']],['com.microsoft.playready.recommendation',['','2000','3000']],['com.microsoft.playready.recommendation.3000',['']],['com.microsoft.playready',['']],['org.w3.clearkey',['']]])
+  for(const r of robs) for(const [cn,ct] of [['h264','video/mp4; codecs="avc1.640028"'],['hevc','video/mp4; codecs="hvc1.1.6.L120.90"'],['av1','video/mp4; codecs="av01.0.08M.08"']]) for (const es of ['cenc','cbcs']){
+   let s='yes';try{const a=await navigator.requestMediaKeySystemAccess(ks,[{initDataTypes:['cenc'],videoCapabilities:[{contentType:ct,robustness:r,encryptionScheme:es}]}]);await a.createMediaKeys()}catch(e){s=e.name}
+   out[ks+'|'+r+'|'+cn+'|'+es]=s}
+ return out}
+async function play(a){const v=document.getElementById('v');const p=new shaka.Player();await p.attach(v);const errs=[];p.addEventListener('error',e=>errs.push(e.detail.code+':'+JSON.stringify(e.detail.data).slice(0,200)));
+ p.configure({drm:{servers:{[a.ks]:a.lic},advanced:{[a.ks]:a.adv||{}}},abr:a.maxH?{restrictions:{maxHeight:a.maxH}}:{} });
+ if(a.hdr)p.getNetworkingEngine().registerRequestFilter((t,r)=>{if(t===shaka.net.NetworkingEngine.RequestType.LICENSE)Object.assign(r.headers,a.hdr)});
+ let r={name:a.name};try{const t0=performance.now();v.muted=true;await p.load(a.url);await v.play();
+  await new Promise(res=>{const t=setInterval(()=>{if(v.currentTime>5||performance.now()-t0>45000){clearInterval(t);res()}},200)});
+  const q=v.getVideoPlaybackQuality();r={...r,t:v.currentTime,w:v.videoWidth,h:v.videoHeight,frames:q.totalVideoFrames,dropped:q.droppedVideoFrames,ms:Math.round(performance.now()-t0),ks:p.keySystem&&p.keySystem(),keys:p.getKeyStatuses&&p.getKeyStatuses(),exp:p.getExpiration()}}
+ catch(e){r.error=(e.code||'')+' '+(e.message||e)+' '+JSON.stringify(e.data||'').slice(0,300)}
+ r.errs=errs;say({result:r});await new Promise(r=>setTimeout(r,1500));await p.destroy()}
+chrome.webview.addEventListener('message',async e=>{try{say({eme:await eme(),ua:navigator.userAgent});for(const a of e.data.assets)await play(a);say({done:1})}catch(x){say({fatal:String(x)})}});
+</script>

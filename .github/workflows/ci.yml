@@ -1,66 +1,34 @@
-# TEMPORARY, scratch branch only: builds the real package and walks through it as
-# a viewer would, on Windows and Linux. Publishes nothing.
+# TEMPORARY, scratch branch only: can the WebView2 that ships with Windows play
+# public Widevine and PlayReady test streams? Publishes nothing.
 name: CI
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  walk:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-22.04]
-        mode: [fresh, update]
-    name: Walk ${{ matrix.os }} ${{ matrix.mode }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    env:
-      VERSION: 1.1.0-beta.20261223.1
-      # fresh: a build with no relay. update: one whose relay never answers.
-      CS3_ANALYTICS_URL: ${{ matrix.mode == 'update' && 'https://relay.example/exec' || '' }}
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: '22' }
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '21', cache: maven }
-      - if: runner.os == 'Linux'
-        run: >-
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends
-          fakeroot dpkg libarchive-tools xz-utils
-          xvfb xauth libgtk-3-0 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libnotify4
-          libgbm1 libasound2 libdrm2 libxkbcommon0 xdg-utils
-      - uses: actions/cache@v5
-        with:
-          path: .cache/media-runtime
-          key: media-${{ runner.os == 'Windows' && 'windows-x64' || 'linux-x64' }}-${{ hashFiles('tools/package/build-media-runtime.mjs') }}
-      - run: bun install --frozen-lockfile
-        working-directory: desktop
-      - name: Build
-        run: node tools/package/build-installer.mjs --fast --quick --arch x64 --version "$VERSION"
-      - run: ls desktop/release desktop/media-runtime; cd tools/walk && npm init -y >/dev/null && npm install --no-save --ignore-scripts playwright-core
-      - name: The version people have
-        if: matrix.mode == 'update'
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - shell: powershell
         run: |
-          mkdir old && cd old
-          if [ "$RUNNER_OS" = Windows ]; then
-            gh release download v1.0.3 --repo "$GITHUB_REPOSITORY" --pattern '*windows-x64-installer.exe'
-            powershell -Command "Start-Process -Wait -FilePath (Get-Item *.exe).FullName -ArgumentList '/S','/D=C:\cs3old'"; ls /c/cs3old
-          else
-            gh release download v1.0.3 --repo "$GITHUB_REPOSITORY" --pattern '*linux-x64.deb'; dpkg-deb -x ./*.deb root; ls root/opt
-          fi
-      - name: Walk
-        env: { PRINT_SHOTS: '1' }
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            node tools/walk/walk.mjs ${{ matrix.mode }} "$PWD/desktop/release/win-unpacked/CloudStream 3 Desktop.exe" 'C:\cs3old\CloudStream 3 Desktop.exe' "$(cygpath -w "$PWD/desktop/media-runtime/ffmpeg.exe")"
-          else
-            xvfb-run -a -s '-screen 0 1440x900x24' node tools/walk/walk.mjs ${{ matrix.mode }} "$PWD/desktop/release/linux-unpacked/cloudstream3-desktop" "$PWD/old/root/opt/CloudStream 3 Desktop/cloudstream3-desktop" "$PWD/desktop/media-runtime/ffmpeg"
-          fi
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-WindowsFeature Server-Media-Foundation | Format-Table
+          Install-WindowsFeature Server-Media-Foundation | Format-List
+          Get-ChildItem C:\Windows\System32\Windows.Media.Protection.PlayReady.dll -ErrorAction SilentlyContinue
+      - run: |
+          mkdir -p t && cd t
+          curl -sfo w.zip https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg
+          echo "88d0ce91b8921cd79f29564649972cea032ec8220077cef84cbfce223910574061e345590ded3c78117f0cd0350c05a7be742aa55c876e3d8b19d3f834aa7039  w.zip" | sha512sum -c
+          unzip -q w.zip -d sdk && mkdir out && cp sdk/lib/net462/Microsoft.Web.WebView2.Core.dll sdk/runtimes/win-x64/native/WebView2Loader.dll out/
+          MSYS_NO_PATHCONV=1 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' -nologo -optimize -platform:x64 -target:exe -out:out/cs3-protected-player.exe -r:out/Microsoft.Web.WebView2.Core.dll -r:System.Windows.Forms.dll -r:System.Drawing.dll ../desktop/native/protected-player/Cs3ProtectedPlayer.cs
+          ls -l out; out/cs3-protected-player.exe --check 1
+          npm init -y >/dev/null; npm i --no-save --ignore-scripts shaka-player@5.2.6 >/dev/null
+          cd .. && node tools/drmprobe/run.mjs "$PWD/t/out/cs3-protected-player.exe" t/node_modules/shaka-player/dist/shaka-player.compiled.js
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: shots, path: shots }
