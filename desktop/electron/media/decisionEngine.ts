@@ -268,7 +268,11 @@ export function canPlayVideo(
   dolbyVision = false
 ): boolean {
   if (dolbyVision) return false;
-  if (!codec) return true;
+  // No video stream at all, so nothing to decode.
+  if (codec === undefined) return true;
+  // A stream ffprobe found and could not name (H.266 to an ffprobe from before
+  // 7.0). Chromium opens it, plays the sound and shows nothing; mpv may know it.
+  if (!codec) return false;
   const name = codec.toLowerCase();
 
   // High chroma subsampling (4:2:2, 4:4:4, RGB) is never decodable by Chromium's video pipeline

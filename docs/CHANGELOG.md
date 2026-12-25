@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `09:35` **test(e2e)** : `tools/e2e/format-matrix.mjs` opens 95 generated samples in the real app and checks that the playhead moves and a picture is there; also `--dir` for your own files, `--4k` for dropped frames, `--no-mpv` for the fallback.
+- `09:30` **fix(media)** : a video stream ffprobe cannot name (H.266 on an older ffprobe) is no longer played as sound over black, and Motion JPEG films are no longer taken for cover art.
 - `08:40` **fix(player)** : mpv starts again. `--video-rotate=auto` (added Dec 24) is not a value mpv takes, so it exited on every start and each stream meant for it failed or was re-encoded, 4K included. An optional option that an mpv build refuses is now left out, and a refused first video output no longer leaves the player on "error" (that one is older).
 - `08:40` **fix(player)** : subtitles and separate audio files handed to mpv while a film is still opening are attached once it is open; about half were lost. Local files with `#` or `?` in their name open again.
 
