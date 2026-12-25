@@ -650,11 +650,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setDownloadPanelOpen(false);
   }, [mini]);
 
-  // `s` in mpv's own window asks for the subtitle search, which lives here.
+  // `s` and `o` in mpv's own window ask for the subtitle search and the sources, which live here.
   useEffect(
     () =>
       window.cloudstream?.onMpvAction?.((action) => {
         if (action === 'subtitles') openSidePanel('subtitles');
+        if (action === 'sources') openSidePanel('sources');
       }),
     [openSidePanel]
   );
@@ -5236,7 +5237,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     minimizePlayer();
   }, [showMini, onExpand, onMinimize, minimizePlayer]);
 
+  /** Opened with its key, the panel takes the keyboard; opened with the mouse, it does not. */
+  const sourcePanelByKeyRef = useRef(false);
   const keyboardStateRef = useRef({
+    hasSources: Boolean(sourceSession),
     togglePlay,
     seekBy,
     seekTo,
@@ -5279,6 +5283,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   });
 
   keyboardStateRef.current = {
+    hasSources: Boolean(sourceSession),
     togglePlay,
     seekBy,
     seekTo,
@@ -5523,6 +5528,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           e.preventDefault();
           state.openSidePanel('subtitles', true);
           state.revealControls();
+          break;
+        case 'o':
+        case 'O':
+          if (state.hasSources && !e.repeat) {
+            e.preventDefault();
+            sourcePanelByKeyRef.current = !state.sourcePanelOpen;
+            state.openSidePanel('sources', true);
+            state.revealControls();
+          }
           break;
         case 'e':
         case 'E':
@@ -6861,6 +6875,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {sourceSession && (
         <SourcePanel
           open={!mini && sourcePanelOpen}
+          openedByKey={sourcePanelByKeyRef}
           sources={sessionSources}
           activeInfoHash={sourceSession.activeInfoHash}
           searching={!sourceSession.searchDone}
@@ -7314,11 +7329,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               data-panel-toggle
               onClick={(e) => {
                 e.stopPropagation();
+                sourcePanelByKeyRef.current = false;
                 openSidePanel('sources', true);
                 revealControls();
               }}
               aria-label="Sources"
-              title="Change source"
+              title="Sources (O)"
             >
               <Radio size={18} />
               {sourceSession.sources.length > 0 && (

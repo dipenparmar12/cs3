@@ -192,6 +192,9 @@ export const NATIVE_KEY_BINDINGS: ReadonlyArray<readonly [key: string, command: 
    */
   ['s', 'set fullscreen no; script-message cs3-subtitles'],
   ['S', 'set fullscreen no; script-message cs3-subtitles'],
+  // The sources panel, the same way.
+  ['o', 'set fullscreen no; script-message cs3-sources'],
+  ['O', 'set fullscreen no; script-message cs3-sources'],
   /**
    * Privacy, from the window the viewer is actually looking at.
    *
@@ -205,10 +208,11 @@ export const NATIVE_KEY_BINDINGS: ReadonlyArray<readonly [key: string, command: 
 ] as const;
 
 /** What a `script-message` from mpv's window can ask the app for. */
-export type NativeAppAction = 'subtitles' | 'protect';
+export type NativeAppAction = 'subtitles' | 'sources' | 'protect';
 
 export const NATIVE_APP_ACTIONS: Record<string, NativeAppAction> = {
   'cs3-subtitles': 'subtitles',
+  'cs3-sources': 'sources',
   'cs3-protect': 'protect',
 };
 
