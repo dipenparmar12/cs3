@@ -7,6 +7,11 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-25
 - `13:17` **feat(live)** : the **Recent** row of Live TV & radio can be emptied: ✕ on a card takes that channel off it, **⋯ → Clear the row** takes all of them. History keeps every event, and playing a channel again brings it back, as on Continue watching. One channel played over and over no longer pushes the others off the row.
+- `13:09` **feat(player)** : on Windows, Settings → Playback → **Where it plays** opens the high-performance player in its own window every time, for a second screen. Inside CloudStream stays the default; the button in the player still decides for one film (from `claude/refine`, August).
+- `13:09` **feat(extensions)** : a catalogue repository's details show its community link and shortcode. Both were stored since August and shown nowhere (from `dev/feature-2`).
+- `12:57` **fix(logging)** : what the home catalogue, discovery and the built-in providers log reaches the app log. They kept the logger that exists while modules load, which writes nowhere the app reads; a rule in `codeRules.test.mts` keeps it that way (from `claude/refine`, August).
+- `12:58` **fix(player)** : a film opened just after mpv lost its control channel starts a new mpv instead of going to a full re-encode, and waiting commands end at once instead of after 8 s (from `claude/refine`, August).
+- `12:59` **fix(media)** : after the player refuses a first plan, the log and the player's own note say "Fully re-encoded in place of …" instead of repeating "without re-encoding" (from `claude/refine`, August).
 - `12:32` **fix(release)** : the package check accepts .NET code made for any CPU. It took the WebView2 library of the protected player for a 32-bit file and would have stopped every Windows release.
 - `12:24` **fix(player)** : a torrent whose peers are slow to send the first piece is waited for instead of being skipped as "could not be reached" after about 30 seconds (from `claude/refine`, August).
 - `12:24` **fix(player)** : an episode whose link is cut halfway in mpv no longer jumps to the next one (from `dev/feature-2`, August).

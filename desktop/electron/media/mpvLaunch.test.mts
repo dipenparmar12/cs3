@@ -20,14 +20,19 @@ const skip = process.platform === 'win32' ? 'the stand-in is a shebang script' :
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs3-fake-mpv-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-/** `refuses`: option names it cannot parse. `noOutput`: `--vo` values that will not open. */
-function fakeMpv(name: string, refuses: string[], noOutput: string[] = []) {
+/**
+ * `refuses`: option names it cannot parse. `noOutput`: `--vo` values that will not
+ * open. `hangsUp`: the first one started drops the control channel at its first
+ * film, before or after answering, and stays alive.
+ */
+function fakeMpv(name: string, refuses: string[], noOutput: string[] = [], hangsUp?: 'before' | 'after') {
   const file = path.join(dir, name);
   const starts = `${file}.starts`;
   fs.writeFileSync(file, `#!${process.execPath}
 const net = require('net'), fs = require('fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(starts)}, JSON.stringify(args) + '\\n');
+const hangsUp = fs.readFileSync(${JSON.stringify(starts)}, 'utf8').trim().split('\\n').length === 1 && ${JSON.stringify(hangsUp ?? '')};
 const value = (n) => args.find((a) => a.startsWith('--' + n + '='))?.slice(n.length + 3);
 for (const n of ${JSON.stringify(refuses)}) if (value(n) !== undefined) {
   console.error('Error parsing option ' + n + ' (option not found)');
@@ -46,11 +51,13 @@ net.createServer((s) => {
     rest = lines.pop();
     for (const line of lines.filter(Boolean)) {
       const { command, request_id } = JSON.parse(line);
+      if (command[0] === 'loadfile' && hangsUp === 'before') return s.destroy();
       send({ request_id, error: 'success' });
       if (command[0] === 'loadfile') {
         send({ event: 'start-file' });
         send({ event: 'file-loaded' });
         send({ event: 'property-change', name: 'time-pos', data: 1 });
+        if (hangsUp) setTimeout(() => s.destroy(), 50);
       }
       if (command[0] === 'quit') process.exit(0);
     }
@@ -114,4 +121,36 @@ test('an option the engine cannot do without still fails, with mpv\'s own reason
   assert.equal(opened.ok, false);
   assert.match(opened.error ?? '', /idle/);
   assert.equal(engine.snapshot().state, 'error');
+});
+
+test('a film opened after mpv dropped its control channel gets a new mpv, not a re-encode', { skip }, async () => {
+  const mpv = fakeMpv('hung-up', [], [], 'after');
+  const { engine } = engineFor(mpv.file);
+  try {
+    assert.equal((await engine.open({ url: 'http://127.0.0.1/one.mkv' })).ok, true);
+    assert.equal((await playing(engine)).state, 'playing');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(engine.isRunning(), true, 'the process itself is still there');
+
+    const next = await engine.open({ url: 'http://127.0.0.1/two.mkv' });
+    assert.equal(next.ok, true, next.error ?? '');
+    assert.equal((await playing(engine)).url, 'http://127.0.0.1/two.mkv');
+    assert.equal(mpv.starts().length, 2);
+  } finally {
+    await engine.shutdown();
+  }
+});
+
+test('a channel that closes under a question answers it at once', { skip }, async () => {
+  const mpv = fakeMpv('mid-question', [], [], 'before');
+  const { engine } = engineFor(mpv.file);
+  try {
+    const asked = Date.now();
+    const opened = await engine.open({ url: 'http://127.0.0.1/one.mkv' });
+    assert.equal(opened.ok, false);
+    assert.match(opened.error ?? '', /closed its control channel/);
+    assert.ok(Date.now() - asked < 3_000, 'nobody waits out the command timeout');
+  } finally {
+    await engine.shutdown();
+  }
 });

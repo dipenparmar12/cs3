@@ -163,6 +163,23 @@ function waitForProbe<T>(result: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
+/**
+ * What a forced pass does, and what it took the place of.
+ *
+ * The explanation inspection wrote stayed behind when the player refused the first
+ * plan, so the log read "FULL_TRANSCODE: Repackaged without re-encoding", and the
+ * fact worth having, that a first plan was tried and refused, was nowhere.
+ */
+function insteadOf(
+  now: string,
+  before: SourceCapabilityModel,
+  strategy: SourceCapabilityModel['requiredStrategy']
+): string {
+  return before.requiredStrategy === strategy
+    ? before.explanation
+    : `${now} in place of ${before.requiredStrategy}, which was: ${before.explanation}`;
+}
+
 export class PlaybackEngine {
   private capabilities: RendererCapabilities | null = null;
   private cache = new Map<string, CachedCapability>();
@@ -989,7 +1006,10 @@ export class PlaybackEngine {
      */
     const inspected = capability;
     if (forcedToNative) {
-      capability = { ...capability, requiredStrategy: 'NATIVE_MPV', directPlayable: false };
+      capability = {
+        ...capability, requiredStrategy: 'NATIVE_MPV', directPlayable: false,
+        explanation: insteadOf('Opened in mpv', capability, 'NATIVE_MPV'),
+      };
     } else if (force) {
       /*
        * The re-encode was chosen, so the model must say so. Left as the
@@ -997,7 +1017,10 @@ export class PlaybackEngine {
        * mpv — the renderer would hand the URL back to mpv while a conversion
        * session sat unused: "Play in this window" did nothing.
        */
-      capability = { ...capability, requiredStrategy: strategy, directPlayable: false, transformationPlan: plan };
+      capability = {
+        ...capability, requiredStrategy: strategy, directPlayable: false, transformationPlan: plan,
+        explanation: insteadOf(plan.audioOnly ? 'Converted as sound only' : 'Fully re-encoded', capability, strategy),
+      };
       if (preferConversion) capability.verifiedRetry = true;
     }
 
@@ -1090,7 +1113,10 @@ export class PlaybackEngine {
     if (!streamUrl) {
       if (preferConversion) {
         // A hint may reorder existing choices but cannot consume the fallback.
-        capability = { ...inspected, requiredStrategy: 'NATIVE_MPV', directPlayable: false };
+        capability = {
+          ...inspected, requiredStrategy: 'NATIVE_MPV', directPlayable: false,
+          explanation: insteadOf('Opened in mpv', inspected, 'NATIVE_MPV'),
+        };
         const telemetryId = this.record(request, capability, 'NATIVE_MPV', startedAt);
         return { ok: true, playbackUrl: capability.resolvedUrl, sessionId: '', telemetryId, capability, subtitles: [] };
       }

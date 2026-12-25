@@ -350,6 +350,7 @@ const KEY_LABELS: Record<string, string> = {
   cs3_content_regions_cross: 'Search other regions',
   player_preferences: 'Player preferences',
   native_engine_policy: 'Native player',
+  player_native_own_window: 'Where the high-performance player opens',
   download_confirm_behavior: 'Ask before downloading',
   download_delete_behavior: 'What deleting a download does',
   cs3_network_settings: 'Network settings',
