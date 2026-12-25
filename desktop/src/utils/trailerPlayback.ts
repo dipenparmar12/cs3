@@ -13,6 +13,12 @@
  * starts from the last target rather than from a playhead that has not moved
  * yet, so three presses of → go 15 s, not 5.
  *
+ * ## Where a restart really starts
+ *
+ * A stream copy can only begin at a keyframe, so a restart at `t` begins at
+ * the keyframe before it. Each restart first asks where that is
+ * (`conversionSeek`) and counts the clock from there.
+ *
  * ## Recovering
  *
  * A trailer that had been playing and then errors is restarted where it was,
@@ -60,6 +66,47 @@ export function playheadSeconds(elementTime: number, offset: number, isLiveConve
 /** Whether a playback URL is one of the transcoder's live sessions. */
 export function isLiveConversionUrl(url: string): boolean {
   return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/media\/[^/?#]+/i.test(url);
+}
+
+/**
+ * Where to restart a live conversion for a seek to `target`, given the keyframe
+ * the main process says a stream copy will really start from.
+ *
+ * `startsAt` is what the playhead is counted from; `requestAt` is what goes in
+ * `?t=`. Without a keyframe both are the target, as before. With one, the
+ * stream is asked to start *at* the keyframe, because a copy cannot start
+ * anywhere else: counted from the target instead, the clock ran ahead of the
+ * picture by the distance back to that keyframe — 3 s on the fixture in
+ * `electron/media/segmentIndex.ts`, up to a whole segment on YouTube — and the
+ * trailer was declared over that much early.
+ *
+ * `requestAt` sits {@link SEEK_PAST_KEYFRAME} past the keyframe rather than on
+ * it. ffmpeg picks the keyframe at or before `-ss` by presentation time, and a
+ * B-frame stream presents its first frame a frame or two after it decodes it,
+ * so a target exactly on the keyframe can fall a hair short and drop back a
+ * whole segment. A keyframe that is not at or before the target, or is far
+ * behind it, is not believed.
+ */
+export const SEEK_PAST_KEYFRAME = 0.1;
+
+/** Further back than this, a reported keyframe is more likely wrong than real. */
+export const MAX_KEYFRAME_GAP_SECONDS = 20;
+
+export function conversionSeek(
+  target: number,
+  keyframe: number | null | undefined
+): { startsAt: number; requestAt: number } {
+  const wanted = Math.max(0, Number.isFinite(target) ? target : 0);
+  if (
+    typeof keyframe !== 'number' ||
+    !Number.isFinite(keyframe) ||
+    keyframe < 0 ||
+    keyframe > wanted + 1e-3 ||
+    wanted - keyframe > MAX_KEYFRAME_GAP_SECONDS
+  ) {
+    return { startsAt: wanted, requestAt: wanted };
+  }
+  return { startsAt: keyframe, requestAt: keyframe > 0 ? keyframe + SEEK_PAST_KEYFRAME : 0 };
 }
 
 export type RecoveryPlan =

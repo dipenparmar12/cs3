@@ -154,6 +154,8 @@ export class TitleEnricher {
     rawTitle: string,
     hint: { type?: TvType; year?: number } = {}
   ): Promise<EnrichedMetadata | null> {
+    // A channel is not a title: "France 24" is also a 2006 series in the catalogue.
+    if (hint.type === 'Live') return null;
     const parsed = parseReleaseTitle(rawTitle);
     const year = hint.year ?? parsed.year;
     const wantSeries = isSeriesType(hint.type);
@@ -218,6 +220,12 @@ export class TitleEnricher {
       for (const meta of series.value.metas ?? []) candidates.push({ meta, type: 'series' });
     }
     if (candidates.length === 0) return null;
+
+    // No year, and the catalogue has several works of this kind under exactly
+    // this title (Dashavatar 1977, 2008 and 2025). Any pick is a guess, and a
+    // wrong one repaints the card with another film's poster and year, which
+    // is worse than leaving the provider's own name on it.
+    if (!year && namesakeYears(candidates, title, wantSeries) > 1) return null;
 
     let best: { meta: CatalogMeta; type: 'movie' | 'series'; score: number } | null = null;
     for (const candidate of candidates) {
@@ -316,6 +324,24 @@ export class TitleEnricher {
     await Promise.all(Array.from({ length: concurrency }, worker));
     return out;
   }
+}
+
+/** How many different release years the catalogue gives works of this kind named exactly `title`. */
+export function namesakeYears(
+  candidates: ReadonlyArray<{ meta: { name?: string; releaseInfo?: string }; type: 'movie' | 'series' }>,
+  title: string,
+  wantSeries: boolean
+): number {
+  const key = normaliseTitleForMatch(title);
+  const years: number[] = [];
+  for (const candidate of candidates) {
+    if ((candidate.type === 'series') !== wantSeries || !candidate.meta.name) continue;
+    if (normaliseTitleForMatch(candidate.meta.name) !== key) continue;
+    const year = parseYear(candidate.meta.releaseInfo);
+    // Catalogues disagree by a year about the same release; those are one work.
+    if (year !== undefined && !years.some((seen) => Math.abs(seen - year) <= 1)) years.push(year);
+  }
+  return years.length;
 }
 
 function isSeriesType(type: TvType | undefined): boolean {

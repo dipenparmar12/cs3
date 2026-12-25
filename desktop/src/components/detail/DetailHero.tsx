@@ -12,7 +12,6 @@ import {
   Clock,
   Download,
   Film,
-  Layers,
   ListVideo,
   MoreHorizontal,
   Play,
@@ -23,7 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MediaRatings } from './MediaRatings';
-import { Menu } from '../ui';
+import { Button, Chip, Menu } from '../ui';
 import type { PlotChoice } from '../../utils/metadataDisplay';
 
 /**
@@ -144,7 +143,6 @@ interface DetailHeroProps {
   onSearchTitle?: () => void;
   onWatchTrailer?: () => void;
   shareControl?: React.ReactNode;
-  onDownloadSeason?: () => void;
   /** The library bucket selector, rendered as an icon. */
   libraryControl?: React.ReactNode;
 }
@@ -183,7 +181,6 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
   onSearchTitle,
   onWatchTrailer,
   shareControl,
-  onDownloadSeason,
   libraryControl,
 }) => {
   const isDeveloper = useIsDeveloper();
@@ -225,7 +222,7 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
       case 'searching':
         return sourceReadiness.count > 0 ? `${sourceReadiness.count} found…` : 'Finding sources…';
       case 'empty':
-        return 'No sources found';
+        return 'No sources yet';
       default:
         return null;
     }
@@ -281,15 +278,14 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
           <div className="detail-hero__title-row">
             <h1>{title}</h1>
             {onSearchTitle && (
-              <button
-                type="button"
-                className="detail-hero__title-search"
+              <Button
+                variant="ambient"
+                iconOnly
+                icon={Search}
                 onClick={onSearchTitle}
                 aria-label={`Search for ${title}`}
                 title={`Search every source for “${title}”`}
-              >
-                <Search size={18} />
-              </button>
+              />
             )}
           </div>
 
@@ -318,57 +314,56 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
             </button>
 
             {onWatchTrailer && (
-              <button type="button" className="detail-cta" onClick={onWatchTrailer} title="Watch the trailer">
-                <Film size={16} />
-                <span>Trailer</span>
-              </button>
+              <Button variant="default" icon={Film} className="detail-cta" onClick={onWatchTrailer} title="Watch the trailer">
+                Trailer
+              </Button>
             )}
 
             <div className="detail-hero__icons">
-              <button
-                type="button"
+              <Button
+                iconOnly
+                variant="ambient"
+                icon={saved ? BookmarkCheck : BookmarkIcon}
                 className={`detail-icon${saved ? ' detail-icon--on' : ''}`}
                 onClick={onToggleSave}
                 aria-pressed={saved}
                 aria-label={saved ? 'Saved — remove from saved pages' : 'Save this page'}
                 title={saved ? 'Saved — click to remove from your saved pages' : 'Save this page to come back to'}
-              >
-                {saved ? <BookmarkCheck size={17} /> : <BookmarkIcon size={17} />}
-              </button>
+              />
 
               {libraryControl}
 
-              <button
-                type="button"
+              {/* The same icon for a film and a series; a series' opens the
+                  episode panel (every season, every episode). */}
+              <Button
+                iconOnly
+                variant="ambient"
+                icon={Download}
                 className="detail-icon"
                 onClick={onDownload}
-                aria-label={isSeries ? 'Download an episode' : 'Download'}
-                title={isSeries ? 'Download this episode' : 'Download'}
-              >
-                <Download size={17} />
-              </button>
+                aria-label={isSeries ? 'Download episodes' : 'Download'}
+                title={isSeries ? 'Download episodes: pick seasons, episodes, quality and language' : 'Download'}
+              />
 
               {shareControl}
 
-              <button
-                type="button"
+              <Button
+                variant="ambient"
+                icon={ListVideo}
                 className="detail-icon detail-icon--sources"
                 onClick={onChooseSource}
                 aria-label={sourceCount ? `View ${sourceCount} sources` : 'View sources'}
                 title={sourceCount ? `${sourceCount} sources found — choose one` : 'Choose a source by hand'}
               >
-                <ListVideo size={17} />
                 {sourceCount > 0 && <span className="detail-icon__badge">{sourceCount > 99 ? '99+' : sourceCount}</span>}
-              </button>
+              </Button>
 
               <Menu
                 label="More actions"
                 align="end"
                 className="detail-action__more"
                 trigger={(props) => (
-                  <button {...props} type="button" className="detail-icon" aria-label="More actions" title="More">
-                    <MoreHorizontal size={17} />
-                  </button>
+                  <Button {...props} iconOnly variant="ambient" icon={MoreHorizontal} className="detail-icon" aria-label="More actions" title="More" />
                 )}
                 items={[
                   {
@@ -379,16 +374,6 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
                     icon: SearchCheck,
                     onSelect: onFindMoreSources,
                   },
-                  ...(isSeries && onDownloadSeason
-                    ? [
-                        {
-                          label: 'Download season',
-                          description: 'Every episode in this season',
-                          icon: Layers,
-                          onSelect: onDownloadSeason,
-                        },
-                      ]
-                    : []),
                 ]}
               />
             </div>
@@ -403,31 +388,25 @@ export const DetailHero: React.FC<DetailHeroProps> = ({
           {(longPlot || choices.length > 1) && (
             <div className="detail-hero__plot-foot">
               {longPlot && (
-                <button
-                  type="button"
-                  className="detail-hero__plot-toggle"
-                  onClick={() => setPlotOpen((open) => !open)}
-                  aria-expanded={plotOpen}
-                >
+                <Button variant="ambient" size="compact" onClick={() => setPlotOpen((open) => !open)} aria-expanded={plotOpen}>
                   {plotOpen ? 'Less' : 'More'}
-                </button>
+                </Button>
               )}
               {choices.length > 1 && (
                 <div className="detail-hero__plot-sources" role="group" aria-label="Description from">
                   <span className="detail-hero__plot-sources-label">Description:</span>
                   {choices.map((choice) => (
-                    <button
+                    <Chip
                       key={choice.id}
-                      type="button"
-                      className={`detail-hero__plot-source${choice === chosenPlot ? ' detail-hero__plot-source--on' : ''}`}
-                      aria-pressed={choice === chosenPlot}
+                      size="compact"
+                      selected={choice === chosenPlot}
                       onClick={() => {
                         setPlotChoiceId(choice.id);
                         setPlotOpen(false);
                       }}
                     >
                       {choice.label}
-                    </button>
+                    </Chip>
                   ))}
                 </div>
               )}

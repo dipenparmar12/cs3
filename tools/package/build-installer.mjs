@@ -634,23 +634,71 @@ info(
       ? `signing: certificate${notarising ? ' + notarisation' : ''}`
       : 'signing: none — an unsigned build (released with first-launch steps unless REQUIRE_SIGNING is set)'
 );
-run(
-  requireBin('electron-builder'),
-  [
-    `--${OS}`,
-    ...targets,
-    `--${ARCH}`,
-    '--publish',
-    'never',
-    ...(QUICK ? ['-c.compression=store'] : []),
-    ...signingArgs,
-    ...linuxNameArgs,
-    // The release names every artifact after the tag, not after whatever
-    // package.json says on the commit it was cut from.
-    ...(VERSION ? [`-c.extraMetadata.version=${VERSION}`] : []),
-  ],
-  { cwd: app },
-);
+const buildNativeDmg = OS === 'mac' && targets.includes('dmg');
+const ebTargets = buildNativeDmg
+  ? (targets.filter((t) => t !== 'dmg').length > 0 ? targets.filter((t) => t !== 'dmg') : ['dir'])
+  : targets;
+
+const builderBin = requireBin('electron-builder');
+const builderArgs = [
+  `--${OS}`,
+  ...ebTargets,
+  `--${ARCH}`,
+  '--publish',
+  'never',
+  ...(QUICK ? ['-c.compression=store'] : []),
+  ...signingArgs,
+  ...linuxNameArgs,
+  // The release names every artifact after the tag, not after whatever
+  // package.json says on the commit it was cut from.
+  ...(VERSION ? [`-c.extraMetadata.version=${VERSION}`] : []),
+];
+
+run(builderBin, builderArgs, { cwd: app });
+
+if (buildNativeDmg) {
+  // Build the macOS DMG directly with Apple's `hdiutil create -srcfolder`
+  // instead of electron-builder's bundled `dmgbuild`. `dmgbuild` mounts a
+  // temporary read-write volume at /Volumes/ and detaches it after copying,
+  // which repeatedly fails on macos-15-intel with `hdiutil: couldn't eject
+  // "diskN" - Resource busy` while macOS background daemons (XProtect /
+  // fseventsd / Spotlight) scan the freshly copied JRE and app binaries.
+  // `hdiutil create -srcfolder` writes the compressed DMG in one pass without
+  // mounting any volume, so detach contention cannot happen.
+  const desktopPkg = JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8'));
+  const productName = desktopPkg.productName || 'CloudStream 3 Desktop';
+  const effectiveVersion = VERSION || desktopPkg.version;
+  const appDir = [`mac-${ARCH}`, 'mac']
+    .map((d) => path.join(releaseDir, d))
+    .find((d) => fs.existsSync(path.join(d, `${productName}.app`)));
+  if (!appDir) {
+    die(`could not find packaged ${productName}.app in ${releaseDir} for DMG creation`);
+  }
+  const appBundle = path.join(appDir, `${productName}.app`);
+  const dmgName = `CS3-${effectiveVersion}-macos-${ARCH}.dmg`;
+  const dmgPath = path.join(releaseDir, dmgName);
+  const stageDir = path.join(releaseDir, `.dmg-stage-${ARCH}`);
+  fs.rmSync(stageDir, { recursive: true, force: true });
+  fs.mkdirSync(stageDir, { recursive: true });
+  try {
+    info(`building ${dmgName} via hdiutil create -srcfolder (mount-free)`);
+    run('ditto', [appBundle, path.join(stageDir, `${productName}.app`)]);
+    fs.symlinkSync('/Applications', path.join(stageDir, 'Applications'));
+    run('hdiutil', [
+      'create',
+      '-volname',
+      `${productName} ${effectiveVersion}`,
+      '-srcfolder',
+      stageDir,
+      '-ov',
+      '-format',
+      QUICK ? 'UDRO' : 'UDZO',
+      dmgPath,
+    ]);
+  } finally {
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  }
+}
 
 // ── Report ───────────────────────────────────────────────────────────────────
 closeStep();

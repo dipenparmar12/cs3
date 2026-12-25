@@ -52,6 +52,8 @@ export interface DatastoreCategory {
   group: BackupGroup;
   keys?: string[];
   prefixes?: string[];
+  /** Holds paths of the system it was made on. */
+  sameSystemOnly?: boolean;
 }
 
 /** Carried by a dedicated section; see the section named beside each. */
@@ -72,6 +74,10 @@ const OWNED_KEYS = new Set([
   'cs3_disabled_providers', // extensionSwitches
   'cs3_disabled_extensions', // extensionSwitches
   'cs3_disabled_repositories', // extensionSwitches
+  'cs3_uninstalled_extensions', // extensionSwitches
+  'cs3_bulk_excluded_extensions', // extensionSwitches
+  'cs3_language_off_extensions', // extensionSwitches
+  'cs3_default_off_allowed', // extensionSwitches
   'torrent_indexer_configs', // indexers
   'torrent_indexer_configs_version', // indexers
 ]);
@@ -80,14 +86,49 @@ const OWNED_KEYS = new Set([
 const EXCLUDED_KEYS = new Set([
   'source_cache_v1',
   'media_inspection_v1',
+  'media_recovery_v1',
   'torrent_http_metadata_cache',
   'torrent_cache_path',
   'download_directory',
   'extension_available_updates',
   'extension_displaced_archives',
+  'cs3_install_everything',
+  'cs3_restore_extensions',
   'cs3_bootstrap_completed_version',
   'window_bounds',
+  // What another computer was in the middle of, or had measured.
+  'app_update_releases',
+  'app_update_etag',
+  'app_update_last_check',
+  'download_batch_list',
+  'dep_in_flight_ids',
+  'extension_known_plugins',
+  'cs3_directory_repositories',
+  'cs3_provider_attempts',
+  'cs3_smoke_launch_count',
+  // What was removed on this one (`backup/removals.ts`).
+  'cs3_removed_since',
 ]);
+
+/**
+ * Values that open something: a server's key, a private playlist's address, an
+ * add-on link with a password in it. They are in a backup as plain text, and a
+ * viewer can leave them out.
+ */
+const PRIVATE_KEYS = new Set([
+  'cs3_media_servers',
+  'cs3_playlists',
+  'cs3_stremio_addons',
+  'home_tmdb_api_key',
+  'home_custom_catalog_url',
+]);
+
+/** Whether this row holds a key or a private link; an empty list or text does not. */
+export function holdsPrivateValue(row: DatastoreRow): boolean {
+  if (!PRIVATE_KEYS.has(row.key)) return false;
+  const value = comparableValue(row);
+  return Array.isArray(value) ? value.length > 0 : value !== '' && value !== null;
+}
 
 export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
   {
@@ -116,21 +157,21 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     label: 'Built-in sources and media servers',
     description: 'Stremio add-ons, Jellyfin and Emby servers, and which built-in sources are on.',
     group: 'sources',
-    keys: ['cs3_stremio_addons', 'cs3_media_servers', 'cs3_disabled_native_providers'],
+    keys: ['cs3_stremio_addons', 'cs3_media_servers', 'cs3_playlists', 'cs3_disabled_native_providers'],
   },
   {
     id: 'sourcePrefs',
     label: 'Source preferences',
     description: 'How sources are found and ranked.',
     group: 'sources',
-    keys: ['torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode'],
+    keys: ['cs3_removed_repositories', 'torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode', 'cs3_pause_after_links', 'cs3_initial_provider_limit', 'cs3_provider_order', 'cs3_provider_mix', 'cs3_source_fallback', 'cs3_reuse_sources'],
   },
   {
     id: 'extensionPrefs',
     label: 'Extension update settings',
     description: 'When extensions check for and install updates.',
     group: 'sources',
-    keys: ['extension_update_settings'],
+    keys: ['extension_update_settings', 'extension_ignored_updates'],
   },
   {
     id: 'contentFilters',
@@ -148,16 +189,39 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
   {
     id: 'playback',
     label: 'Playback preferences',
-    description: 'Player volume, speed, languages, subtitles and which player is used.',
+    description: 'Player volume, speed, languages, subtitles, controls and which player is used.',
     group: 'settings',
-    keys: ['player_preferences', 'native_engine_policy'],
+    keys: ['native_engine_policy', 'playback_speed_enabled_key', 'default_aspect_ratio', 'default_playback_speed'],
+    prefixes: ['player_'],
+  },
+  {
+    id: 'externalPlayers',
+    label: 'Other players on this computer',
+    description: 'Where you told the app to find VLC, mpv and other players.',
+    group: 'settings',
+    keys: ['external_player_custom_paths'],
+    sameSystemOnly: true,
+  },
+  {
+    id: 'live',
+    label: 'Live TV and radio',
+    description: 'Whether it is on, and the countries and languages you chose.',
+    group: 'settings',
+    prefixes: ['live_'],
+  },
+  {
+    id: 'appUpdates',
+    label: 'App updates',
+    description: 'Stable or beta, and when updates are looked for.',
+    group: 'settings',
+    prefixes: ['app_update_'],
   },
   {
     id: 'downloadPrefs',
     label: 'Download preferences',
     description: 'Whether downloads ask before starting and what deleting one does.',
     group: 'settings',
-    keys: ['download_confirm_behavior', 'download_delete_behavior'],
+    keys: ['download_confirm_behavior', 'download_delete_behavior', 'download_concurrency'],
   },
   {
     id: 'home',
@@ -179,6 +243,13 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     description: 'DNS and connection settings.',
     group: 'settings',
     keys: ['cs3_network_settings'],
+  },
+  {
+    id: 'liveFavourites',
+    label: 'Favourite channels',
+    description: 'Channels and stations you marked as favourites.',
+    group: 'content',
+    keys: ['live_favourites'],
   },
   {
     id: 'activity',
@@ -205,11 +276,11 @@ export function categorySectionId(categoryId: string): string {
 export function classifyKey(key: string): string | 'owned' | 'excluded' {
   if (OWNED_KEYS.has(key)) return 'owned';
   if (EXCLUDED_KEYS.has(key)) return 'excluded';
-  for (const category of DATASTORE_CATEGORIES) {
-    if (category.keys?.includes(key)) return category.id;
-    if (category.prefixes?.some((prefix) => key.startsWith(prefix))) return category.id;
-  }
-  return 'other';
+  // A key named in full before one that only starts alike (`live_favourites`).
+  const named =
+    DATASTORE_CATEGORIES.find((category) => category.keys?.includes(key)) ??
+    DATASTORE_CATEGORIES.find((category) => category.prefixes?.some((prefix) => key.startsWith(prefix)));
+  return named?.id ?? 'other';
 }
 
 export function isCategoryId(id: string): boolean {
@@ -259,11 +330,18 @@ const KEY_LABELS: Record<string, string> = {
   cs3_source_profiles: 'Search profiles',
   cs3_stremio_addons: 'Stremio add-ons',
   cs3_media_servers: 'Media servers',
+  cs3_playlists: 'Channel playlists',
   cs3_disabled_native_providers: 'Built-in sources switched off',
   torrent_source_preferences: 'Torrent source preferences',
   prefetch_sources_on_detail: 'Load sources while you read',
-  cs3_provider_search_concurrency: 'Providers searched at once',
-  cs3_discovery_mode: 'Search mode',
+  cs3_provider_search_concurrency: 'Sources asked at the same time',
+  cs3_discovery_mode: 'Keep looking after the first good source',
+  cs3_pause_after_links: 'Pause when there are enough links',
+  cs3_initial_provider_limit: 'Sources asked per search',
+  cs3_provider_order: 'How to search',
+  cs3_provider_mix: 'The mix of sources asked',
+  cs3_source_fallback: 'Try other sources when one has nothing',
+  cs3_reuse_sources: 'Use links found before',
   extension_update_settings: 'Extension updates',
   cs3_adult_content_mode: 'Adult content',
   cs3_adult_content_enabled: 'Adult content (older setting)',
@@ -272,10 +350,30 @@ const KEY_LABELS: Record<string, string> = {
   cs3_content_regions_cross: 'Search other regions',
   player_preferences: 'Player preferences',
   native_engine_policy: 'Native player',
+  player_native_own_window: 'Where the high-performance player opens',
   download_confirm_behavior: 'Ask before downloading',
   download_delete_behavior: 'What deleting a download does',
   cs3_network_settings: 'Network settings',
   cs3_title_visits: 'Opened titles',
+  cs3_removed_repositories: 'Repositories you removed',
+  extension_ignored_updates: 'Extension updates you skipped',
+  home_tmdb_api_key: 'TMDB key',
+  home_custom_catalog_url: 'Your own home catalogue',
+  external_player_custom_paths: 'Player locations',
+  download_concurrency: 'Downloads at the same time',
+  live_favourites: 'Favourite channels',
+  live_beta: 'Live TV and radio',
+  live_country: 'Live TV country',
+  live_filters: 'Live TV countries and languages',
+  live_scope: 'TV, radio or both',
+  app_update_channel: 'Stable or beta updates',
+  app_update_auto_check: 'Look for app updates',
+  app_update_auto_download: 'Download app updates',
+  app_update_skipped_version: 'App version you skipped',
+  player_control_layout: 'Player buttons',
+  playback_speed_enabled_key: 'Playback speed control',
+  default_playback_speed: 'Starting speed',
+  default_aspect_ratio: 'Starting picture size',
 };
 
 /** A readable name for a key, from the table or from the key itself. */

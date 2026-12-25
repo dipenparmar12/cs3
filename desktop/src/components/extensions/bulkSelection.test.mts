@@ -59,6 +59,13 @@ function tree(): ProviderTreeRepository[] {
   ];
 }
 
+test('a repository name query keeps its installed children', () => {
+  const visible = filterTree(tree(), filter({ query: 'repo b' }));
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].repository.name, 'Repo B');
+  assert.deepEqual(visible[0].extensions.map((entry) => entry.extension.internalName), ['EmptyExt']);
+});
+
 test('select all matching takes what the search shows, nothing else', () => {
   const visible = filterTree(tree(), filter({ query: 'anime' }));
   assert.deepEqual([...selectMatching(visible)], [extKey('AnimeExt')]);

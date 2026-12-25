@@ -24,6 +24,7 @@ import {
   provenanceChain,
   sourceAddress,
   sourceHost,
+  sourceReportFile,
   toSourceCsv,
   toSourceDetails,
   toSourceText,
@@ -243,6 +244,152 @@ test('the details of one source carry the provenance a bare link cannot', () => 
   // No list ordinal and no caption: this is one row, not a list of one.
   assert.ok(!text.includes('1. '));
   assert.ok(!/^Sources/m.test(text));
+});
+
+// --- saved reports -----------------------------------------------------------
+
+test('an empty list has a header in each format, without a fabricated source', () => {
+  const csv = sourceReportFile([], 'csv');
+  const md = sourceReportFile([], 'md');
+  assert.match(csv.filename, /^cloudstream-sources-\d{4}-\d{2}-\d{2}\.csv$/);
+  assert.match(md.filename, /\.md$/);
+  assert.equal(rows(csv.text).length, 1);
+  assert.equal(md.text.split('\n').filter((line) => line.startsWith('|')).length, 2);
+});
+
+test('CSV and Markdown agree on columns, provider ancestry, release metadata and actual link state', () => {
+  const sources = [
+    source({ infoHash: 'one', isDash: true }),
+    source({ infoHash: 'two', directUrl: undefined, seeders: 0 }),
+    source({ infoHash: 'three', directUrl: undefined, seeders: 0, seedersUnknown: true }),
+  ];
+  const options = {
+    heading: 'Dune (3)',
+    provenanceFor: () => ({ provider: 'Provider A', extensionName: 'Extension B', repositoryName: 'Repo C' }),
+    sourceStates: { one: { state: 'played' }, two: { state: 'failed', verdict: 'invalid' } },
+  } as const;
+  const csv = sourceReportFile(sources, 'csv', options);
+  const md = sourceReportFile(sources, 'md', options);
+  const [head, ...body] = rows(csv.text.trimStart()).map(parseRow);
+  assert.match(md.text, /^# Dune \(3\)\n\n/);
+  assert.deepEqual(md.text.split('\n')[2].slice(2, -2).split(' | '), head);
+  assert.equal(body.length, 3);
+  for (const row of body) assert.equal(row.length, head.length);
+  const field = (name: string) => body.map((row) => row[head.indexOf(name)]);
+  assert.deepEqual(field('Link state'), ['Played', 'Link does not work', 'Unverified']);
+  assert.deepEqual(field('Seeders'), ['', '0', '']);
+  assert.deepEqual(field('Type'), ['dash', 'torrent', 'torrent']);
+  assert.equal(field('Languages')[0], 'en/hi');
+  assert.equal(field('Size')[0], '2.24 GB');
+  assert.equal(field('Resolution')[0], '1080p');
+  assert.ok(md.text.includes('Provider A | Extension B | Repo C | Gdshine'));
+});
+
+test('reports omit credentials and transport data, including links hidden in display names', () => {
+  const rows = [
+    source({
+      infoHash: 'private-id', directUrl: 'https://private.example/a?Signature=private-value',
+      directHeaders: { Cookie: 'private-cookie', Authorization: 'private-auth' },
+      title: 'ABC https://cdn.test/private-key',
+    }),
+    source({ directUrl: undefined, magnet: 'magnet:?xt=private-magnet', title: 'magnet:?tr=private-tracker' }),
+  ];
+  for (const format of ['md', 'csv'] as const) {
+    const report = sourceReportFile(rows, format, {
+      heading: 'https://account.test/private-path',
+      provenanceFor: () => ({ provider: 'Cookie: private-name' }),
+      sourceStates: { 'private-id': { state: 'failed', reason: 'private-reason' } },
+    });
+    assert.doesNotMatch(report.text, /private-|https?:|magnet:|Cookie:|Authorization:|Signature=/i);
+  }
+});
+
+test('a malicious title cannot add a row, a Markdown link or a spreadsheet formula', () => {
+  const row = source({ title: '  =SUM(2,3)\r\n| ![image](https://cdn.test/image) <b>X</b> `file`' });
+  const csv = sourceReportFile([row], 'csv');
+  const md = sourceReportFile([row], 'md');
+  assert.equal(rows(csv.text).length, 2);
+  assert.match(parseRow(rows(csv.text)[1])[1], /^'=SUM\(2,3\)/);
+  assert.equal(md.text.split('\n').filter((line) => line.startsWith('|')).length, 3);
+  assert.doesNotMatch(md.text, /!\[|<b>|https?:/);
+  assert.ok(md.text.includes('\\|'));
+  assert.ok(md.text.includes('&lt;b&gt;'));
+});
+
+test('clipboard CSV masks credentials and neutralises formulas in provider names', () => {
+  const data = toSourceCsv([source({
+    directHeaders: { Cookie: 'private-cookie', Authorization: 'private-auth' },
+    directUrl: 'https://example.test/file?token=private-token',
+    providerName: '@cmd',
+  })]);
+  assert.doesNotMatch(data, /private-/);
+  assert.equal(parseRow(rows(data)[1])[SOURCE_EXPORT_COLUMNS.indexOf('Provider')], "'@cmd");
+});
+
+test('comprehensive Markdown report includes current media, playing source, providers and retrievable stream info with secrets redacted', () => {
+  const s1 = source({
+    infoHash: 'hash-playing',
+    title: 'Dune Part Two 2024 1080p WEB-DL',
+    directUrl: 'https://cdn.example/video.m3u8?token=secret-tok',
+    directHeaders: { Referer: 'https://ref.example/', Cookie: 'secret-cookie' },
+    providerName: 'Hindmoviez',
+  });
+  const s2 = source({
+    infoHash: 'hash-alt',
+    title: 'Dune Part Two 2024 2160p Remux',
+    directUrl: undefined,
+    magnet: 'magnet:?xt=urn:btih:0123456789abcdef',
+    providerName: 'Torrentio',
+    indexerName: 'Torrentio',
+    seeders: 120,
+  });
+
+  const md = sourceReportFile([s1, s2], 'md', {
+    provenanceFor: (s) =>
+      s.infoHash === 'hash-playing'
+        ? { provider: 'Hindmoviez', extensionName: 'Phisher', repositoryName: 'phisher98' }
+        : { provider: 'Torrentio' },
+    sourceStates: { 'hash-playing': { state: 'played' } },
+    mediaContext: {
+      title: 'Dune: Part Two',
+      year: 2024,
+      mediaType: 'Movie',
+      imdbId: 'tt15239678',
+      mediaUrl: 'cs3ext://Hindmoviez/dune-part-two',
+      provider: 'Hindmoviez',
+      extensionName: 'Phisher',
+      repositoryName: 'phisher98',
+      activeInfoHash: 'hash-playing',
+      positionSeconds: 185,
+      durationSeconds: 9960,
+      engine: 'native (mpv)',
+      strategy: 'NATIVE_MPV',
+      container: 'hls',
+      videoCodec: 'hevc 10-bit',
+      videoResolution: '1920x1080',
+      videoHdr: true,
+      audioTracks: ['eac3/6ch:en', 'aac/2ch:hi'],
+      subtitleCount: 3,
+      searchSummary: '12 of 40 providers checked',
+    },
+  });
+
+  assert.match(md.filename, /^cloudstream-dune-part-two-\d{4}-\d{2}-\d{2}\.md$/);
+  assert.ok(md.text.includes('## Current Media'));
+  assert.ok(md.text.includes('tt15239678'));
+  assert.ok(md.text.includes('cs3ext://Hindmoviez/dune-part-two'));
+  assert.ok(md.text.includes('native (mpv)'));
+  assert.ok(md.text.includes('NATIVE_MPV'));
+  assert.ok(md.text.includes('3:05 / 2:46:00'));
+  assert.ok(md.text.includes('## Currently Playing Source'));
+  assert.ok(md.text.includes('phisher98 ▸ Phisher ▸ Hindmoviez'));
+  assert.ok(md.text.includes('## Providers (2)'));
+  assert.ok(md.text.includes('## All Available Sources (2)'));
+  assert.ok(md.text.includes('hash-playing'));
+  assert.ok(md.text.includes('magnet:?xt=urn:btih:0123456789abcdef'));
+  assert.ok(md.text.includes('Referer: https://ref.example/'));
+  // Credentials must remain scrubbed even in the comprehensive Markdown report.
+  assert.doesNotMatch(md.text, /secret-tok|secret-cookie/);
 });
 
 // --- runner -----------------------------------------------------------------

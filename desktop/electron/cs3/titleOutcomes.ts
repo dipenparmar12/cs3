@@ -28,7 +28,7 @@ export type { TitleOutcomeKind };
 const KEY = 'cs3_title_outcomes';
 
 /** Enough to cover a few weeks of browsing without unbounded growth. */
-const MAX_ENTRIES = 400;
+export const MAX_ENTRIES = 400;
 
 export interface TitleOutcome {
   url: string;

@@ -1,5 +1,6 @@
 import { etaSeconds, smoothSpeed } from './download/progressSmoothing.ts';
 import { AttemptTokens } from './download/attemptTokens.ts';
+import { CompletedMedia } from './media/completedMedia.ts';
 import fs from 'fs';
 import path from 'path';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
@@ -11,8 +12,14 @@ import {
   variantFromTask,
 } from '../src/utils/downloadIdentity.ts';
 import { formatInfoFileSize } from '../src/utils/format.ts';
+import { keptResolution } from '../src/utils/sourceQuality.ts';
 import { historyEventForTask } from '../src/utils/historyEvent.ts';
 import type { DatastoreManager } from './datastore';
+import {
+  clampConcurrency,
+  DEFAULT_DOWNLOAD_CONCURRENCY,
+  DOWNLOAD_CONCURRENCY_KEY,
+} from './download/concurrency.ts';
 import type { Aria2Engine } from './aria2Engine';
 import { MediaDownloadResolver } from './mediaDownloadResolver';
 import { YtDlpEngine } from './ytdlpEngine';
@@ -55,12 +62,6 @@ const log = scopedLogger('download');
  * and reports progress the same way.
  */
 
-/**
- * Transfers running at once. A season batch queues dozens of episodes; starting
- * them all would open dozens of swarms and split the bandwidth so finely that
- * nothing finishes.
- */
-const MAX_CONCURRENT_DOWNLOADS = 3;
 
 /**
  * Progress alone is written to disk at most this often (AUDIT-0020). Every
@@ -87,6 +88,7 @@ export class DownloadService {
   private subtitleFetcher: ((url: string) => Promise<string>) | null = null;
   private fileCheck?: Promise<void>;
   private queue: Map<string, DownloadTask> = new Map();
+  public readonly completedMedia = new CompletedMedia(this.queue);
   private gidToTaskId: Map<string, string> = new Map();
   /** taskId → infoHash, for downloads served by the torrent engine. */
   private torrentTasks: Map<string, string> = new Map();
@@ -135,7 +137,33 @@ export class DownloadService {
     this.datastore = datastore;
     this.aria2 = aria2;
     this.resolver = new MediaDownloadResolver(aria2);
+    this.maxConcurrent = clampConcurrency(
+      datastore.getInt(DOWNLOAD_CONCURRENCY_KEY, DEFAULT_DOWNLOAD_CONCURRENCY, true)
+    );
     this.loadQueueFromStorage();
+  }
+
+  /**
+   * Transfers running at once (Downloads at once, 1 to 6, default 3). A season
+   * batch queues dozens of episodes; starting them all would open dozens of
+   * swarms and split the bandwidth so finely that nothing finishes.
+   */
+  private maxConcurrent: number;
+
+  public getMaxConcurrent(): number {
+    return this.maxConcurrent;
+  }
+
+  /**
+   * Raising the limit starts waiting tasks at once. Lowering it stops nothing:
+   * transfers already running finish, and no new one starts until the count
+   * is under the new limit.
+   */
+  public setMaxConcurrent(value: number): number {
+    this.maxConcurrent = clampConcurrency(value);
+    this.datastore.setInt(DOWNLOAD_CONCURRENCY_KEY, this.maxConcurrent, true);
+    this.pump();
+    return this.maxConcurrent;
   }
 
   public setContentService(contentService: ContentService): void {
@@ -188,6 +216,7 @@ export class DownloadService {
        * orphan the `.part` file beside it and lose the bytes already fetched.
        */
       if (!task.variantKey) task.variantKey = downloadVariantKey(variantFromTask(task));
+      task.resolution = keptResolution(task.resolution, task.link?.name);
       this.queue.set(task.id, task);
     }
   }
@@ -370,7 +399,7 @@ export class DownloadService {
 
   /** Promotes queued tasks into running ones while there is capacity. */
   private pump(): void {
-    let free = MAX_CONCURRENT_DOWNLOADS - this.activeCount();
+    let free = this.maxConcurrent - this.activeCount();
     if (free <= 0) return;
 
     for (const task of this.queue.values()) {
@@ -751,8 +780,10 @@ export class DownloadService {
 
     const expected = reportedBytes || task.totalBytes || 0;
     let actual = 0;
+    let fileStat: fs.Stats;
     try {
-      actual = fs.statSync(task.targetFilePath).size;
+      fileStat = fs.statSync(task.targetFilePath);
+      actual = fileStat.size;
     } catch {
       /**
        * Torrent downloads are the exception worth naming: the engine owns the
@@ -811,6 +842,9 @@ export class DownloadService {
     }
 
     task.state = DownloadState.Completed;
+    if (process.env.CS3_MEDIA_COMPATIBILITY === '1' && !DownloadService.isSegmented(task)) {
+      this.completedMedia.remember(task, fileStat, reportedBytes);
+    }
     task.totalBytes = actual || expected || task.totalBytes;
     task.bytesDownloaded = task.totalBytes;
     task.downloadSpeed = 0;
@@ -1244,6 +1278,8 @@ export class DownloadService {
             mediaUrl: task.mediaUrl,
             season: task.seasonNumber,
             episode: task.episodeNumber,
+            // Only the release on disk will do, however many other links there are.
+            pauseAfter: 0,
           },
           undefined,
           { bypassCache: true }
@@ -1287,6 +1323,7 @@ export class DownloadService {
 
           // 3. Update task link & headers
           task.link.url = matched.directUrl;
+          if (matched.drm || matched.playlist?.length || matched.isDash || matched.isM3u8) task.skipMediaRecovery = true;
           if (matched.directHeaders) {
             task.headers = { ...task.headers, ...matched.directHeaders };
           }

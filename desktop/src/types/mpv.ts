@@ -8,6 +8,49 @@
  * uses, and for the same reason: the thing that knows the state is not the thing
  * drawing the controls.
  */
+import type { DrmConfiguration, MediaTransport } from './media.ts';
+
+export interface MpvChapter {
+  index: number;
+  title: string;
+  timeSeconds: number;
+}
+
+export interface MpvExternalAudioTrack {
+  url: string;
+  title?: string;
+  language?: string;
+}
+
+export type MpvHdrMode = 'auto' | 'tonemap' | 'passthrough';
+export type MpvHwdecMode = 'auto-safe' | 'auto-copy-safe' | 'no';
+export type MpvAudioChannels = 'auto-safe' | 'stereo';
+export type MpvAudioPassthrough = 'off' | 'standard' | 'hd';
+export type MpvDeinterlaceMode = 'auto' | 'yes' | 'no';
+export type MpvReplayGainMode = 'no' | 'track' | 'album';
+
+/** How much work goes into drawing each frame. `auto` starts careful and goes light once frames are dropped. */
+export type MpvDrawingMode = 'auto' | 'light' | 'best';
+
+export interface PictureAndSoundSettings {
+  drawing: MpvDrawingMode;
+  hdrMode: MpvHdrMode;
+  hwdec: MpvHwdecMode;
+  audioChannels: MpvAudioChannels;
+  audioPassthrough: MpvAudioPassthrough;
+  deinterlace: MpvDeinterlaceMode;
+  replayGain: MpvReplayGainMode;
+}
+
+export const DEFAULT_PICTURE_AND_SOUND: Readonly<PictureAndSoundSettings> = {
+  drawing: 'auto',
+  hdrMode: 'auto',
+  hwdec: 'auto-safe',
+  audioChannels: 'auto-safe',
+  audioPassthrough: 'off',
+  deinterlace: 'auto',
+  replayGain: 'no',
+};
 
 /** One audio or subtitle track as mpv reports it. */
 export interface MpvTrack {
@@ -55,6 +98,10 @@ export interface MpvSnapshot {
    * how the buffer bar came to show the old span after a seek back.
    */
   bufferedRanges: Array<{ start: number; end: number }>;
+  /** Bytes currently held in mpv's demuxer cache (`fw-bytes` / `total-bytes`). */
+  cachedBytes?: number;
+  /** Current network receive rate reported by mpv (`cache-speed`, bytes/sec). */
+  cacheSpeedBytes?: number;
 
   paused: boolean;
   volume: number;
@@ -79,6 +126,8 @@ export interface MpvSnapshot {
   hardwareDecoder: string;
   frameRate: number;
   droppedFrames: number;
+  /** Frames are still being dropped with the lightest drawing: the film is too much for this computer. */
+  fallingBehind?: boolean;
 
   videoTracks: MpvTrack[];
   selectedVideoId: number | null;
@@ -86,6 +135,11 @@ export interface MpvSnapshot {
   subtitleTracks: MpvTrack[];
   selectedAudioId: number | null;
   selectedSubtitleId: number | null;
+
+  /** Container chapters (MKV, MP4/M4B, Opus) ordered by timestamp. */
+  chapters?: MpvChapter[];
+  /** Live radio ICY stream title (`Artist - Song`) when broadcast by Icecast/SHOUTcast. */
+  streamTitle?: string;
 
   error: string | null;
   startupLatencyMs: number;
@@ -121,8 +175,12 @@ export interface MpvOpenRequest {
    * `audioTrackId` names one; a file without it keeps its own default.
    */
   audioLanguage?: string;
+  /** Separate audio files (`ExtractorLink.audioTracks`), already proxied. */
+  externalAudioTracks?: MpvExternalAudioTrack[];
   subtitleUrl?: string;
   embed?: boolean;
+  /** Set for a `PROTECTED` stream: opened by the protected player instead of mpv. */
+  protection?: { drm: DrmConfiguration; transport: MediaTransport };
 }
 
 export const MPV_OVERLAY_FRAME = 'cs3-mpv-overlay';

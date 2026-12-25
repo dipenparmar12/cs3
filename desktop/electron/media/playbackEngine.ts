@@ -2,6 +2,7 @@ import type {
   AudioStreamMetadata,
   EmbeddedSubtitleTrack,
   HostEncodeCapability,
+  MediaMetadata,
   MediaTransport,
   NativeEngineCapability,
   PlaybackDiagnosticEvent,
@@ -15,18 +16,34 @@ import type {
 import type { MediaProxy } from '../mediaProxy';
 import type { MediaTranscoder } from '../mediaTranscoder';
 import {
+  decryptableClearKeys,
   blindFallbackPlan,
+  audioFilePlan,
   decideStrategy,
   requiresEmeDecryption,
   isTextSubtitle,
   planForAudioTrack,
 } from './decisionEngine.ts';
-import { MediaInspector, drmRequiresEme, transportFromUrl } from './mediaInspector.ts';
+import {
+  MediaInspector, drmRequiresEme, transportFromUrl, parseDashManifest, parseHlsManifest,
+  detectDrm, type InspectionResult,
+} from './mediaInspector.ts';
 import { SourceLease, type ResolvedSource } from './sourceLease.ts';
+import { completedContainer, fileRevision, recoveryReason, type DownloadSource, type Receipt } from './completedMedia.ts';
 import { drmFromProvider } from '../cs3/providerLinks.ts';
 import { describeError } from '../../src/utils/errors.ts';
-import type { InspectionStore } from './inspectionStore.ts';
+import { pictureReplaced } from '../../src/utils/mediaSanity.ts';
+import { inspectionKey, type InspectionStore } from './inspectionStore.ts';
+import { recoveryKey } from './recoveryHistory.ts';
+import { statSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { SharedDiscovery } from '../sharedDiscovery.ts';
+import { isPrivateSession } from '../cs3/privacyMode.ts';
+import { currentProfileId } from '../profiles/profileContext.ts';
 import { scopedLogger } from '../logging/logger.ts';
+import { redactUrl } from '../logging/redact.ts';
+import { isNetworkStream } from './networkStream.ts';
+import { refusedInProbe } from './responseEvidence.ts';
 import {
   PlaybackTelemetryStore,
   sessionTelemetry,
@@ -95,17 +112,27 @@ export interface PlaybackEngineDeps {
    * bare, and a missing store costs a probe rather than correctness.
    */
   inspections?: InspectionStore;
-  fetchText: (url: string, bytes: number) => Promise<string | null>;
+  providerRevision?: (provider: string) => string;
+  /** Developer opt-in until the compatibility fixtures and rollout gates pass. */
+  compatibility?: boolean;
+  completedDownload?: (source: DownloadSource) => Receipt | undefined;
+  fetchText: (url: string, bytes: number, signal?: AbortSignal) => Promise<string | null>;
   /**
    * The first bytes of a URL as bytes, for reading an HLS segment's program
    * table (`media/tsProgram.ts`). Optional: without it a playlist's audio is
    * what its manifest declares.
    */
-  fetchBytes?: (url: string, bytes: number) => Promise<Uint8Array | null>;
+  fetchBytes?: (url: string, bytes: number, signal?: AbortSignal) => Promise<Uint8Array | null>;
   /** Asks the source itself why it could not be read. See `main.ts`. */
-  describeUnreadable: (url: string) => Promise<ProbeFailure>;
+  describeUnreadable: (url: string, signal?: AbortSignal) => Promise<ProbeFailure>;
   /** Stamped on every telemetry record; `app.getVersion()` in `main.ts`. */
   appVersion?: string;
+  /**
+   * Whether this computer can play Widevine and PlayReady, and if not, why, in
+   * a sentence for the viewer. Without it such a stream goes to the page's own
+   * EME, which has no module for either in stock Electron.
+   */
+  protectedPlayer?: (system: 'widevine' | 'playready') => Promise<{ ok: true } | { ok: false; error: string }>;
   /**
    * How to ask the provider for a fresh copy of an expired link, when one
    * produced it (`ContentService.linkResolver`). Without it a lease never
@@ -124,9 +151,45 @@ export interface PlaybackEngineDeps {
   };
 }
 
+/** SharedDiscovery owns the physical work. A withdrawn subscriber can stop
+ * waiting immediately even when a second subscriber still needs the result. */
+function waitForProbe<T>(result: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return result;
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    if (signal.aborted) cancel();
+    void result.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
+  });
+}
+
+/**
+ * What a forced pass does, and what it took the place of.
+ *
+ * The explanation inspection wrote stayed behind when the player refused the first
+ * plan, so the log read "FULL_TRANSCODE: Repackaged without re-encoding", and the
+ * fact worth having, that a first plan was tried and refused, was nowhere.
+ */
+function insteadOf(
+  now: string,
+  before: SourceCapabilityModel,
+  strategy: SourceCapabilityModel['requiredStrategy']
+): string {
+  return before.requiredStrategy === strategy
+    ? before.explanation
+    : `${now} in place of ${before.requiredStrategy}, which was: ${before.explanation}`;
+}
+
 export class PlaybackEngine {
   private capabilities: RendererCapabilities | null = null;
   private cache = new Map<string, CachedCapability>();
+  private pending = new SharedDiscovery<SourceCapabilityModel, never>();
+  /** An explicit refresh may supersede an in-flight cached read. Only the
+   * latest owner may publish to the measurement and decision caches. */
+  private measurementOwners = new Map<string, AbortSignal>();
+  private localProbes = new SharedDiscovery<{ url: string; metadata: MediaMetadata } | null, never>();
+  private localSlots = new Map<string, Receipt>();
+  private compatibility: boolean;
   private inspector: MediaInspector;
   private host: HostEncodeCapability | null = null;
   /** Ring buffer of playback telemetry; see `PlaybackDiagnosticEvent`. */
@@ -157,9 +220,10 @@ export class PlaybackEngine {
 
   constructor(deps: PlaybackEngineDeps) {
     this.deps = deps;
+    this.compatibility = deps.compatibility ?? process.env.CS3_MEDIA_COMPATIBILITY === '1';
     this.inspector = new MediaInspector(
       () => deps.transcoder.resolveFfprobe(),
-      (url) => deps.fetchText(url, MANIFEST_SNIFF_BYTES),
+      (url, signal, bytes = MANIFEST_SNIFF_BYTES) => deps.fetchText(url, bytes, signal),
       deps.fetchBytes ?? null
     );
   }
@@ -211,6 +275,7 @@ export class PlaybackEngine {
 
   /** The renderer's measurements for a session, which also end it. */
   public reportPlayback(telemetryId: string, report: PlaybackRuntimeReport): void {
+    this.deps.inspections?.recoveries?.report(telemetryId, report);
     const open = this.openTelemetry.get(telemetryId);
     if (open) {
       this.openTelemetry.delete(telemetryId);
@@ -252,9 +317,11 @@ export class PlaybackEngine {
   public async inspect(
     request: Pick<
       PlaybackStreamRequest,
-      'url' | 'headers' | 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'provider' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'
-    >
+      'url' | 'headers' | 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'provider' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine' | 'hasExternalAudio'
+    >,
+    signal?: AbortSignal,
   ): Promise<SourceCapabilityModel> {
+    signal?.throwIfAborted();
     /**
      * A stream this process is already producing is not measured again.
      *
@@ -285,19 +352,6 @@ export class PlaybackEngine {
       ...(targetRoute?.headers ?? {}),
       ...(request.headers ?? {}),
     };
-    const isYt = /googlevideo\.com|youtube\.com|youtu\.be/i.test(originUrl);
-    const lease = new SourceLease({
-      initialSource: {
-        url: originUrl,
-        headers: effectiveHeaders,
-        provider: request.provider,
-      },
-      resolve: this.deps.refreshResolver?.(originUrl),
-    });
-    const resolvedUrl = await this.deps.proxy.wrapLease(lease, {
-      boundedRanges: request.isDash || isYt,
-    });
-
     /*
      * The model holds a *verdict*, and the verdict depends on what was asked as
      * well as on the file. Keyed on the URL alone, the Hindi request for an HLS
@@ -305,34 +359,68 @@ export class PlaybackEngine {
      * with the English verdict — `HLS_NATIVE`, which plays only the first —
      * so picking Hindi reattached the same English stream (measured, 2 ms).
      */
-    const cacheKey = [
-      originUrl,
-      JSON.stringify(effectiveHeaders),
+    if (isNetworkStream(originUrl)) {
+      const ready = this.deps.nativeEngine().available;
+      return {
+        ...this.unmeasured(originUrl, 'progressive', 'A broadcast address, opened by the native engine (mpv).'),
+        supportsRangeRequests: false,
+        directPlayable: false,
+        requiredStrategy: 'NATIVE_MPV',
+        failure: ready ? null : { dead: true, reason: 'This address needs mpv. Install it from Settings → Help.' },
+      };
+    }
+    const privateSession = isPrivateSession();
+    const measurementKey = inspectionKey(originUrl, effectiveHeaders, !!request.isM3u8, !!request.isDash, this.compatibility);
+    const cacheKey = JSON.stringify([
+      measurementKey ?? [currentProfileId(), originUrl, effectiveHeaders, request.isM3u8, request.isDash],
       request.preferredAudioLanguage ?? '',
       request.preferredAudioIndex ?? '',
       request.avoidNativeEngine ? 'in-app' : '',
-    ].join(' ');
+      request.hasExternalAudio ? 'ext-audio' : '',
+    ]);
 
-    if (!request.refresh) {
+    const measure = async (owner?: AbortSignal, current = () => true) => {
+      const lease = new SourceLease({
+        initialSource: { url: originUrl, headers: effectiveHeaders, provider: request.provider },
+        resolve: this.deps.refreshResolver?.(originUrl),
+      });
+      const resolvedUrl = await this.deps.proxy.wrapLease(lease, {
+        boundedRanges: request.isDash || /googlevideo\.com|youtube\.com|youtu\.be/i.test(originUrl),
+      });
+      owner?.throwIfAborted();
+      return this.measure(resolvedUrl, originUrl, request, privateSession === isPrivateSession() ? measurementKey : null, owner, current);
+    };
+
+    // DRM declarations and keys belong to the current interaction alone.
+    // Private measurements use the store's volatile cache, cleared on exit.
+    if (request.drm || privateSession) return waitForProbe(measure(signal), signal);
+
+    if (request.refresh) {
+      this.cache.delete(cacheKey);
+    } else {
       const hit = this.cache.get(cacheKey);
       if (hit && Date.now() - hit.at < CAPABILITY_TTL_MS) return hit.model;
     }
 
-    const model = await this.measure(resolvedUrl, originUrl, {
-      ...request,
-      headers: effectiveHeaders,
-    });
-
-    // Not remembered when the languages could not be read: asking again, a
-    // moment later, is how a slow first answer gets corrected.
-    if (model.languagesUnverified) return model;
-
-    if (this.cache.size >= MAX_CACHED_CAPABILITIES) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest !== undefined) this.cache.delete(oldest);
-    }
-    this.cache.set(cacheKey, { model, at: Date.now() });
-    return model;
+    const result = this.pending.run(cacheKey, request.refresh ? 'fresh' : 'normal',
+      tag => !request.refresh || tag === 'fresh', async (_, owner) => {
+        this.measurementOwners.set(cacheKey, owner);
+        const current = () => this.measurementOwners.get(cacheKey) === owner;
+        try {
+          const model = await measure(owner, current);
+          owner.throwIfAborted();
+          if (!current() || pictureReplaced(model.metadata) || model.languagesUnverified || model.failure || model.requiresEmeDecryption || isPrivateSession()) return model;
+          if (this.cache.size >= MAX_CACHED_CAPABILITIES) {
+            const oldest = this.cache.keys().next().value;
+            if (oldest !== undefined) this.cache.delete(oldest);
+          }
+          this.cache.set(cacheKey, { model, at: Date.now() });
+          return model;
+        } finally {
+          if (current()) this.measurementOwners.delete(cacheKey);
+        }
+      }, { signal });
+    return waitForProbe(result, signal);
   }
 
   /**
@@ -340,7 +428,8 @@ export class PlaybackEngine {
    */
   public async inspectMultiple(
     requests: Array<Pick<PlaybackStreamRequest, 'url' | 'headers' | 'isM3u8' | 'isDash' | 'drm' | 'refresh'>>,
-    concurrency = 4
+    concurrency = 4,
+    signal?: AbortSignal,
   ): Promise<SourceCapabilityModel[]> {
     if (requests.length === 0) return [];
     const results: SourceCapabilityModel[] = new Array(requests.length);
@@ -348,10 +437,12 @@ export class PlaybackEngine {
 
     const worker = async () => {
       while (cursor < requests.length) {
+        signal?.throwIfAborted();
         const i = cursor++;
         try {
-          results[i] = await this.inspect(requests[i]);
+          results[i] = await this.inspect(requests[i], signal);
         } catch (error) {
+          signal?.throwIfAborted();
           // Fallback model on unexpected inspection throw
           results[i] = this.unmeasured(
             requests[i].url,
@@ -362,41 +453,59 @@ export class PlaybackEngine {
       }
     };
 
-    const workerCount = Math.min(Math.max(1, concurrency), requests.length);
+    const workerCount = Math.min(Math.max(1, Math.floor(concurrency) || 1), requests.length, 8);
     const workers = Array.from({ length: workerCount }, () => worker());
     await Promise.all(workers);
     return results;
   }
 
-  /**
-   * Inspects a stream with exponential backoff retry for transient network/probe hiccups.
-   */
-  private async inspectWithRetry(resolvedUrl: string, isM3u8?: boolean): Promise<any> {
-    const MAX_RETRIES = 2;
-    let lastResult = await this.inspector.inspect(resolvedUrl, isM3u8);
-    if (lastResult.metadata) return lastResult;
-
-    // Retry only on timeouts or transient network glitches
-    const isRetryable =
-      lastResult.timedOut ||
-      Boolean(lastResult.error && /timeout|ECONNRESET|ETIMEDOUT|socket hang up/i.test(lastResult.error));
-    if (!isRetryable) return lastResult;
-
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
-      const retryResult = await this.inspector.inspect(resolvedUrl, isM3u8);
-      if (retryResult.metadata) return retryResult;
-      lastResult = retryResult;
+  private async inspectWithRetry(url: string, isM3u8: boolean, isDash: boolean, signal?: AbortSignal): Promise<InspectionResult> {
+    for (let attempt = 0; ; attempt++) {
+      const inspect = (target: string) => this.inspector.inspect(target, isM3u8, isDash, signal);
+      const result = this.compatibility && !isM3u8 && !isDash
+        ? await this.inspectOpaque(url, inspect)
+        : await inspect(url);
+      const transient = result.timedOut || /timeout|ECONNRESET|ETIMEDOUT|socket hang up/i.test(result.error ?? '');
+      if (result.metadata || result.failure || !transient || attempt === 2) return result;
+      await delay(300 * (attempt + 1), undefined, { signal });
     }
-    return lastResult;
+  }
+
+  /** Reuse ffprobe's response. A recovered playlist rejoins the ordinary decision engine. */
+  private async inspectOpaque(url: string, inspect: (target: string) => Promise<InspectionResult>): Promise<InspectionResult> {
+    const { result, evidence } = await this.deps.proxy.observeProbe(url, inspect);
+    if (evidence) {
+      if ('failure' in evidence) return { ...result, metadata: null, failure: evidence.failure, error: undefined };
+      const { transport, manifest } = evidence;
+      const metadata = transport === 'hls' ? parseHlsManifest(manifest) : parseDashManifest(manifest);
+      return {
+        ...result, transport, metadata, drm: detectDrm(manifest, transport),
+        inspectionStrategy: transport === 'hls' ? 'manifest-hls' : 'manifest-dash',
+        recovered: true, probeIncomplete: !metadata, probeBytesTransferred: Buffer.byteLength(manifest),
+        error: undefined, timedOut: false,
+      };
+    }
+    const meta = result.metadata;
+    if (meta && !meta.video && !meta.audio.length && /^(?:image2|jpeg_pipe|png_pipe|mjpeg)/.test(meta.formatName)) {
+      return {
+        ...result, metadata: null,
+        failure: { kind: 'image', dead: true, reason: 'This source returned a still image. Try another source.' },
+      };
+    }
+    return result;
   }
 
   private async measure(
     resolvedUrl: string,
     originUrl: string,
-    request: Pick<PlaybackStreamRequest, 'isM3u8' | 'isDash' | 'drm' | 'headers' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'>
+    request: Pick<PlaybackStreamRequest, 'isM3u8' | 'isDash' | 'drm' | 'refresh' | 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine'>,
+    measurementKey: string | null,
+    signal?: AbortSignal,
+    current = () => true,
   ): Promise<SourceCapabilityModel> {
+    const privateSession = isPrivateSession();
     const host = await this.hostCapability();
+    signal?.throwIfAborted();
     const { isM3u8 } = request;
 
     /**
@@ -414,6 +523,19 @@ export class PlaybackEngine {
       const transport = request.isDash
         ? 'dash'
         : transportFromUrl(originUrl, isM3u8);
+      /*
+       * A film whose key we hold is measured all the same. The names ffprobe
+       * reads from an encrypted file are right, only the pictures are not, and
+       * without them the plan had no sound track to keep: an encrypted MP4 the
+       * browser plays by itself was converted, in silence.
+       */
+      if (transport === 'progressive' && decryptableClearKeys(declaredDrm) && this.deps.transcoder.isAvailable()) {
+        const { metadata, latencyMs } = await this.inspectWithRetry(resolvedUrl, false, false, signal);
+        signal?.throwIfAborted();
+        if (metadata) {
+          return this.measuredCapability(resolvedUrl, { transport, drm: declaredDrm, metadata, latencyMs, segmentsUnread: false }, host, request);
+        }
+      }
       const decision = decideStrategy(
         { formatName: transport, video: null, audio: [], subtitles: [] },
         transport,
@@ -448,7 +570,7 @@ export class PlaybackEngine {
        */
       return this.unmeasured(
         resolvedUrl,
-        transportFromUrl(originUrl, isM3u8),
+        transportFromUrl(originUrl, isM3u8, request.isDash),
         'Media components are not installed, so this stream could not be inspected. ' +
           'Install them in Settings to play Matroska, HEVC and Dolby audio sources.'
       );
@@ -462,17 +584,26 @@ export class PlaybackEngine {
      * below from this machine's current capabilities — only the ffprobe round
      * trip is skipped, which is the 1.6-second part.
      */
-    const remembered = this.deps.inspections?.read(originUrl);
+    // The proxied loopback URL (`/stream/<hex>`) strips the origin's `.mpd` /
+    // `.m3u8` path, so derive the manifest hints from `originUrl` before probing.
+    const originTransport = transportFromUrl(originUrl, isM3u8, request.isDash);
+    const hintM3u8 = Boolean(isM3u8 || originTransport === 'hls');
+    const hintDash = Boolean(request.isDash || originTransport === 'dash');
+    const store = measurementKey && privateSession === isPrivateSession() ? this.deps.inspections : undefined;
+    if (request.refresh && measurementKey) store?.invalidate(measurementKey);
+    const remembered = measurementKey ? store?.read(measurementKey) : null;
     const inspection = remembered
-      ? { ...remembered, error: undefined, timedOut: false, latencyMs: 0 }
-      : await this.inspectWithRetry(resolvedUrl, isM3u8);
+      ? { ...remembered, error: undefined, latencyMs: 0, segmentsUnread: false, failure: undefined, recovered: false }
+      : await this.inspectWithRetry(resolvedUrl, hintM3u8, hintDash, signal);
+    signal?.throwIfAborted();
 
     // A playlist whose segments could not be read is a guess, not a measurement
     // (see `InspectionResult.segmentsUnread`); keeping it would answer "one
-    // language" for this source on every later prepare.
-    if (!remembered && inspection.metadata && !inspection.segmentsUnread) {
-      this.deps.inspections?.write(
-        originUrl,
+    // language" for this source on every later prepare. A notice passes, too.
+    if (!pictureReplaced(inspection.metadata) && current() && !remembered && !inspection.recovered && measurementKey && inspection.metadata &&
+        !inspection.segmentsUnread && privateSession === isPrivateSession()) {
+      store?.write(
+        measurementKey,
         inspection.metadata,
         inspection.transport,
         inspection.drm
@@ -516,11 +647,13 @@ export class PlaybackEngine {
        * HTTP request answers it: a reported failure turned out to be a plain 404
        * while the message on screen was still speculating about codecs.
        */
-      const failure = await this.deps.describeUnreadable(resolvedUrl);
+      const failure = inspection.failure ?? refusedInProbe(inspection.error) ??
+        await this.deps.describeUnreadable(resolvedUrl, signal);
+      signal?.throwIfAborted();
       this.deps.diagnostics.record({
         level: 'error',
         stage: 'playback',
-        url: originUrl,
+        url: redactUrl(originUrl),
         message: failure.reason,
         detail: [inspection.error, failure.status ? `HTTP ${failure.status}` : undefined]
           .filter(Boolean)
@@ -557,33 +690,148 @@ export class PlaybackEngine {
       };
     }
 
-    const decision = decideStrategy(
-      inspection.metadata,
+    return this.measuredCapability(resolvedUrl, { ...inspection, metadata: inspection.metadata }, host, request);
+  }
+
+  private measuredCapability(
+    resolvedUrl: string,
+    inspection: Pick<InspectionResult, 'transport' | 'drm' | 'latencyMs' | 'segmentsUnread'> & { metadata: MediaMetadata },
+    host: HostEncodeCapability,
+    request: Pick<PlaybackStreamRequest, 'preferredAudioLanguage' | 'preferredAudioIndex' | 'avoidNativeEngine' | 'hasExternalAudio'>,
+  ): SourceCapabilityModel {
+    const measured = inspection.metadata;
+    const audioOnly = this.compatibility && inspection.transport === 'progressive' &&
+      inspection.drm.type === 'none' && !measured.video && measured.audio.length > 0 &&
+      /^(mov|mp4|matroska|webm|ogg|flac|mp3|wav|aac|ac3|eac3|aiff|ape|dts)(,|$)/.test(measured.formatName);
+    const metadata = audioOnly ? { ...measured, audioOnly: true } : measured;
+    const native = request.avoidNativeEngine ? undefined : this.deps.nativeEngine();
+    const baseDecision = decideStrategy(
+      metadata,
       inspection.transport,
       this.capabilities,
       host,
       inspection.drm,
-      this.deps.nativeEngine(),
+      native,
       request.preferredAudioLanguage,
       request.preferredAudioIndex
     );
+    // Separate external audio tracks (`ExtractorLink.audioTracks`) cannot stay A/V-synced on a single HTML5 <video>.
+    const decision =
+      request.hasExternalAudio &&
+      native?.available &&
+      native.policy !== 'off' &&
+      !drmRequiresEme(inspection.drm) &&
+      baseDecision.strategy !== 'NATIVE_MPV'
+        ? {
+            directPlayable: false,
+            strategy: 'NATIVE_MPV' as const,
+            plan: {
+              videoAction: 'none' as const,
+              audioAction: 'none' as const,
+              selectedAudioIndex: baseDecision.plan.selectedAudioIndex,
+              containerAction: 'passthrough' as const,
+              subtitleAction: 'ignore' as const,
+            },
+            explanation:
+              'Played by the native engine (mpv) to synchronize the external audio tracks supplied by the provider.',
+          }
+        : baseDecision;
+    if (audioOnly && decision.directPlayable) this.deps.proxy.identifyLocalAudio(resolvedUrl, metadata.formatName);
 
     return {
       resolvedUrl,
       transport: inspection.transport,
-      supportsRangeRequests: inspection.transport === 'progressive',
+      supportsRangeRequests: inspection.transport === 'progressive' && this.deps.proxy.rangeSupportFor(resolvedUrl) !== 'no',
       inspectionStatus: 'inspected',
-      metadata: inspection.metadata,
+      metadata,
       failure: null,
       directPlayable: decision.directPlayable,
       requiredStrategy: decision.strategy,
       transformationPlan: decision.plan,
       drm: inspection.drm,
-      requiresEmeDecryption: requiresEme,
+      requiresEmeDecryption: drmRequiresEme(inspection.drm),
       explanation: decision.explanation,
       probeLatencyMs: inspection.latencyMs,
       ...(inspection.segmentsUnread ? { languagesUnverified: true } : {}),
     };
+  }
+
+  /** Share the physical probe, never a viewer's audio or playback decision.
+   * Busy origins yield to the existing source ladder instead of queuing more work. */
+  private inspectDownload(origin: string, receipt: Receipt, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const slot = this.localSlots.get(origin);
+    if (slot ? slot !== receipt || !this.localProbes.has(origin) : this.localSlots.size >= 2) return null;
+    return waitForProbe(this.localProbes.run(origin, receipt.key, () => true,
+      (_, owner) => this.probeFile(origin, receipt, owner), { signal }), signal);
+  }
+
+  private probeFile(origin: string, receipt: Receipt, owner: AbortSignal) {
+    this.localSlots.set(origin, receipt);
+    const deadline = Date.now() + 5_000;
+    const work = (async () => {
+      const format = await completedContainer(receipt);
+      if (!format || owner.aborted || !receipt.allowed() || Date.now() >= deadline) return null;
+      const url = await this.deps.proxy.serveFile(receipt.file,
+        stat => receipt.allowed() && fileRevision(stat) === receipt.revision, format.mime);
+      const metadata = await this.inspector.inspectCompleted(url, format.demuxer, deadline - Date.now(), owner);
+      return metadata && receipt.allowed() ? { url, metadata } : null;
+    })().catch(() => null);
+    // An unavailable disk can outlive the caller's budget. Keep its slot
+    // occupied until it actually drains and never start a late probe.
+    let timer: NodeJS.Timeout;
+    const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 5_000); });
+    const result = Promise.race([work, timeout]);
+    void work.then(() => {
+      clearTimeout(timer);
+      this.localSlots.delete(origin);
+    });
+    return result;
+  }
+
+  private async recoverDownload(request: PlaybackStreamRequest, remote: SourceCapabilityModel, signal?: AbortSignal) {
+    const reason = recoveryReason(request, remote);
+    if (!reason || !this.deps.completedDownload || isPrivateSession()) return remote;
+    // The lease may have refreshed the signed URL or headers during inspection.
+    // Only the final request can authorize reuse.
+    const route = this.deps.proxy.getTargetRoute(remote.resolvedUrl);
+    const source = { url: route?.url ?? request.url, headers: route?.headers ?? request.headers, provider: request.provider };
+    const receipt = this.deps.completedDownload(source);
+    if (!receipt || !receipt.allowed()) return remote;
+    const started = Date.now();
+    const local = await this.inspectDownload(new URL(source.url).origin, receipt, signal);
+    if (!local || !receipt.allowed()) return remote;
+    const capability = this.measuredCapability(local.url, {
+      metadata: local.metadata, transport: 'progressive', drm: { type: 'none' },
+      latencyMs: remote.probeLatencyMs + Date.now() - started,
+    }, await this.hostCapability(), request);
+    capability.recovery = reason === 'range' ? 'download-range' : 'download-transport';
+    capability.explanation = 'Using the completed download. ' + capability.explanation;
+    return capability;
+  }
+
+  private conversionTrial(request: PlaybackStreamRequest, model: SourceCapabilityModel) {
+    const history = this.deps.inspections?.recoveries;
+    if (!history || !request.provider || request.drm || request.preferredAudioIndex !== undefined ||
+        model.recovery || !model.metadata || model.transport !== 'progressive' || isPrivateSession()) return;
+    try {
+      const revision = this.deps.providerRevision?.(request.provider);
+      const route = this.deps.proxy.getTargetRoute(model.resolvedUrl);
+      if (!revision || !route) return;
+      const source = inspectionKey(route.url, route.headers ?? {}, false, false, true);
+      if (!source) return;
+      const binaries = [this.deps.transcoder.resolveFfmpeg(), this.deps.transcoder.resolveFfprobe()].map(file => {
+        if (!file) return null;
+        const stat = statSync(file);
+        return [file, fileRevision(stat)];
+      });
+      if (binaries.includes(null)) return;
+      const runtime = JSON.stringify([this.deps.appVersion, process.versions.electron, process.platform,
+        process.arch, binaries, this.capabilities, this.host]);
+      if (!model.metadata.video && !model.metadata.audioOnly) return;
+      const key = recoveryKey(source, revision, runtime, model);
+      if (key) return history.begin(key, !!model.metadata.video);
+    } catch { /* An unavailable runtime or cache leaves the default ladder intact. */ }
   }
 
   /**
@@ -646,9 +894,50 @@ export class PlaybackEngine {
    * because there is no longer a moment where the element is playing something
    * the main process has not yet classified.
    */
-  public async prepare(request: PlaybackStreamRequest): Promise<PlaybackStreamResponse> {
+  public async prepare(request: PlaybackStreamRequest, signal?: AbortSignal): Promise<PlaybackStreamResponse> {
     const startedAt = Date.now();
-    let capability = await this.inspect(request);
+    const allowRecovery = this.compatibility && !isPrivateSession();
+    let capability = await this.inspect(request, signal);
+    signal?.throwIfAborted();
+    const rendererLostRange = !capability.failure && !capability.supportsRangeRequests;
+    if (allowRecovery) capability = await this.recoverDownload(request, capability, signal);
+    signal?.throwIfAborted();
+    // A direct renderer retry that gained seeking can use the measured file.
+    // When the first preparation already used the file, preserve the ordinary
+    // forced engine change so a failing local decoder does not loop.
+    const force = request.force && !(rendererLostRange && capability.recovery && !request.avoidNativeEngine);
+
+    const system = capability.drm.type;
+    if ((system === 'widevine' || system === 'playready') && this.deps.protectedPlayer && this.capabilities?.eme?.[system] !== true) {
+      const player = await this.deps.protectedPlayer(system);
+      signal?.throwIfAborted();
+      if (!player.ok) {
+        this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: player.error });
+        return { ok: false, error: player.error, playbackUrl: '', sessionId: '', capability, subtitles: [] };
+      }
+      capability = {
+        ...capability,
+        requiredStrategy: 'PROTECTED',
+        directPlayable: false,
+        explanation: `${system === 'widevine' ? 'Widevine' : 'PlayReady'}-protected: opened with the module in ` +
+          'Microsoft Edge WebView2, which gets its licence from the stream’s own licence server.',
+      };
+    }
+
+    /*
+     * A film whose ClearKey we hold is the exception: FFmpeg can open it too.
+     * Refused by the built-in player (packaged in a way Chromium does not read),
+     * it used to end here with the key in hand. It showed on Windows first,
+     * where the window has HEVC and so tries such a film itself.
+     */
+    const filmKeys = capability.transport === 'progressive' && this.deps.transcoder.isAvailable()
+      ? decryptableClearKeys(capability.drm)
+      : null;
+    if (force && capability.requiresEmeDecryption && !filmKeys) {
+      const error = 'The protected stream could not be played. ' + capability.explanation;
+      this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: error });
+      return { ok: false, error, playbackUrl: '', sessionId: '', capability, subtitles: [] };
+    }
 
     /**
      * The forced pass, and the reason it does not consult the capability model.
@@ -680,26 +969,30 @@ export class PlaybackEngine {
      * for VLC ("Castle TV (Use VLC)") is not a reason to skip it. The app plays
      * first; mpv is for what it cannot play, or when Settings make it default.
      */
+    const trial = force && allowRecovery ? this.conversionTrial(request, capability) : undefined;
+    const native = force ? this.deps.nativeEngine() : undefined;
+    const preferConversion = trial?.proven && native?.available && native.policy === 'auto' &&
+      !request.avoidNativeEngine && this.deps.transcoder.isAvailable();
     const forcedToNative =
-      request.force &&
+      force &&
       // "Play in this window" on the native engine: the one request that must
       // never be answered with mpv again.
       !request.avoidNativeEngine &&
       capability.requiredStrategy !== 'EME_NATIVE' &&
       !capability.requiresEmeDecryption &&
-      (() => {
-        const native = this.deps.nativeEngine();
-        return native.available && native.policy !== 'off';
-      })();
+      native?.available && native.policy !== 'off' && !preferConversion;
 
-    const plan =
-      request.force && !forcedToNative
-        ? blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
+    const basePlan =
+      force && !forcedToNative
+        ? capability.metadata && !capability.metadata.video && capability.metadata.audio.length > 0
+          ? audioFilePlan(capability.transformationPlan.selectedAudioIndex)
+          : blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
         : capability.transformationPlan;
+    const plan = force && filmKeys ? { ...basePlan, decryptionKeys: filmKeys } : basePlan;
     const strategy = forcedToNative
       ? 'NATIVE_MPV'
-      : request.force
-        ? 'FULL_TRANSCODE'
+      : force
+        ? plan.audioOnly ? 'AUDIO_TRANSCODE' : 'FULL_TRANSCODE'
         : capability.requiredStrategy;
 
     /**
@@ -711,16 +1004,24 @@ export class PlaybackEngine {
      * element would fail again and force again — the retry ladder spinning on a
      * source the native engine was ready to play.
      */
+    const inspected = capability;
     if (forcedToNative) {
-      capability = { ...capability, requiredStrategy: 'NATIVE_MPV', directPlayable: false };
-    } else if (request.force) {
+      capability = {
+        ...capability, requiredStrategy: 'NATIVE_MPV', directPlayable: false,
+        explanation: insteadOf('Opened in mpv', capability, 'NATIVE_MPV'),
+      };
+    } else if (force) {
       /*
        * The re-encode was chosen, so the model must say so. Left as the
        * decision's own strategy — `NATIVE_MPV` for a stream it had routed to
        * mpv — the renderer would hand the URL back to mpv while a conversion
        * session sat unused: "Play in this window" did nothing.
        */
-      capability = { ...capability, requiredStrategy: 'FULL_TRANSCODE', directPlayable: false, transformationPlan: plan };
+      capability = {
+        ...capability, requiredStrategy: strategy, directPlayable: false, transformationPlan: plan,
+        explanation: insteadOf(plan.audioOnly ? 'Converted as sound only' : 'Fully re-encoded', capability, strategy),
+      };
+      if (preferConversion) capability.verifiedRetry = true;
     }
 
     /**
@@ -761,7 +1062,9 @@ export class PlaybackEngine {
     if (
       strategy === 'DIRECT' ||
       strategy === 'HLS_NATIVE' ||
+      strategy === 'DASH_NATIVE' ||
       strategy === 'EME_NATIVE' ||
+      strategy === 'PROTECTED' ||
       strategy === 'NATIVE_MPV'
     ) {
       const sessionMatch = capability.resolvedUrl.match(/\/media\/([^/?#]+)/);
@@ -787,7 +1090,7 @@ export class PlaybackEngine {
         needsComponents: true,
         error:
           'This stream needs conversion to play here, and the media components are not ' +
-          'installed. Install them in Settings → Help & repair.',
+          'installed. Install them in Settings → Help.',
         playbackUrl: capability.resolvedUrl,
         sessionId: '',
         capability,
@@ -795,6 +1098,7 @@ export class PlaybackEngine {
       };
     }
 
+    signal?.throwIfAborted();
     const streamUrl = await this.deps.transcoder.createSession(
       capability.resolvedUrl,
       plan,
@@ -802,7 +1106,20 @@ export class PlaybackEngine {
       // Learned by the probe, which went through the same route.
       { sequentialInput: this.deps.proxy.rangeSupportFor(capability.resolvedUrl) === 'no' }
     );
+    if (signal?.aborted) {
+      if (streamUrl) this.deps.transcoder.closeSession(streamUrl.split('/').pop()!);
+      signal.throwIfAborted();
+    }
     if (!streamUrl) {
+      if (preferConversion) {
+        // A hint may reorder existing choices but cannot consume the fallback.
+        capability = {
+          ...inspected, requiredStrategy: 'NATIVE_MPV', directPlayable: false,
+          explanation: insteadOf('Opened in mpv', inspected, 'NATIVE_MPV'),
+        };
+        const telemetryId = this.record(request, capability, 'NATIVE_MPV', startedAt);
+        return { ok: true, playbackUrl: capability.resolvedUrl, sessionId: '', telemetryId, capability, subtitles: [] };
+      }
       this.record(request, capability, strategy, startedAt, {
         stage: 'ffmpeg',
         message: 'transcode session could not be opened',
@@ -820,8 +1137,10 @@ export class PlaybackEngine {
     const sessionId = streamUrl.split('/').pop() ?? '';
     this.sessionTracks.set(sessionId, capability.metadata?.audio ?? []);
     const telemetryId = this.record(request, capability, strategy, startedAt, undefined, sessionId);
+    const observe = trial && this.deps.inspections?.recoveries.watch(telemetryId, trial);
     return {
       ok: true,
+      ...(observe ? { observeRecovery: true } : {}),
       playbackUrl: streamUrl,
       sessionId,
       telemetryId,
@@ -931,7 +1250,7 @@ export class PlaybackEngine {
     log.write(error ? 'warn' : 'info', 'playback_prepared', {
       url: request.url,
       provider: request.provider,
-      engine: strategy === 'NATIVE_MPV' ? 'mpv' : strategy === 'DIRECT' ? 'element' : 'ffmpeg',
+      engine: strategy === 'NATIVE_MPV' ? 'mpv' : strategy === 'PROTECTED' ? 'webview2' : strategy === 'DIRECT' ? 'element' : 'ffmpeg',
       operation: 'prepare',
       status: error ? 'failed' : 'ok',
       strategy,
@@ -948,9 +1267,11 @@ export class PlaybackEngine {
     });
 
     const event: PlaybackDiagnosticEvent = {
+      ...(capability.verifiedRetry ? { verifiedRetry: true } : {}),
+      ...(capability.recovery ? { recovery: capability.recovery } : {}),
       timestamp: new Date().toISOString(),
       sessionId: String(this.nextSession++),
-      sourceUrl: request.url,
+      sourceUrl: redactUrl(request.url),
       provider: request.provider,
       container: capability.metadata?.formatName ?? capability.transport,
       videoCodec: video?.codec ?? 'unknown',
@@ -970,6 +1291,7 @@ export class PlaybackEngine {
 
     for (const key of [...this.openTelemetry.keys()]) this.finishTelemetry(key, 'engine-switch');
     const telemetry = sessionTelemetry({
+      recovery: capability.recovery,
       sessionId: sessionId || `prepare-${event.sessionId}`,
       url: request.url,
       strategy,
@@ -1008,11 +1330,11 @@ export class PlaybackEngine {
      * which container, which codecs, which strategy — and it is exactly what a
      * reporter cannot supply afterwards, because by then the stream is gone.
      */
-    if (strategy !== 'DIRECT' || error) {
+    if (strategy !== 'DIRECT' || error || capability.recovery) {
       this.deps.diagnostics.record({
         level: error ? 'error' : 'info',
         stage: 'playback',
-        url: request.url,
+        url: event.sourceUrl,
         source: request.provider,
         message: error
           ? `${error.message} (${strategy})`

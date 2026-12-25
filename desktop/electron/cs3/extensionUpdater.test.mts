@@ -50,7 +50,8 @@ interface PluginsOptions {
 
 function fakePlugins(options: PluginsOptions) {
   const calls = {
-    installed: [] as Array<{ internalName: string; repoUrl: string; version?: number }>,
+    installed: [] as Array<{ internalName: string; repoUrl: string; version?: number; language?: string }>,
+    saved: 0,
     preserved: [] as string[],
     rolledBack: [] as string[],
     fetched: [] as string[],
@@ -59,6 +60,8 @@ function fakePlugins(options: PluginsOptions) {
   const present = options.present ?? new Set<string>();
 
   const plugins = {
+    exclusionOf: () => null,
+    persist: () => { calls.saved += 1; },
     getInstalledRepositories: () => options.repositories,
     getInstalledPluginRecords: () => options.installed,
     fetchRepository: async (url: string) => {
@@ -76,6 +79,7 @@ function fakePlugins(options: PluginsOptions) {
         internalName: plugin.internalName,
         repoUrl,
         version: plugin.version,
+        language: plugin.language,
       });
       present.add(`${repoUrl}|${plugin.internalName}`);
       return { ok: true, message: 'installed' };
@@ -184,6 +188,40 @@ test('an update replaces the installed archive, not one beside it', async () => 
     [`${PAGE}|ShowBox`],
     'and the backup has to be taken where the archive actually is, or there is none'
   );
+});
+
+test('an update keeps the language and content types the filters read', async () => {
+  const known = local({ language: 'de', tvTypes: ['Anime'] });
+  const publishes = fakePlugins({ repositories: [RAW], catalogue: { [RAW]: [remote({ language: 'fr' })] }, installed: [known] });
+  await new ExtensionUpdater(fakeDatastore(), publishes.plugins).updatePlugin('ShowBox');
+  assert.equal(publishes.calls.installed[0].language, 'fr', 'what is published now wins');
+
+  const silent = fakePlugins({ repositories: [RAW], catalogue: { [RAW]: [remote({ language: undefined })] }, installed: [known] });
+  await new ExtensionUpdater(fakeDatastore(), silent.plugins).updatePlugin('ShowBox');
+  assert.equal(silent.calls.installed[0].language, 'de', 'a list that leaves it out does not erase it');
+});
+
+test('a check fills in the details an older update dropped, and saves once', async () => {
+  const bare = local({ version: 8 });
+  const { plugins, calls } = fakePlugins({
+    repositories: [RAW], catalogue: { [RAW]: [remote({ language: 'de', tvTypes: ['Anime'] })] }, installed: [bare],
+  });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  await updater.checkForUpdates();
+  assert.equal(bare.meta.language, 'de');
+  assert.deepEqual(bare.meta.tvTypes, ['Anime']);
+  await updater.checkForUpdates();
+  assert.equal(calls.saved, 1, 'nothing left to fill, nothing saved');
+});
+
+test('another repository listing the same extension does not describe the installed one', async () => {
+  const bare = local({ version: 8, language: undefined });
+  const mirror = 'https://raw.githubusercontent.com/other/mirror/builds/repo.json';
+  const { plugins } = fakePlugins({
+    repositories: [mirror], catalogue: { [mirror]: [remote({ language: 'fr' })] }, installed: [bare],
+  });
+  await new ExtensionUpdater(fakeDatastore(), plugins).checkForUpdates();
+  assert.equal(bare.meta.language, undefined);
 });
 
 test('the new bytes still come from the repository that published them', async () => {
@@ -503,6 +541,73 @@ test('failed updates are auto-ignored so update-all does not hammer them', async
   assert.equal(calls.installed.length, prevInstalledCount, 'no install should have been attempted');
 });
 
+test('a failed update says nothing about the next version, or about another file under the same number', async () => {
+  const ds = fakeDatastore();
+  const catalogue = { [RAW]: [remote({ version: 7 })] };
+  let loads = false;
+  const { plugins } = fakePlugins({ repositories: [RAW], catalogue, installed: [local({ version: 6 })], verify: () => (loads ? { ok: true, message: 'loads' } : { ok: false, message: 'bad bytecode' }) });
+  const updater = new ExtensionUpdater(ds, plugins);
+  await updater.updateAll();
+  assert.deepEqual((await updater.checkForUpdates()).updates.map((u) => [u.ignored, u.tryAgain]), [[true, false]]);
+  assert.deepEqual(updater.failedUpdates().map((f) => [f.internalName, f.lasting, f.kind]), [['ShowBox', true, 'update']]);
+
+  catalogue[RAW] = [remote({ version: 7, fileHash: 'cccc' })];
+  assert.equal((await updater.checkForUpdates()).updates[0].ignored, false, 'a rebuilt file is a new chance');
+  assert.deepEqual(updater.failedUpdates(), [], 'and no longer a problem');
+
+  await updater.updatePlugin('ShowBox');
+  catalogue[RAW] = [remote({ version: 8 })];
+  loads = true;
+  assert.equal((await updater.updateAll()).length, 1, 'so is the next version');
+});
+
+test('an update that could not be reached is tried again by the next run on many', async () => {
+  const { plugins, calls } = fakePlugins({ repositories: [RAW], catalogue: { [RAW]: [remote({ version: 7 })] }, installed: [local({ version: 6 })] });
+  let online = false;
+  const install = plugins.installPlugin.bind(plugins);
+  Object.assign(plugins, { installPlugin: async (p: SitePlugin, url: string) => (online ? install(p, url) : { ok: false, message: 'fetch failed' }) });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  await updater.updateAll();
+  assert.deepEqual((await updater.checkForUpdates()).updates.map((u) => [u.ignored, u.tryAgain]), [[true, true]], 'under Problems until then');
+  online = true;
+  assert.deepEqual((await updater.updateAll()).map((o) => o.ok), [true]);
+  assert.equal(calls.installed.length, 1);
+  assert.deepEqual(updater.failedUpdates(), []);
+});
+
+test('a version the viewer skipped stays skipped, and the next one is offered', async () => {
+  const catalogue = { [RAW]: [remote({ version: 7 })] };
+  const { plugins } = fakePlugins({ repositories: [RAW], catalogue, installed: [local({ version: 6 })] });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  await updater.checkForUpdates();
+  updater.ignoreUpdate('ShowBox');
+  assert.equal((await updater.updateAll()).length, 0);
+  assert.deepEqual(updater.failedUpdates(), [], 'a choice is not a problem');
+  catalogue[RAW] = [remote({ version: 8 })];
+  assert.equal((await updater.updateAll()).length, 1);
+});
+
+test('an update whose file is missing comes from another repository, and the missing file is not offered again', async () => {
+  const OTHER = 'https://raw.example/other';
+  const record = local({ version: 6 });
+  const missing = remote({ version: 9, url: 'https://gone/ShowBox.cs3' });
+  const there = remote({ version: 8, url: 'https://there/ShowBox.cs3' });
+  const { plugins } = fakePlugins({ repositories: [RAW, OTHER], catalogue: { [RAW]: [missing], [OTHER]: [there] }, installed: [record] });
+  Object.assign(plugins, {
+    copiesOf: () => [{ plugin: missing, repositoryUrl: RAW }, { plugin: there, repositoryUrl: OTHER }],
+    downloadPluginArtifact: async (p: SitePlugin) => (p.url === missing.url ? { ok: false, message: 'HTTP 404 Not Found' } : { ok: true, staged: { plugin: p } }),
+    installStagedPlugin: async (staged: { plugin: SitePlugin }) => {
+      record.version = staged.plugin.version;
+      record.meta = { ...staged.plugin, repositoryUrl: RAW };
+      return { ok: true, message: 'installed' };
+    },
+  });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  const [outcome] = await updater.updateAll();
+  assert.deepEqual([outcome.ok, outcome.toVersion], [true, 8]);
+  assert.deepEqual((await updater.checkForUpdates()).updates, [], 'version 9 is not there, so it is not an update');
+});
+
 test('ignored updates can be manually ignored and unignored', async () => {
   const ds = fakeDatastore();
   const { plugins } = fakePlugins({
@@ -567,4 +672,15 @@ test('dynamic directory sync and auto-add settings default to enabled and honour
   const third = await updater.checkForUpdates();
   assert.equal(syncCalls.length, 2);
   assert.equal(third.addedRepositories, undefined);
+});
+
+test('a check remembers how many repositories did not answer', async () => {
+  const { plugins } = fakePlugins({
+    repositories: ['https://a.test/repo.json', 'https://gone.test/repo.json'],
+    catalogue: { 'https://a.test/repo.json': [] },
+    installed: [],
+  });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  await updater.checkForUpdates();
+  assert.deepEqual(updater.getSettings().lastReach, { repositories: 2, unread: 1 });
 });

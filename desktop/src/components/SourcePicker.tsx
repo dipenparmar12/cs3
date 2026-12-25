@@ -1,14 +1,18 @@
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { useFlash } from '../utils/useFlash';
 import {
-  X, Users, HardDrive, Loader2, AlertTriangle, Filter, ChevronDown,
-  ChevronRight, Play, Download, Info, Zap, ShieldAlert, Square, Link2, Check,
-  ClipboardCopy, Globe, RefreshCw, Eraser, FileDown,
+  X, Users, Loader2, AlertTriangle, Filter, ChevronDown,
+  ChevronRight, ChevronsDownUp, ChevronsUpDown, Play, Download, Info, Zap,
+  ShieldAlert, Square, Link2, Check, ClipboardCopy, Globe, RefreshCw, Eraser,
+  FileDown,
 } from 'lucide-react';
 import type { TorrentResult } from '../types/torrent';
+import type { PlaybackSnapshot } from '../../electron/playbackSession';
 import type { SourceDiagnosis } from '../types/diagnostics';
-import { Resolution } from '../types/torrent';
+import { FacetMenu } from './FacetMenu';
 import { SourceFilterBar } from './SourceFilterBar';
+import { searchPause, searchProgress } from '../utils/searchPause';
+import { SearchPaused, SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from './SourceExpansionMenu';
 import { CopyErrorButton } from './CopyErrorButton';
 import { SourceExportButton } from './SourceExportButton';
 import { useSourceProvenance } from './useSourceProvenance';
@@ -23,17 +27,34 @@ import {
 } from '../utils/sourceExport';
 import {
   DEFAULT_FILTER_STATE,
+  TORRENTS_SHOWN_ALONE,
+  TORRENTS_SHOWN_BESIDE_STREAMS,
   filterAndSortSources,
   foldTorrents,
   groupSourcesByOrigin,
   originSlug,
   type SourceFilterState,
 } from '../utils/sourceFilter';
-import { formatBytes } from '../utils/format';
-import { foldNewGroups } from './player/sourceGroupFold';
+import { formatReleaseSize, resolveSourceSize } from '../utils/format';
+import { describeQuality } from '../utils/sourceQuality';
+import { SourceQuality, SourceSize } from './SourceQuality';
+import {
+  collapseAllOrigins,
+  expandAllOrigins,
+  expandOriginFold,
+  isOriginCollapsed,
+  loadFoldState,
+  foldStateOnOpen,
+  saveFoldState,
+  toggleOriginFold,
+  type SourceGroupFoldState,
+} from './player/sourceGroupFold';
+import { Button } from './ui';
+import { StaleSourceList } from './StaleSourceList';
 
 export interface SourcePickerData {
   sources: TorrentResult[];
+  sourceStates?: PlaybackSnapshot['sourceStates'];
   filtered: Array<{ title: string; reason: string; seeders: number }>;
   indexerOutcomes: Array<{
     id: string;
@@ -48,9 +69,11 @@ export interface SourcePickerData {
   /** The structured form of `emptyReason`, when the failure produced one. */
   diagnosis?: SourceDiagnosis;
   query: { title: string; season?: number; episode?: number; imdbId?: string };
+  /** Rows whose links went stale: listed under the live ones, never played as they are. */
+  staleSources?: TorrentResult[];
 }
 
-interface SourcePickerProps {
+interface SourcePickerProps extends SourceExpansionProps {
   isOpen: boolean;
   /** A chosen source is being started — a genuinely blocking wait. */
   isLoading: boolean;
@@ -75,7 +98,8 @@ interface SourcePickerProps {
   error?: string;
   contextLabel: string;
   onClose: () => void;
-  onPlay: (source: TorrentResult) => void;
+  /** `failover`: the app's pick, so a failure moves on to the next source. */
+  onPlay: (source: TorrentResult, options?: { failover?: boolean }) => void;
   onDownload: (source: TorrentResult) => void;
   /** Asks this title's own providers again, ignoring the cache. */
   onRetry: () => void;
@@ -86,25 +110,15 @@ interface SourcePickerProps {
   onClearCache?: () => void;
   /** A one-line status under the heading, e.g. what clearing the cache did. */
   notice?: string;
-  /**
-   * Look beyond the providers this title was found on.
-   *
-   * Absent, or present with `canWiden` false, when there is nothing wider to
-   * ask — a title opened from the home screen was never bound to a provider, so
-   * its first search already looked everywhere.
-   */
-  onWiden?: () => void;
-  /** True when widening would reach providers and indexers not yet asked. */
-  canWiden?: boolean;
-  /**
-   * The app widened by itself, because the providers this title came from had
-   * no links for it.
-   *
-   * Worth a line on screen in both states. While searching it explains a wait
-   * that has just tripled; once the list is up it explains why these rows come
-   * from extensions the viewer never chose.
-   */
   widened?: boolean;
+  /** Invalidates and re-fetches sources for a single provider/indexer. */
+  onRefreshOrigin?: (origin: string) => void;
+  /** Removes a single provider/indexer's results from the list and cache. */
+  onRemoveOrigin?: (origin: string) => void;
+  /** The provider/indexer currently being refreshed, if any. */
+  refreshingOrigin?: string;
+  /** The provider the title was opened from; its group is listed first. */
+  leadOrigin?: string;
 }
 
 /** Seeder count is the strongest predictor of whether a stream will actually start. */
@@ -113,18 +127,6 @@ function healthClass(seeders: number): string {
   if (seeders >= 10) return 'health-ok';
   if (seeders >= 1) return 'health-weak';
   return 'health-dead';
-}
-
-function resolutionLabel(resolution: number): string {
-  switch (resolution) {
-    case Resolution.UHD_4K: return '4K';
-    case Resolution.QHD: return '1440p';
-    case Resolution.FHD: return '1080p';
-    case Resolution.HD: return '720p';
-    case Resolution.SD: return '480p';
-    case Resolution.LD: return '360p';
-    default: return 'SD?';
-  }
 }
 
 /**
@@ -139,7 +141,8 @@ function resolutionLabel(resolution: number): string {
 export const SourcePicker: React.FC<SourcePickerProps> = ({
   isOpen, isLoading, data, error, contextLabel, onClose, onPlay, onDownload, onRetry,
   searching = false, searched = 0, totalSources = 0, cancelled = false, onCancelSearch,
-  onWiden, canWiden = false, widened = false, onClearCache, notice,
+  onWiden, canWiden = false, walk, goal, widened = false, onClearCache, notice,
+  onRefreshOrigin, onRemoveOrigin, refreshingOrigin, leadOrigin,
 }) => {
   const [showFiltered, setShowFiltered] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -199,164 +202,331 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
   const best = useMemo(() => data?.sources[0] ?? null, [data]);
 
-  const [showAllTorrents, setShowAllTorrents] = useState(false);
-  const { shown: displayedSources, hidden: foldedTorrents } = useMemo(() => {
-    const filtered = data ? filterAndSortSources(data.sources, filterState) : [];
-    return showAllTorrents ? { shown: filtered, hidden: 0 } : foldTorrents(filtered, filterState);
-  }, [data, filterState, showAllTorrents]);
+  const [expandedTorrentOrigins, setExpandedTorrentOrigins] = useState<Set<string>>(() => new Set());
+  const filteredSources = useMemo(
+    () => (data ? filterAndSortSources(data.sources, filterState) : []),
+    [data, filterState]
+  );
 
   /**
-   * One section per provider or indexer once there is more than one, foldable,
-   * with chips to jump to each: a list of a thousand rows was one long scroll
-   * (2026-10-23). The best-ranked group opens; with more than 30 rows the
-   * others start folded. Rank order is untouched inside each group, and the
-   * "best" badge stays on the overall first row.
+   * One section per provider or indexer, foldable, with chips to jump to each.
+   * Extra torrents fold per group so "Show N more torrents" stays inside the
+   * expanded group it relates to instead of floating below collapsed groups.
    */
-  const groups = useMemo(() => groupSourcesByOrigin(displayedSources), [displayedSources]);
+  const groups = useMemo(() => {
+    const hasDirectOverall = filteredSources.some((source) => Boolean(source.directUrl));
+    const perGroupLimit =
+      hasDirectOverall && filterState.kind !== 'torrent'
+        ? TORRENTS_SHOWN_BESIDE_STREAMS
+        : TORRENTS_SHOWN_ALONE;
+    return groupSourcesByOrigin(filteredSources, leadOrigin).map((group) => {
+      if (expandedTorrentOrigins.has(group.origin)) {
+        return { origin: group.origin, sources: group.sources, total: group.sources.length, hidden: 0 };
+      }
+      const { shown, hidden } = foldTorrents(group.sources, filterState, undefined, perGroupLimit);
+      return { origin: group.origin, sources: shown, total: group.sources.length, hidden };
+    });
+  }, [filteredSources, filterState, expandedTorrentOrigins, leadOrigin]);
+  const displayedSources = useMemo(() => groups.flatMap((g) => g.sources), [groups]);
   const rankOf = useMemo(() => new Map(displayedSources.map((source, index) => [source, index])), [displayedSources]);
-  const [collapsedOrigins, setCollapsedOrigins] = useState<Set<string>>(() => new Set());
-  const seenOriginsRef = React.useRef<Set<string>>(new Set());
+  const [foldState, setFoldState] = useState<SourceGroupFoldState>(() => foldStateOnOpen(loadFoldState()));
+  const updateFoldState = useCallback(
+    (updater: (prev: SourceGroupFoldState) => SourceGroupFoldState) => {
+      setFoldState((prev) => {
+        const next = updater(prev);
+        if (next !== prev) saveFoldState(next);
+        return next;
+      });
+    },
+    []
+  );
   useEffect(() => {
-    const origins = groups.map((g) => g.origin);
-    setCollapsedOrigins((current) =>
-      foldNewGroups(current, seenOriginsRef.current, origins, displayedSources.length, undefined),
-    );
-    for (const origin of origins) seenOriginsRef.current.add(origin);
-  }, [groups, displayedSources.length]);
+    if (!isOpen) return;
+    setFoldState(foldStateOnOpen(loadFoldState()));
+  }, [isOpen]);
+
+  const collapsedCount = useMemo(
+    () =>
+      groups.reduce(
+        (count, g, index) =>
+          count +
+          (isOriginCollapsed(foldState, g.origin, index, displayedSources.length, undefined)
+            ? 1
+            : 0),
+        0
+      ),
+    [groups, foldState, displayedSources.length]
+  );
+  const allCollapsed = groups.length > 0 && collapsedCount >= groups.length;
 
   const renderSourceRow = (source: TorrentResult, index: number) => {
       const isExpanded = expandedHash === source.infoHash;
+      const isTorrent = !source.directUrl && Boolean(source.magnet);
+      const effectiveSize = resolveSourceSize(source);
+      const tags: string[] = [];
+      if (source.parsed.source !== 'Unknown') tags.push(source.parsed.source);
+      if (isDeveloper && source.parsed.videoCodec !== 'Unknown') tags.push(source.parsed.videoCodec);
+      if (source.parsed.hdr.length > 0) tags.push(source.parsed.hdr.join('/'));
+      if (source.parsed.isSeasonPack) tags.push('Season pack');
+      const tagText = tags.join(' · ');
+      const hostText = sourceHost(source) ?? source.indexerName;
+      const originChain = isDeveloper
+        ? provenanceChain(source, provenanceFor(source))
+        : providerLabel(source, provenanceFor(source));
+      const showOrigin = Boolean(originChain && originChain !== hostText);
+
       return (
         <li
           key={`${source.infoHash}-${source.indexerId}`}
           className={`source-row${index === 0 ? ' source-row--best' : ''}`}
         >
-          <div className="source-row__main">
-            <div className="source-row__badges">
-              <span className={`badge badge--res-${source.parsed.resolution}`}>
-                {resolutionLabel(source.parsed.resolution)}
-              </span>
-              {source.parsed.source !== 'Unknown' && (
-                <span className="badge">{source.parsed.source}</span>
-              )}
-              {/* Resolution and language describe the film; the codec
-                  describes the file, and knowing whether it matters
-                  means knowing what this machine can decode. */}
-              {isDeveloper && source.parsed.videoCodec !== 'Unknown' && (
-                <span className="badge badge--muted">{source.parsed.videoCodec}</span>
-              )}
-              {source.parsed.hdr.map((h) => (
-                <span key={h} className="badge badge--hdr">{h}</span>
-              ))}
-              {source.parsed.isSeasonPack && (
-                <span className="badge badge--muted">Season pack</span>
+          <Button variant="ambient" iconOnly icon={Play} className="source-row__play" onClick={() => onPlay(source)} title={`Play ${source.title}`} aria-label={`Play ${source.title}`} />
+
+          <button
+            type="button"
+            className="source-row__body"
+            onClick={() => onPlay(source)}
+            title={showOrigin ? `${source.title}\n${originChain}` : source.title}
+          >
+            <div className="source-row__head">
+              <strong className="source-row__title">{source.title}</strong>
+              {index === 0 && <span className="source-row__best-tag">Best</span>}
+              {source.lifecycle === 'previously-played' && (
+                <span className="source-row__best-tag source-row__played-tag">Played before</span>
               )}
             </div>
 
-            <p className="source-row__title" title={source.title}>{source.title}</p>
-
             <div className="source-row__meta">
-              <span className={healthClass(source.seeders)}>
-                <Users size={13} /> {source.seeders}
-              </span>
-              <span><HardDrive size={13} /> {formatBytes(source.sizeBytes)}</span>
-              <span className="muted" title="Host or extractor this link points at">
-                {sourceHost(source) ?? source.indexerName}
-              </span>
+              <SourceQuality source={source} chip />
+              <SourceSize bytes={effectiveSize} />
+              {tagText && <span className="source-row__tags">{tagText}</span>}
+              {isTorrent && (
+                <span className={healthClass(source.seeders)} title="Seeders">
+                  <Users size={11} /> {source.seeders}
+                </span>
+              )}
+              {hostText && (
+                <span className="muted" title="Host or extractor this link points at">
+                  {hostText}
+                </span>
+              )}
               {source.parsed.releaseGroup && (
                 <span className="muted">{source.parsed.releaseGroup}</span>
               )}
+              {isDeveloper && showOrigin && (
+                <span className="source-row__origin" title={originChain}>
+                  {originChain}
+                </span>
+              )}
             </div>
-
-            {/* Repository, extension, provider. `indexerName` above is
-                the extractor an extension picked, not the extension —
-                so without this a failing source cannot be traced to
-                anything the user is able to turn off. */}
-            {/* Standard mode gets the provider alone — where the film
-                is coming from. The repository and extension above it
-                answer a maintenance question, and the full chain is
-                still one toggle away and still in the copied report. */}
-            {(isDeveloper
-              ? provenanceChain(source, provenanceFor(source))
-              : providerLabel(source, provenanceFor(source))) && (
-              <p
-                className="source-row__origin"
-                title={provenanceChain(source, provenanceFor(source))}
-              >
-                {isDeveloper
-                  ? provenanceChain(source, provenanceFor(source))
-                  : providerLabel(source, provenanceFor(source))}
-              </p>
-            )}
-          </div>
+          </button>
 
           <div className="source-row__actions">
-            <button className="btn btn-primary btn-sm" onClick={() => onPlay(source)}>
-              <Play size={14} /> Play
-            </button>
-            <button
-              className="btn btn-sm"
-              onClick={() => onDownload(source)}
-              title="Download this source"
-            >
-              <Download size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={Download} className="icon-button source-row__action" onClick={() => onDownload(source)} aria-label={`Download ${source.title}`} title="Download this source" />
             {sourceAddress(source) && (
               <button
-                className="icon-button"
+                type="button"
+                className="icon-button source-row__action"
                 onClick={() => void copyLink(source)}
                 aria-label={`Copy the link for ${source.title}`}
                 title="Copy this source's link"
               >
-                {copiedLink === source.infoHash ? <Check size={15} /> : <Link2 size={15} />}
+                {copiedLink === source.infoHash ? <Check size={14} /> : <Link2 size={14} />}
               </button>
             )}
             {!source.directUrl && /^[a-f0-9]{40}$/i.test(source.infoHash) && (
-              <button
-                className="icon-button"
-                onClick={() => void saveTorrentFile(source)}
-                aria-label={`Save the .torrent file for ${source.title}`}
-                title="Save .torrent file"
-              >
-                <FileDown size={15} />
-              </button>
+              <Button variant="ambient" iconOnly icon={FileDown} className="icon-button source-row__action" onClick={() => void saveTorrentFile(source)} aria-label={`Save the .torrent file for ${source.title}`} title="Save .torrent file" />
             )}
             <button
-              className="icon-button"
+              type="button"
+              className="icon-button source-row__action"
               onClick={() => void copyDetails(source)}
               aria-label={`Copy the details for ${source.title}`}
               title="Copy this source's details"
             >
               {copiedDetails === source.infoHash
-                ? <Check size={15} />
-                : <ClipboardCopy size={15} />}
+                ? <Check size={14} />
+                : <ClipboardCopy size={14} />}
             </button>
-            {/* "Score 47" over a list of the rules that produced it is
-                the ranking's own working shown to somebody who asked
-                for a film. It is exactly what a maintainer needs and
-                nothing a viewer can act on. */}
-            {isDeveloper && (
-              <button
-                className="icon-button"
-                onClick={() => setExpandedHash(isExpanded ? null : source.infoHash)}
-                aria-label="Why this ranking?"
-                title="Why this ranking?"
-              >
-                <Info size={15} />
-              </button>
-            )}
+            <Button variant="ambient" iconOnly icon={Info} className={`icon-button source-row__action${isExpanded ? ' active' : ''}`} onClick={() => setExpandedHash(isExpanded ? null : source.infoHash)} aria-label="Source details" aria-expanded={isExpanded} title="Source details" />
           </div>
 
-          {isExpanded && isDeveloper && (
-            <div className="source-row__why">
-              <strong>Score {source.score}</strong>
-              <ul>
-                {source.scoreReasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          {isExpanded && (() => {
+            const addr = sourceAddress(source);
+            const fullProvenance = provenanceChain(source, provenanceFor(source));
+            const transport = source.directUrl
+              ? source.isDash
+                ? 'Direct (MPEG-DASH)'
+                : source.isM3u8
+                  ? 'Direct (HLS)'
+                  : 'Direct (HTTP)'
+              : 'Torrent';
+            const headerEntries = Object.entries(source.directHeaders ?? {});
+            const parsedBits: string[] = [];
+            const quality = describeQuality(source);
+            if (quality.label) parsedBits.push(quality.label);
+            if (source.parsed.source !== 'Unknown') parsedBits.push(source.parsed.source);
+            if (source.parsed.videoCodec !== 'Unknown') parsedBits.push(source.parsed.videoCodec);
+            if (source.parsed.hdr.length > 0) parsedBits.push(source.parsed.hdr.join('/'));
+            if (source.parsed.audioCodecs.length > 0) parsedBits.push(source.parsed.audioCodecs.join('/'));
+            if (source.parsed.isDualAudio) parsedBits.push('Dual audio');
+            else if (source.parsed.isMultiAudio) parsedBits.push('Multi audio');
+            if (source.parsed.languages.length > 0) {
+              parsedBits.push(source.parsed.languages.join(', ').toUpperCase());
+            }
+            if (source.parsed.hasHardcodedSubs) parsedBits.push('Hardsubs');
+            if (source.parsed.isSeasonPack) parsedBits.push('Season pack');
+            if (source.parsed.releaseGroup) parsedBits.push(`Group: ${source.parsed.releaseGroup}`);
+
+            return (
+              <div className="source-row__why">
+                <dl className="source-row__facts">
+                  <dt>Title</dt>
+                  <dd>{source.title}</dd>
+
+                  {addr && (
+                    <>
+                      <dt>{source.directUrl ? 'URL' : 'Link'}</dt>
+                      <dd><code className="source-row__code">{addr}</code></dd>
+                    </>
+                  )}
+
+                  {source.torrentUrl && source.torrentUrl !== addr && (
+                    <>
+                      <dt>Torrent URL</dt>
+                      <dd><code className="source-row__code">{source.torrentUrl}</code></dd>
+                    </>
+                  )}
+
+                  <dt>Transport</dt>
+                  <dd>
+                    {transport}
+                    {source.mimeType ? ` · ${source.mimeType}` : ''}
+                  </dd>
+
+                  {fullProvenance && (
+                    <>
+                      <dt>Source</dt>
+                      <dd>{fullProvenance}</dd>
+                    </>
+                  )}
+
+                  {(sourceHost(source) || source.indexerName) && (
+                    <>
+                      <dt>Host / Indexer</dt>
+                      <dd>
+                        {[sourceHost(source), source.indexerName]
+                          .filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i)
+                          .join(' · ')}
+                      </dd>
+                    </>
+                  )}
+
+                  {parsedBits.length > 0 && (
+                    <>
+                      <dt>Media</dt>
+                      <dd>{parsedBits.join(' · ')}</dd>
+                    </>
+                  )}
+
+                  {effectiveSize > 0 && (
+                    <>
+                      <dt>Size</dt>
+                      <dd>{formatReleaseSize(effectiveSize)} ({effectiveSize.toLocaleString()} bytes)</dd>
+                    </>
+                  )}
+
+                  {isTorrent && (
+                    <>
+                      <dt>Swarm</dt>
+                      <dd>
+                        {source.seedersUnknown
+                          ? 'Unknown seeders'
+                          : `${source.seeders} seeders · ${source.leechers} leechers`}
+                      </dd>
+                    </>
+                  )}
+
+                  {source.expectedFileName && (
+                    <>
+                      <dt>File</dt>
+                      <dd>
+                        <code className="source-row__code">{source.expectedFileName}</code>
+                        {source.fileIndex !== undefined ? ` (index ${source.fileIndex})` : ''}
+                      </dd>
+                    </>
+                  )}
+
+                  {source.infoHash && (
+                    <>
+                      <dt>ID / Hash</dt>
+                      <dd><code className="source-row__code">{source.infoHash}</code></dd>
+                    </>
+                  )}
+
+                  {headerEntries.length > 0 && (
+                    <>
+                      <dt>Headers</dt>
+                      <dd>
+                        <ul className="source-row__sublist">
+                          {headerEntries.map(([k, v]) => (
+                            <li key={k}><code className="source-row__code">{k}: {v}</code></li>
+                          ))}
+                        </ul>
+                      </dd>
+                    </>
+                  )}
+
+                  {source.drm && (
+                    <>
+                      <dt>DRM</dt>
+                      <dd>
+                        {source.drm.scheme}
+                        {source.drm.uuid ? ` (${source.drm.uuid})` : ''}
+                        {source.drm.licenseUrl ? ` · ${source.drm.licenseUrl}` : ''}
+                      </dd>
+                    </>
+                  )}
+
+                  {source.audioTracks && source.audioTracks.length > 0 && (
+                    <>
+                      <dt>Audio tracks</dt>
+                      <dd>
+                        <ul className="source-row__sublist">
+                          {source.audioTracks.map((t) => (
+                            <li key={t.url}><code className="source-row__code">{t.url}</code></li>
+                          ))}
+                        </ul>
+                      </dd>
+                    </>
+                  )}
+
+                  {source.playlist && source.playlist.length > 0 && (
+                    <>
+                      <dt>Playlist</dt>
+                      <dd>{source.playlist.length} parts</dd>
+                    </>
+                  )}
+
+                  {(source.scoreReasons.length > 0 || isDeveloper) && (
+                    <>
+                      <dt>Ranking</dt>
+                      <dd>
+                        <strong>Score {source.score}</strong>
+                        {source.scoreReasons.length > 0 && (
+                          <ul className="source-row__sublist">
+                            {source.scoreReasons.map((reason) => (
+                              <li key={reason}>{reason}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </dd>
+                    </>
+                  )}
+                </dl>
+              </div>
+            );
+          })()}
         </li>
       );
   };
@@ -364,6 +534,14 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
   if (!isOpen) return null;
 
   const failedIndexers = data?.indexerOutcomes.filter((o) => !o.ok && !o.skipped) ?? [];
+  const hasSources = !isLoading && !error && Boolean(data && data.sources.length > 0);
+  const listed = data?.sources ?? [];
+  const progress = searchProgress({ searched, total: totalSources, found: listed.length, goal });
+  const pause = searching || error ? null : searchPause(walk, listed);
+  const coverage = !searching && !pause && providerCoverage(walk);
+  const expansion = !searching && (
+    <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
+  );
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
@@ -375,13 +553,68 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
         aria-label="Select a source"
       >
         <header className="source-picker__header">
-          <div>
+          <div className="source-picker__title-block">
             <h2>Select a source</h2>
-            <p className="source-picker__context">{contextLabel}</p>
+            <p className="source-picker__context">
+              <span>{contextLabel}</span>
+              {hasSources && data && (
+                <span className="source-picker__count">
+                  {displayedSources.length === data.sources.length
+                    ? `${data.sources.length} sources`
+                    : `${displayedSources.length} of ${data.sources.length}`}
+                  {isDeveloper && data.query.imdbId ? ` · ${data.query.imdbId}` : ''}
+                </span>
+              )}
+            </p>
+            {coverage && <p className="source-picker__context" role="status">{coverage}</p>}
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="Close">
-            <X size={20} />
-          </button>
+          <div className="source-picker__header-actions">
+            {hasSources && data && (
+              <>
+                <SourceExportButton
+                  sources={displayedSources}
+                  allSources={data.sources}
+                  sourceStates={data.sourceStates}
+                  provenanceFor={provenanceFor}
+                  heading={data.query?.title}
+                  mediaContext={{
+                    title: data.query?.title,
+                    mediaType: data.query?.season !== undefined ? 'Series' : 'Movie',
+                    season: data.query?.season,
+                    episode: data.query?.episode,
+                    imdbId: data.query?.imdbId,
+                    searchSummary: providerCoverage(walk),
+                  }}
+                  compact
+                />
+                <button
+                  type="button"
+                  className="source-picker__quiet-btn"
+                  onClick={onRetry}
+                  disabled={searching}
+                  title="Ask this title's own providers again, ignoring the cache"
+                >
+                  <RefreshCw size={13} className={searching ? 'spin' : undefined} /> Refresh
+                </button>
+                {onClearCache && (
+                  <button
+                    type="button"
+                    className="source-picker__quiet-btn"
+                    onClick={onClearCache}
+                    disabled={searching}
+                    title="Forget the sources cached for this title and find them again. Other titles are not affected."
+                  >
+                    <Eraser size={13} /> Clear cache
+                  </button>
+                )}
+                {expansion}
+                {best && (
+                  <Button variant="prominent" size="compact" icon={Zap} className="source-picker__play-best" onClick={() => onPlay(best, { failover: true })}>Play best</Button>
+                )}
+              </>
+            )}
+            <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={onClose} aria-label="Close" />
+          </div>
         </header>
 
         {notice && (
@@ -408,12 +641,8 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
           <div className="source-picker__progress">
             <div className="source-picker__progress-line">
               <Loader2 className="spin" size={14} />
-              <span>
-                {totalSources > 0
-                  ? `Searching sources… ${searched} / ${totalSources}`
-                  : 'Searching sources…'}
-              </span>
-              <strong>{data?.sources.length ?? 0} found</strong>
+              <span>{progress.label}</span>
+              <strong>{progress.count}</strong>
               {onCancelSearch && (
                 <button className="source-picker__progress-stop" onClick={onCancelSearch}>
                   <Square size={11} /> Stop
@@ -423,8 +652,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             {widened && (
               <div className="source-picker__progress-note">
                 <Globe size={12} />
-                No sources where this title was found — asking every provider and
-                indexer.
+                Checking additional providers for this title…
               </div>
             )}
             {totalSources > 0 && (
@@ -432,17 +660,19 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                 className="source-picker__progress-track"
                 role="progressbar"
                 aria-valuemin={0}
-                aria-valuemax={totalSources}
-                aria-valuenow={searched}
+                aria-valuemax={100}
+                aria-valuenow={progress.percent}
               >
                 <div
                   className="source-picker__progress-fill"
-                  style={{ width: `${Math.min(100, Math.round((searched / totalSources) * 100))}%` }}
+                  style={{ width: `${progress.percent}%` }}
                 />
               </div>
             )}
           </div>
         )}
+
+        {pause && !isLoading && <SearchPaused pause={pause} onWiden={onWiden} />}
 
         {isLoading && (
           <div className="source-picker__state">
@@ -455,7 +685,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
         {searching && !isLoading && (data?.sources.length ?? 0) === 0 && (
           <div className="source-picker__state">
             <Loader2 className="spin" size={28} />
-            <p>{isDeveloper ? 'Searching every enabled provider…' : 'Finding sources…'}</p>
+            <p>{isDeveloper ? 'Searching eligible providers…' : 'Finding sources…'}</p>
             <span className="muted">Results appear here as each one answers.</span>
           </div>
         )}
@@ -467,14 +697,14 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             <span className="muted">
               {isDeveloper ? error : plainMessage(error).summary}
             </span>
-            <button className="btn btn-primary" onClick={onRetry}>Try again</button>
+            <Button variant="prominent" onClick={onRetry}>Try again</Button>
           </div>
         )}
 
         {!isLoading && !searching && !error && data && data.sources.length === 0 && (
           <div className="source-picker__state">
             <AlertTriangle size={28} />
-            <p>{cancelled ? 'Search stopped' : 'No playable sources found'}</p>
+            <p>{cancelled ? 'Search stopped' : canWiden ? 'No sources found so far' : 'No playable sources found'}</p>
             <span className="muted">
               {cancelled
                 ? 'No source had answered yet when the search was stopped.'
@@ -515,19 +745,10 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             ) : null}
 
             <div className="source-picker__state-actions">
-              <button className="btn" onClick={onRetry}>Search again</button>
-              {/* No "Search all sources" is offered beside this, and must not
-                  be: `canWiden` is false after an automatic widen, because it
-                  already happened. */}
-              {onWiden && canWiden && (
-                <button className="btn" onClick={onWiden}>
-                  <Globe size={15} /> Search all sources
-                </button>
-              )}
+              <Button onClick={onRetry}>Search again</Button>
+              {expansion}
               {data.filtered.length > 0 && (
-                <button className="btn" onClick={() => setShowFiltered(true)}>
-                  Show {data.filtered.length} filtered
-                </button>
+                <Button onClick={() => setShowFiltered(true)}>Show {data.filtered.length} filtered</Button>
               )}
               {/* The most commonly hit dead end, and the one carrying the least
                   on screen — the provider's own reason is in the log. */}
@@ -544,83 +765,23 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
           </div>
         )}
 
-        {!isLoading && !error && data && data.sources.length > 0 && (
+        {!isLoading && !searching && !error && data && data.sources.length === 0 && (
+          <StaleSourceList
+            className="source-picker__stale"
+            sources={data.staleSources ?? []}
+            onRefreshOrigin={onRefreshOrigin}
+            refreshingOrigin={refreshingOrigin}
+          />
+        )}
+
+        {hasSources && data && (
           <>
-            <div className="source-picker__toolbar">
-              <span className="muted">
-                {displayedSources.length} showing (of {data.sources.length} total)
-                {data.query.imdbId && ` · matched on ${data.query.imdbId}`}
-              </span>
-              <div className="source-picker__toolbar-actions">
-                {/* The list, with every provider, extension, repository and link
-                    — pasteable into a spreadsheet or a downloader. */}
-                <SourceExportButton
-                  sources={displayedSources}
-                  provenanceFor={provenanceFor}
-                  heading={`${data.query?.title ?? 'Sources'} (${displayedSources.length})`}
-                  compact
-                />
-                {/*
-                  Re-scraping is reachable from the list, not only from the
-                  empty state.
-
-                  A list that is present but stale is the common case — expired
-                  provider links look exactly like working ones until they are
-                  played — and until now the only way to ask again was to close
-                  this and find the page's overflow menu.
-                */}
-                <button
-                  className="btn"
-                  onClick={onRetry}
-                  disabled={searching}
-                  title="Ask this title's own providers again, ignoring the cache"
-                >
-                  <RefreshCw size={15} /> Refresh
-                </button>
-                {/*
-                  Refresh asks again but keeps the old answer until the new one
-                  lands, and keeps it outright if nothing answers. This is for
-                  the case where the cached list itself is wrong.
-                */}
-                {onClearCache && (
-                  <button
-                    className="btn"
-                    onClick={onClearCache}
-                    disabled={searching}
-                    title="Forget the sources cached for this title and find them again. Other titles are not affected."
-                  >
-                    <Eraser size={15} /> Clear cached
-                  </button>
-                )}
-                {/*
-                  A different question, not a harder version of the same one:
-                  the default search asks the providers this title was found on,
-                  and this asks every other installed provider plus the torrent
-                  indexers.
-                */}
-                {onWiden && canWiden && (
-                  <button
-                    className="btn"
-                    onClick={onWiden}
-                    disabled={searching}
-                    title="Every enabled provider and torrent indexer, not just this title's own"
-                  >
-                    <Globe size={15} /> Search all sources
-                  </button>
-                )}
-                {best && (
-                  <button className="btn btn-primary" onClick={() => onPlay(best)}>
-                    <Zap size={15} /> Play best
-                  </button>
-                )}
-              </div>
-            </div>
-
             <SourceFilterBar
               sources={data.sources}
               filterState={filterState}
               onChange={setFilterState}
               filteredCount={displayedSources.length}
+              compact
             />
 
             {failedIndexers.length > 0 && (
@@ -638,80 +799,122 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
             {groups.length > 1 && (
               <nav className="source-picker__groups" aria-label="Jump to a source">
-                {groups.map((group) => (
-                  <button
-                    key={group.origin}
-                    type="button"
-                    className="chip source-picker__group-chip"
-                    onClick={() => {
-                      setCollapsedOrigins((now) => {
-                        const next = new Set(now);
-                        next.delete(group.origin);
-                        return next;
-                      });
-                      requestAnimationFrame(() =>
-                        document
-                          .getElementById(`source-group-${originSlug(group.origin)}`)
-                          ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-                      );
-                    }}
-                  >
-                    {group.origin} <span>{group.sources.length}</span>
-                  </button>
-                ))}
-                <button type="button" className="link-button" onClick={() => setCollapsedOrigins(new Set())}>
-                  Expand all
-                </button>
+                <FacetMenu
+                  label={`${groups.length} providers`}
+                  title="Go to a provider"
+                  allLabel="Top of the list"
+                  value="all"
+                  options={groups.map((group) => ({ value: group.origin, label: group.origin, count: group.total }))}
+                  onChange={(origin) => {
+                    const target = origin === 'all' ? groups[0].origin : origin;
+                    if (origin !== 'all') updateFoldState((now) => expandOriginFold(now, origin));
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById(`source-group-${originSlug(target)}`)
+                        ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+                    );
+                  }}
+                />
                 <button
                   type="button"
-                  className="link-button"
-                  onClick={() => setCollapsedOrigins(new Set(groups.map((g) => g.origin)))}
+                  className="icon-button source-picker__fold-toggle"
+                  onClick={() =>
+                    updateFoldState(() => (allCollapsed ? expandAllOrigins() : collapseAllOrigins()))
+                  }
+                  title={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
+                  aria-label={allCollapsed ? 'Expand all groups' : 'Collapse all groups'}
                 >
-                  Collapse all
+                  {allCollapsed ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />}
                 </button>
               </nav>
             )}
 
-            {groups.length <= 1 ? (
-              <ul className="source-list">{displayedSources.map((source, index) => renderSourceRow(source, index))}</ul>
-            ) : (
-              groups.map((group) => {
-                const folded = collapsedOrigins.has(group.origin);
-                return (
-                  <section key={group.origin} id={`source-group-${originSlug(group.origin)}`} className="source-group">
+            <div className="source-picker__scroll">
+              {groups.length <= 1 && !onRefreshOrigin && !onRemoveOrigin ? (
+                <>
+                  <ul className="source-list">{displayedSources.map((source, index) => renderSourceRow(source, index))}</ul>
+                  {groups[0] && groups[0].hidden > 0 && (
                     <button
                       type="button"
-                      className="source-group__head"
-                      aria-expanded={!folded}
+                      className="link-button source-picker__more"
                       onClick={() =>
-                        setCollapsedOrigins((now) => {
-                          const next = new Set(now);
-                          if (next.has(group.origin)) next.delete(group.origin);
-                          else next.add(group.origin);
+                        setExpandedTorrentOrigins((prev) => {
+                          const next = new Set(prev);
+                          next.add(groups[0].origin);
                           return next;
                         })
                       }
                     >
-                      {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                      {group.origin}
-                      <span className="source-group__count">
-                        {group.sources.length} source{group.sources.length === 1 ? '' : 's'}
-                      </span>
+                      Show {groups[0].hidden} more torrent{groups[0].hidden === 1 ? '' : 's'}
                     </button>
-                    {!folded && (
-                      <ul className="source-list">
-                        {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
-                      </ul>
-                    )}
-                  </section>
-                );
-              })
-            )}
-            {foldedTorrents > 0 && (
-              <button type="button" className="link-button source-picker__more" onClick={() => setShowAllTorrents(true)}>
-                Show {foldedTorrents} more torrent{foldedTorrents === 1 ? '' : 's'}
-              </button>
-            )}
+                  )}
+                </>
+              ) : (
+                groups.map((group, groupIndex) => {
+                  const folded = isOriginCollapsed(
+                    foldState,
+                    group.origin,
+                    groupIndex,
+                    displayedSources.length,
+                    undefined
+                  );
+                  const isRefreshing =
+                    Boolean(refreshingOrigin) &&
+                    refreshingOrigin!.toLowerCase() === group.origin.toLowerCase();
+                  return (
+                    <section key={group.origin} id={`source-group-${originSlug(group.origin)}`} className="source-group">
+                      <div className="source-group__bar">
+                        <button
+                          type="button"
+                          className="source-group__head"
+                          aria-expanded={!folded}
+                          onClick={() => updateFoldState((now) => toggleOriginFold(now, group.origin, folded))}
+                        >
+                          {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                          <span className="source-group__name">{group.origin}</span>
+                          <span className="source-group__count">
+                            {group.total} source{group.total === 1 ? '' : 's'}
+                          </span>
+                        </button>
+                        {onRefreshOrigin && (
+                          <Button variant="ambient" iconOnly icon={RefreshCw} className={isRefreshing ? "source-group__refresh spin" : "source-group__refresh"} onClick={() => onRefreshOrigin(group.origin)} disabled={Boolean(refreshingOrigin)} title={`Refresh ${group.origin} sources (clears cached links)`} aria-label={`Refresh ${group.origin} sources`} />
+                        )}
+                        {onRemoveOrigin && (
+                          <Button variant="ambient" iconOnly icon={X} className="source-group__refresh" onClick={() => onRemoveOrigin(group.origin)} disabled={Boolean(refreshingOrigin)} title={`Remove ${group.origin} results`} aria-label={`Remove ${group.origin} results`} />
+                        )}
+                      </div>
+                      {!folded && (
+                        <>
+                          <ul className="source-list">
+                            {group.sources.map((source) => renderSourceRow(source, rankOf.get(source) ?? 0))}
+                          </ul>
+                          {group.hidden > 0 && (
+                            <button
+                              type="button"
+                              className="link-button source-picker__more"
+                              onClick={() =>
+                                setExpandedTorrentOrigins((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(group.origin);
+                                  return next;
+                                })
+                              }
+                            >
+                              Show {group.hidden} more torrent{group.hidden === 1 ? '' : 's'}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </section>
+                  );
+                })
+              )}
+              <StaleSourceList
+                sources={data.staleSources ?? []}
+                onRefreshOrigin={onRefreshOrigin}
+                refreshingOrigin={refreshingOrigin}
+              />
+            </div>
           </>
         )}
 

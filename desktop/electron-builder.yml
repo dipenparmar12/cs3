@@ -108,6 +108,30 @@ linux:
   description: Desktop CloudStream 3 — runs community .cs3 extensions, streams torrents and plays everything through ffmpeg and mpv.
   maintainer: CloudStream Desktop contributors
   executableName: cloudstream3-desktop
+  mimeTypes:
+    - video/mp4
+    - video/x-matroska
+    - video/webm
+    - video/quicktime
+    - video/x-msvideo
+    - video/mp2t
+    - video/mpeg
+    - video/x-flv
+    - video/x-ms-wmv
+    - video/3gpp
+    - audio/mpeg
+    - audio/flac
+    - audio/ogg
+    - audio/opus
+    - audio/mp4
+    - audio/wav
+    - audio/x-wav
+    - audio/aac
+    - audio/x-mpegurl
+    - audio/x-scpls
+    - application/vnd.apple.mpegurl
+    - application/dash+xml
+    - application/xspf+xml
   target:
     - AppImage
     - deb

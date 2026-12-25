@@ -61,8 +61,11 @@ test('the drop sorts by real file name', () => {
   assert.deepEqual(sorted.other, ['/home/me/notes.txt', '/home/me/no-extension']);
 });
 
-test('dropped links: magnets open, pages are searched, anything else is ignored', () => {
+test('dropped links: magnets open, live network streams play, pages are searched, anything else is ignored', () => {
   assert.equal(droppedLinkKind('magnet:?xt=urn:btih:abc'), 'magnet');
+  assert.equal(droppedLinkKind('rtsp://192.168.1.10:554/live'), 'stream');
+  assert.equal(droppedLinkKind('srt://stream.example.org:9000?mode=caller'), 'stream');
+  assert.equal(droppedLinkKind('rtmps://live.example.org/app/key'), 'stream');
   assert.equal(droppedLinkKind('  https://example.org/watch?v=1 '), 'page');
   assert.equal(droppedLinkKind('just some words'), null);
   assert.equal(droppedLinkKind('javascript:alert(1)'), null);

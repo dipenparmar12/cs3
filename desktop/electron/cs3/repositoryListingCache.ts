@@ -24,7 +24,11 @@ interface File {
   entries: Record<string, Entry>;
 }
 
-const MAX_ENTRIES = 80;
+/**
+ * Each repository is stored under two addresses, and the catalogue holds over
+ * seventy: at 80 the first lists read were dropped before the last arrived.
+ */
+const MAX_ENTRIES = 400;
 
 export class RepositoryListingCache {
   private data: File | null = null;

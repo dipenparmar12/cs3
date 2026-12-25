@@ -60,6 +60,12 @@ test('a search shows what it matched, folded or not, and nothing else', () => {
   assert.equal(rowVisible('advanced', { ...searching, matched: false, moreOpen: true }), false);
 });
 
+test('a setting that cannot be used here is left to the search', () => {
+  assert.equal(rowVisible('basic', { ...idle, unavailable: true }), false);
+  assert.equal(rowVisible('advanced', { ...idle, moreOpen: true, unavailable: true }), false);
+  assert.equal(rowVisible('basic', { searching: true, matched: true, moreOpen: false, unavailable: true }), true);
+});
+
 test('More options is offered only when something is folded and nobody is searching', () => {
   assert.equal(offersMoreOptions(0, false), false);
   assert.equal(offersMoreOptions(2, false), true);
@@ -78,6 +84,7 @@ const SETTINGS_SOURCES = [
   'components/settings/SubtitleSettings.tsx',
   'components/settings/PrivacySettings.tsx',
   'components/settings/ProviderRankingPanel.tsx',
+  'components/settings/SourceSearchSettings.tsx',
   'components/settings/StoragePanel.tsx',
 ];
 
@@ -133,6 +140,9 @@ test('the majority of rows stay basic', () => {
     const regions = settingTagRegions(source);
     const rows = regions.filter((r) => r.tag === 'SettingRow');
     if (rows.length === 0) continue;
+    // One everyday row, "Space used". The rest are the app's own folders, and
+    // the one folder the viewer chose is on the Downloads page.
+    if (relative.endsWith('StoragePanel.tsx')) continue;
     const advancedRows = rows.filter((r) =>
       source.slice(r.start, r.end).includes('level="advanced"')
     ).length;

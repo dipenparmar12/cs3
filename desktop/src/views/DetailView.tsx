@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { originNameFor } from '../utils/originName';
 import { useSessionState } from '../utils/useSessionState';
+import { selectedProviderOf } from '../utils/sourceFilter';
 import type { PlaybackPreferences, StoredSource } from '../types/library';
 import {
   Play, ArrowLeft, Loader2, AlertTriangle, ListVideo, Search, Sparkles, Tv, ChevronsDownUp, ChevronsUpDown,
+  Download,
 } from 'lucide-react';
-import type { SearchResponse, Episode, ProviderTrailerData } from '../types/api';
+import type { SearchResponse, Episode, ProviderDrm, ProviderTrailerData } from '../types/api';
 import { TvType } from '../types/api';
 import type { DownloadRequestResult, DownloadTask } from '../types/download';
 import { buildDownloadTask } from '../utils/downloadIdentity';
 import { useFlash } from '../utils/useFlash';
 import { RECOVERY_SEARCH_MS, sameWorkMatches } from '../utils/sameWork';
 import type { TorrentResult } from '../types/torrent';
-import type { PlaybackSnapshot } from '../../electron/playbackSession';
+import type { PlaybackSnapshot, SourceExpansion } from '../../electron/playbackSession';
 import { SourcePicker, type SourcePickerData } from '../components/SourcePicker';
 import {
   episodeKey,
@@ -22,6 +24,7 @@ import {
 } from '../components/player/seriesContext';
 import { pickResumePoint, playLabel, resumeSeconds } from '../utils/resumePoint';
 import { SeasonDownloadDialog } from '../components/SeasonDownloadDialog';
+import { episodeKey as downloadEpisodeKey } from '../components/downloads/episodeSelection';
 import { LibraryBucketSelector } from '../components/LibraryBucketSelector';
 import { PosterCard } from '../components/PosterCard';
 import { Poster } from '../components/Poster';
@@ -45,8 +48,7 @@ import { MetadataSource, TitleVideoKind } from '../types/metadata';
 import { formatRuntimeMinutes, formatSeasonCount, parseRuntimeMinutes, plotChoices } from '../utils/metadataDisplay';
 import { DetailSection, setSectionsCollapsed } from '../components/detail/DetailSection';
 import { CollectionDialog } from '../components/detail/CollectionDialog';
-import { FilmographyDialog } from '../components/detail/FilmographyDialog';
-import type { FilmographyRequest } from '../types/filmography';
+import { FilmographyDialog, type FilmographyView } from '../components/detail/FilmographyDialog';
 import type { CreditPerson } from '../types/metadata';
 import { mergeVideos, youTubeIdFrom, youTubeThumbnail } from '../utils/videoGallery';
 import { ShareButton } from '../components/ShareButton';
@@ -56,7 +58,8 @@ import { detailFromSnapshot, mergeDetail, savedCopyAge } from '../utils/savedPag
 import { FranchiseRail } from '../components/detail/FranchiseRail';
 import { distinctRecommendations } from '../utils/relatedRails';
 import { filterAdultItems, isAdultMedia } from '../utils/adultContent';
-import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
+import { revealAdultForSession, setAdultMode, useAdultMode } from '../utils/useAdultMode';
+import { Button, Chip } from '../components/ui';
 
 /** Cards the rail is sized for before "Show all" is worth offering. */
 const RAIL_PREVIEW = 8;
@@ -85,6 +88,8 @@ export interface PlaybackRequest {
   episodeTitle?: string;
   infoHash: string;
   subtitles: Array<{ name: string; url: string }>;
+  /** The key a playlist names beside its address. */
+  drm?: ProviderDrm;
   /** Series context, so the player can show episodes and offer next/previous. */
   series?: SeriesContext;
   /** Identity for recording watch progress, and where to resume from. */
@@ -95,6 +100,7 @@ export interface PlaybackRequest {
     season?: number;
     episode?: number;
     resumeAt?: number;
+    isLive?: boolean;
   };
   /**
    * Switches episode without leaving the player.
@@ -107,23 +113,6 @@ export interface PlaybackRequest {
    * instead of leaving the player on a frozen frame.
    */
   onRequestEpisode?: (episode: Episode) => Promise<void>;
-  /**
-   * The other sources for this item, so a manually chosen one keeps everything
-   * a quick-played one gets.
-   *
-   * Choosing a source explicitly used to hand the player a bare stream URL: no
-   * source list, no download button, and no way to move on when it would not
-   * play. The instant-play path had all three, so the *more* deliberate action
-   * produced the *less* capable player — which is exactly backwards.
-   */
-  sources?: {
-    list: TorrentResult[];
-    activeInfoHash: string;
-    onSelect: (source: TorrentResult) => void;
-    onDownload: (source: TorrentResult) => void;
-    /** Called when the chosen source starts but cannot be decoded. */
-    onUnplayable: (reason: string) => void;
-  };
 }
 
 /**
@@ -158,6 +147,7 @@ export interface PlaybackSessionRequest {
     season?: number;
     episode?: number;
     resumeAt?: number;
+    isLive?: boolean;
     /** How long the title should run, for spotting a source that plays an advert instead. */
     expectedDurationSeconds?: number;
   };
@@ -185,9 +175,8 @@ export interface PlaybackSessionRequest {
 interface DetailViewProps {
   mediaItem: SearchResponse;
   onBack: () => void;
-  onPlay: (request: PlaybackRequest) => void;
-  /** Opens the player immediately and resolves a source into it. */
-  onStartSession: (context: PlaybackSessionRequest) => void;
+  /** A source picked from the live discovery keeps its session in the player. */
+  onStartSession: (context: PlaybackSessionRequest, existing?: PlaybackSnapshot) => void;
   /** Resolves with what the press actually did — see `DownloadRequestResult`. */
   onEnqueueDownload: (task: DownloadTask) => Promise<DownloadRequestResult>;
   onSearch?: (query: string) => void;
@@ -195,6 +184,12 @@ interface DetailViewProps {
   onSelectMedia?: (item: SearchResponse) => void;
   /** Plays another title straight away (related titles, a person's work). */
   onPlayDirectly?: (item: SearchResponse) => void;
+  /**
+   * Opens "More from …" in the app shell, which keeps it in the Back history:
+   * a title opened from it returns to it on Back. Without it the page shows
+   * the window itself, and Back from a title opened there returns to the page.
+   */
+  onOpenFilmography?: (view: FilmographyView) => void;
   /**
    * Plays a trailer in the app shell, where it can be minimised and keep
    * playing after this page is left. Without it the page shows its own popup.
@@ -267,12 +262,12 @@ function extractMediaTitle(item: SearchResponse): string {
 export const DetailView: React.FC<DetailViewProps> = ({
   mediaItem,
   onBack,
-  onPlay,
   onStartSession,
   onEnqueueDownload,
   onSearch,
   onSelectMedia,
   onPlayDirectly,
+  onOpenFilmography,
   onPlayTrailer,
   searchQuery,
 }) => {
@@ -303,7 +298,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
    */
   const [watchState, setWatchState] = useState<Record<string, EpisodeWatchState>>({});
   /** A person or studio whose other work is open. */
-  const [filmography, setFilmography] = useState<{ request: FilmographyRequest; hint?: { imageUrl?: string; subtitle?: string } } | null>(null);
+  const [localFilmography, setFilmography] = useState<FilmographyView | null>(null);
+  const filmography = onOpenFilmography ? null : localFilmography;
+  const showFilmography = useCallback(
+    (view: FilmographyView) => (onOpenFilmography ? onOpenFilmography(view) : setFilmography(view)),
+    [onOpenFilmography]
+  );
   /** "View all" for related titles. */
   const [moreLikeThisOpen, setMoreLikeThisOpen] = useState(false);
   /** A trailer goes to the app shell when it can be minimised there. */
@@ -423,7 +423,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
         : [],
     [detail, extended?.ids?.imdb, extended?.franchise?.entries, adult.allowed, adult.adultProviders]
   );
-  const [pickerData, setPickerData] = useState<SourcePickerData | null>(null);
   const [pickerError, setPickerError] = useState<string | undefined>();
   /** One line under the picker's heading — what clearing the cache did. */
   const [pickerNotice, setPickerNotice] = useState<string | undefined>();
@@ -441,18 +440,9 @@ export const DetailView: React.FC<DetailViewProps> = ({
    * snapshots, which is also why there is only one definition of how sources are
    * found rather than two that can disagree.
    */
-  const [discovery, setDiscovery] = useState<{
-    id: string;
-    searched: number;
-    total: number;
-    done: boolean;
-    cancelled: boolean;
-    /** Whether asking every provider and indexer would reach anything new. */
-    canWiden: boolean;
-    /** The app asked everything else on its own; the picker says so. */
-    widened: boolean;
-  } | null>(null);
+  const [discovery, setDiscovery] = useState<PlaybackSnapshot | null>(null);
   const discoveryRef = useRef<string | null>(null);
+  const discoveryGeneration = useRef(0);
   /**
    * The address currently on screen, readable from a subscription registered
    * once.
@@ -468,7 +458,17 @@ export const DetailView: React.FC<DetailViewProps> = ({
   const [startingStream, setStartingStream] = useState(false);
   /** A confirmation that clears itself; `useFlash` explains what it replaced. */
   const { message: toast, flash } = useFlash<string>(5000);
-  const [seasonDownloadOpen, setSeasonDownloadOpen] = useState(false);
+  /**
+   * The series download panel, when open. `opening` changes on every opening
+   * so the panel mounts afresh and ticks what it was opened for: the season on
+   * screen from the title's Download, one episode from that episode's button.
+   */
+  const [seasonDownload, setSeasonDownload] = useState<{ opening: number; episodeKey?: string } | null>(null);
+  const openSeasonDownload = (episode?: Episode) =>
+    setSeasonDownload((previous) => ({
+      opening: (previous?.opening ?? 0) + 1,
+      episodeKey: episode ? downloadEpisodeKey(episode) : undefined,
+    }));
   /**
    * Set when a fallback route answered rather than the row's own.
    *
@@ -478,28 +478,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
    * said it would.
    */
   const [fellBackTo, setFellBackTo] = useState<string | null>(null);
-  /**
-   * Sources ruled out on this page, by infoHash.
-   *
-   * The manual-play path has no playback session to hold this, so it lives
-   * here. Same rule as the session's: keyed on infoHash, because two releases
-   * of one film share a title and are not the same source.
-   */
-  const unplayableSources = useRef<Set<string>>(new Set());
-  /**
-   * Stable handles to the play and download actions.
-   *
-   * The player is handed these inside `handlePlaySource`, which is itself one
-   * of them — a direct reference would be circular, and capturing the value
-   * would freeze it at the first call.
-   */
-  const playSourceRef = useRef<(source: TorrentResult, options?: { autoAdvance?: boolean }) => void>(
-    () => {}
-  );
-  const downloadSourceRef = useRef<(source: TorrentResult, episode: Episode | null) => void>(
-    () => {}
-  );
-
   // --- load detail ---------------------------------------------------------
 
   useEffect(() => {
@@ -990,6 +968,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     }
 
     void (async () => {
+      if (detail?.isLive) return setMetadataPending(false);
       const cached = await window.cloudstream?.peekExtendedMetadata?.(url);
       if (cancelled) return;
       // Drawn at once when it is already known, so revisiting a title has no
@@ -1082,7 +1061,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   /** The person behind a credit, looked up by id where the catalogue gave one. */
   const openPerson = useCallback(
     (person: CreditPerson) =>
-      setFilmography({
+      showFilmography({
         request: {
           kind: 'person',
           name: person.name,
@@ -1094,11 +1073,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
           subtitle: person.character ? `${person.character} in ${detail?.name ?? 'this title'}` : person.job,
         },
       }),
-    [detail?.imdbId, detail?.name, extended?.ids?.imdb]
+    [detail?.imdbId, detail?.name, extended?.ids?.imdb, showFilmography]
   );
   const openStudio = useCallback(
     (studio: { name: string; url?: string }) =>
-      setFilmography({
+      showFilmography({
         request: {
           kind: 'studio',
           name: studio.name,
@@ -1106,7 +1085,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           contextImdbId: detail?.imdbId || extended?.ids?.imdb,
         },
       }),
-    [detail?.imdbId, extended?.ids?.imdb]
+    [detail?.imdbId, extended?.ids?.imdb, showFilmography]
   );
 
   // --- sources -------------------------------------------------------------
@@ -1119,6 +1098,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
    * pushing snapshots into a picker that has moved on to a different episode.
    */
   const stopDiscovery = useCallback(() => {
+    discoveryGeneration.current++;
     const id = discoveryRef.current;
     if (!id) return;
     discoveryRef.current = null;
@@ -1143,96 +1123,37 @@ export const DetailView: React.FC<DetailViewProps> = ({
    * before it notices, and those results belong to a different question.
    */
   const snapshotsById = useRef(new Map<string, PlaybackSnapshot>());
-  const pendingEpisodeRef = useRef<Episode | null>(null);
-  pendingEpisodeRef.current = pendingEpisode;
+  // The session merges partial answers and enforces scope. Keeping another
+  // copy here would reintroduce expired rows when reopening the picker.
+  const pickerData: SourcePickerData | null = discovery ? {
+    sources: discovery.sources,
+    sourceStates: discovery.sourceStates,
+    filtered: [],
+    indexerOutcomes: [],
+    emptyReason: discovery.searchDone ? discovery.emptyReason : undefined,
+    diagnosis: discovery.searchDone ? discovery.diagnosis : undefined,
+    query: { title: discovery.title, season: pendingEpisode?.season, episode: pendingEpisode?.episode },
+    staleSources: discovery.staleSources,
+  } : null;
 
-  /**
-   * What the picker has already found, per target (PRD-051 §2–10). Reopening
-   * the picker draws this at once and merges the new run into it, so a source
-   * that answered a minute ago never blinks out while providers are asked
-   * again. A refresh keeps it on screen only until its own run finishes —
-   * refresh exists because the old answer may be wrong.
-   */
-  const retainedSources = useRef(new Map<string, PlaybackSnapshot['sources']>());
-  const sourceTargetRef = useRef<{ key: string; refresh: boolean } | null>(null);
-
-  const applySnapshot = useCallback((snapshot: PlaybackSnapshot) => {
-    setDiscovery((current) =>
-      current && current.id === snapshot.sessionId
-        ? {
-            ...current,
-            searched: snapshot.searched,
-            total: snapshot.totalIndexers,
-            done: snapshot.searchDone,
-            cancelled: snapshot.searchCancelled,
-            // Only meaningful once the scoped search has finished and come up
-            // short; offering it mid-search invites widening a run that was
-            // about to answer.
-            canWiden: snapshot.canWiden,
-            widened: snapshot.widened,
-          }
-        : current
-    );
-
-    const target = sourceTargetRef.current;
-    let sources = snapshot.sources;
-    if (target) {
-      const previous = retainedSources.current.get(target.key) ?? [];
-      if (previous.length > 0) {
-        const identity = (s: (typeof sources)[number]) => s.infoHash || s.directUrl || s.title;
-        const seen = new Set(sources.map(identity));
-        sources = [...sources, ...previous.filter((s) => !seen.has(identity(s)))];
-      }
-      retainedSources.current.set(target.key, sources);
-    }
-
-    setPickerData({
-      sources,
-      // Neither is reported by the session: `filtered` and `indexerOutcomes`
-      // are batch summaries produced after everything settles, and this list
-      // is deliberately being shown before that point.
-      filtered: [],
-      indexerOutcomes: [],
-      emptyReason: snapshot.searchDone ? snapshot.emptyReason : undefined,
-      diagnosis: snapshot.searchDone ? snapshot.diagnosis : undefined,
-      query: {
-        title: snapshot.title,
-        season: pendingEpisodeRef.current?.season,
-        episode: pendingEpisodeRef.current?.episode,
-      },
-    });
-  }, []);
-
-
-  /**
-   * Asks every provider and indexer, not just the ones this title came from.
-   *
-   * Driven through the *running* session rather than by starting a new one:
-   * `refreshSources(widen)` replaces the retained query's scope, so the widened
-   * answer is also what a later refresh from this picker asks for. Starting a
-   * fresh discovery here would go back to `origin` on the next press and make
-   * the button look like it had done nothing.
-   */
-  const widenSources = useCallback(() => {
+  const refreshSources = useCallback(async (widen: boolean | SourceExpansion, origin?: string, removeOnly?: boolean) => {
     const id = discoveryRef.current;
     if (!id) return;
-    setDiscovery((current) => (current ? { ...current, done: false, cancelled: false } : current));
-    void window.cloudstream?.playbackRefreshSources?.(id, true);
+    setPickerNotice(undefined);
+    const answer = await window.cloudstream?.playbackRefreshSources(id, widen, origin, removeOnly);
+    if (discoveryRef.current === id && !answer?.ok) {
+      setPickerNotice(answer?.error ?? 'Could not search for more sources.');
+    }
   }, []);
-
   const openSources = useCallback(
     async (
       episode: Episode | null,
-      /**
-       * `cleared`: the cache for this target was just emptied, so nothing held
-       * on this page — retained rows or the prefetch's — may be drawn either;
-       * they are exactly what the viewer asked to be rid of.
-       */
       options: { refresh?: boolean; quiet?: boolean; cleared?: boolean } = {}
     ) => {
       if (!window.cloudstream || !detail) return;
 
       stopDiscovery();
+      const generation = discoveryGeneration.current;
       if (!options.cleared) setPickerNotice(undefined);
 
       setPendingEpisode(episode);
@@ -1241,48 +1162,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
       // taking over the screen to do something nobody asked for.
       if (!options.quiet) setPickerOpen(true);
       setPickerError(undefined);
-      const key = `${episode?.url ?? detail.url}|${episode?.season ?? ''}|${episode?.episode ?? ''}`;
-      sourceTargetRef.current = { key, refresh: Boolean(options.refresh) };
-      if (options.cleared) retainedSources.current.delete(key);
-      const prefetchMatch =
-        !options.cleared &&
-        prefetch?.sources &&
-        (episode?.url ?? detail.url) === prefetch.mediaUrl &&
-        episode?.season === prefetch.season &&
-        episode?.episode === prefetch.episode
-          ? prefetch.sources
-          : undefined;
-      const retained = retainedSources.current.get(key) ?? prefetchMatch;
-      if (retained?.length) {
-        retainedSources.current.set(key, retained);
-      }
-      setPickerData(
-        retained?.length
-          ? {
-              sources: retained,
-              filtered: [],
-              indexerOutcomes: [],
-              query: { title: detail.name, season: episode?.season, episode: episode?.episode },
-            }
-          : null
-      );
-      setDiscovery(
-        retained?.length && !options.refresh
-          ? {
-              id: 'retained',
-              searched: 1,
-              total: 1,
-              done: prefetch?.status === 'ready',
-              cancelled: false,
-              canWiden: false,
-              widened: false,
-            }
-          : null
-      );
-
+      setDiscovery(null);
       const response = await window.cloudstream.startSourceDiscovery(
         {
           mediaUrl: episode?.url ?? detail.url,
+          titleOverride: detail.name,
           season: episode?.season,
           episode: episode?.episode,
         },
@@ -1293,6 +1177,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
         { bypassCache: options.refresh }
       );
 
+      if (generation !== discoveryGeneration.current) {
+        if (response.snapshot) void window.cloudstream.stopPlayback(response.snapshot.sessionId, true);
+        return;
+      }
       if (!response.ok || !response.snapshot) {
         setPickerError(response.error ?? 'Could not start a source search.');
         return;
@@ -1300,28 +1188,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
 
       const sessionId = response.snapshot.sessionId;
       discoveryRef.current = sessionId;
-      setDiscovery({
-        id: sessionId,
-        searched: response.snapshot.searched,
-        total: response.snapshot.totalIndexers,
-        done: response.snapshot.searchDone,
-        cancelled: response.snapshot.searchCancelled,
-        canWiden: response.snapshot.canWiden,
-        widened: response.snapshot.widened,
-      });
-
-      if (response.snapshot.sources?.length) {
-        applySnapshot(response.snapshot);
-      }
-
-      // Anything this session emitted while the invoke was in flight. For a
-      // cache hit that is the whole answer, already complete.
-      const buffered = snapshotsById.current.get(sessionId);
-      if (buffered) applySnapshot(buffered);
+      setDiscovery(snapshotsById.current.get(sessionId) ?? response.snapshot);
     },
-    [applySnapshot, detail, prefetch, stopDiscovery]
+    [detail, stopDiscovery]
   );
-
   /**
    * Media Details → Sources → Clear cached.
    *
@@ -1338,7 +1208,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
       episode: episode?.episode,
     };
     stopDiscovery();
-    setPickerData(null);
     setDiscovery(null);
     setPrefetch((current) =>
       current &&
@@ -1372,13 +1241,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
        */
       buffered.set(snapshot.sessionId, snapshot);
       if (buffered.size > 8) buffered.delete(buffered.keys().next().value as string);
-      if (snapshot.sessionId === discoveryRef.current) applySnapshot(snapshot);
+      if (snapshot.sessionId === discoveryRef.current) setDiscovery(snapshot);
     });
     return () => {
       dispose?.();
       buffered.clear();
     };
-  }, [applySnapshot]);
+  }, []);
 
   // A picker left open when the view goes away would leave its session running.
   useEffect(() => stopDiscovery, [stopDiscovery]);
@@ -1505,6 +1374,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
   const playMediaUrl = playTarget?.mediaUrl;
   const playSeason = playTarget?.season;
   const playEpisode = playTarget?.episode;
+  // The title Play sends too: it names the search both of them share.
+  const playTitle = detail?.name;
 
   useEffect(() => {
     if (!playMediaUrl) return;
@@ -1512,11 +1383,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
       mediaUrl: playMediaUrl,
       season: playSeason,
       episode: playEpisode,
+      titleOverride: playTitle,
     });
     return () => {
       void window.cloudstream?.cancelSourcePrefetch?.();
     };
-  }, [playMediaUrl, playSeason, playEpisode]);
+  }, [playMediaUrl, playSeason, playEpisode, playTitle]);
 
   useEffect(() => {
     setPrefetch(null);
@@ -1528,31 +1400,9 @@ export const DetailView: React.FC<DetailViewProps> = ({
       if (state.season !== playSeason || state.episode !== playEpisode) return;
       setPrefetch(state);
 
-      if (state.sources && state.sources.length > 0) {
-        const key = `${state.mediaUrl}|${state.season ?? ''}|${state.episode ?? ''}`;
-        const existing = retainedSources.current.get(key) ?? [];
-        const identity = (s: TorrentResult) => s.infoHash || s.directUrl || s.title;
-        const seen = new Set(state.sources.map(identity));
-        const merged = existing.length > 0
-          ? [...state.sources, ...existing.filter((s) => !seen.has(identity(s)))]
-          : state.sources;
-        retainedSources.current.set(key, merged);
-        if (sourceTargetRef.current?.key === key) {
-          setPickerData((current) => ({
-            sources: merged,
-            filtered: current?.filtered ?? [],
-            indexerOutcomes: current?.indexerOutcomes ?? [],
-            query: current?.query ?? {
-              title: detail?.name ?? '',
-              season: state.season,
-              episode: state.episode,
-            },
-          }));
-        }
-      }
     });
     return () => dispose?.();
-  }, [detail?.name, playMediaUrl, playSeason, playEpisode]);
+  }, [playMediaUrl, playSeason, playEpisode]);
 
   /** Queues one release for download, from either the picker or the player. */
   const downloadSource = useCallback(
@@ -1655,7 +1505,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
    * which is better placed to decide what to show over a running video.
    */
   const playEpisodeDirectly = useCallback(
-    async (requested: Episode | null) => {
+    async (requested: Episode | null, chosen?: TorrentResult, options?: { failover?: boolean }) => {
+      const sessionId = chosen ? discoveryRef.current : null;
       if (!window.cloudstream || !detail) return;
 
       if (requested) setSelectedEpisode(requested);
@@ -1690,14 +1541,30 @@ export const DetailView: React.FC<DetailViewProps> = ({
        * what they asked for; only the unqualified press is resolved from
        * history. See `pickResumePoint`.
        */
-      const episode =
-        requested ??
+      const episode = chosen ? requested : requested ??
         pickResumePoint(detail.episodes ?? [], watchState, { isLive: detail.isLive }).episode;
       if (!requested && episode) setSelectedEpisode(episode);
 
+      // Promote the running picker instead of starting a second discovery.
+      // Detach it before the detail view can dispose it on navigation.
+      let existing: PlaybackSnapshot | undefined;
+      if (chosen) {
+        if (!sessionId || discoveryRef.current !== sessionId) return;
+        const answer = await window.cloudstream.playbackSelectSource(sessionId, chosen.infoHash, options);
+        if (discoveryRef.current !== sessionId) return;
+        if (!answer.ok || !answer.snapshot?.handle || answer.snapshot.phase !== 'playing') {
+          setPickerNotice(answer.snapshot?.error ?? answer.error ?? 'Could not start this source.');
+          return;
+        }
+        existing = snapshotsById.current.get(sessionId) ?? answer.snapshot;
+        if (existing.phase !== 'playing') existing = answer.snapshot;
+        discoveryRef.current = null;
+        setPickerOpen(false);
+      }
       onStartSession({
         request: {
           mediaUrl: episode?.url ?? detail.url,
+          titleOverride: detail.name,
           season: episode?.season,
           episode: episode?.episode,
         },
@@ -1743,11 +1610,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
           season: episode?.season,
           episode: episode?.episode,
           resumeAt: resumeSeconds(watchState, episode, { isLive: detail.isLive }),
+          isLive: detail.isLive,
           expectedDurationSeconds: expectedRuntimeSeconds(detail, extended, episode, watchState),
         },
-      });
+      }, existing);
     },
-    [detail, extended, onStartSession, rememberChoice, seriesContextFor, downloadSource]
+    [detail, extended, mediaItem.originalTitle, provenance, onStartSession, rememberChoice, seriesContextFor, downloadSource]
   );
 
   // The handler is embedded in the request it produces, so it needs a stable
@@ -1787,7 +1655,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     if (retriedFor.current === detail.url) return;
     if (!shouldRetryOnOpen(interactionFor(mediaItem))) return;
     retriedFor.current = detail.url;
-    void openSources(null, { refresh: true, quiet: true });
+    void openSources(null, { quiet: true });
   }, [detail?.url, interactionFor, mediaItem, openSources]);
 
 
@@ -1802,14 +1670,23 @@ export const DetailView: React.FC<DetailViewProps> = ({
    */
   const [trailerId, setTrailerId] = useState<string | null>(null);
 
+  const firstTrailer = allVideos.find((v) => v.kind === TitleVideoKind.Trailer) || allVideos[0];
+  // Read ahead once the page has settled, so pressing Trailer starts it at once.
+  useEffect(() => {
+    if (!firstTrailer?.url) return;
+    const timer = setTimeout(
+      () => void window.cloudstream?.prefetchPromoVideo?.(firstTrailer.url),
+      500
+    );
+    return () => clearTimeout(timer);
+  }, [firstTrailer?.url]);
+
   /**
    * Primary action to watch a trailer from the hero banner or on demand.
    * Plays existing trailer if present, or dynamically discovers public trailers
    * via YouTube search fallback for titles without catalogue trailer IDs.
    */
   const handleWatchTrailer = useCallback(async () => {
-    const firstTrailer =
-      allVideos.find((v) => v.kind === TitleVideoKind.Trailer) || allVideos[0];
     if (firstTrailer) {
       openTrailer(firstTrailer.id);
       return;
@@ -1833,7 +1710,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     } else {
       flash('No trailers available.');
     }
-  }, [allVideos, detail?.name, detail?.year, flash, openTrailer]);
+  }, [allVideos, firstTrailer, detail?.name, detail?.year, flash, openTrailer]);
 
   /**
    * On-demand search to expand the trailer gallery with more public YouTube trailers.
@@ -1855,125 +1732,23 @@ export const DetailView: React.FC<DetailViewProps> = ({
     }
   }, [detail?.name, detail?.year, flash]);
 
-  const handlePlaySource = useCallback(
-    async (source: TorrentResult, options?: { autoAdvance?: boolean }) => {
-      if (!window.cloudstream || !detail) return;
-
-      const others = pickerData?.sources ?? [];
-      let activeSource = source;
-      let response: Awaited<ReturnType<typeof window.cloudstream.startStream>> | undefined;
-
-      setStartingStream(true);
-      while (true) {
-        response = await window.cloudstream.startStream(
-          activeSource,
-          pendingEpisode?.season,
-          pendingEpisode?.episode
-        );
-        if (response.ok && response.handle) break;
-
-        if (options?.autoAdvance) {
-          unplayableSources.current.add(activeSource.infoHash);
-          const next = others.find(
-            (candidate) => !unplayableSources.current.has(candidate.infoHash)
-          );
-          if (next) {
-            activeSource = next;
-            continue;
-          }
-        }
-        break;
-      }
+  const handlePlaySource = useCallback(async (source: TorrentResult, options?: { failover?: boolean }) => {
+    setStartingStream(true);
+    try {
+      await playEpisodeDirectly(pendingEpisode, source, options);
+    } finally {
       setStartingStream(false);
-
-      if (!response?.ok || !response.handle) {
-        if (!options?.autoAdvance) {
-          // The user picked this source deliberately, so it is not silently
-          // swapped for another — but the picker is still open behind this
-          // message, with the next-best entries one click away.
-          setPickerError(
-            `${response?.error ?? 'Could not start the stream.'} Try another source from the list.`
-          );
-        }
-        return;
-      }
-
-      setPickerOpen(false);
-      window.cloudstream.upsertLibraryEntry({
-        title: detail.name,
-        year: detail.year,
-        type: detail.type,
-        posterUrl: detail.posterUrl,
-        mediaUrl: detail.url,
-        sourceQuery: pendingEpisode
-          ? {
-              mediaUrl: pendingEpisode.url,
-              season: pendingEpisode.season,
-              episode: pendingEpisode.episode,
-            }
-          : undefined,
-      });
-      rememberChoice(activeSource, pendingEpisode);
-
-      const watchState = await loadWatchState(detail.url, { title: detail.name, year: detail.year });
-
-      onPlay({
-        streamUrl: response.handle.streamUrl,
-        mimeType: response.handle.mimeType,
-        title: detail.name,
-        episodeTitle: pendingEpisode?.name,
-        infoHash: response.handle.infoHash,
-        subtitles: response.handle.subtitleUrls,
-        series: seriesContextFor(pendingEpisode, watchState),
-        onRequestEpisode: (episode) => playEpisodeDirectlyRef.current(episode),
-        sources: {
-          list: others,
-          activeInfoHash: response.handle.infoHash,
-          onSelect: (next) => void playSourceRef.current(next),
-          onDownload: (next) => downloadSourceRef.current(next, pendingEpisode),
-          onUnplayable: () => {
-            unplayableSources.current.add(activeSource.infoHash);
-            const next = others.find(
-              (candidate) => !unplayableSources.current.has(candidate.infoHash)
-            );
-            if (next) void playSourceRef.current(next, { autoAdvance: true });
-          },
-        },
-        progress: {
-          // The page, not `pendingEpisode.url` — see the note on the same field
-          // in `playEpisodeDirectly`. An episode URL is the blob `loadLinks`
-          // consumes, and a library row addressed by one reopens blank.
-          mediaUrl: detail.url,
-          year: detail.year,
-          posterUrl: detail.posterUrl,
-          season: pendingEpisode?.season,
-          episode: pendingEpisode?.episode,
-          resumeAt: resumeSeconds(watchState, pendingEpisode, { isLive: detail.isLive }),
-        },
-      });
-    },
-    [detail, pendingEpisode, onPlay, rememberChoice, seriesContextFor, pickerData]
-  );
-
-  // Assigned after definition: `handlePlaySource` hands these to the player and
-  // is itself one of them.
-  useEffect(() => {
-    playSourceRef.current = (source: TorrentResult, options?: { autoAdvance?: boolean }) =>
-      void handlePlaySource(source, options);
-  }, [handlePlaySource]);
-
-  useEffect(() => {
-    downloadSourceRef.current = downloadSource;
-  }, [downloadSource]);
+    }
+  }, [pendingEpisode, playEpisodeDirectly]);
 
   const handleDownloadSource = useCallback(
     (source: TorrentResult) => {
       downloadSource(source, pendingEpisode);
+      stopDiscovery();
       setPickerOpen(false);
     },
-    [downloadSource, pendingEpisode]
+    [downloadSource, pendingEpisode, stopDiscovery]
   );
-
   // --- render --------------------------------------------------------------
 
   if (isAdult && !adult.allowed) {
@@ -1982,20 +1757,23 @@ export const DetailView: React.FC<DetailViewProps> = ({
         <AlertTriangle size={32} />
         <p>Adult content is currently disabled for this session.</p>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', maxWidth: '480px' }}>
-          Sensitive titles, posters, and metadata are hidden while adult content is turned off or awaiting confirmation. You can enable adult content in Settings or Extensions.
+          Sensitive titles, posters, and metadata are hidden while adult content is turned off or awaiting confirmation. Turning it on here is asked about again at each launch.
         </p>
         <div className="detail-view__actions">
-          <button className="btn" onClick={onBack}>
-            <ArrowLeft size={16} /> Back
-          </button>
-          <button
-            className="btn btn-primary"
+          <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
+          <Button
+            variant="prominent"
             onClick={async () => {
-              await revealAdultForSession(true, { blurred: false });
+              // A session unlock alone changes nothing while the setting is Off
+              // (availability follows the saved setting), so turn it on in "ask"
+              // mode, which confirms again each launch, then reveal.
+              if (await setAdultMode('ask')) {
+                await revealAdultForSession(true, { blurred: false });
+              }
             }}
           >
-            Enable for Session
-          </button>
+            Turn on adult content
+          </Button>
         </div>
       </div>
     );
@@ -2007,9 +1785,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     return (
       <div className="detail-view">
         <div className="detail-view__topbar">
-          <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         </div>
         <DetailHeroSkeleton
           title={mediaItem.name}
@@ -2076,9 +1852,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
     return (
       <div className="detail-view">
         <div className="detail-view__topbar">
-          <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         </div>
         <DetailHeroSkeleton
           title={displayTitle || mediaItem.name}
@@ -2096,7 +1870,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           {/*
             The way back for a page that can no longer be opened.
 
-            Saved pages, library entries and Continue Watching rows written
+            Bookmarks, library entries and Continue Watching rows written
             before the address fix carry a playback handle rather than a page,
             and no amount of retrying will make `load()` accept one — the page
             address is not recoverable from it. What *is* recoverable is the
@@ -2105,23 +1879,16 @@ export const DetailView: React.FC<DetailViewProps> = ({
             permanent dead end with a Back button.
           */}
           {onSearch && (
-            <button
-              className="btn btn-primary"
-              onClick={() => onSearch(displayTitle || mediaItem.name)}
-            >
-              <Search size={16} />{' '}
+            <Button variant="prominent" icon={Search} onClick={() => onSearch(displayTitle || mediaItem.name)}>{' '}
               {isPlaybackHandle
                 ? displayTitle
                   ? `Search “${displayTitle}” globally`
                   : 'Search title globally'
                 : displayTitle
                   ? `Find “${displayTitle}” again`
-                  : 'Find title again'}
-            </button>
+                  : 'Find title again'}</Button>
           )}
-          <button className="btn" onClick={onBack}>
-            <ArrowLeft size={16} /> Back
-          </button>
+          <Button icon={ArrowLeft} onClick={onBack}>Back</Button>
           <CopyErrorButton
             context={{
               title: displayTitle || mediaItem.name,
@@ -2144,9 +1911,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   return (
     <div className="detail-view">
       <div className={`detail-view__topbar${topbarStuck ? ' detail-view__topbar--stuck' : ''}`} ref={topbarRef}>
-        <button className="detail-view__back" onClick={onBack} title="Back (Alt+←)">
-          <ArrowLeft size={16} /> Back
-        </button>
+        <Button variant="ambient" icon={ArrowLeft} className="detail-view__back" onClick={onBack} title="Back (Alt+←)">Back</Button>
         <DetailSectionNav />
         {/*
           The page is the saved copy, and that is said out loud.
@@ -2219,8 +1984,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
           when the provider had none. A series' runtime is per episode.
         */
         duration={(() => {
-          const minutes = parseRuntimeMinutes(detail.duration) ?? extended?.runtimeMinutes;
-          const formatted = formatRuntimeMinutes(minutes) ?? detail.duration ?? undefined;
+          const parsed = parseRuntimeMinutes(detail.duration) ?? extended?.runtimeMinutes;
+          const minutes = parsed && parsed > 0 ? parsed : undefined;
+          const raw = detail.duration?.trim();
+          const nonZeroRaw = raw && !/^0+\s*(m|min|mins|minutes?)?$/i.test(raw) ? raw : undefined;
+          const formatted = formatRuntimeMinutes(minutes) ?? nonZeroRaw;
           return formatted && isSeries ? `${formatted} per episode` : formatted;
         })()}
         seriesSummary={
@@ -2262,7 +2030,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
         // empty answer is not a dead end either — the picker explains it and
         // offers the bypassing search from there.
         onChooseSource={() => openSources(heroEpisode)}
-        onDownload={() => openSources(heroEpisode)}
+        // A series downloads from the episode panel (every season, every
+        // episode, defaults and per-episode choices), never the one-source
+        // picker, which can only fetch the episode on screen.
+        onDownload={isSeries ? () => openSeasonDownload() : () => openSources(heroEpisode)}
         // "Find more" and "Refresh" are the same search with the cache bypassed,
         // and they stay two entries because they answer two questions people
         // actually ask: "is there anything else?" and "these links are dead".
@@ -2276,7 +2047,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
               () => onSearch(`${detail.name}${detail.year ? ` ${detail.year}` : ''}`)
             : undefined
         }
-        onDownloadSeason={isSeries ? () => setSeasonDownloadOpen(true) : undefined}
         onWatchTrailer={handleWatchTrailer}
         libraryControl={
           // The selector keys off a search result; `detail` carries everything
@@ -2299,22 +2069,19 @@ export const DetailView: React.FC<DetailViewProps> = ({
               {savedCopyAge(snapshot)} · {servedFromSnapshot}
             </span>
           </div>
-          <button
-            className="detail-saved__retry"
+          <Button
+            size="compact"
             onClick={() => {
               setIsLoading(true);
               setReloadToken((token) => token + 1);
             }}
           >
             Try again
-          </button>
+          </Button>
           {onSearch && (
-            <button
-              className="detail-saved__retry"
-              onClick={() => onSearch(mediaItem.originalTitle || mediaItem.name)}
-            >
+            <Button size="compact" onClick={() => onSearch(mediaItem.originalTitle || mediaItem.name)}>
               Find it again
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -2331,18 +2098,18 @@ export const DetailView: React.FC<DetailViewProps> = ({
             {seasonNumbers.length > 1 && (
               <div className="season-tabs" role="tablist">
                 {seasonNumbers.map((season) => (
-                  <button
+                  <Chip
                     key={season}
-                    role="tab"
-                    aria-selected={season === activeSeason}
-                    className={`season-tab${season === activeSeason ? ' season-tab--active' : ''}`}
+                    size="compact"
+                    selected={season === activeSeason}
+                    className="season-tab"
                     onClick={() => {
                       setActiveSeason(season);
                       setChosenSeason(season);
                     }}
                   >
                     Season {season}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             )}
@@ -2413,24 +2180,30 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       )}
                     </div>
                     <div className="episode-row__actions">
-                      <button
-                        className="btn btn-primary btn-sm"
-                        onClick={() => playNow(episode)}
-                      >
-                        <Play size={14} />
+                      <Button variant="prominent" size="compact" icon={Play} onClick={() => playNow(episode)}>
                         {percent > 0 && percent < 100 ? 'Resume' : 'Play'}
-                      </button>
-                      <button
-                        className="btn btn-sm"
+                      </Button>
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={Download}
+                        onClick={() => openSeasonDownload(episode)}
+                        title="Download this episode"
+                        aria-label={`Download ${episode.name ?? `episode ${episode.episode ?? ''}`}`}
+                      />
+                      <Button
+                        variant="ambient"
+                        size="compact"
+                        iconOnly
+                        icon={ListVideo}
                         onClick={() => {
                           setSelectedEpisode(episode);
                           openSources(episode);
                         }}
                         title="Pick a source by hand"
                         aria-label={`Choose a source for ${episode.name ?? 'this episode'}`}
-                      >
-                        <ListVideo size={14} />
-                      </button>
+                      />
                     </div>
                   </li>
                 );
@@ -2582,20 +2355,26 @@ export const DetailView: React.FC<DetailViewProps> = ({
             ? `${detail.name} — ${pendingEpisode.name}`
             : `${detail.name}${detail.year ? ` (${detail.year})` : ''}`
         }
-        searching={Boolean(discovery && !discovery.done)}
+        searching={!pickerError && !discovery?.searchDone}
         searched={discovery?.searched ?? 0}
-        totalSources={discovery?.total ?? 0}
-        cancelled={discovery?.cancelled ?? false}
+        totalSources={discovery?.totalIndexers ?? 0}
+        cancelled={discovery?.searchCancelled ?? false}
         onClose={() => {
           stopDiscovery();
           setPickerOpen(false);
         }}
         onPlay={handlePlaySource}
         onDownload={handleDownloadSource}
-        onRetry={() => openSources(pendingEpisode, { refresh: true })}
+        onRetry={() => discoveryRef.current ? void refreshSources(false) : void openSources(pendingEpisode, { refresh: true })}
+        onRefreshOrigin={(origin) => void refreshSources(false, origin)}
+        onRemoveOrigin={(origin) => void refreshSources(false, origin, true)}
+        refreshingOrigin={discovery?.refreshingOrigin}
+        leadOrigin={selectedProviderOf(pendingEpisode?.url ?? detail.url)}
         onClearCache={() => void clearCachedSources()}
         notice={pickerNotice}
-        onWiden={widenSources}
+        onWiden={(count) => void refreshSources(count ?? true)}
+        walk={discovery?.walk}
+        goal={discovery?.goal}
         canWiden={discovery?.canWiden ?? false}
         widened={discovery?.widened ?? false}
         onCancelSearch={() => {
@@ -2605,9 +2384,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
         }}
       />
 
-      {isSeries && (
+      {isSeries && seasonDownload && (
         <SeasonDownloadDialog
-          open={seasonDownloadOpen}
+          key={seasonDownload.opening}
+          open
           title={detail.name}
           parentUrl={detail.url}
           posterUrl={detail.posterUrl}
@@ -2616,7 +2396,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
           year={detail.year}
           episodes={detail.episodes ?? []}
           activeSeason={activeSeason}
-          onClose={() => setSeasonDownloadOpen(false)}
+          initialEpisodeKey={seasonDownload.episodeKey}
+          onClose={() => setSeasonDownload(null)}
         />
       )}
 
@@ -2702,24 +2483,8 @@ const DetailSectionNav: React.FC = () => {
         </button>
       ))}
       <span className="detail-nav__sep" aria-hidden />
-      <button
-        type="button"
-        className="detail-nav__link detail-nav__link--icon"
-        title="Collapse every section"
-        aria-label="Collapse every section"
-        onClick={() => setSectionsCollapsed(present, true)}
-      >
-        <ChevronsDownUp size={14} />
-      </button>
-      <button
-        type="button"
-        className="detail-nav__link detail-nav__link--icon"
-        title="Expand every section"
-        aria-label="Expand every section"
-        onClick={() => setSectionsCollapsed(present, false)}
-      >
-        <ChevronsUpDown size={14} />
-      </button>
+      <Button variant="ambient" iconOnly icon={ChevronsDownUp} className="detail-nav__link detail-nav__link--icon" title="Collapse every section" aria-label="Collapse every section" onClick={() => setSectionsCollapsed(present, true)} />
+      <Button variant="ambient" iconOnly icon={ChevronsUpDown} className="detail-nav__link detail-nav__link--icon" title="Expand every section" aria-label="Expand every section" onClick={() => setSectionsCollapsed(present, false)} />
     </nav>
   );
 };

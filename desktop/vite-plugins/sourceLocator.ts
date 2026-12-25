@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import type { Plugin } from 'vite';
@@ -108,6 +109,183 @@ function defineSource(name: string, where: string): string {
   return `try{Object.defineProperty(${name},'__cs3Source',{value:${JSON.stringify(where)},configurable:true})}catch{}`;
 }
 
+export interface SourceBinding {
+  kind: 'prop' | 'expr';
+  name?: string;
+  expression: string;
+}
+
+export interface SourceCondition {
+  type: 'map' | 'if' | 'ternary';
+  expression: string;
+  alias?: string;
+  line: number;
+  loc?: string;
+}
+
+export interface SourceNodeDetails {
+  file: string;
+  line: number;
+  column: number;
+  tag: string;
+  snippet: string;
+  bindings: SourceBinding[];
+  conditions: SourceCondition[];
+}
+
+const NOISE_PROP = /^(className|style|key|ref|id|role|tabIndex|aria-.*|data-.*)$/;
+
+function compactText(text: string, max = 140): string {
+  const single = text.replace(/\s+/g, ' ').trim();
+  return single.length <= max ? single : `${single.slice(0, max - 1)}…`;
+}
+
+function snippetOfJsx(node: ts.JsxOpeningElement | ts.JsxSelfClosingElement, source: ts.SourceFile): string {
+  const full = ts.isJsxElement(node.parent) ? node.parent.getText(source) : node.getText(source);
+  const compact = full.replace(/\s+/g, ' ').trim();
+  if (compact.length <= 140) return compact;
+  const open = node.getText(source).replace(/\s+/g, ' ').trim();
+  return open.length <= 140 ? `${open}…` : `${open.slice(0, 139)}…`;
+}
+
+function bindingsOfJsx(node: ts.JsxOpeningElement | ts.JsxSelfClosingElement, source: ts.SourceFile): SourceBinding[] {
+  const out: SourceBinding[] = [];
+  for (const prop of node.attributes.properties) {
+    if (ts.isJsxAttribute(prop)) {
+      const name = prop.name.getText(source);
+      if (NOISE_PROP.test(name)) continue;
+      if (prop.initializer && ts.isJsxExpression(prop.initializer) && prop.initializer.expression) {
+        out.push({ kind: 'prop', name, expression: compactText(prop.initializer.expression.getText(source), 100) });
+      }
+    } else if (ts.isJsxSpreadAttribute(prop)) {
+      out.push({ kind: 'prop', name: '...', expression: compactText(prop.expression.getText(source), 100) });
+    }
+  }
+  if (ts.isJsxElement(node.parent)) {
+    for (const child of node.parent.children) {
+      if (ts.isJsxExpression(child) && child.expression) {
+        out.push({ kind: 'expr', expression: compactText(child.expression.getText(source), 100) });
+      }
+    }
+  }
+  return out;
+}
+
+function firstJsxIn(node: ts.Node): ts.JsxOpeningElement | ts.JsxSelfClosingElement | null {
+  if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) return node;
+  if (ts.isJsxElement(node)) return node.openingElement;
+  let found: ts.JsxOpeningElement | ts.JsxSelfClosingElement | null = null;
+  ts.forEachChild(node, (child) => {
+    if (!found) found = firstJsxIn(child);
+  });
+  return found;
+}
+
+function conditionsAroundJsx(
+  target: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
+  source: ts.SourceFile,
+  relativePath: string
+): SourceCondition[] {
+  const conditions: SourceCondition[] = [];
+  const lineOf = (n: ts.Node) => source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1;
+  const locOf = (n: ts.Node) => {
+    const { line, character } = source.getLineAndCharacterOfPosition(n.getStart(source));
+    return `${relativePath}:${line + 1}:${character + 1}`;
+  };
+
+  let cur: ts.Node | undefined = target.parent;
+  while (cur) {
+    if (
+      ts.isCallExpression(cur) &&
+      ts.isPropertyAccessExpression(cur.expression) &&
+      cur.expression.name.text === 'map' &&
+      cur.arguments.length > 0
+    ) {
+      const cb = cur.arguments[0];
+      if (ts.isArrowFunction(cb) || ts.isFunctionExpression(cb)) {
+        const alias = cb.parameters.map((p) => p.name.getText(source)).join(', ');
+        const rootJsx = firstJsxIn(cb.body);
+        conditions.unshift({
+          type: 'map',
+          expression: compactText(cur.expression.expression.getText(source), 90),
+          alias: alias || undefined,
+          line: lineOf(cur),
+          loc: rootJsx ? locOf(rootJsx) : undefined,
+        });
+      }
+    } else if (
+      ts.isBinaryExpression(cur) &&
+      cur.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      cur.right.pos <= target.pos &&
+      target.end <= cur.right.end
+    ) {
+      conditions.unshift({
+        type: 'if',
+        expression: compactText(cur.left.getText(source), 90),
+        line: lineOf(cur),
+      });
+    } else if (ts.isConditionalExpression(cur)) {
+      const inFalse = cur.whenFalse.pos <= target.pos && target.end <= cur.whenFalse.end;
+      const condText = compactText(cur.condition.getText(source), 90);
+      conditions.unshift({
+        type: 'ternary',
+        expression: inFalse ? `!(${condText})` : condText,
+        line: lineOf(cur),
+      });
+    }
+    cur = cur.parent;
+  }
+  return conditions;
+}
+
+/**
+ * Reads a stamped JSX location (`src/.../File.tsx:line:col`) from TypeScript AST
+ * and returns the exact source snippet, expressions rendered there, and any
+ * enclosing `.map()` / conditional render guards.
+ */
+export function describeSourceNode(
+  code: string,
+  relativePath: string,
+  line: number,
+  column: number
+): SourceNodeDetails | null {
+  if (!code || !relativePath.startsWith('src/') || relativePath.includes('node_modules')) return null;
+  const source = ts.createSourceFile(relativePath, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let hit: ts.JsxOpeningElement | ts.JsxSelfClosingElement | null = null;
+  const visit = (node: ts.Node) => {
+    if (hit) return;
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const pos = source.getLineAndCharacterOfPosition(node.getStart(source));
+      if (pos.line + 1 === line && pos.character + 1 === column) {
+        hit = node;
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  if (!hit) return null;
+  const matched = hit as ts.JsxOpeningElement | ts.JsxSelfClosingElement;
+  return {
+    file: relativePath,
+    line,
+    column,
+    tag: matched.tagName.getText(source),
+    snippet: snippetOfJsx(matched, source),
+    bindings: bindingsOfJsx(matched, source),
+    conditions: conditionsAroundJsx(matched, source, relativePath),
+  };
+}
+
+function readAppSource(root: string, file: string): string | null {
+  const normalized = file.replace(/\\/g, '/');
+  if (!normalized.startsWith('src/') || normalized.includes('node_modules')) return null;
+  const abs = path.resolve(root, normalized);
+  const rel = path.relative(path.join(root, 'src'), abs);
+  if (rel.startsWith('..') || path.isAbsolute(rel) || !/\.(tsx|ts|jsx|js)$/.test(abs)) return null;
+  return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+}
+
 export function sourceLocator(): Plugin {
   let root = process.cwd();
   return {
@@ -121,7 +299,7 @@ export function sourceLocator(): Plugin {
       const file = id.split('?')[0];
       if (!file.endsWith('.tsx') || file.includes('/node_modules/')) return null;
       const relative = path.relative(root, file).split(path.sep).join('/');
-      if (relative.startsWith('..')) return null;
+      if (relative.startsWith('..') || !relative.startsWith('src/')) return null;
       try {
         const annotated = annotateSource(code, relative);
         return annotated === null ? null : { code: annotated, map: null };
@@ -129,6 +307,24 @@ export function sourceLocator(): Plugin {
         // A file the parser cannot read is served untouched, never broken.
         return null;
       }
+    },
+    configureServer(server) {
+      server.middlewares.use('/__cs3-debug', (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        let body: SourceNodeDetails | null = null;
+        if (url.pathname === '/node') {
+          const loc = url.searchParams.get('loc') ?? '';
+          const match = /^(src\/.+?):(\d+):(\d+)$/.exec(loc);
+          if (match) {
+            const code = readAppSource(root, match[1]);
+            if (code !== null) {
+              body = describeSourceNode(code, match[1], Number(match[2]), Number(match[3]));
+            }
+          }
+        }
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(body));
+      });
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { MpvSnapshot, MpvTrack } from '../../src/types/mpv.ts';
+import type { MpvChapter, MpvSnapshot, MpvTrack } from '../../src/types/mpv.ts';
 
 /**
  * Which snapshots have to reach the renderer *now*, and which can wait a tick.
@@ -62,6 +62,11 @@ function trackShape(tracks: readonly MpvTrack[] | undefined): string {
   return (tracks ?? []).map((t) => `${t.id}:${t.selected ? 1 : 0}`).join(',');
 }
 
+/** Chapter identity, so re-built identical chapter arrays do not look like transitions. */
+function chapterShape(chapters: readonly MpvChapter[] | undefined): string {
+  return (chapters ?? []).map((c) => `${c.index}:${c.timeSeconds}:${c.title}`).join('|');
+}
+
 /**
  * The fields that are allowed to arrive late, named explicitly.
  *
@@ -77,6 +82,8 @@ const COALESCEABLE = new Set<keyof MpvSnapshot>([
   'bufferedSeconds',
   // A fresh array on every snapshot, so `!==` would call each one significant.
   'bufferedRanges',
+  'cachedBytes',
+  'cacheSpeedBytes',
   'frameRate',
   'droppedFrames',
   'startupLatencyMs',
@@ -110,6 +117,11 @@ export function isSignificantChange(
       // read nothing else, and mpv re-sends `track-list` as one whole array
       // whenever any member of it is re-read.
       if (trackShape(previous[key]) !== trackShape(next[key])) return true;
+      continue;
+    }
+
+    if (key === 'chapters') {
+      if (chapterShape(previous.chapters) !== chapterShape(next.chapters)) return true;
       continue;
     }
 

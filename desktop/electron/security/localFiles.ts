@@ -1,4 +1,10 @@
 import path from 'node:path';
+import {
+  AUDIO_EXTENSIONS,
+  PLAYLIST_EXTENSIONS,
+  SUBTITLE_EXTENSIONS,
+  VIDEO_CONTAINER_EXTENSIONS,
+} from '../../src/utils/mediaContainers.ts';
 
 /**
  * Which local files the loopback server may hand out (audit SEC-05).
@@ -15,13 +21,12 @@ import path from 'node:path';
  * Windows without regard to case, as the filesystem does.
  */
 
-/** Containers and streams the players open, plus the subtitle formats the player loads. */
+/** Containers, playlists and subtitle formats the players open from disk. */
 const MEDIA_EXTENSIONS = new Set([
-  'mkv', 'mp4', 'm4v', 'mov', 'avi', 'webm', 'ts', 'm2ts', 'mts', 'wmv', 'flv', 'mpg', 'mpeg', 'ogv', '3gp',
-  'mp3', 'm4a', 'aac', 'flac', 'opus', 'ogg', 'oga', 'wav', 'mka',
-  'vtt', 'srt', 'ass', 'ssa',
-  // Playlists: a local HLS/DASH folder is opened by its manifest, which then names its segments.
-  'm3u8', 'm3u', 'mpd',
+  ...VIDEO_CONTAINER_EXTENSIONS,
+  ...AUDIO_EXTENSIONS,
+  ...SUBTITLE_EXTENSIONS,
+  ...PLAYLIST_EXTENSIONS,
 ]);
 
 export function isMediaFile(filePath: string, platform: NodeJS.Platform = process.platform): boolean {

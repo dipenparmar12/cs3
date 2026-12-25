@@ -33,14 +33,26 @@
 import type { SitePlugin } from '../../src/types/plugin';
 
 export type ExtensionJobRequest =
-  | { kind: 'install'; plugin: SitePlugin; repositoryUrl: string }
-  | { kind: 'update'; internalName: string; name?: string }
+  /** `bulk`: part of an action on many, so what the viewer excluded is skipped, asked when it starts. */
+  | {
+      kind: 'install';
+      plugin: SitePlugin;
+      repositoryUrl: string;
+      bulk?: boolean;
+      /** Part of "Install everything", which is counted as one run. */
+      everything?: boolean;
+      /** The viewer included this one although it was excluded: it is switched on once it has arrived. */
+      switchOn?: boolean;
+      /** Adult-only: skipped if adult content has been turned off since it was queued. */
+      adult?: boolean;
+    }
+  | { kind: 'update'; internalName: string; name?: string; bulk?: boolean }
   | { kind: 'uninstall'; internalName: string; name?: string }
   | { kind: 'addRepository'; url: string; name?: string }
-  | { kind: 'installRepository'; url: string; name?: string; limit?: number };
+  | { kind: 'installRepository'; url: string; name?: string; limit?: number; bulk?: boolean };
 
 export type ExtensionJobKind = ExtensionJobRequest['kind'];
-export type ExtensionJobScope = 'updates' | 'other';
+export type ExtensionJobScope = ExtensionJobGroup | 'other';
 
 export type ExtensionJobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
@@ -68,6 +80,28 @@ export interface ExtensionJob {
   finishedAt?: number;
   /** Repository URL this job belongs to, if known. */
   repositoryUrl?: string;
+  /** Ended without doing anything, because the viewer excludes it; `message` says why. */
+  skipped?: boolean;
+  /** The run it is counted with. Each run has its own button; the rest is in the tray. */
+  group?: ExtensionJobGroup;
+}
+
+/** Work counted together: every update, or one "Install everything". */
+export type ExtensionJobGroup = 'updates' | 'everything';
+
+/**
+ * How far a group has got, from its first press while idle to its last job.
+ *
+ * Counted as jobs end, not from the list: the list forgets finished jobs, so
+ * "120 of 1,050" cannot be read off it.
+ */
+export interface ExtensionJobBatch {
+  total: number;
+  done: number;
+  failed: number;
+  cancelled: number;
+  /** Passed by because the viewer excludes them: neither installed nor failed. */
+  skipped?: number;
 }
 
 export interface ExtensionJobsSnapshot {
@@ -75,11 +109,19 @@ export interface ExtensionJobsSnapshot {
   queued: number;
   running: number;
   failed: number;
+  /** The latest batch of each group; one with nothing left is finished. */
+  batches?: Partial<Record<ExtensionJobGroup, ExtensionJobBatch>>;
 }
+
+/** Jobs of a batch that have not ended yet. */
+export const batchLeft = (batch: ExtensionJobBatch): number =>
+  batch.total - batch.done - batch.failed - batch.cancelled - (batch.skipped ?? 0);
 
 export interface JobOutcome {
   ok: boolean;
   message: string;
+  /** Nothing was done, on purpose. Counted apart, or a run says "installed" of what it left out. */
+  skipped?: boolean;
 }
 
 export type JobProgress = { percent?: number; step?: string };
@@ -101,7 +143,48 @@ export interface ExtensionJobQueueOptions {
 /** Finished jobs kept so the tray can say what happened, oldest dropped first. */
 const MAX_FINISHED = 60;
 
-export const DEFAULT_JOB_CONCURRENCY = 3;
+/**
+ * Failures are counted apart and kept far longer: a run of a thousand dropped
+ * its first failures, reason and Retry with them, sixty successes later.
+ */
+const MAX_FAILED = 1000;
+
+/**
+ * How many installs and updates run side by side, chosen on the Updates tab or
+ * in Settings → Sources (one stored value, `UpdateSettings.concurrency`).
+ *
+ * Twenty at most, on purpose. Every job downloads one archive, nearly always
+ * from the same few hosts (GitHub raw files and releases), and the runtime then
+ * translates the archives one after another (`DexTranslator` serializes them).
+ * Past twenty, extra jobs only wait on that runtime and those hosts, and a
+ * burst of a hundred requests from one address is what gets it refused, which
+ * turns a slow run into a list of failed updates.
+ */
+export const MIN_JOB_CONCURRENCY = 1;
+export const DEFAULT_JOB_CONCURRENCY = 5;
+export const MAX_JOB_CONCURRENCY = 20;
+
+/** Every count that can be chosen, smallest first. */
+export const JOB_CONCURRENCY_CHOICES: readonly number[] = Array.from(
+  { length: MAX_JOB_CONCURRENCY - MIN_JOB_CONCURRENCY + 1 },
+  (_, i) => MIN_JOB_CONCURRENCY + i
+);
+
+/**
+ * The short list the Updates tab's settings menu offers (it shares that menu,
+ * so five rows), with the current count added when it was set to something
+ * else in Settings, so the menu always shows the pick. Settings offers 1–20.
+ */
+export function quickConcurrencyChoices(current: number): number[] {
+  const picks = new Set([1, 3, DEFAULT_JOB_CONCURRENCY, 10, MAX_JOB_CONCURRENCY]);
+  picks.add(clampJobConcurrency(current));
+  return [...picks].sort((a, b) => a - b);
+}
+
+export function clampJobConcurrency(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_JOB_CONCURRENCY;
+  return Math.max(MIN_JOB_CONCURRENCY, Math.min(MAX_JOB_CONCURRENCY, Math.round(value)));
+}
 
 export function targetOf(request: ExtensionJobRequest): string {
   switch (request.kind) {
@@ -131,6 +214,14 @@ function labelOf(request: ExtensionJobRequest): string {
       return request.name || request.url;
   }
 }
+
+function groupOf(request: ExtensionJobRequest): ExtensionJobGroup | undefined {
+  if (request.kind === 'update') return 'updates';
+  return request.kind === 'install' && request.everything ? 'everything' : undefined;
+}
+
+const inScope = (job: ExtensionJob, scope: ExtensionJobScope | undefined): boolean =>
+  !scope || scope === (job.group ?? 'other');
 
 const isActive = (job: ExtensionJob) => job.state === 'queued' || job.state === 'running';
 
@@ -165,7 +256,7 @@ export interface RefusedRequest {
 
 export class ExtensionJobQueue {
   private readonly run: JobRunner;
-  private readonly concurrency: number;
+  private concurrency: number;
   private readonly notify?: (snapshot: ExtensionJobsSnapshot) => void;
   private readonly now: () => number;
 
@@ -173,6 +264,11 @@ export class ExtensionJobQueue {
   private requests = new Map<string, ExtensionJobRequest>();
   /** Requests for finished jobs, kept so Retry does not need the renderer to resend them. */
   private retained = new Map<string, ExtensionJobRequest>();
+  private batches: Partial<Record<ExtensionJobGroup, ExtensionJobBatch>> = {};
+  /** The batch each grouped job counts towards. */
+  private batchOf = new Map<string, ExtensionJobBatch>();
+  /** Jobs of "Install everything" that were pressed by themselves since. */
+  private hurried = new Set<string>();
   private sequence = 0;
   private idleWaiters: Array<() => void> = [];
   /** Callers waiting on particular jobs, with the final records collected so far. */
@@ -184,9 +280,21 @@ export class ExtensionJobQueue {
 
   constructor(options: ExtensionJobQueueOptions) {
     this.run = options.run;
-    this.concurrency = Math.max(1, options.concurrency ?? DEFAULT_JOB_CONCURRENCY);
+    this.concurrency = clampJobConcurrency(options.concurrency);
     this.notify = options.notify;
     this.now = options.now ?? Date.now;
+  }
+
+  public getConcurrency(): number {
+    return this.concurrency;
+  }
+
+  /** Updates the parallel job limit and immediately pumps waiting work if raised. */
+  public setConcurrency(limit: number): void {
+    const next = clampJobConcurrency(limit);
+    if (next === this.concurrency) return;
+    this.concurrency = next;
+    this.pump();
   }
 
   /**
@@ -216,6 +324,7 @@ export class ExtensionJobQueue {
         continue;
       }
       if (existing) {
+        if (existing.state === 'queued') this.hurry(existing, request);
         ids.push(existing.id);
         continue;
       }
@@ -234,13 +343,55 @@ export class ExtensionJobQueue {
         state: 'queued',
         enqueuedAt: this.now(),
         repositoryUrl: repoUrl,
+        group: groupOf(request),
       });
       this.requests.set(id, request);
+      this.count(id, request);
       ids.push(id);
     }
     this.pump();
     this.changed();
     return { ids, refused, snapshot: this.snapshot() };
+  }
+
+  /**
+   * One of a thousand that is pressed by itself goes next, as the viewer's own
+   * install: it is still counted with its run, but nothing skips it.
+   */
+  private hurry(job: ExtensionJob, request: ExtensionJobRequest): void {
+    const waiting = this.requests.get(job.id);
+    if (waiting?.kind !== 'install' || !waiting.everything) return;
+    if (request.kind !== 'install' || request.everything || request.bulk) return;
+    this.requests.set(job.id, { ...request, everything: true });
+    this.hurried.add(job.id);
+  }
+
+  /** Adds a job to its group's batch, starting a new one when the last has ended. */
+  private count(id: string, request: ExtensionJobRequest): void {
+    const group = groupOf(request);
+    if (!group) return;
+    let batch = this.batches[group];
+    if (!batch || batchLeft(batch) === 0) {
+      batch = { total: 0, done: 0, failed: 0, cancelled: 0 };
+      this.batches[group] = batch;
+    }
+    batch.total++;
+    this.batchOf.set(id, batch);
+  }
+
+  private countEnd(job: ExtensionJob): void {
+    const batch = this.batchOf.get(job.id);
+    if (batch && job.skipped) batch.skipped = (batch.skipped ?? 0) + 1;
+    else if (batch && (job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')) batch[job.state]++;
+  }
+
+  /** A job tried again while its batch runs is that batch's job again, not one more. */
+  private uncount(job: ExtensionJob): void {
+    const batch = this.batchOf.get(job.id);
+    this.batchOf.delete(job.id);
+    if (!batch || batchLeft(batch) === 0 || (job.state !== 'failed' && job.state !== 'cancelled')) return;
+    batch[job.state]--;
+    batch.total--;
   }
 
   /** Cancels a job that has not started. A running job is left to finish. */
@@ -249,7 +400,7 @@ export class ExtensionJobQueue {
     if (job && job.state === 'queued') {
       job.state = 'cancelled';
       job.finishedAt = this.now();
-      this.requests.delete(id);
+      this.keepForRetry(id);
       this.noteFinished(job);
       this.trim();
       this.changed();
@@ -262,10 +413,10 @@ export class ExtensionJobQueue {
   public cancelQueued(scope?: ExtensionJobScope): ExtensionJobsSnapshot {
     let touched = false;
     for (const job of this.jobs) {
-      if (job.state !== 'queued' || (scope && (scope === 'updates') !== (job.kind === 'update'))) continue;
+      if (job.state !== 'queued' || !inScope(job, scope)) continue;
       job.state = 'cancelled';
       job.finishedAt = this.now();
-      this.requests.delete(job.id);
+      this.keepForRetry(job.id);
       this.noteFinished(job);
       touched = true;
     }
@@ -277,22 +428,28 @@ export class ExtensionJobQueue {
     return this.snapshot();
   }
 
-  /** Runs a failed or cancelled job again, as a new job for the same target. */
-  public retry(id: string): ExtensionJobsSnapshot {
-    const job = this.jobs.find((entry) => entry.id === id);
-    const request = job ? this.retained.get(id) : undefined;
-    if (!job || !request || isActive(job)) return this.snapshot();
-    this.jobs = this.jobs.filter((entry) => entry.id !== id);
-    this.retained.delete(id);
-    return this.enqueue([request]).snapshot;
+  /** Runs failed or cancelled jobs again, each as a new job for the same target. */
+  public retry(ids: string | readonly string[]): ExtensionJobsSnapshot {
+    const requests: ExtensionJobRequest[] = [];
+    for (const id of typeof ids === 'string' ? [ids] : ids) {
+      const job = this.jobs.find((entry) => entry.id === id);
+      const request = job ? this.retained.get(id) : undefined;
+      if (!job || !request || isActive(job)) continue;
+      this.jobs = this.jobs.filter((entry) => entry.id !== id);
+      this.retained.delete(id);
+      this.uncount(job);
+      requests.push(request);
+    }
+    return requests.length > 0 ? this.enqueue(requests).snapshot : this.snapshot();
   }
 
   /** Forgets finished jobs. Queued and running ones are untouched. */
   public clearFinished(scope?: ExtensionJobScope): ExtensionJobsSnapshot {
     const before = this.jobs.length;
     this.jobs = this.jobs.filter((job) => {
-      if (isActive(job) || (scope && (scope === 'updates') !== (job.kind === 'update'))) return true;
+      if (isActive(job) || !inScope(job, scope)) return true;
       this.retained.delete(job.id);
+      this.batchOf.delete(job.id);
       return false;
     });
     if (this.jobs.length !== before) this.changed();
@@ -322,6 +479,7 @@ export class ExtensionJobQueue {
       queued: jobs.filter((job) => job.state === 'queued').length,
       running: jobs.filter((job) => job.state === 'running').length,
       failed: jobs.filter((job) => job.state === 'failed').length,
+      batches: Object.fromEntries(Object.entries(this.batches).map(([group, batch]) => [group, { ...batch }])),
     };
   }
 
@@ -354,7 +512,10 @@ export class ExtensionJobQueue {
 
   private pump(): void {
     let running = this.jobs.filter((job) => job.state === 'running').length;
-    for (const job of this.jobs) {
+    if (running >= this.concurrency) return;
+    // Anything pressed by itself goes before the thousand nobody is waiting on.
+    const canWait = (job: ExtensionJob) => job.group === 'everything' && !this.hurried.has(job.id);
+    for (const job of [...this.jobs.filter((job) => !canWait(job)), ...this.jobs.filter(canWait)]) {
       if (running >= this.concurrency) break;
       if (job.state !== 'queued') continue;
       const request = this.requests.get(job.id);
@@ -382,11 +543,11 @@ export class ExtensionJobQueue {
 
     job.state = outcome.ok ? 'done' : 'failed';
     job.message = outcome.message;
+    if (outcome.ok && outcome.skipped) job.skipped = true;
     job.percent = outcome.ok ? 100 : job.percent;
     job.step = undefined;
     job.finishedAt = this.now();
-    this.requests.delete(job.id);
-    this.retained.set(job.id, request);
+    this.keepForRetry(job.id);
     this.noteFinished(job);
     this.trim();
     this.changed();
@@ -394,21 +555,34 @@ export class ExtensionJobQueue {
     this.settleIfIdle();
   }
 
-  private trim(): void {
-    const finished = this.jobs.filter((job) => !isActive(job));
-    const excess = finished.length - MAX_FINISHED;
-    if (excess <= 0) return;
-    const drop = new Set(
-      finished
-        .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0))
-        .slice(0, excess)
-        .map((job) => job.id)
-    );
-    this.jobs = this.jobs.filter((job) => !drop.has(job.id));
-    for (const id of drop) this.retained.delete(id);
+  private keepForRetry(id: string): void {
+    const request = this.requests.get(id);
+    this.requests.delete(id);
+    this.hurried.delete(id);
+    if (request) this.retained.set(id, request);
   }
 
+  private trim(): void {
+    const finished = this.jobs
+      .filter((job) => !isActive(job))
+      .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0));
+    const failed = finished.filter((job) => job.state === 'failed');
+    const rest = finished.filter((job) => job.state !== 'failed');
+    const drop = new Set(
+      [...rest.slice(0, Math.max(0, rest.length - MAX_FINISHED)), ...failed.slice(0, Math.max(0, failed.length - MAX_FAILED))]
+        .map((job) => job.id)
+    );
+    if (drop.size === 0) return;
+    this.jobs = this.jobs.filter((job) => !drop.has(job.id));
+    for (const id of drop) {
+      this.retained.delete(id);
+      this.batchOf.delete(id);
+    }
+  }
+
+  /** Every job that ends passes here once, before it can be trimmed. */
   private noteFinished(job: ExtensionJob): void {
+    this.countEnd(job);
     if (this.settleWaiters.length === 0) return;
     this.settleWaiters = this.settleWaiters.filter((waiter) => {
       if (waiter.ids.includes(job.id)) waiter.records.set(job.id, { ...job });

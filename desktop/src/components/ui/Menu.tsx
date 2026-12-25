@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useDismissable } from '../../utils/useDismissable';
+import { PopoverPortal } from './PopoverPortal';
 
 export interface MenuItem {
   label: React.ReactNode;
@@ -25,6 +26,19 @@ export interface MenuItem {
   onSelect: () => void;
   disabled?: boolean;
   tone?: 'default' | 'danger';
+  /** A small caption drawn above this item, starting a group. */
+  heading?: string;
+  /** A toggle: drawn with a switch, announced as a checkbox, and the menu stays open. */
+  checked?: boolean;
+  /** The menu stays open after this item is chosen (several can be set in a row). */
+  keepOpen?: boolean;
+  /** Optional inline secondary action button beside this row (e.g. remove a single saved item). */
+  action?: {
+    icon: LucideIcon;
+    label: string;
+    tone?: 'default' | 'danger';
+    onSelect: () => void;
+  };
 }
 
 interface TriggerProps {
@@ -45,7 +59,9 @@ export const Menu: React.FC<{
   /** Non-interactive content above the items — who or what the menu is about. */
   header?: React.ReactNode;
   className?: string;
-}> = ({ trigger, items, align = 'end', label, header, className }) => {
+  /** Opens above the trigger (for controls at the bottom of a window). */
+  placement?: 'below' | 'above';
+}> = ({ trigger, items, align = 'end', label, header, className, placement = 'below' }) => {
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -56,9 +72,9 @@ export const Menu: React.FC<{
     if (refocus) triggerRef.current?.focus();
   }, []);
   const dismiss = useCallback(() => close(false), [close]);
-  useDismissable(open, wrapper, dismiss);
+  useDismissable(open, wrapper, dismiss, [list]);
 
-  const entries = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+  const entries = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)') ?? [])];
   const focusAt = (index: number) => {
     const all = entries();
     if (all.length) all[(index + all.length) % all.length].focus();
@@ -112,9 +128,12 @@ export const Menu: React.FC<{
         ref: triggerRef,
       })}
       {open && (
-        <div
+        <PopoverPortal
           ref={list}
-          className={`ui-menu__list ui-menu__list--${align}`}
+          anchor={triggerRef}
+          align={align}
+          placement={placement}
+          className={`ui-menu__list ui-menu__list--${align}${placement === 'above' ? ' ui-menu__list--above' : ''}`}
           role="menu"
           aria-label={label}
           onKeyDown={onListKey}
@@ -122,37 +141,68 @@ export const Menu: React.FC<{
           {header ? <div className="ui-menu__header">{header}</div> : null}
           {items.map((item, index) => {
             const Icon = item.icon;
+            const ActionIcon = item.action?.icon;
+            const toggle = item.checked !== undefined;
+            const button = (
+              <button
+                type="button"
+                role={toggle ? 'menuitemcheckbox' : 'menuitem'}
+                aria-checked={toggle ? item.checked : undefined}
+                tabIndex={-1}
+                disabled={item.disabled}
+                className={`ui-menu__item${item.tone === 'danger' ? ' ui-menu__item--danger' : ''}`}
+                onClick={() => {
+                  if (!toggle && !item.keepOpen) close(true);
+                  item.onSelect();
+                }}
+              >
+                {item.leading ? (
+                  <span className="ui-menu__leading" aria-hidden>
+                    {item.leading}
+                  </span>
+                ) : Icon ? (
+                  <Icon size={14} aria-hidden className="ui-menu__icon" />
+                ) : null}
+                <span className="ui-menu__text">
+                  <span>{item.label}</span>
+                  {item.description ? <span className="ui-menu__description">{item.description}</span> : null}
+                </span>
+                {item.trailing ? <span className="ui-menu__trailing">{item.trailing}</span> : null}
+                {toggle ? (
+                  <span className={`ui-menu__switch${item.checked ? ' is-on' : ''}`} aria-hidden>
+                    <span className="ui-menu__switch-thumb" />
+                  </span>
+                ) : null}
+              </button>
+            );
             return (
               <React.Fragment key={index}>
                 {item.separatorBefore ? <div role="separator" className="ui-menu__separator" /> : null}
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabIndex={-1}
-                  disabled={item.disabled}
-                  className={`ui-menu__item${item.tone === 'danger' ? ' ui-menu__item--danger' : ''}`}
-                  onClick={() => {
-                    close(true);
-                    item.onSelect();
-                  }}
-                >
-                  {item.leading ? (
-                    <span className="ui-menu__leading" aria-hidden>
-                      {item.leading}
-                    </span>
-                  ) : Icon ? (
-                    <Icon size={14} aria-hidden className="ui-menu__icon" />
-                  ) : null}
-                  <span className="ui-menu__text">
-                    <span>{item.label}</span>
-                    {item.description ? <span className="ui-menu__description">{item.description}</span> : null}
-                  </span>
-                  {item.trailing ? <span className="ui-menu__trailing">{item.trailing}</span> : null}
-                </button>
+                {item.heading ? <div className="ui-menu__header ui-menu__header--label" role="presentation">{item.heading}</div> : null}
+                {item.action && ActionIcon ? (
+                  <div className="ui-menu__row">
+                    {button}
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      className={`ui-menu__row-action${item.action.tone === 'danger' ? ' ui-menu__row-action--danger' : ''}`}
+                      title={item.action.label}
+                      aria-label={item.action.label}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        item.action?.onSelect();
+                      }}
+                    >
+                      <ActionIcon size={13} aria-hidden />
+                    </button>
+                  </div>
+                ) : (
+                  button
+                )}
               </React.Fragment>
             );
           })}
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );

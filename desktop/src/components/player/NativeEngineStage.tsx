@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { MpvCommandResult, MpvSnapshot, MpvTrack } from '../../types/mpv';
+import type { MpvCommandResult, MpvExternalAudioTrack, MpvOpenRequest, MpvSnapshot, MpvTrack } from '../../types/mpv';
 import { addNativeSubtitle } from './addNativeSubtitle';
 import { trackMpvViewport } from './mpvViewport';
 import { describeError } from '../../utils/errors';
@@ -11,6 +11,8 @@ interface NativeEngineStageProps {
   url: string;
   headers?: Record<string, string>;
   title: string;
+  /** Widevine or PlayReady: opened by the protected player, not mpv. */
+  protection?: MpvOpenRequest['protection'];
   onSnapshot: (snapshot: MpvSnapshot) => void;
   videoCovered: boolean;
   composited: boolean;
@@ -31,10 +33,16 @@ interface NativeEngineStageProps {
   initialMuted: boolean;
   /** Subtitles chosen in the app, attached to the engine as external tracks. */
   externalSubtitles?: Array<{ name: string; url: string; language?: string }>;
+  /** Separate audio files supplied by the provider (`ExtractorLink.audioTracks`). */
+  externalAudioTracks?: MpvExternalAudioTrack[];
+  /** The one of them to show; the rest only join the menu. */
+  selectedSubtitle?: string | null;
   /** Position reporting, so watch progress survives a stream we do not render. */
   onProgress?: (positionSeconds: number, durationSeconds: number) => void;
   onEnded?: () => void;
   onError?: (message: string) => void;
+  /** mpv could not open the stream at all, so nothing is on screen. */
+  onOpenFailed: (message: string) => void;
   /** Clear the error panel once the same session plays again. */
   onRecovered?: () => void;
 }
@@ -57,6 +65,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   composited,
   headers,
   title,
+  protection,
   separate,
   paused,
   speed,
@@ -70,9 +79,12 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   initialVolume,
   initialMuted,
   externalSubtitles,
+  externalAudioTracks,
+  selectedSubtitle,
   onProgress,
   onEnded,
   onError,
+  onOpenFailed,
   onRecovered,
 }) => {
   const [snapshot, setSnapshot] = useState<MpvSnapshot | null>(null);
@@ -81,6 +93,12 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
 
   const stage = useRef<HTMLDivElement>(null);
   const [embeddedSession, setEmbeddedSession] = useState<string>();
+
+  // Read once the file is open: by then the player has chosen one and let go of the last title's.
+  const subtitleState = useEffectEvent((url: string) => ({
+    offered: Boolean(externalSubtitles?.some((subtitle) => subtitle.url === url)),
+    selected: url === selectedSubtitle,
+  }));
 
   useEffect(() => {
     let cancelled = false;
@@ -103,6 +121,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       const result = await window.cloudstream?.openInNativeEngine({
         url,
         embed: !separate,
+        protection,
         paused,
         speed,
         muted: initialMuted,
@@ -113,6 +132,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
         startSeconds,
         startProtected,
         audioLanguage,
+        externalAudioTracks,
         volume: Math.round(initialVolume * 100),
       }).catch((error: unknown): MpvCommandResult => ({
         ok: false,
@@ -122,7 +142,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       if (!result?.ok) {
         const message = result?.error ?? 'The native playback engine could not be started.';
         setOpenError(message);
-        onError?.(message);
+        onOpenFailed(message);
         return;
       }
       sessionId = result.sessionId;
@@ -133,12 +153,13 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       if (current?.snapshot && updates === snapshotAtOpen) accept(current.snapshot);
       /**
        * Subtitles are attached after the load rather than folded into it because
-       * there can be several, and `sub-file` names one. The first is selected;
-       * the rest sit in the menu.
+       * there can be several, and `sub-file` names one. The chosen one is
+       * selected; the rest sit in the menu.
        */
       for (const subtitle of externalSubtitles ?? []) {
         if (cancelled) break;
-        await addNativeSubtitle(subtitle.url, subtitle.name, subtitle.language).catch(() => undefined);
+        const { offered, selected } = subtitleState(subtitle.url);
+        if (offered) await addNativeSubtitle(subtitle.url, subtitle.name, subtitle.language, selected).catch(() => undefined);
       }
     })();
 
@@ -163,7 +184,8 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   const reportSnapshot = useEffectEvent((snapshot: MpvSnapshot) => {
     onSnapshot(snapshot);
 
-    if (snapshot.state === 'error' && snapshot.error) {
+    // A late one describes the source before this, which has been left already.
+    if (snapshot.state === 'error' && snapshot.error && (!snapshot.url || snapshot.url === url)) {
       setOpenError(snapshot.error);
       onError?.(snapshot.error);
       return;

@@ -198,17 +198,19 @@ class WebViewBridgeTest {
 
     /** Drives the suspend function from Java, via the bridge's own coroutine helper. */
     private static Object callResolve(ClassLoader shared, String url, String pattern) throws Exception {
+        return BridgeTestSupport.awaitResolve(shared, resolver(shared, pattern), url);
+    }
+
+    static Object resolver(ClassLoader shared, String pattern) throws Exception {
         Class<?> resolver = Class.forName(
                 "com.lagradost.cloudstream3.network.WebViewResolver", true, shared);
         Class<?> regex = Class.forName("kotlin.text.Regex", true, shared);
         Object interceptUrl = regex.getConstructor(String.class).newInstance(pattern);
 
-        Object instance = resolver
+        return resolver
                 .getConstructor(regex, java.util.List.class, String.class, boolean.class,
                         String.class, Class.forName("kotlin.jvm.functions.Function1", true, shared),
                         long.class)
                 .newInstance(interceptUrl, java.util.List.of(), null, true, null, null, 5_000L);
-
-        return BridgeTestSupport.awaitResolve(shared, instance, url);
     }
 }

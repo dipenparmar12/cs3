@@ -256,6 +256,15 @@ export function evaluateBinaryProbe(
   return exitOk ? { ok: true, version: firstLine || `${name} ready` } : { ok: false, reason: `${name} failed` };
 }
 
+/** Why a tool did not run, in words, with its exit code for a report. */
+export function startFailure(error: { code?: unknown; killed?: boolean; message?: string }): string {
+  if (error.killed) return 'it did not answer in time';
+  if (typeof error.code !== 'number') return error.message ?? 'it could not be started';
+  // Windows' own failures (a missing library or function) are large codes, always written in hex.
+  const code = error.code > 0xffff ? `0x${error.code.toString(16).toUpperCase()}` : `${error.code}`;
+  return `it does not start on this computer (code ${code})`;
+}
+
 // ── Pure Candidate Ordering & Resolution ─────────────────────────────────────
 
 function dedupeByPath<T extends { exePath: string }>(items: T[], platform: string): T[] {
@@ -856,4 +865,17 @@ export async function probeManagedBinaryAsync(
     cache.set(cacheKey, exePath, outcome);
   }
   return outcome;
+}
+
+/**
+ * Whether this copy has been run and does not start. No answer in time is not
+ * an answer: a busy computer must not cost anyone a good download.
+ */
+export async function isDeadBinary(
+  name: ManagedToolName,
+  exePath: string,
+  cache: ToolProbeCache = sharedProbeCache
+): Promise<boolean> {
+  await probeManagedBinaryAsync(name, exePath, cache);
+  return cache.get(`bin:${name}:${exePath}`, exePath)?.ok === false;
 }

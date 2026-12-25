@@ -160,6 +160,25 @@ A series has seasons of many episodes, and some providers split one season over 
 | Parts of one season over several pages | **Open** | Each page is its own list today; a page with no season numbers is matched by episode number alone |
 | Run on a real series | **Not done** | The scratch profile had no series provider |
 
+### 3.5 Status (2026-12-18, issue #46 first slice)
+
+| #46 area | Status | Where |
+|---|---|---|
+| Runs kept and resumed after a restart (a lookup cut short goes back to pending) | Built, tested | `cs3/batchPlan.ts` `recoverBatch`, `cs3/batchDownloader.ts` (`download_batch_list`) |
+| Pause, resume, retry failed (all or chosen), cancel, dismiss | Built, tested | `batchDownloader.ts`, IPC `download:pauseBatch` and siblings, `downloads/BatchPanel.tsx` |
+| Bounded, spaced lookups across every run (2 at a time, 0.6 s apart) | Built, tested | `batchDownloader.ts` |
+| Lookup runs as the profile that started the run | Built, tested | `runAsProfile` in `lookUp` |
+| Quality policies: closest (default), at most, exactly, at least | Built, tested | `pickSource` |
+| Missing episodes scope; skip checked again at lookup time | Built, tested | `episodeStatuses`, `missingEpisodes`, `existingReason` |
+| Picker: Invert, Missing only, ranges, per-episode state, long seasons paged by 150 | Built (range and state logic tested; UI not run) | `downloads/EpisodePicker.tsx`, `episodeSelection.ts` |
+| Episode date and description in the picker (2-line clamp, More/Less, hide all); filter matches descriptions | Built (filter tested; UI not run) | `EpisodePicker.tsx`, `filterEpisodes` |
+| Language per run and per episode: `prefer` falls back and lists the episode on the run, `only` marks it unavailable; read from release names | Built, tested | `pickSource`, `BatchProgress.notes`, `batchDownloader.ts` |
+| Quality or language set for every ticked episode at once | Built, tested (`setForSelected`; UI not run) | `EpisodePicker.tsx` |
+| Provider switching, provider policies, smallest / consistent quality | **Open** | |
+| File naming and folder layout, disk space and bandwidth limits, saved preferences | **Open** | |
+| True list virtualisation | **Open** (paging is enough for 1,000 rows; not measured) | |
+| Run on a real series in the built app | **Not done** | Electron does not launch in the cloud copy |
+
 ### 3.4 Acceptance
 
 - Season and series downloads queue every listed episode once, each with its own source.

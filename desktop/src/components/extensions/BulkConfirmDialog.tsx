@@ -44,7 +44,7 @@ function useProviderReferences(): Map<string, string[]> {
       const map = new Map<string, string[]>();
       const add = (provider: string, where: string) => map.set(provider, [...(map.get(provider) ?? []), where]);
       try {
-        const options = await window.cloudstream?.getSearchScopeOptions?.(false);
+        const options = await window.cloudstream?.getSearchScopeOptions?.();
         for (const name of options?.scope?.providers ?? []) add(name, 'your current search selection');
         const profiles = await window.cloudstream?.listSourceProfiles?.();
         for (const profile of profiles?.profiles ?? []) {
@@ -137,7 +137,7 @@ export const BulkConfirmDialog: React.FC<Props> = ({ verb, plan, onConfirm, onCa
                   <strong>{extension.name}</strong>
                   <span className="bulk-confirm__providers">
                     {extension.providers.length === 0
-                      ? 'registers no providers'
+                      ? 'no providers known'
                       : `└ ${plural(extension.providers.length, 'provider')}: ${extension.providers.join(', ')}`}
                   </span>
                 </li>

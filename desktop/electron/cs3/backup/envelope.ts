@@ -1,3 +1,4 @@
+import type { BackupReason } from '../../../src/types/backup.ts';
 import {
   categorySectionId,
   classifyKey,
@@ -35,6 +36,19 @@ export interface SectionPayload {
   schemaVersion: number;
   count: number;
   data: Record<string, unknown[]>;
+  /**
+   * Identities, per part, of rows this installation had and the file leaves
+   * out on purpose (a media server with its key). Without it Replace would
+   * read their absence as "not wanted" and remove them.
+   */
+  leftOut?: Record<string, string[]>;
+}
+
+export interface BackupProfile {
+  /** First, so the start of the file is enough to read it (`peekBackup`). */
+  name: string;
+  /** Means something on the computer that wrote it only. */
+  id?: string;
 }
 
 export interface BackupEnvelope {
@@ -42,6 +56,12 @@ export interface BackupEnvelope {
   formatVersion: number;
   createdAt: number;
   app: { version: string; platform: string };
+  /** The viewer profile it was taken in. A backup holds one. */
+  profile?: BackupProfile;
+  /** Why it was made; absent in files from before this was written. */
+  reason?: BackupReason;
+  /** Server keys and private links were left out. */
+  withoutKeys?: boolean;
   sections: Record<string, SectionPayload>;
   /** Set on an envelope read from an older format. Never written. */
   migratedFrom?: number;
@@ -112,7 +132,17 @@ export function readEnvelope(parsed: unknown): ReadResult {
     const payload = normalisePayload(value);
     if (payload) sections[id] = payload;
   }
-  return { ok: true, envelope: { ...base, formatVersion: raw.formatVersion, sections } };
+  const profile = raw.profile as { name?: unknown; id?: unknown } | null | undefined;
+  return {
+    ok: true,
+    envelope: {
+      ...base,
+      formatVersion: raw.formatVersion,
+      ...(typeof profile?.name === 'string' && profile.name ? { profile: { name: profile.name.slice(0, 80), ...(typeof profile.id === 'string' ? { id: profile.id } : {}) } } : {}),
+      ...(raw.withoutKeys === true ? { withoutKeys: true } : {}),
+      sections,
+    },
+  };
 }
 
 function normalisePayload(value: unknown): SectionPayload | null {
@@ -124,10 +154,17 @@ function normalisePayload(value: unknown): SectionPayload | null {
       if (Array.isArray(rows)) data[part] = rows;
     }
   }
+  const leftOut: Record<string, string[]> = {};
+  if (raw.leftOut && typeof raw.leftOut === 'object') {
+    for (const [part, keys] of Object.entries(raw.leftOut as Record<string, unknown>)) {
+      if (Array.isArray(keys)) leftOut[part] = keys.filter((key): key is string => typeof key === 'string');
+    }
+  }
   return {
     schemaVersion: typeof raw.schemaVersion === 'number' ? raw.schemaVersion : 1,
     count: typeof raw.count === 'number' ? raw.count : countRows(data),
     data,
+    ...(Object.keys(leftOut).length ? { leftOut } : {}),
   };
 }
 

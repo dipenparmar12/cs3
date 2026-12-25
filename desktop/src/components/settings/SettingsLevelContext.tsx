@@ -26,10 +26,22 @@ export type { RowLevel } from './settingsLevel';
  */
 const QueryContext = createContext('');
 
-export const SettingsQueryProvider: React.FC<{ query: string; children: React.ReactNode }> = ({
-  query,
-  children,
-}) => <QueryContext.Provider value={query}>{children}</QueryContext.Provider>;
+/** "Explain every setting": each row's one-line description under its name. */
+const ExplainContext = createContext(false);
+
+export const SettingsQueryProvider: React.FC<{
+  query: string;
+  explain?: boolean;
+  children: React.ReactNode;
+}> = ({ query, explain = false, children }) => (
+  <QueryContext.Provider value={query}>
+    <ExplainContext.Provider value={explain}>{children}</ExplainContext.Provider>
+  </QueryContext.Provider>
+);
+
+export function useSettingsExplained(): boolean {
+  return useContext(ExplainContext);
+}
 
 export function useSettingsQuery(): string {
   return useContext(QueryContext);

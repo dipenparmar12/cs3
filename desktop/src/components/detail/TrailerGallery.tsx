@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Eraser, Film, Loader2, Play, Search } from 'lucide-react';
 import { DetailSection, SectionAction } from './DetailSection';
 import { CollectionDialog } from './CollectionDialog';
+import { HorizontalRail } from '../ui/HorizontalRail';
 
 import { Poster } from '../Poster';
 import type { TitleVideo } from '../../types/metadata';
@@ -85,6 +86,8 @@ const VideoCard: React.FC<{
       type="button"
       className="video-card"
       onClick={() => onPlay(video)}
+      onPointerEnter={() => void window.cloudstream?.prefetchPromoVideo?.(video.url)}
+      onFocus={() => void window.cloudstream?.prefetchPromoVideo?.(video.url)}
       // The full publisher title, which the chip deliberately shortens.
       title={video.title}
       aria-label={`Play ${video.label}`}
@@ -114,6 +117,22 @@ const VideoCard: React.FC<{
     </button>
   );
 };
+
+const VideoRailGroup: React.FC<{
+  heading?: string;
+  label: string;
+  videos: TitleVideo[];
+  onPlay: (video: TitleVideo) => void;
+}> = ({ heading, label, videos, onPlay }) => (
+  <div className="video-group">
+    {heading && <h3 className="video-group__heading">{heading}</h3>}
+    <HorizontalRail label={label} trackClassName="video-rail" itemCount={videos.length}>
+      {videos.map((video) => (
+        <VideoCard key={video.id} video={video} onPlay={onPlay} />
+      ))}
+    </HorizontalRail>
+  </div>
+);
 
 export const TrailerGallery: React.FC<TrailerGalleryProps> = ({
   videos,
@@ -183,14 +202,13 @@ export const TrailerGallery: React.FC<TrailerGalleryProps> = ({
       onViewAll={grouped.total > 3 ? () => setViewAll(true) : undefined}
     >
       {grouped.trailerGroups.map((group) => (
-        <div className="video-group" key={group.heading ?? 'all'}>
-          {group.heading && <h3 className="video-group__heading">{group.heading}</h3>}
-          <div className="video-rail">
-            {group.videos.map((video) => (
-              <VideoCard key={video.id} video={video} onPlay={onPlay} />
-            ))}
-          </div>
-        </div>
+        <VideoRailGroup
+          key={group.heading ?? 'all'}
+          heading={group.heading ?? undefined}
+          label={group.heading ?? 'Trailers & videos'}
+          videos={group.videos}
+          onPlay={onPlay}
+        />
       ))}
 
       {grouped.related.length > 0 && (

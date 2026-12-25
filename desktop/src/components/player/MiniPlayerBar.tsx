@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button } from '../ui';
 import { ChevronUp, X, Radio } from 'lucide-react';
 
 /**
@@ -43,12 +44,12 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
       gap: '0.85rem',
       padding: '0.6rem 0.7rem 0.6rem 0.95rem',
       maxWidth: 'min(30rem, calc(100vw - 3rem))',
-      background: 'rgba(12, 15, 23, 0.96)',
+      background: 'var(--overlay-solid)',
       backdropFilter: 'blur(12px)',
-      border: '1px solid rgba(255, 255, 255, 0.12)',
+      border: '1px solid var(--border-default)',
       borderRadius: '10px',
-      boxShadow: '0 10px 30px rgba(0, 0, 0, 0.55)',
-      color: '#fff',
+      boxShadow: 'var(--shadow-lg)',
+      color: 'var(--text-main)',
     }}
   >
     <Radio size={16} style={{ color: 'var(--accent-light, #60a5fa)', flexShrink: 0 }} />
@@ -79,43 +80,10 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
       </div>
     </div>
 
-    <button
-      onClick={onReturn}
-      title="Back to the player"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '0.35rem',
-        padding: '0.4rem 0.7rem',
-        background: 'var(--accent-primary, #3b82f6)',
-        border: 'none',
-        borderRadius: '6px',
-        color: '#fff',
-        fontSize: '0.8rem',
-        fontWeight: 600,
-        cursor: 'pointer',
-        flexShrink: 0,
-      }}
-    >
-      <ChevronUp size={14} />
+    <Button variant="prominent" size="compact" icon={ChevronUp} onClick={onReturn} title="Back to the player">
       Return
-    </button>
+    </Button>
 
-    <button
-      onClick={onStop}
-      title="Stop playback and close"
-      aria-label="Stop playback"
-      style={{
-        display: 'flex',
-        padding: '0.4rem',
-        background: 'transparent',
-        border: 'none',
-        color: '#aaa',
-        cursor: 'pointer',
-        flexShrink: 0,
-      }}
-    >
-      <X size={16} />
-    </button>
+    <Button variant="ambient" iconOnly icon={X} onClick={onStop} title="Stop playback and close" aria-label="Stop playback" />
   </div>
 );
