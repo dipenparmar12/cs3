@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_COPY_SECTIONS,
   classifyState,
   findImmediateChildren,
   findRepeatedItemPosition,
@@ -27,6 +28,7 @@ import {
   shortLocation,
   type ClassifiedState,
   type ComponentInfo,
+  type CopySections,
   type Inspection,
   type SourceNodeDetails,
 } from './inspectorModel';
@@ -52,6 +54,7 @@ import { getOverlayWindows, subscribeOverlayWindows } from '../player/useMpvOver
 const EDITOR_KEY = 'cs3.uiInspector.editor';
 const WIDTH_KEY = 'cs3.uiInspector.width';
 const SECTIONS_KEY = 'cs3.uiInspector.sections';
+const COPY_SECTIONS_KEY = 'cs3.uiInspector.copySections';
 const PINNED_KEY = 'cs3.uiInspector.pinned';
 export const UI_INSPECTOR_EVENT = 'cs3:ui-inspector';
 
@@ -195,8 +198,10 @@ const Section: React.FC<{
   count?: number;
   open: boolean;
   onToggle: (id: string, open: boolean) => void;
+  copyChecked?: boolean;
+  onCopyToggle?: () => void;
   children: React.ReactNode;
-}> = ({ id, title, count, open, onToggle, children }) => (
+}> = ({ id, title, count, open, onToggle, copyChecked, onCopyToggle, children }) => (
   <details
     className="ui-inspector__section"
     open={open}
@@ -204,6 +209,17 @@ const Section: React.FC<{
   >
     <summary>
       <ChevronRight size={13} className="ui-inspector__chevron" aria-hidden />
+      {onCopyToggle !== undefined && (
+        <input
+          type="checkbox"
+          className="ui-inspector__copy-check"
+          checked={Boolean(copyChecked)}
+          aria-label={`Include ${title} in Copy inspection`}
+          title={copyChecked ? `Included in Copy inspection` : `Excluded from Copy inspection`}
+          onClick={(event) => event.stopPropagation()}
+          onChange={onCopyToggle}
+        />
+      )}
       {title}
       {count !== undefined && <span className="ui-inspector__count">{count}</span>}
     </summary>
@@ -213,8 +229,8 @@ const Section: React.FC<{
 
 const DEFAULT_SECTIONS: Record<string, boolean> = {
   content: true,
-  hierarchy: true,
-  props: true,
+  hierarchy: false,
+  props: false,
   state: false,
   interaction: false,
 };
@@ -230,6 +246,17 @@ export const UiInspector: React.FC = () => {
     ...DEFAULT_SECTIONS,
     ...readStore<Record<string, boolean>>(SECTIONS_KEY, {}),
   }));
+  const [copySections, setCopySections] = useState<CopySections>(() => ({
+    ...DEFAULT_COPY_SECTIONS,
+    ...readStore<Partial<CopySections>>(COPY_SECTIONS_KEY, {}),
+  }));
+  const toggleCopySection = useCallback((key: keyof CopySections) => {
+    setCopySections((current) => {
+      const next = { ...current, [key]: !current[key] };
+      writeStore(COPY_SECTIONS_KEY, next);
+      return next;
+    });
+  }, []);
   const [sourceNode, setSourceNode] = useState<SourceNodeDetails | null>(null);
   const sourceCache = useRef<Map<string, Promise<SourceNodeDetails | null>>>(new Map());
   /**
@@ -666,6 +693,8 @@ export const UiInspector: React.FC = () => {
                 title="Content & Rendered Items"
                 open={sections.content}
                 onToggle={toggleSection}
+                copyChecked={copySections.content}
+                onCopyToggle={() => toggleCopySection('content')}
               >
                 {content && (
                   <div className="ui-inspector__content-row">
@@ -752,6 +781,8 @@ export const UiInspector: React.FC = () => {
                 count={hierarchy.length}
                 open={sections.hierarchy}
                 onToggle={toggleSection}
+                copyChecked={copySections.hierarchy}
+                onCopyToggle={() => toggleCopySection('hierarchy')}
               >
                 <ol className="ui-inspector__tree">
                   {hierarchy.map((entry, index) => (
@@ -782,6 +813,8 @@ export const UiInspector: React.FC = () => {
                 count={props.length}
                 open={sections.props}
                 onToggle={toggleSection}
+                copyChecked={copySections.props}
+                onCopyToggle={() => toggleCopySection('props')}
               >
                 <table className="ui-inspector__table">
                   <tbody>
@@ -800,7 +833,15 @@ export const UiInspector: React.FC = () => {
             )}
 
             {visibleState.length > 0 && (
-              <Section id="state" title="State" count={visibleState.length} open={sections.state} onToggle={toggleSection}>
+              <Section
+                id="state"
+                title="State"
+                count={visibleState.length}
+                open={sections.state}
+                onToggle={toggleSection}
+                copyChecked={copySections.state}
+                onCopyToggle={() => toggleCopySection('state')}
+              >
                 <table className="ui-inspector__table">
                   <tbody>
                     {visibleState.map((entry) => (
@@ -825,7 +866,15 @@ export const UiInspector: React.FC = () => {
             )}
 
             {handlers.length > 0 && (
-              <Section id="interaction" title="Interaction" count={handlers.length} open={sections.interaction} onToggle={toggleSection}>
+              <Section
+                id="interaction"
+                title="Interaction"
+                count={handlers.length}
+                open={sections.interaction}
+                onToggle={toggleSection}
+                copyChecked={copySections.interaction}
+                onCopyToggle={() => toggleCopySection('interaction')}
+              >
                 <ul className="ui-inspector__list">
                   {handlers.map((handler) => (
                     <li key={`${handler.name}-${handler.where}-${handler.at ?? ''}`}>
@@ -840,6 +889,22 @@ export const UiInspector: React.FC = () => {
                 </ul>
               </Section>
             )}
+          </div>
+
+          <div className="ui-inspector__copy-extras" role="group" aria-label="Additional copy sections">
+            <span className="ui-inspector__copy-label">Copy:</span>
+            <label title="Include Rendered Items in Copy inspection">
+              <input type="checkbox" className="ui-inspector__copy-check" checked={copySections.items} onChange={() => toggleCopySection('items')} />
+              Items
+            </label>
+            <label title="Include JSX Expressions in Copy inspection">
+              <input type="checkbox" className="ui-inspector__copy-check" checked={copySections.expressions} onChange={() => toggleCopySection('expressions')} />
+              JSX
+            </label>
+            <label title="Include Layout dimensions and selector in Copy inspection">
+              <input type="checkbox" className="ui-inspector__copy-check" checked={copySections.layout} onChange={() => toggleCopySection('layout')} />
+              Layout
+            </label>
           </div>
 
           <footer className="ui-inspector__foot">
@@ -867,7 +932,7 @@ export const UiInspector: React.FC = () => {
               className="btn btn-primary btn-sm"
               onClick={() => {
                 void navigator.clipboard
-                  .writeText(formatForAgent(selection.inspection, focused, sourceNode))
+                  .writeText(formatForAgent(selection.inspection, focused, sourceNode, copySections))
                   .then(
                     () => notify('Inspection copied'),
                     () => notify('Copy failed')

@@ -560,16 +560,46 @@ export function shortLocation(location: string | undefined): string | undefined 
   return location?.replace(/:(\d+):\d+$/, ':$1');
 }
 
+/** Which optional sections `formatForAgent` includes in the copied text. */
+export interface CopySections {
+  content: boolean;
+  items: boolean;
+  expressions: boolean;
+  hierarchy: boolean;
+  props: boolean;
+  state: boolean;
+  layout: boolean;
+  interaction: boolean;
+}
+
+/**
+ * Token-efficient defaults: component identity, source path/line, and visible
+ * content only. Everything verbose (trees, props, state, JSX expressions,
+ * rendered items, layout, interaction) is opt-in.
+ */
+export const DEFAULT_COPY_SECTIONS: CopySections = {
+  content: true,
+  items: false,
+  expressions: false,
+  hierarchy: false,
+  props: false,
+  state: false,
+  layout: false,
+  interaction: false,
+};
+
 /**
  * The inspection as concise text an AI coding agent can act on without a screenshot.
- * Strictly application source (`src/`), leading with exact source, current content,
- * and rendered items.
+ * Always leads with component name and exact source location; optional sections
+ * are controlled by `copySections` (defaults to {@link DEFAULT_COPY_SECTIONS}).
  */
 export function formatForAgent(
   inspection: Inspection,
   selected: ComponentInfo | undefined,
-  sourceNode?: SourceNodeDetails | null
+  sourceNode?: SourceNodeDetails | null,
+  copySections?: Partial<CopySections>
 ): string {
+  const include: CopySections = { ...DEFAULT_COPY_SECTIONS, ...copySections };
   const candidate = selected ?? inspection.responsible ?? inspection.owner;
   const focus = candidate?.kind === 'app' ? candidate : undefined;
   const lines: string[] = [];
@@ -584,32 +614,36 @@ export function formatForAgent(
   }
   lines.push('');
 
-  const contentText = inspection.content?.text ?? inspection.element.text;
-  if (contentText) {
-    const label = inspection.content && inspection.content.kind !== 'text' ? ` (${inspection.content.kind})` : '';
-    lines.push(`Content${label}:`, `  ${JSON.stringify(contentText)}`, '');
+  if (include.content) {
+    const contentText = inspection.content?.text ?? inspection.element.text;
+    if (contentText) {
+      const label = inspection.content && inspection.content.kind !== 'text' ? ` (${inspection.content.kind})` : '';
+      lines.push(`Content${label}:`, `  ${JSON.stringify(contentText)}`, '');
+    }
   }
 
-  const children = focus?.fiber
-    ? groupChildComponents(findImmediateChildren(focus.fiber))
-    : inspection.renderedItems?.children ?? [];
-  const itemPos = inspection.renderedItems;
-  const mapConditions = sourceNode?.conditions.filter((c) => c.type === 'map') ?? [];
-  if (itemPos?.totalItems || children.length > 0 || mapConditions.length > 0) {
-    lines.push('Rendered Items:');
-    if (itemPos?.itemIndex !== undefined && itemPos.totalItems) {
-      lines.push(`  Item ${itemPos.itemIndex + 1} of ${itemPos.totalItems}`);
+  if (include.items) {
+    const children = focus?.fiber
+      ? groupChildComponents(findImmediateChildren(focus.fiber))
+      : inspection.renderedItems?.children ?? [];
+    const itemPos = inspection.renderedItems;
+    const mapConditions = sourceNode?.conditions.filter((c) => c.type === 'map') ?? [];
+    if (itemPos?.totalItems || children.length > 0 || mapConditions.length > 0) {
+      lines.push('Rendered Items:');
+      if (itemPos?.itemIndex !== undefined && itemPos.totalItems) {
+        lines.push(`  Item ${itemPos.itemIndex + 1} of ${itemPos.totalItems}`);
+      }
+      for (const cond of mapConditions) {
+        lines.push(`  map       ${cond.expression}.map(${cond.alias ?? 'item'})  (${sourceNode!.file}:${cond.line})`);
+      }
+      if (children.length > 0) {
+        lines.push(`  children  ${children.map((c) => (c.count > 1 ? `${c.name} ×${c.count}` : c.name)).join(', ')}`);
+      }
+      lines.push('');
     }
-    for (const cond of mapConditions) {
-      lines.push(`  map       ${cond.expression}.map(${cond.alias ?? 'item'})  (${sourceNode!.file}:${cond.line})`);
-    }
-    if (children.length > 0) {
-      lines.push(`  children  ${children.map((c) => (c.count > 1 ? `${c.name} ×${c.count}` : c.name)).join(', ')}`);
-    }
-    lines.push('');
   }
 
-  if (sourceNode && (sourceNode.bindings.length > 0 || sourceNode.conditions.some((c) => c.type !== 'map'))) {
+  if (include.expressions && sourceNode && (sourceNode.bindings.length > 0 || sourceNode.conditions.some((c) => c.type !== 'map'))) {
     lines.push('JSX Expressions:');
     for (const b of sourceNode.bindings) {
       lines.push(`  ${b.name ? `${b.name}={${b.expression}}` : `{${b.expression}}`}`);
@@ -620,54 +654,62 @@ export function formatForAgent(
     lines.push('');
   }
 
-  const tree = inspection.hierarchy.filter((entry) => entry.kind === 'app');
-  if (tree.length > 0) {
-    lines.push('Source Tree (src/ only):');
-    tree.forEach((entry, index) => {
-      const marker = entry.fiber === focus?.fiber ? '  ← selected' : '';
-      lines.push(`${'  '.repeat(index + 1)}${entry.name}${entry.definedAt ? `  (${shortLocation(entry.definedAt)})` : ''}${marker}`);
-    });
-    lines.push('');
+  if (include.hierarchy) {
+    const tree = inspection.hierarchy.filter((entry) => entry.kind === 'app');
+    if (tree.length > 0) {
+      lines.push('Source Tree (src/ only):');
+      tree.forEach((entry, index) => {
+        const marker = entry.fiber === focus?.fiber ? '  ← selected' : '';
+        lines.push(`${'  '.repeat(index + 1)}${entry.name}${entry.definedAt ? `  (${shortLocation(entry.definedAt)})` : ''}${marker}`);
+      });
+      lines.push('');
+    }
   }
 
   const props = Object.entries(focus?.props ?? {});
-  if (props.length) {
+  if (include.props && props.length) {
     lines.push(`Props (${focus?.name}):`);
     for (const [key, value] of props.slice(0, 25)) lines.push(`  ${key}: ${preview(value)}`);
     lines.push('');
   }
 
-  const visibleState = (focus?.state ?? [])
-    .map((value, index) => classifyState(value, index))
-    .filter((entry): entry is ClassifiedState => entry !== null);
-  if (visibleState.length) {
-    lines.push(`State (${focus?.name}):`);
-    for (const entry of visibleState.slice(0, 15)) {
-      const tag = entry.category !== 'general' ? `  (${entry.category})` : '';
-      lines.push(`  [${entry.index}] ${entry.preview}${tag}`);
+  if (include.state) {
+    const visibleState = (focus?.state ?? [])
+      .map((value, index) => classifyState(value, index))
+      .filter((entry): entry is ClassifiedState => entry !== null);
+    if (visibleState.length) {
+      lines.push(`State (${focus?.name}):`);
+      for (const entry of visibleState.slice(0, 15)) {
+        const tag = entry.category !== 'general' ? `  (${entry.category})` : '';
+        lines.push(`  [${entry.index}] ${entry.preview}${tag}`);
+      }
+      lines.push('');
     }
+  }
+
+  if (include.layout) {
+    const el = inspection.element;
+    const selector = [el.tag, el.id ? `#${el.id}` : '', ...el.classes.slice(0, 4).map((c) => `.${c}`)].join('');
+    lines.push('Layout:');
+    lines.push(`  element   ${selector}  (${el.size.width}×${el.size.height})`);
     lines.push('');
   }
 
-  const el = inspection.element;
-  const selector = [el.tag, el.id ? `#${el.id}` : '', ...el.classes.slice(0, 4).map((c) => `.${c}`)].join('');
-  lines.push('Layout:');
-  lines.push(`  element   ${selector}  (${el.size.width}×${el.size.height})`);
-  lines.push('');
-
-  const handlers = [
-    ...inspection.element.handlers
-      .filter((handler) => isAppSourcePath(handler.at))
-      .map(
-        (handler) => `${handler.name} on <${handler.on}>${handler.at ? `  (${shortLocation(handler.at)})` : ''}`
-      ),
-    ...props
-      .filter(([key, value]) => /^on[A-Z]/.test(key) && typeof value === 'function')
-      .map(([key]) => `${key} (prop of ${focus?.name})`),
-  ];
-  if (handlers.length) {
-    lines.push('Interaction:');
-    for (const handler of [...new Set(handlers)]) lines.push(`  ${handler}`);
+  if (include.interaction) {
+    const handlers = [
+      ...inspection.element.handlers
+        .filter((handler) => isAppSourcePath(handler.at))
+        .map(
+          (handler) => `${handler.name} on <${handler.on}>${handler.at ? `  (${shortLocation(handler.at)})` : ''}`
+        ),
+      ...props
+        .filter(([key, value]) => /^on[A-Z]/.test(key) && typeof value === 'function')
+        .map(([key]) => `${key} (prop of ${focus?.name})`),
+    ];
+    if (handlers.length) {
+      lines.push('Interaction:');
+      for (const handler of [...new Set(handlers)]) lines.push(`  ${handler}`);
+    }
   }
   return lines.join('\n').trimEnd();
 }
