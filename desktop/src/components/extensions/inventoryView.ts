@@ -482,6 +482,7 @@ export const STORED_EXTENSION_VIEWS = [
   'installed',
   'available',
   'updates',
+  'problems',
   'excluded',
   'builtin',
 ] as const;

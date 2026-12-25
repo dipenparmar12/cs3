@@ -39,6 +39,8 @@ export interface CatalogState {
   /** Extensions explicitly unchecked/excluded from bulk install. */
   bulkExcludedExtensions: string[];
   languageOffExtensions: string[];
+  /** Sources switched off by name, installed or not. */
+  disabledProviders: string[];
   removedRepositories: string[];
   /** Video platforms the viewer turned on (`utils/defaultOff.ts`). */
   defaultOffAllowed: string[];
@@ -56,6 +58,7 @@ const EMPTY: CatalogState = {
   uninstalledExtensions: [],
   bulkExcludedExtensions: [],
   languageOffExtensions: [],
+  disabledProviders: [],
   removedRepositories: [],
   defaultOffAllowed: [],
   progress: null,
@@ -69,6 +72,7 @@ const LOADING_REFRESH_MS = 4_000;
 const KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
 const KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
 const KEY_LANGUAGE_OFF_EXTENSIONS = 'cs3_language_off_extensions';
+const KEY_DISABLED_PROVIDERS = 'cs3_disabled_providers';
 const KEY_REMOVED_REPOSITORIES = 'cs3_removed_repositories';
 
 export function useExtensionCatalog() {
@@ -94,7 +98,7 @@ export function useExtensionCatalog() {
     }
 
     try {
-      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded, defaultOffAllowed, languageOff, removed] = await Promise.all([
+      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded, defaultOffAllowed, languageOff, removed, disabledProviders] = await Promise.all([
         api.getProviderTree(),
         api.getInstalledRepositories(),
         api.getInstalledPlugins(),
@@ -104,6 +108,7 @@ export function useExtensionCatalog() {
         api.getObject<string[]>(DEFAULT_OFF_ALLOWED_KEY, []),
         api.getObject<string[]>(KEY_LANGUAGE_OFF_EXTENSIONS, []),
         api.getObject<string[]>(KEY_REMOVED_REPOSITORIES, []),
+        api.getObject<string[]>(KEY_DISABLED_PROVIDERS, []),
       ]);
 
       if (!alive.current || revision.current !== request) return;
@@ -115,6 +120,7 @@ export function useExtensionCatalog() {
         uninstalledExtensions: Array.isArray(uninstalled) ? uninstalled : [],
         bulkExcludedExtensions: Array.isArray(bulkExcluded) ? bulkExcluded : [],
         languageOffExtensions: Array.isArray(languageOff) ? languageOff : [],
+        disabledProviders: Array.isArray(disabledProviders) ? disabledProviders : [],
         removedRepositories: Array.isArray(removed) ? removed : [],
         defaultOffAllowed: Array.isArray(defaultOffAllowed) ? defaultOffAllowed : [],
         progress: treeResponse?.progress ?? null,

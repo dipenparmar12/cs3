@@ -94,7 +94,8 @@ export function useExtensionUpdates(onUpdated: () => void) {
             const map = payload as Record<string, IgnoredExtensionUpdate>;
             if (map && typeof map === 'object') {
               setIgnored(map);
-              setUpdates((current) => current.map((update) => (map[update.internalName] ? update : { ...update, ignored: false })));
+              // The stored check says which of them it holds back now.
+              readUpdates();
             }
             break;
           }
@@ -159,7 +160,7 @@ export function useExtensionUpdates(onUpdated: () => void) {
   // --- what waits ----------------------------------------------------------
 
   /** Every update that was not skipped, turned off or not. */
-  const active = useMemo(() => updates.filter((update) => !update.ignored && !ignored[update.internalName]), [updates, ignored]);
+  const active = useMemo(() => updates.filter((update) => !update.ignored), [updates]);
   const waiting = active.filter((update) => {
     const state = latest.get(`ext:${update.internalName}`)?.state;
     return !state || state === 'cancelled' || state === 'done';
@@ -205,10 +206,10 @@ export function useExtensionUpdates(onUpdated: () => void) {
     async (includeOff: boolean) => {
       const fresh = await check();
       if (!fresh) return;
-      const wanted = fresh.filter((update) => !update.ignored && !ignored[update.internalName] && (includeOff || !update.turnedOff));
+      const wanted = fresh.filter((update) => !update.ignored && (includeOff || !update.turnedOff));
       if (wanted.length > 0) await enqueue(wanted, !includeOff);
     },
-    [check, enqueue, ignored]
+    [check, enqueue]
   );
 
   const updateOne = useCallback(
@@ -246,7 +247,8 @@ export function useExtensionUpdates(onUpdated: () => void) {
     queued,
     failed,
     completed,
-    ignored: Object.values(ignored),
+    /** Versions the viewer skipped. What failed is under Problems. */
+    ignored: Object.values(ignored).filter((entry) => !entry.isAutoIgnored),
     view: describeUpdateButton({
       checkedAt: settings?.lastCheckedAt ?? 0,
       checking,
