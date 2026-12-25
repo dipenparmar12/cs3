@@ -77,7 +77,7 @@ import { SourceResolveOverlay } from './player/SourceResolveOverlay';
 import { SubtitlePanel } from './player/SubtitlePanel';
 import { SubtitleOverlay } from './player/SubtitleOverlay';
 import { PlayerDownloadPanel } from './player/PlayerDownloadPanel';
-import type { MismatchWarningAnswer, PlaybackStreamResponse, SourceCapabilityModel } from '../types/media';
+import { hasOwnSurface, type MismatchWarningAnswer, type PlaybackStreamResponse, type SourceCapabilityModel } from '../types/media';
 import { attachClearKey, type ClearKeyAttachment } from '../utils/clearKeySession';
 import { attachShaka, type ShakaAttachment } from '../utils/shakaSession';
 import type { SeriesContext } from './player/seriesContext';
@@ -1658,7 +1658,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * it instead, and everything below that reads from the element has to know
    * that the element is empty rather than broken.
    */
-  const isNativeEngine = prepared?.ok === true && capability?.requiredStrategy === 'NATIVE_MPV';
+  const isNativeEngine = prepared?.ok === true && hasOwnSurface(capability?.requiredStrategy);
+  /**
+   * The same surface and controls, drawn by the protected player instead of mpv.
+   * What it cannot do: open a second window, or hand the film to another program.
+   */
+  const isProtectedStream = isNativeEngine && capability?.requiredStrategy === 'PROTECTED';
 
   const live = isLiveStream(streamLive, Boolean(progress?.isLive), capability?.metadata?.durationSeconds);
   liveRef.current = live;
@@ -1771,6 +1776,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       notify('This computer cannot keep up with a picture this large. A 1080p source will play smoothly.');
     }
   };
+  const announceLimit = useEffectEvent((height: number, of: number) => {
+    notify(`This stream’s licence allows up to ${height}p on this computer. The source also has ${of}p.`);
+  });
+  useEffect(() => window.cloudstream?.onProtectedLimited?.(({ height, of }) => announceLimit(height, of)), []);
   const probeFailure = capability?.failure ?? null;
   const probeFailureRef = useRef<typeof probeFailure>(null);
   /**
@@ -1948,7 +1957,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
      * ladder — so the source that is playing perfectly well in mpv would be
      * reported as unplayable and skipped.
      */
-    if (prepared.capability.requiredStrategy === 'NATIVE_MPV') return;
+    if (hasOwnSurface(prepared.capability.requiredStrategy)) return;
 
     setQualities([]);
     setQuality(AUTO_QUALITY);
@@ -2805,7 +2814,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return;
       }
       setPlaybackOffset(0);
-      if (response.capability?.requiredStrategy === 'NATIVE_MPV') {
+      if (hasOwnSurface(response.capability?.requiredStrategy)) {
         setNativeStartAt(at > 0 && !liveRef.current ? at : null);
       } else if (at > 5) {
         // Same stream, new source on the element: `loadedmetadata` seeks to it.
@@ -3883,7 +3892,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
        */
       const strategy = response.capability?.requiredStrategy;
       const engineChoseTrack =
-        (strategy !== 'HLS_NATIVE' && strategy !== 'NATIVE_MPV') ||
+        (strategy !== 'HLS_NATIVE' && !hasOwnSurface(strategy)) ||
         // hls.js plays the first of in-segment languages and cannot be told otherwise.
         Boolean(response.capability?.metadata?.audioMuxedInSegments);
       const preferred = engineChoseTrack
@@ -5998,6 +6007,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {isNativeEngine && capability && prepared?.playbackUrl && (
         <NativeEngineStage
           url={prepared.playbackUrl}
+          protection={isProtectedStream ? { drm: capability.drm, transport: capability.transport } : undefined}
           onSnapshot={handleMpvSnapshot}
           videoCovered={Boolean(suppressPlayerOverlay || privacy.state !== 'open' || error ||
             switchingTo || switchError || isResolving || isInspecting || showUpNext ||
@@ -6044,7 +6054,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             if (!hasStartedRef.current) skipRef.current?.(message);
           }}
           onOpenFailed={(message) => {
-            if (inAppFor.current === streamUrl) setError(message);
+            // Nothing else here can open a protected stream, so its next link gets the turn.
+            if (isProtectedStream) {
+              setError(message);
+              skipRef.current?.(message);
+            } else if (inAppFor.current === streamUrl) setError(message);
             else forceTranscodeRef.current?.({ inApp: true, asMeasured: true });
           }}
           /* The engine is playing. Whatever raised the panel — this engine's own
@@ -6277,7 +6291,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             if (sourceSession && sourceSession.sources.length > 0) setSourcePanelOpen(true);
             else onBack();
           }}
-          onConvertHere={() => forceTranscodeRef.current?.()}
+          onConvertHere={isProtectedStream ? undefined : () => forceTranscodeRef.current?.()}
         />
       )}
 
@@ -6834,7 +6848,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             activeInfoHash: sourceSession.activeInfoHash,
             positionSeconds: currentTime,
             durationSeconds: duration || capability?.metadata?.durationSeconds,
-            engine: isNativeEngine ? 'native (mpv)' : isConverted ? 'ffmpeg conversion' : 'browser',
+            engine: isProtectedStream ? 'protected (WebView2)' : isNativeEngine ? 'native (mpv)' : isConverted ? 'ffmpeg conversion' : 'browser',
             strategy: capability?.requiredStrategy,
             container: capability?.metadata?.formatName ?? capability?.transport,
             videoCodec: capability?.metadata?.video
@@ -6890,7 +6904,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ]
           .filter(Boolean)
           .join(' · ')}
-        onDownloadCurrent={() => void handleDownloadCurrentMedia()}
+        onDownloadCurrent={isProtectedStream ? undefined : () => void handleDownloadCurrentMedia()}
         onClose={() => setDownloadPanelOpen(false)}
         onPause={(id) => window.cloudstream?.pauseDownload(id)}
         onResume={(id) => window.cloudstream?.resumeDownload(id)}
@@ -7402,7 +7416,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               </span>
             ) : null}
 
-            {isNativeEngine && (nativeEmbedded || nativeStandalone) && (
+            {isNativeEngine && !isProtectedStream && (nativeEmbedded || nativeStandalone) && (
               <button type="button" className="player__media-control"
                 aria-label={nativeStandalone ? 'Play in this window' : 'Open in separate mpv window'}
                 title={nativeStandalone ? 'Play in this window' : 'Open in separate mpv window'}
@@ -7554,7 +7568,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             />
           )}
 
-          {showNativePlayerBtn && externalPlayers.some(player => !isNativeEngine || player.id !== 'mpv') && streamUrl && (
+          {showNativePlayerBtn && !isProtectedStream && externalPlayers.some(player => !isNativeEngine || player.id !== 'mpv') && streamUrl && (
             <HoverMenu
               icon={<MonitorPlay size={16} />}
               label="Native Player"
@@ -7581,7 +7595,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             allSources={sourceSession?.sources}
             download={currentDownload ?? null}
             onOpenChange={onMenuOpenChange}
-            externalPlayers={isNativeEngine ? externalPlayers.filter(player => player.id !== 'mpv') : externalPlayers}
+            externalPlayers={isProtectedStream ? [] : isNativeEngine ? externalPlayers.filter(player => player.id !== 'mpv') : externalPlayers}
             onOpenExternal={(playerId) => void handleOpenExternalPlayer(playerId)}
             controlToggles={{
               showSpeed: showSpeedControl,
@@ -7625,7 +7639,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               volume,
               muted: isMuted,
               speed,
-              engine: isNativeEngine ? 'native (mpv)' : isConverted ? 'ffmpeg conversion' : 'browser',
+              engine: isProtectedStream ? 'protected (WebView2)' : isNativeEngine ? 'native (mpv)' : isConverted ? 'ffmpeg conversion' : 'browser',
               buffering: isBuffering,
               error: error ?? undefined,
             })}

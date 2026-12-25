@@ -26,7 +26,7 @@ export type PlaybackTerminalState =
   | 'lease-exhausted'
   | 'engine-switch';
 
-export type SelectedPlaybackEngine = 'html5' | 'hlsjs' | 'shaka' | 'mpv';
+export type SelectedPlaybackEngine = 'html5' | 'hlsjs' | 'shaka' | 'mpv' | 'webview2';
 
 export type SubtitlePresentationMode =
   | 'none'
@@ -162,6 +162,8 @@ export function sessionTelemetry(input: {
   const engine: SelectedPlaybackEngine =
     input.strategy === 'NATIVE_MPV'
       ? 'mpv'
+      : input.strategy === 'PROTECTED'
+        ? 'webview2'
       : input.strategy === 'HLS_NATIVE'
         ? 'hlsjs'
         : input.strategy === 'DASH_NATIVE'

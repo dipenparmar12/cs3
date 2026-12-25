@@ -179,8 +179,10 @@ test('an incomplete inventory is not asked, so a timeout is not a missing decode
 
 test('not-integrated outranks a present decoder, unless live EME CDM support is measured on this machine', () => {
   assert.equal(decideFormat(entry('bluray'), [ffmpeg61], null).status, 'not-integrated');
-  assert.equal(decideFormat(entry('widevine'), [ffmpeg61, mpv037], null).status, 'not-integrated');
-  assert.equal(decideFormat(entry('widevine'), [ffmpeg61, mpv037], { video: {}, eme: { widevine: false } }).status, 'not-integrated');
+  assert.equal(decideFormat(entry('fairplay'), [ffmpeg61, mpv037], null).status, 'not-integrated');
+  // A stream that needs a licence is never promised, only named with what it needs.
+  assert.equal(decideFormat(entry('widevine'), [ffmpeg61, mpv037], null).status, 'conditional');
+  assert.equal(decideFormat(entry('widevine'), [ffmpeg61, mpv037], { video: {}, eme: { widevine: false } }).status, 'conditional');
 
   const ecsWidevine = decideFormat(entry('widevine'), [ffmpeg61, mpv037], { video: {}, eme: { widevine: true } });
   assert.equal(ecsWidevine.status, 'ready');

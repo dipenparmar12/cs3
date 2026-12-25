@@ -84,7 +84,7 @@ function isRetryableStatus(status: number): boolean {
   return status === 408 || status === 429 || status >= 500
 }
 
-const CHROME_USER_AGENT =
+export const CHROME_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
 
 /** LRU cache limits to prevent memory accumulation in long-running sessions. */
@@ -2136,6 +2136,8 @@ export class MediaProxy {
     body: string, baseUrl: string, headers: Record<string, string>, checkedChild?: 'segment' | 'rendition',
   ): string {
     const absolute = (uri: string): string => {
+      // `data:` (Widevine, PlayReady) and `skd:` (FairPlay) keys are not places to fetch from.
+      if (/^(?!https?:)[a-z][a-z\d+.-]*:/i.test(uri)) return uri
       try {
         return this.routeFor(new URL(uri, baseUrl).toString(), headers, true, false, checkedChild)
       } catch {
@@ -2211,7 +2213,7 @@ export class MediaProxy {
       try {
         const parsed = new URL(absolute)
         if (parsed.search.length > 0) return true
-        return /\.(?:mp4|m4s|m4a|m4v|webm|ts|mkv|cmfv|cmfa|mp3|aac|ogg|opus)$/i.test(parsed.pathname)
+        return /\.(?:mp4|m4s|m4a|m4v|webm|ts|mkv|cmfv|cmfa|mp3|aac|ogg|opus|vtt|webvtt|ttml|dfxp|srt)$/i.test(parsed.pathname)
       } catch {
         return false
       }

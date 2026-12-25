@@ -170,7 +170,18 @@ export type PlaybackStrategyType =
    * ClearKey stream produces garbage rather than a diagnosis. This strategy is
    * how the engine says "not mine" instead of failing three times on the way.
    */
-  | 'EME_NATIVE';
+  | 'EME_NATIVE'
+  /**
+   * Widevine or PlayReady, on Windows: opened by the protected player
+   * (`electron/media/protectedEngine.ts`), which draws in the same surface as
+   * mpv and answers the same `mpv:*` calls.
+   */
+  | 'PROTECTED';
+
+/** Streams drawn by a program of their own, under the app's controls, not by `<video>`. */
+export function hasOwnSurface(strategy: PlaybackStrategyType | undefined): boolean {
+  return strategy === 'NATIVE_MPV' || strategy === 'PROTECTED';
+}
 
 export interface TransformationPlan {
   /** Generate an audio-only output with time-based fragments. */

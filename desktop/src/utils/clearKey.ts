@@ -3,7 +3,7 @@
  *
  * A ClearKey stream is encrypted with a key the provider has already given us.
  * That makes it the one DRM system on this platform that is genuinely playable:
- * Widevine and PlayReady need a CDM this app does not ship, but ClearKey's whole
+ * Widevine and PlayReady need a module this app does not ship, but ClearKey's whole
  * design is that the licence *is* the key, so the renderer can answer its own
  * licence request without a server and FFmpeg can decrypt the same stream with
  * `-decryption_keys`.
