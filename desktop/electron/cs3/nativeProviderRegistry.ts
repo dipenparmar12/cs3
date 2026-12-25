@@ -32,7 +32,7 @@ import { DefaultOffAllowance } from './defaultOffAllowance.ts';
 import { allowedNativeKey, defaultOffPlatform, defaultOffReason } from '../../src/utils/defaultOff.ts';
 import { DisabledSet } from '../util/disabledSet.ts';
 import { serviceOf, servicesOff } from './sharedServices.ts';
-import { getLogger } from '../logging/logger.ts';
+import { scopedLogger } from '../logging/logger.ts';
 import type { SearchResponse, SubtitleFile, TvType } from '../../src/types/api.ts';
 import { InternetArchiveProvider } from './nativeProviders/internetArchive.ts';
 import { IptvOrgProvider } from './nativeProviders/iptvOrg.ts';
@@ -70,7 +70,7 @@ import type { LiveAdded, LivePage, LiveQuery } from '../../src/types/live.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const log = getLogger().child('provider', { component: 'native' });
+const log = scopedLogger('provider', { component: 'native' });
 
 const DISABLED_KEY = 'cs3_disabled_native_providers';
 const ADULT_KEY = 'cs3_adult_content_enabled';
