@@ -7,12 +7,13 @@ import { AddLiveDialog } from '../components/live/AddLiveDialog';
 import { ChannelCard, ChannelPlace } from '../components/live/ChannelCard';
 import { ChannelGrid } from '../components/live/ChannelGrid';
 import { LiveFilterBar } from '../components/live/LiveFilterBar';
-import { isNarrowed, NO_FILTERS, queryOf, readKept, sameChannel, type KeptFilters, type PassingFilters } from '../components/live/liveFilters';
+import { isNarrowed, NO_FILTERS, queryOf, readKept, type KeptFilters, type PassingFilters } from '../components/live/liveFilters';
 import { countryName, languageBeside } from '../components/live/liveLabels';
 import { channelAt, neighbours, placesIn, type LiveResults } from '../components/live/livePages';
 import { kindsOf, setLiveSearch } from '../components/live/liveSearch';
 import { useMinute } from '../components/live/programmes';
 import { useLivePages, type LivePages } from '../components/live/useLivePages';
+import { useLiveFavourites } from '../components/live/useLiveFavourites';
 import { useLiveSearch } from '../components/live/useLiveSearch';
 import type { LiveChannel, LiveKind } from '../types/live';
 import { isRadioAddress } from '../types/live';
@@ -30,7 +31,6 @@ const SLOW_MS = 4_000;
 const FILTERS_KEY = 'live_filters';
 /** What the first version kept: one country. */
 const COUNTRY_KEY = 'live_country';
-const FAVOURITES_KEY = 'live_favourites';
 
 /** No country and no language chosen: the viewer's region. */
 const REGION: KeptFilters = { languages: [] };
@@ -54,7 +54,7 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
   const [saved, setSaved] = useSessionState<KeptFilters | null>('live.kept', null);
   const kept = saved ?? REGION;
   const [passing, setPassing] = useSessionState<PassingFilters>('live.passing', NO_FILTERS);
-  const [favourites, setFavourites] = useState<LiveChannel[]>([]);
+  const { favourites, isFavourite, toggleFavourite } = useLiveFavourites();
   const [recent, setRecent] = useState<LiveChannel[]>([]);
   const [adding, setAdding] = useState(false);
   const now = useMinute();
@@ -67,13 +67,6 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
         setSaved(readKept(filters, country))
       );
     }
-    void api?.getSetting(FAVOURITES_KEY, '[]').then((list) => {
-      try {
-        setFavourites(JSON.parse(list) as LiveChannel[]);
-      } catch {
-        setFavourites([]);
-      }
-    });
     // Read once, when the screen opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -144,15 +137,6 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
     window.addEventListener('cs3:focus-live-list', enter);
     return () => window.removeEventListener('cs3:focus-live-list', enter);
   }, []);
-
-  const isFavourite = (channel: LiveChannel) => favourites.some((f) => sameChannel(f, channel));
-  const toggleFavourite = (channel: LiveChannel) => {
-    const next = isFavourite(channel)
-      ? favourites.filter((f) => !sameChannel(f, channel))
-      : [...favourites, { ...channel, programmes: undefined }];
-    setFavourites(next);
-    void window.cloudstream?.setSetting(FAVOURITES_KEY, JSON.stringify(next));
-  };
 
   const pages = kinds.map((kind) => lists[kind].results?.about);
   const oneCountry = !searching && pages.find((page) => page)?.countries.length === 1;

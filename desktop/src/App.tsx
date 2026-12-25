@@ -45,6 +45,7 @@ import type { ExtensionsTab } from './components/extensions/ExtensionsScreen';
 
 import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './components/search/sessionSources';
 import type { LiveChannel } from './types/live';
+import { isRadioAddress } from './types/live';
 import { setLiveSearch, type LiveScope } from './components/live/liveSearch';
 import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
@@ -481,7 +482,7 @@ export const App: React.FC = () => {
   const [session, setSession] = useState<ActiveSession | null>(null);
 
   /** Holds the player open between a quick-play click and the session existing. */
-  const [preparing, setPreparing] = useState<{ title: string; posterUrl?: string } | null>(null);
+  const [preparing, setPreparing] = useState<{ title: string; posterUrl?: string; mediaUrl?: string } | null>(null);
   const pendingStart = useRef(new PendingStart());
 
   /**
@@ -505,6 +506,9 @@ export const App: React.FC = () => {
    * a bar saying "still playing" over a player they could not see.
    */
   const [playerMini, setPlayerMini] = useState(false);
+  /** The player is the audio bar along the bottom: nothing of the app is covered. */
+  const [listening, setListening] = useState(false);
+  const [barHost, setBarHost] = useState<HTMLDivElement | null>(null);
   const [missingComponents, setMissingComponents] = useState(0);
 
   const refreshMissingComponents = useCallback(async () => {
@@ -1966,7 +1970,7 @@ export const App: React.FC = () => {
     async (target: ResumeTarget) => {
       setPlayerHidden(false);
       setPlayerMini(false);
-      setPreparing({ title: target.title, posterUrl: target.posterUrl });
+      setPreparing({ title: target.title, posterUrl: target.posterUrl, mediaUrl: target.mediaUrl });
       const start = pendingStart.current.begin();
 
       try {
@@ -2391,7 +2395,7 @@ export const App: React.FC = () => {
    * current screen — and Escape on a details page. Not while the player is in
    * front — there, Back belongs to the player.
    */
-  const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini);
+  const playerInFront = Boolean((session || playback || preparing) && !playerHidden && !playerMini && !listening);
 
   /**
    * Quick settings: a few settings pages over whatever is on screen, the
@@ -2712,6 +2716,9 @@ export const App: React.FC = () => {
               onOpenDetail={handleOpenDetailFromPlayer}
               hidden={playerHidden}
               mini={playerMini}
+              barHost={barHost}
+              expectsSound={isRadioAddress(session.context.progress?.mediaUrl ?? '')}
+              onListeningChange={setListening}
               onMinimize={handleMinimizePlayer}
               onExpand={handleExpandPlayer}
               onHideForFloating={handleHideForFloating}
@@ -2800,6 +2807,9 @@ export const App: React.FC = () => {
               onOpenDetail={handleOpenDetailFromPlayer}
               hidden={playerHidden}
               mini={playerMini}
+              barHost={barHost}
+              expectsSound={isRadioAddress(preparing.mediaUrl ?? '')}
+              onListeningChange={setListening}
               onMinimize={handleMinimizePlayer}
               onExpand={handleExpandPlayer}
               onHideForFloating={handleHideForFloating}
@@ -2831,6 +2841,9 @@ export const App: React.FC = () => {
               onOpenDetail={handleOpenDetailFromPlayer}
               hidden={playerHidden}
               mini={playerMini}
+              barHost={barHost}
+              expectsSound={isRadioAddress(playback.progress?.mediaUrl ?? '')}
+              onListeningChange={setListening}
               onMinimize={handleMinimizePlayer}
               onExpand={handleExpandPlayer}
               onHideForFloating={handleHideForFloating}
@@ -2869,7 +2882,7 @@ export const App: React.FC = () => {
             failure it exists to prevent, and `hidden` is still a state the
             player supports.
           */}
-          {playerHidden && !playerMini && (session || playback || preparing) && (
+          {playerHidden && !playerMini && !listening && (session || playback || preparing) && (
             <MiniPlayerBar
               title={session?.context.title ?? playback?.title ?? preparing?.title ?? 'Playing'}
               episodeTitle={session?.context.episodeTitle ?? playback?.episodeTitle}
@@ -3161,7 +3174,8 @@ export const App: React.FC = () => {
         </QuickSourcesProvider>
         {/* Hidden while the player is on screen in any form: full-screen it has
             nothing to scroll, and the mini window parks in the same corner. */}
-        <ScrollToTop target={viewportRef} hidden={!!session && !playerHidden} />
+        <div className="audio-bar-host" ref={setBarHost} />
+        <ScrollToTop target={viewportRef} hidden={!!session && !playerHidden && !listening} />
       </div>
 
       {quickSettings && (
