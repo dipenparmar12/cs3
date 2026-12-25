@@ -87,7 +87,7 @@ export function pictureAndSoundArgs(
     `--hwdec=${settings.hwdec}`,
     `--deinterlace=${settings.deinterlace}`,
     '--embeddedfonts=yes',
-    '--gapless-audio=yes', '--audio-fallback-to-null=yes',
+    '--gapless-audio=yes',
     '--audio-normalize-downmix=yes',
     `--audio-channels=${settings.audioChannels}`,
     `--replaygain=${settings.replayGain}`,
