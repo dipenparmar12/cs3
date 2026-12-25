@@ -77,7 +77,7 @@ Rules: today's behaviour wins. Nothing is merged or cherry-picked; an idea is wr
 - [x] Each fix has a test that fails without it.
 - [x] Type check and every suite pass on Linux: 356 quick, the pipeline (33) and mpv suites.
 - [x] The format samples play in the real app on Linux: 97 of 98. The 98th, H.266, is a sample this week's FFmpeg writes without a picture (the same on `b6f8d4b9`); an H.266 file made by hand plays.
-- [ ] Type check and quick suites on Windows (GitHub).
+- [x] Type check and quick suites on Windows and Linux (GitHub, `544a3698`).
 - [ ] On dpn's PC: **Its own window** opens mpv beside the app, the next episode too, and the player's button brings it back in.
 
 Sound-only samples used a stand-in sound output: the cloud machine has none.
