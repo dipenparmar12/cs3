@@ -107,7 +107,6 @@ export function isProtectedSystem(type: string | undefined): type is ProtectedSy
 export class ProtectedEngine {
   private readonly deps: ProtectedEngineDeps;
   private process: HostProcess | null = null;
-  private windowHandle?: string;
   private buffer = '';
   private ready: { resolve: () => void; reject: (error: Error) => void } | null = null;
 
@@ -268,7 +267,6 @@ export class ProtectedEngine {
       ...(windowHandle ? ['--parent', windowHandle] : []),
     ]);
     this.process = child;
-    this.windowHandle = windowHandle;
     this.buffer = '';
     child.stdout.on('data', (chunk) => this.read(child, String(chunk)));
     child.stdin.on('error', () => undefined);

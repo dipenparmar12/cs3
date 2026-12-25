@@ -989,7 +989,7 @@ export interface CloudStreamElectronAPI {
   onMpvPointerActivity: (callback: (sessionId: string) => void) => () => void;
   onMpvUpdate: (callback: (snapshot: MpvSnapshot) => void) => () => void;
   /** The licence of the protected stream playing allows less than the source has: highest height left, highest there was. */
-  onProtectedLimited: (callback: (height: number, of: number) => void) => () => void;
+  onProtectedLimited: (callback: (limit: { height: number; of: number }) => void) => () => void;
   /** A key pressed in mpv's own window asking the app to do something (`mpvEngine.NATIVE_APP_ACTIONS`). */
   onMpvAction: (callback: (action: 'subtitles') => void) => () => void;
   getNativeEnginePolicy: () => Promise<

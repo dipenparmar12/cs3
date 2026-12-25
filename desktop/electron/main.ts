@@ -1383,7 +1383,7 @@ const protectedEngine = new ProtectedEngine({
     syncMpvSleepBlocker(snapshot.state === 'playing');
     mainWindow?.webContents.send('mpv:update', snapshot);
   },
-  onLimited: (height, of) => mainWindow?.webContents.send('protected:limited', height, of),
+  onLimited: (height, of) => mainWindow?.webContents.send('protected:limited', { height, of }),
 });
 const nativePlayer = () => (protectedEngine.isRunning() ? protectedEngine : mpvEngine);
 /** Both, because one that is still starting does not count as running yet. */

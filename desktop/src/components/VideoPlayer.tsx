@@ -1778,7 +1778,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const announceLimit = useEffectEvent((height: number, of: number) => {
     notify(`This stream’s licence allows up to ${height}p on this computer. The source also has ${of}p.`);
   });
-  useEffect(() => window.cloudstream?.onProtectedLimited?.((height, of) => announceLimit(height, of)), []);
+  useEffect(() => window.cloudstream?.onProtectedLimited?.(({ height, of }) => announceLimit(height, of)), []);
   const probeFailure = capability?.failure ?? null;
   const probeFailureRef = useRef<typeof probeFailure>(null);
   /**
