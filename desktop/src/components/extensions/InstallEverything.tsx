@@ -24,6 +24,7 @@ import {
   describeDownload,
   describeEverythingButton,
   describeLeftOut,
+  otherLanguages,
   sumEverything,
   type EverythingButtonView,
 } from './everythingModel';
@@ -121,7 +122,8 @@ type Run = ReturnType<typeof useEverythingRun>;
 const Failures: React.FC<{ run: Run }> = ({ run }) =>
   run.failures.length === 0 ? null : (
     <section className="ext-everything__failures">
-      <h4>{countOf(run.failures.length, 'extension')} not installed</h4>
+      <h4>{countOf(run.failures.length, 'extension')} couldn’t be installed</h4>
+      <p className="ext-everything__now">Also under Problems in Extensions, until they work.</p>
       <ul className="ext-updates__list ext-updates__work ext-everything__list">
         {run.failures.map((job: ExtensionJob) => (
           <JobRow key={job.id} job={job} showKind={false} onCancel={() => undefined} onRetry={(id) => void run.retry(id)} />
@@ -162,35 +164,28 @@ const Running: React.FC<{ run: Run; onClose: () => void }> = ({ run, onClose }) 
 };
 
 const Ended: React.FC<{ run: Run; onClose: () => void; onAgain: () => void }> = ({ run, onClose, onAgain }) => {
-  const { done, cancelled } = run.batch!;
+  const { done, cancelled, skipped = 0 } = run.batch!;
   const failed = run.failures.length;
+  // Seen: the button goes back to its offer. What failed stays under Problems.
+  const close = () => {
+    if (cancelled === 0) void run.clearFinished('everything');
+    onClose();
+  };
   return (
     <Dialog
       size="md"
       icon={cancelled > 0 ? <Square size={18} /> : failed > 0 ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
-      title={cancelled > 0 ? 'Stopped' : failed > 0 ? 'Finished, with some left out' : 'Everything is installed'}
-      description={`${countOf(done, 'extension')} installed${cancelled > 0 ? `, ${cancelled.toLocaleString('en-US')} not started` : ''}.`}
-      onClose={onClose}
+      title={cancelled > 0 ? 'Stopped' : failed > 0 ? 'Finished, with some problems' : 'Everything is installed'}
+      description={`${countOf(done, 'extension')} installed${skipped > 0 ? `, ${skipped.toLocaleString('en-US')} you exclude skipped` : ''}${cancelled > 0 ? `, ${cancelled.toLocaleString('en-US')} not started` : ''}.`}
+      onClose={close}
       footer={
         <DialogActions>
-          {failed > 0 && (
-            <Button
-              variant="ambient"
-              onClick={() => {
-                void run.clearFinished('everything');
-                onClose();
-              }}
-              title="Takes these off the button. Nothing is uninstalled"
-            >
-              Forget these
-            </Button>
-          )}
           {failed > 0 && (
             <Button icon={RotateCcw} onClick={() => void run.retry(run.failures.map((job) => job.id))}>
               Try {failed === 1 ? 'it' : `all ${failed}`} again
             </Button>
           )}
-          <Button variant={cancelled > 0 ? 'default' : 'prominent'} onClick={onClose}>Close</Button>
+          <Button variant={cancelled > 0 ? 'default' : 'prominent'} onClick={close}>Close</Button>
           {cancelled > 0 && <Button variant="prominent" icon={Play} onClick={onAgain}>Continue installing</Button>}
         </DialogActions>
       }
@@ -249,7 +244,8 @@ const Offer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     try {
       const started = await installEverything(options);
       // Installs show themselves from here on; switching on is done already, so say so.
-      if (started.queued === 0) {
+      if (started.queued === 0 && started.switchedOn === 0) onClose();
+      else if (started.queued === 0) {
         setSwitchedOn(started.switchedOn);
         await read();
       }
@@ -267,7 +263,9 @@ const Offer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const hasExcluded = offer !== null && (excluded.install + excluded.switchOn > 0 || offer.excludedRepositories > 0);
   const hasPlatforms = platforms.install + platforms.switchOn > 0;
   const nothingRead = offer !== null && offer.repositories === 0;
-  const canStart = sum !== null && sum.install + sum.switchOn > 0 && !offer?.settingUp;
+  const others = offer ? otherLanguages(offer, options) : 0;
+  const updates = offer?.updates ?? 0;
+  const canStart = sum !== null && sum.install + sum.switchOn + updates > 0 && !offer?.settingUp;
   const back = offer?.excludedRepositories ?? 0;
 
   return (
@@ -293,7 +291,7 @@ const Offer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           ) : null}
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="prominent" icon={PackagePlus} loading={starting} disabled={!canStart || starting || reading !== null} onClick={() => void install()}>
-            {sum && sum.install === 0 && sum.switchOn > 0 ? `Switch on ${sum.switchOn.toLocaleString('en-US')}` : sum && sum.install > 0 ? `Install ${sum.install.toLocaleString('en-US')}` : 'Install'}
+            {sum && sum.install === 0 && sum.switchOn > 0 ? `Switch on ${sum.switchOn.toLocaleString('en-US')}` : sum && sum.install > 0 ? `Install ${sum.install.toLocaleString('en-US')}` : updates > 0 ? `Update ${updates.toLocaleString('en-US')}` : 'Install'}
           </Button>
         </DialogActions>
       }
@@ -320,6 +318,11 @@ const Offer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     ? `${countOf(sum.switchOn, 'extension')} to switch on`
                     : 'Everything available is installed'}
               </strong>
+              <span>
+                {updates > 0
+                  ? `${countOf(updates, 'installed extension')} will be updated as well.`
+                  : sum.install > 0 ? 'What is installed already is checked for updates as well.' : 'Nothing installed has an update waiting.'}
+              </span>
               {describeDownload(sum) ? <span>{describeDownload(sum)}</span> : null}
               {sum.off > 0 ? (
                 <span>
@@ -330,7 +333,7 @@ const Offer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               {sum.install > 0 && sum.switchOn > 0 ? <span>{countOf(sum.switchOn, 'installed extension')} will be switched on.</span> : null}
             </div>
 
-            {hasExcluded || hasPlatforms ? (
+            {hasExcluded || hasPlatforms || others > 0 ? (
               <div className="ext-everything__choices">
                 {hasExcluded ? (
                   <Checkbox
@@ -349,6 +352,14 @@ const Offer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     onChange={(includeVideoPlatforms) => setOptions({ ...options, includeVideoPlatforms })}
                     label="Include video platforms"
                     description={`${describeAdded(platforms)}. YouTube, Twitch and others like them start switched off, because they answer every search.`}
+                  />
+                ) : null}
+                {others > 0 ? (
+                  <Checkbox
+                    checked={options.includeOtherLanguages === true}
+                    onChange={(includeOtherLanguages) => setOptions({ ...options, includeOtherLanguages })}
+                    label="Switch on other languages"
+                    description={`${countOf(others, 'extension')} in languages you did not choose. Each one that is on is asked in every search, which makes searching slower.`}
                   />
                 ) : null}
               </div>

@@ -168,6 +168,7 @@ import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { mergeCatalogueRepositories } from './cs3/newRepositories';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
 import { EXCLUSION_TEXT, isTurnedOff } from './cs3/exclusions.ts';
+import { isMarkedDown, type ExtensionCopy } from './cs3/extensionCopies.ts';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
 import {
   DEFAULT_JOB_CONCURRENCY,
@@ -689,6 +690,27 @@ const torrentEngine = new TorrentEngine({
 });
 const contentService = new ContentService(datastore, pluginManager, torrentEngine);
 const extensionUpdater = new ExtensionUpdater(datastore, pluginManager);
+/** Every copy of an extension on the stored lists, bar repositories the viewer excluded and adult ones while that is off. */
+pluginManager.setCopySource((internalName) => {
+  const adultAllowed = bootstrap.isAdultAllowed();
+  const catalogue = catalogueRepositories().filter((repo) => adultAllowed || !repo.adult);
+  const urls = new Set([...catalogue.map((repo) => repo.rawRepoUrl), ...pluginManager.getInstalledRepositories()]);
+  const read = new Set<string>();
+  const copies: ExtensionCopy[] = [];
+  for (const url of urls) {
+    const listed = repositoryListings.peek(url)?.value;
+    // One repository is often known by two addresses.
+    if (!listed || read.has(listed.repositoryUrl)) continue;
+    read.add(listed.repositoryUrl);
+    if (pluginManager.repositoryExclusion(url) || pluginManager.repositoryExclusion(listed.repositoryUrl)) continue;
+    for (const plugin of listed.plugins) {
+      if (plugin?.internalName !== internalName) continue;
+      if (!adultAllowed && providerAdultKind(plugin.tvTypes) === 'adult') continue;
+      copies.push({ plugin, repositoryUrl: listed.repositoryUrl });
+    }
+  }
+  return copies;
+});
 const repositoryDirectory = new RepositoryDirectory();
 /**
  * Opening `.torrent` files and magnets as browsable content.
@@ -922,7 +944,7 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
   run: async (request, report) => {
     switch (request.kind) {
       case 'install': {
-        if (request.adult && !bootstrap.isAdultAllowed()) return { ok: true, message: 'Skipped: adult content is off' };
+        if (request.adult && !bootstrap.isAdultAllowed()) return { ok: true, skipped: true, message: 'Skipped: adult content is off' };
         // One the viewer included is excluded by itself; its repository was brought back when they did.
         const why = !request.bulk
           ? null
@@ -930,14 +952,15 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
             ? pluginManager.repositoryExclusion(request.repositoryUrl)
             : pluginManager.exclusionOf(request.plugin, request.repositoryUrl);
         // One in another language is downloaded switched off, so turning it on later is instant.
-        if (why && why !== 'language') return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
+        if (why && why !== 'language') return { ok: true, skipped: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
+        // A run on many takes the best copy listed anywhere; one press takes the one that was pressed.
         return request.switchOn
-          ? pluginManager.installAndSwitchOn(request.plugin, request.repositoryUrl)
-          : pluginManager.installPlugin(request.plugin, request.repositoryUrl);
+          ? pluginManager.installAndSwitchOn(request.plugin, request.repositoryUrl, { newest: request.bulk })
+          : pluginManager.installPlugin(request.plugin, request.repositoryUrl, { newest: request.bulk });
       }
       case 'update': {
         const why = request.bulk ? pluginManager.exclusionOf(request) : null;
-        if (why && isTurnedOff(why)) return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
+        if (why && isTurnedOff(why)) return { ok: true, skipped: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
         return extensionUpdater.updatePlugin(request.internalName);
       }
       case 'uninstall':
@@ -946,7 +969,7 @@ const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
         return pluginManager.addRepository(request.url);
       case 'installRepository': {
         const why = request.bulk ? pluginManager.repositoryExclusion(request.url) : null;
-        if (why === 'repository-removed') return { ok: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
+        if (why === 'repository-removed') return { ok: true, skipped: true, message: `Skipped: ${EXCLUSION_TEXT[why]}` };
         report({ step: 'Reading the repository' });
         // The adult setting is read here, never taken from the renderer.
         const plan = await pluginManager.planRepositoryInstall(request.url, {
@@ -2631,7 +2654,17 @@ app.whenReady().then(async () => {
   extensionUpdater.setOnConcurrencyChange((limit) => {
     extensionJobs.setConcurrency(limit);
   });
+  let failuresTimer: NodeJS.Timeout | null = null;
+  const failuresChanged = () => {
+    // A run of a thousand can fail dozens in a second; the list is read once.
+    failuresTimer ??= setTimeout(() => {
+      failuresTimer = null;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extension:failuresChanged');
+    }, 250);
+  };
+  pluginManager.failures.setListener(failuresChanged);
   extensionUpdater.setNotifier((event, payload) => {
+    if (event === 'extension:ignoredUpdatesChanged') failuresChanged();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('extension:updateEvent', event, payload);
     }
@@ -7285,7 +7318,8 @@ ipcMain.handle('extension:offerEverything', async () => {
         mainWindow.webContents.send('extension:everythingReading', { read, total });
       }
     });
-    return { ok: true, offer };
+    const updates = extensionUpdater.getCachedUpdates().filter((update) => (!update.ignored || update.tryAgain) && !update.turnedOff);
+    return { ok: true, offer: { ...offer, updates: updates.length } };
   } catch (error) {
     return fail(error);
   }
@@ -7297,7 +7331,19 @@ ipcMain.handle('extension:installEverything', async (_, options?: EverythingOpti
     const started = bootstrap.installEverything({
       includeExcluded: options?.includeExcluded === true,
       includeVideoPlatforms: options?.includeVideoPlatforms === true,
+      includeOtherLanguages: options?.includeOtherLanguages === true,
     });
+    // One press: what is installed is brought up to date as well, on the same queue.
+    void extensionUpdater
+      .checkForUpdates()
+      .then(({ updates }) => {
+        const wanted = updates.filter((update) => (!update.ignored || update.tryAgain) && !update.turnedOff);
+        if (wanted.length === 0) return;
+        extensionJobs.enqueue(
+          wanted.map((update) => ({ kind: 'update' as const, internalName: update.internalName, name: update.name, bulk: true }))
+        );
+      })
+      .catch((error) => logger.warn('extension', 'everything_update_failed', { reason: describeError(error) }));
     return { ok: true, ...started, snapshot: extensionJobs.snapshot() };
   } catch (error) {
     return fail(error);
@@ -7459,6 +7505,27 @@ ipcMain.handle('extension:enqueueJobs', async (_, requests: ExtensionJobRequest[
 });
 
 ipcMain.handle('extension:getJobs', async () => extensionJobs.snapshot());
+
+/**
+ * What could not be installed or updated, across restarts. Whole list every
+ * time; `extension:failuresChanged` says when to read it again. One whose
+ * maker has published another file since is dropped here, so it is simply an
+ * extension to install.
+ */
+ipcMain.handle('extension:getFailures', async () => {
+  const lasting = pluginManager.failures.list().filter((entry) => entry.lasting);
+  pluginManager.failures.reconsider(
+    new Map(
+      lasting.map((entry) => [
+        entry.internalName,
+        pluginManager.copiesOf(entry.internalName).map((copy) => copy.plugin).filter((plugin) => !isMarkedDown(plugin)),
+      ])
+    )
+  );
+  const installs = pluginManager.failures.list();
+  const known = new Set(installs.map((entry) => entry.internalName));
+  return [...installs, ...extensionUpdater.failedUpdates().filter((entry) => !known.has(entry.internalName))];
+});
 
 ipcMain.handle('extension:cancelJob', async (_, id: string) => extensionJobs.cancel(id));
 

@@ -80,6 +80,8 @@ export interface ExtensionJob {
   finishedAt?: number;
   /** Repository URL this job belongs to, if known. */
   repositoryUrl?: string;
+  /** Ended without doing anything, because the viewer excludes it; `message` says why. */
+  skipped?: boolean;
   /** The run it is counted with. Each run has its own button; the rest is in the tray. */
   group?: ExtensionJobGroup;
 }
@@ -98,6 +100,8 @@ export interface ExtensionJobBatch {
   done: number;
   failed: number;
   cancelled: number;
+  /** Passed by because the viewer excludes them: neither installed nor failed. */
+  skipped?: number;
 }
 
 export interface ExtensionJobsSnapshot {
@@ -111,11 +115,13 @@ export interface ExtensionJobsSnapshot {
 
 /** Jobs of a batch that have not ended yet. */
 export const batchLeft = (batch: ExtensionJobBatch): number =>
-  batch.total - batch.done - batch.failed - batch.cancelled;
+  batch.total - batch.done - batch.failed - batch.cancelled - (batch.skipped ?? 0);
 
 export interface JobOutcome {
   ok: boolean;
   message: string;
+  /** Nothing was done, on purpose. Counted apart, or a run says "installed" of what it left out. */
+  skipped?: boolean;
 }
 
 export type JobProgress = { percent?: number; step?: string };
@@ -375,7 +381,8 @@ export class ExtensionJobQueue {
 
   private countEnd(job: ExtensionJob): void {
     const batch = this.batchOf.get(job.id);
-    if (batch && (job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')) batch[job.state]++;
+    if (batch && job.skipped) batch.skipped = (batch.skipped ?? 0) + 1;
+    else if (batch && (job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')) batch[job.state]++;
   }
 
   /** A job tried again while its batch runs is that batch's job again, not one more. */
@@ -536,6 +543,7 @@ export class ExtensionJobQueue {
 
     job.state = outcome.ok ? 'done' : 'failed';
     job.message = outcome.message;
+    if (outcome.ok && outcome.skipped) job.skipped = true;
     job.percent = outcome.ok ? 100 : job.percent;
     job.step = undefined;
     job.finishedAt = this.now();

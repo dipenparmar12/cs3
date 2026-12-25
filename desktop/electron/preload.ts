@@ -83,6 +83,7 @@ import type {
   TorrentStreamStats,
 } from '../src/types/torrent';
 import type { OfficialRepository } from './officialRepositories';
+import type { ExtensionFailure } from './cs3/extensionFailures';
 import type { ExtensionJobRequest, ExtensionJobScope, ExtensionJobsSnapshot, RefusedRequest } from './cs3/extensionJobs';
 import type { SaveSearchInput, SavedSearch, SavedSearchSummary } from './savedSearches';
 import type { MetadataDetail } from './metadataProvider';
@@ -1955,6 +1956,9 @@ export interface CloudStreamElectronAPI {
     requests: ExtensionJobRequest[]
   ) => Promise<Envelope & { snapshot: ExtensionJobsSnapshot; refused?: RefusedRequest[] }>;
   getExtensionJobs: () => Promise<ExtensionJobsSnapshot>;
+  /** What could not be installed or updated, kept until it is or until its maker publishes another file. */
+  getExtensionFailures: () => Promise<ExtensionFailure[]>;
+  onExtensionFailuresChanged: (callback: () => void) => () => void;
   cancelExtensionJob: (id: string) => Promise<ExtensionJobsSnapshot>;
   cancelQueuedExtensionJobs: (scope?: ExtensionJobScope) => Promise<ExtensionJobsSnapshot>;
   retryExtensionJob: (id: string | string[]) => Promise<ExtensionJobsSnapshot>;
@@ -2883,6 +2887,8 @@ const api: CloudStreamElectronAPI = {
     ipcRenderer.invoke('extension:getRuntimeReport', internalName),
   enqueueExtensionJobs: (requests) => ipcRenderer.invoke('extension:enqueueJobs', requests),
   getExtensionJobs: () => ipcRenderer.invoke('extension:getJobs'),
+  getExtensionFailures: () => ipcRenderer.invoke('extension:getFailures'),
+  onExtensionFailuresChanged: (callback) => subscribe('extension:failuresChanged', callback),
   cancelExtensionJob: (id) => ipcRenderer.invoke('extension:cancelJob', id),
   cancelQueuedExtensionJobs: (scope) => ipcRenderer.invoke('extension:cancelQueuedJobs', scope),
   retryExtensionJob: (id) => ipcRenderer.invoke('extension:retryJob', id),

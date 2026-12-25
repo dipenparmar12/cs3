@@ -66,6 +66,7 @@ test('installed ones that are off: by the viewer, by default, or by language', (
   assert.deepEqual(shown({}), []);
   assert.deepEqual(shown({ includeExcluded: true }), ['Off', 'InOff', 'Waiting2']);
   assert.deepEqual(shown({ includeVideoPlatforms: true }), ['YouTube']);
+  assert.deepEqual([plan.languageOff, previewOf(plan).languageOff], [['Waiting'], 1], 'counted by themselves, for their own tick');
 });
 
 test('adult extensions follow the adult setting, whatever is ticked', () => {
@@ -83,6 +84,34 @@ test('a copy in a repository that was kept wins, and so does one that works', ()
   const broken = { status: 0 };
   const works = planEverything(facts({ repositories: [repo('https://a', [plugin('Shared', broken), plugin('Dead', broken)]), repo('https://b', [plugin('Shared'), plugin('Dead', broken)])] }));
   assert.deepEqual([picked(works), works.notWorking], [['Shared'], 1]);
+});
+
+test('the newest working copy is the one installed, bar what the viewer turned off', () => {
+  const plan = planEverything(
+    facts({
+      repositories: [
+        repo('https://a', [plugin('Shared', { version: 3 })]),
+        repo('https://b', [plugin('Shared', { version: 5 })]),
+        repo('https://c', [plugin('Shared', { version: 9, status: 0 })]),
+        repo('https://off', [plugin('Shared', { version: 8 })]),
+      ],
+    })
+  );
+  assert.deepEqual(plan.entries.map((e) => [e.repositoryUrl, e.plugin.version]), [['https://b', 5]]);
+});
+
+test('one that failed for good is counted apart, asked with every copy there is', () => {
+  const asked: number[] = [];
+  const plan = planEverything(
+    facts({
+      repositories: [repo('https://a', [plugin('Gone'), plugin('Fine')]), repo('https://b', [plugin('Gone', { version: 2 })])],
+      hasFailed: (name, copies) => {
+        if (name === 'Gone') asked.push(copies.length);
+        return name === 'Gone';
+      },
+    })
+  );
+  assert.deepEqual([picked(plan), plan.failedBefore, asked], [['Fine'], 1, [2]]);
 });
 
 test('the preview adds up by what has to be ticked, sizes included', () => {

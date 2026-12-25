@@ -49,7 +49,7 @@ export function describeEverythingButton(facts: EverythingFacts): EverythingButt
   if (facts.failed > 0) {
     return {
       state: 'failed',
-      label: `${number(facts.failed)} not installed`,
+      label: `${number(facts.failed)} couldn’t install`,
       title: `${countOf(facts.failed, 'extension')} couldn’t be installed. Press to see why.`,
     };
   }
@@ -85,9 +85,10 @@ export function sumEverything(offer: EverythingPreview, options: EverythingOptio
     sum.bytes += slice.bytes;
     sum.unsized += slice.unsized;
     sum.adult += slice.adult;
-    if (slice.off) sum.off += slice.count;
+    if (slice.off && !options.includeOtherLanguages) sum.off += slice.count;
   }
   for (const group of offer.switchedOff) if (isPicked(group, options)) sum.switchOn += group.count;
+  if (options.includeOtherLanguages) sum.switchOn += offer.languageOff;
   return sum;
 }
 
@@ -96,6 +97,11 @@ export function addedBy(offer: EverythingPreview, options: EverythingOptions, ti
   const without = sumEverything(offer, { ...options, [tick]: false });
   const withIt = sumEverything(offer, { ...options, [tick]: true });
   return { install: withIt.install - without.install, switchOn: withIt.switchOn - without.switchOn };
+}
+
+/** Extensions the third tick would have on: those that arrive, and those that are here and off. */
+export function otherLanguages(offer: EverythingPreview, options: EverythingOptions): number {
+  return sumEverything(offer, { ...options, includeOtherLanguages: false }).off + offer.languageOff;
 }
 
 /** "19 to install, 4 to switch on" */
@@ -116,6 +122,9 @@ export function describeLeftOut(offer: EverythingPreview): string[] {
   return [
     offer.alreadyInstalled > 0 ? `${number(offer.alreadyInstalled)} already installed` : '',
     offer.notWorking > 0 ? `${number(offer.notWorking)} marked as not working by ${offer.notWorking === 1 ? 'its maker' : 'their makers'}` : '',
+    offer.failedBefore > 0
+      ? `${number(offer.failedBefore)} that couldn’t be installed before and ${offer.failedBefore === 1 ? 'has' : 'have'} no new file (they are under Problems)`
+      : '',
     offer.adultHidden > 0 ? `${number(offer.adultHidden)} adult, because adult content is off` : '',
   ].filter(Boolean);
 }
