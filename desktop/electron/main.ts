@@ -244,7 +244,7 @@ import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
 import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
-import type { LiveQuery } from '../src/types/live';
+import type { LiveKind, LiveQuery } from '../src/types/live';
 import { isStreamAddress } from './media/networkStream.ts';
 import { refusedLink, unansweredSource } from './media/responseEvidence.ts';
 import type { DownloadTask } from '../src/types/download';
@@ -8714,6 +8714,31 @@ ipcMain.handle('history:clearAll', async () => {
   removals.clear('history');
   historyStore.clear();
   return { ok: true };
+});
+
+/** What Live TV & radio shows as Recent. Taking a channel off it deletes nothing from History. */
+ipcMain.handle('history:recentChannels', async (_, limit: number) => {
+  try {
+    return { ok: true, events: historyStore.recentChannels(limit) };
+  } catch (error) {
+    return { ...fail(error), events: [] };
+  }
+});
+
+ipcMain.handle('history:dismissRecentChannel', async (_, mediaUrl: string) => {
+  try {
+    return { ok: true, removed: historyStore.dismissRecentChannel(mediaUrl) };
+  } catch (error) {
+    return { ...fail(error), removed: false };
+  }
+});
+
+ipcMain.handle('history:clearRecentChannels', async (_, kinds: LiveKind[]) => {
+  try {
+    return { ok: true, cleared: historyStore.clearRecentChannels(kinds) };
+  } catch (error) {
+    return { ...fail(error), cleared: 0 };
+  }
 });
 
 ipcMain.handle('history:getStats', async () =>

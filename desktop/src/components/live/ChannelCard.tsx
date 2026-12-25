@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart } from 'lucide-react';
+import { Heart, X } from 'lucide-react';
 import { Poster } from '../Poster';
 import type { LiveChannel } from '../../types/live';
 import { clock, nowAndNext } from './programmes';
@@ -12,11 +12,13 @@ interface ChannelCardProps {
   favourite: boolean;
   onPlay: () => void;
   onToggleFavourite: () => void;
+  /** On the Recent row: takes the card off it. */
+  onRemove?: () => void;
   /** In a grid only one card is a Tab stop; the arrow keys go to the others. */
   tabIndex?: number;
 }
 
-export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, favourite, onPlay, onToggleFavourite, tabIndex }) => {
+export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, favourite, onPlay, onToggleFavourite, onRemove, tabIndex }) => {
   const { on, next } = nowAndNext(channel.programmes, now);
   const guide = [on && `${on.title}, until ${clock(on.stop)}`, next && `${clock(next.start)} ${next.title}`]
     .filter(Boolean)
@@ -54,6 +56,17 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, 
       >
         <Heart size={15} aria-hidden fill={favourite ? 'currentColor' : 'none'} />
       </button>
+      {onRemove && (
+        <button
+          type="button"
+          className="channel-card__remove"
+          aria-label={`Remove ${channel.name} from Recent`}
+          title="Remove from Recent (it stays in History)"
+          onClick={onRemove}
+        >
+          <X size={15} aria-hidden />
+        </button>
+      )}
     </div>
   );
 };

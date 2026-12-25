@@ -8,6 +8,7 @@ import type {
 } from '../../src/types/history';
 import { canonicalKey } from './libraryStore.ts';
 import { isPrivateSession } from './privacyMode.ts';
+import { isRadioAddress, type LiveKind } from '../../src/types/live.ts';
 import { episodeTerms, matchesScreenQuery } from '../../src/utils/screenSearch.ts';
 
 const HISTORY_KEY = 'media_history_events_v1';
@@ -43,6 +44,9 @@ export function historyEventMatches(item: HistoryEvent, query: string): boolean 
     item.failureReason,
   ]);
 }
+
+const isChannel = (event: HistoryEvent): boolean => String(event.type ?? '').toLowerCase() === 'live' && Boolean(event.mediaUrl);
+const channelKind = (event: HistoryEvent): LiveKind => (isRadioAddress(event.mediaUrl) ? 'radio' : 'tv');
 
 export class HistoryStore {
   private datastore: Datastore;
@@ -138,6 +142,43 @@ export class HistoryStore {
     const removed = initialLen - this.events.length;
     if (removed > 0) this.persist();
     return removed;
+  }
+
+  /**
+   * The channels and stations played last, each once, newest first: up to
+   * `limit` of television and as many of radio, so that a day of one never
+   * empties the row of the other. A channel's newest event decides whether it
+   * is shown; see `HistoryEvent.hiddenFromRecent`.
+   */
+  public recentChannels(limit: number): HistoryEvent[] {
+    const seen = new Set<string>();
+    const left: Record<LiveKind, number> = { tv: limit, radio: limit };
+    return this.events.filter((event) => {
+      if (!isChannel(event) || seen.has(event.mediaUrl)) return false;
+      seen.add(event.mediaUrl);
+      return !event.hiddenFromRecent && left[channelKind(event)]-- > 0;
+    });
+  }
+
+  /** Takes one channel off the Recent row. History keeps every event of it. */
+  public dismissRecentChannel(mediaUrl: string): boolean {
+    return this.hideFromRecent((event) => event.mediaUrl === mediaUrl) > 0;
+  }
+
+  /** Empties the Recent row of these kinds, also of what did not fit in it. */
+  public clearRecentChannels(kinds: LiveKind[]): number {
+    return this.hideFromRecent((event) => kinds.includes(channelKind(event)));
+  }
+
+  private hideFromRecent(which: (event: HistoryEvent) => boolean): number {
+    const channels = new Set<string>();
+    this.events = this.events.map((event) => {
+      if (!isChannel(event) || event.hiddenFromRecent || !which(event)) return event;
+      channels.add(event.mediaUrl);
+      return { ...event, hiddenFromRecent: true };
+    });
+    if (channels.size > 0) this.persist();
+    return channels.size;
   }
 
   public clear(): void {

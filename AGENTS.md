@@ -144,7 +144,7 @@ Working directory is `desktop/` unless noted.
 ```
 RENDERER (React 19, src/)   App.tsx · views/{Home,Search,Detail,Library,Settings} · components/VideoPlayer …
         │ contextBridge, allow-listed, typed (electron/preload.ts)
-MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 437 ipcMain.handle calls (2026-12-23, `grep -c "ipcMain.handle("`; 420 earlier that day, 419 on 2026-12-18, 404 on 2026-12-17)
+MAIN PROCESS (electron/main.ts)  wires every service as a singleton; 442 ipcMain.handle calls (2026-12-25, `grep -c "ipcMain.handle("`; 437 and 420 on 2026-12-23, 419 on 2026-12-18, 404 on 2026-12-17)
   ├─ Datastore           cs3_datastore.json in app.getPath('userData')
   ├─ ContentService      search → MetadataProvider → getSources → IndexerRegistry → startStream → TorrentEngine
   ├─ PluginManager       Sidecar Supervisor ──► JVM process (JSON-RPC over stdio) · WebView host
@@ -164,7 +164,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 
 ### 4.2 IPC surface
 
-`electron/preload.ts` is the only bridge. `contextIsolation: true`, `nodeIntegration: false`. **437 invoke channels** (2026-12-23, distinct `ipcRenderer.invoke('…')` names in `preload.ts`; 428 and 420 on 2026-12-22, 419 on 2026-12-18, 404 on 2026-12-17, 384 on 2026-12-09, 373 on 2026-10-30) across the namespaces: `api: torrent: playback: search: indexer: sources: download: extension: library: datastore: binary: dialog: pages: natives: ott: issues: profiles: media: mpv: external: player: analytics: bookmarks: discover: subtitles: log: runtime: history: home: backup: network: ratings: metadata: regions: privacy: interactions: diagnostics: components: videos: window: app: shell: storage: userData: dev: userProfiles: appUpdate: appReset:`. `subscribe()` unifies 14 listener/teardown pairs; teardown prevents accumulation across React remounts.
+`electron/preload.ts` is the only bridge. `contextIsolation: true`, `nodeIntegration: false`. **442 invoke channels** (2026-12-25, distinct `ipcRenderer.invoke('…')` names in `preload.ts`; 437 on 2026-12-23, 428 and 420 on 2026-12-22, 419 on 2026-12-18, 404 on 2026-12-17, 384 on 2026-12-09, 373 on 2026-10-30) across the namespaces: `api: torrent: playback: search: indexer: sources: download: extension: library: datastore: binary: dialog: pages: natives: ott: issues: profiles: media: mpv: external: player: analytics: bookmarks: discover: subtitles: log: runtime: history: home: backup: network: ratings: metadata: regions: privacy: interactions: diagnostics: components: videos: window: app: shell: storage: userData: dev: userProfiles: appUpdate: appReset:`. `subscribe()` unifies 14 listener/teardown pairs; teardown prevents accumulation across React remounts.
 
 | Channel group | Shape and rules |
 |---|---|
