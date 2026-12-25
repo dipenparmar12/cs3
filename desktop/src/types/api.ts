@@ -459,7 +459,8 @@ export interface ProviderAudioTrack {
  *
  * ClearKey is the case that is actually playable here: `kid` and `key` are a
  * complete licence, so the renderer can answer its own key request without a
- * server. Widevine and PlayReady need a CDM this app does not ship.
+ * server. Widevine and PlayReady play on Windows, in the
+ * protected player (`electron/media/protectedEngine.ts`).
  */
 export interface ProviderDrm {
   scheme: 'clearkey' | 'widevine' | 'playready' | 'unknown';

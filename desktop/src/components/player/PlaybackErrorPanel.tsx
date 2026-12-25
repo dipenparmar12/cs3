@@ -112,6 +112,8 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
    * somebody in that mode asked for it and a second click is just friction.
    */
   const plain = plainMessage(message);
+  // A protected stream saved to disk is a file nothing can open.
+  const canDownload = Boolean(onDownload) && !dead && !capability?.requiresEmeDecryption;
   const hasDetail = plain.detail !== '' && plain.detail !== plain.summary;
 
   const write = useCallback(async (label: string, text: string) => {
@@ -185,7 +187,7 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
             <Button variant="prominent" icon={List} onClick={onChooseAnother}>
               Try another link
             </Button>
-            {onDownload && !dead && (
+            {canDownload && (
               <Button icon={Download} onClick={onDownload}>
                 Download instead
               </Button>
@@ -231,7 +233,7 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
           the list.
         */}
         <div className="playback-error__actions">
-          {onDownload && !dead && (
+          {canDownload && (
             <Button variant="prominent" icon={Download} onClick={onDownload}>
               Download it instead
             </Button>
@@ -246,7 +248,7 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
           )}
         </div>
 
-        {onDownload && !dead && (
+        {canDownload && (
           <p className="playback-error__note">
             Playing and downloading are different jobs — a file this build cannot decode
             usually downloads without trouble, and plays once it is on disk.
@@ -282,7 +284,7 @@ const PlaybackErrorCard: React.FC<PlaybackErrorPanelProps> = ({
           worse than saying nothing.
         */}
         {/* The proxied original, which carries the provider's headers (PRD §121.8). */}
-        {!dead && <ExternalPlayerFallback streamUrl={capability?.resolvedUrl || streamUrl} compact />}
+        {!dead && !capability?.requiresEmeDecryption && <ExternalPlayerFallback streamUrl={capability?.resolvedUrl || streamUrl} compact />}
       </div>
     </div>
   );

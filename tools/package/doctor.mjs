@@ -40,6 +40,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildSandbox, sandboxIsCurrent, SANDBOX_EXE } from './build-sandbox.mjs';
+import { buildProtectedPlayer, protectedPlayerIsCurrent } from './build-protected-player.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..');
@@ -700,6 +701,26 @@ function buildChecks(ctx) {
         },
       },
       hint: 'node tools/package/build-sandbox.mjs',
+    },
+    {
+      // Widevine and PlayReady streams (desktop/electron/media/protectedEngine.ts).
+      // Everything else plays without it, so it never stops anything.
+      id: 'protected-player',
+      label: 'Protected player (desktop/media-runtime/protected)',
+      modes: ['check', 'setup', 'dev'],
+      platforms: ['win32'],
+      advisory: true,
+      inspect() {
+        return protectedPlayerIsCurrent()
+          ? { ok: true, detail: 'built and current' }
+          : { ok: false, detail: 'not built — Widevine and PlayReady streams will not play' };
+      },
+      fix: {
+        kind: 'safe',
+        describe: () => 'fetch the WebView2 SDK (2 MB) and compile Cs3ProtectedPlayer.cs with the .NET Framework csc.exe',
+        run: () => buildProtectedPlayer(),
+      },
+      hint: 'node tools/package/build-protected-player.mjs',
     },
     {
       id: 'runtime',
