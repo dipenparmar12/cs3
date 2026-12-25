@@ -128,6 +128,12 @@ export interface PlaybackEngineDeps {
   /** Stamped on every telemetry record; `app.getVersion()` in `main.ts`. */
   appVersion?: string;
   /**
+   * Whether this computer can play Widevine and PlayReady, and if not, why, in
+   * a sentence for the viewer. Without it such a stream goes to the page's own
+   * EME, which has no module for either in stock Electron.
+   */
+  protectedPlayer?: (system: 'widevine' | 'playready') => Promise<{ ok: true } | { ok: false; error: string }>;
+  /**
    * How to ask the provider for a fresh copy of an expired link, when one
    * produced it (`ContentService.linkResolver`). Without it a lease never
    * refreshes, and a signed link that expires mid-film stops the film.
@@ -884,6 +890,23 @@ export class PlaybackEngine {
     // forced engine change so a failing local decoder does not loop.
     const force = request.force && !(rendererLostRange && capability.recovery && !request.avoidNativeEngine);
 
+    const system = capability.drm.type;
+    if ((system === 'widevine' || system === 'playready') && this.deps.protectedPlayer && this.capabilities?.eme?.[system] !== true) {
+      const player = await this.deps.protectedPlayer(system);
+      signal?.throwIfAborted();
+      if (!player.ok) {
+        this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: player.error });
+        return { ok: false, error: player.error, playbackUrl: '', sessionId: '', capability, subtitles: [] };
+      }
+      capability = {
+        ...capability,
+        requiredStrategy: 'PROTECTED',
+        directPlayable: false,
+        explanation: `${system === 'widevine' ? 'Widevine' : 'PlayReady'}-protected: opened with the module in ` +
+          'Microsoft Edge WebView2, which gets its licence from the stream’s own licence server.',
+      };
+    }
+
     if (force && capability.requiresEmeDecryption) {
       const error = 'The protected stream could not be played. ' + capability.explanation;
       this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: error });
@@ -1008,6 +1031,7 @@ export class PlaybackEngine {
       strategy === 'HLS_NATIVE' ||
       strategy === 'DASH_NATIVE' ||
       strategy === 'EME_NATIVE' ||
+      strategy === 'PROTECTED' ||
       strategy === 'NATIVE_MPV'
     ) {
       const sessionMatch = capability.resolvedUrl.match(/\/media\/([^/?#]+)/);
@@ -1190,7 +1214,7 @@ export class PlaybackEngine {
     log.write(error ? 'warn' : 'info', 'playback_prepared', {
       url: request.url,
       provider: request.provider,
-      engine: strategy === 'NATIVE_MPV' ? 'mpv' : strategy === 'DIRECT' ? 'element' : 'ffmpeg',
+      engine: strategy === 'NATIVE_MPV' ? 'mpv' : strategy === 'PROTECTED' ? 'webview2' : strategy === 'DIRECT' ? 'element' : 'ffmpeg',
       operation: 'prepare',
       status: error ? 'failed' : 'ok',
       strategy,

@@ -44,6 +44,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildProtectedPlayer, protectedPlayerIsCurrent } from './build-protected-player.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
@@ -735,6 +736,16 @@ for (const result of results) {
   }
   for (const { target, bytes } of result.staged) {
     log(`staged ${target.padEnd(12)} ${(bytes / 1048576).toFixed(1)} MB`);
+  }
+}
+
+// Widevine and PlayReady streams, on Windows (desktop/native/protected-player/).
+if (key === 'win32-x64' && process.platform === 'win32') {
+  try {
+    if (!protectedPlayerIsCurrent()) await buildProtectedPlayer();
+    log('built  cs3-protected-player.exe');
+  } catch (error) {
+    problems.push(`protected player: ${error instanceof Error ? error.message : error}`);
   }
 }
 

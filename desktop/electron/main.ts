@@ -112,6 +112,7 @@ import { spawn } from 'child_process';
 import { createMpvWindowsSurface } from './media/mpvWindowsSurface';
 import { attachMpvOverlay, mpvOverlayOptions } from './media/mpvOverlayWindow';
 import { MpvEngine } from './media/mpvEngine';
+import { ProtectedEngine, unavailableMessage } from './media/protectedEngine';
 import { TorrentEngine } from './torrent/torrentEngine';
 import { ContentService, type SourceQuery } from './contentService';
 import { PlaybackSessionManager, type ResumePreference, type SourceExpansion } from './playbackSession';
@@ -266,6 +267,7 @@ import { AUDIO_EXTENSIONS, PLAYLIST_EXTENSIONS, VIDEO_CONTAINER_EXTENSIONS, isPl
 import { openableFromArgv } from './util/launchArgument.ts';
 import { readCompanions } from './subtitles/companionReader.ts';
 import { parsePlaylist } from './media/playlistParser.ts';
+import { CHROME_USER_AGENT } from './mediaProxy.ts';
 import { DrmRuntime, type EcsComponentsApi } from './media/drmRuntime.ts';
 import { normalizePictureAndSound } from './media/mpvMediaProfile.ts';
 import { DEFAULT_PICTURE_AND_SOUND, type PictureAndSoundSettings } from '../src/types/mpv.ts';
@@ -377,7 +379,7 @@ const userProfiles = new UserProfileService({
     // What the previous profile was watching stops with it; its last progress
     // write already arrived (the window tears down before asking to switch).
     resetMpvSurface();
-    await mpvEngine.stop().catch(() => undefined);
+    await stopNativePlayers().catch(() => undefined);
     for (const store of [savedSearchProfiles]) store.each((entry) => entry.flush());
     await datastore.flush();
   },
@@ -1356,6 +1358,40 @@ const mpvEngine = new MpvEngine({
   diagnostics,
 });
 
+/**
+ * Widevine and PlayReady on Windows. Shares mpv's surface, snapshots and
+ * `mpv:*` calls; `nativePlayer()` is whichever of the two is running.
+ */
+const protectedEngine = new ProtectedEngine({
+  resolveHost: () => {
+    const name = path.join('protected', 'cs3-protected-player.exe');
+    return [
+      path.join(process.resourcesPath, 'media', name),
+      path.join(__dirname, '..', 'media-runtime', name),
+    ].find((file) => fs.existsSync(file)) ?? null;
+  },
+  pageUrl: () => {
+    const dev = process.env.VITE_DEV_SERVER_URL;
+    return dev ? new URL('protected-player.html', dev).href : null;
+  },
+  pageDir: path.join(__dirname, '../dist'),
+  dataDir: () => path.join(app.getPath('userData'), 'protected-player'),
+  fetch: (url, init) => net.fetch(url, init),
+  userAgent: CHROME_USER_AGENT,
+  getSubtitleStyle: () => getStoredMpvSubtitleProperties(),
+  onUpdate: (snapshot) => {
+    syncMpvSleepBlocker(snapshot.state === 'playing');
+    mainWindow?.webContents.send('mpv:update', snapshot);
+  },
+  onLimited: (height, of) => mainWindow?.webContents.send('protected:limited', height, of),
+});
+const nativePlayer = () => (protectedEngine.isRunning() ? protectedEngine : mpvEngine);
+/** Both, because one that is still starting does not count as running yet. */
+const stopNativePlayers = async () => {
+  const [, stopped] = await Promise.all([protectedEngine.stop(), mpvEngine.stop()]);
+  return stopped;
+};
+
 function nativeEnginePolicy(): NativeEngineCapability['policy'] {
   const stored = datastore.getString(NATIVE_ENGINE_POLICY_KEY, 'auto', true);
   return stored === 'off' || stored === 'aggressive' ? stored : 'auto';
@@ -1488,6 +1524,10 @@ const playbackEngine = new PlaybackEngine({
   proxy: contentService.getProxy(),
   transcoder: mediaTranscoder,
   nativeEngine: () => ({ available: mpvEngine.isAvailable(), policy: nativeEnginePolicy() }),
+  protectedPlayer: async (system) => {
+    const available = await protectedEngine.availability();
+    return available.ok ? { ok: true } : { ok: false, error: unavailableMessage(available.reason, system) };
+  },
   inspections: inspectionStore,
   fetchText: async (url, bytes, signal) => {
     try {
@@ -2996,7 +3036,7 @@ async function shutdownServices(): Promise<void> {
   pluginManager.shutdown();
   // A child process with its own window: without this it survives the app and
   // keeps playing, with nothing left on screen to stop it.
-  await mpvEngine.shutdown();
+  await Promise.all([mpvEngine.shutdown(), protectedEngine.shutdown()]);
   // A controlled VLC is our child process; without this it outlives the app.
   await externalPlayers.shutdown();
   // aria2c is a child process too, and on Windows often a shim's child.
@@ -5474,13 +5514,19 @@ ipcMain.handle('media:getPlaybackDiagnostics', async (_, sessionId?: string) => 
 const formatSupport = new FormatSupportService({
   resolveFfmpeg: () => mediaTranscoder.resolveFfmpeg(),
   resolveMpv: () => mpvEngine.resolvePath(),
-  rendererCapabilities: () => playbackEngine.getCapabilities(),
+  rendererCapabilities: () => {
+    const renderer = playbackEngine.getCapabilities();
+    const eme = protectedEngine.systems();
+    return Object.keys(eme).length ? { video: {}, ...renderer, eme: { ...renderer?.eme, ...eme } } : renderer;
+  },
   cacheFile: storage.cacheFile('cs3-media-format-inventory.json'),
   run: runToolOffThread,
 });
 
 ipcMain.handle('media:getFormatSupport', async (_, options?: { refresh?: boolean }) => {
   try {
+    // Asked first, so the Widevine and PlayReady rows speak for this computer.
+    await protectedEngine.availability();
     return { ok: true, report: await formatSupport.getReport({ refresh: Boolean(options?.refresh) }) };
   } catch (error) {
     return fail(error);
@@ -5537,6 +5583,13 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
         }))
       )
     : undefined;
+  if (request.protection) {
+    await mpvEngine.stop();
+    const opened = await protectedEngine.open({ ...request, ...request.protection }, handle);
+    if (revision === surfaceRevision && opened.embedded) surfaceSession = opened.sessionId;
+    return opened;
+  }
+  await protectedEngine.stop();
   const result = await mpvEngine.open(
     externalAudioTracks ? { ...request, externalAudioTracks } : request,
     handle
@@ -5555,23 +5608,23 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
   return result;
 });
 
-ipcMain.handle('mpv:setPaused', async (_, paused: boolean) => mpvEngine.setPaused(paused));
+ipcMain.handle('mpv:setPaused', async (_, paused: boolean) => nativePlayer().setPaused(paused));
 ipcMain.handle('mpv:seek', async (_, seconds: number, mode?: 'fast' | 'exact') =>
-  mpvEngine.seek(seconds, mode)
+  nativePlayer().seek(seconds, mode)
 );
-ipcMain.handle('mpv:setVolume', async (_, volume: number) => mpvEngine.setVolume(volume));
-ipcMain.handle('mpv:setMuted', async (_, muted: boolean) => mpvEngine.setMuted(muted));
-ipcMain.handle('mpv:setSpeed', async (_, speed: number) => mpvEngine.setSpeed(speed));
+ipcMain.handle('mpv:setVolume', async (_, volume: number) => nativePlayer().setVolume(volume));
+ipcMain.handle('mpv:setMuted', async (_, muted: boolean) => nativePlayer().setMuted(muted));
+ipcMain.handle('mpv:setSpeed', async (_, speed: number) => nativePlayer().setSpeed(speed));
 ipcMain.handle('mpv:setVideoScaling', (_, mode: AspectRatioMode) =>
-  Object.values(AspectRatioMode).includes(mode) ? mpvEngine.setVideoScaling(mode) : { ok: false, error: 'Unknown video scaling mode.' }
+  Object.values(AspectRatioMode).includes(mode) ? nativePlayer().setVideoScaling(mode) : { ok: false, error: 'Unknown video scaling mode.' }
 );
-ipcMain.handle('mpv:setFullscreen', async (_, on: boolean) => mpvEngine.setFullscreen(on));
+ipcMain.handle('mpv:setFullscreen', async (_, on: boolean) => nativePlayer().setFullscreen(on));
 ipcMain.handle('mpv:setVideoTrack', async (_, id: number | 'auto' | 'no') =>
-  mpvEngine.setVideoTrack(id)
+  nativePlayer().setVideoTrack(id)
 );
-ipcMain.handle('mpv:setAudioTrack', async (_, id: number | null) => mpvEngine.setAudioTrack(id));
+ipcMain.handle('mpv:setAudioTrack', async (_, id: number | null) => nativePlayer().setAudioTrack(id));
 ipcMain.handle('mpv:setSubtitleTrack', async (_, id: number | null) =>
-  mpvEngine.setSubtitleTrack(id)
+  nativePlayer().setSubtitleTrack(id)
 );
 ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, language?: string, select?: boolean) => {
   let target = url;
@@ -5591,10 +5644,10 @@ ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, languag
       // If write fails, leave as-is
     }
   }
-  return mpvEngine.addSubtitle(target, title, language, select);
+  return nativePlayer().addSubtitle(target, title, language, select);
 });
 ipcMain.handle('mpv:setSubtitleDelay', async (_, seconds: number) =>
-  mpvEngine.setSubtitleDelay(seconds)
+  nativePlayer().setSubtitleDelay(seconds)
 );
 /**
  * The renderer sends already-translated mpv properties rather than the
@@ -5602,15 +5655,15 @@ ipcMain.handle('mpv:setSubtitleDelay', async (_, seconds: number) =>
  * different renderers lives in exactly one module.
  */
 ipcMain.handle('mpv:setSubtitleStyle', async (_, properties: Record<string, unknown>) =>
-  mpvEngine.setSubtitleStyle(properties)
+  nativePlayer().setSubtitleStyle(properties)
 );
 ipcMain.handle('mpv:stop', async () => {
   resetMpvSurface();
-  return mpvEngine.stop();
+  return stopNativePlayers();
 });
 
 /** A pull for the current state, for a player that mounted mid-playback. */
-ipcMain.handle('mpv:snapshot', async () => ({ ok: true, snapshot: mpvEngine.snapshot() }));
+ipcMain.handle('mpv:snapshot', async () => ({ ok: true, snapshot: nativePlayer().snapshot() }));
 
 let floatingPlayerWindow: BrowserWindow | null = null;
 let floatingPlayerBounds: Electron.Rectangle | null = null;
@@ -5859,8 +5912,8 @@ ipcMain.handle('window:getFullScreen', async () => ({
 
 ipcMain.handle('mpv:setVideoEnabled', async (_, enabled: boolean) => {
   try {
-    if (!mpvEngine.isRunning()) return { ok: true, applied: false };
-    const result = await mpvEngine.setVideoEnabled(enabled !== false);
+    if (!nativePlayer().isRunning()) return { ok: true, applied: false };
+    const result = await nativePlayer().setVideoEnabled(enabled !== false);
     return { ok: result.ok, applied: result.ok, error: result.error };
   } catch (error) {
     return { ...fail(error), applied: false };
@@ -6708,7 +6761,7 @@ ipcMain.handle(
     const merged = sanitizePlayerPreferences({ ...current, ...patch });
     datastore.setObject(PLAYER_PREFERENCES_KEY, merged, true);
     mainWindow?.webContents.send('player:preferencesChanged', merged);
-    void mpvEngine.setSubtitleStyle(getStoredMpvSubtitleProperties());
+    void nativePlayer().setSubtitleStyle(getStoredMpvSubtitleProperties());
     return { ok: true };
   }
 );

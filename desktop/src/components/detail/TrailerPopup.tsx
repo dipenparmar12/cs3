@@ -41,6 +41,7 @@ import {
 import { SeekController, type SeekMode, type SeekRequest } from '../player/seekController';
 import { isTextEntryTarget, shouldYieldKeyToControl } from '../player/miniPlayerModel';
 import { Button } from '../ui';
+import { hasOwnSurface } from '../../types/media';
 
 const SKIP_SECONDS = 10;
 const FINE_SKIP_SECONDS = 3;
@@ -340,7 +341,7 @@ export const TrailerPopup: React.FC<{
         activeSessionIdRef.current = opened || null;
 
         const strategy = prepared.capability.requiredStrategy;
-        if (strategy === 'NATIVE_MPV') {
+        if (hasOwnSurface(strategy)) {
           setStage({
             phase: 'error',
             message: 'This video needs the native player, which trailers do not use.',

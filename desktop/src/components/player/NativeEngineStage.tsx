@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { MpvCommandResult, MpvExternalAudioTrack, MpvSnapshot, MpvTrack } from '../../types/mpv';
+import type { MpvCommandResult, MpvExternalAudioTrack, MpvOpenRequest, MpvSnapshot, MpvTrack } from '../../types/mpv';
 import { addNativeSubtitle } from './addNativeSubtitle';
 import { trackMpvViewport } from './mpvViewport';
 import { describeError } from '../../utils/errors';
@@ -11,6 +11,8 @@ interface NativeEngineStageProps {
   url: string;
   headers?: Record<string, string>;
   title: string;
+  /** Widevine or PlayReady: opened by the protected player, not mpv. */
+  protection?: MpvOpenRequest['protection'];
   onSnapshot: (snapshot: MpvSnapshot) => void;
   videoCovered: boolean;
   composited: boolean;
@@ -63,6 +65,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
   composited,
   headers,
   title,
+  protection,
   separate,
   paused,
   speed,
@@ -118,6 +121,7 @@ export const NativeEngineStage: React.FC<NativeEngineStageProps> = ({
       const result = await window.cloudstream?.openInNativeEngine({
         url,
         embed: !separate,
+        protection,
         paused,
         speed,
         muted: initialMuted,
