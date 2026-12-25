@@ -13,6 +13,21 @@ import { isAdultOnlyPlugin } from './catalogInstall.ts';
 import { extensionHeldOff, type AllowedKeys } from '../../utils/defaultOff.ts';
 import { matchesGlobal, type ModelColumn } from '../../utils/tableModel.ts';
 import { languageChoices } from './extensionFacets.ts';
+import { isMarkedDown } from '../../../electron/cs3/extensionCopies.ts';
+import type { ExtensionFailure } from '../../../electron/cs3/extensionFailures.ts';
+
+/**
+ * Why an extension is under Problems, and in no other list to act on:
+ * `install` and `update` were tried and failed, `marked` is its maker's own
+ * word, `broken` is installed and cannot run here.
+ */
+export interface LineProblem {
+  kind: 'install' | 'update' | 'marked' | 'broken';
+  /** What was reported, for the kinds that report something. */
+  message?: string;
+  at?: number;
+  count?: number;
+}
 
 /** One extension in a table: installed (its place in the tree) or only listed by its repository. */
 export interface ExtensionLine {
@@ -32,6 +47,13 @@ export interface ExtensionLine {
   heldOff: boolean;
   /** Installed, and a newer version is waiting. */
   updateReady: boolean;
+  /**
+   * Kept out by a choice, or by one nobody was asked about yet (a video
+   * platform): on the Excluded tab, and not counted as something to install,
+   * update or fix.
+   */
+  excluded: boolean;
+  problem: LineProblem | null;
 }
 
 /** One source (provider) in a table, with the extension and repository it came through. */
@@ -88,9 +110,41 @@ export interface ExtensionLineOptions {
   /** Every installed extension, from any repository: a listed one installed elsewhere is not offered again. */
   installedNames?: ReadonlySet<string>;
   leftOut?: ReadonlySet<string>;
+  /** Uninstalled by the viewer: bulk installs leave them out too. */
+  uninstalled?: ReadonlySet<string>;
+  /** Addresses of repositories the viewer removed. */
+  removedRepositories?: ReadonlySet<string>;
+  /** What could not be installed or updated (`cs3/extensionFailures.ts`), by name. */
+  failures?: ReadonlyMap<string, ExtensionFailure>;
   adultAllowed?: boolean;
   /** Video platforms the viewer turned on (`cs3_default_off_allowed`). */
   defaultOffAllowed?: AllowedKeys;
+}
+
+/**
+ * Installed and stopped by an error, as opposed to one that adds no source of
+ * its own (a tool, or another extension already has that source): those work
+ * as far as they can, and say so in their row.
+ */
+const cannotRun = (reason: string | undefined): boolean =>
+  Boolean(reason) && !/already registered by another|registered no providers/i.test(reason!);
+
+const failureProblem = (failure: ExtensionFailure): LineProblem => ({
+  kind: failure.kind,
+  message: failure.message,
+  at: failure.at,
+  count: failure.count,
+});
+
+const isRemoved = (row: InventoryRepositoryRow, removed: ReadonlySet<string> | undefined): boolean =>
+  !row.installed && removed !== undefined && removed.size > 0 && [row.fetchUrl, row.url, ...row.aliases].some((address) => removed.has(address));
+
+/** Which of two listed copies stands for the extension: the one a bulk install would take (`cs3/extensionCopies.ts`). */
+function betterCopy(a: ExtensionLine, b: ExtensionLine): boolean {
+  if (a.excluded !== b.excluded) return !a.excluded;
+  const down = Number(isMarkedDown(a.plugin!)) - Number(isMarkedDown(b.plugin!));
+  if (down !== 0) return down < 0;
+  return Number(a.plugin!.version ?? 0) > Number(b.plugin!.version ?? 0);
 }
 
 /**
@@ -118,35 +172,60 @@ export function extensionLinesFor(
         // The main process says so on the tree; the renderer never re-decides an installed one.
         heldOff: Boolean(entry.extension.defaultOff),
         updateReady: updates?.has(name) ?? false,
+        excluded: entry.extension.enabled === false || row.installedRepository?.enabled === false,
+        problem: cannotRun(entry.extension.unavailableReason)
+          ? { kind: 'broken', message: entry.extension.unavailableReason! }
+          : options.failures?.get(name)?.kind === 'update'
+            ? failureProblem(options.failures.get(name)!)
+            : null,
       });
     }
   }
+  /** Where each listed extension stands in `out`, for a better copy further on. */
+  const placed = new Map<string, number>();
   for (const row of rows) {
+    const setAside = row.installedRepository?.enabled === false || isRemoved(row, options.removedRepositories);
     for (const plugin of listingFor?.(row) ?? []) {
       const name = plugin.internalName;
       if (!name || seen.has(name)) continue;
       if (installedNames?.has(name)) continue;
       if (!adultAllowed && isAdultOnlyPlugin(plugin)) continue;
-      seen.add(name);
-      out.push({
+      const isOut = (leftOut?.has(name) ?? false) || (options.uninstalled?.has(name) ?? false);
+      const heldOff = extensionHeldOff(plugin, allowed);
+      const failure = options.failures?.get(name);
+      const line: ExtensionLine = {
         key: extensionKey(row.key, name),
         row,
         entry: null,
         plugin,
-        leftOut: leftOut?.has(name) ?? false,
-        heldOff: extensionHeldOff(plugin, allowed),
+        leftOut: isOut,
+        heldOff,
         updateReady: false,
-      });
+        excluded: isOut || heldOff || setAside,
+        problem: isMarkedDown(plugin) ? { kind: 'marked' } : failure ? failureProblem(failure) : null,
+      };
+      const at = placed.get(name);
+      if (at === undefined) placed.set(name, out.push(line) - 1);
+      else if (betterCopy(line, out[at])) out[at] = line;
     }
   }
   return out;
 }
 
-/** The filters above the table. "Updates" draws the updates list instead of rows. */
-export type ShowFilter = 'all' | 'installed' | 'available' | 'updates';
+/** The filters above the table. "Updates" and "Problems" draw lists of their own instead of the table. */
+export type ShowFilter = 'all' | 'installed' | 'available' | 'updates' | 'problems';
 
-export const lineShown = (line: ExtensionLine, show: ShowFilter): boolean =>
-  show === 'installed' ? line.entry !== null : show === 'available' ? line.entry === null : true;
+/**
+ * "Not installed" is what installing all of it would install, no more: what is
+ * excluded is on the Excluded tab, and what failed is under Problems. Counting
+ * those too is how "78 not installed" stayed 78 after everything was installed.
+ */
+export function lineShown(line: ExtensionLine, show: ShowFilter): boolean {
+  if (show === 'installed') return line.entry !== null;
+  if (show === 'available') return line.entry === null && !line.excluded && !line.problem;
+  if (show === 'problems') return line.problem !== null && !line.excluded;
+  return true;
+}
 
 /** A search finds an extension by its own name, its sources, its language or its repository. */
 const LINE_TEXT: ModelColumn<ExtensionLine>[] = [
@@ -256,18 +335,27 @@ export type ExtensionStatus =
   | 'Nothing on'
   | 'Not working'
   | 'Update ready'
+  | 'Couldn’t update'
+  | 'Couldn’t install'
   | 'Not installed'
   | 'Excluded'
   | 'Off by default';
 
 export function extensionStatus(line: ExtensionLine): ExtensionStatus {
-  if (!line.entry) return line.leftOut ? 'Excluded' : line.heldOff ? 'Off by default' : 'Not installed';
+  if (!line.entry) {
+    if (line.leftOut) return 'Excluded';
+    if (line.heldOff) return 'Off by default';
+    if (line.excluded) return 'Repository off';
+    if (line.problem) return line.problem.kind === 'marked' ? 'Not working' : 'Couldn’t install';
+    return 'Not installed';
+  }
   const { extension, providers } = line.entry;
   if (extension.unavailableReason) return 'Not working';
   if (line.heldOff) return 'Off by default';
   if (line.row.installedRepository?.enabled === false) return 'Repository off';
   if (extension.enabled === false) return 'Off';
   if (line.updateReady) return 'Update ready';
+  if (line.problem?.kind === 'update') return 'Couldn’t update';
   if (extension.notLoaded) return 'Getting ready';
   if (providers.length > 0 && sourcesOnFor(line.entry) === 0) return 'Nothing on';
   return 'On';
@@ -322,6 +410,7 @@ export function planExtensionBulk(lines: readonly ExtensionLine[]): {
     if (!line.entry) {
       if (line.leftOut) excluded++;
       else if (line.heldOff) heldOff++;
+      else if (line.excluded) excluded++;
       else install.push(line);
       continue;
     }

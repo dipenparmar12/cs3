@@ -12,7 +12,7 @@ const CAUSES: Array<[RegExp, string]> = [
   [/does not load|NoClassDefFound|LinkageError|T4_BLOCKED/i, 'It downloaded, but it does not run here.'],
   [/SHA-256|hash/i, 'The file is not the one its repository describes, so it was not installed.'],
   [/\b(404|410)\b|no longer lists|not found/i, 'Its repository names a file that is not there. Only its maker can put that right.'],
-  [/\b(403|429)\b|rate limit/i, 'The site it comes from is refusing downloads just now. Try again later.'],
+  [/\b(403|429)\b|rate.?limit/i, 'The site it comes from is refusing downloads just now. Try again later.'],
   [/\bHTTP 5\d\d\b/i, 'The site it comes from is not working just now. Try again later.'],
   [/ENOSPC|no space/i, 'The disk is full.'],
   [/EPERM|EBUSY|EACCES/, 'Its old file is still in use. Restart CloudStream and try again.'],

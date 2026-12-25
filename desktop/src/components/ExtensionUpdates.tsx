@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, ArrowUpCircle, ChevronDown, ChevronUp, EyeOff, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowUpCircle, ChevronDown, ChevronUp, EyeOff } from 'lucide-react';
 import type { AvailableUpdate } from '../../electron/cs3/extensionUpdater';
 import { JobRow } from './extensions/JobsTray';
 import { describeLastCheck } from './extensions/updateButtonModel';
@@ -8,12 +8,12 @@ import type { ExtensionJob } from './extensions/useExtensionJobs';
 import { Button, DataTable } from './ui';
 
 /**
- * The Updates filter: what is being updated, what failed and why, what waits,
- * and the versions that were skipped. Checking, updating everything and the
+ * The Updates filter: what is being updated, what waits, and the versions that
+ * were skipped. What failed is under Problems, with its reason. Checking, updating everything and the
  * settings are on the button in the header (`extensions/UpdateButton.tsx`), so
  * this holds rows of extensions and no controls of its own above them.
  */
-export const ExtensionUpdates: React.FC<{ updates: ExtensionUpdatesState }> = ({ updates }) => {
+export const ExtensionUpdates: React.FC<{ updates: ExtensionUpdatesState; onOpenProblems: () => void }> = ({ updates, onOpenProblems }) => {
   const { waiting, waitingOff, running, queued, failed, completed, ignored, notices, problem } = updates;
   const [showIgnored, setShowIgnored] = useState(false);
   const working = [...running, ...queued];
@@ -38,22 +38,12 @@ export const ExtensionUpdates: React.FC<{ updates: ExtensionUpdatesState }> = ({
 
       {busy && jobRows(working, 'Updates in progress')}
 
-      {/* Above what waits: a failure is the one thing here that needs a decision. */}
       {failed.length > 0 && (
-        <section className="ext-updates__group" aria-label="Updates that failed">
-          <div className="ext-updates__group-head">
-            <span className="ext-updates__group-title ext-updates__group-title--error">Couldn’t update ({failed.length})</span>
-            <span className="ext-updates__row-actions">
-              <Button size="compact" variant="ambient" disabled={busy} title="Leave these as they are" onClick={updates.clearHistory}>
-                Dismiss
-              </Button>
-              <Button size="compact" variant="ambient" icon={RotateCcw} disabled={busy} onClick={updates.retryFailed}>
-                Retry all
-              </Button>
-            </span>
-          </div>
-          {jobRows(failed)}
-        </section>
+        <p className="ext-updates__message" role="status">
+          <AlertCircle size={13} aria-hidden />
+          {failed.length === 1 ? '1 extension couldn’t be updated.' : `${failed.length} extensions couldn’t be updated.`} The version you have goes on working.
+          <Button size="compact" variant="ambient" onClick={onOpenProblems}>See why</Button>
+        </p>
       )}
 
       {!busy && failed.length === 0 && waiting.length === 0 && (
@@ -171,9 +161,7 @@ export const ExtensionUpdates: React.FC<{ updates: ExtensionUpdatesState }> = ({
                 <li key={item.internalName} className="ext-updates__row">
                   <span className="ext-updates__name">{item.name ?? item.internalName}</span>
                   <span className="ext-updates__reason" title={item.reason}>
-                    {item.isAutoIgnored
-                      ? `Kept failing${item.failureCount > 0 ? ` (${item.failureCount}×)` : ''}: ${item.reason}`
-                      : item.reason}
+                    {item.version ? `Version ${item.version}` : item.reason}
                   </span>
                   <span className="ext-updates__row-actions">
                     <Button size="compact" variant="ambient" onClick={() => void updates.unskip(item.internalName)}>
@@ -185,7 +173,7 @@ export const ExtensionUpdates: React.FC<{ updates: ExtensionUpdatesState }> = ({
                       loading={updates.isUpdating(item.internalName)}
                       onClick={() => updates.updateOne(item.internalName)}
                     >
-                      Retry
+                      Update
                     </Button>
                   </span>
                 </li>

@@ -83,3 +83,19 @@ test('vacuous input produces empty exclusion list', () => {
     []
   );
 });
+
+test('a source excluded in Search is listed even when nothing installed has it', () => {
+  const entries = buildExcludedEntries({ tree, uninstalledExtensions: [], bulkExcludedExtensions: [], disabledProviders: ['ProvDisabled', 'NotHere'] });
+  assert.deepEqual(entries.filter((e) => e.entityKind === 'provider').map((e) => e.id), ['ProvDisabled', 'NotHere'], 'each once');
+});
+
+test('a video platform nobody turned on is listed before it is installed, with the copy that works', () => {
+  const listings = new Map<string, SitePlugin[] | null>([
+    ['https://a', [{ ...plugin('YouTube', 'YouTube'), status: 0 }, plugin('Plain', 'Plain'), { ...plugin('Twitch', 'Twitch'), status: 0 }]],
+    ['https://b', [plugin('YouTube', 'YouTube')]],
+  ]);
+  const list = (defaultOffAllowed: Set<string>) =>
+    buildExcludedEntries({ tree: [], uninstalledExtensions: [], bulkExcludedExtensions: [], catalogListings: listings, defaultOffAllowed });
+  assert.deepEqual(list(new Set()).map((e) => [e.id, e.reason, e.repositoryUrl]), [['YouTube', 'default-off', 'https://b']]);
+  assert.deepEqual(list(new Set(['ext:YouTube'])), []);
+});

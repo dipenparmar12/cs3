@@ -55,6 +55,8 @@ import {
 } from './drilldownModel';
 import type { SitePlugin } from '../../types/plugin';
 import type { AllowedKeys } from '../../utils/defaultOff';
+import type { ExtensionFailure } from '../../../electron/cs3/extensionFailures';
+import { describeProblem } from './problemsModel';
 import type { ExtensionJob } from './useExtensionJobs';
 
 export { extensionKey, type ExtensionLine, type ProviderLine };
@@ -64,8 +66,12 @@ export interface ExtensionTableActions {
   /** The key of a direct action in progress (`ext:<name>`, `repo:<id>`, `provider:<name>`). */
   busy: string | null;
   installedNames: ReadonlySet<string>;
-  /** Extensions the viewer left out of bulk installs. */
+  /** Extensions the viewer left out of bulk installs, and those they uninstalled. */
   leftOut: ReadonlySet<string>;
+  uninstalled: ReadonlySet<string>;
+  removedRepositories: ReadonlySet<string>;
+  /** What could not be installed or updated, by name. */
+  failures: ReadonlyMap<string, ExtensionFailure>;
   /** Video platforms the viewer turned on (`utils/defaultOff.ts`); the rest are off by default. */
   defaultOffAllowed: AllowedKeys;
   adultAllowed: boolean;
@@ -80,7 +86,8 @@ export interface ExtensionTableActions {
   toggleExtension(internalName: string, enabled: boolean): void;
   setExtensionsEnabled(internalNames: string[], enabled: boolean): void;
   uninstall(internalNames: string[]): void;
-  install(plugins: SitePlugin[], repositoryUrl: string): void;
+  /** `bulk`: part of a choice of many, so the best copy of each is taken and what is excluded is skipped. */
+  install(plugins: SitePlugin[], repositoryUrl: string, bulk?: boolean): void;
   retryJob(id: string): void;
   cancelJob(id: string): void;
   setLeftOut(internalNames: string[], leftOut: boolean): void;
@@ -149,7 +156,7 @@ const STATUS_HINT: Partial<Record<ExtensionStatus, string>> = {
   'Getting ready': 'It is starting for the first time. You can search and play meanwhile.',
   'Nothing on': 'Every source in it is turned off',
 };
-const NEEDS_A_LOOK: readonly ExtensionStatus[] = ['Not working', 'Nothing on', 'Repository off'];
+const NEEDS_A_LOOK: readonly ExtensionStatus[] = ['Not working', 'Nothing on', 'Repository off', 'Couldn’t install', 'Couldn’t update'];
 
 /** Where an extension stands, as a word, and the one thing to do about it. The rest is in its details. */
 const ExtensionState: React.FC<{ line: ExtensionLine }> = ({ line }) => {
@@ -182,12 +189,12 @@ const ExtensionState: React.FC<{ line: ExtensionLine }> = ({ line }) => {
     status === 'Excluded' ? (
       <Button size="compact" variant="ambient" icon={CheckCheck} aria-label={`Include ${name}`} onClick={() => actions.setLeftOut([internalName], false)}>Include</Button>
     ) : (
-      <Button size="compact" variant="ambient" icon={Download} aria-label={`Install ${name}`} onClick={() => actions.install([line.plugin!], line.row.fetchUrl || line.row.url)}>Install</Button>
+      <Button size="compact" variant="ambient" icon={Download} aria-label={`Install ${name}`} onClick={() => actions.install([line.plugin!], line.row.fetchUrl || line.row.url)}>{status === 'Couldn’t install' ? 'Try again' : status === 'Not working' ? 'Install anyway' : 'Install'}</Button>
     )
   ) : status === 'Not working' ? (
     <Button size="compact" variant="ambient" aria-label={`Why ${name} is not working`} onClick={() => actions.inspect(extensionTarget(line.row.key, internalName))}>Why?</Button>
-  ) : status === 'Update ready' ? (
-    <Button size="compact" icon={ArrowUpCircle} aria-label={`Update ${name}`} onClick={() => actions.update(internalName)}>Update</Button>
+  ) : status === 'Update ready' || status === 'Couldn’t update' ? (
+    <Button size="compact" icon={ArrowUpCircle} aria-label={`Update ${name}`} onClick={() => actions.update(internalName)}>{status === 'Update ready' ? 'Update' : 'Try again'}</Button>
   ) : (
     <Toggle
       on={on}
@@ -200,7 +207,7 @@ const ExtensionState: React.FC<{ line: ExtensionLine }> = ({ line }) => {
   return (
     <span className="ext-status">
       {NEEDS_A_LOOK.includes(status)
-        ? <Badge tone="warning" title={STATUS_HINT[status]}>{status}</Badge>
+        ? <Badge tone="warning" title={line.problem && !line.excluded ? describeProblem(line.problem) : STATUS_HINT[status]}>{status}</Badge>
         : <span className="dt__muted" title={STATUS_HINT[status]}>{status}</span>}
       {control}
     </span>
@@ -400,7 +407,7 @@ export const ExtensionsTable: React.FC<{
                       const url = l.row.fetchUrl || l.row.url;
                       byRepository.set(url, [...(byRepository.get(url) ?? []), l.plugin!]);
                     }
-                    byRepository.forEach((plugins, url) => actions.install(plugins, url));
+                    byRepository.forEach((plugins, url) => actions.install(plugins, url, plan.install.length > 1));
                     clear();
                   }}
                 >
@@ -656,7 +663,7 @@ export const RepositoriesTable: React.FC<{
   /** What is not installed of these repositories, as far as the search and the filter show it. */
   const offered = (shown: readonly InventoryRepositoryRow[]) =>
     shown.flatMap((row) => {
-      const lines = linesOf(row).filter((line) => line.entry === null);
+      const lines = linesOf(row).filter((line) => lineShown(line, 'available'));
       return found.inside.has(row.key) ? searchLines(lines, query) : lines;
     });
   const columns = useMemo<DataColumn<InventoryRepositoryRow>[]>(
