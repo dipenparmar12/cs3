@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -20,6 +21,7 @@ import {
   groupChildComponents,
   inspect,
   isAppSourcePath,
+  isElementNode,
   parseLocation,
   preview,
   shortLocation,
@@ -30,6 +32,7 @@ import {
 } from './inspectorModel';
 import './uiInspector.css';
 import { Button } from '../ui';
+import { getOverlayWindows, subscribeOverlayWindows } from '../player/useMpvOverlay';
 
 /**
  * The Developer mode UI inspector: point at anything, learn which component
@@ -69,7 +72,27 @@ function writeStore(key: string, value: unknown) {
 }
 
 const isInspectorUi = (node: EventTarget | null) =>
-  node instanceof Element && Boolean(node.closest('[data-cs3-inspector]'));
+  isElementNode(node) && Boolean(node.closest('[data-cs3-inspector]'));
+
+/** Ensure the inspector's highlight styles exist in an overlay window's document. */
+function syncInspectorStyles(targetDoc: Document) {
+  if (targetDoc === document || targetDoc.getElementById('cs3-ui-inspector-styles')) return;
+  const rules: string[] = [];
+  for (const sheet of document.styleSheets) {
+    try {
+      for (const rule of sheet.cssRules) {
+        if (rule.cssText.includes('ui-inspector')) rules.push(rule.cssText);
+      }
+    } catch {
+      // Cross-origin sheets cannot be read.
+    }
+  }
+  if (rules.length === 0) return;
+  const style = targetDoc.createElement('style');
+  style.id = 'cs3-ui-inspector-styles';
+  style.textContent = rules.join('\n');
+  targetDoc.head.append(style);
+}
 
 interface Selection {
   element: Element;
@@ -111,17 +134,18 @@ function useTrackedRect(element: Element | null): DOMRect | null {
         }
       });
     };
+    const view = element.ownerDocument?.defaultView ?? window;
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     observer?.observe(element);
-    window.addEventListener('scroll', measure, true);
-    window.addEventListener('resize', measure);
+    view.addEventListener('scroll', measure, true);
+    view.addEventListener('resize', measure);
     const interval = window.setInterval(measure, 400);
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      window.removeEventListener('scroll', measure, true);
-      window.removeEventListener('resize', measure);
+      view.removeEventListener('scroll', measure, true);
+      view.removeEventListener('resize', measure);
       window.clearInterval(interval);
     };
   }, [element]);
@@ -221,6 +245,10 @@ export const UiInspector: React.FC = () => {
   pickingRef.current = picking;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const pendingInspectRef = useRef<Element | null>(null);
+  const [overlayVersion, setOverlayVersion] = useState(0);
+
+  useEffect(() => subscribeOverlayWindows(() => setOverlayVersion((v) => v + 1)), []);
 
   const flashTimer = useRef<number | null>(null);
   const notify = useCallback((text: string) => {
@@ -238,6 +266,7 @@ export const UiInspector: React.FC = () => {
 
   // --- global gestures -----------------------------------------------------
   useEffect(() => {
+    const windows = [window, ...getOverlayWindows()];
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') {
         event.preventDefault();
@@ -252,6 +281,7 @@ export const UiInspector: React.FC = () => {
           event.stopImmediatePropagation();
           setPicking(false);
           setHovered(null);
+          pendingInspectRef.current = null;
         } else if (selectionRef.current) {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -263,7 +293,7 @@ export const UiInspector: React.FC = () => {
       if (current && event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         const next =
           event.key === 'ArrowUp' ? current.element.parentElement : current.element.firstElementChild;
-        if (next && !isInspectorUi(next) && next !== document.body.parentElement) {
+        if (next && !isInspectorUi(next) && next !== current.element.ownerDocument.documentElement) {
           event.preventDefault();
           select(next);
         }
@@ -273,15 +303,29 @@ export const UiInspector: React.FC = () => {
       setPicking(true);
       setHovered(null);
     };
-    window.addEventListener('keydown', onKey, true);
+    for (const win of windows) {
+      try {
+        syncInspectorStyles(win.document);
+        win.addEventListener('keydown', onKey, true);
+      } catch {
+        // Closed overlay window.
+      }
+    }
     window.addEventListener(UI_INSPECTOR_EVENT, onStart);
     return () => {
-      window.removeEventListener('keydown', onKey, true);
+      for (const win of windows) {
+        try {
+          win.removeEventListener('keydown', onKey, true);
+        } catch {
+          // Closed overlay window.
+        }
+      }
       window.removeEventListener(UI_INSPECTOR_EVENT, onStart);
     };
-  }, [select]);
+  }, [select, overlayVersion]);
 
   useEffect(() => {
+    const windows = [window, ...getOverlayWindows()];
     const swallow = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -289,45 +333,90 @@ export const UiInspector: React.FC = () => {
     };
     const onMove = (event: MouseEvent) => {
       if (!pickingRef.current || isInspectorUi(event.target)) return;
-      const target = event.target instanceof Element ? event.target : null;
+      const target = isElementNode(event.target) ? event.target : null;
       setHovered((current) => (current === target ? current : target));
     };
-    const onPress = (event: MouseEvent) => {
+    const onDown = (event: MouseEvent) => {
       if (isInspectorUi(event.target)) return;
-      if (pickingRef.current || (event.altKey && event.button === 0)) {
+      const wantsInspect = pickingRef.current || (event.altKey && event.button === 0);
+      if (wantsInspect) {
         swallow(event);
+        if (isElementNode(event.target)) pendingInspectRef.current = event.target;
         return;
       }
       // Not swallowed: the press still does what it would have done.
       if (selectionRef.current && !pinnedRef.current) setSelection(null);
     };
-    const onClick = (event: MouseEvent) => {
+    const onUp = (event: MouseEvent) => {
       if (isInspectorUi(event.target)) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (!target) return;
-      if (pickingRef.current || event.altKey) {
+      if (pickingRef.current || pendingInspectRef.current || (event.altKey && event.button === 0)) {
         swallow(event);
-        select(target);
       }
     };
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('pointerdown', onPress, true);
-    window.addEventListener('mousedown', onPress, true);
-    window.addEventListener('mouseup', onPress, true);
-    window.addEventListener('click', onClick, true);
-    return () => {
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('pointerdown', onPress, true);
-      window.removeEventListener('mousedown', onPress, true);
-      window.removeEventListener('mouseup', onPress, true);
-      window.removeEventListener('click', onClick, true);
+    const onClick = (event: MouseEvent) => {
+      if (isInspectorUi(event.target)) return;
+      const pending = pendingInspectRef.current;
+      const wantsInspect = pickingRef.current || Boolean(pending) || (event.altKey && event.button === 0);
+      if (!wantsInspect) return;
+      swallow(event);
+      pendingInspectRef.current = null;
+      const target = isElementNode(event.target) ? event.target : pending;
+      if (target) select(target);
     };
-  }, [select]);
+    const clearPending = () => {
+      pendingInspectRef.current = null;
+    };
+    for (const win of windows) {
+      try {
+        syncInspectorStyles(win.document);
+        win.addEventListener('mousemove', onMove, true);
+        win.addEventListener('pointerdown', onDown, true);
+        win.addEventListener('mousedown', onDown, true);
+        win.addEventListener('mouseup', onUp, true);
+        win.addEventListener('click', onClick, true);
+        win.addEventListener('pointercancel', clearPending, true);
+        win.addEventListener('blur', clearPending);
+      } catch {
+        // Closed overlay window.
+      }
+    }
+    return () => {
+      pendingInspectRef.current = null;
+      for (const win of windows) {
+        try {
+          win.removeEventListener('mousemove', onMove, true);
+          win.removeEventListener('pointerdown', onDown, true);
+          win.removeEventListener('mousedown', onDown, true);
+          win.removeEventListener('mouseup', onUp, true);
+          win.removeEventListener('click', onClick, true);
+          win.removeEventListener('pointercancel', clearPending, true);
+          win.removeEventListener('blur', clearPending);
+        } catch {
+          // Closed overlay window.
+        }
+      }
+    };
+  }, [select, overlayVersion]);
 
   useEffect(() => {
-    document.body.classList.toggle('ui-inspector-picking', picking);
-    return () => document.body.classList.remove('ui-inspector-picking');
-  }, [picking]);
+    const docs = [document, ...getOverlayWindows().map((win) => win.document)];
+    for (const doc of docs) {
+      try {
+        doc.body.classList.toggle('ui-inspector-picking', picking);
+      } catch {
+        // Closed overlay window.
+      }
+    }
+    return () => {
+      for (const doc of docs) {
+        try {
+          doc.body.classList.remove('ui-inspector-picking');
+        } catch {
+          // Closed overlay window.
+        }
+      }
+    };
+  }, [picking, overlayVersion]);
 
   // --- what is highlighted ---------------------------------------------------
   const focused: ComponentInfo | undefined = selection?.inspection.hierarchy[selection.focus];
@@ -463,10 +552,21 @@ export const UiInspector: React.FC = () => {
     content || itemPosition || childGroups.length > 0 || (sourceNode && (sourceNode.bindings.length > 0 || sourceNode.conditions.length > 0))
   );
 
+  const renderBox = (node: Element | null, rect: DOMRect | null, variant: 'hover' | 'selected', label?: string) => {
+    if (!rect) return null;
+    const box = <Box rect={rect} variant={variant} label={label} />;
+    const targetDoc = node?.ownerDocument;
+    if (targetDoc && targetDoc !== document) {
+      syncInspectorStyles(targetDoc);
+      return createPortal(box, targetDoc.body);
+    }
+    return box;
+  };
+
   return (
     <div data-cs3-inspector>
-      {picking && <Box rect={hoverRect} variant="hover" label={hoverText} />}
-      {selection && <Box rect={selectedRect} variant="selected" />}
+      {picking && renderBox(hovered, hoverRect, 'hover', hoverText)}
+      {selection && renderBox(focusNode, selectedRect, 'selected')}
 
       {picking && (
         <div className="ui-inspector__hint" role="status">
@@ -484,7 +584,7 @@ export const UiInspector: React.FC = () => {
           <header className="ui-inspector__head">
             <span className="ui-inspector__title">UI Inspector</span>
             <div className="ui-inspector__head-actions">
-              <Button variant="ambient" iconOnly icon={ArrowUpToLine} className="ui-inspector__icon" onClick={() => { const parent = selection.element.parentElement; if (parent && parent !== document.documentElement) select(parent); }} aria-label="Select parent element" title="Parent element (Alt+↑)" />
+              <Button variant="ambient" iconOnly icon={ArrowUpToLine} className="ui-inspector__icon" onClick={() => { const parent = selection.element.parentElement; if (parent && parent !== selection.element.ownerDocument.documentElement) select(parent); }} aria-label="Select parent element" title="Parent element (Alt+↑)" />
               <Button variant="ambient" iconOnly icon={ArrowDownToLine} className="ui-inspector__icon" disabled={!selection.element.firstElementChild} onClick={() => { const child = selection.element.firstElementChild; if (child) select(child); }} aria-label="Select first child element" title="First child (Alt+↓)" />
               <button
                 type="button"
@@ -509,7 +609,9 @@ export const UiInspector: React.FC = () => {
             <div className="ui-inspector__identity">
               <div className="ui-inspector__name">
                 {focused?.name ?? 'App Source'}
-                <span className="ui-inspector__tag-inline">&lt;{sourceNode?.tag ?? element.tag}&gt;</span>
+                <span className="ui-inspector__tag-inline">
+                  &lt;{sourceNode?.tag ?? element.tag}&gt; · {element.size.width}×{element.size.height}
+                </span>
               </div>
               {primaryLocation ? (
                 <div className="ui-inspector__location">

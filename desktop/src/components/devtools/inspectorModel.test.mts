@@ -15,9 +15,11 @@ import {
   componentPath,
   componentState,
   findImmediateChildren,
+  firstHostNode,
   formatForAgent,
   groupChildComponents,
   isAppSourcePath,
+  isElementNode,
   parseLocation,
   preview,
   shortLocation,
@@ -235,7 +237,23 @@ test('formatForAgent includes rendered items, JSX snippet/bindings, and excludes
   assert.match(output, /children {2}PosterCard ×2/);
   assert.match(output, /\[0\] "all"\s+\(filter\)/);
   assert.match(output, /\[1\] true\s+\(flag\)/);
+  assert.match(output, /Layout:\n {2}element {3}div\.search-view {2}\(100×50\)/);
   assert.doesNotMatch(output, /Role:|Contexts:/);
+});
+
+test('isElementNode and firstHostNode work across window realms', () => {
+  const crossRealmEl = { nodeType: 1, tagName: 'BUTTON' };
+  const textNode = { nodeType: 3, textContent: 'Play' };
+  assert.equal(isElementNode(crossRealmEl), true);
+  assert.equal(isElementNode(textNode), false);
+  assert.equal(isElementNode(null), false);
+  assert.equal(isElementNode({}), false);
+
+  const hostFiber = fiber(FiberTag.HostComponent, 'button');
+  hostFiber.stateNode = crossRealmEl;
+  const compFiber = fiber(FiberTag.FunctionComponent, fn('SourcePanelRow', 'src/components/player/SourcePanelRow.tsx:1:1'));
+  compFiber.child = hostFiber;
+  assert.equal(firstHostNode(compFiber), crossRealmEl);
 });
 
 let failed = 0;
