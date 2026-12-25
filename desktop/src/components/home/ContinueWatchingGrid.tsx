@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import type { WatchProgress } from '../../../electron/cs3/libraryStore';
-import { Button, Menu } from '../ui';
+import { ClearRowActions } from '../ClearRowActions';
 import { ContinueWatchingCard, continueWatchingKey } from './ContinueWatchingCard';
 
 /** The id a Continue watching "Show all" uses in `HomeCategoryState`. */
@@ -10,75 +10,17 @@ export const CONTINUE_WATCHING_ROW = 'continue-watching';
 /** How many rows "Show all" asks for — far more than anyone has in progress. */
 const SHOW_ALL_LIMIT = 200;
 
-/**
- * Clearing Continue watching, behind two deliberate steps.
- *
- * "Clear all" used to sit where every other row has "Show all", one slip of
- * the pointer from emptying the row. Now it lives in the row's ⋯ menu, and
- * choosing it asks once, inline, saying what is kept. The confirmation is a
- * sentence rather than a modal: the action is cheap to recover from (positions
- * are kept), so a modal would be a heavier interruption than it deserves.
- */
+/** Clearing Continue watching: positions are kept, and the row says so before it asks. */
 export const ContinueWatchingActions: React.FC<{
   onClear: () => Promise<void> | void;
-}> = ({ onClear }) => {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  return (
-    <>
-      <Menu
-        label="Continue watching actions"
-        align="start"
-        trigger={(props) => (
-          <Button
-            {...props}
-            size="compact"
-            variant="ambient"
-            iconOnly
-            icon={MoreHorizontal}
-            className="home-row__menu"
-            aria-label="More Continue watching actions"
-            title="More actions"
-          />
-        )}
-        items={[
-          {
-            label: 'Clear the row…',
-            description: 'Your positions are kept',
-            icon: Trash2,
-            tone: 'danger',
-            onSelect: () => setConfirming(true),
-          },
-        ]}
-      />
-      {confirming && (
-        <span className="home-row__confirm" role="group" aria-label="Clear Continue watching">
-          <span>Clear the row? Anything you open again still resumes where you left off.</span>
-          <Button
-            size="compact"
-            variant="destructive"
-            loading={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await onClear();
-                setConfirming(false);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Clear
-          </Button>
-          <Button size="compact" variant="ambient" onClick={() => setConfirming(false)} data-autofocus="">
-            Keep
-          </Button>
-        </span>
-      )}
-    </>
-  );
-};
+}> = ({ onClear }) => (
+  <ClearRowActions
+    row="Continue watching"
+    kept="Your positions are kept"
+    question="Clear the row? Anything you open again still resumes where you left off."
+    onClear={onClear}
+  />
+);
 
 /**
  * Continue watching, all of it, as a grid — the row's "Show all".

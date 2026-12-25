@@ -91,6 +91,11 @@ export interface HistoryEvent {
   failureReason?: string;
   diagnostics?: HistoryDiagnostics;
   metadata?: Record<string, any>;
+  /**
+   * Taken off the Recent row of Live TV & radio. The event stays in History, and
+   * playing the channel again records a new one without this, so it comes back.
+   */
+  hiddenFromRecent?: boolean;
 }
 
 export interface HistoryFilter {

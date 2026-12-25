@@ -58,3 +58,10 @@ test('raw <button> elements do not grow (use Button from src/components/ui)', ()
     .reduce((sum, file) => sum + (read(file).match(/<button\b/g)?.length ?? 0), 0);
   assert.ok(count <= RAW_BUTTON_CEILING, `${count} raw <button> elements, ceiling ${RAW_BUTTON_CEILING}`);
 });
+
+test('a module never keeps the logger that exists while it loads (use scopedLogger)', () => {
+  // Modules load before main.ts installs the real one, so everything the home
+  // catalogue, discovery and the built-in providers logged was written nowhere.
+  const found = sources('electron').filter((file) => /^(?:export )?(?:const|let) \w+ = getLogger\(\)/m.test(read(file)));
+  assert.deepEqual(found, []);
+});

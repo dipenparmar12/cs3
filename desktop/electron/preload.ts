@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { LiveAdded, LivePage, LiveQuery } from '../src/types/live';
+import type { LiveAdded, LiveKind, LivePage, LiveQuery } from '../src/types/live';
 import type { AspectRatioMode } from '../src/types/player';
 import type { LogLevel } from './logging/logger';
 import type {
@@ -2169,6 +2169,12 @@ export interface CloudStreamElectronAPI {
   deleteHistoryItem: (id: string) => Promise<boolean>;
   deleteHistoryItems: (ids: string[]) => Promise<number>;
   clearHistory: () => Promise<Envelope>;
+  /** The channels and stations played last, each once: up to `limit` of each kind, newest first. */
+  getRecentChannels: (limit: number) => Promise<Envelope & { events: HistoryEvent[] }>;
+  /** Takes one channel off the Recent row. History keeps it. */
+  dismissRecentChannel: (mediaUrl: string) => Promise<Envelope & { removed: boolean }>;
+  /** Empties the Recent row of these kinds. Nothing is deleted from History. */
+  clearRecentChannels: (kinds: LiveKind[]) => Promise<Envelope & { cleared: number }>;
   getHistoryStats: () => Promise<HistoryStats>;
   exportHistory: () => Promise<HistoryEvent[]>;
 
@@ -2965,6 +2971,9 @@ const api: CloudStreamElectronAPI = {
   deleteHistoryItem: (id) => ipcRenderer.invoke('history:deleteItem', id),
   deleteHistoryItems: (ids) => ipcRenderer.invoke('history:deleteItems', ids),
   clearHistory: () => ipcRenderer.invoke('history:clearAll'),
+  getRecentChannels: (limit) => ipcRenderer.invoke('history:recentChannels', limit),
+  dismissRecentChannel: (mediaUrl) => ipcRenderer.invoke('history:dismissRecentChannel', mediaUrl),
+  clearRecentChannels: (kinds) => ipcRenderer.invoke('history:clearRecentChannels', kinds),
   getHistoryStats: () => ipcRenderer.invoke('history:getStats'),
   exportHistory: () => ipcRenderer.invoke('history:exportAll'),
 
