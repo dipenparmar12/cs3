@@ -221,6 +221,17 @@ try {
     assert.deepEqual(titled.filter((t) => t.external).map((t) => [t.title, t.selected]), [['Chosen early', true]]);
   });
 
+  // A provider's separate audio file, named in the same call that opens the film.
+  const dub = path.join(workDir, 'dub.m4a');
+  execFileSync(ffmpegPath, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=8', '-c:a', 'aac', dub]);
+  await engine.open({ url: fixture, title: 'with a dub', externalAudioTracks: [{ url: dub, title: 'Dub', language: 'eng' }] });
+  const dubbed = await waitFor((s) => s.audioTracks.some((t) => t.external && t.selected), 10_000, 'the separate audio track to be chosen');
+  check('a separate audio file is attached and chosen', () => {
+    assert.deepEqual(dubbed.audioTracks.filter((t) => t.external).map((t) => [t.title, t.language]), [['Dub', 'eng']]);
+  });
+  await engine.open({ url: fixture, title: 'switched source' });
+  await waitFor((s) => s.state === 'playing' && s.positionSeconds > 0, 20_000, 'the film to play again');
+
   check('a stop racing the open that follows it does not kill the new stream', () => {
     assert.equal(switched.state, 'playing');
     assert.equal(engine.isRunning(), true);

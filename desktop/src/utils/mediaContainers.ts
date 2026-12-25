@@ -60,9 +60,9 @@ export const SUBTITLE_EXTENSIONS: readonly string[] = [
 const PLAYLISTS = new Set(PLAYLIST_EXTENSIONS);
 const PLAYABLE = new Set([...VIDEO_CONTAINER_EXTENSIONS, ...AUDIO_EXTENSIONS, ...PLAYLIST_EXTENSIONS]);
 
+/** Of a file on disk, where `#` and `?` are ordinary letters of a name; for an address use {@link videoContainerOf}. */
 export function extensionOf(filePath: string): string {
-  const withoutQuery = filePath.split(/[?#]/)[0];
-  const name = withoutQuery.split(/[\\/]/).pop() ?? '';
+  const name = filePath.split(/[\\/]/).pop() ?? '';
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
 }
