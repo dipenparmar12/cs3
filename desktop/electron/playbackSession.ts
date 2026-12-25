@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { PROVIDER_BATCH_OPTIONS } from '../src/types/api.ts';
-import type { TorrentResult } from '../src/types/torrent';
+import type { MeasuredMedia, TorrentResult } from '../src/types/torrent';
 import type { ContentService, SourceQuery, SourceResponse, StreamAttempt } from './contentService';
 import type { SearchProgress } from './torrent/indexerRegistry.ts';
 import type { StreamHandle } from './torrent/torrentEngine';
@@ -1279,12 +1279,14 @@ export class PlaybackSessionManager {
   }
 
   /** Called by the renderer's ten-second playback report, never by stream setup. */
-  public recordPlayed(sessionId: string, infoHash: string): void {
+  public recordPlayed(sessionId: string, infoHash: string, measured?: MeasuredMedia): void {
     const session = this.sessions.get(sessionId);
     if (!session || session.phase !== 'playing' || session.activeInfoHash !== infoHash) return;
     if (session.sourceStates.get(infoHash)?.state === 'played') return;
-    const source = session.sources.find((row) => row.infoHash === infoHash);
-    if (!source) return;
+    const at = session.sources.findIndex((row) => row.infoHash === infoHash);
+    if (at < 0) return;
+    if (measured) session.sources = session.sources.with(at, { ...session.sources[at], measured });
+    const source = session.sources[at];
     session.sourceStates.set(infoHash, { state: 'played' });
     session.playedAt ??= Date.now();
     session.playedSource ??= source;
@@ -1296,7 +1298,7 @@ export class PlaybackSessionManager {
       // opened from is let finish: its other links are what the list offers.
       if (session.automatic && session.totalIndexers > 1) this.pauseDiscovery(session, 'playing');
     }
-    this.content.getCache().recordSuccess(mediaUrl, infoHash, season, episode);
+    this.content.getCache().recordSuccess(mediaUrl, infoHash, season, episode, measured);
     this.content.confirmPlayback(source, session.startedAt ? Date.now() - session.startedAt : 0);
     this.emit(session);
   }

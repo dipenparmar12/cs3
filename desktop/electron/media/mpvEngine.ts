@@ -192,6 +192,9 @@ export const NATIVE_KEY_BINDINGS: ReadonlyArray<readonly [key: string, command: 
    */
   ['s', 'set fullscreen no; script-message cs3-subtitles'],
   ['S', 'set fullscreen no; script-message cs3-subtitles'],
+  // The sources panel, the same way.
+  ['o', 'set fullscreen no; script-message cs3-sources'],
+  ['O', 'set fullscreen no; script-message cs3-sources'],
   /**
    * Privacy, from the window the viewer is actually looking at.
    *
@@ -205,10 +208,11 @@ export const NATIVE_KEY_BINDINGS: ReadonlyArray<readonly [key: string, command: 
 ] as const;
 
 /** What a `script-message` from mpv's window can ask the app for. */
-export type NativeAppAction = 'subtitles' | 'protect';
+export type NativeAppAction = 'subtitles' | 'sources' | 'protect';
 
 export const NATIVE_APP_ACTIONS: Record<string, NativeAppAction> = {
   'cs3-subtitles': 'subtitles',
+  'cs3-sources': 'sources',
   'cs3-protect': 'protect',
 };
 
@@ -497,7 +501,12 @@ export class MpvEngine {
     }
     if (!request.url) return { ok: false, error: 'No stream URL was given to the native engine.' };
 
-    if (this.process && this.windowHandle !== windowHandle) await this.shutdownNow();
+    // An mpv that closed its control channel cannot be told what to play: it is on
+    // its way out, or stuck. Asked anyway it answers "not running", and a film mpv
+    // plays well went to a full re-encode instead.
+    if (this.process && (this.windowHandle !== windowHandle || !this.socket || this.socket.destroyed)) {
+      await this.shutdownNow();
+    }
     this.windowHandle = windowHandle;
     this.currentUrl = request.url;
     this.currentTitle = request.title ?? '';
@@ -945,7 +954,9 @@ export class MpvEngine {
         socket.on('data', (chunk: string) => this.readIpc(chunk));
         socket.on('error', () => undefined);
         socket.on('close', () => {
-          if (this.socket === socket) this.socket = null;
+          if (this.socket !== socket) return;
+          this.socket = null;
+          this.settlePending('The native engine closed its control channel.');
         });
         return true;
       }
@@ -1088,6 +1099,15 @@ export class MpvEngine {
         resolve({ ok: false, error: describeError(error) });
       }
     });
+  }
+
+  /** Nothing will answer these any more, so nobody waits out the timeout for them. */
+  private settlePending(error: string): void {
+    for (const [, pending] of this.pending) {
+      clearTimeout(pending.timer);
+      pending.resolve({ ok: false, error });
+    }
+    this.pending.clear();
   }
 
   private readIpc(chunk: string): void {
@@ -1827,11 +1847,7 @@ export class MpvEngine {
      */
     this.lastDelivered = null;
 
-    for (const [, pending] of this.pending) {
-      clearTimeout(pending.timer);
-      pending.resolve({ ok: false, error: 'The native engine stopped.' });
-    }
-    this.pending.clear();
+    this.settlePending('The native engine stopped.');
     this.dropWaitingTracks();
     this.fileLoaded = false;
     if (this.dropTimer) clearInterval(this.dropTimer);

@@ -17,6 +17,8 @@ export const AspectRatioMode = {
 export type AspectRatioMode = (typeof AspectRatioMode)[keyof typeof AspectRatioMode];
 
 export const PLAYER_CONTROL_LAYOUT_KEY = 'player_control_layout';
+/** Windows: mpv opens in a window of its own. This computer's, not a profile's: it is about its screens. */
+export const PLAYER_OWN_WINDOW_KEY = 'player_native_own_window';
 export type PlayerControlLayout = 'overlay' | 'dedicated';
 
 export interface PlaybackState {

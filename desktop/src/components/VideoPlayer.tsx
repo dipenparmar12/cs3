@@ -17,6 +17,7 @@ import { PlaybackPreparation } from './player/playbackPreparation';
 import { SeekController, type SeekMode, type SeekRequest } from './player/seekController';
 import { shouldSkipStalledTorrent, startOfFilePercent } from './player/torrentStall';
 import { reachedTheEnd } from './player/endOfFilm';
+import { opensInOwnWindow } from './player/nativeWindow';
 import { usePlaybackPrivacy } from './player/usePlaybackPrivacy';
 import {
   Play, Pause, Volume2, VolumeX, Maximize, Minimize,
@@ -33,7 +34,7 @@ import type { Bookmark } from '../../electron/cs3/bookmarkStore';
 import { playbackSourceKey } from '../../electron/cs3/bookmarkStore';
 import type { SwarmReport, TorrentStreamStats } from '../types/torrent';
 import type { Episode, ProviderDrm } from '../types/api';
-import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
+import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, PLAYER_OWN_WINDOW_KEY, type PlayerControlLayout } from '../types/player';
 import type {
   ExternalPlaybackSnapshot,
   FloatingPlayerPayload,
@@ -52,7 +53,7 @@ import { miniStatus, settling } from './player/miniStatus';
 import { useSettledPhase } from './player/useSettledPhase';
 import { MiniPlayerStatus } from './player/MiniPlayerStatus';
 import type { MpvSnapshot } from '../types/mpv';
-import type { TorrentResult } from '../types/torrent';
+import type { MeasuredMedia, TorrentResult } from '../types/torrent';
 import type { DownloadTask } from '../types/download';
 import { DownloadState } from '../types/download';
 import {
@@ -110,7 +111,7 @@ import {
   spend,
   type RecoveryBudget,
 } from './player/playbackRecovery';
-import { formatTimecode, formatTransferRate } from '../utils/format';
+import { formatTimecode, formatTransferRate, resolveSourceSize } from '../utils/format';
 import {
   DEFAULT_SUBTITLE_STYLE,
   subtitleCssVariables,
@@ -135,7 +136,9 @@ import {
 import { OSD_VISIBLE_MS, describeOsd, nextOsd, type OsdAction, type OsdState } from './player/playerOsd';
 import { describeError } from '../utils/errors';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
-import { findResolutionVariants, findLanguageVariants, extractResolution, formatResolutionLabel } from '../utils/resolutionVariants';
+import { findResolutionVariants, findLanguageVariants } from '../utils/resolutionVariants';
+import { describeQuality, formatResolutionLabel, pictureResolution, resolutionOf } from '../utils/sourceQuality';
+import { measuredMedia } from './player/measuredMedia';
 import { isWindowFullScreen, setWindowFullScreen, toggleWindowFullScreen, useWindowFullScreen } from '../utils/useWindowFullScreen';
 import { recordedAudioChoice, wantedAudioLanguage as pickAudioLanguage } from '../utils/audioPreference';
 import { Button } from './ui';
@@ -647,24 +650,32 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setDownloadPanelOpen(false);
   }, [mini]);
 
-  // `s` in mpv's own window asks for the subtitle search, which lives here.
+  // `s` and `o` in mpv's own window ask for the subtitle search and the sources, which live here.
   useEffect(
     () =>
       window.cloudstream?.onMpvAction?.((action) => {
         if (action === 'subtitles') openSidePanel('subtitles');
+        if (action === 'sources') openSidePanel('sources');
       }),
     [openSidePanel]
   );
   const [downloadQueue, setDownloadQueue] = useState<DownloadTask[]>([]);
 
+  /** What was read from each source while it played: that is its quality from then on. */
+  const [measuredBy, setMeasuredBy] = useState<Record<string, MeasuredMedia>>({});
+  const sessionSources = useMemo(
+    () => (sourceSession?.sources ?? []).map((source) =>
+      measuredBy[source.infoHash] ? { ...source, measured: measuredBy[source.infoHash] } : source),
+    [sourceSession?.sources, measuredBy]
+  );
   const activeSource = useMemo(() => {
     if (!sourceSession) return null;
     return (
-      sourceSession.sources.find((s) => s.infoHash === sourceSession.activeInfoHash) ??
-      sourceSession.sources[0] ??
+      sessionSources.find((s) => s.infoHash === sourceSession.activeInfoHash) ??
+      sessionSources[0] ??
       null
     );
-  }, [sourceSession]);
+  }, [sourceSession, sessionSources]);
 
   const failedSourceHashes = useMemo(
     () =>
@@ -676,15 +687,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     [sourceSession?.sourceStates]
   );
   const resolutionVariants = useMemo(
-    () => findResolutionVariants(activeSource, sourceSession?.sources, failedSourceHashes),
-    [activeSource, sourceSession?.sources, failedSourceHashes]
+    () => findResolutionVariants(activeSource, sessionSources, failedSourceHashes),
+    [activeSource, sessionSources, failedSourceHashes]
   );
   const languageVariants = useMemo(
-    () => findLanguageVariants(activeSource, sourceSession?.sources, failedSourceHashes),
-    [activeSource, sourceSession?.sources, failedSourceHashes]
+    () => findLanguageVariants(activeSource, sessionSources, failedSourceHashes),
+    [activeSource, sessionSources, failedSourceHashes]
   );
   const currentResolution = useMemo(
-    () => (activeSource ? extractResolution(activeSource) : 0),
+    () => (activeSource ? resolutionOf(activeSource) : 0),
     [activeSource]
   );
 
@@ -1096,10 +1107,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     repository: providerProvenance?.repositoryName,
     indexerName: activeSource?.indexerName ?? providerProvenance?.indexerName,
     sourceName: activeSource?.title || title,
-    resolution: activeSource?.parsed?.resolution ? Number(activeSource.parsed.resolution) || undefined : undefined,
+    resolution: currentResolution || undefined,
     quality: activeSource?.parsed?.source && activeSource.parsed.source !== 'Unknown' ? String(activeSource.parsed.source) : undefined,
     languages: activeSource?.parsed?.languages?.length ? activeSource.parsed.languages : undefined,
-    sizeBytes: activeSource?.sizeBytes || undefined,
+    sizeBytes: (activeSource && resolveSourceSize(activeSource)) || undefined,
     directUrl: streamUrl.startsWith('http') ? streamUrl : undefined,
   });
 
@@ -1153,6 +1164,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       season: progress.season,
       episode: progress.episode,
       source: activeSource,
+      measured: activeSource.measured,
       positionSeconds: currentTime,
       durationSeconds: duration || undefined,
       // Where it came from, kept with the record: a resume shows the same
@@ -1354,6 +1366,41 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       notify('Could not remove bookmark', 'bad');
     }
   }, [progress?.mediaUrl, notify]);
+
+  const removeSavedSource = useCallback(
+    async (page: Bookmark, playbackKey: string | null) => {
+      if (!window.cloudstream) return;
+      const onThisPage = page.mediaUrl === progress?.mediaUrl;
+      const pageCount = playbacksOf(page).length;
+      if (pageCount <= 1 || !playbackKey || !window.cloudstream.removeBookmarkPlayback) {
+        const res = await window.cloudstream.removeBookmark?.(page.mediaUrl);
+        if (res?.ok || res?.removed) {
+          if (onThisPage) setSavedBookmark(null);
+          else setOtherSaves((prev) => prev.filter((item) => item.mediaUrl !== page.mediaUrl));
+          notify('Removed saved source', 'good');
+        } else {
+          notify('Could not remove saved source', 'bad');
+        }
+        return;
+      }
+      const res = await window.cloudstream.removeBookmarkPlayback(page.mediaUrl, playbackKey);
+      if (res?.ok) {
+        if (onThisPage) {
+          setSavedBookmark(res.bookmark ?? null);
+        } else {
+          setOtherSaves((prev) =>
+            res.bookmark
+              ? prev.map((item) => (item.mediaUrl === page.mediaUrl ? res.bookmark! : item))
+              : prev.filter((item) => item.mediaUrl !== page.mediaUrl)
+          );
+        }
+        notify('Removed saved source', 'good');
+      } else {
+        notify('Could not remove saved source', 'bad');
+      }
+    },
+    [progress?.mediaUrl, notify]
+  );
 
   /**
    * A source that plays a clip instead of the title — an advert, an "update
@@ -1617,6 +1664,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const [qualities, setQualities] = useState<Array<{ level: number; label: string; detail?: string }>>([]);
   const [quality, setQuality] = useState<number>(AUTO_QUALITY);
+  /** The playlist's best step and the element's picture, each with the stream it was read from. */
+  const [ladderTop, setLadderTop] = useState<{ of: string; width: number; height: number } | null>(null);
+  const [elementPicture, setElementPicture] = useState<{ of: string | null; width: number; height: number } | null>(null);
 
   const [audioTracks, setAudioTracks] = useState<AudioTrackInfo[]>([]);
   /** The stream the viewer was told is too heavy for this computer; said once. */
@@ -1692,7 +1742,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [nativeEmbedded, setNativeEmbedded] = useState(false);
   const [nativeHandoff, setNativeHandoff] = useState<{ url: string; separate: boolean; position: number; paused: boolean; speed: number; audioId?: number; subtitleId?: number | null }>();
   const handoff = nativeHandoff?.url === prepared?.playbackUrl ? nativeHandoff : undefined;
-  const separateNative = handoff?.separate ?? false;
+  // Read once per player, so a change in Settings never restarts the film. Null until
+  // it is known: mpv must not open inside and then move out.
+  const [ownWindow, setOwnWindow] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    const known = (value: boolean) => { if (active) setOwnWindow(value); };
+    void Promise.resolve(window.cloudstream?.getSetting(PLAYER_OWN_WINDOW_KEY, 'false'))
+      .then((value) => known(String(value) === 'true'), () => known(false));
+    return () => { active = false; };
+  }, []);
+  const separateNative = opensInOwnWindow({
+    windows: navigator.userAgent.includes('Windows'),
+    protectedStream: isProtectedStream,
+    chosen: handoff?.separate,
+    remembered: ownWindow === true,
+  });
   const nativeStandalone = isNativeEngine && (separateNative || Boolean(nativeSnapshot?.url === prepared?.playbackUrl && !nativeEmbedded));
   const handleMpvSnapshot = (snapshot: MpvSnapshot) => {
     setNativeSnapshot(snapshot);
@@ -2028,6 +2093,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             shakaRef.current = attachment;
             setStreamLive(attachment.isLive);
             setQualities(attachment.qualities);
+            if (attachment.top) setLadderTop({ of: streamUrl, ...attachment.top });
             detectAudioTracksRef.current?.();
             disposeShakaTracks = attachment.onTracksChanged(() => detectAudioTracksRef.current?.());
             void video.play().catch(() => {
@@ -2068,10 +2134,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // Renditions are only known once the manifest is parsed, so the quality
         // menu is populated here rather than guessed from the URL.
         hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+          const top = data.levels.reduce((best, level) => (level.height > best.height ? level : best), data.levels[0]);
+          if (top?.height) setLadderTop({ of: streamUrl, width: top.width, height: top.height });
           setQualities(
             data.levels.map((level, index) => ({
               level: index,
-              label: level.height ? `${level.height}p` : `Level ${index + 1}`,
+              label: level.height ? formatResolutionLabel(pictureResolution(level.width, level.height)) : `Level ${index + 1}`,
               detail: level.bitrate ? `${Math.round(level.bitrate / 1000)} kbps` : undefined,
             }))
           );
@@ -4395,6 +4463,30 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     ? audioTracks.length > 1
     : probedAudioTracks.length > 1 || audioTracks.length > 1;
 
+  const readPicture = (element: HTMLVideoElement) => {
+    setSoundOnly(element.videoWidth === 0);
+    setElementPicture({ of: attachedForRef.current, width: element.videoWidth, height: element.videoHeight });
+  };
+  const seenPicture = measuredMedia({
+    transport: capability?.transport,
+    converted: isConverted,
+    video: capability?.metadata?.video,
+    sizeBytes: capability?.metadata?.sizeBytes,
+    ladder: ladderTop?.of === streamUrl ? ladderTop : null,
+    element: elementPicture?.of === streamUrl ? elementPicture : null,
+    native: isNativeEngine && nativeSnapshot?.url === prepared?.playbackUrl ? nativeSnapshot : null,
+  });
+  const seenKey = seenPicture ? JSON.stringify(seenPicture) : '';
+  const playingHash = sourceSession?.activeInfoHash;
+  useEffect(() => {
+    if (!seenKey || !playingHash || !hasStartedPlayback) return;
+    // A change of source replaces the stream and its details over a few renders; only a settled answer counts.
+    const settled = setTimeout(() => {
+      setMeasuredBy((now) => (JSON.stringify(now[playingHash]) === seenKey ? now : { ...now, [playingHash]: JSON.parse(seenKey) }));
+    }, 600);
+    return () => clearTimeout(settled);
+  }, [seenKey, playingHash, hasStartedPlayback, streamUrl]);
+
   const qualityControlLabel = useMemo(
     () =>
       qualities.find((item) => item.level === quality)?.label ??
@@ -5180,7 +5272,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     minimizePlayer();
   }, [showMini, onExpand, onMinimize, minimizePlayer]);
 
+  /** Opened with its key, the panel takes the keyboard; opened with the mouse, it does not. */
+  const sourcePanelByKeyRef = useRef(false);
   const keyboardStateRef = useRef({
+    hasSources: Boolean(sourceSession),
     togglePlay,
     seekBy,
     seekTo,
@@ -5223,6 +5318,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   });
 
   keyboardStateRef.current = {
+    hasSources: Boolean(sourceSession),
     togglePlay,
     seekBy,
     seekTo,
@@ -5467,6 +5563,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           e.preventDefault();
           state.openSidePanel('subtitles', true);
           state.revealControls();
+          break;
+        case 'o':
+        case 'O':
+          if (state.hasSources && !e.repeat) {
+            e.preventDefault();
+            sourcePanelByKeyRef.current = !state.sourcePanelOpen;
+            state.openSidePanel('sources', true);
+            state.revealControls();
+          }
           break;
         case 'e':
         case 'E':
@@ -5975,8 +6080,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         playsInline
         crossOrigin="anonymous"
         // Asked of the picture itself: an HLS playlist need not say it has one.
-        onLoadedData={(e) => setSoundOnly(e.currentTarget.videoWidth === 0)}
-        onResize={(e) => setSoundOnly(e.currentTarget.videoWidth === 0)}
+        onLoadedData={(e) => readPicture(e.currentTarget)}
+        onResize={(e) => readPicture(e.currentTarget)}
         onEmptied={() => setSoundOnly(false)}
       >
         {/* Selection is driven by TextTrack.mode in the effect above, not by
@@ -6005,7 +6110,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
       )}
 
-      {isNativeEngine && capability && prepared?.playbackUrl && (
+      {isNativeEngine && capability && prepared?.playbackUrl && ownWindow !== null && (
         <NativeEngineStage
           url={prepared.playbackUrl}
           protection={isProtectedStream ? { drm: capability.drm, transport: capability.transport } : undefined}
@@ -6553,11 +6658,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 for (const { page, saved } of toPlay) {
                   if (!saved.source) continue;
                   const action = isWorthTryingFirst(saved.source) ? 'Play' : 'Find again';
+                  const key = playbackSourceKey(saved);
                   entries.push({
                     label: `${action} · ${savedSourceName(saved)}`,
                     description: saved.source.title,
                     icon: Play,
                     onSelect: () => onPlaySaved(savedPlaybackTarget(page, saved)),
+                    action: {
+                      icon: Trash2,
+                      label: `Remove ${savedSourceName(saved)}`,
+                      tone: 'danger',
+                      onSelect: () => void removeSavedSource(page, key),
+                    },
                   });
                 }
                 if (entries.length) {
@@ -6643,7 +6755,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             labelled "Refined from", which on a title reopened from the library
             printed the search query of some earlier session.
           */}
-          {(effectiveProvider || activeSource?.parsed?.resolution) && (
+          {(effectiveProvider || currentResolution > 0) && (
             <div
               className="player__provenance"
               title={activeSource?.title ? `Release: ${activeSource.title}` : undefined}
@@ -6665,7 +6777,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               {(resolvedProvenance?.repositoryName ?? providerProvenance?.repositoryName) && (
                 <span>{resolvedProvenance?.repositoryName ?? providerProvenance?.repositoryName}</span>
               )}
-              {activeSource?.parsed?.resolution ? <span>{activeSource.parsed.resolution}p</span> : null}
+              {activeSource && currentResolution > 0 ? (
+                <span title={describeQuality(activeSource).detail}>{formatResolutionLabel(currentResolution)}</span>
+              ) : null}
               {activeSource?.parsed?.videoCodec && activeSource.parsed.videoCodec !== 'Unknown' && (
                 <span className="player__provenance-codec">{activeSource.parsed.videoCodec}</span>
               )}
@@ -6803,7 +6917,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {sourceSession && (
         <SourcePanel
           open={!mini && sourcePanelOpen}
-          sources={sourceSession.sources}
+          openedByKey={sourcePanelByKeyRef}
+          sources={sessionSources}
           activeInfoHash={sourceSession.activeInfoHash}
           searching={!sourceSession.searchDone}
           searched={sourceSession.searched}
@@ -6901,7 +7016,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         current={currentDownload ?? null}
         currentTitle={episodeTitle ? `${title} — ${episodeTitle}` : title}
         currentDetail={[
-          activeSource?.parsed?.resolution ? `${activeSource.parsed.resolution}p` : null,
+          currentResolution ? formatResolutionLabel(currentResolution) : null,
           activeSource?.indexerName ?? providerProvenance?.provider ?? null,
         ]
           .filter(Boolean)
@@ -6930,13 +7045,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onMouseLeave={() => setIsHoveringControls(false)}
       >
         {showQuickSourceSwitch && sourceSession && (() => {
-          const nav = adjacentSources(sourceSession.sources, sourceSession.activeInfoHash, selectedProviderOf(progress?.mediaUrl));
+          const nav = adjacentSources(sessionSources, sourceSession.activeInfoHash, selectedProviderOf(progress?.mediaUrl));
           if (nav.ordered.length < 2) return null;
           const stepSource = (target: TorrentResult | null, targetIndex: number) => {
             if (!target || pendingSourceHash) return;
             setPendingSourceHash(target.infoHash);
             switchSourceKeepingPosition(target);
-            const res = target.parsed?.resolution ? `${target.parsed.resolution}p` : '';
+            const res = describeQuality(target).label;
             const origin = originOf(target);
             const parts = [`Source ${targetIndex + 1}/${nav.ordered.length}`, res, origin].filter(Boolean);
             showOsd({ kind: 'text', text: parts.join(' · ') });
@@ -7256,11 +7371,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               data-panel-toggle
               onClick={(e) => {
                 e.stopPropagation();
+                sourcePanelByKeyRef.current = false;
                 openSidePanel('sources', true);
                 revealControls();
               }}
               aria-label="Sources"
-              title="Change source"
+              title="Sources (O)"
             >
               <Radio size={18} />
               {sourceSession.sources.length > 0 && (

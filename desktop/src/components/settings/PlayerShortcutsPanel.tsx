@@ -60,6 +60,17 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
     ],
   },
   {
+    title: 'Sources',
+    note: 'The list of links for what is playing. Opened with its key, it is worked with the arrows too.',
+    keywords: 'sources links providers quality server switch change o panel list arrows',
+    items: [
+      { action: 'Open or close the sources panel', keys: ['O'] },
+      { action: 'Move through the list', keys: ['↑', '↓'] },
+      { action: 'Open or close a provider', keys: ['→', '←'] },
+      { action: 'Play the source', keys: ['Enter'] },
+    ],
+  },
+  {
     title: 'Speed and episodes',
     note: 'Faster, slower, and moving between episodes.',
     keywords: 'speed rate faster slower episodes next previous series n p e',

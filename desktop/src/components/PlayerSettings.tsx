@@ -4,7 +4,7 @@ import { Ban, Download, ExternalLink, Headphones, Layers, Minimize2, Pause, Pict
 import { useReveal } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
-import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
+import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, PLAYER_OWN_WINDOW_KEY, type PlayerControlLayout } from '../types/player';
 import {
   DEFAULT_PICTURE_AND_SOUND,
   type MpvAudioChannels,
@@ -45,6 +45,8 @@ const FLOATING_OPTIONS: ReadonlyArray<ChoiceCardOption<FloatingMode>> = [
   { value: 'pip', label: 'Separate small window', icon: <PictureInPicture2 size={18} /> },
   { value: 'background', label: 'Audio only', icon: <Headphones size={18} /> },
 ];
+
+const onWindows = navigator.userAgent.includes('Windows');
 
 export const PlayerSettings: React.FC = () => {
   const technical = useReveal('technical');
@@ -103,6 +105,7 @@ export const PlayerSettings: React.FC = () => {
   const [nativeVersion, setNativeVersion] = useState<string | null>(null);
   const [nativeDecoders, setNativeDecoders] = useState<string[]>([]);
   const [nativePolicy, setNativePolicy] = useState<NativePolicy>('auto');
+  const [ownWindow, setOwnWindow] = useState(false);
   const { byId, install: installDeps } = useDependencies();
   const mpvDep = byId('mpv');
   const installingNative = Boolean(mpvDep && isDependencyBusy(mpvDep.state));
@@ -131,6 +134,7 @@ export const PlayerSettings: React.FC = () => {
           subsEnabled,
           customSubs,
           savedControlLayout,
+          savedOwnWindow,
         ] = await Promise.all([
           window.cloudstream.getSetting('playback_speed_enabled_key', 'false'),
           window.cloudstream.getSetting('player_resize_enabled_key', 'false'),
@@ -141,12 +145,14 @@ export const PlayerSettings: React.FC = () => {
           window.cloudstream.getSetting('player_subtitles_enabled_key', 'true'),
           window.cloudstream.getSetting('player_show_subtitles', 'true'),
           window.cloudstream.getSetting(PLAYER_CONTROL_LAYOUT_KEY, 'overlay'),
+          window.cloudstream.getSetting(PLAYER_OWN_WINDOW_KEY, 'false'),
         ]);
         if (active) {
           setShowSpeedControl(speedEnabled === 'true' || customSpeed === 'true');
           setShowAspectControl(resizeEnabled === 'true' || customAspect === 'true');
           setShowSubtitlesControl(subsEnabled !== 'false' && customSubs !== 'false');
           setControlLayout(savedControlLayout === 'dedicated' ? 'dedicated' : 'overlay');
+          setOwnWindow(String(savedOwnWindow) === 'true');
           if (savedAspect) setDefaultAspect(savedAspect);
           if (savedSpeed) setDefaultSpeed(savedSpeed);
         }
@@ -181,6 +187,11 @@ export const PlayerSettings: React.FC = () => {
   const handleChangeNativePolicy = async (policy: NativePolicy) => {
     setNativePolicy(policy);
     await window.cloudstream?.setNativeEnginePolicy(policy);
+  };
+
+  const changeOwnWindow = (own: boolean) => {
+    setOwnWindow(own);
+    void window.cloudstream?.setSetting(PLAYER_OWN_WINDOW_KEY, own);
   };
 
   const handleInstallNative = async () => {
@@ -273,7 +284,7 @@ export const PlayerSettings: React.FC = () => {
       )}
 
       <SettingGroup title="When a video starts" keywords="playback defaults">
-        {navigator.userAgent.includes('Windows') && (
+        {onWindows && (
           <SettingRow
             label="Open video files with CloudStream"
             description="Adds CloudStream to Windows' list of players and opens Default apps, where you pick the file types. Nothing changes until you do."
@@ -510,7 +521,12 @@ export const PlayerSettings: React.FC = () => {
        */}
       <SettingGroup
         title="4K, HDR and surround sound"
-        description="Some videos need a faster player. It opens them in its own window."
+        description={
+          // Only Windows lets another program draw inside this window.
+          onWindows
+            ? 'Some videos need a faster player, which plays them in this window.'
+            : 'Some videos need a faster player. It opens them in its own window.'
+        }
         keywords="native engine mpv hevc 10-bit hdr dts truehd surround 5.1 4k high performance gpu hardware decoding"
         storageKey="high-performance-engine"
       >
@@ -554,9 +570,8 @@ export const PlayerSettings: React.FC = () => {
               <br />
               <br />
               <strong>Automatic</strong> hands over only what would lose quality.{' '}
-              <strong>Whenever it can</strong> also takes videos that would play fine in the app,
-              so the separate window appears more often. <strong>Never</strong> keeps everything
-              in the built-in player.
+              <strong>Whenever it can</strong> also takes videos the built-in player shows just as
+              well. <strong>Never</strong> keeps everything in the built-in player.
             </>
           }
         >
@@ -571,6 +586,27 @@ export const PlayerSettings: React.FC = () => {
             ]}
           />
         </SettingRow>
+
+        {onWindows && nativePolicy !== 'off' && (
+          <SettingRow
+            label="Where it plays"
+            onReset={ownWindow && (() => changeOwnWindow(false))}
+            description="Inside CloudStream, or in a window you can move to another screen."
+            unavailable={nativeAvailable === false && 'Available once it is installed.'}
+            keywords="native engine mpv embed separate window second screen monitor"
+            hint="Used from the next video on. The button in the player still moves the one that is playing. Protected streams always play inside CloudStream."
+          >
+            <ChoiceCards<'inside' | 'own'>
+              label="Where it plays"
+              value={ownWindow ? 'own' : 'inside'}
+              onChange={(value) => changeOwnWindow(value === 'own')}
+              options={[
+                { value: 'inside', label: 'Inside CloudStream', hint: 'Recommended', icon: <Layers size={18} /> },
+                { value: 'own', label: 'Its own window', icon: <ExternalLink size={18} /> },
+              ]}
+            />
+          </SettingRow>
+        )}
 
         {nativeAvailable && nativeDecoders.length > 0 && (
           <SettingRow

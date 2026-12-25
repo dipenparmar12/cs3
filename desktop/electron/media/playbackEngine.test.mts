@@ -45,7 +45,7 @@ after(() => opened.forEach((server) => server.shutdown()));
 
 type FetchBytes = (url: string, bytes: number) => Promise<Uint8Array | null>;
 
-function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; protectedPlayer?: (system: string) => Promise<{ ok: true } | { ok: false; error: string }>; fetchText?: (url: string, bytes: number, signal?: AbortSignal) => Promise<string> } = {}) {
+function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; diagnostics?: Array<{ message: string }>; protectedPlayer?: (system: string) => Promise<{ ok: true } | { ok: false; error: string }>; fetchText?: (url: string, bytes: number, signal?: AbortSignal) => Promise<string> } = {}) {
   const proxy = new MediaProxy(async () =>
     new Response(PLAYLIST, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } })
   );
@@ -59,7 +59,7 @@ function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; prote
     fetchText: options.fetchText ?? (async () => PLAYLIST),
     fetchBytes: options.fetchBytes ?? (async () => SEGMENT),
     describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
-    diagnostics: { record() {} },
+    diagnostics: { record(entry) { options.diagnostics?.push(entry); } },
     ...(options.protectedPlayer ? { protectedPlayer: options.protectedPlayer } : {}),
     ...(options.inspections ? { inspections: options.inspections as never } : {}),
   });
@@ -350,6 +350,20 @@ test('the forced conversion keeps the chosen track', async () => {
   });
   assert.equal(forced.capability.requiredStrategy, 'FULL_TRANSCODE');
   assert.equal(forced.capability.transformationPlan.selectedAudioIndex, 2);
+});
+
+test('a re-encode after a refused plan says so, and does not repeat what the refused plan claimed', async () => {
+  const diagnostics: Array<{ message: string }> = [];
+  const playback = engine({ diagnostics });
+  const request = { url: URL_, isM3u8: true, preferredAudioLanguage: 'tam' };
+  const first = await playback.prepare(request);
+  assert.equal(first.capability.requiredStrategy, 'REMUX_CONTAINER');
+  const forced = await playback.prepare({ ...request, force: true });
+  assert.equal(forced.capability.requiredStrategy, 'FULL_TRANSCODE');
+  assert.match(forced.capability.explanation, /^Fully re-encoded in place of REMUX_CONTAINER, which was: /);
+  assert.match(diagnostics.at(-1)!.message, /^FULL_TRANSCODE: Fully re-encoded in place of REMUX_CONTAINER/);
+  // The verdict on file is the inspection's own, not this retry's.
+  assert.equal((await playback.prepare(request)).capability.explanation, first.capability.explanation);
 });
 
 /**

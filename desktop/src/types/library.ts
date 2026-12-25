@@ -1,5 +1,5 @@
 import type { TvType, WatchStatus } from './api';
-import type { ParsedRelease } from './torrent';
+import type { ParsedRelease, QualityBasis } from './torrent';
 
 /**
  * Standardized source statuses for persistent media library & history.
@@ -38,8 +38,10 @@ export interface StoredSource {
   isM3u8?: boolean;
   magnet?: string;
   torrentUrl?: string;
+  /** As stated, part of how the release is found again; `quality` is what to show. */
   resolution?: number;
   quality?: string;
+  qualityBasis?: QualityBasis;
   videoCodec?: string;
   audioCodecs?: string[];
   languages?: string[];

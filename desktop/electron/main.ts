@@ -246,13 +246,13 @@ import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
 import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
-import type { LiveQuery } from '../src/types/live';
+import type { LiveKind, LiveQuery } from '../src/types/live';
 import { isStreamAddress } from './media/networkStream.ts';
 import { refusedLink, unansweredSource } from './media/responseEvidence.ts';
 import type { DownloadTask } from '../src/types/download';
 import { DownloadState } from '../src/types/download';
 import type { SitePlugin } from '../src/types/plugin';
-import type { IndexerConfig, SourcePreferences, TorrentResult } from '../src/types/torrent';
+import type { IndexerConfig, MeasuredMedia, SourcePreferences, TorrentResult } from '../src/types/torrent';
 import type { SearchCategory, SearchOptions } from '../src/types/api';
 import type { HistoryEvent, HistoryFilter } from '../src/types/history';
 import type {
@@ -1934,11 +1934,6 @@ function buildApplicationMenu(): Menu {
       label: '&Help',
       submenu: [
         {
-          label: 'Provider Inspector',
-          accelerator: 'F12',
-          click: () => mainWindow?.webContents.send('app:toggleInspector'),
-        },
-        {
           label: 'Open Log Folder',
           click: () => void shell.openPath(logger.directory()),
         },
@@ -2284,13 +2279,30 @@ function createWindow() {
     if (awayCheck) clearTimeout(awayCheck);
     awayCheck = setTimeout(() => {
       awayCheck = null;
-      if (!BrowserWindow.getFocusedWindow()) reportInApp(false);
+      if (!BrowserWindow.getFocusedWindow()) {
+        reportInApp(false);
+        // Leave fullscreen when switching to another app so the window returns
+        // in a normal state without taskbar/z-order quirks.
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen()) {
+          mainWindow.setFullScreen(false);
+        }
+      }
     }, 200);
   });
   mainWindow.on('focus', () => {
     if (awayCheck) clearTimeout(awayCheck);
     awayCheck = null;
     reportInApp(true);
+    // On Windows, DWM can leave the taskbar visible over a fullscreen Electron
+    // window after Alt+Tab or switching to another app while isFullScreen()
+    // still returns true. Briefly raising and lowering the z-order reasserts
+    // true edge-to-edge fullscreen without flashing out of fullscreen mode.
+    if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen()) {
+      const display = screen.getDisplayMatching(mainWindow.getBounds());
+      mainWindow.setBounds(display.bounds);
+      mainWindow.setAlwaysOnTop(true, 'screen-saver');
+      mainWindow.setAlwaysOnTop(false);
+    }
   });
   mainWindow.on('resize', rememberBounds);
   mainWindow.on('move', rememberBounds);
@@ -8442,6 +8454,8 @@ ipcMain.handle(
       season?: number;
       episode?: number;
       source: TorrentResult;
+      /** Beside the source: what the player read from the picture. */
+      measured?: MeasuredMedia;
       positionSeconds?: number;
       durationSeconds?: number;
       provenance?: { provider?: string; extensionName?: string; repositoryName?: string };
@@ -8453,8 +8467,8 @@ ipcMain.handle(
   ) => {
     try {
       const key = canonicalKey(input.title, input.year);
-      const stored = torrentResultToStoredSource(input.source);
-      if (input.sessionId) playbackSessions.recordPlayed(input.sessionId, input.source.infoHash);
+      const stored = torrentResultToStoredSource({ ...input.source, measured: input.measured ?? input.source.measured });
+      if (input.sessionId) playbackSessions.recordPlayed(input.sessionId, input.source.infoHash, input.measured);
 
       /**
        * The deadline is read from the URL now, while we have it.
@@ -8792,6 +8806,31 @@ ipcMain.handle('history:clearAll', async () => {
   removals.clear('history');
   historyStore.clear();
   return { ok: true };
+});
+
+/** What Live TV & radio shows as Recent. Taking a channel off it deletes nothing from History. */
+ipcMain.handle('history:recentChannels', async (_, limit: number) => {
+  try {
+    return { ok: true, events: historyStore.recentChannels(limit) };
+  } catch (error) {
+    return { ...fail(error), events: [] };
+  }
+});
+
+ipcMain.handle('history:dismissRecentChannel', async (_, mediaUrl: string) => {
+  try {
+    return { ok: true, removed: historyStore.dismissRecentChannel(mediaUrl) };
+  } catch (error) {
+    return { ...fail(error), removed: false };
+  }
+});
+
+ipcMain.handle('history:clearRecentChannels', async (_, kinds: LiveKind[]) => {
+  try {
+    return { ok: true, cleared: historyStore.clearRecentChannels(kinds) };
+  } catch (error) {
+    return { ...fail(error), cleared: 0 };
+  }
 });
 
 ipcMain.handle('history:getStats', async () =>
