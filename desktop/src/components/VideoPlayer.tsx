@@ -1367,6 +1367,41 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
   }, [progress?.mediaUrl, notify]);
 
+  const removeSavedSource = useCallback(
+    async (page: Bookmark, playbackKey: string | null) => {
+      if (!window.cloudstream) return;
+      const onThisPage = page.mediaUrl === progress?.mediaUrl;
+      const pageCount = playbacksOf(page).length;
+      if (pageCount <= 1 || !playbackKey || !window.cloudstream.removeBookmarkPlayback) {
+        const res = await window.cloudstream.removeBookmark?.(page.mediaUrl);
+        if (res?.ok || res?.removed) {
+          if (onThisPage) setSavedBookmark(null);
+          else setOtherSaves((prev) => prev.filter((item) => item.mediaUrl !== page.mediaUrl));
+          notify('Removed saved source', 'good');
+        } else {
+          notify('Could not remove saved source', 'bad');
+        }
+        return;
+      }
+      const res = await window.cloudstream.removeBookmarkPlayback(page.mediaUrl, playbackKey);
+      if (res?.ok) {
+        if (onThisPage) {
+          setSavedBookmark(res.bookmark ?? null);
+        } else {
+          setOtherSaves((prev) =>
+            res.bookmark
+              ? prev.map((item) => (item.mediaUrl === page.mediaUrl ? res.bookmark! : item))
+              : prev.filter((item) => item.mediaUrl !== page.mediaUrl)
+          );
+        }
+        notify('Removed saved source', 'good');
+      } else {
+        notify('Could not remove saved source', 'bad');
+      }
+    },
+    [progress?.mediaUrl, notify]
+  );
+
   /**
    * A source that plays a clip instead of the title — an advert, an "update
    * your app" notice — is skipped like any source that will not play, with the
@@ -6623,11 +6658,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 for (const { page, saved } of toPlay) {
                   if (!saved.source) continue;
                   const action = isWorthTryingFirst(saved.source) ? 'Play' : 'Find again';
+                  const key = playbackSourceKey(saved);
                   entries.push({
                     label: `${action} · ${savedSourceName(saved)}`,
                     description: saved.source.title,
                     icon: Play,
                     onSelect: () => onPlaySaved(savedPlaybackTarget(page, saved)),
+                    action: {
+                      icon: Trash2,
+                      label: `Remove ${savedSourceName(saved)}`,
+                      tone: 'danger',
+                      onSelect: () => void removeSavedSource(page, key),
+                    },
                   });
                 }
                 if (entries.length) {
