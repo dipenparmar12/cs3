@@ -1,11 +1,11 @@
 import React from 'react';
-import { Heart, Pause, Play, Radio, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Heart, Pause, Play, Radio, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '../ui';
 import { Poster } from '../Poster';
 import { formatTimecode } from '../../utils/format';
 import type { LiveChannel } from '../../types/live';
 import { useLiveFavourites } from '../live/useLiveFavourites';
-import { nowAndNext, useMinute } from '../live/programmes';
+import { clock, nowAndNext, useMinute } from '../live/programmes';
 import './audioBar.css';
 
 /**
@@ -36,27 +36,48 @@ export interface AudioBarProps {
   onNext?: () => void;
   onRetry?: () => void;
   onClose: () => void;
+  /** Open upwards: the programme and the other streams. */
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  /** The list of streams to choose from, when there is more than one. */
+  streams?: React.ReactNode;
 }
 
 export const AudioBar: React.FC<AudioBarProps> = ({
   title, posterUrl, sensitive, detail, channel, status, playing, live, timeline, volume, muted,
-  onVolume, onToggleMute, onTogglePlay, onPrevious, onNext, onRetry, onClose,
+  onVolume, onToggleMute, onTogglePlay, onPrevious, onNext, onRetry, onClose, expanded, onToggleExpanded, streams,
 }) => {
   const { isFavourite, toggleFavourite } = useLiveFavourites();
-  const on = nowAndNext(channel?.programmes, useMinute()).on;
+  const { on, next } = nowAndNext(channel?.programmes, useMinute());
   const favourite = Boolean(channel && isFavourite(channel));
   return (
     <section
-      className="audio-bar"
+      className={`audio-bar${expanded ? ' audio-bar--expanded' : ''}`}
       aria-label={`Now playing: ${title}`}
       tabIndex={-1}
       onKeyDown={(e) => {
+        if (e.key === 'Escape' && expanded && !e.defaultPrevented) {
+          e.preventDefault();
+          onToggleExpanded();
+          return;
+        }
         // Space on the bar itself; a focused button or slider answers it on its own.
         if (e.key !== ' ' || (e.target as HTMLElement).closest('button, input')) return;
         e.preventDefault();
         onTogglePlay();
       }}
     >
+      {expanded && (
+        <div className="audio-bar__panel">
+          {(on || next) && (
+            <p className="audio-bar__guide">
+              {on && <span><b>Now</b> {on.title}, until {clock(on.stop)}</span>}
+              {next && <span><b>{clock(next.start)}</b> {next.title}</span>}
+            </p>
+          )}
+          {streams ?? <p className="audio-bar__note">This is the only stream found.</p>}
+        </div>
+      )}
       <div className="audio-bar__row">
         <span className="audio-bar__logo">
           <Poster src={posterUrl} title={title} decorative sensitive={sensitive} fallback={<Radio size={20} aria-hidden />} />
@@ -119,6 +140,15 @@ export const AudioBar: React.FC<AudioBarProps> = ({
             aria-label="Volume"
           />
         </div>
+        <Button
+          variant="ambient"
+          iconOnly
+          icon={expanded ? ChevronDown : ChevronUp}
+          aria-expanded={expanded}
+          aria-label={expanded ? 'Show less' : 'Show more'}
+          title={expanded ? 'Show less' : 'Streams and programme'}
+          onClick={onToggleExpanded}
+        />
         <Button variant="ambient" iconOnly icon={X} aria-label="Stop and close" title="Stop and close" onClick={onClose} />
       </div>
       {timeline && (

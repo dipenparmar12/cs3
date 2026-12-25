@@ -15,6 +15,10 @@ Measured on the live catalogue, 2026-12-25 (70 of 75 repository lists, adult off
 3. **The first listed copy was often an older one.** Straight after "install everything", 161 extensions had an update in another repository, which is the "update required" seen seconds later.
 4. **A skipped job was counted as installed**, and one failed update was skipped for every later version too, without a word.
 
+A real full install with the old build (Linux, 1,375 installed) left 43: 24 marked not working by their makers, 12 video platforms, 7 failed downloads, none with a reason. 174 updates showed straight after. The same profile with this change: Not installed 0, failures under Problems.
+
+5. **"Install everything" skipped repositories that were dead when the catalogue was last checked**, while the screen lists them once they answer again. AllForU Repo did: 35 extensions stayed "Not installed" after every run.
+
 The scroll: the Extensions screen was given the window's height inside a page that adds its own padding, so the page scrolled over nothing while the table scrolled inside it.
 
 ## Requirements
@@ -53,7 +57,8 @@ The scroll: the Extensions screen was given the window's height inside a page th
 |---|---|
 | Nothing failed | No Problems filter unless it is the one open |
 | Everything selected in Search is excluded | Search says so, with a way to choose sources |
-| Fixing, window minimised | A pill with the count; the warning says it is being fixed |
+| Fixing | A small window with the progress, over any screen; the warning says it is being fixed |
+| Fixed | The warning says how many work again and offers the search again; results are not swapped by themselves |
 | Closed the app while fixing | What was not done is offered again by the warning |
 | Offline | One temporary reason; tried again by the next run |
 
@@ -63,4 +68,4 @@ Repairing an extension at its maker, or adding a repository the app does not lis
 
 ## Tested by
 
-`extensionFailures.test.mts`, `extensionCopies.test.mts`, `everythingPlan.test.mts`, `extensionUpdater.test.mts`, `extensionJobs.test.mts`, `drilldownModel.test.mts`, `problemsModel.test.mts`, `fixSourcesModel.test.mts`, and the app itself on the live catalogue.
+`extensionFailures.test.mts`, `extensionCopies.test.mts`, `everythingPlan.test.mts`, `extensionUpdater.test.mts`, `extensionJobs.test.mts`, `drilldownModel.test.mts`, `problemsModel.test.mts`, `fixSourcesModel.test.mts`, `sourceFixes.test.mts`, `installEverything.test.mts`, `searchSession.test.mts`, and the app itself on the live catalogue.

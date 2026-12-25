@@ -286,7 +286,8 @@ export const ExtensionsTable: React.FC<{
         id: 'sources',
         label: 'Sources on',
         first: 'desc',
-        hideBelow: 960,
+        // Under these widths the columns do not fit side by side; with the repository's own column they need more.
+        hideBelow: scoped ? 960 : 1200,
         value: (l) => (l.entry ? sourcesOnFor(l.entry) : null),
         render: (l) =>
           !l.entry || l.entry.extension.notLoaded ? (
@@ -298,7 +299,7 @@ export const ExtensionsTable: React.FC<{
           ),
       },
       { ...withLanguageUi(languageColumn<ExtensionLine>((l) => extensionFacts(l).language)), hideBelow: 720 },
-      { ...withContentUi(contentColumn<ExtensionLine>((l) => extensionFacts(l).tvTypes, { adultAllowed })), hideBelow: 960 },
+      { ...withContentUi(contentColumn<ExtensionLine>((l) => extensionFacts(l).tvTypes, { adultAllowed })), hideBelow: scoped ? 880 : 1040 },
       {
         id: 'version',
         label: 'Version',
@@ -703,7 +704,7 @@ export const RepositoriesTable: React.FC<{
           r.installed && r.providerCount > 0 ? `${r.enabledProviderCount} of ${r.providerCount}` : '—',
         defaultVisible: false,
       },
-      { ...withLanguageUi(languageColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.languages)), hideBelow: 720 },
+      { ...withLanguageUi(languageColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.languages)), hideBelow: 860 },
       { ...withContentUi(contentColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.kinds, { adultAllowed })), hideBelow: 1200 },
       withCategoryUi(categoryColumn<InventoryRepositoryRow>((r) => r.category, { defaultVisible: false })),
       {
@@ -722,9 +723,19 @@ export const RepositoriesTable: React.FC<{
         value: (r) => repositoryState(r).label,
         render: (r) => {
           const s = repositoryState(r);
+          // Everything it lists is in from another repository, excluded or under Problems: Install would do nothing.
+          const nothingLeft = r.listedCount !== null && !contents.get(r.key)?.lines.some((line) => lineShown(line, 'available'));
           return (
             <span className="ext-status">
-              {!r.installedRepository ? (
+              {!r.installedRepository && nothingLeft ? (
+                r.installed ? (
+                  <span className="dt__muted" title="What it lists is installed from another repository, excluded, or under Problems">Added</span>
+                ) : (
+                  <Button size="compact" variant="ambient" icon={Plus} aria-label={`Add ${r.name}`} title="Nothing to install from it now. New extensions in it will be offered" onClick={() => actions.addRepository(r)}>
+                    Add
+                  </Button>
+                )
+              ) : !r.installedRepository ? (
                 <Button size="compact" variant="ambient" icon={Download} aria-label={`Install ${r.name}`} onClick={() => actions.installRepository(r)}>
                   Install
                 </Button>

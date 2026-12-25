@@ -146,6 +146,8 @@ The hierarchy is exactly **repository → extension → provider**. The provider
 
 **`SearchScopePicker` filters on `effectivelyEnabled`, not `enabled`** — a repo-disabled provider offered by name would search nothing.
 
+**A selected source the viewer excluded is not "missing"** (2026-12-25): `SearchScopeStore.report` moves it to `excludedProviders`, so Search neither warns about it nor offers to fix it. Excluded means turned off, uninstalled or left out by the viewer, itself or through its extension or repository (`PluginManager.isSourceExcluded`); held off by language or as a video platform is a default and is still offered.
+
 ### 8.2 Discovery scope: ask the originating provider first
 
 Android returns one search row per provider, binding Play to that provider alone. This app merges rows across providers (correct — one film shouldn't be seven rows), but `runDiscovery` used the merge as licence to fan out to **every** enabled provider and indexer, drawing 200 sources for a title 2 providers actually carried.

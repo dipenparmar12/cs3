@@ -6,6 +6,10 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `17:25` **feat(search)** : **Fix sources** runs in the background. It has a search box, All, None and Invert, can be minimised, and lists what failed with Try again. Excluded sources are left out of searches and of the warning. [Spec](./roadmap/2026-12-25-extensions-problems-and-background-fixes.md)
+- `17:25` **feat(extensions)** : a **Problems** filter holds what could not be installed or updated, with the reason and Try again; **Excluded** holds everything left out. **Not installed** now reaches 0. [Spec](./roadmap/2026-12-25-extensions-problems-and-background-fixes.md)
+- `17:25` **fix(extensions)** : **Install everything** takes the newest copy that works, from another repository when a file is missing, updates in the same run, and reads repositories that were dead when the catalogue was last checked.
+- `17:25` **fix(extensions)** : the page scrolls instead of the table inside it.
 - `23:20` **feat(player)** : a radio station or sound-only stream plays in an audio bar along the bottom (`player/AudioBar.tsx`) instead of the video player; same `<video>`, so it never restarts.
 - `23:00` **fix(test)** : the no-pinned-window rule lets the fullscreen redraw pulse (raise and lower at once) through; a lasting pin still fails it.
 - `15:59` **feat(window)** : switching focus to another app now exits fullscreen automatically (reusing the `awayCheck` blur guard so moving to the `mpv` overlay or floating player keeps fullscreen).
