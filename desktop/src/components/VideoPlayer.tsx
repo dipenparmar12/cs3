@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { Menu, type MenuItem } from './ui/Menu';
 import { providerCoverage, type SourceExpansionProps } from './SourceExpansionMenu';
+import { searchProgress } from '../utils/searchPause';
 import type { Bookmark } from '../../electron/cs3/bookmarkStore';
 import { playbackSourceKey } from '../../electron/cs3/bookmarkStore';
 import type { SwarmReport, TorrentStreamStats } from '../types/torrent';
@@ -6138,10 +6139,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             <Loader2 size={12} className="spin" aria-hidden="true" />
             <span>
               {sourceSession.widened ? 'Finding more sources…' : 'Searching sources…'}{' '}
-              {sourceSession.sources.length} found
-              {sourceSession.totalIndexers > 0
-                ? ` (${sourceSession.searched}/${sourceSession.totalIndexers})`
-                : ''}
+              {searchProgress({
+                searched: sourceSession.searched, total: sourceSession.totalIndexers,
+                found: sourceSession.sources.length, goal: sourceSession.goal,
+              }).count}
             </span>
           </button>
         )}
@@ -6198,6 +6199,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onWiden={sourceSession.onWiden}
           canWiden={sourceSession.canWiden}
           walk={sourceSession.walk}
+          goal={sourceSession.goal}
           onCancelSearch={sourceSession.onCancelSearch}
           searchCancelled={sourceSession.searchCancelled}
           widened={sourceSession.widened}
@@ -6809,6 +6811,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onWiden={sourceSession.onWiden}
           canWiden={sourceSession.canWiden}
           walk={sourceSession.walk}
+          goal={sourceSession.goal}
           onCancelSearch={sourceSession.onCancelSearch}
           onDownload={sourceSession.onDownloadSource}
           sourceStates={sourceSession.sourceStates}

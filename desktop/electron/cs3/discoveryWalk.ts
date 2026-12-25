@@ -48,7 +48,7 @@ export function planSourceDiscovery(input: {
    * once it has answered without a source the walk moves on to the rest.
    */
   selected?: string;
-  continuation?: 'auto' | SearchExpansion;
+  continuation?: 'auto' | 'more' | SearchExpansion;
   exhaustive?: boolean;
   refresh?: boolean;
   concurrency: number;
@@ -90,7 +90,8 @@ export function planSourceDiscovery(input: {
 /** The first to be asked: so many that showed the title, and so many others. */
 const FROM_EACH = 3;
 
-export type WalkStop = 'finished' | 'verified' | 'budget' | 'cancelled';
+/** `enough` and `playing` are pauses: the search goes on when somebody asks. */
+export type WalkStop = 'finished' | 'verified' | 'budget' | 'cancelled' | 'enough' | 'playing';
 
 export interface WalkOutcome {
   stoppedBy: WalkStop;
@@ -112,8 +113,10 @@ export function walkDiscovery(options: {
   first: number;
   lanes: number;
   ask: (name: string) => Promise<void>;
-  /** True once nobody else needs to be asked. */
-  enough: () => boolean;
+  /** True, or the reason, once nobody else needs to be asked. */
+  enough: () => boolean | WalkStop;
+  /** Told once, when nobody new is asked any more and some are still answering. */
+  onStop?: (stoppedBy: WalkStop, answering: number) => void;
   budgetMs: number;
   maximum?: number;
   now: () => number;
@@ -129,12 +132,18 @@ export function walkDiscovery(options: {
     if (asked.length >= (options.maximum ?? Infinity)) return 'budget';
     if (asked.length < first) return undefined;
     // Checked before a request, never during one: what was asked may answer.
-    return options.enough() ? 'verified' : now() - started >= options.budgetMs ? 'budget' : undefined;
+    const enough = options.enough();
+    return enough === true ? 'verified' : enough || (now() - started >= options.budgetMs ? 'budget' : undefined);
   };
+  let stopped: WalkStop | undefined;
   return new Promise((resolve, reject) => {
     const next = () => {
-      const stoppedBy = stop();
+      // Enough stays enough: a link that fails while the last ones answer does
+      // not start it again. The other limits may be lifted meanwhile (Play).
+      const stoppedBy = signal?.aborted ? 'cancelled' : stopped === 'enough' ? stopped : stop();
       if (stoppedBy) {
+        if (stoppedBy !== stopped && running > 0) options.onStop?.(stoppedBy, running);
+        stopped = stoppedBy;
         if (running > 0) return;
         resolve({ stoppedBy, asked, remaining: names.slice(asked.length) });
         return;

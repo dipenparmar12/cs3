@@ -2813,6 +2813,7 @@ export const App: React.FC = () => {
                 onWiden: handleWidenSources,
                 canWiden: session.snapshot.canWiden,
                 walk: session.snapshot.walk,
+                goal: session.snapshot.goal,
                 widened: session.snapshot.widened,
                 retryingElsewhere: session.snapshot.retryingElsewhere,
                 tried: session.snapshot.tried,

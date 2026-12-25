@@ -188,6 +188,13 @@ export interface SearchProgress {
    * the opened provider gets the first attempt.
    */
   provisional?: boolean;
+  /**
+   * A search that pauses at enough links: how many it has of them, and once it
+   * has enough, how many providers are still finishing. Set by `ContentService`.
+   */
+  goal?: { found: number; target: number; finishing?: number };
+  /** How many of the eligible providers have answered for this title, now or before. */
+  coverage?: { checked: number; total: number; remaining: number; retryable: number };
   /** When the first of these links came, while one site gives them one by one. */
   firstAt?: number;
 }

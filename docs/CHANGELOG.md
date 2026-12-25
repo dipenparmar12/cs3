@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `11:27` **feat(sources)** : a search for something to play pauses at about 100 links instead of asking every provider each time; torrents do not count. **Resume** goes on with the providers not asked yet (it used to start again), and so does Play by itself when every link failed. Settings → Sources → **Pause when there are enough links**. 400 simulated providers: 399 asked before, 159 now. [Spec](./roadmap/2026-12-25-pause-source-search.md)
 - `11:30` **fix(player)** : an encrypted film whose ClearKey is known is converted when the built-in player refuses it, instead of ending on "This link would not play". Seen on Windows with HEVC, which that window tries itself; the same happened everywhere with H.264.
 - `09:02` **docs(media)** : what the Dec 24 format work broke, how 4K is kept smooth, and what was and was not tested. [Spec](./roadmap/2026-12-25-media-playback-repair-and-smooth-4k.md)
 - `08:54` **fix(player)** : 4K the graphics chip cannot decode goes to mpv instead of the browser player, and 4K HDR conversion is about twice as fast (it scales before it converts the colours). Keys given by a playlist are used, and encrypted films keep their sound.

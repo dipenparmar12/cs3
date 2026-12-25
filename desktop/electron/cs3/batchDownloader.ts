@@ -46,6 +46,9 @@ export interface BatchSourceQuery {
   season?: number;
   episode?: number;
   titleOverride?: string;
+  /** Goes on with a search that paused at enough links. */
+  scope?: 'all';
+  continuation?: 'more';
 }
 
 /** The slice of the content service a batch needs. */
@@ -54,7 +57,7 @@ export interface BatchSourceLookup {
     request: BatchSourceQuery,
     onProgress?: undefined,
     options?: { signal?: AbortSignal }
-  ): Promise<{ sources: TorrentResult[]; emptyReason?: string }>;
+  ): Promise<{ sources: TorrentResult[]; emptyReason?: string; walk?: { stoppedBy: string } }>;
 }
 
 /** The slice of the download service a batch needs. */
@@ -272,25 +275,26 @@ export class BatchDownloader {
           }
         }
 
-        const response = await this.content.getSources(
-          {
-            mediaUrl: item.url,
-            season: item.season,
-            episode: item.episode,
-            titleOverride: batch.title,
-          },
-          undefined,
-          { signal: controller.signal }
-        );
-        if (!this.stillWanted(batch, item, controller)) return;
-
-        const choice = pickSource(
-          response?.sources,
+        const query = { mediaUrl: item.url, season: item.season, episode: item.episode, titleOverride: batch.title };
+        const pick = (sources: TorrentResult[] | undefined) => pickSource(
+          sources,
           item.maxResolution ?? batch.maxResolution,
           batch.qualityPolicy,
           item.language ?? batch.language ?? 'all',
           batch.languagePolicy ?? 'prefer'
         );
+        let response = await this.content.getSources(query, undefined, { signal: controller.signal });
+        if (!this.stillWanted(batch, item, controller)) return;
+        let choice = pick(response?.sources);
+        // The search pauses at enough links. None of them is what was asked for:
+        // go on with the providers not asked yet, until one is or all have answered.
+        while (!choice.source && response?.walk?.stoppedBy === 'enough') {
+          response = await this.content.getSources(
+            { ...query, scope: 'all', continuation: 'more' }, undefined, { signal: controller.signal }
+          );
+          if (!this.stillWanted(batch, item, controller)) return;
+          choice = pick(response?.sources);
+        }
         if (!choice.source) {
           const reason =
             (response?.sources?.length ?? 0) === 0 && response?.emptyReason ? response.emptyReason : choice.reason;
