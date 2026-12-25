@@ -34,6 +34,8 @@ const SIZE_TAG = /\s*[[(]\s*[\d.,]+\s*[KMGT]i?B\s*[\])]\s*$/i;
  */
 export const SourcePanelRow: React.FC<{
   source: TorrentResult;
+  /** The provider named by the header above it. */
+  origin: string;
   playing: boolean;
   starting: boolean;
   outcome?: { state: 'played' | 'failed'; reason?: string; verdict?: SourceVerdict };
@@ -45,12 +47,12 @@ export const SourcePanelRow: React.FC<{
   onSelect: (source: TorrentResult) => void;
   onCopy: (source: TorrentResult) => void;
   onDownload?: (source: TorrentResult) => void;
-}> = ({ source, playing, starting, outcome, playedBefore, chain, technical, copied, onSelect, onCopy, onDownload }) => {
+}> = ({ source, origin, playing, starting, outcome, playedBefore, chain, technical, copied, onSelect, onCopy, onDownload }) => {
   const size = resolveSourceSize(source);
   const address = sourceAddress(source);
   const failed = outcome?.state === 'failed' && !playing;
-  // The host it was found on, unless the name begins with it, as most do.
-  const host = source.providerName && !source.title.toLowerCase().includes(source.indexerName.toLowerCase()) ? source.indexerName : '';
+  // The host it was found on, unless the name begins with it, as most do, or the header says it.
+  const host = source.providerName && source.indexerName !== origin && !source.title.toLowerCase().includes(source.indexerName.toLowerCase()) ? source.indexerName : '';
   const about = [source.title, describe(source, technical), sourceHost(source) ?? source.indexerName, chain].filter(Boolean).join('\n');
 
   return (
@@ -81,7 +83,7 @@ export const SourcePanelRow: React.FC<{
               <span title="People sharing it"><Users size={12} /> {source.seedersUnknown ? '?' : source.seeders}</span>
             )}
             {host && <span>{host}</span>}
-            {technical && chain && chain !== source.providerName && <span className="source-panel__chain">{chain}</span>}
+            {technical && chain && chain !== origin && <span className="source-panel__chain">{chain}</span>}
           </span>
         </span>
       </button>
