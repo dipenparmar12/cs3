@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `12:59` **fix(media)** : after the player refuses a first plan, the log and the player's own note say "Fully re-encoded in place of …" instead of repeating "without re-encoding" (from `claude/refine`, August).
 - `12:32` **fix(release)** : the package check accepts .NET code made for any CPU. It took the WebView2 library of the protected player for a 32-bit file and would have stopped every Windows release.
 - `12:24` **fix(player)** : a torrent whose peers are slow to send the first piece is waited for instead of being skipped as "could not be reached" after about 30 seconds (from `claude/refine`, August).
 - `12:24` **fix(player)** : an episode whose link is cut halfway in mpv no longer jumps to the next one (from `dev/feature-2`, August).
