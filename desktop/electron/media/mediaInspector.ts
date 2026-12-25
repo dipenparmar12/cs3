@@ -880,7 +880,10 @@ export function parseProbeOutput(raw: string): MediaMetadata | null {
 
   for (const stream of parsed.streams ?? []) {
     if (stream.codec_type === 'video' && !video) {
-      if (stream.disposition?.attached_pic || stream.codec_name === 'mjpeg' || stream.codec_name === 'png') continue;
+      // Cover art. Some files do not flag it, and a still picture has no frame
+      // rate; a camera's Motion JPEG film has one.
+      const still = stream.codec_name === 'mjpeg' && !(parseFrameRate(stream.avg_frame_rate) > 0);
+      if (stream.disposition?.attached_pic || still || stream.codec_name === 'png') continue;
       const pixelFormat = stream.pix_fmt;
       const transfer = stream.color_transfer;
       /**
