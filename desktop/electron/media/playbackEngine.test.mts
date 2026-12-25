@@ -292,6 +292,22 @@ test('a track picked by index is not answered from the default-track verdict', a
   assert.equal(tamil.capability.transformationPlan.selectedAudioIndex, 2);
 });
 
+test('an encrypted film whose key is known is converted when the built-in player refuses it', async () => {
+  const film = {
+    url: 'https://cdn.example/film.mp4',
+    drm: { scheme: 'clearkey' as const, clearKeys: { ABEiM0RVZneImaq7zN3u_w: 'AAECAwQFBgcICQoLDA0ODw' } },
+  };
+  const retry = await engine().prepare({ ...film, force: true });
+  assert.equal(retry.ok, true);
+  assert.equal(retry.capability.requiredStrategy, 'FULL_TRANSCODE');
+  assert.deepEqual(retry.capability.transformationPlan.decryptionKeys, {
+    '00112233445566778899aabbccddeeff': '000102030405060708090a0b0c0d0e0f',
+  });
+  // Without a key there is nothing FFmpeg could make of it.
+  const locked = await engine().prepare({ ...film, drm: { scheme: 'clearkey' as const }, force: true });
+  assert.equal(locked.ok, false);
+});
+
 test('a converted HLS title has the length its playlist states', async () => {
   const hindi = await engine().prepare({ url: URL_, isM3u8: true, preferredAudioLanguage: 'hin' });
   assert.equal(hindi.capability.metadata?.durationSeconds, 4.68 + 4.28);

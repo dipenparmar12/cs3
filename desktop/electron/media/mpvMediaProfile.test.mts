@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { DEFAULT_PICTURE_AND_SOUND } from '../../src/types/mpv.ts';
 import {
@@ -65,4 +66,37 @@ test('HD bitstream passthrough enables TrueHD/Atmos + DTS-HD spdif and WASAPI ex
   assert.equal(props['audio-channels'], 'stereo');
   assert.equal(props['audio-spdif'], 'ac3,eac3,dts');
   assert.equal(props['audio-exclusive'], false);
+});
+
+test('light drawing is added only when asked for, and "best" never has it', () => {
+  const light = (drawing: 'auto' | 'light' | 'best', learned?: boolean) =>
+    pictureAndSoundArgs({ ...DEFAULT_PICTURE_AND_SOUND, drawing }, 'win32', 'gpu-next', learned).includes('--scale=bilinear');
+  assert.equal(light('auto'), false);
+  assert.equal(light('auto', true), true);
+  assert.equal(light('light'), true);
+  assert.equal(light('best'), false);
+});
+
+/**
+ * mpv exits on an option it cannot parse. The other tests here read the list we
+ * wrote, which is how `--video-rotate=auto` passed them (2026-12-24).
+ */
+const mpvMinor = Number(/mpv v?0\.(\d+)/.exec(String(spawnSync('mpv', ['--version'], { encoding: 'utf8' }).stdout))?.[1] ?? 0);
+test('a real mpv takes every option these settings can produce', { skip: mpvMinor < 40 && 'needs mpv 0.40 or later; the app leaves out what an older one refuses' }, () => {
+  const every = new Set<string>();
+  for (const change of [
+    {},
+    { drawing: 'light' }, { drawing: 'best' },
+    { hdrMode: 'tonemap' }, { hdrMode: 'passthrough' },
+    { hwdec: 'auto-copy-safe' }, { hwdec: 'no' },
+    { audioChannels: 'stereo' },
+    { audioPassthrough: 'standard' }, { audioPassthrough: 'hd' },
+    { deinterlace: 'yes' }, { deinterlace: 'no' },
+    { replayGain: 'track' }, { replayGain: 'album' },
+  ]) {
+    const settings = normalizePictureAndSound({ ...DEFAULT_PICTURE_AND_SOUND, ...change });
+    for (const arg of pictureAndSoundArgs(settings, 'win32', 'gpu-next')) every.add(arg);
+  }
+  const run = spawnSync('mpv', ['--no-config', '--idle=no', ...every], { encoding: 'utf8' });
+  assert.doesNotMatch(`${run.stdout}${run.stderr}`, /Error parsing|not found|fatal/i);
 });

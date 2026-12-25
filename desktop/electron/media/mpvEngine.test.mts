@@ -22,6 +22,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DEFAULT_PICTURE_AND_SOUND } from '../../src/types/mpv.ts';
 import { MAX_VOLUME, MpvEngine, NATIVE_KEY_BINDINGS, clampVolume } from './mpvEngine.ts';
 import type { MpvSnapshot } from '../../src/types/mpv.ts';
 
@@ -219,6 +220,33 @@ try {
   const titled = (await waitFor((s) => s.subtitleTracks.some((t) => t.external), 5_000, 'the subtitle chosen before the file was open')).subtitleTracks;
   check('a subtitle chosen while films are switched is attached to the new one', () => {
     assert.deepEqual(titled.filter((t) => t.external).map((t) => [t.title, t.selected]), [['Chosen early', true]]);
+  });
+
+  // A provider's separate audio file, named in the same call that opens the film.
+  const dub = path.join(workDir, 'dub.m4a');
+  execFileSync(ffmpegPath, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=8', '-c:a', 'aac', dub]);
+  await engine.open({ url: fixture, title: 'with a dub', externalAudioTracks: [{ url: dub, title: 'Dub', language: 'eng' }] });
+  const dubbed = await waitFor((s) => s.audioTracks.some((t) => t.external && t.selected), 10_000, 'the separate audio track to be chosen');
+  check('a separate audio file is attached and chosen', () => {
+    assert.deepEqual(dubbed.audioTracks.filter((t) => t.external).map((t) => [t.title, t.language]), [['Dub', 'eng']]);
+  });
+  await engine.open({ url: fixture, title: 'switched source' });
+  await waitFor((s) => s.state === 'playing' && s.positionSeconds > 0, 20_000, 'the film to play again');
+
+  /**
+   * Drawing with less work and back again, asked of mpv itself: a property it
+   * does not take would fail silently, as `--video-rotate=auto` did at launch.
+   */
+  const scale = async () => (engine as unknown as { command(c: unknown[]): Promise<{ data?: unknown }> }).command(['get_property', 'scale']);
+  const usualScale = (await scale()).data;
+  await engine.setPictureAndSound({ ...DEFAULT_PICTURE_AND_SOUND, drawing: 'light' });
+  const lightScale = (await scale()).data;
+  await engine.setPictureAndSound({ ...DEFAULT_PICTURE_AND_SOUND, drawing: 'best' });
+  const restoredScale = (await scale()).data;
+  check('light drawing is applied to a running film, and put back', () => {
+    assert.equal(lightScale, 'bilinear');
+    assert.notEqual(usualScale, 'bilinear');
+    assert.equal(restoredScale, usualScale);
   });
 
   check('a stop racing the open that follows it does not kill the new stream', () => {

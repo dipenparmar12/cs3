@@ -4324,6 +4324,21 @@
   color: var(--text-main);
 }
 
+.search-paused {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.search-paused > svg { flex: none; }
+.search-paused__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.search-paused__text strong { color: var(--text-main); font-size: 0.8rem; font-weight: 600; }
+.source-picker > .search-paused {
+  padding: 0.6rem 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
 .player-panel__search-row {
   display: flex;
   align-items: center;

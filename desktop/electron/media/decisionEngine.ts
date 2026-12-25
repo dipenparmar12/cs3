@@ -180,6 +180,9 @@ const UHD_PIXELS = 3840 * 2160;
  */
 const ABOVE_UHD_HEIGHT = 2160;
 
+/** Above 1440p is 4K for the question of whether the processor can decode it, whatever black bars were cut off. */
+const ABOVE_QHD_HEIGHT = 1440;
+
 /**
  * Multichannel: more than stereo, and therefore something a downmix throws away.
  *
@@ -268,7 +271,11 @@ export function canPlayVideo(
   dolbyVision = false
 ): boolean {
   if (dolbyVision) return false;
-  if (!codec) return true;
+  // No video stream at all, so nothing to decode.
+  if (codec === undefined) return true;
+  // A stream ffprobe found and could not name (H.266 to an ffprobe from before
+  // 7.0). Chromium opens it, plays the sound and shows nothing; mpv may know it.
+  if (!codec) return false;
   const name = codec.toLowerCase();
 
   // High chroma subsampling (4:2:2, 4:4:4, RGB) is never decodable by Chromium's video pipeline
@@ -903,6 +910,19 @@ function decideBrowserStrategy(
     };
   }
 
+  // Sound on its own. The plans below all ask ffmpeg for a picture, and it
+  // stops when there is none: WMA, AC-3, ALAC and WAV files could not be
+  // converted at all.
+  if (!video && track) {
+    const copy = audioPlayable && track.codec === 'aac';
+    return {
+      directPlayable: false,
+      strategy: copy ? 'REMUX_CONTAINER' : 'AUDIO_TRANSCODE',
+      plan: audioFilePlan(track.index, copy),
+      explanation: `${copy ? 'Repackaged' : 'Converted'} as sound only: ${metadata.formatName} / ${track.codec} does not play in the browser.`,
+    };
+  }
+
   const reasons: string[] = [];
   if (!containerPlayable) reasons.push(`${metadata.formatName} cannot be demuxed by the browser`);
   if (!videoPlayable && video) {
@@ -1015,10 +1035,26 @@ function decideBrowserStrategy(
 export function shouldRouteToNativeEngine(
   decision: StrategyDecision,
   metadata: MediaMetadata,
-  native: NativeEngineCapability
+  native: NativeEngineCapability,
+  capabilities: RendererCapabilities | null = null
 ): boolean {
   if (!native.available || native.policy === 'off') return false;
   if (decision.strategy === 'EME_NATIVE') return false;
+  /**
+   * 4K the graphics chip does not decode. The browser plays it on the processor
+   * and falls behind: measured without a graphics chip, 4K H.264 dropped 9
+   * frames a second in the page and none in mpv, which draws with less work once
+   * it has to (`smoothPlayback.ts`). A playlist is left alone: its player can
+   * step down to a smaller picture instead.
+   */
+  const inPage = decision.strategy === 'DIRECT' || decision.plan.videoAction === 'copy';
+  if (
+    inPage &&
+    (metadata.video?.height ?? 0) > ABOVE_QHD_HEIGHT &&
+    capabilities?.uhdInHardware?.[metadata.video?.codec.toLowerCase() ?? ''] === false
+  ) {
+    return true;
+  }
   /**
    * Anything already playing in the browser stays there. `DASH_NATIVE` joins
    * this list rather than being routed: Shaka is playing it natively through
@@ -1080,6 +1116,9 @@ export function shouldRouteToNativeEngine(
   );
   if (!selected || decision.plan.audioAction !== 'transcode') return false;
 
+  // Sound on its own that would be re-encoded: mpv decodes it as it is.
+  if (!metadata.video) return true;
+
   /**
    * A downmix is the loss worth a window; a codec swap on stereo is not.
    *
@@ -1105,7 +1144,8 @@ function withFfmpegExtras(
   decision: StrategyDecision,
   metadata: MediaMetadata,
   drm: DrmConfiguration,
-  transport: MediaTransport
+  transport: MediaTransport,
+  host: HostEncodeCapability
 ): StrategyDecision {
   const encoding = decision.plan.videoAction === 'transcode' || decision.plan.videoAction === 'downscale';
   const running = encoding || decision.plan.videoAction === 'copy' || decision.plan.audioAction !== 'none';
@@ -1127,6 +1167,17 @@ function withFfmpegExtras(
   const tonemapHdr = encoding && Boolean(metadata.video?.isHdr);
 
   /**
+   * Tone-mapping is the processor's work whatever encodes the result, and at 4K
+   * it alone does not reach realtime: 0.68x on 4 cores. So a graphics encoder
+   * does not excuse 4K HDR from the guard it excuses everything else from.
+   */
+  const shrink =
+    tonemapHdr &&
+    decision.plan.videoAction === 'transcode' &&
+    (metadata.video?.height ?? 0) > SOFTWARE_ENCODE_MAX_HEIGHT &&
+    host.logicalCores < SOFTWARE_4K_CORE_THRESHOLD;
+
+  /**
    * ClearKey, where FFmpeg is the thing that can use it.
    *
    * Progressive only: measured, the DASH demuxer fails the whole command line
@@ -1141,6 +1192,7 @@ function withFfmpegExtras(
     plan: {
       ...decision.plan,
       ...(tonemapHdr ? { tonemapHdr: true } : {}),
+      ...(shrink ? { videoAction: 'downscale' as const, targetHeight: SOFTWARE_ENCODE_MAX_HEIGHT } : {}),
       ...(keys ? { decryptionKeys: keys } : {}),
     },
     explanation: [
@@ -1187,8 +1239,10 @@ export function decideStrategy(
     preferredAudioLanguage,
     preferredAudioIndex
   );
-  const decision = withFfmpegExtras(browser, metadata, drm, transport);
-  if (!shouldRouteToNativeEngine(decision, metadata, native)) return decision;
+  const decision = withFfmpegExtras(browser, metadata, drm, transport, host);
+  // mpv is given no key: it would play an encrypted film as noise and report success.
+  if (requiresEmeDecryption(drm)) return decision;
+  if (!shouldRouteToNativeEngine(decision, metadata, native, capabilities)) return decision;
 
   /**
    * The plan is emptied rather than carried over.

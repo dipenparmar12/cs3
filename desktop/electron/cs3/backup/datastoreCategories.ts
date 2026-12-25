@@ -164,7 +164,7 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     label: 'Source preferences',
     description: 'How sources are found and ranked.',
     group: 'sources',
-    keys: ['cs3_removed_repositories', 'torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode', 'cs3_initial_provider_limit', 'cs3_provider_order', 'cs3_provider_mix', 'cs3_source_fallback', 'cs3_reuse_sources'],
+    keys: ['cs3_removed_repositories', 'torrent_source_preferences', 'prefetch_sources_on_detail', 'cs3_provider_search_concurrency', 'cs3_discovery_mode', 'cs3_pause_after_links', 'cs3_initial_provider_limit', 'cs3_provider_order', 'cs3_provider_mix', 'cs3_source_fallback', 'cs3_reuse_sources'],
   },
   {
     id: 'extensionPrefs',
@@ -336,6 +336,7 @@ const KEY_LABELS: Record<string, string> = {
   prefetch_sources_on_detail: 'Load sources while you read',
   cs3_provider_search_concurrency: 'Sources asked at the same time',
   cs3_discovery_mode: 'Keep looking after the first good source',
+  cs3_pause_after_links: 'Pause when there are enough links',
   cs3_initial_provider_limit: 'Sources asked per search',
   cs3_provider_order: 'How to search',
   cs3_provider_mix: 'The mix of sources asked',

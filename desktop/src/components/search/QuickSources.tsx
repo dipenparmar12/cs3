@@ -237,6 +237,7 @@ export const QuickSourcesProvider: React.FC<QuickSourcesProviderProps> = ({
           notice={notice}
           onWiden={(count) => void refresh(count ?? true)}
           walk={snapshot?.walk}
+          goal={snapshot?.goal}
           canWiden={snapshot?.canWiden ?? false}
           widened={snapshot?.widened ?? false}
           onCancelSearch={() => {

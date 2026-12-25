@@ -43,6 +43,13 @@ test('playlists and lossless/audiophile audio files count as playable on disk', 
   }
 });
 
+test('a file on disk may have # or ? in its name', () => {
+  for (const file of ['D:\\Films\\Tom #1.mkv', '/m/#Alive (2020).mp4', '/m/Who?.mkv', 'C:\\M\\Track #3.flac']) {
+    assert.equal(isPlayableFile(file), true, file);
+  }
+  assert.equal(isPlaylistFile('/m/Mix #2.m3u'), true);
+});
+
 test('query strings and fragments are ignored; unknown or missing extensions are null', () => {
   assert.equal(videoContainerOf('https://cdn.example/a/film.MKV?Expires=1&Signature=x'), 'mkv');
   assert.equal(videoContainerOf('https://cdn.example/film.mp4#t=10'), 'mp4');

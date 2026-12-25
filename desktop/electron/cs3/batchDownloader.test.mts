@@ -312,3 +312,18 @@ test("an episode's own language outranks the run's, and a fallback is noted on t
   assert.equal(done.notes.length, 1, 'only episode 1 had no Hindi copy');
   assert.match(done.notes[0].note, /No Hindi source/);
 });
+
+test('a search that paused without the language asked for goes on, and no further than it has to', async () => {
+  const named = (name: string, languages: string[]) => ({ ...src(name), parsed: { resolution: 1080, languages, audioCodecs: [] } }) as unknown as TorrentResult;
+  const h = harness({ concurrency: 1 });
+  h.batcher.start(season(1, { language: 'hi', languagePolicy: 'only' }));
+  const paused = { stoppedBy: 'enough' };
+  await until(() => h.lookups.length === 1);
+  h.lookups[0].answer.resolve({ sources: [named('english', ['en'])], walk: paused } as never);
+  await until(() => h.lookups.length === 2);
+  assert.equal(h.lookups[1].query.continuation, 'more');
+  h.lookups[1].answer.resolve({ sources: [named('hindi', ['hi'])], walk: paused } as never);
+  await until(() => h.batcher.getBatches()[0].finished);
+  assert.equal(h.lookups.length, 2);
+  assert.match(JSON.stringify(h.requested[0]), /hindi/);
+});

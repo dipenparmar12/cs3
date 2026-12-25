@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { PROVIDER_BATCH_OPTIONS } from '../src/types/api.ts';
 import type { TorrentResult } from '../src/types/torrent';
 import type { ContentService, SourceQuery, SourceResponse, StreamAttempt } from './contentService';
+import type { SearchProgress } from './torrent/indexerRegistry.ts';
 import type { StreamHandle } from './torrent/torrentEngine';
 import type { SourceDiagnosis } from '../src/types/diagnostics';
 import type { BufferHealthMetrics } from '../src/types/media';
@@ -64,6 +65,8 @@ const BETTER_LINK_WAIT_MS = 2_000;
 const MAX_STALE_RECOVERY_PROVIDERS = 3;
 
 export type SourceExpansion = Exclude<SourceQuery['continuation'], 'auto' | undefined>;
+/** `more`: a resumed search, so these are links beyond the ones listed. */
+export type SearchGoal = NonNullable<SearchProgress['goal']> & { more?: boolean };
 export interface PlaybackSnapshot {
   sessionId: string;
   phase: PlaybackPhase;
@@ -97,7 +100,13 @@ export interface PlaybackSnapshot {
   bufferHealth?: BufferHealthMetrics;
   /** More eligible providers remain. */
   canWiden: boolean;
+  /**
+   * How far the last search got and why it ended. `enough`, `playing` and
+   * `cancelled` are pauses: Resume (`refresh` with `more`) goes on from there.
+   */
   walk?: SourceResponse['walk'];
+  /** While searching: the links found of the number it pauses at (`SearchProgress.goal`). */
+  goal?: SearchGoal;
   /**
    * True when the providers this title came from had nothing and the app went
    * and asked everything else on its own.
@@ -168,6 +177,9 @@ interface Session {
   bufferHealth?: BufferHealthMetrics;
   canWiden: boolean;
   walk?: SourceResponse['walk'];
+  goal?: SearchGoal;
+  /** How far the running search has got, for a pause to report. */
+  coverage?: SearchProgress['coverage'];
   widened: boolean;
   picked?: boolean;
   startedAt?: number;
@@ -289,6 +301,7 @@ export class PlaybackSessionManager {
       bufferHealth: session.bufferHealth,
       canWiden: session.canWiden,
       walk: session.walk,
+      goal: session.goal,
       widened: session.widened,
       retryingElsewhere: session.retryingElsewhere,
       tried: session.unplayable.size,
@@ -381,10 +394,20 @@ export class PlaybackSessionManager {
    * Incoming (fresher) entries win on identity collisions while earlier findings
    * are preserved so "Search again" and "Search all sources" never wipe prior results.
    */
-  private mergeSources(incoming: TorrentResult[], existing: TorrentResult[]): TorrentResult[] {
+  private mergeSources(incoming: TorrentResult[], existing: TorrentResult[], append = false): TorrentResult[] {
     if (existing.length === 0) return incoming;
     if (incoming.length === 0) return existing;
     const keyOf = (s: TorrentResult) => s.infoHash || s.directUrl || s.title;
+    if (append) {
+      // Resuming a paused search adds to the list; it does not reorder what is being read.
+      const fresh = new Map(incoming.map((s) => [keyOf(s), s]));
+      const listed = existing.map((s) => {
+        const newer = fresh.get(keyOf(s));
+        fresh.delete(keyOf(s));
+        return newer ?? s;
+      });
+      return [...listed, ...fresh.values()];
+    }
     const seen = new Set(incoming.map(keyOf));
     const kept = existing.filter((s) => !seen.has(keyOf(s)));
     return kept.length > 0 ? [...incoming, ...kept] : incoming;
@@ -530,15 +553,20 @@ export class PlaybackSessionManager {
     const controller = new AbortController();
     session.discovery = controller;
     session.automatic = options.automatic;
+    const resuming = options.continuation === 'more';
 
     session.canWiden = false;
+    // Stopped again before anybody answered, a resumed search is where it was.
+    if (!resuming) session.coverage = undefined;
     session.walk = undefined;
+    session.goal = undefined;
     session.searchDone = false;
     session.searchCancelled = false;
     session.searched = 0;
     session.totalIndexers = 0;
     session.lastIndexerName = undefined;
-    session.widened = Boolean(options.continuation);
+    // Going on with a paused search is the same search, not a wider one.
+    if (!resuming) session.widened = Boolean(options.continuation);
     session.emptyReason = undefined;
     session.diagnosis = undefined;
     this.emit(session);
@@ -551,6 +579,8 @@ export class PlaybackSessionManager {
           excludeHashes: [...session.unplayable],
         }
       : saved ? { ...session.request, onlyOrigin: session.resume?.origin } : session.request;
+    // Links that are no news: on the list already, or failed here since.
+    const ruledOut = [session.unplayable, ...(resuming ? [new Set(session.sources.map((source) => source.infoHash))] : [])];
     let betterLink: NodeJS.Timeout | undefined;
     // Also after "Stop search", which keeps what was found.
     const startBest = () => {
@@ -562,7 +592,9 @@ export class PlaybackSessionManager {
         request,
         (progress) => {
           if (session.disposed || controller.signal.aborted) return;
-          session.sources = this.keepPinned(session, this.mergeSources(progress.results, session.sources));
+          session.sources = this.keepPinned(session, this.mergeSources(progress.results, session.sources, resuming));
+          session.goal = progress.goal && { ...progress.goal, more: resuming };
+          session.coverage = progress.coverage ?? session.coverage;
           session.searched = progress.settled;
           session.totalIndexers = progress.totalRelevant;
           session.lastIndexerName = progress.lastIndexerName || session.lastIndexerName;
@@ -595,6 +627,7 @@ export class PlaybackSessionManager {
           autoWiden: saved ? false : undefined,
           signal: controller.signal,
           urgent: true,
+          ruledOut,
         }
       );
 
@@ -609,7 +642,7 @@ export class PlaybackSessionManager {
        */
       if (controller.signal.aborted) return;
 
-      session.sources = this.keepPinned(session, this.mergeSources(response.sources, session.sources));
+      session.sources = this.keepPinned(session, this.mergeSources(response.sources, session.sources, resuming));
       // A refresh of one provider carries no stale list; the full answers do.
       if (!request.onlyOrigin) session.staleSources = response.stale ?? [];
       this.pruneStale(session);
@@ -617,6 +650,8 @@ export class PlaybackSessionManager {
       session.diagnosis = response.diagnosis;
       session.canWiden = saved || response.canWiden;
       session.walk = response.walk;
+      const { checked, total, remaining, retryable } = response.walk ?? {};
+      if (checked !== undefined && total !== undefined) session.coverage = { checked, total, remaining: remaining ?? 0, retryable: retryable ?? 0 };
       if (response.scopeUsed === 'all') session.request = { ...session.request, scope: 'all' };
       if (response.widenedAutomatically) session.widened = true;
     } catch (error) {
@@ -626,6 +661,7 @@ export class PlaybackSessionManager {
     } finally {
       if (!session.disposed && !controller.signal.aborted && session.discovery === controller) {
         session.searchDone = true;
+        session.goal = undefined;
         this.emit(session);
       }
     }
@@ -930,17 +966,21 @@ export class PlaybackSessionManager {
       return this.snapshot(session);
     }
     const widen = options.widen;
-    if (widen !== undefined && ![false, true, ...PROVIDER_BATCH_OPTIONS, 'retry', 'all'].includes(widen)) {
+    if (widen !== undefined && ![false, true, ...PROVIDER_BATCH_OPTIONS, 'retry', 'all', 'more'].includes(widen)) {
       throw new Error('Invalid provider search size.');
     }
     if (widen) session.request = { ...session.request, scope: 'all' };
+    // Every link so far failed and the viewer said to go on: what comes next
+    // starts by itself, as it would have if the search had not paused.
+    const playNext = widen === 'more' && session.phase === 'error' && session.persistent;
     if (session.phase === 'error') {
       session.phase = 'searching';
       session.error = undefined;
       session.started = false;
     }
     await this.discover(session, {
-      autoStartWhenDone: false,
+      autoStartWhenDone: playNext,
+      automatic: playNext,
       bypassCache: true,
       continuation: widen === true ? 'auto' : widen || undefined,
     });
@@ -1033,7 +1073,7 @@ export class PlaybackSessionManager {
     if (!session) return null;
     if (session.searchDone) return this.snapshot(session);
 
-    this.pauseDiscovery(session);
+    this.pauseDiscovery(session, 'cancelled');
     session.searchCancelled = true;
     if (session.phase === 'searching' && this.nextCandidates(session).length === 0) {
       session.phase = 'error';
@@ -1043,11 +1083,15 @@ export class PlaybackSessionManager {
     return this.snapshot(session);
   }
 
-  private pauseDiscovery(session: Session): void {
+  private pauseDiscovery(session: Session, stoppedBy: 'playing' | 'cancelled'): void {
     session.discovery?.abort();
     session.searchDone = true;
     session.retryingElsewhere = false;
-    session.walk = undefined;
+    // It had enough and was only waiting for the last ones: that is what it says.
+    const why = stoppedBy === 'playing' && session.goal?.finishing !== undefined ? 'enough' : stoppedBy;
+    session.goal = undefined;
+    // Without a count (one provider was asked) there is nothing to resume from.
+    session.walk = session.coverage && { stoppedBy: why, asked: session.searched, ...session.coverage };
     session.canWiden = true;
   }
 
@@ -1227,8 +1271,10 @@ export class PlaybackSessionManager {
     }
 
     session.recoveries++;
+    // A paused search is resumed where it was, for as many links again.
+    const paused = session.walk?.stoppedBy === 'enough' || session.walk?.stoppedBy === 'playing';
     session.request = { ...session.request, scope: 'all' };
-    await this.discover(session, { autoStartWhenDone: true, automatic: true, bypassCache: true, continuation: 'auto' });
+    await this.discover(session, { autoStartWhenDone: true, automatic: true, bypassCache: true, continuation: paused ? 'more' : 'auto' });
     return true;
   }
 
@@ -1248,7 +1294,7 @@ export class PlaybackSessionManager {
       this.content.getCache().write(mediaUrl, [source], season, episode);
       // Other providers need not be asked any more. The one site this title was
       // opened from is let finish: its other links are what the list offers.
-      if (session.automatic && session.totalIndexers > 1) this.pauseDiscovery(session);
+      if (session.automatic && session.totalIndexers > 1) this.pauseDiscovery(session, 'playing');
     }
     this.content.getCache().recordSuccess(mediaUrl, infoHash, season, episode);
     this.content.confirmPlayback(source, session.startedAt ? Date.now() - session.startedAt : 0);

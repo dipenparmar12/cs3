@@ -11,12 +11,14 @@ import {
   type MpvAudioChannels,
   type MpvAudioPassthrough,
   type MpvDeinterlaceMode,
+  type MpvDrawingMode,
   type MpvHdrMode,
   type MpvHwdecMode,
   type MpvReplayGainMode,
   type PictureAndSoundSettings,
 } from '../../src/types/mpv.ts';
 
+const DRAWING_MODES: readonly MpvDrawingMode[] = ['auto', 'light', 'best'];
 const HDR_MODES: readonly MpvHdrMode[] = ['auto', 'tonemap', 'passthrough'];
 const HWDEC_MODES: readonly MpvHwdecMode[] = ['auto-safe', 'auto-copy-safe', 'no'];
 const CHANNEL_MODES: readonly MpvAudioChannels[] = ['auto-safe', 'stereo'];
@@ -33,6 +35,7 @@ function pick<T extends string>(value: unknown, allowed: readonly T[], fallback:
 export function normalizePictureAndSound(raw: unknown): PictureAndSoundSettings {
   const input = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
+    drawing: pick(input.drawing, DRAWING_MODES, DEFAULT_PICTURE_AND_SOUND.drawing),
     hdrMode: pick(input.hdrMode, HDR_MODES, DEFAULT_PICTURE_AND_SOUND.hdrMode),
     hwdec: pick(input.hwdec, HWDEC_MODES, DEFAULT_PICTURE_AND_SOUND.hwdec),
     audioChannels: pick(input.audioChannels, CHANNEL_MODES, DEFAULT_PICTURE_AND_SOUND.audioChannels),
@@ -45,6 +48,22 @@ export function normalizePictureAndSound(raw: unknown): PictureAndSoundSettings 
     replayGain: pick(input.replayGain, REPLAYGAIN_MODES, DEFAULT_PICTURE_AND_SOUND.replayGain),
   };
 }
+
+/**
+ * mpv's own `fast` profile, spelled out because the values have to be put back
+ * too. Drawing 4K this way took a fifth of the work (`smoothPlayback.ts`); on a
+ * screen as large as the film only HDR brightness is judged less closely.
+ */
+export const LIGHT_DRAWING: ReadonlyArray<readonly [string, string]> = [
+  ['scale', 'bilinear'],
+  ['dscale', 'bilinear'],
+  ['dither', 'no'],
+  ['correct-downscaling', 'no'],
+  ['linear-downscaling', 'no'],
+  ['sigmoid-upscaling', 'no'],
+  ['hdr-compute-peak', 'no'],
+  ['allow-delayed-peak-detect', 'yes'],
+];
 
 function spdifList(mode: MpvAudioPassthrough): string {
   if (mode === 'hd') return 'ac3,eac3,dts,dts-hd,truehd';
@@ -61,17 +80,18 @@ function colorspaceHint(mode: MpvHdrMode): 'auto' | 'no' | 'yes' {
 export function pictureAndSoundArgs(
   settings: PictureAndSoundSettings,
   platform: NodeJS.Platform,
-  videoOutput: string
+  videoOutput: string,
+  light = settings.drawing === 'light'
 ): string[] {
   const args = [
     `--hwdec=${settings.hwdec}`,
     `--deinterlace=${settings.deinterlace}`,
-    '--video-rotate=auto',
     '--embeddedfonts=yes',
-    '--gapless-audio=yes',
+    '--gapless-audio=yes', '--audio-fallback-to-null=yes',
     '--audio-normalize-downmix=yes',
     `--audio-channels=${settings.audioChannels}`,
     `--replaygain=${settings.replayGain}`,
+    ...(light ? LIGHT_DRAWING.map(([name, value]) => `--${name}=${value}`) : []),
   ];
 
   // `target-colorspace-hint` and `libplacebo` tone-mapping belong to `gpu-next`.

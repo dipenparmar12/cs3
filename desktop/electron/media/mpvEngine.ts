@@ -14,10 +14,13 @@ import {
   type PictureAndSoundSettings,
 } from '../../src/types/mpv.ts';
 import { AspectRatioMode } from '../../src/types/player.ts';
+import { optionName, refusedOption } from './mpvOptions.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { COALESCE_MS, isSignificantChange } from './mpvEmitPolicy.ts';
+import { DropWatch } from './smoothPlayback.ts';
 import {
+  LIGHT_DRAWING,
   normalizePictureAndSound,
   pictureAndSoundArgs,
   pictureAndSoundProperties,
@@ -93,6 +96,7 @@ const OBSERVED = [
   'audio-codec-name',
   'hwdec-current',
   'estimated-vf-fps',
+  'container-fps',
   'frame-drop-count',
   'media-title',
   'chapter-list',
@@ -219,6 +223,21 @@ export const NATIVE_APP_ACTIONS: Record<string, NativeAppAction> = {
  */
 const VIDEO_OUTPUTS = ['gpu-next', 'gpu', 'direct3d'] as const;
 
+/** How often dropped frames are looked at. */
+const DROP_CHECK_MS = 500;
+
+/** The parts of the viewer's subtitle style mpv takes at launch, and the type each must have. */
+const SUBTITLE_LAUNCH_OPTIONS = [
+  ['sub-font-size', 'number'],
+  ['sub-color', 'string'],
+  ['sub-border-size', 'number'],
+  ['sub-shadow-offset', 'number'],
+  ['sub-back-color', 'string'],
+  ['sub-pos', 'number'],
+  ['sub-bold', 'boolean'],
+  ['sub-ass-override', 'string'],
+] as const;
+
 interface Pending {
   resolve: (value: MpvCommandResult) => void;
   timer: NodeJS.Timeout;
@@ -231,6 +250,8 @@ export interface MpvEngineDeps {
   getSubtitleStyle?: () => Record<string, unknown>;
   /** Current or default Picture & Sound profile (HDR, hwdec, passthrough, deinterlace). */
   getPictureAndSound?: () => PictureAndSoundSettings;
+  /** Whether light drawing is what made films smooth on this computer, remembered between runs. */
+  lightDrawing?: { get(): boolean; set(needed: boolean): void };
   /** Snapshots are pushed here; `main.ts` forwards them to the renderer. */
   onUpdate: (snapshot: MpvSnapshot) => void;
   /**
@@ -282,6 +303,34 @@ export class MpvEngine {
   private lastLoggedState: MpvSnapshot['state'] | null = null;
   private lastError: string | null = null;
   private startedAt = 0;
+  /**
+   * Tracks handed over before mpv has the file open, sent once it has.
+   *
+   * mpv answers `success` to a `sub-add` or `audio-add` that arrives while the
+   * file is still opening and then drops the track with the old file's, so a
+   * chosen subtitle was missing from about half the films (measured 2026-12-25,
+   * mpv 0.41, local file).
+   */
+  private fileLoaded = false;
+  private waitingTracks: Array<{ command: unknown[]; resolve: (result: MpvCommandResult) => void }> = [];
+
+  /** Frames dropped while playing, and what was done about them. */
+  private readonly drops = new DropWatch();
+  private dropTimer: NodeJS.Timeout | null = null;
+  private lightened = false;
+  private fallingBehind = false;
+
+  /** While the outputs and options are being tried, one that fails is not news. */
+  private launching = false;
+  /**
+   * Options this mpv refused to parse, left out of later starts.
+   *
+   * mpv exits on the first argument it does not know, and which it knows moves
+   * between releases: Windows downloads the newest, Linux has the
+   * distribution's. An option that only improves the picture must not decide
+   * whether there is one. Forgotten when another mpv is installed.
+   */
+  private refusedOptions = new Set<string>();
 
   /**
    * The last snapshot actually handed to {@link MpvEngineDeps.onUpdate}, and the
@@ -337,6 +386,7 @@ export class MpvEngine {
       this.cachedPath = found;
       this.cachedVersion = null;
       this.hardwareDecoders = null;
+      this.refusedOptions.clear();
     }
     return found;
   }
@@ -485,6 +535,9 @@ export class MpvEngine {
           : undefined,
     });
 
+    this.dropWaitingTracks();
+    this.fileLoaded = false;
+    this.fallingBehind = false;
     const result = await this.command([
       'loadfile',
       request.url,
@@ -497,17 +550,10 @@ export class MpvEngine {
       return result;
     }
 
-    if (request.externalAudioTracks && request.externalAudioTracks.length > 0) {
-      for (const [index, ext] of request.externalAudioTracks.entries()) {
-        if (!ext?.url) continue;
-        await this.command([
-          'audio-add',
-          ext.url,
-          index === 0 ? 'select' : 'auto',
-          ext.title ?? `Audio ${index + 1}`,
-          ext.language ?? '',
-        ]);
-      }
+    for (const [index, track] of (request.externalAudioTracks ?? []).entries()) {
+      if (!track.url) continue;
+      const mode = index === 0 ? 'select' : 'auto';
+      void this.attachTrack(['audio-add', track.url, mode, track.title ?? `Audio ${index + 1}`, track.language ?? '']);
     }
 
     this.emit();
@@ -571,28 +617,27 @@ export class MpvEngine {
   private async launch(binary: string, request: MpvOpenRequest): Promise<MpvCommandResult> {
     let lastError = 'The native engine could not be started.';
 
-    for (const output of VIDEO_OUTPUTS) {
-      const attempt = await this.launchWith(binary, request, output);
-      if (attempt.ok) {
-        this.videoOutput = output;
-        return attempt;
+    this.launching = true;
+    try {
+      for (const output of VIDEO_OUTPUTS) {
+        let attempt = await this.launchWith(binary, request, output);
+        while (!attempt.ok && this.leaveOutRefusedOption(attempt.error)) {
+          this.discardFailedStart();
+          attempt = await this.launchWith(binary, request, output);
+        }
+        if (attempt.ok) {
+          this.videoOutput = output;
+          // What an earlier attempt said on its way out is not about this one.
+          this.lastError = null;
+          this.dropTimer = setInterval(() => this.checkSmoothness(), DROP_CHECK_MS);
+          this.dropTimer.unref();
+          return attempt;
+        }
+        lastError = attempt.error ?? lastError;
+        this.discardFailedStart();
       }
-      lastError = attempt.error ?? lastError;
-      /**
-       * Kill before tearing down, or the failed attempt leaks.
-       *
-       * `teardown` only drops our references. A process that started but never
-       * opened its control channel is still running — with a window, holding a
-       * GPU context — and walking the video-output list would leave one behind
-       * per attempt, three per failed launch, invisible until someone looks at
-       * the task list.
-       */
-      try {
-        this.process?.kill();
-      } catch {
-        /* already gone */
-      }
-      this.teardown();
+    } finally {
+      this.launching = false;
     }
 
     this.deps.diagnostics?.record({
@@ -604,6 +649,40 @@ export class MpvEngine {
       detail: lastError,
     });
     return { ok: false, error: lastError };
+  }
+
+  /**
+   * Kills before tearing down, or the failed attempt leaks.
+   *
+   * `teardown` only drops our references. A process that started but never
+   * opened its control channel is still running — with a window, holding a
+   * GPU context — and walking the video-output list would leave one behind
+   * per attempt, invisible until someone looks at the task list.
+   */
+  private discardFailedStart(): void {
+    try {
+      this.process?.kill();
+    } catch {
+      /* already gone */
+    }
+    this.teardown();
+    this.lastError = null;
+  }
+
+  /** Whether mpv exited over an option the film can do without; if so it is left out from now on. */
+  private leaveOutRefusedOption(error: string | undefined): boolean {
+    const name = refusedOption(error);
+    if (!name || this.refusedOptions.has(name)) return false;
+    const optional = [...this.optionalArgs(), ...this.subtitleArgs()].some((arg) => optionName(arg) === name);
+    if (!optional) return false;
+    this.refusedOptions.add(name);
+    log.warn('option_left_out', { option: name, version: this.cachedVersion ?? undefined });
+    return true;
+  }
+
+  /** Picture and sound options: each improves playback, none is needed for it. */
+  private optionalArgs(videoOutput = this.videoOutput): string[] {
+    return pictureAndSoundArgs(this.effectivePictureAndSound(), process.platform, videoOutput, this.drawsLight());
   }
 
   private async launchWith(
@@ -636,8 +715,15 @@ export class MpvEngine {
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => this.readStderr(chunk));
 
+    // `close`, not `exit`: the reason is still in the pipe when `exit` fires.
+    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+
     child.on('exit', (code) => {
       if (this.process !== child) return;
+      if (this.launching) {
+        this.teardown();
+        return;
+      }
       const wasPlaying = this.state === 'playing' || this.state === 'paused';
       this.teardown();
       if (wasPlaying && code === 0) {
@@ -648,9 +734,14 @@ export class MpvEngine {
       }
     });
 
-    child.on('error', (error) => this.fail(error.message));
+    child.on('error', (error) => {
+      if (!this.launching) return this.fail(error.message);
+      this.lastError = error.message;
+      if (this.process === child) this.teardown();
+    });
 
     if (!(await this.connect(ipcPath))) {
+      if (!this.process) await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 500))]);
       return {
         ok: false,
         error: this.lastError ?? 'The native engine did not open its control channel.',
@@ -732,7 +823,7 @@ export class MpvEngine {
       '--ytdl=no',
       '--load-scripts=no',
       `--vo=${videoOutput}`,
-      ...pictureAndSoundArgs(this.effectivePictureAndSound(), process.platform, videoOutput),
+      ...this.optionalArgs(videoOutput),
       /**
        * A network stream is not a local file: with no demuxer cache mpv re-reads
        * over HTTP on every seek and stutters on any jitter.
@@ -768,33 +859,7 @@ export class MpvEngine {
       `--title=${request.title || 'CloudStream'}`,
     ];
 
-    const subProps = this.currentSubtitleProperties ?? this.deps.getSubtitleStyle?.() ?? null;
-    if (subProps) {
-      if (typeof subProps['sub-font-size'] === 'number') {
-        args.push(`--sub-font-size=${subProps['sub-font-size']}`);
-      }
-      if (typeof subProps['sub-color'] === 'string') {
-        args.push(`--sub-color=${subProps['sub-color']}`);
-      }
-      if (typeof subProps['sub-border-size'] === 'number') {
-        args.push(`--sub-border-size=${subProps['sub-border-size']}`);
-      }
-      if (typeof subProps['sub-shadow-offset'] === 'number') {
-        args.push(`--sub-shadow-offset=${subProps['sub-shadow-offset']}`);
-      }
-      if (typeof subProps['sub-back-color'] === 'string') {
-        args.push(`--sub-back-color=${subProps['sub-back-color']}`);
-      }
-      if (typeof subProps['sub-pos'] === 'number') {
-        args.push(`--sub-pos=${subProps['sub-pos']}`);
-      }
-      if (typeof subProps['sub-bold'] === 'boolean') {
-        args.push(`--sub-bold=${subProps['sub-bold'] ? 'yes' : 'no'}`);
-      }
-      if (typeof subProps['sub-ass-override'] === 'string') {
-        args.push(`--sub-ass-override=${subProps['sub-ass-override']}`);
-      }
-    }
+    args.push(...this.subtitleArgs());
 
     if (process.platform === 'win32') args.push('--gpu-context=d3d11');
 
@@ -832,7 +897,16 @@ export class MpvEngine {
      */
     args.push(`--volume-max=${MAX_VOLUME}`);
 
-    return args;
+    return args.filter((arg) => !this.refusedOptions.has(optionName(arg)));
+  }
+
+  private subtitleArgs(): string[] {
+    const style = this.currentSubtitleProperties ?? this.deps.getSubtitleStyle?.() ?? {};
+    return SUBTITLE_LAUNCH_OPTIONS.flatMap(([name, type]) => {
+      const value = style[name];
+      if (typeof value !== type) return [];
+      return [`--${name}=${typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value)}`];
+    });
   }
 
   private ipcPath(): string {
@@ -911,6 +985,74 @@ export class MpvEngine {
     await Promise.all(
       OBSERVED.map((name, index) => this.command(['observe_property', index + 1, name]))
     );
+  }
+
+  private drawsLight(): boolean {
+    const { drawing } = this.effectivePictureAndSound();
+    return drawing === 'light' || (drawing === 'auto' && (this.lightened || Boolean(this.deps.lightDrawing?.get())));
+  }
+
+  /**
+   * Draws with less work once this computer falls behind, and remembers it when
+   * that is what helped. Not remembered when it did not: a film too heavy to
+   * decode, or a busy minute, says nothing about the graphics chip.
+   */
+  private checkSmoothness(): void {
+    const verdict = this.drops.sample({
+      now: Date.now(),
+      playing: this.state === 'playing',
+      dropped: this.numberProperty('frame-drop-count'),
+      fps: this.numberProperty('container-fps') * (this.audio.speed || 1),
+    });
+    if (!verdict) return;
+    const automatic = this.effectivePictureAndSound().drawing === 'auto';
+    if (verdict === 'falling-behind' && (this.drawsLight() || !automatic)) {
+      if (this.fallingBehind) return;
+      this.fallingBehind = true;
+      this.emit();
+    } else if (verdict === 'falling-behind') {
+      this.lightened = true;
+      this.drops.restart(Date.now());
+      log.info('drawing_lightened', { droppedFrames: this.numberProperty('frame-drop-count'), url: this.currentUrl });
+      void this.applyDrawing(true);
+    } else if (automatic && this.lightened && !this.deps.lightDrawing?.get()) {
+      this.deps.lightDrawing?.set(true);
+    }
+  }
+
+  private async applyDrawing(light: boolean): Promise<void> {
+    for (const [name, value] of LIGHT_DRAWING) {
+      // This mpv's own default rather than one written here: they change between releases.
+      const usual = light ? null : await this.command(['get_property', `option-info/${name}/default-value`]);
+      if (usual && !usual.ok) continue;
+      await this.command(['set_property', name, usual ? usual.data : value]);
+    }
+  }
+
+  /** Attaches a track now, or as soon as the file is open. */
+  private attachTrack(command: unknown[]): Promise<MpvCommandResult> {
+    if (this.fileLoaded) return this.command(command);
+    return new Promise((resolve) => this.waitingTracks.push({ command, resolve }));
+  }
+
+  private dropWaitingTracks(): void {
+    for (const { resolve } of this.waitingTracks.splice(0)) {
+      resolve({ ok: false, error: 'The file closed before the track was added.' });
+    }
+  }
+
+  /**
+   * {@link attachTrack} after the lifecycle operations queued before it, without
+   * holding the queue while the file opens: a stop must never wait for a slow
+   * link.
+   */
+  private async attachInTurn(command: unknown[]): Promise<MpvCommandResult> {
+    const { sent } = await this.serialize(async () => ({
+      sent: this.process
+        ? this.attachTrack(command)
+        : Promise.resolve<MpvCommandResult>({ ok: false, error: 'The native engine is not running.' }),
+    }));
+    return sent;
   }
 
   // --- IPC -----------------------------------------------------------------
@@ -1019,12 +1161,15 @@ export class MpvEngine {
         break;
       }
       case 'file-loaded': {
+        this.fileLoaded = true;
+        for (const { command, resolve } of this.waitingTracks.splice(0)) void this.command(command).then(resolve);
         this.deriveState();
         void this.applyStoredSubtitleStyle();
         this.emit();
         break;
       }
       case 'playback-restart': {
+        this.drops.restart(Date.now());
         // Fires after every seek as well as initial load: do not re-send the 8
         // subtitle style commands per seek, preserve paused state via deriveState(),
         // and deliver immediately so the UI sees the landed position without waiting
@@ -1045,6 +1190,7 @@ export class MpvEngine {
             typeof frame.file_error === 'string'
               ? frame.file_error
               : this.lastError ?? 'the stream could not be read';
+          this.dropWaitingTracks();
           this.fail(`The native engine could not play this source: ${detail}.`);
         } else if (reason === 'eof') {
           this.state = 'ended';
@@ -1272,6 +1418,7 @@ export class MpvEngine {
       hardwareDecoder: (this.properties.get('hwdec-current') as string | undefined) ?? 'no',
       frameRate: this.numberProperty('estimated-vf-fps'),
       droppedFrames: this.numberProperty('frame-drop-count'),
+      ...(this.fallingBehind ? { fallingBehind: true } : {}),
 
       videoTracks: video,
       selectedVideoId:
@@ -1508,14 +1655,18 @@ export class MpvEngine {
     language?: string,
     select = true
   ): Promise<MpvCommandResult> {
-    return this.serialize(async () =>
-      this.command(['audio-add', url, select ? 'select' : 'auto', title ?? 'Audio', language ?? ''])
-    );
+    return this.attachInTurn(['audio-add', url, select ? 'select' : 'auto', title ?? 'Audio', language ?? '']);
   }
 
   /** Updates HDR, hardware decoding, deinterlacing, channels, passthrough and ReplayGain live. */
   public async setPictureAndSound(settings: PictureAndSoundSettings): Promise<MpvCommandResult> {
     const normalized = normalizePictureAndSound(settings);
+    const before = this.drawsLight();
+    if (normalized.drawing !== this.effectivePictureAndSound().drawing) {
+      // Choosing again is asking again: what was learned before no longer decides.
+      this.lightened = false;
+      this.deps.lightDrawing?.set(false);
+    }
     this.currentPictureAndSound = normalized;
     if (!this.socket || this.socket.destroyed) {
       return { ok: true };
@@ -1523,6 +1674,7 @@ export class MpvEngine {
     for (const [name, value] of pictureAndSoundProperties(normalized, process.platform, this.videoOutput)) {
       await this.command(['set_property', name, value]);
     }
+    if (this.drawsLight() !== before) await this.applyDrawing(this.drawsLight());
     return { ok: true };
   }
 
@@ -1534,14 +1686,10 @@ export class MpvEngine {
    * nothing when clicked.
    */
   /** Behind any stop or open already asked for: it was chosen for that film, not the one before. */
-  public addSubtitle(url: string, title?: string, language?: string, select = true): Promise<MpvCommandResult> {
-    return this.serialize(async () => {
-      const res = await this.command(['sub-add', url, select ? 'select' : 'auto', title ?? 'Subtitles', language ?? '']);
-      if (res.ok) {
-        void this.applyStoredSubtitleStyle();
-      }
-      return res;
-    });
+  public async addSubtitle(url: string, title?: string, language?: string, select = true): Promise<MpvCommandResult> {
+    const added = await this.attachInTurn(['sub-add', url, select ? 'select' : 'auto', title ?? 'Subtitles', language ?? '']);
+    if (added.ok) void this.applyStoredSubtitleStyle();
+    return added;
   }
 
   public setSubtitleDelay(seconds: number): Promise<MpvCommandResult> {
@@ -1684,6 +1832,10 @@ export class MpvEngine {
       pending.resolve({ ok: false, error: 'The native engine stopped.' });
     }
     this.pending.clear();
+    this.dropWaitingTracks();
+    this.fileLoaded = false;
+    if (this.dropTimer) clearInterval(this.dropTimer);
+    this.dropTimer = null;
 
     try {
       this.socket?.destroy();

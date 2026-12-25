@@ -1276,6 +1276,8 @@ export class DownloadService {
             mediaUrl: task.mediaUrl,
             season: task.seasonNumber,
             episode: task.episodeNumber,
+            // Only the release on disk will do, however many other links there are.
+            pauseAfter: 0,
           },
           undefined,
           { bypassCache: true }
