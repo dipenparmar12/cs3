@@ -96,6 +96,7 @@ const ROWS = [
   film('av1 10-bit mkv', 'mkv', '-c:v', 'libsvtav1', '-preset', '12', '-pix_fmt', 'yuv420p10le', ...AAC),
   film('vp9 opus webm', 'webm', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-c:a', 'libopus'),
   film('vp9 10-bit webm', 'webm', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-pix_fmt', 'yuv420p10le', '-c:a', 'libopus'),
+  film('vp8 aac mkv', 'mkv', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', ...AAC),
   film('vp8 vorbis webm', 'webm', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-c:a', 'libvorbis'),
   film('vvc h266', 'mp4', '-c:v', 'libvvenc', '-preset', 'faster', '-pix_fmt', 'yuv420p10le', '-t', '4', ...AAC),
   film('prores mov', 'mov', '-c:v', 'prores_ks', '-c:a', 'pcm_s16le'),

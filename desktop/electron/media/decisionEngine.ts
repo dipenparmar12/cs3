@@ -856,7 +856,13 @@ function decideBrowserStrategy(
       audioIndex >= 0 &&
       audioIndex !== defaultAudioIndex &&
       containerPlayable);
-  if (elementCannotPick && videoPlayable && metadata.video) {
+  /*
+   * A copy is written as MP4, and FFmpeg has no MP4 tag for VP8: it exits
+   * without writing a byte (measured 2026-12-25). A WebM with a second language,
+   * or an MKV of VP8 and AAC, therefore needs its picture re-encoded.
+   */
+  const videoCopyable = videoPlayable && video?.codec !== 'vp8';
+  if (elementCannotPick && videoCopyable && metadata.video) {
     return {
       directPlayable: false,
       strategy: audioPlayable ? 'REMUX_CONTAINER' : 'AUDIO_TRANSCODE',
@@ -893,7 +899,7 @@ function decideBrowserStrategy(
     };
   }
 
-  if (containerPlayable && videoPlayable && audioPlayable) {
+  if (containerPlayable && videoPlayable && audioPlayable && !(elementCannotPick && video)) {
     return {
       directPlayable: true,
       strategy: 'DIRECT',
@@ -925,6 +931,7 @@ function decideBrowserStrategy(
 
   const reasons: string[] = [];
   if (!containerPlayable) reasons.push(`${metadata.formatName} cannot be demuxed by the browser`);
+  if (videoPlayable && !videoCopyable) reasons.push('VP8 cannot be repackaged as MP4');
   if (!videoPlayable && video) {
     reasons.push(
       `${video.codec.toUpperCase()}${
@@ -942,7 +949,7 @@ function decideBrowserStrategy(
 
   // Only the wrapper is wrong. Both streams copied — the cheap case, and by
   // PRD-38's count the most common one across the whole provider corpus.
-  if (videoPlayable && audioPlayable) {
+  if (videoCopyable && audioPlayable) {
     return {
       directPlayable: false,
       strategy: 'REMUX_CONTAINER',
@@ -958,7 +965,7 @@ function decideBrowserStrategy(
     };
   }
 
-  if (videoPlayable && !audioPlayable) {
+  if (videoCopyable && !audioPlayable) {
     return {
       directPlayable: false,
       strategy: 'AUDIO_TRANSCODE',

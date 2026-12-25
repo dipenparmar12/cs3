@@ -18,6 +18,19 @@ export function refusedInProbe(error: string | null | undefined): ProbeFailure |
   const status = /^http:\/\/127\.0\.0\.1\S*: Server returned (40[0134])\b/.exec(error ?? '')?.[1];
   return status ? refusedLink(Number(status)) : null;
 }
+
+/**
+ * No answer at all. For the app's own torrent server that is not a lost link:
+ * it sends nothing until the first piece lands, which on a slow swarm takes
+ * longer than ffprobe and this question together. Called dead, such a torrent
+ * was skipped while its peers were sending. `player/torrentStall.ts` decides
+ * when a swarm is given up on.
+ */
+export function unansweredSource(url: string, reason: string): ProbeFailure {
+  return /^http:\/\/127\.0\.0\.1(?::\d+)?\/webtorrent\//.test(url)
+    ? { dead: false, reason: 'This torrent has not sent any data yet. It starts by itself once the first part arrives.' }
+    : { dead: true, reason: `The source could not be reached: ${reason}` };
+}
 import { classifyNonMedia, nonMediaReason } from './nonMediaResponse.ts';
 
 /** Only the active probe holds the body. Playback rechecks the manifest on every load. */
