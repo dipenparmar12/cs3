@@ -7,7 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-25
 - `13:30` **fix(sources)** : a link's quality comes from its name, not from the library's number for "unknown" (400), which put `400p` on 1080p links in the list, the filters and the player. Once a link plays, its real picture and size replace the claim. `1080p?` and `–` when it is not certain. [Spec](./roadmap/2026-12-25-source-quality-and-panel.md)
-- `13:30` **feat(player)** : the sources panel is one flat list: provider headers that belong to it and fold in place, no sideways scroll, a quality and size column, full names, and one line for the search with Resume. "Expand all" works on lists of more than 30.
+- `13:30` **feat(player)** : the sources panel is one flat list: provider headers that belong to it and fold in place, no sideways scroll, blue quality and size in a column, full names, and one line for the search with Resume. **O** opens and closes it, and the arrows and Enter work in it. "Expand all" works on lists of more than 30.
 - `13:30` **fix(ui)** : menus opened over the picture stay dark in the light theme.
 - `13:17` **feat(live)** : the **Recent** row of Live TV & radio can be emptied: ✕ on a card takes that channel off it, **⋯ → Clear the row** takes all of them. History keeps every event, and playing a channel again brings it back, as on Continue watching. One channel played over and over no longer pushes the others off the row.
 - `13:09` **feat(player)** : on Windows, Settings → Playback → **Where it plays** opens the high-performance player in its own window every time, for a second screen. Inside CloudStream stays the default; the button in the player still decides for one film (from `claude/refine`, August).
