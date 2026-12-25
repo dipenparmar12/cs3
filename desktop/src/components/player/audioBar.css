@@ -1,0 +1,58 @@
+/* The sound-only player: a flex child under the screen, so the content above gives it room. */
+.audio-bar-host { flex-shrink: 0; }
+
+.audio-bar {
+  container-type: inline-size;
+  margin: 0 1rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-subtle, var(--border-color));
+  border-radius: var(--radius-md);
+  background: var(--popover-solid);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-main);
+  outline: none;
+}
+.audio-bar:focus-visible { box-shadow: var(--control-focus-ring); }
+
+.audio-bar__row { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.audio-bar__logo {
+  display: grid; place-items: center; flex: none;
+  width: 44px; height: 44px; overflow: hidden;
+  border-radius: 8px; background: var(--bg-input); color: var(--text-subtle);
+}
+.audio-bar__logo img { width: 100%; height: 100%; object-fit: contain; }
+.audio-bar__words { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
+.audio-bar__title, .audio-bar__detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-bar__title { font-size: 0.9rem; font-weight: 600; }
+.audio-bar__detail { font-size: 0.76rem; color: var(--text-subtle); }
+.audio-bar__detail--error { color: var(--status-error); }
+.audio-bar__live {
+  flex: none; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--status-error);
+}
+.audio-bar__live::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px;
+  border-radius: 50%; background: currentColor; vertical-align: 1px;
+}
+.audio-bar__transport, .audio-bar__volume { display: flex; align-items: center; gap: 0.2rem; flex: none; }
+.audio-bar__play { border-radius: 50%; }
+.audio-bar__heart--on { color: var(--accent-light); }
+.audio-bar__heart--on svg { fill: currentColor; }
+.audio-bar__volume input { width: 90px; accent-color: var(--accent-primary); }
+
+.audio-bar__timeline {
+  display: flex; align-items: center; gap: 0.6rem; margin-top: 0.35rem;
+  font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--text-subtle);
+}
+.audio-bar__timeline input { flex: 1; min-width: 0; accent-color: var(--accent-primary); }
+
+/* A narrow window keeps the logo, the name, pause and close. */
+@container (max-width: 620px) {
+  .audio-bar__volume input { display: none; }
+}
+@container (max-width: 480px) {
+  .audio-bar__volume, .audio-bar__heart, .audio-bar__step, .audio-bar__live { display: none; }
+}
+
+/* Windows parked in the bottom corner sit above the bar, not over it. */
+.app-container:has(.audio-bar) :is(.ui-tray, .ui-tray-pill, .scroll-to-top) { margin-bottom: 92px; }

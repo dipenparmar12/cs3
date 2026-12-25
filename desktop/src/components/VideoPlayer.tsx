@@ -97,6 +97,9 @@ import { canonicalKey } from '../../electron/cs3/libraryStore';
 import { UpNextCard } from './player/UpNextCard';
 import { useTimelinePreview } from './player/useTimelinePreview';
 import { useMiniFrame } from './player/useMiniFrame';
+import { AudioBar } from './player/AudioBar';
+import { listensOnly } from './player/audioPresentation';
+import { isRadioAddress } from '../types/live';
 import {
   useFloatingPlayer,
   type BackgroundPlayback,
@@ -243,6 +246,12 @@ interface VideoPlayerProps {
   mini?: boolean;
   /** The title's poster while there is no progress record to carry one. */
   posterUrl?: string;
+  /** A station was asked for: it opens in the audio bar, before anything is read. */
+  expectsSound?: boolean;
+  /** Whether this player is the audio bar, which covers nothing of the app. */
+  onListeningChange?: (listening: boolean) => void;
+  /** Where the audio bar is drawn: under the screen, inside the content area. */
+  barHost?: HTMLElement | null;
   /** Shrinks the player without ending the session. */
   onMinimize?: () => void;
   /** Returns the mini player to full size. */
@@ -458,6 +467,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences, onPlaySaved,
   hidden = false, mini = false, onMinimize, onExpand, onHideForFloating, showAspectRatioControl,
   showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail, posterUrl,
+  expectsSound = false, onListeningChange, barHost,
 }) => {
   /**
    * Whether the viewer has asked to see how the app is built.
@@ -1701,6 +1711,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const preparedRef = useRef<PlaybackStreamResponse | null>(null);
   /** What the engine decided, for the track list, the messages and the report. */
   const capability: SourceCapabilityModel | null = prepared?.capability ?? null;
+  /** The stream the probe's answer in `prepared` is about. */
+  const preparedForRef = useRef('');
   /**
    * This stream is not going to the `<video>` element at all.
    *
@@ -1718,6 +1730,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const live = isLiveStream(streamLive, Boolean(progress?.isLive), capability?.metadata?.durationSeconds);
   liveRef.current = live;
+
+  // Heard rather than watched: the audio bar. Kept per title while nothing says otherwise.
+  const heard = useRef({ of: progress?.mediaUrl, listening: expectsSound });
+  if (heard.current.of !== progress?.mediaUrl) heard.current = { of: progress?.mediaUrl, listening: expectsSound };
+  const probed = streamUrl && preparedForRef.current === streamUrl ? capability : null;
+  heard.current.listening = listensOnly({
+    videoWidth: streamUrl && elementPicture?.of === streamUrl ? elementPicture.width : null,
+    metadata: probed?.metadata,
+    transport: probed?.transport,
+    was: heard.current.listening,
+  });
+  const listening = heard.current.listening;
+  useLayoutEffect(() => onListeningChange?.(listening), [listening, onListeningChange]);
+  useLayoutEffect(() => () => onListeningChange?.(false), [onListeningChange]);
   const rewind = live ? rewindable(liveWindow) : null;
   rewindRef.current = rewind;
   /** Where the timeline begins: a broadcast's oldest moment moves on. */
@@ -2993,7 +3019,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     video: videoRef,
     isNativeEngine,
     isPlaying,
-    inFront: !hidden,
+    inFront: listening || !hidden,
     pause: () => {
       if (isPlaying) togglePlayRaw();
     },
@@ -3205,7 +3231,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    */
   const floating = useFloatingPlayer({
     video: videoRef,
-    isFloating: mini || hidden,
+    isFloating: !listening && (mini || hidden),
     mode: floatingMode,
     backgroundPlayback,
     isNativeEngine,
@@ -3249,11 +3275,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // Mini, hidden or gone: give back the fullscreen this player took, and only that.
   useEffect(() => {
-    if ((mini || hidden) && fullscreenOwnedRef.current) {
+    if ((mini || hidden || listening) && fullscreenOwnedRef.current) {
       fullscreenOwnedRef.current = false;
       setWindowFullScreen(false);
     }
-  }, [mini, hidden]);
+  }, [mini, hidden, listening]);
   useEffect(
     () => () => {
       if (fullscreenOwnedRef.current) setWindowFullScreen(false);
@@ -3992,6 +4018,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         else if (startAt > 0) setResumeNotice(startAt);
       }
       setPlaybackOffset(startAt);
+      preparedForRef.current = streamUrl;
       setPrepared(startAt > 0 ? { ...response, playbackUrl: atTime(response.playbackUrl, startAt) } : response);
       if (!response.ok && response.error) setError(response.error);
 
@@ -4867,8 +4894,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isFloatingWindowOpen: floatingWindowOpen,
     isNativePipOpen: floating.isPip,
   });
-  const showMini = floatingPresentation === 'app';
-  const suppressPlayerOverlay = hidden || floatingPresentation === 'windows';
+  const showMini = !listening && floatingPresentation === 'app';
+  /** The player itself is not drawn; as the audio bar it is drawn elsewhere. */
+  const suppressPlayerOverlay = hidden || listening || floatingPresentation === 'windows';
   const overlayHost = useMpvOverlay(isNativeEngine && nativeEmbedded && !separateNative &&
     !suppressPlayerOverlay && !showMini);
   useEffect(onSeekLeave, [onSeekLeave, overlayHost, showMini, nativeStandalone, streamUrl]);
@@ -5053,11 +5081,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const settledStatus = useSettledPhase<'error' | 'busy'>(
     playerStatus?.settling ? 'error' : 'busy', 'busy', undefined, playerStatus?.label
   );
-  const miniState = !showMini
-    ? null
-    : playerStatus?.settling && settledStatus === 'busy'
-      ? settling(playerStatus)
-      : playerStatus;
+  const shownStatus = playerStatus?.settling && settledStatus === 'busy' ? settling(playerStatus) : playerStatus;
+  const miniState = showMini ? shownStatus : null;
   /** The state stands where the picture will be, so there is nothing to seek or pause. */
   const miniWaiting = Boolean(miniState && !miniState.overPicture);
 
@@ -5634,10 +5659,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, [suppressPlayerOverlay, overlayHost]);
 
   useEffect(() => {
-    if (!hidden && !mini) {
+    if (!hidden && !mini && !listening) {
       playerElement()?.focus({ preventScroll: true });
     }
-  }, [hidden, mini, overlayHost, playerElement]);
+  }, [hidden, mini, listening, overlayHost, playerElement]);
 
   // Close any open side-panel when the user clicks outside it on the player, and reveal controls.
   const handlePlayerPointerDown = useCallback(
@@ -5761,7 +5786,58 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )
     : content;
 
+  const listed = channels?.find((channel) => channel.url === progress?.mediaUrl);
+  const stationChannel = progress?.mediaUrl && isRadioAddress(progress.mediaUrl)
+    ? {
+        name: title,
+        url: progress.mediaUrl,
+        apiName: providerProvenance?.provider ?? '',
+        type: 'Live' as const,
+        posterUrl: progress.posterUrl ?? posterUrl,
+        country: '',
+        language: '',
+        categories: [],
+      }
+    : undefined;
+  const open = privacy.state === 'open';
+  const stepTo = (by: 1 | -1) => {
+    if (channelStep) return () => channelStep(by);
+    const episode = by < 0 ? previousEpisode : nextEpisode;
+    return episode && onSelectEpisode ? () => onSelectEpisode(episode) : undefined;
+  };
+  const seekable = live
+    ? rewind && { start: rewind.start, end: rewind.edge }
+    : duration > 0 && { start: 0, end: duration };
+  const audioBar = listening && barHost ? createPortal(
+    <AudioBar
+      title={open ? episodeTitle || title : 'Playing'}
+      posterUrl={open ? progress?.posterUrl ?? series?.posterUrl ?? posterUrl : undefined}
+      detail={open ? (episodeTitle ? title : listed?.language) || undefined : undefined}
+      channel={open ? listed ?? stationChannel : undefined}
+      status={shownStatus}
+      playing={isPlaying}
+      live={live}
+      timeline={seekable ? { ...seekable, at: currentTime, onSeek: (to) => seekTo(to, { mode: 'exact' }) } : null}
+      volume={volume}
+      muted={isMuted}
+      onVolume={(next) => {
+        setVolume(next);
+        if (next > 0 && isMuted) setIsMuted(false);
+      }}
+      onToggleMute={() => setIsMuted((muted) => !muted)}
+      onTogglePlay={togglePlay}
+      onPrevious={stepTo(-1)}
+      onNext={stepTo(1)}
+      onRetry={shownStatus?.tone === 'error' && shownStatus.needsViewer
+        ? sourceSession?.onRestart ?? restartStream
+        : undefined}
+      onClose={onBack}
+    />,
+    barHost,
+  ) : null;
+
   return (
+    <>
     <div
       ref={containerRef}
       data-aspect={aspect}
@@ -7818,5 +7894,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
       </>)}
     </div>
+    {audioBar}
+    </>
   );
 };
