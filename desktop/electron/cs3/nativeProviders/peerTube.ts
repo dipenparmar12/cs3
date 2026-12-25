@@ -211,6 +211,7 @@ export class PeerTubeProvider implements NativeProvider {
         url,
         referer: `https://${host}/`,
         quality: file.resolution?.id ?? 0,
+        sizeBytes: file.size,
         linkType: 'VIDEO',
       });
     }

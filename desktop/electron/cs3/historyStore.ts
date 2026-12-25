@@ -8,6 +8,7 @@ import type {
 } from '../../src/types/history';
 import { canonicalKey } from './libraryStore.ts';
 import { isPrivateSession } from './privacyMode.ts';
+import { keptResolution } from '../../src/utils/sourceQuality.ts';
 import { episodeTerms, matchesScreenQuery } from '../../src/utils/screenSearch.ts';
 
 const HISTORY_KEY = 'media_history_events_v1';
@@ -57,6 +58,7 @@ export class HistoryStore {
     const raw = this.datastore.getObject<HistoryEvent[]>(HISTORY_KEY, []);
     if (Array.isArray(raw)) {
       this.events = raw.filter((item) => item && typeof item.id === 'string' && item.title);
+      for (const { source } of this.events) if (source) source.resolution = keptResolution(source.resolution, source.sourceName);
     }
   }
 

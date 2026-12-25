@@ -1,5 +1,6 @@
 import type { TorrentResult } from '../types/torrent.ts';
-import { Resolution } from '../types/torrent.ts';
+import { resolveSourceSize } from './format.ts';
+import { resolutionOf } from './sourceQuality.ts';
 import { normaliseReleaseName } from './sourceIdentity.ts';
 
 export type KindFilterValue = 'all' | 'direct' | 'torrent';
@@ -37,39 +38,19 @@ export const DEFAULT_FILTER_STATE: SourceFilterState = {
   sortBy: 'score',
 };
 
-/**
- * Regex patterns for non-standard resolutions when `parsed.resolution` is missing or unknown.
- */
-const RES_REGEX_PATTERNS: Array<[RegExp, '4k' | '1440p' | '1080p' | '720p' | '480p']> = [
-  [/\b(?:2160p?|4k|uhd|3840x2160|2160)\b/i, '4k'],
-  [/\b(?:1440p?|2560x1440|qhd|1440)\b/i, '1440p'],
-  [/\b(?:1080[pi]?|1920x1080|fhd|fullhd|1080)\b/i, '1080p'],
-  [/\b(?:720p?|1280x720|hd|720)\b/i, '720p'],
-  [/\b(?:480[pi]?|576[pi]?|640x480|720x480|720x576|sd|480|360p?|240p?)\b/i, '480p'],
-];
-
-/**
- * Detects resolution category using parsed.resolution first, falling back to regex scanning on release title.
- */
+/** The step a row is filtered under: what the row itself shows (`sourceQuality.ts`). */
 export function detectResolutionCategory(source: TorrentResult): '4k' | '1440p' | '1080p' | '720p' | '480p' | 'unknown' {
-  const resNum = source.parsed?.resolution;
-  if (resNum === Resolution.UHD_4K) return '4k';
-  if (resNum === Resolution.QHD) return '1440p';
-  if (resNum === Resolution.FHD) return '1080p';
-  if (resNum === Resolution.HD) return '720p';
-  if (resNum === Resolution.SD || resNum === Resolution.LD) return '480p';
-
-  const title = (source.title || '').toLowerCase();
-  for (const [pattern, category] of RES_REGEX_PATTERNS) {
-    if (pattern.test(title)) return category;
-  }
-
-  return 'unknown';
+  const resolution = resolutionOf(source);
+  if (resolution >= 2160) return '4k';
+  if (resolution >= 1440) return '1440p';
+  if (resolution >= 1080) return '1080p';
+  if (resolution >= 720) return '720p';
+  return resolution > 0 ? '480p' : 'unknown';
 }
 
 export function matchesSize(source: TorrentResult, sizeFilter: SizeFilterValue): boolean {
   if (sizeFilter === 'all') return true;
-  const bytes = source.sizeBytes || 0;
+  const bytes = resolveSourceSize(source);
   if (bytes <= 0) return true; // Don't discard unknown sizes unless strict
 
   const gb = bytes / (1000 * 1000 * 1000);
@@ -151,11 +132,11 @@ export function matchesSearchText(source: TorrentResult, text: string): boolean 
 export function sortSources(sources: TorrentResult[], sortBy: SortOption): TorrentResult[] {
   return [...sources].sort((a, b) => {
     if (sortBy === 'seeders') return b.seeders - a.seeders;
-    if (sortBy === 'size_desc') return (b.sizeBytes || 0) - (a.sizeBytes || 0);
-    if (sortBy === 'size_asc') return (a.sizeBytes || 0) - (b.sizeBytes || 0);
+    if (sortBy === 'size_desc') return resolveSourceSize(b) - resolveSourceSize(a);
+    if (sortBy === 'size_asc') return (resolveSourceSize(a) || Infinity) - (resolveSourceSize(b) || Infinity) || 0;
     if (sortBy === 'res_desc') {
-      const resA = a.parsed?.resolution || 0;
-      const resB = b.parsed?.resolution || 0;
+      const resA = resolutionOf(a);
+      const resB = resolutionOf(b);
       if (resA !== resB) return resB - resA;
     }
     return (b.score || 0) - (a.score || 0);
@@ -437,7 +418,7 @@ const FIXED_OPTIONS: Record<Exclude<FacetDimension, 'source'>, Array<[string, st
     ['1440p', '1440p'],
     ['1080p', '1080p'],
     ['720p', '720p'],
-    ['480p', '480p / SD'],
+    ['480p', '480p and lower'],
   ],
   size: [
     ['under1gb', 'Under 1 GB'],

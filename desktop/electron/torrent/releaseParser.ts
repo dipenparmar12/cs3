@@ -1,5 +1,6 @@
+import { statedResolution } from '../../src/utils/sourceQuality.ts';
 import {
-  Resolution,
+  type Resolution,
   ReleaseSource,
   VideoCodec,
   type ParsedRelease,
@@ -43,15 +44,6 @@ const CODEC_PATTERNS: Array<[RegExp, VideoCodec]> = [
   [/\b(?:x[\s.]?264|h[\s.]?264|avc)\b/i, VideoCodec.H264],
   [/\b(?:xvid|divx)\b/i, VideoCodec.XviD],
   [/\bvp9\b/i, VideoCodec.VP9],
-];
-
-const RESOLUTION_PATTERNS: Array<[RegExp, Resolution]> = [
-  [/\b(?:2160p?|4k|uhd|3840x2160)\b/i, Resolution.UHD_4K],
-  [/\b(?:1440p?|2560x1440|qhd)\b/i, Resolution.QHD],
-  [/\b(?:1080[pi]?|1920x1080|fhd)\b/i, Resolution.FHD],
-  [/\b(?:720p?|1280x720)\b/i, Resolution.HD],
-  [/\b(?:480[pi]?|640x480|sd)\b/i, Resolution.SD],
-  [/\b(?:360p?|240p?)\b/i, Resolution.LD],
 ];
 
 /**
@@ -304,7 +296,7 @@ export function parseReleaseName(raw: string): ParsedRelease {
     absoluteEpisode: se.absoluteEpisode,
     isSeasonPack: se.isSeasonPack,
     isCompleteSeries: se.isCompleteSeries,
-    resolution: matchFirst(text, RESOLUTION_PATTERNS, Resolution.Unknown),
+    resolution: statedResolution(raw) as Resolution,
     source: matchFirst(text, SOURCE_PATTERNS, ReleaseSource.Unknown),
     videoCodec: matchFirst(text, CODEC_PATTERNS, VideoCodec.Unknown),
     audioCodecs: matchAll(text, AUDIO_PATTERNS),

@@ -1,6 +1,7 @@
-import type { SourceLifecycle, TorrentResult } from '../src/types/torrent';
+import type { MeasuredMedia, SourceLifecycle, TorrentResult } from '../src/types/torrent';
 import type { Datastore } from './datastore';
 import { normaliseReleaseName } from '../src/utils/sourceIdentity.ts';
+import { rejudged } from '../src/utils/sourceQuality.ts';
 
 /**
  * Remembers which sources a title resolved to, so opening it again is instant.
@@ -161,6 +162,10 @@ export function releaseKeyOf(source: TorrentResult): string {
   return `${provider}|${normaliseReleaseName(source.title)}|${resolution}`;
 }
 
+/** Rows from before the provider's number was judged; see `rejudged`. */
+const judged = (entry: CacheEntry): CacheEntry =>
+  Array.isArray(entry?.sources) ? { ...entry, sources: entry.sources.map(rejudged) } : entry;
+
 function providerOf(source: TorrentResult): string {
   return (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
 }
@@ -299,7 +304,7 @@ export class SourceCache {
 
   private persisted(): CacheEntry[] {
     const stored = this.datastore.getObject<CacheEntry[]>(KEY, []);
-    return Array.isArray(stored) ? stored : [];
+    return Array.isArray(stored) ? stored.map(judged) : [];
   }
 
   private snapshot(): Map<string, CacheEntry> {
@@ -314,7 +319,7 @@ export class SourceCache {
     }
     const byKey = new Map<string, CacheEntry>();
     for (const entry of Array.isArray(entries) ? (entries as CacheEntry[]) : []) {
-      if (entry?.key) byKey.set(entry.key, entry);
+      if (entry?.key) byKey.set(entry.key, judged(entry));
     }
     this.parsed = { raw, byKey };
     return byKey;
@@ -462,6 +467,10 @@ export class SourceCache {
     const validatedAt: Record<string, number> = {};
     const failures: Record<string, number> = {};
     let lastPlayed = previous?.lastPlayed;
+    const keepMeasured = ({ measured }: TorrentResult, hash: string) => {
+      const at = measured ? merged.findIndex((row) => row.infoHash === hash && !row.measured) : -1;
+      if (at >= 0) merged[at] = { ...merged[at], measured };
+    };
 
     if (previous) {
       for (const prev of previous.sources) {
@@ -470,6 +479,7 @@ export class SourceCache {
           if (previous.playedAt?.[prev.infoHash]) playedAt[prev.infoHash] = previous.playedAt[prev.infoHash];
           if (previous.validatedAt?.[prev.infoHash]) validatedAt[prev.infoHash] = previous.validatedAt[prev.infoHash];
           if (previous.failures?.[prev.infoHash]) failures[prev.infoHash] = previous.failures[prev.infoHash];
+          keepMeasured(prev, prev.infoHash);
           continue;
         }
         if (!isPermanent(prev)) {
@@ -479,6 +489,7 @@ export class SourceCache {
             if (playedWhen) playedAt[fresherHash] = Math.max(playedAt[fresherHash] ?? 0, playedWhen);
             const validatedWhen = previous.validatedAt?.[prev.infoHash];
             if (validatedWhen) validatedAt[fresherHash] = Math.max(validatedAt[fresherHash] ?? 0, validatedWhen);
+            keepMeasured(prev, fresherHash);
             if (previous.lastPlayed?.hash === prev.infoHash) {
               lastPlayed = { ...previous.lastPlayed, hash: fresherHash };
             }
@@ -548,7 +559,8 @@ export class SourceCache {
     mediaUrl: string,
     infoHash: string,
     season?: number,
-    episode?: number
+    episode?: number,
+    measured?: MeasuredMedia
   ): void {
     const entries = this.load();
     const matches = this.containing(entries, mediaUrl, infoHash, season, episode);
@@ -559,6 +571,7 @@ export class SourceCache {
       (entry.playedAt ??= {})[infoHash] = now;
       entry.lastUsedAt = now;
       const row = entry.sources.find((source) => source.infoHash === infoHash);
+      if (row && measured) row.measured = measured;
       if (row) entry.lastPlayed = { hash: infoHash, releaseKey: releaseKeyOf(row), provider: providerOf(row), at: now };
       if (entry.failures) delete entry.failures[infoHash];
     }

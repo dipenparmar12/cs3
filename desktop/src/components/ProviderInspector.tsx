@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Bug, X, Play } from 'lucide-react';
 import type { ExtractorLink } from '../types/api';
+import { formatResolutionLabel, resolutionOf } from '../utils/sourceQuality';
 import { Button } from './ui';
 
 interface ProviderInspectorProps {
@@ -35,7 +36,7 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
             name: source.title,
             url: source.magnet || source.torrentUrl || source.infoHash,
             referer: '',
-            quality: source.parsed.resolution || 0,
+            quality: resolutionOf(source),
           }))
         );
       }
@@ -156,7 +157,7 @@ export const ProviderInspector: React.FC<ProviderInspectorProps> = ({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--accent-light)', fontWeight: 600 }}>
-                <span>{link.name} ({link.quality}p)</span>
+                <span>{link.name} ({link.quality ? formatResolutionLabel(link.quality) : 'quality not stated'})</span>
                 <span>{link.source}</span>
               </div>
               <code style={{ fontSize: '0.75rem', color: 'var(--text-main)', wordBreak: 'break-all' }}>

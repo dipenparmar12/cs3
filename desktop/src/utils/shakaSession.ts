@@ -15,6 +15,7 @@ import {
   type ShakaTextOption,
 } from './shakaConfig';
 import type { SourceCapabilityModel } from '../types/media';
+import { formatResolutionLabel, pictureResolution } from './sourceQuality';
 
 export interface ShakaAttachment {
   /** Renditions the manifest advertises, for the quality menu. */
@@ -32,6 +33,8 @@ export interface ShakaAttachment {
   /** Subscribes to Shaka `trackschanged` / `adaptation` updates. */
   onTracksChanged(listener: () => void): () => void;
   isLive: boolean;
+  /** The best picture the manifest offers. */
+  top?: { width: number; height: number };
   /** What can be played now, for a live manifest. */
   seekRange(): { start: number; edge: number };
   destroy(): Promise<void>;
@@ -93,14 +96,17 @@ export async function attachShaka(
     })
     .map((track) => ({
       level: track.id,
-      label: track.height ? `${track.height}p` : `Track ${track.id}`,
+      label: track.height ? formatResolutionLabel(pictureResolution(track.width ?? 0, track.height)) : `Track ${track.id}`,
       detail: (track.videoBandwidth ?? track.bandwidth)
         ? `${Math.round((track.videoBandwidth ?? track.bandwidth) / 1000)} kbps`
         : undefined,
     }));
 
+  const [best] = player.getVariantTracks().filter((track) => track.height && track.width)
+    .sort((a, b) => (b.height ?? 0) - (a.height ?? 0));
   return {
     qualities,
+    top: best && { width: best.width!, height: best.height! },
     isLive: player.isLive(),
     seekRange() {
       const { start, end } = player.seekRange();

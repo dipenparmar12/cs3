@@ -28,7 +28,7 @@ function formatWhen(timestamp: number): string {
 function describe(record: PlayedSource): string {
   const source = record.source;
   return [
-    source.resolution ? `${source.resolution}p` : source.quality,
+    source.quality ?? (source.resolution ? `${source.resolution}p` : null),
     source.videoCodec,
     source.audioCodecs?.length ? source.audioCodecs.join('/') : null,
     source.languages?.length ? source.languages.join('/') : null,

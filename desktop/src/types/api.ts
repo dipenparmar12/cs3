@@ -492,7 +492,11 @@ export interface ExtractorLink {
   name: string;
   url: string;
   referer: string;
-  quality: number; // e.g. 1080, 720, 480, 360
+  /** As the provider sent it: 1080, 720…, and 400 for "unknown". Read it with `declaredResolution`. */
+  quality: number;
+  /** The file's length, when the source states it as a number. */
+  sizeBytes?: number;
+  fileName?: string;
   isM3u8?: boolean;
   isDash?: boolean;
   /**
