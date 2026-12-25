@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `15:59` **feat(window)** : switching focus to another app now exits fullscreen automatically (reusing the `awayCheck` blur guard so moving to the `mpv` overlay or floating player keeps fullscreen).
 - `15:58` **fix(window)** : on Windows, refocusing a fullscreen window after switching apps reasserts true display bounds and hides the taskbar (`setAlwaysOnTop` pulse) and realigns the `mpv` overlay window.
 - `15:56` **feat(player)** : added per-item remove button (`Trash2`) beside each saved source inside the player's **Saved** menu, reusing `removeBookmarkPlayback` / `removeBookmark` for both the current page and other saved pages of the same title.
 - `15:54` **fix(devtools)** : fixed UI Inspector copy silently writing nothing when portaled into the `about:blank` native `mpv` overlay window by copying synchronously in the gesture's owning document (`execCommand('copy')` with Clipboard API fallback).
