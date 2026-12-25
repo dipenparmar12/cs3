@@ -50,7 +50,7 @@ function setUp(options: { adult?: boolean; installed?: Array<{ name: string; rep
     peekListing: (url) => cache.get(url) ?? null,
     putListing: (url, value) => void cache.set(url, { value: value as never, fetchedAt: Date.now() }),
     enqueueInstalls: (items) => void queued.push(...items),
-    catalogue: () => [HOME, GONE, OFF, DEAD].map((rawRepoUrl) => ({ id: rawRepoUrl, name: rawRepoUrl, rawRepoUrl, url: rawRepoUrl, verified: true })) as never,
+    catalogue: () => [HOME, GONE, OFF, DEAD].map((rawRepoUrl) => ({ id: rawRepoUrl, name: rawRepoUrl, rawRepoUrl, url: rawRepoUrl, verified: rawRepoUrl !== DEAD })) as never,
     sizeOf: (p) => p.fileSize,
   });
   return { datastore, plugins, lists, read, bootstrap, queued, names: () => queued.map((item) => item.plugin.internalName) };
