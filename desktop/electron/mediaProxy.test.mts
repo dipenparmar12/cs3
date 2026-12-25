@@ -103,6 +103,10 @@ const bodies: Record<
     type: 'application/octet-stream',
     length: true,
   },
+  'https://cdn.origin.test/protected.m3u8': {
+    body: '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",URI="data:text/plain;base64,AAAA"\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT="com.apple.streamingkeydelivery",URI="skd://asset"\n#EXTINF:6,\ns1.mp4\n',
+    type: 'application/vnd.apple.mpegurl',
+  },
   'https://cdn.origin.test/list.m3u8': {
     body: HLS_PLAYLIST,
     type: 'application/vnd.apple.mpegurl',
@@ -348,6 +352,13 @@ test('HLS playlists are still rewritten line by line', async () => {
   const wrapped = await proxy.wrap('https://cdn.origin.test/list.m3u8', {})
   const text = await (await fetch(wrapped)).text()
   assert.match(text, /URI="http:\/\/127\.0\.0\.1:\d+\/stream\/[0-9a-f]{32}"/)
+  assert.match(text, /^http:\/\/127\.0\.0\.1:\d+\/stream\/[0-9a-f]{32}$/m)
+})
+
+test('keys written into a playlist stay in it: a data: address is not a place to fetch from', async () => {
+  const text = await (await fetch(await proxy.wrap('https://cdn.origin.test/protected.m3u8', {}))).text()
+  assert.match(text, /URI="data:text\/plain;base64,AAAA"/)
+  assert.match(text, /URI="skd:\/\/asset"/)
   assert.match(text, /^http:\/\/127\.0\.0\.1:\d+\/stream\/[0-9a-f]{32}$/m)
 })
 

@@ -7,7 +7,7 @@
  */
 import shaka from 'shaka-player';
 import { failureFromShaka, type ProtectedCommand, type ProtectedEvent, type ProtectedLoad } from './protocol';
-import { cueCss, qualityTracks, type VariantLike } from './pageModel';
+import { cueCss, drmSettings, hasCurrentPlayReady, qualityTracks, type VariantLike } from './pageModel';
 import type { MpvTrack } from '../types/mpv';
 
 interface WebViewBridge {
@@ -30,6 +30,7 @@ let failed = false;
 let wantsPaused = false;
 let subtitleDelay = 0;
 let codecs = { video: '', audio: '' };
+let hasLicenseServer = false;
 /** Heights the manifest offered, before the licence had its say. */
 let tallest = 0;
 let limitedAt = 0;
@@ -50,7 +51,7 @@ function fail(error: unknown): void {
   const status = [...data, ...(inner?.data ?? [])].find((item): item is number => typeof item === 'number' && item >= 400 && item < 600);
   say({
     type: 'error',
-    failure: failureFromShaka(code, status),
+    failure: failureFromShaka(code, status, hasLicenseServer),
     // Codes only: the rest of Shaka's data holds addresses, which may be signed.
     detail: `shaka ${code}${inner?.code ? `/${inner.code}` : ''}${code ? '' : ` ${String((error as Error)?.message ?? error)}`}`,
     ...(status ? { httpStatus: status } : {}),
@@ -62,6 +63,7 @@ async function load(request: ProtectedLoad): Promise<void> {
   video.muted = request.muted;
   video.defaultPlaybackRate = video.playbackRate = request.speed;
   wantsPaused = Boolean(request.paused);
+  hasLicenseServer = request.hasLicenseServer;
   setVideoEnabled(request.videoEnabled);
 
   shaka.polyfill.installAll();
@@ -70,18 +72,16 @@ async function load(request: ProtectedLoad): Promise<void> {
   player.addEventListener('error', fail);
   for (const event of ['trackschanged', 'variantchanged', 'adaptation', 'textchanged']) player.addEventListener(event, changed);
 
-  const keySystem = request.system === 'widevine' ? 'com.widevine.alpha' : 'com.microsoft.playready.recommendation';
   const licence = request.licenseProxy;
   player.configure({
     preferredDecodingAttributes: ['smooth', 'powerEfficient'],
     ...(request.audioLanguage ? { preferredAudio: [{ language: request.audioLanguage }] } : {}),
-    drm: {
-      // The one system the source named, so a manifest with several never asks another's server.
-      ...(request.hasLicenseServer ? { servers: { [keySystem]: licence } } : { preferredKeySystems: [keySystem] }),
-      ...(request.serverCertificate
-        ? { advanced: { [keySystem]: { serverCertificate: Uint8Array.from(atob(request.serverCertificate), (c) => c.charCodeAt(0)) } } }
-        : {}),
-    },
+    drm: drmSettings(request, {
+      serverCertificate: request.serverCertificate
+        ? Uint8Array.from(atob(request.serverCertificate), (c) => c.charCodeAt(0))
+        : undefined,
+      currentPlayReady: request.system !== 'playready' || await hasCurrentPlayReady(navigator),
+    }),
   });
   player.getNetworkingEngine()?.registerRequestFilter((type, message) => {
     if (type !== shaka.net.NetworkingEngine.RequestType.LICENSE) return;

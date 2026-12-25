@@ -1,5 +1,6 @@
 /** The parts of the protected player's page that need no page. */
 import type { MpvTrack } from '../types/mpv.ts';
+import type { ProtectedLoad } from './protocol.ts';
 
 export interface VariantLike {
   active?: boolean;
@@ -72,4 +73,38 @@ export function cueCss(properties: Record<string, unknown>): string {
   const lift = 100 - Number(properties['sub-pos'] ?? 100);
   return `video::cue { ${rules.join('; ')} }\n` +
     (lift > 0 ? `video::-webkit-media-text-track-container { transform: translateY(-${Math.min(100, lift) * 0.85}%) }` : '');
+}
+
+const PLAYREADY = 'com.microsoft.playready';
+/** The name Microsoft asks new players to use. The plain one is what manifests say. */
+const PLAYREADY_CURRENT = 'com.microsoft.playready.recommendation';
+
+/**
+ * Shaka's `drm` settings for the one system the source named, so that a manifest
+ * with several never asks another one's server.
+ *
+ * Shaka looks everything up under the name in the manifest, then asks Windows
+ * for the name that `keySystemsMapping` gives.
+ */
+export function drmSettings(
+  request: Pick<ProtectedLoad, 'system' | 'licenseProxy' | 'hasLicenseServer'>,
+  options: { serverCertificate?: Uint8Array; currentPlayReady?: boolean } = {},
+) {
+  const inManifest = request.system === 'widevine' ? 'com.widevine.alpha' : PLAYREADY;
+  const renamed = request.system === 'playready' && options.currentPlayReady !== false;
+  return {
+    preferredKeySystems: [renamed ? PLAYREADY_CURRENT : inManifest],
+    keySystemsMapping: renamed ? { [PLAYREADY]: PLAYREADY_CURRENT } : {},
+    ...(request.hasLicenseServer ? { servers: { [inManifest]: request.licenseProxy } } : {}),
+    ...(options.serverCertificate ? { advanced: { [inManifest]: { serverCertificate: options.serverCertificate } } } : {}),
+  };
+}
+
+/** Whether Windows here knows PlayReady by its current name. Older ones know only the plain one. */
+export async function hasCurrentPlayReady(nav: Pick<Navigator, 'requestMediaKeySystemAccess'>): Promise<boolean> {
+  const ask = (name: string) => nav.requestMediaKeySystemAccess(name, [{
+    initDataTypes: ['cenc'],
+    videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }],
+  }]).then(() => true, () => false);
+  return (await ask(PLAYREADY_CURRENT)) || !(await ask(PLAYREADY));
 }

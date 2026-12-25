@@ -356,6 +356,7 @@ in-flight promise each fails a test).
 - **`-extension_picky` belongs to the HLS demuxer only.** Passed to a DASH input, FFmpeg 7.1+ refuses to start.
 - **Encrypted streams never go to mpv**: it has no CDM and plays noise. ClearKey films are inspected with their key, so the sound is converted too. One key uses `-decryption_key`; several use `-decryption_keys k=v:k=v`, which older FFmpeg lacks.
 - **Widevine and PlayReady do not play in the renderer.** Official Electron has neither module; on Windows they go to the protected player (section 6.4).
+- **Never hide the protected player's surface; put it on standby.** Chromium loads no media in a page that was never visible, and says nothing: the stream stays on "Getting video ready". `mpvWindowsSurface.standby()` keeps it shown outside the window until there is a picture. mpv does not care.
 - **PlayReady cannot be tested in CI**: Windows offers it only with a graphics chip. `node tools/e2e/format-matrix.mjs --protected` on a real PC is the test.
 - **An unnamed codec is not a playable codec.** ffprobe older than the codec returns an empty name; that used to pass and played as sound over black.
 
