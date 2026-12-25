@@ -5,6 +5,10 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-25
+- `08:40` **fix(player)** : mpv starts again. `--video-rotate=auto` (added Dec 24) is not a value mpv takes, so it exited on every start and each stream meant for it failed or was re-encoded, 4K included. An optional option that an mpv build refuses is now left out, and a refused first video output no longer leaves the player on "error" (that one is older).
+- `08:40` **fix(player)** : subtitles and separate audio files handed to mpv while a film is still opening are attached once it is open; about half were lost. Local files with `#` or `?` in their name open again.
+
 ## 2026-12-24
 - `23:32` **feat(media)** : out-of-the-box universal media expansion — playlist parser (`.m3u`/`.m3u8` with `#EXTVLCOPT` & `#KODIPROP` DRM, `.pls`, `.xspf`, `.asx`, `.cue`) + live stream drops; standalone TTML/DFXP → WebVTT + VobSub (`.idx`+`.sub`)/PGS (`.sup`) sidecars + bitmap-sub routing to `mpv`; Shaka `RequestType.LICENSE` header fix, PlayReady/Widevine/LL-DASH, DASH audio picker, ECS `DrmRuntime`, live EME & FFmpeg 7.1+ USAC detection; `ExtractorLink.audioTracks` via `mpv` `audio-add`; Settings → **Picture and sound** (HDR, hwdec, surround, Atmos/TrueHD/DTS:X passthrough, deinterlace, ReplayGain); `mpv` chapters, ICY radio titles & `powerSaveBlocker`; `win32-arm64` + `--enable-nonfree`/P0 packaging guard.
 - `23:18` **docs(media)** : added §15 end-to-end app integration blueprint to universal media spec (file-by-file seams incl. `shakaSession.ts` license filter/PlayReady/audio-track fixes, `MpvBackend` split, 4-side IPC contract, Settings/UI/SMTC wiring, packaging/CI hooks, and verification commands). [Spec](./roadmap/2026-12-24-universal-media-support-plan.md)

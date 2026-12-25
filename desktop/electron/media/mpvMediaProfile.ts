@@ -66,7 +66,6 @@ export function pictureAndSoundArgs(
   const args = [
     `--hwdec=${settings.hwdec}`,
     `--deinterlace=${settings.deinterlace}`,
-    '--video-rotate=auto',
     '--embeddedfonts=yes',
     '--gapless-audio=yes',
     '--audio-normalize-downmix=yes',
