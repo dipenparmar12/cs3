@@ -1,6 +1,6 @@
 # Pause the source search once enough links are found
 
-**Asked by dpn, 2026-12-25.** Branch `claude/2026-12-pause-source-search`, off `claude/2026-12-media-playback-fix`.
+**Asked by dpn, 2026-12-25.** Built on `claude/2026-12-pause-source-search`, merged into `claude/2026-12-updates-v2` the same day.
 
 ## 1. Objective
 
