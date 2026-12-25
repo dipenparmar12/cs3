@@ -45,7 +45,7 @@ after(() => opened.forEach((server) => server.shutdown()));
 
 type FetchBytes = (url: string, bytes: number) => Promise<Uint8Array | null>;
 
-function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; fetchText?: (url: string, bytes: number, signal?: AbortSignal) => Promise<string> } = {}) {
+function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; protectedPlayer?: (system: string) => Promise<{ ok: true } | { ok: false; error: string }>; fetchText?: (url: string, bytes: number, signal?: AbortSignal) => Promise<string> } = {}) {
   const proxy = new MediaProxy(async () =>
     new Response(PLAYLIST, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } })
   );
@@ -60,6 +60,7 @@ function engine(options: { fetchBytes?: FetchBytes; inspections?: unknown; fetch
     fetchBytes: options.fetchBytes ?? (async () => SEGMENT),
     describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
     diagnostics: { record() {} },
+    ...(options.protectedPlayer ? { protectedPlayer: options.protectedPlayer } : {}),
     ...(options.inspections ? { inspections: options.inspections as never } : {}),
   });
   playback.setCapabilities({ video: { h264: true, vp9: true, av1: true, hevc: false, hevc10: false } });
@@ -206,6 +207,32 @@ test('a protected declaration supersedes a cached clear verdict and forbids blin
   assert.equal(retry.playbackUrl, '');
   assert.match(retry.error ?? '', /Widevine/);
   assert.equal(retry.capability.requiredStrategy, 'DASH_NATIVE');
+});
+
+test('Widevine and PlayReady go to the protected player; ClearKey and clear streams never do', async () => {
+  const asked: string[] = [];
+  const playback = engine({ protectedPlayer: async (system) => { asked.push(system); return { ok: true }; } });
+  for (const scheme of ['widevine', 'playready'] as const) {
+    const source = { url: `${URL_}?${scheme}`, isDash: true, drm: { scheme, licenseUrl: 'https://licence.example/' } };
+    const prepared = await playback.prepare(source);
+    assert.equal(prepared.ok, true);
+    assert.equal(prepared.capability.requiredStrategy, 'PROTECTED');
+    assert.equal(prepared.playbackUrl, prepared.capability.resolvedUrl);
+    assert.equal(prepared.sessionId, '');
+    assert.equal((await playback.prepare({ ...source, force: true })).ok, false, 'conversion is never offered');
+  }
+  asked.length = 0;
+  await playback.prepare({ url: `${URL_}?clear`, isM3u8: true });
+  await playback.prepare({ url: `${URL_}?key`, isDash: true, drm: { scheme: 'clearkey' as const, kid: '0'.repeat(32), key: '1'.repeat(32) } });
+  assert.deepEqual(asked, []);
+});
+
+test('a computer that cannot play a protected stream says why, before anything loads', async () => {
+  const playback = engine({ protectedPlayer: async () => ({ ok: false, error: 'Install Microsoft Edge WebView2.' }) });
+  const refused = await playback.prepare({ url: URL_, isDash: true, drm: { scheme: 'widevine' as const } });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, 'Install Microsoft Edge WebView2.');
+  assert.equal(refused.playbackUrl, '');
 });
 
 test('simultaneous consumers share inspection, while profile, headers and refresh isolate results', async () => {

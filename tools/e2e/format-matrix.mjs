@@ -12,6 +12,7 @@
  *   node ../tools/e2e/format-matrix.mjs --dir "D:\Films"    # your own files instead
  *   node ../tools/e2e/format-matrix.mjs --4k                # 4K rows only, 12 s each, dropped frames counted
  *   node ../tools/e2e/format-matrix.mjs --part 1/2          # half of it, to run two side by side
+ *   node ../tools/e2e/format-matrix.mjs --protected         # Widevine and PlayReady, from public test streams (Windows)
  *   ... --no-mpv                                            # the fallback alone: conversion inside the app
  *   ... --keep                                              # leave the app's logs behind and say where
  *
@@ -32,6 +33,7 @@ const args = process.argv.slice(2);
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const only = flag('--only')?.toLowerCase().split(',');
 const ownDir = flag('--dir');
+const protectedOnly = args.includes('--protected');
 const fourK = args.includes('--4k');
 const WATCH_MS = Number(flag('--seconds') ?? (fourK ? 12 : 1.5)) * 1000;
 const GIVE_UP_MS = 25_000;
@@ -338,7 +340,7 @@ async function play(app, row, file) {
     // A short sample may end before the watch does; reaching its end is playing it.
     const watched = (at - first.at) * 1000;
     if (watched < WATCH_MS) continue;
-    const engine = inMpv ? 'mpv' : /\/media\/[0-9a-f]+/.test(now.video.src) ? 'converted' : 'in-app';
+    const engine = inMpv ? (/^p\d/.test(now.mpv.session) ? 'protected' : 'mpv') : /\/media\/[0-9a-f]+/.test(now.video.src) ? 'converted' : 'in-app';
     const problem = !row.listen && !(inMpv ? now.mpv.codec : now.video.w > 0) ? 'sound but no picture'
       : row.needs && engine !== row.needs && !withoutMpv ? `played by the wrong engine`
       : row.subs && inMpv && now.mpv.subs < row.subs ? 'subtitle missing' : null;
@@ -359,6 +361,9 @@ async function play(app, row, file) {
 let rows;
 if (ownDir) {
   rows = fs.readdirSync(ownDir).filter((f) => /\.\w{2,5}$/.test(f)).map((f) => ({ name: f, own: path.join(ownDir, f), listen: true }));
+} else if (protectedOnly) {
+  const text = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'protected-streams.m3u'), 'utf8');
+  rows = text.split(/(?=^#EXTINF)/m).slice(1).map((entry) => ({ name: /,(.*)/.exec(entry)[1], needs: 'protected', entry }));
 } else rows = fourK ? ROWS_4K : ROWS;
 const [part, parts] = (flag('--part') ?? '1/1').split('/').map(Number);
 if (only) rows = rows.filter((row) => only.some((word) => row.name.toLowerCase().includes(word)));
@@ -366,7 +371,7 @@ rows = rows.filter((_, i) => i % parts === part - 1);
 
 const origin = rows.some((r) => r.stream) ? await serveSamples() : null;
 const results = [];
-for (const row of rows) row.missing = row.own ? null : makeSample(row);
+for (const row of rows) row.missing = row.own || row.entry ? null : makeSample(row);
 
 const app = await startApp();
 const withoutMpv = args.includes('--no-mpv');
@@ -374,7 +379,11 @@ if (withoutMpv) await app.evaluate(`window.cloudstream.setNativeEnginePolicy('of
 try {
   for (const row of rows) {
     if (row.missing) { results.push([row, null]); console.log(`no sample  ${row.name}: ${row.missing}`); continue; }
-    let file = row.own ?? path.join(SAMPLES, row.folder ?? '', row.file);
+    let file = row.own ?? path.join(SAMPLES, row.folder ?? '', row.file ?? '');
+    if (row.entry) {
+      file = path.join(PROFILE, `${row.name}.m3u`);
+      fs.writeFileSync(file, `#EXTM3U\n${row.entry}`);
+    }
     if (row.stream) {
       if (!origin) { results.push([row, null]); continue; }
       file = path.join(SAMPLES, `open ${row.name}.m3u`);
