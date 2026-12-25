@@ -28,12 +28,16 @@ A link says what it really is, everywhere: a 1080p film is never listed as 400p.
 
 | Was | Now |
 |---|---|
-| Provider headers were boxes that hovered over the list | A header is a line of the panel. Stuck to the top it is the same line, with a shadow under it |
+| Provider headers were boxes that hovered over the list | A header is a lighter band across the panel, with the number of sources in it. Stuck to the top it is the same band, with a shadow under it. Sources stand on the darker ground with a line between them |
 | Folding from a stuck header threw the list somewhere else | The header that was pressed stays under the pointer, open or closed |
 | A strip of provider chips with a sideways scrollbar | **N providers** in the title is a menu that goes to one. Nothing scrolls sideways |
 | Resume, Refresh and "Find more sources" on two rows | One line: where the search is, the one likely next step, and `⋯` for the rest. A thin line shows progress |
-| Names cut to one line beside a play button; quality in small blue text | Quality and size in a column of their own; the name in full, up to two lines. The whole row plays |
+| Names cut to one line beside a play button; quality in small blue text | Quality, large and blue, with the size under it in the same blue, in a column of their own; the name in full, up to two lines. The whole row plays |
 | Copy and download always visible | They appear on the row that is pointed at or focused |
+
+**dpn's second round (13:31, same day):** the first version had quality and size in plain white and headers on the same ground as the sources, which read flat. The blue, the bands and the lines between sources come from that, and so does the key.
+
+**Keys.** `O` opens and closes the panel, in the app and from mpv's own window; it was free. Opened with its key, the panel starts on what is playing: `↑` `↓` move, `←` `→` close and open a provider, `Enter` plays, `O` or `Esc` closes. Opened with the mouse, the arrows stay with the player until a row is pressed. Listed in Settings with the player's other keys, and in the tooltips of the button and of Close.
 
 **States:** searching · paused · stopped · finished · all asked · nothing found · nothing matches the filters (with **Clear filters**) · playing, starting, played, failed row · provider being refreshed · older links under the live ones.
 
@@ -46,10 +50,11 @@ Menus opened over the picture keep the player's dark colours in the light theme 
 - [x] A link named 2160p that is really 720p says 720p once it plays, and still does when the list is opened again.
 - [x] A link with no quality in its name shows `–`, then the real one once it plays.
 - [x] The panel never scrolls sideways; a stuck header folds and unfolds in place; Collapse all and Expand all work on long lists; "Go to what is playing" opens the group and finds the row.
+- [x] `O` opens and closes the panel, and everything in the list can be reached and played with the keyboard. Typing an "o" in the filter types it.
 - [x] No text is under 4.5:1 or hidden; keyboard focus is visible on headers and rows; reduced motion is respected.
 
 ## 6. What was tested
 
-On Linux: 357 test files, the type check, the lint and the production build; the real app with a test provider on this machine (MKV and HLS, 13 links); the panel in Electron, before and after, with 68 made-up links. The new tests fail with the old reading of 400 put back.
+On Linux: 358 test files, the type check, the lint and the production build; the real app with a test provider on this machine (MKV and HLS, 13 links); the panel in Electron, before and after, with 68 made-up links. The new tests fail with the old reading of 400 put back.
 
 Not tested: Windows, and links from real extensions (the test machine cannot reach them).

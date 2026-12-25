@@ -65,7 +65,7 @@ Its own file, not the datastore (episode lists run to hundreds of rows, and the 
 
 ### 9.6a The player's sources panel (2026-12-25)
 
-- `player/SourcePanel.tsx` + `SourcePanelRow.tsx`, styled only in `styles/sourcePanel.css`. One flat surface: a provider header is a line, not a box, and its stuck shadow is a scroll-state container query. No sideways scroll and no chip strip; the **N providers** menu goes to one.
+- `player/SourcePanel.tsx` + `SourcePanelRow.tsx`, styled only in `styles/sourcePanel.css`. One flat surface: a provider header is a lighter band, not a box, and its stuck shadow is a scroll-state container query. Quality and size stay the largest and bluest text on a row (`--accent-light`; dpn asked for it). No sideways scroll and no chip strip; the **N providers** menu goes to one.
 - Folding holds the pressed header in place (`holdHeader`); keep that when changing the list, or folding from a stuck header throws the reader elsewhere.
 - Quality and size come from `SourceQuality` / `resolveSourceSize`, never from the row's own reading.
 - A menu opened over the picture is portalled to the body; `PopoverPortal` marks it `data-on-media` so it keeps the player's dark palette.
