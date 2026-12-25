@@ -43,6 +43,12 @@ export interface SitePlugin {
   jarUrl?: string;
   jarHash?: string;
   jarFileSize?: number;
+  /**
+   * On an installed record: files of this extension that turned out not to be
+   * there (`buildOf` in `cs3/extensionCopies.ts`) when this copy was taken from
+   * another repository instead. Not offered as updates.
+   */
+  unavailableBuilds?: string[];
 }
 
 export interface RepositoryData {

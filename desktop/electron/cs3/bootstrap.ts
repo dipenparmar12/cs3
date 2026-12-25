@@ -26,6 +26,7 @@ import {
 } from '../../src/utils/defaultOff.ts';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from '../officialRepositories';
 import { canonicalRepoAddress, repositoryIdentity } from './newRepositories.ts';
+import { worthTrying } from './extensionFailures.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { evaluateAdultSessionState } from '../../src/utils/adultContent.ts';
 import { currentProfileId } from '../profiles/profileContext.ts';
@@ -232,6 +233,8 @@ export interface EverythingOffer extends EverythingPreview {
   unread: string[];
   /** Setup is still installing the first extensions, so nothing else can start. */
   settingUp: boolean;
+  /** Installed ones with an update, which the same press brings up to date (`main.ts` counts them). */
+  updates?: number;
 }
 
 export interface EverythingStarted {
@@ -977,7 +980,7 @@ export class BootstrapService {
 
         for (const plugin of plan.plugins) {
           try {
-            const result = await this.plugins.installPlugin(plugin, plan.repositoryUrl);
+            const result = await this.plugins.installPlugin(plugin, plan.repositoryUrl, { newest: true });
             if (result.ok) this.progress.installed += 1;
             else this.progress.failed += 1;
           } catch {
@@ -1108,6 +1111,7 @@ export class BootstrapService {
       adultAllowed,
       isWanted: (plugin) => !wanted || speaksAny(plugin.language, wanted),
       sizeOf: (plugin) => this.services?.sizeOf?.(plugin),
+      hasFailed: (internalName, copies) => !worthTrying(this.plugins.failures?.get(internalName), copies),
     });
   }
 
@@ -1212,18 +1216,21 @@ export class BootstrapService {
 
     const entries = plan.entries.filter((entry) => isPicked(entry, options));
     const off = entries.filter((entry) => entry.off).map((entry) => entry.plugin.internalName);
-    if (off.length > 0) this.plugins.setOffForLanguage(off);
+    if (options.includeOtherLanguages) {
+      if (plan.languageOff.length > 0) this.plugins.setExtensionsEnabled(plan.languageOff, true);
+    } else if (off.length > 0) this.plugins.setOffForLanguage(off);
     this.stoppedEverything = null;
     if (entries.length > 0) {
       this.datastore.setObject(KEY_EVERYTHING, {
         includeExcluded: options.includeExcluded === true,
         includeVideoPlatforms: options.includeVideoPlatforms === true,
+        includeOtherLanguages: options.includeOtherLanguages === true,
       });
       this.services?.enqueueInstalls(
         entries.map(({ plugin, repositoryUrl, switchOn: held, adult }) => ({ plugin, repositoryUrl, switchOn: held, adult }))
       );
     }
-    return { queued: entries.length, switchedOn: switchOn.length };
+    return { queued: entries.length, switchedOn: switchOn.length + (options.includeOtherLanguages ? plan.languageOff.length : 0) };
   }
 
   /**
