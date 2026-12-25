@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EverythingPreview, EverythingSlice } from '../../../electron/cs3/everythingPlan.ts';
-import { addedBy, describeAdded, describeDownload, describeEverythingButton, describeLeftOut, sumEverything } from './everythingModel.ts';
+import { otherLanguages, addedBy, describeAdded, describeDownload, describeEverythingButton, describeLeftOut, sumEverything } from './everythingModel.ts';
 
 const idle = { batch: undefined, failed: 0, unfinished: false, justInstalled: 0 };
 const button = (patch: object) => describeEverythingButton({ ...idle, ...patch });
@@ -21,8 +21,8 @@ test('the button says where the run is, and one running run comes before anythin
 test('stopped, failed and finished each have their own words', () => {
   const ended = { total: 10, done: 4, failed: 2, cancelled: 4 };
   assert.equal(button({ batch: ended, failed: 2, unfinished: true }).label, 'Continue installing');
-  assert.equal(button({ batch: ended, failed: 2 }).label, '2 not installed');
-  assert.equal(button({ batch: ended, failed: 2, justInstalled: 4 }).label, '2 not installed', 'a failure is not announced as success');
+  assert.equal(button({ batch: ended, failed: 2 }).label, '2 couldn’t install');
+  assert.equal(button({ batch: ended, failed: 2, justInstalled: 4 }).label, '2 couldn’t install', 'a failure is not announced as success');
   assert.equal(button({ justInstalled: 1050 }).label, 'Installed 1,050');
 });
 
@@ -37,7 +37,9 @@ const offer: EverythingPreview = {
   ],
   switchedOff: [{ excluded: true, platform: false, count: 4 }, { excluded: false, platform: true, count: 2 }],
   alreadyInstalled: 1332,
+  languageOff: 30,
   notWorking: 1,
+  failedBefore: 51,
   adultHidden: 120,
 };
 
@@ -59,6 +61,12 @@ test('the size is never said to be more certain than it is', () => {
 });
 
 test('what is skipped comes with its reason', () => {
-  assert.deepEqual(describeLeftOut(offer), ['1,332 already installed', '1 marked as not working by its maker', '120 adult, because adult content is off']);
-  assert.deepEqual(describeLeftOut({ ...offer, alreadyInstalled: 0, notWorking: 0, adultHidden: 0 }), []);
+  assert.deepEqual(describeLeftOut(offer), ['1,332 already installed', '1 marked as not working by its maker', '51 that couldn’t be installed before and have no new file (they are under Problems)', '120 adult, because adult content is off']);
+  assert.deepEqual(describeLeftOut({ ...offer, alreadyInstalled: 0, notWorking: 0, failedBefore: 0, adultHidden: 0 }), []);
+});
+
+test('other languages arrive switched off unless their tick says otherwise', () => {
+  assert.equal(otherLanguages(offer, {}), 430);
+  const on = sumEverything(offer, { includeOtherLanguages: true });
+  assert.deepEqual([on.install, on.off, on.switchOn], [1000, 0, 30]);
 });

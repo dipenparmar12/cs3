@@ -10,6 +10,7 @@
  * dialog; Escape closes those first, then the dialog.
  */
 import React, { useEffect, useState } from 'react';
+import { isMarkedDown } from '../../../electron/cs3/extensionCopies';
 import { Boxes, Download, Plus } from 'lucide-react';
 import { Button, Dialog } from '../ui';
 import { Badge, Toggle } from './primitives';
@@ -70,6 +71,9 @@ export const RepositoryDrilldown: React.FC<{
           (plugin) =>
             !actions.installedNames.has(plugin.internalName) &&
             !actions.leftOut.has(plugin.internalName) &&
+            !actions.uninstalled.has(plugin.internalName) &&
+            !actions.failures.has(plugin.internalName) &&
+            !isMarkedDown(plugin) &&
             !extensionHeldOff(plugin, actions.defaultOffAllowed) &&
             (actions.adultAllowed || !isAdultOnlyPlugin(plugin))
         ).length

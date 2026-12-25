@@ -14,7 +14,7 @@ const REASON_LABELS: Record<ExcludedReason, string> = {
 };
 
 const GROUPS: ReadonlyArray<{ id: ExcludedGroup; label: string; note: string }> = [
-  { id: 'yours', label: 'Your choices', note: 'Bulk and automatic actions skip everything here.' },
+  { id: 'yours', label: 'Your choices', note: 'Searches and bulk or automatic actions leave these alone.' },
   { id: 'language', label: 'Other languages', note: 'Downloaded, and off until you add the language or turn one on.' },
   { id: 'default-off', label: 'Video platforms', note: 'Off until you turn one on.' },
 ];
@@ -36,7 +36,8 @@ export const ExcludedTab: React.FC<{
   entries: ExcludedEntry[];
   busy: string | null;
   onRestore: (entries: ExcludedEntry[]) => Promise<void> | void;
-  onReinstall: (plugin: SitePlugin, repositoryUrl: string) => void;
+  /** `switchOn`: a video platform, which would otherwise arrive switched off. */
+  onReinstall: (plugin: SitePlugin, repositoryUrl: string, switchOn: boolean) => void;
 }> = ({ entries, busy, onRestore, onReinstall }) => {
   const [group, setGroup] = useState<ExcludedGroup>('yours');
   const count = (id: ExcludedGroup) => entries.filter((e) => excludedGroup(e) === id).length;
@@ -59,18 +60,18 @@ export const ExcludedTab: React.FC<{
         value: () => null,
         render: (e) => (
           <span className="dt__cells">
-            {e.reason === 'uninstalled' && e.plugin && e.repositoryUrl ? (
+            {(e.reason === 'uninstalled' || e.reason === 'default-off') && e.plugin && e.repositoryUrl ? (
               <Button
                 size="compact"
                 variant="ambient"
                 icon={Download}
                 disabled={busy !== null}
-                onClick={() => onReinstall(e.plugin!, e.repositoryUrl!)}
+                onClick={() => onReinstall(e.plugin!, e.repositoryUrl!, e.reason === 'default-off')}
               >
-                Reinstall
+                {e.reason === 'uninstalled' ? 'Reinstall' : 'Install'}
               </Button>
             ) : null}
-            <Button
+            {e.reason === 'default-off' && e.plugin ? null : <Button
               size="compact"
               variant="ambient"
               icon={RotateCcw}
@@ -78,7 +79,7 @@ export const ExcludedTab: React.FC<{
               onClick={() => void onRestore([e])}
             >
               {BACK_LABEL[e.reason] ?? 'Turn on'}
-            </Button>
+            </Button>}
           </span>
         ),
       },
@@ -113,6 +114,7 @@ export const ExcludedTab: React.FC<{
       </div>
       <DataTable
         key={shown.id}
+        flow="page"
         name="hidden-items"
         noun="excluded items"
         rows={entries.filter((e) => excludedGroup(e) === shown.id)}

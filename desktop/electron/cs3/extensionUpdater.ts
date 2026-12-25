@@ -7,6 +7,8 @@ import { describeError } from '../../src/utils/errors.ts';
 import { scopedLogger } from '../logging/logger.ts';
 import { automaticCheckDelay } from './updateSchedule.ts';
 import { clampJobConcurrency, DEFAULT_JOB_CONCURRENCY } from './extensionJobs.ts';
+import { buildOf, isMarkedDown, rankCopies } from './extensionCopies.ts';
+import { isLastingFailure, type ExtensionFailure } from './extensionFailures.ts';
 
 /**
  * The update path, in the per-launch transcript.
@@ -61,6 +63,12 @@ export interface AvailableUpdate {
   /** Whether this update is currently ignored (manually or auto-ignored due to provider errors). */
   ignored?: boolean;
   ignoredReason?: string;
+  /**
+   * It failed for a reason that may have passed (no connection, a site
+   * refusing): the next run on many asks for it again. Until then it is under
+   * Problems, not Updates.
+   */
+  tryAgain?: boolean;
   /** It, or its repository, is switched off: updated only when the viewer says so. */
   turnedOff?: boolean;
 }
@@ -77,6 +85,10 @@ export interface IgnoredExtensionUpdate {
   ignoredAt: number;
   failureCount: number;
   isAutoIgnored?: boolean;
+  /** The file that failed (`buildOf`): another one published under the same number is tried. */
+  build?: string;
+  /** False when the reason may pass by itself. Absent on entries from before 2026-12-25. */
+  lasting?: boolean;
 }
 
 /**
@@ -285,6 +297,20 @@ function fillDetails(meta: SitePlugin, published: SitePlugin): boolean {
     filled = true;
   }
   return filled;
+}
+
+const buildOfUpdate = (update: AvailableUpdate): string =>
+  buildOf({ version: update.availableVersion, url: update.downloadUrl, fileHash: update.fileHash });
+
+/**
+ * Whether an ignored entry speaks about this update.
+ *
+ * A failure is about the file that failed. It used to hold for the extension:
+ * one failed download, and every later version was skipped too, in silence.
+ */
+export function holdsBack(entry: IgnoredExtensionUpdate | undefined, update: AvailableUpdate): boolean {
+  if (!entry || entry.version < update.availableVersion) return false;
+  return !entry.isAutoIgnored || !entry.build || entry.build === buildOfUpdate(update);
 }
 
 export class ExtensionUpdater {
@@ -569,13 +595,32 @@ export class ExtensionUpdater {
     return raw && typeof raw === 'object' ? raw : {};
   }
 
+  /** Updates that failed, as the Problems filter lists them. The viewer's own skips are not failures. */
+  public failedUpdates(): ExtensionFailure[] {
+    return Object.values(this.getIgnoredUpdates())
+      .filter((entry) => entry.isAutoIgnored)
+      .map((entry) => ({
+        internalName: entry.internalName,
+        name: entry.name ?? entry.internalName,
+        kind: 'update',
+        message: entry.reason,
+        at: entry.ignoredAt,
+        count: entry.failureCount,
+        lasting: entry.lasting ?? isLastingFailure(entry.reason),
+        builds: entry.build ? [entry.build] : [],
+        version: entry.version,
+      }));
+  }
+
   public ignoreUpdate(
     internalName: string,
     reason = 'Ignored by user',
-    isAutoIgnored = false
+    isAutoIgnored = false,
+    failed?: AvailableUpdate
   ): void {
     const ignored = this.getIgnoredUpdates();
-    const candidate = this.getCachedUpdates().find((u) => u.internalName === internalName);
+    const cached = this.getCachedUpdates();
+    const candidate = failed ?? cached.find((u) => u.internalName === internalName);
     const existing = ignored[internalName];
     const failureCount = (existing?.failureCount ?? 0) + (isAutoIgnored ? 1 : 0);
 
@@ -587,7 +632,10 @@ export class ExtensionUpdater {
       ignoredAt: Date.now(),
       failureCount,
       isAutoIgnored,
+      ...(isAutoIgnored ? { lasting: isLastingFailure(reason), ...(candidate ? { build: buildOfUpdate(candidate) } : {}) } : {}),
     };
+    // The stored check says so too, so the list does not offer it until the next one.
+    this.datastore.setObject(CACHED_UPDATES_KEY, cached.map((update) => this.withHold(update, ignored)));
     this.datastore.setObject(IGNORED_UPDATES_KEY, ignored);
     logger.info('extension_update_ignored', {
       internalName,
@@ -596,6 +644,17 @@ export class ExtensionUpdater {
       failureCount,
     });
     this.emit('extension:ignoredUpdatesChanged', ignored);
+  }
+
+  private withHold(update: AvailableUpdate, ignored: Record<string, IgnoredExtensionUpdate>): AvailableUpdate {
+    const entry = ignored[update.internalName];
+    const held = holdsBack(entry, update);
+    return {
+      ...update,
+      ignored: held,
+      ignoredReason: held ? entry?.reason : undefined,
+      tryAgain: held && entry?.isAutoIgnored === true && entry.lasting === false,
+    };
   }
 
   public unignoreUpdate(internalName: string): void {
@@ -607,6 +666,7 @@ export class ExtensionUpdater {
       if (restored) {
         restored.ignored = false;
         delete restored.ignoredReason;
+        delete restored.tryAgain;
         this.datastore.setObject(CACHED_UPDATES_KEY, cached);
       }
       this.datastore.setObject(IGNORED_UPDATES_KEY, ignored);
@@ -662,10 +722,10 @@ export class ExtensionUpdater {
         autoInstall: settings.autoInstall,
       });
 
-      // An ignored update stays ignored: the viewer, or three failures, said so.
-      const ignored = this.getIgnoredUpdates();
+      // One the viewer skipped, or whose file cannot work, stays put; one that
+      // only could not be reached is asked for again, once a day.
       const wanted = result.updates.filter(
-        (u) => !u.ignored && !ignored[u.internalName] && (!u.turnedOff || settings.updateTurnedOff)
+        (u) => (!u.ignored || u.tryAgain) && (!u.turnedOff || settings.updateTurnedOff)
       );
       if (settings.autoInstall && wanted.length > 0) {
         const outcomes = this.installer
@@ -833,6 +893,8 @@ export class ExtensionUpdater {
           remoteVersion === localVersion &&
           artifactChanged(local.meta, remote);
         if (!newer && !republished) continue;
+        // Tried and gone: what is installed came from another repository instead.
+        if (local.meta?.unavailableBuilds?.includes(buildOf(remote))) continue;
         const reason: AvailableUpdate['reason'] = newer ? 'newer' : 'republished';
 
         /*
@@ -859,15 +921,7 @@ export class ExtensionUpdater {
           }
         }
 
-        const ignoredEntry = ignoredMap[remote.internalName];
-        const isIgnored = Boolean(
-          ignoredEntry &&
-            (ignoredEntry.version >= remoteVersion ||
-              ignoredEntry.isAutoIgnored ||
-              ignoredEntry.failureCount > 0)
-        );
-
-        candidates.set(remote.internalName, {
+        candidates.set(remote.internalName, this.withHold({
           internalName: remote.internalName,
           name: remote.name ?? remote.internalName,
           installedVersion: localVersion,
@@ -881,11 +935,22 @@ export class ExtensionUpdater {
           jarHash: remote.jarHash,
           jarFileSize: remote.jarFileSize,
           reason,
-          ignored: isIgnored,
-          ignoredReason: isIgnored ? ignoredEntry?.reason : undefined,
-        });
+        }, ignoredMap));
       }
     });
+
+    // A failure is over once its extension is gone, is up to date, or has a new file to try.
+    const unread = fetched.some((outcome) => outcome.status === 'rejected');
+    const over = Object.values(ignoredMap).filter((entry) => {
+      if (!entry.isAutoIgnored) return false;
+      const candidate = candidates.get(entry.internalName);
+      return !installed.has(entry.internalName) || (candidate ? !candidate.ignored : !unread);
+    });
+    if (over.length > 0) {
+      for (const entry of over) delete ignoredMap[entry.internalName];
+      this.datastore.setObject(IGNORED_UPDATES_KEY, ignoredMap);
+      this.emit('extension:ignoredUpdatesChanged', ignoredMap);
+    }
 
     if (healed) this.plugins.persist();
 
@@ -1136,7 +1201,12 @@ export class ExtensionUpdater {
       // immediately once verified bytes are ready.
       const downloaded = await this.stageUpdateDownload(update, installRepo, true);
       this.stagedDownloads.delete(stagedKey);
-      if (!downloaded.ok) {
+      const elsewhere = downloaded.ok ? null : await this.fromAnotherRepository(update, installRepo, downloaded.message);
+      if (elsewhere) {
+        plugin = elsewhere.plugin;
+        preserved = this.plugins.preserveInstalledVersion(installRepo, internalName);
+        outcome = await this.plugins.installStagedPlugin(elsewhere.staged);
+      } else if (!downloaded.ok) {
         outcome = downloaded;
       } else {
         plugin = downloaded.plugin;
@@ -1195,7 +1265,8 @@ export class ExtensionUpdater {
         this.ignoreUpdate(
           internalName,
           `${update.name} v${plugin.version} does not load (${verified.message})`,
-          true
+          true,
+          update
         );
         this.emit('extension:updateFinished', result);
         return result;
@@ -1210,7 +1281,7 @@ export class ExtensionUpdater {
         reason: outcome.message,
         sourceRepository: update.repositoryUrl,
       });
-      this.ignoreUpdate(internalName, outcome.message, true);
+      this.ignoreUpdate(internalName, outcome.message, true, update);
     } else {
       logger.info('extension_update_installed', {
         plugin: internalName,
@@ -1235,6 +1306,42 @@ export class ExtensionUpdater {
     };
     this.emit('extension:updateFinished', result);
     return result;
+  }
+
+  /**
+   * The same update from another repository, newest first, when the file that
+   * was offered cannot be had. Only versions newer than what is installed.
+   */
+  private async fromAnotherRepository(
+    update: AvailableUpdate,
+    installRepo: string,
+    why: string
+  ): Promise<{ staged: StagedPluginArtifact; plugin: SitePlugin } | null> {
+    const missed = buildOfUpdate(update);
+    const copies = rankCopies(this.plugins.copiesOf?.(update.internalName) ?? [])
+      .filter(
+        ({ plugin }) =>
+          !isMarkedDown(plugin) && Number(plugin.version ?? 0) > update.installedVersion && buildOf(plugin) !== missed
+      )
+      .slice(0, 3);
+    for (const copy of copies) {
+      const plugin: SitePlugin = {
+        ...this.buildPluginCandidate(update),
+        ...copy.plugin,
+        repositoryUrl: copy.repositoryUrl,
+        // Or the next check finds the missing file again and offers it.
+        unavailableBuilds: isLastingFailure(why) ? [missed] : undefined,
+      };
+      const downloaded = await this.runInDownloadQueue(() => this.plugins.downloadPluginArtifact(plugin, installRepo));
+      if (!downloaded.ok) continue;
+      logger.info('extension_update_from_another_repository', {
+        plugin: update.internalName,
+        missing: update.repositoryUrl,
+        used: copy.repositoryUrl,
+      });
+      return { staged: downloaded.staged, plugin };
+    }
+    return null;
   }
 
   /**
@@ -1272,10 +1379,9 @@ export class ExtensionUpdater {
       const known = (await this.checkForUpdates()).updates.filter(
         (u) => !u.turnedOff || this.getSettings().updateTurnedOff
       );
-      const ignored = this.getIgnoredUpdates();
-      // Skip updates that are ignored unless explicitly passed
+      // Ignored ones are updated only when named, unless what stopped them may have passed.
       targets = known
-        .filter((u) => !ignored[u.internalName])
+        .filter((u) => !u.ignored || u.tryAgain)
         .map((u) => u.internalName);
     }
 

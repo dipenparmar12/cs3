@@ -64,7 +64,10 @@ export interface SearchScopeReport {
   active: boolean;
   providers: string[];
   indexers: string[];
+  /** Selected, and not able to answer now: what Search warns about and offers to fix. */
   missingProviders: string[];
+  /** Selected, and since excluded by the viewer: left out without a warning. Absent in results saved before 2026-12-25. */
+  excludedProviders?: string[];
   missingIndexers: string[];
 }
 
@@ -171,12 +174,17 @@ export class SearchScopeStore {
   }
 
   /** Both dimensions at once, in the shape the renderer renders. */
-  public report(providers: ScopeResolution, indexers: ScopeResolution): SearchScopeReport {
+  public report(
+    providers: ScopeResolution,
+    indexers: ScopeResolution,
+    isExcluded: (provider: string) => boolean = () => false
+  ): SearchScopeReport {
     return {
       active: providers.narrowed || indexers.narrowed,
       providers: providers.narrowed ? providers.allowed : [],
       indexers: indexers.narrowed ? indexers.allowed : [],
-      missingProviders: providers.missing,
+      missingProviders: providers.missing.filter((name) => !isExcluded(name)),
+      excludedProviders: providers.missing.filter(isExcluded),
       missingIndexers: indexers.missing,
     };
   }

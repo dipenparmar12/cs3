@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Boxes,
   Check,
   Eye,
@@ -30,6 +31,8 @@ import { AddRepositoryDialog } from './AddRepositoryDialog';
 import { BulkConfirmDialog } from './BulkConfirmDialog';
 import { BulkInstallDialog } from './BulkInstallDialog';
 import { ExcludedTab } from './ExcludedTab';
+import { ProblemsTable } from './ProblemsTable';
+import { useExtensionFailures } from './useExtensionFailures';
 import { ExtensionLoadNotice } from './ExtensionLoadNotice';
 import { buildExcludedEntries, excludedGroup, type ExcludedEntry } from './excludedModel';
 import {
@@ -73,6 +76,7 @@ import {
   DETAILS_PLACEMENT_KEY,
   INSTALLED_VIEW_KEY,
   extensionLinesFor,
+  lineShown,
   listingForRow,
   searchLines,
   readDetailsPlacement,
@@ -149,6 +153,7 @@ export const ExtensionsScreen: React.FC<{
 
   const updates = useExtensionUpdates(() => void refresh());
   const activeUpdates = updates.active;
+  const failures = useExtensionFailures();
   const updatesReady = useMemo(() => new Set(activeUpdates.map((update) => update.internalName)), [activeUpdates]);
 
   const installedNames = useMemo(
@@ -197,6 +202,7 @@ export const ExtensionsScreen: React.FC<{
     () => new Set(state.bulkExcludedExtensions),
     [state.bulkExcludedExtensions]
   );
+  const removedSet = useMemo(() => new Set(state.removedRepositories), [state.removedRepositories]);
   const defaultOffAllowedSet = useMemo(
     () => new Set(state.defaultOffAllowed),
     [state.defaultOffAllowed]
@@ -234,11 +240,13 @@ export const ExtensionsScreen: React.FC<{
         bulkExcludedExtensions: state.bulkExcludedExtensions,
         languageOffExtensions: state.languageOffExtensions,
         removedRepositories: state.removedRepositories,
+        disabledProviders: state.disabledProviders,
+        defaultOffAllowed: defaultOffAllowedSet,
         catalogListings,
         repositoryNames,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.tree, state.uninstalledExtensions, state.bulkExcludedExtensions, state.languageOffExtensions, state.removedRepositories, catalogListings, listingsSize, repositoryNames]
+    [state.tree, state.uninstalledExtensions, state.bulkExcludedExtensions, state.languageOffExtensions, state.removedRepositories, state.disabledProviders, defaultOffAllowedSet, catalogListings, listingsSize, repositoryNames]
   );
   const excludedByViewer = excludedEntries.filter((entry) => excludedGroup(entry) === 'yours').length;
   const installMatching = useCallback(
@@ -275,7 +283,10 @@ export const ExtensionsScreen: React.FC<{
       const bulkIds: string[] = [];
       const defaultOffKeys: string[] = [];
       for (const entry of entries) {
-        if (entry.reason === 'default-off') {
+        if (entry.reason === 'default-off' && entry.plugin && entry.repositoryUrl) {
+          // Not here yet: turning it on is installing it.
+          void jobs.enqueue([{ kind: 'install', plugin: entry.plugin, repositoryUrl: entry.repositoryUrl, switchOn: true }]);
+        } else if (entry.reason === 'default-off') {
           defaultOffKeys.push(
             entry.entityKind === 'provider' ? allowedProviderKey(entry.id) : allowedExtensionKey(entry.id)
           );
@@ -539,9 +550,9 @@ export const ExtensionsScreen: React.FC<{
   const reviewInstall = useCallback((plan: CatalogInstallPlan) => setInstallPlan(plan), []);
 
   const installFrom = useCallback(
-    (chosen: SitePlugin[], repositoryUrl: string) => {
+    (chosen: SitePlugin[], repositoryUrl: string, bulk = chosen.length > 1) => {
       void jobs.enqueue(
-        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl, bulk: chosen.length > 1 }))
+        chosen.map((plugin) => ({ kind: 'install' as const, plugin, repositoryUrl, bulk }))
       );
     },
     [jobs]
@@ -619,6 +630,9 @@ export const ExtensionsScreen: React.FC<{
   const lineOptions = {
     installedNames,
     leftOut: bulkExcludedSet,
+    uninstalled: uninstalledSet,
+    removedRepositories: removedSet,
+    failures,
     defaultOffAllowed: defaultOffAllowedSet,
     adultAllowed: adult.allowed,
     updates: updatesReady,
@@ -635,7 +649,9 @@ export const ExtensionsScreen: React.FC<{
     retryJob: (id: string) => void jobs.retry(id),
     cancelJob: (id: string) => void jobs.cancel(id),
     setLeftOut: (names: string[], leftOut: boolean) =>
-      void (leftOut ? actions.addBulkExcluded(names) : actions.removeBulkExcluded(names)),
+      void (leftOut
+        ? actions.addBulkExcluded(names)
+        : actions.removeBulkExcluded(names).then(() => actions.removeUninstalledExclusion(names.filter((name) => uninstalledSet.has(name))))),
     toggleProvider: (name: string, enabled: boolean) => void actions.setProviderEnabled(name, enabled),
     setProvidersEnabled: (names: string[], enabled: boolean) => void actions.setProvidersEnabled(names, enabled),
     toggleRepository: toggleInventoryRepository,
@@ -665,7 +681,7 @@ export const ExtensionsScreen: React.FC<{
       toggleExtension: (name, enabled) => handlersRef.current.toggleExtension(name, enabled),
       setExtensionsEnabled: (names, enabled) => handlersRef.current.setExtensionsEnabled(names, enabled),
       uninstall: (names) => handlersRef.current.uninstall(names),
-      install: (plugins, url) => handlersRef.current.install(plugins, url),
+      install: (plugins, url, bulk) => handlersRef.current.install(plugins, url, bulk),
       retryJob: (id) => handlersRef.current.retryJob(id),
       cancelJob: (id) => handlersRef.current.cancelJob(id),
       setLeftOut: (names, leftOut) => handlersRef.current.setLeftOut(names, leftOut),
@@ -681,7 +697,7 @@ export const ExtensionsScreen: React.FC<{
     }),
     // `catalogListings` is one map filled in place; `listingsSize` changes when a listing lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [busy, installedNames, bulkExcludedSet, defaultOffAllowedSet, adult.allowed, updatesReady, planInstall, reviewInstall, inspectedTarget, listingsSize]
+    [busy, installedNames, bulkExcludedSet, uninstalledSet, removedSet, failures, defaultOffAllowedSet, adult.allowed, updatesReady, planInstall, reviewInstall, inspectedTarget, listingsSize]
   );
   /** Everything the search leaves, for the numbers on the filters. */
   const allLines = useMemo(
@@ -689,12 +705,21 @@ export const ExtensionsScreen: React.FC<{
     [inventoryAll.repositories, tableActions]
   );
   const foundLines = useMemo(() => searchLines(allLines, find), [allLines, find]);
-  const foundInstalled = foundLines.filter((line) => line.entry !== null).length;
-  const filters: Array<{ id: ShowFilter; label: string; count?: number }> = [
+  const shownCount = (filter: ShowFilter) => foundLines.filter((line) => lineShown(line, filter)).length;
+  const problemLines = useMemo(() => allLines.filter((line) => lineShown(line, 'problems')), [allLines]);
+  const foundProblems = useMemo(() => foundLines.filter((line) => lineShown(line, 'problems')), [foundLines]);
+  // Read through a ref, or the Problems table rebuilds its columns on every render.
+  const skipRef = useRef(updates.skip);
+  skipRef.current = updates.skip;
+  const skipUpdate = useCallback((name: string) => void skipRef.current(name), []);
+  const filters: Array<{ id: ShowFilter; label: string; count?: number; title?: string }> = [
     { id: 'all', label: 'All', count: find ? foundLines.length : undefined },
-    { id: 'installed', label: 'Installed', count: foundInstalled },
-    { id: 'available', label: 'Not installed', count: foundLines.length - foundInstalled },
+    { id: 'installed', label: 'Installed', count: shownCount('installed') },
+    { id: 'available', label: 'Not installed', count: shownCount('available'), title: 'What installing everything would install' },
     { id: 'updates', label: 'Updates', count: updates.ready.length + updates.running.length + updates.queued.length },
+    ...(problemLines.length > 0 || show === 'problems'
+      ? [{ id: 'problems' as const, label: 'Problems', count: foundProblems.length, title: 'Couldn’t be installed or updated, or don’t work, each with its reason' }]
+      : []),
   ];
   const search = { value: query, onChange: setQuery, label: 'Search extensions and repositories' };
 
@@ -762,7 +787,7 @@ export const ExtensionsScreen: React.FC<{
   }, []);
 
   return (
-    <div className={`ext-screen${show !== null && show !== 'updates' ? ' ext-screen--fill' : ''}`}>
+    <div className="ext-screen">
       <header className="ext-header">
         <div className="ext-header__title">
           <Boxes size={18} />
@@ -781,7 +806,12 @@ export const ExtensionsScreen: React.FC<{
           )}
         </p>
         <InstallEverythingButton />
-        <UpdateButton updates={updates} onOpen={() => setTab('updates')} />
+        <UpdateButton updates={updates} onOpen={() => {
+            const failed = updates.view.state === 'failed';
+            setTab(failed ? 'problems' : 'updates');
+            // They are kept there; the button is for updates again.
+            if (failed) updates.clearHistory();
+          }} />
         <Button
           size="compact"
           variant="ambient"
@@ -889,13 +919,13 @@ export const ExtensionsScreen: React.FC<{
           <div className="ext-installed-bar">
             <span className="ext-show" role="group" aria-label="Show">
               {filters.map((filter) => (
-                <Chip key={filter.id} size="compact" selected={filter.id === show} count={filter.count} onClick={() => setTab(filter.id)}>
+                <Chip key={filter.id} size="compact" title={filter.title} icon={filter.id === 'problems' && foundProblems.length > 0 ? AlertTriangle : undefined} className={filter.id === 'problems' ? 'ext-chip--problems' : undefined} selected={filter.id === show} count={filter.count} onClick={() => setTab(filter.id)}>
                   {filter.label}
                 </Chip>
               ))}
             </span>
             <span className="ext-installed-bar__spacer" />
-            {show === 'updates' ? null : (
+            {show === 'updates' || show === 'problems' ? null : (
               <>
                 <span className="ext-installed-bar__count" id="ext-show-by">Show by</span>
                 <span className="ext-view-switch" role="group" aria-labelledby="ext-show-by">
@@ -908,7 +938,7 @@ export const ExtensionsScreen: React.FC<{
               </>
             )}
           </div>
-          {show === 'updates' ? <ExtensionUpdates updates={updates} /> : null}
+          {show === 'updates' ? <ExtensionUpdates updates={updates} onOpenProblems={() => setTab('problems')} /> : null}
         </>
       ) : null}
 
@@ -922,13 +952,22 @@ export const ExtensionsScreen: React.FC<{
                 <p className="ext-empty">
                   <Loader2 size={14} className="spin" /> Reading what is installed…
                 </p>
+              ) : show === 'problems' ? (
+                <ProblemsTable lines={problemLines} found={foundProblems} search={search} onSkipUpdate={skipUpdate} />
               ) : listView === 'extensions' ? (
                 <ExtensionsTable
+                  flow="page"
                   rows={inventoryAll.repositories}
                   show={show}
                   search={search}
                   query={find}
-                  emptyMessage={show === 'installed' ? 'Nothing installed yet. Choose Not installed to see what there is.' : 'Everything is installed.'}
+                  emptyMessage={
+                    show === 'installed'
+                      ? 'Nothing installed yet. Choose Not installed to see what there is.'
+                      : problemLines.length > 0
+                        ? 'Everything that can be installed is installed. The rest is under Problems and Excluded.'
+                        : 'Everything is installed.'
+                  }
                   reveal={tableReveal}
                 />
               ) : (
@@ -977,8 +1016,8 @@ export const ExtensionsScreen: React.FC<{
           entries={excludedEntries}
           busy={busy}
           onRestore={restoreExcluded}
-          onReinstall={(plugin, repositoryUrl) =>
-            void jobs.enqueue([{ kind: 'install', plugin, repositoryUrl }])
+          onReinstall={(plugin, repositoryUrl, switchOn) =>
+            void jobs.enqueue([{ kind: 'install', plugin, repositoryUrl, ...(switchOn ? { switchOn } : {}) }])
           }
         />
       ) : null}

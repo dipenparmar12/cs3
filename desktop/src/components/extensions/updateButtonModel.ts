@@ -54,7 +54,7 @@ const number = (count: number) => count.toLocaleString('en-US');
 /** Which one of `total` is being worked on: "3 of 12". Stopped ones no longer count. */
 export function batchPosition(batch: ExtensionJobBatch): { at: number; total: number; percent: number } {
   const total = batch.total - batch.cancelled;
-  const ended = batch.done + batch.failed;
+  const ended = batch.done + batch.failed + (batch.skipped ?? 0);
   return {
     at: Math.min(total, ended + 1),
     total,
@@ -126,11 +126,13 @@ export function describeUpdateButton(facts: UpdateFacts): UpdateButtonView {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-/** "Checked today at 10:42", "Checked yesterday at 21:05", "Checked 3 Oct": a bare time says nothing about the day. */
-export function describeLastCheck(at: number | undefined, now = Date.now()): string {
-  if (!at) return 'Not checked yet';
+/** "today at 10:42", "yesterday at 21:05", "3 Oct": a bare time says nothing about the day. */
+export function describeWhen(at: number, now = Date.now()): string {
   const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (sameDay(at, now)) return `Checked today at ${time}`;
-  if (sameDay(at, now - DAY_MS)) return `Checked yesterday at ${time}`;
-  return `Checked ${new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' })}`;
+  if (sameDay(at, now)) return `today at ${time}`;
+  if (sameDay(at, now - DAY_MS)) return `yesterday at ${time}`;
+  return new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
+
+export const describeLastCheck = (at: number | undefined, now = Date.now()): string =>
+  at ? `Checked ${describeWhen(at, now)}` : 'Not checked yet';

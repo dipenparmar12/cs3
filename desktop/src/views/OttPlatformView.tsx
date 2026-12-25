@@ -8,7 +8,7 @@ import { describeError } from '../utils/errors';
 import { CategoryGrid } from '../components/home/CategoryGrid';
 import { PosterCard } from '../components/PosterCard';
 import { EmptyState } from '../components/EmptyState';
-import { FixProvidersModal } from '../components/FixProvidersModal';
+import { sourceFix, useSourceFix } from '../components/search/sourceFixStore';
 import { useFlash } from '../utils/useFlash';
 import { acknowledgeAdult, isAdultAcknowledged } from '../utils/adultNotice';
 import { filterAdultItems } from '../utils/adultContent';
@@ -239,7 +239,17 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
   const [metaSupported, setMetaSupported] = useState(false);
   const [metaLoading, setMetaLoading] = useState(false);
   /** Providers the fix modal is open for, or null when it is closed. */
-  const [fixing, setFixing] = useState<string[] | null>(null);
+  // The platform's availability is worked out in the main process from what is
+  // enabled, so the page re-reads it once a fix has turned something on.
+  const { run: fixRun } = useSourceFix();
+  const fixedCount = fixRun && !fixRun.running ? fixRun.fixed.length : 0;
+  const inventoryChanged = useRef(onInventoryChanged);
+  useEffect(() => {
+    inventoryChanged.current = onInventoryChanged;
+  });
+  useEffect(() => {
+    if (fixedCount > 0) inventoryChanged.current?.();
+  }, [fixedCount]);
   const { message: notice, flash } = useFlash<string>(4000);
 
   /**
@@ -803,7 +813,7 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
         arrived in Extensions knowing only that one of three things, somewhere
         in a tree, is off.
 
-        `FixProvidersModal` plans each provider's whole cascade and turns the
+        "Fix sources" plans each provider's whole cascade and turns the
         right switches. Extensions stays offered underneath for anyone who
         wants the tree itself.
       */}
@@ -820,22 +830,8 @@ export const OttPlatformView: React.FC<OttPlatformViewProps> = ({
               again.
             </>
           }
-          action={{ label: 'Turn it back on', onClick: () => setFixing(platform.disabledProviders) }}
+          action={{ label: 'Turn it back on', onClick: () => sourceFix.open(platform.disabledProviders) }}
           secondary={{ label: 'Open Extensions', onClick: onOpenExtensions }}
-        />
-      )}
-
-      {fixing && (
-        <FixProvidersModal
-          providers={fixing}
-          onClose={() => setFixing(null)}
-          onFixed={() => {
-            setFixing(null);
-            // The platform's availability is computed in the main process from
-            // what is enabled, so the page has to be told to re-read it — the
-            // rows on screen were built from the old answer.
-            onInventoryChanged?.();
-          }}
         />
       )}
 

@@ -12,7 +12,7 @@ import {
 import { useFlash } from '../utils/useFlash';
 import { groupResults, isBareGroup, isFoldedGroup, isRelevant, onlyCatalogueRow, type ResultGroup, type ResultGroupId } from '../utils/resultGroups';
 import type { SearchSnapshot, SearchSourceOutcome } from '../../electron/searchSession';
-import { AlertTriangle, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, Eye, EyeOff, Filter, Loader2, MoreHorizontal, RotateCcw, RotateCw, Search, SearchX, Server, Target, Trash2, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, Eye, EyeOff, Filter, Loader2, MoreHorizontal, RotateCcw, RotateCw, Search, SearchX, Server, Target, Trash2, X } from 'lucide-react';
 import { PosterCard } from '../components/PosterCard';
 import { Poster } from '../components/Poster';
 import { partitionDeadRows } from '../utils/deadRows';
@@ -20,7 +20,7 @@ import { cardKeyOf, calculateVirtualWindow, gridColumns, rowPitch } from './sear
 import { resultSources } from '../utils/resultSources';
 import { FacetMenu, type FacetOption } from '../components/FacetMenu';
 import { CopyErrorButton } from '../components/CopyErrorButton';
-import { FixProvidersModal } from '../components/FixProvidersModal';
+import { SourceWarning } from '../components/search/SourceWarning';
 import { useTitleEnrichment } from '../components/useTitleEnrichment';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { plainMessage } from '../utils/experienceMode';
@@ -501,10 +501,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const adult = useAdultMode();
   const named = useCreditsForQuery(search?.query ?? query);
   const credits = named?.credits ?? null;
-  /** The provider names the fix modal is open for, or null when it is closed. */
-  const [fixing, setFixing] = useState<string[] | null>(null);
-  const missingCount =
-    (search?.scope.missingProviders.length ?? 0) + (search?.scope.missingIndexers.length ?? 0);
   const setSourceFilter = useCallback(
     (value: string) => onUiChange((current) => ({ ...current, sourceFilter: value })),
     [onUiChange]
@@ -858,50 +854,13 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
       {error && <SearchFailure message={error} />}
 
-      {search?.scope.missingProviders.length || search?.scope.missingIndexers.length ? (
-        <div className="search-alert search-alert--warn" role="status">
-          <AlertTriangle size={14} />
-          <span>
-            {/*
-              * The names are summarised rather than listed. This warning was
-              * reported carrying *seventy* of them, which is a paragraph of
-              * provider names where a sentence and a button belong — and the
-              * full list is one click away in the modal, grouped by what each
-              * one actually needs.
-              */}
-            {missingCount === 1
-              ? `${[...search.scope.missingProviders, ...search.scope.missingIndexers][0]} is`
-              : `${missingCount} selected sources are`}{' '}
-            no longer installed or enabled.
-          </span>
-          {search.scope.missingProviders.length > 0 && (
-            <button
-              type="button"
-              className="search-alert__action"
-              onClick={() => setFixing(search.scope.missingProviders)}
-            >
-              <Wrench size={13} /> Fix
-            </button>
-          )}
-        </div>
-      ) : null}
-
-      {fixing && (
-        <FixProvidersModal
-          providers={fixing}
-          onClose={() => setFixing(null)}
-          onFixed={() => {
-            /*
-             * Re-run rather than merely closing. The scope report is part of a
-             * search snapshot, so until the query runs again the warning still
-             * names providers that now work — which reads as the fix having
-             * failed.
-             */
-            setFixing(null);
-            onRetry?.();
-          }}
+      {search ? (
+        <SourceWarning
+          providers={search.scope.missingProviders}
+          indexers={search.scope.missingIndexers}
+          onSearchAgain={onRetry ? () => onRetry() : undefined}
         />
-      )}
+      ) : null}
 
       {named && (
         <CreditedRow
