@@ -413,6 +413,34 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .ui-menu__trailing { flex: 0 0 auto; display: inline-flex; align-self: center; color: var(--text-subtle); }
 .ui-menu__item--on { color: var(--accent-light); background: var(--control-selected-bg); }
 .ui-menu__item--on .ui-menu__trailing { color: inherit; }
+.ui-menu__row {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.ui-menu__row > .ui-menu__item { flex: 1; min-width: 0; }
+.ui-menu__row-action {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ui-menu__row-action:hover,
+.ui-menu__row-action:focus-visible {
+  outline: none;
+  background: var(--control-ambient-hover);
+  color: var(--text-main);
+}
+.ui-menu__row-action--danger:hover,
+.ui-menu__row-action--danger:focus-visible { color: var(--status-error); }
 .ui-menu__header--label { padding: 0.25rem 0.6rem; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-subtle); }
 /* A library selector for a title already in the library reads as chosen. */
 .bucket-trigger--on { border-color: var(--accent-primary); background: var(--control-selected-bg); color: var(--accent-light); }
