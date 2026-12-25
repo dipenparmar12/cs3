@@ -390,6 +390,8 @@ try {
       fs.writeFileSync(file, `#EXTM3U\n${(row.listed ?? []).map((line) => `${line}\n`).join('')}#EXTINF:-1,${row.name}\n${origin.base}/${encodeURIComponent(row.folder)}/${row.file}\n`);
     }
     const r = await play(app, row, file);
+    // The first film plays behind the first-run window, which must not stop it; the rest are seen.
+    await app.evaluate(`[...document.querySelectorAll('[aria-modal] button, dialog[open] button')].find((b) => b.textContent.trim() === 'Not now')?.click()`);
     results.push([row, r]);
     const how = r.ok || r.engine ? `${r.engine}${r.decoder ? `, ${r.decoder}` : ''}, ${(r.startMs / 1000).toFixed(1)}s to start, ${Math.round(r.pace * 100)}% speed, ${r.dropped} dropped${r.lateDrops === null ? '' : `, ${r.lateDrops.toFixed(1)} a second by the end`}` : '';
     console.log(`${r.ok ? 'plays     ' : 'FAILS     '} ${row.name}  ${[r.problem, how].filter(Boolean).join('; ')}`);

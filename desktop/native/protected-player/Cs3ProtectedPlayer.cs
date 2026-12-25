@@ -167,7 +167,11 @@ internal sealed class Player : NativeWindow
 
             var environmentOptions = new CoreWebView2EnvironmentOptions(
                 // Play without a click: the click happened in the app's own window.
-                "--autoplay-policy=no-user-gesture-required");
+                "--autoplay-policy=no-user-gesture-required " +
+                // Load and play while covered or minimised, as mpv does. Without
+                // these a film opened behind a dialog never starts: Chromium
+                // waits for a page to be seen before it loads any media.
+                "--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding");
             CoreWebView2Environment environment =
                 await CoreWebView2Environment.CreateAsync(null, _data, environmentOptions);
             _controller = await environment.CreateCoreWebView2ControllerAsync(Handle);

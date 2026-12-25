@@ -47,6 +47,7 @@ export const DATA_PLACES: DataPlace[] = [
   { name: 'updates', holds: 'Downloaded app updates', reset: 'remove' },
   { name: 'cache', holds: 'Caches', reset: 'remove' },
   { name: 'temp', holds: 'Working files', reset: 'remove' },
+  { name: 'protected-player', holds: 'Working files of the player for protected streams', reset: 'remove' },
   { name: 'logs', holds: 'Logs', reset: 'remove' },
   { name: 'cs3-diagnostics.json', holds: 'Recent failures', reset: 'remove' },
   { name: 'cs3-extension-issues.json', holds: 'Failures per extension', reset: 'remove' },
