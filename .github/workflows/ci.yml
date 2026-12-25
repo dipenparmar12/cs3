@@ -24,7 +24,7 @@ jobs:
           mkdir -p t && cd t
           curl -sfo w.zip https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4443.33/microsoft.web.webview2.1.0.4443.33.nupkg
           echo "88d0ce91b8921cd79f29564649972cea032ec8220077cef84cbfce223910574061e345590ded3c78117f0cd0350c05a7be742aa55c876e3d8b19d3f834aa7039  w.zip" | sha512sum -c
-          unzip -q w.zip -d sdk && mkdir out && cp sdk/lib/net462/Microsoft.Web.WebView2.Core.dll sdk/runtimes/win-x64/native/WebView2Loader.dll out/
+          mkdir sdk && (cd sdk && 7z x -y ../w.zip >/dev/null) && mkdir out && cp sdk/lib/net462/Microsoft.Web.WebView2.Core.dll sdk/runtimes/win-x64/native/WebView2Loader.dll out/
           MSYS_NO_PATHCONV=1 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' -nologo -optimize -platform:x64 -target:exe -out:out/cs3-protected-player.exe -r:out/Microsoft.Web.WebView2.Core.dll -r:System.Windows.Forms.dll -r:System.Drawing.dll ../desktop/native/protected-player/Cs3ProtectedPlayer.cs
           ls -l out; out/cs3-protected-player.exe --check 1
           npm init -y >/dev/null; npm i --no-save --ignore-scripts shaka-player@5.2.6 >/dev/null
