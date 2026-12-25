@@ -1,6 +1,6 @@
 # Protected streams: Widevine and PlayReady
 
-**Status:** built for Windows on `claude/2026-12-protected-streams`, from `claude/2026-12-media-playback-fix`. Not merged. What has and has not been played is in section 8.
+**Status:** built for Windows on `claude/2026-12-protected-streams`, merged into `claude/2026-12-updates-v2` on 2026-12-25. What has and has not been played is in section 8.
 
 ## 1. Objective
 

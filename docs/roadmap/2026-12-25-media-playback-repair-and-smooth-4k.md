@@ -1,6 +1,6 @@
 # Media playback repair and smooth 4K
 
-**Status:** built on `claude/2026-12-media-playback-fix`, from `claude/2026-12-updates-v2`. Not merged. Needs a check on Windows (section 7).
+**Status:** built on `claude/2026-12-media-playback-fix`, merged into `claude/2026-12-updates-v2` on 2026-12-25. Needs a check on Windows (section 7).
 
 ## 1. Objective
 

@@ -16,6 +16,7 @@ import { PlaybackStats } from './player/playbackStats';
 import { PlaybackPreparation } from './player/playbackPreparation';
 import { SeekController, type SeekMode, type SeekRequest } from './player/seekController';
 import { shouldSkipStalledTorrent, startOfFilePercent } from './player/torrentStall';
+import { reachedTheEnd } from './player/endOfFilm';
 import { usePlaybackPrivacy } from './player/usePlaybackPrivacy';
 import {
   Play, Pause, Volume2, VolumeX, Maximize, Minimize,
@@ -6046,6 +6047,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }
           }}
           onEnded={() => {
+            if (!reachedTheEnd(currentPositionRef.current, durationRef.current)) return;
             if (nextEpisode && onSelectEpisode && !upNextDismissed) onSelectEpisode(nextEpisode);
           }}
           onError={(message) => {

@@ -7,6 +7,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ## 2026-12-25
 - `12:24` **fix(player)** : a torrent whose peers are slow to send the first piece is waited for instead of being skipped as "could not be reached" after about 30 seconds (from `claude/refine`, August).
+- `12:24` **fix(player)** : an episode whose link is cut halfway in mpv no longer jumps to the next one (from `dev/feature-2`, August).
 - `12:24` **fix(player)** : VP8 is re-encoded instead of copied into MP4, which FFmpeg refuses: an MKV of VP8 and AAC, and a WebM whose second language is chosen, start without a failed first try.
 - `12:24` **chore(repo)** : every open branch is in `claude/2026-12-updates-v2`: playback repair, search pause, Widevine and PlayReady. What was left in the August branches, and why, is in `AGENTS.md` §14.1. The project's own checks are back in `ci.yml`.
 - `11:30` **fix(player)** : an encrypted film whose ClearKey is known is converted when the built-in player refuses it, instead of ending on "This link would not play". Seen on Windows with HEVC, which that window tries itself; the same happened everywhere with H.264.
