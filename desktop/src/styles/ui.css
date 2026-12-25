@@ -1183,13 +1183,15 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .support-strip__text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- DataTable ------------------------------------------------------------
-   Scrolls inside itself with a sticky header; the page around it never has to. */
+   In a dialog it scrolls inside itself with a sticky header. On a page (`dt--page`,
+   at the end of this block) the page scrolls and the header sticks to its top. */
 .dt { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-height: 0; min-width: 0; }
 .dt__bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .dt__search { flex: 100 1 200px; max-width: 320px; }
 /* In a narrow table the two quiet buttons keep their icon and their title. */
 .dt--tight .dt__word { display: none; }
 .dt--tight .dt__title-cell .dt__open { white-space: normal; overflow-wrap: anywhere; }
+.dt__top { display: flex; flex-direction: column; gap: 0.5rem; }
 .dt__spacer { flex: 1; }
 .dt__muted { color: var(--text-subtle); font-size: 0.78rem; }
 .dt__selection {
@@ -1486,6 +1488,34 @@ textarea:focus-visible { outline: none; }
 /* A table inside a row stays a table: its own bar, its own scroll, no second card around it. */
 .dt__expansion-body .dt { flex: 1; min-height: 0; }
 .dt__expansion-body .dt__scroll { max-height: 18rem; }
+/* Inside another table's row the page scrolls it too: no box with a scrollbar of its own. */
+.dt--page, .dt--inline { flex: none; }
+.dt__expansion-body:has(> .dt--inline) { max-height: none; }
+.dt--inline .dt__scroll { flex: none; max-height: none; overflow: auto hidden; }
+.dt--inline .dt__table thead th { position: relative; }
+
+/* On a page: the bar and the headings stay in reach at the top of the page's scroller.
+   A sticky box starts below that scroller's padding, so the offsets take the padding back.
+   The band behind the bar is only drawn while it is stuck, over rows passing under it. */
+.dt--page { --dt-page-top: -1.5rem; }
+.dt--page > .dt__stick { position: sticky; top: var(--dt-page-top); z-index: 5; container-type: scroll-state; }
+.dt--page > .dt__stick > .dt__top { padding: 0.45rem 0; }
+@container scroll-state(stuck: top) {
+  .dt--page > .dt__stick > .dt__top { background: var(--bg-dark); box-shadow: 0 0 0 1px var(--bg-dark); }
+  :root[data-style="glass"] .dt--page > .dt__stick > .dt__top { background: var(--shell-solid); box-shadow: 0 0 0 1px var(--shell-solid); }
+}
+.dt--page > .dt__scroll { flex: none; overflow: visible; }
+.dt--page > .dt__scroll > .dt__table > thead > tr > th { top: calc(var(--dt-page-top) + var(--dt-stick, 0px)); z-index: 4; }
+/* `visible` would let square cells cover the frame's rounded corners. */
+.dt--page > .dt__scroll > .dt__table > thead > tr > th:first-child { border-top-left-radius: var(--radius-md, 10px); }
+.dt--page > .dt__scroll > .dt__table > thead > tr > th:last-child { border-top-right-radius: var(--radius-md, 10px); }
+.dt--page > .dt__scroll > .dt__table > tbody > tr:last-child > td:first-child { border-bottom-left-radius: var(--radius-md, 10px); }
+.dt--page > .dt__scroll > .dt__table > tbody > tr:last-child > td:last-child { border-bottom-right-radius: var(--radius-md, 10px); }
+/* Wider than the window: clipped (which, unlike hidden, lets the headings stick) and moved by the bar below. */
+.dt--wide > .dt__scroll { overflow-x: clip; }
+.dt--wide > .dt__scroll > .dt__table { position: relative; width: max-content; min-width: 100%; }
+.dt__sideways { position: sticky; bottom: -1.5rem; z-index: 4; overflow: auto hidden; background: var(--bg-card); border-radius: 999px; }
+.dt__sideways > div { height: 1px; }
 @keyframes dt-expand-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 :root[data-motion="reduced"] .dt__expansion-body { animation-name: ui-fade-in !important; animation-duration: 140ms !important; }
 :root[data-motion="reduced"] .dt__disclose svg { transition: none; }

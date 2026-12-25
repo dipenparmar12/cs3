@@ -92,7 +92,6 @@
 .ext-installed-bar__spacer { flex: 1; }
 .ext-show { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
 
-.ext-excluded--table { display: flex; flex-direction: column; height: calc(100vh - 15rem); min-height: 22rem; }
 
 /* Inspector: two-line identity (chips), tighter rhythm, visible About toggle */
 .ext-inspector__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-width: 0; }
@@ -114,9 +113,12 @@
 }
 .ext-inspector__about .ext-section-toggle:hover { background: var(--control-bg); }
 .ext-inspector__about .ext-drawer__facts { margin-top: 0.5rem; }
+/* The page scrolls; the details stay beside the rows, and only they scroll when they are long. */
+.ext-workspace > .ext-inspector { position: sticky; top: 0; height: calc(100vh - 7rem); max-height: none; }
+.ext-chip--problems svg { color: var(--status-warning); }
+.ext-problem__why { color: var(--text-muted); }
 .ext-workspace.ext-workspace--inspecting { grid-template-columns: minmax(0, 1fr) minmax(19rem, 25rem); }
 .ext-workspace__main .dt__table td:nth-child(3), .ext-workspace__main .dt__table th:nth-child(3) { min-width: 8rem; }
-.ext-updates__table { display: flex; flex-direction: column; min-height: 14rem; max-height: 60vh; }
 
 /* ---- Installed side panel ------------------------------------------------- */
 /* Kind as a quiet eyebrow in the top bar (was its own line), the status strip

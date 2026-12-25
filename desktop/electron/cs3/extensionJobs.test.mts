@@ -502,3 +502,16 @@ test('a press of its own goes before the thousand queued by "Install everything"
   assert.deepEqual(started, ['ext:a', 'ext:c', 'ext:mine', 'ext:b', 'ext:d']);
   assert.deepEqual(bulk, [true, undefined, undefined, true, true]);
 });
+
+test('a job that was passed by is not counted as installed', async () => {
+  const queue = new ExtensionJobQueue({
+    run: async (request) => (targetOf(request) === 'ext:b' ? { ok: true, skipped: true, message: 'Skipped: you excluded it' } : { ok: true, message: 'done' }),
+    concurrency: 1,
+  });
+  queue.enqueue([everything('a'), everything('b')]);
+  await queue.whenIdle();
+  const { batches, jobs } = queue.snapshot();
+  assert.deepEqual(batches!.everything, { total: 2, done: 1, failed: 0, cancelled: 0, skipped: 1 });
+  assert.equal(batchLeft(batches!.everything!), 0);
+  assert.equal(jobs.find((job) => job.target === 'ext:b')!.skipped, true);
+});

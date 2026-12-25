@@ -30,6 +30,7 @@ import type { PlaybackRequest, PlaybackSessionRequest } from './views/DetailView
 
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewSkeleton } from './components/ViewSkeleton';
+import { FixSources } from './components/search/FixSources';
 import { FirstRunBanner } from './components/FirstRunBanner';
 import { RegionOnboarding } from './components/regions/RegionOnboarding';
 import { SharingNotice } from './components/sharing/SharingLine';
@@ -2704,6 +2705,8 @@ export const App: React.FC = () => {
         {/* First launch only, and never blocking: the app works while the
             bundled repositories install behind it. */}
         <FirstRunBanner />
+        {/* Search's "Fix sources", which stays while the viewer goes elsewhere. */}
+        <FixSources />
         {/* Asked once, before anything installs (PRD-54). */}
         <RegionOnboarding />
         {/* Once, for people whose update switched sharing on. */}

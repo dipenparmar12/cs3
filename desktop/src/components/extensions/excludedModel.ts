@@ -1,4 +1,6 @@
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
+import { extensionHeldOff, type AllowedKeys } from '../../utils/defaultOff.ts';
+import { isMarkedDown } from '../../../electron/cs3/extensionCopies.ts';
 
 export type ExcludedEntityKind = 'repository' | 'extension' | 'provider';
 /** `default-off`: a video platform the viewer has not turned on (`utils/defaultOff.ts`). */
@@ -28,12 +30,17 @@ export function buildExcludedEntries(input: {
   /** Turned off by setup because they speak none of the chosen languages. */
   languageOffExtensions?: readonly string[];
   removedRepositories?: readonly string[];
+  /** Sources switched off by name: also those whose extension is not installed, excluded from Search. */
+  disabledProviders?: readonly string[];
+  /** Video platforms the viewer turned on; the rest are listed here, installed or not. */
+  defaultOffAllowed?: AllowedKeys;
   catalogListings?: ReadonlyMap<string, SitePlugin[] | null>;
   repositoryNames?: ReadonlyMap<string, string>;
 }): ExcludedEntry[] {
   const entries: ExcludedEntry[] = [];
   const installedSet = new Set<string>();
   const languageOff = new Set(input.languageOffExtensions ?? []);
+  const knownProviders = new Set<string>();
 
   for (const url of input.removedRepositories ?? []) {
     entries.push({
@@ -74,6 +81,7 @@ export function buildExcludedEntries(input: {
         });
       }
       for (const prov of ext.providers) {
+        knownProviders.add(prov.name);
         // A video-platform extension's providers come and go with it: one row, not one per provider.
         if (prov.enabled === false && !(ext.defaultOff && prov.defaultOff)) {
           entries.push({
@@ -90,6 +98,18 @@ export function buildExcludedEntries(input: {
     }
   }
 
+  for (const name of new Set(input.disabledProviders ?? [])) {
+    if (!name || knownProviders.has(name)) continue;
+    entries.push({
+      key: `prov:${name}`,
+      entityKind: 'provider',
+      reason: 'disabled',
+      appliesTo: 'Search & playback',
+      id: name,
+      name,
+    });
+  }
+
   // Index known catalogue plugins by internalName so uninstalled / bulk-excluded
   // rows can display their human-readable name, parent repository, and Reinstall action.
   const catalogByInternalName = new Map<string, { plugin: SitePlugin; repoUrl: string; repoName?: string }>();
@@ -98,7 +118,8 @@ export function buildExcludedEntries(input: {
       if (!plugins) continue;
       const repoName = input.repositoryNames?.get(repoUrl);
       for (const plugin of plugins) {
-        if (!catalogByInternalName.has(plugin.internalName)) {
+        const known = catalogByInternalName.get(plugin.internalName);
+        if (!known || (isMarkedDown(known.plugin) && !isMarkedDown(plugin))) {
           catalogByInternalName.set(plugin.internalName, { plugin, repoUrl, repoName });
         }
       }
@@ -139,6 +160,25 @@ export function buildExcludedEntries(input: {
       plugin: known?.plugin,
       repositoryUrl: known?.repoUrl,
     });
+  }
+
+  // One not installed starts switched off all the same, so no install of many brings it in.
+  if (input.defaultOffAllowed) {
+    for (const [internalName, { plugin, repoUrl, repoName }] of catalogByInternalName) {
+      if (installedSet.has(internalName) || seenUninstalled.has(internalName) || seenBulk.has(internalName)) continue;
+      if (!extensionHeldOff(plugin, input.defaultOffAllowed) || isMarkedDown(plugin)) continue;
+      entries.push({
+        key: `platform:${internalName}`,
+        entityKind: 'extension',
+        reason: 'default-off',
+        appliesTo: 'Search, activation & bulk install',
+        id: internalName,
+        name: plugin.name || internalName,
+        parent: repoName ?? repoUrl,
+        plugin,
+        repositoryUrl: repoUrl,
+      });
+    }
   }
 
   return entries;

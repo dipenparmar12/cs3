@@ -1,0 +1,23 @@
+/* Search's "Fix sources" window (`FixSources.tsx`). The controls are the app's own; this is only its list. */
+.fix-sources__wait { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 1.5rem 0; color: var(--text-muted); }
+.fix-sources__find { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin-bottom: 0.6rem; }
+.fix-sources__find > :first-child { flex: 1 1 200px; max-width: 320px; }
+.fix-sources__kinds { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
+.fix-sources__error { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.6rem; font-size: 0.8rem; color: var(--status-error); }
+.fix-sources__list {
+  list-style: none; margin: 0.5rem 0 0; padding: 0; height: min(24rem, 42vh); overflow-y: auto;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px); background: var(--bg-card);
+}
+.fix-sources__list > li:not(.dt__empty) { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border-color); content-visibility: auto; contain-intrinsic-size: auto 2.4rem; }
+.fix-sources__list > li:last-child { border-bottom: none; }
+.fix-sources__list > li:not(.dt__empty):hover { background: var(--surface-subtle); }
+.fix-sources__list > li > .ui-check { flex: 1; min-width: 0; }
+.fix-sources__name { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.5rem; }
+.fix-sources__kind { flex: none; font-size: 0.76rem; line-height: 1.6; color: var(--text-subtle); }
+.fix-sources__kind--stuck { color: var(--status-warning); }
+.fix-run { display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.35rem 0.5rem; font-size: 0.8rem; color: var(--text-main); }
+.fix-run__icon { display: inline-flex; margin-top: 0.15rem; color: var(--accent-light); }
+.fix-run--done .fix-run__icon { color: var(--status-success); }
+.fix-run--failed .fix-run__icon, .fix-run__why { color: var(--status-error); }
+.fix-run__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.fix-run__why { font-size: 0.74rem; }

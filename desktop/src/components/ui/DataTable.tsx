@@ -7,9 +7,11 @@
  * The rules (sorting, searching, filtering, selection) are pure and tested in
  * `utils/tableModel.ts`; this file only draws them.
  *
- * The table scrolls inside itself with a sticky header, so a long list never
- * depends on the page around it having a scrollbar. Column choice, sort and
- * filter visibility are remembered per `name` for the viewer's profile.
+ * On a page (`flow="page"`) the page scrolls and the table's bar and headings
+ * stay at its top; there is never a scrollbar inside a scrollbar
+ * (`usePageTable.ts`). In a dialog or a box of a set height the table scrolls
+ * inside itself. Column choice, sort and filter visibility are remembered per
+ * `name` for the viewer's profile.
  *
  * In the table view the viewer arranges the columns (`useColumnLayout`): drag
  * a heading (or press and hold it) to move its column anywhere, drag a
@@ -32,6 +34,7 @@ import { Menu, type MenuItem } from './Menu';
 import { PopoverPortal } from './PopoverPortal';
 import { useDismissable } from '../../utils/useDismissable';
 import { CHECK_COLUMN_PX, useColumnLayout } from './useColumnLayout';
+import { usePageTable } from './usePageTable';
 import { profileStorage } from '../../utils/profileStorage';
 import {
   choiceCounts,
@@ -198,6 +201,8 @@ export const ViewSwitch: React.FC<{
 );
 
 const PAGE = 200;
+/** Inside another table's row: enough to look at, and the rest on a press. */
+const INLINE_PAGE = 50;
 const PREFIX = 'cs3.table.';
 
 function read(name: string, part: string): string | null {
@@ -217,6 +222,12 @@ function write(name: string, part: string, value: string | null): void {
 }
 
 export interface DataTableProps<T> {
+  /**
+   * What scrolls. `page`: the page does, and the bar and headings stick to its
+   * top. `inline`: the page does, and nothing sticks (a table inside a row).
+   * Left out: the table does, inside the height it is given (dialogs).
+   */
+  flow?: 'page' | 'inline';
   /** Storage name: one table, one remembered layout. */
   name: string;
   rows: readonly T[];
@@ -276,6 +287,7 @@ export interface DataTableProps<T> {
 }
 
 export function DataTable<T>({
+  flow,
   name,
   rows,
   rowKey,
@@ -337,7 +349,8 @@ export function DataTable<T>({
     write(name, 'view', next);
     onViewChange?.(next);
   };
-  const [limit, setLimit] = useState(PAGE);
+  const firstPage = flow === 'inline' ? INLINE_PAGE : PAGE;
+  const [limit, setLimit] = useState(firstPage);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   /** What the viewer opened or closed themselves; the rest follow `openKeys`. */
   const [expanded, setExpanded] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -356,7 +369,9 @@ export function DataTable<T>({
   const narrow = columns.filter((c) => !ownColumns && width < (c.hideBelow ?? 0)).map((c) => c.id).join(' ');
   const visible = useMemo(() => chosen.filter((id) => !narrow.split(' ').includes(id)), [chosen, narrow]);
   const [flash, setFlash] = useState<string | null>(null);
-  const layout = useColumnLayout({ ids, shown: visible, labelOf, read: readPart, write: writePart, scroller });
+  const sideways = useRef<HTMLDivElement | null>(null);
+  const layout = useColumnLayout({ ids, shown: visible, labelOf, read: readPart, write: writePart, scroller, sideways });
+  const page = usePageTable(flow === 'page', scroller, layout.table, view);
 
   const shownColumns = columns.filter((c) => visible.includes(c.id));
   // The table view draws the columns in the viewer's order; cards keep the screen's own.
@@ -385,7 +400,19 @@ export function DataTable<T>({
   const hiddenPicked = selected.size - picked.length;
   const activeFilters = Object.values(filters).filter(Boolean).length;
 
-  useEffect(() => setLimit(PAGE), [searchText, filters, sort, rows.length]);
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
+
+  useEffect(() => setLimit(firstPage), [searchText, filters, sort, rows.length, firstPage]);
+  // On a page the next rows arrive as their place comes near; there is no end to look for.
+  const more = useRef<HTMLDivElement | null>(null);
+  const hasMore = processed.length > limit;
+  useEffect(() => {
+    const node = more.current;
+    if (flow !== 'page' || !hasMore || !node) return;
+    const observer = new IntersectionObserver((seen) => seen.some((entry) => entry.isIntersecting) && setLimit((n) => n + PAGE), { rootMargin: '1200px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [flow, hasMore, limit]);
   // A row closed under one search may open again for the next.
   useEffect(() => setExpanded((current) => new Map([...current].filter(([, open]) => open))), [searchText]);
 
@@ -630,9 +657,11 @@ export function DataTable<T>({
   const colSpan = tableColumns.length + (selectable ? 1 : 0) + (layout.sized ? 1 : 0);
 
   return (
-    <div className={`dt${width < 720 ? ' dt--tight' : ''}`}>
+    <div ref={page.root} className={`dt${flow ? ` dt--${flow}` : ''}${page.wide ? ' dt--wide' : ''}${width < 720 ? ' dt--tight' : ''}`}>
       <span className="dt__sr" role="status" aria-live="polite">{layout.announcement}</span>
       {layout.overlay}
+      <div className="dt__stick" ref={page.stick}>
+      <div className="dt__top">
       <div className="dt__bar">
         <SearchInput
           className="dt__search"
@@ -694,6 +723,8 @@ export function DataTable<T>({
           <Button size="compact" variant="ambient" iconOnly icon={X} aria-label="Clear selection" onClick={clear} />
         </div>
       ) : null}
+      </div>
+      </div>
 
       {view === 'table' ? (
       <div className="dt__scroll" ref={scroller}>
@@ -794,7 +825,7 @@ export function DataTable<T>({
               const disabled = rowDisabled?.(row) ?? false;
               const cls = [
                 'dt__row',
-                picked.includes(key) ? 'dt__row--picked' : '',
+                pickedSet.has(key) ? 'dt__row--picked' : '',
                 activeKey === key ? 'dt__row--active' : '',
                 flash === key ? 'dt__row--flash' : '',
                 rowClassName?.(row) ?? '',
@@ -881,7 +912,7 @@ export function DataTable<T>({
                   'dt__card',
                   renderCard ? 'dt__card--custom' : '',
                   onRowClick ? 'dt__clickable' : '',
-                  picked.includes(key) ? 'dt__row--picked' : '',
+                  pickedSet.has(key) ? 'dt__row--picked' : '',
                   activeKey === key ? 'dt__row--active' : '',
                   flash === key ? 'dt__row--flash' : '',
                   rowClassName?.(row) ?? '',
@@ -949,13 +980,18 @@ export function DataTable<T>({
         </div>
       )}
 
-      <div className="dt__foot">
+      {page.wide ? (
+        <div className="dt__sideways" ref={(node) => { page.bar.current = node; sideways.current = node; }} onScroll={page.follow} aria-hidden="true">
+          <div style={{ width: page.wide }} />
+        </div>
+      ) : null}
+      <div className="dt__foot" ref={more}>
         <span>
           {processed.length === allRows ? `${allRows} ${noun}` : `${processed.length} of ${allRows} ${noun}`}
         </span>
         {processed.length > limit ? (
           <Button size="compact" variant="ambient" onClick={() => setLimit((n) => n + PAGE)}>
-            Show {Math.min(PAGE, processed.length - limit)} more
+            Show {Math.min(PAGE, processed.length - limit).toLocaleString('en-US')} more
           </Button>
         ) : null}
         {activeFilters > 0 || searchText ? (

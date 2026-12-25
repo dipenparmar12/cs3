@@ -20,6 +20,7 @@ import {
   searchLines,
 } from './drilldownModel.ts';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin.ts';
+import type { ExtensionFailure } from '../../../electron/cs3/extensionFailures.ts';
 
 const REPO_URL = 'https://raw.githubusercontent.com/owner/repo-a/main/plugins.json';
 
@@ -314,4 +315,58 @@ test('the filters keep repositories with something to show, and one whose list i
   assert.equal(shown.includes('unread'), true);
   assert.equal(shown.includes('full'), false, 'nothing left to install there');
   assert.equal(findRepositories([unread], linesOf, 'installed', '').rows.length, 0);
+});
+
+const failure = (internalName: string, kind: 'install' | 'update', message = 'HTTP 404 Not Found'): [string, ExtensionFailure] =>
+  [internalName, { internalName, name: internalName, kind, message, at: 5, count: 2, lasting: true, builds: [] }];
+const kept = (lines: ReturnType<typeof extensionLinesFor>, show: Parameters<typeof lineShown>[1]) => names(lines.filter((line) => lineShown(line, show)));
+
+test('"Not installed" is what installing all of it would install: nothing excluded, failed or marked down', () => {
+  const [row] = rowsFor(tree());
+  const listing = [plugin('NewExt'), plugin('Failed'), plugin('Marked', { status: 0 }), plugin('Left'), plugin('Gone'), plugin('YouTube')];
+  const lines = extensionLinesFor([row], {
+    listingFor: () => listing,
+    leftOut: new Set(['Left']),
+    uninstalled: new Set(['Gone']),
+    failures: new Map([failure('Failed', 'install'), failure('Left', 'install')]),
+  });
+  assert.deepEqual(kept(lines, 'available'), ['NewExt']);
+  assert.deepEqual(kept(lines, 'problems'), ['BrokenExt', 'Failed', 'Marked'], 'one the viewer excluded is no longer a problem');
+  assert.deepEqual(names(planExtensionBulk(lines.filter((line) => lineShown(line, 'available'))).install), ['NewExt']);
+  const status = Object.fromEntries(lines.map((line) => [extensionFacts(line).internalName, extensionStatus(line)]));
+  assert.deepEqual([status.Failed, status.Marked, status.Gone, status.YouTube], ['Couldn’t install', 'Not working', 'Excluded', 'Off by default']);
+  assert.deepEqual(lines.find((line) => line.plugin?.name === 'Failed')!.problem, { kind: 'install', message: 'HTTP 404 Not Found', at: 5, count: 2 });
+});
+
+test('a failed update is a problem of the installed one, until it is switched off', () => {
+  const [row] = rowsFor(tree());
+  const lines = extensionLinesFor([row], { failures: new Map([failure('AnimeExt', 'update'), failure('OffExt', 'update')]) });
+  assert.deepEqual(kept(lines, 'problems'), ['AnimeExt', 'BrokenExt']);
+  assert.equal(extensionStatus(lines[0]), 'Couldn’t update');
+});
+
+test('one that adds no source of its own is installed, not a problem', () => {
+  for (const [reason, isProblem] of [
+    ['This extension loaded but registered no providers.', false],
+    ['Its provider name is already registered by another extension: X (held by Y).', false],
+    ['NoClassDefFoundError: android/widget/Spinner', true],
+  ] as const) {
+    const [row] = rowsFor(tree({ extensions: [{ internalName: 'Tool', name: 'Tool', providers: [], unavailableReason: reason }] } as Partial<ProviderTreeRepository>));
+    assert.equal(lineShown(extensionLinesFor([row])[0], 'problems'), isProblem, reason);
+  }
+});
+
+test('listed by several, an extension is counted once, by the copy that would be installed', () => {
+  const rows = rowsFor([...tree({ enabled: false } as Partial<ProviderTreeRepository>), ...['b', 'c', 'd'].map((id) => ({ url: `https://example.test/${id}.json`, name: `Repo ${id}`, extensions: [] }))]);
+  const copies: Record<string, SitePlugin> = { 'Repo A': plugin('Shared', { version: 9 }), 'Repo b': plugin('Shared', { version: 7, status: 0 }), 'Repo c': plugin('Shared', { version: 2 }), 'Repo d': plugin('Shared', { version: 4 }) };
+  const lines = extensionLinesFor(rows, { listingFor: (row) => [copies[row.name]] }).filter((line) => line.entry === null);
+  assert.deepEqual(lines.map((line) => [line.row.name, line.excluded, line.problem]), [['Repo d', false, null]]);
+});
+
+test('what a removed or switched-off repository lists is not counted as not installed', () => {
+  const [row] = rowsFor(tree({ enabled: false } as Partial<ProviderTreeRepository>));
+  assert.deepEqual(kept(extensionLinesFor([row], { listingFor: () => [plugin('NewExt')] }), 'available'), []);
+  const removed = { ...row, installed: false, installedRepository: undefined, extensions: [] };
+  const lines = extensionLinesFor([removed], { listingFor: () => [plugin('NewExt')], removedRepositories: new Set([row.fetchUrl]) });
+  assert.deepEqual([kept(lines, 'available'), extensionStatus(lines[0])], [[], 'Repository off']);
 });

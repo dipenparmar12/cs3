@@ -161,7 +161,7 @@ test('a run cut short is remembered with its choices, one that finished is not',
   app.lists[HOME] = [plugin('Fine')];
   await app.bootstrap.offerEverything();
   app.bootstrap.installEverything({ includeExcluded: true });
-  const choices = { includeExcluded: true, includeVideoPlatforms: false };
+  const choices = { includeExcluded: true, includeVideoPlatforms: false, includeOtherLanguages: false };
   assert.deepEqual(new BootstrapService(app.datastore, app.plugins).unfinishedEverything(), choices, 'the app was closed halfway');
 
   app.bootstrap.everythingEnded(true);
@@ -171,4 +171,77 @@ test('a run cut short is remembered with its choices, one that finished is not',
   app.bootstrap.installEverything({});
   app.bootstrap.everythingEnded(false);
   assert.equal(app.bootstrap.unfinishedEverything(), null);
+});
+
+test('other languages are switched on only when that is ticked, installed ones too', async () => {
+  const app = setUp({ installed: [{ name: 'MineGerman', repo: HOME }] });
+  app.plugins.setOffForLanguage(['MineGerman']);
+  app.lists[HOME] = [plugin('Fine'), plugin('German', { language: 'de' })];
+  const offer = await app.bootstrap.offerEverything();
+  assert.equal(offer.languageOff, 1);
+  assert.deepEqual(app.bootstrap.installEverything({ includeOtherLanguages: true }), { queued: 2, switchedOn: 1 });
+  assert.deepEqual(app.plugins.getLanguageOffExtensions(), []);
+  assert.equal(app.plugins.exclusionOf(plugin('MineGerman')), null);
+});
+
+/** Downloads as the network would answer, by address; what is placed is reported by its address. */
+function serve(app: ReturnType<typeof setUp>, broken: Record<string, string>) {
+  const placed: Array<{ plugin: SitePlugin; repositoryUrl: string }> = [];
+  Object.assign(app.plugins, {
+    downloadPluginArtifact: async (p: SitePlugin, repositoryUrl: string) =>
+      broken[p.url] ? { ok: false, message: broken[p.url] } : { ok: true, staged: { plugin: p, repositoryUrl } },
+    installStagedPlugin: async (staged: { plugin: SitePlugin; repositoryUrl: string }) => {
+      placed.push(staged);
+      return { ok: true, message: 'installed.' };
+    },
+  });
+  return placed;
+}
+const MISSING = 'HTTP 404 Not Found';
+
+test('a missing file is taken from another repository, and what failed is not offered again as an update', async () => {
+  const app = setUp();
+  const first = plugin('Anime', { version: 5, url: 'https://a/Anime.cs3' });
+  const second = plugin('Anime', { version: 4, url: 'https://b/Anime.cs3' });
+  app.plugins.setCopySource(() => [{ plugin: second, repositoryUrl: OWN }, { plugin: first, repositoryUrl: HOME }]);
+  const placed = serve(app, { [first.url]: MISSING });
+
+  const outcome = await app.plugins.installPlugin(second, OWN, { newest: true });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual([placed[0].plugin.url, placed[0].repositoryUrl], [second.url, OWN]);
+  assert.equal(placed[0].plugin.unavailableBuilds?.length, 1);
+  assert.deepEqual(app.plugins.failures.list(), []);
+});
+
+test('one press installs what was pressed; a run on many takes the newest', async () => {
+  const app = setUp();
+  const old = plugin('Anime', { version: 1, url: 'https://a/Anime.cs3' });
+  const fresh = plugin('Anime', { version: 9, url: 'https://b/Anime.cs3' });
+  app.plugins.setCopySource(() => [{ plugin: old, repositoryUrl: HOME }, { plugin: fresh, repositoryUrl: OWN }]);
+  const placed = serve(app, {});
+  await app.plugins.installPlugin(old, HOME);
+  await app.plugins.installPlugin(old, HOME, { newest: true });
+  assert.deepEqual(placed.map((entry) => entry.plugin.version), [1, 9]);
+});
+
+test('what cannot be installed leaves the offer after one run, and comes back with a new file', async () => {
+  const app = setUp();
+  app.lists[HOME] = [plugin('Fine'), plugin('Gone'), plugin('Busy')];
+  serve(app, { 'https://h/Gone.cs3': MISSING, 'https://h/Busy.cs3': 'HTTP 503 Service Unavailable' });
+  await app.bootstrap.offerEverything();
+  app.bootstrap.installEverything({});
+  assert.deepEqual(app.names(), ['Fine', 'Gone', 'Busy']);
+  for (const item of app.queued.splice(0)) await app.plugins.installPlugin(item.plugin, item.repositoryUrl, { newest: true });
+
+  const offer = await app.bootstrap.offerEverything();
+  assert.equal(offer.failedBefore, 1);
+  app.bootstrap.installEverything({});
+  assert.deepEqual(app.names(), ['Fine', 'Busy'], 'a site that was down is asked again, a missing file is not');
+
+  app.queued.length = 0;
+  app.lists[HOME] = [plugin('Gone', { version: 3 })];
+  Object.assign(app.bootstrap, { services: { ...(app.bootstrap as never as { services: object }).services, peekListing: () => null } });
+  await app.bootstrap.offerEverything();
+  app.bootstrap.installEverything({});
+  assert.deepEqual(app.names(), ['Gone']);
 });
