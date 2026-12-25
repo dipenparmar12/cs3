@@ -282,13 +282,27 @@ export function componentPath(fiber: Fiber | null): ComponentInfo[] {
   return path;
 }
 
+/**
+ * Cross-realm element check. Elements rendered inside the native mpv overlay
+ * window come from a different `Window` realm, where `instanceof Element` is
+ * false against the main window's constructor.
+ */
+export function isElementNode(node: unknown): node is Element {
+  return (
+    typeof node === 'object' &&
+    node !== null &&
+    (node as Node).nodeType === 1 &&
+    typeof (node as Element).tagName === 'string'
+  );
+}
+
 /** The first DOM element a component renders, for highlighting it. */
 export function firstHostNode(fiber: Fiber | null): Element | null {
   const stack: Fiber[] = fiber ? [fiber] : [];
   // Depth-first, children before siblings, bounded so a huge tree cannot hang the UI.
   for (let steps = 0; stack.length > 0 && steps < 5000; steps++) {
     const current = stack.pop()!;
-    if (HOST_TAGS.has(current.tag) && current.stateNode instanceof Element) return current.stateNode;
+    if (HOST_TAGS.has(current.tag) && isElementNode(current.stateNode)) return current.stateNode;
     if (current.sibling && current !== fiber) stack.push(current.sibling);
     if (current.child) stack.push(current.child);
   }
@@ -381,7 +395,7 @@ export function classifyState(value: unknown, index: number): ClassifiedState | 
 const SKIPPED_ATTRIBUTES = new Set(['class', 'style', 'data-cs3-loc', 'data-cs3-site']);
 
 function nearestSourceElement(element: Element): Element | null {
-  for (let cur: Element | null = element; cur && cur !== document.body; cur = cur.parentElement) {
+  for (let cur: Element | null = element; cur && cur !== cur.ownerDocument?.body; cur = cur.parentElement) {
     const loc = cur.getAttribute('data-cs3-loc');
     if (loc && isAppSourcePath(loc)) return cur;
   }
@@ -400,7 +414,7 @@ const HANDLER_DEPTH = 5;
 function handlersAround(element: Element): HandlerInfo[] {
   const found: HandlerInfo[] = [];
   let current: Element | null = element;
-  for (let depth = 0; current && depth <= HANDLER_DEPTH && current !== document.body; depth++) {
+  for (let depth = 0; current && depth <= HANDLER_DEPTH && current !== current.ownerDocument?.body; depth++) {
     const at = current.getAttribute('data-cs3-loc') ?? undefined;
     if (at && isAppSourcePath(at)) {
       const props = reactProps(current);
@@ -450,7 +464,7 @@ export function describeContent(element: Element): RenderedContent | undefined {
 }
 
 export function findRepeatedItemPosition(element: Element, matchLoc?: string): { itemIndex: number; totalItems: number } | null {
-  for (let cur: Element | null = element; cur && cur !== document.body; cur = cur.parentElement) {
+  for (let cur: Element | null = element; cur && cur !== cur.ownerDocument?.body; cur = cur.parentElement) {
     const loc = cur.getAttribute('data-cs3-loc');
     if (!loc || !isAppSourcePath(loc)) continue;
     if (matchLoc && loc !== matchLoc) continue;
@@ -634,6 +648,12 @@ export function formatForAgent(
     }
     lines.push('');
   }
+
+  const el = inspection.element;
+  const selector = [el.tag, el.id ? `#${el.id}` : '', ...el.classes.slice(0, 4).map((c) => `.${c}`)].join('');
+  lines.push('Layout:');
+  lines.push(`  element   ${selector}  (${el.size.width}×${el.size.height})`);
+  lines.push('');
 
   const handlers = [
     ...inspection.element.handlers

@@ -3,6 +3,26 @@ import { MPV_OVERLAY_FRAME } from '../../types/mpv';
 
 const modalSelector = '[aria-modal="true"], dialog[open]';
 
+const overlayWindows = new Set<Window>();
+const overlayListeners = new Set<() => void>();
+
+function notifyOverlayListeners() {
+  for (const listener of overlayListeners) listener();
+}
+
+/** Active same-origin overlay windows hosting native player chrome. */
+export function getOverlayWindows(): Window[] {
+  return [...overlayWindows].filter((win) => !win.closed);
+}
+
+/** Subscribe to overlay windows opening or closing (used by Developer UI Inspector). */
+export function subscribeOverlayWindows(listener: () => void): () => void {
+  overlayListeners.add(listener);
+  return () => {
+    overlayListeners.delete(listener);
+  };
+}
+
 /** Mount the same React controls above the native video via a same-origin portal. */
 export function useMpvOverlay(enabled: boolean): HTMLElement | null {
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -10,8 +30,12 @@ export function useMpvOverlay(enabled: boolean): HTMLElement | null {
     if (!enabled) return;
     let child: Window | null = null;
     let attempted = false;
+    const unregister = (win: Window | null) => {
+      if (win && overlayWindows.delete(win)) notifyOverlayListeners();
+    };
     const sync = () => {
       if (document.querySelector(modalSelector)) {
+        unregister(child);
         setHost(null);
         child?.close();
         child = null;
@@ -30,8 +54,14 @@ export function useMpvOverlay(enabled: boolean): HTMLElement | null {
         overlay.head.append(clone);
       }
       overlay.body.style.background = 'transparent';
-      const stop = () => setHost(null);
-      child.addEventListener('pagehide', stop, { once: true });
+      const win = child;
+      overlayWindows.add(win);
+      notifyOverlayListeners();
+      const stop = () => {
+        unregister(win);
+        setHost(null);
+      };
+      win.addEventListener('pagehide', stop, { once: true });
       setHost(overlay.body);
     };
     sync();
@@ -43,6 +73,7 @@ export function useMpvOverlay(enabled: boolean): HTMLElement | null {
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-modal', 'open'] });
     return () => {
       observer.disconnect();
+      unregister(child);
       setHost(null);
       child?.close();
     };

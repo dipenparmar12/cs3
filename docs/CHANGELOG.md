@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `15:35` **feat(player)** : removed the dedicated quality/size column in the Sources panel; resolution (blue) and file size (green) now render as compact, subtle metadata chips below each source title via shared `SourceQuality`/`SourceSize` components across `SourcePanelRow`, `SourcePicker`, `StaleSourceList`, and `SavedSourcesList`.
+- `15:35` **fix(devtools)** : restored Developer UI Inspector (`Ctrl+Shift+C` / `Alt+Click`) across the native `mpv` overlay window and main window by registering overlay windows, using cross-realm `isElementNode`, syncing inspector styles/portaled highlight boxes, and latching `Alt+Left Click` on `pointerdown`/`mousedown` so releasing `Alt` before `mouseup` still inspects without firing underlying actions.
 - `13:30` **fix(sources)** : a link's quality comes from its name, not from the library's number for "unknown" (400), which put `400p` on 1080p links in the list, the filters and the player. Once a link plays, its real picture and size replace the claim. `1080p?` and `–` when it is not certain. [Spec](./roadmap/2026-12-25-source-quality-and-panel.md)
 - `13:30` **feat(player)** : the sources panel is one flat list: provider headers that belong to it and fold in place, no sideways scroll, blue quality and size in a column, full names, and one line for the search with Resume. **O** opens and closes it, and the arrows and Enter work in it. "Expand all" works on lists of more than 30.
 - `13:30` **fix(ui)** : menus opened over the picture stay dark in the light theme.
