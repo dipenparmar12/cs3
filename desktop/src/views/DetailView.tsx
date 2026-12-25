@@ -7,7 +7,7 @@ import {
   Play, ArrowLeft, Loader2, AlertTriangle, ListVideo, Search, Sparkles, Tv, ChevronsDownUp, ChevronsUpDown,
   Download,
 } from 'lucide-react';
-import type { SearchResponse, Episode, ProviderTrailerData } from '../types/api';
+import type { SearchResponse, Episode, ProviderDrm, ProviderTrailerData } from '../types/api';
 import { TvType } from '../types/api';
 import type { DownloadRequestResult, DownloadTask } from '../types/download';
 import { buildDownloadTask } from '../utils/downloadIdentity';
@@ -88,6 +88,8 @@ export interface PlaybackRequest {
   episodeTitle?: string;
   infoHash: string;
   subtitles: Array<{ name: string; url: string }>;
+  /** The key a playlist names beside its address. */
+  drm?: ProviderDrm;
   /** Series context, so the player can show episodes and offer next/previous. */
   series?: SeriesContext;
   /** Identity for recording watch progress, and where to resume from. */

@@ -51,6 +51,8 @@ const H264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', 
 const X265 = ['-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=none'];
 const AAC = ['-c:a', 'aac'];
 const PQ = ['-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc'];
+const KEY = '00112233445566778899aabbccddeeff';
+const KID = '0123456789abcdef0123456789abcdef';
 const SRT = '1\n00:00:00,000 --> 00:00:08,000\nHello\n';
 
 const film = (name, ext, ...codec) => ({ name, file: `${name}.${ext}`, make: [...PICTURE, ...SOUND, ...codec, '-shortest'] });
@@ -154,6 +156,10 @@ const ROWS = [
   stream('dash h264', 'index.mpd', ...H264, ...AAC, '-seg_duration', '2'),
   stream('dash hevc', 'index.mpd', ...X265, '-tag:v', 'hvc1', '-g', '25', ...AAC, '-seg_duration', '2'),
   stream('dash vp9 opus', 'index.mpd', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-g', '25', '-c:a', 'libopus', '-seg_duration', '2'),
+  // Converted, because the app's own window has no HEVC here. FFmpeg marks its encrypted fragments in a way
+  // Chromium does not read, so in-app ClearKey needs a file from a real packager.
+  { ...stream('clearkey hevc', 'film.mp4', ...X265, '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-g', '25', ...AAC, '-encryption_scheme', 'cenc-aes-ctr', '-encryption_key', KEY, '-encryption_kid', KID, '-movflags', 'frag_keyframe+empty_moov+default_base_moof'),
+    needs: 'converted', listed: ['#KODIPROP:inputstream.adaptive.license_type=clearkey', `#KODIPROP:inputstream.adaptive.license_key=${KID}:${KEY}`] },
   stream('http mkv eac3', 'film.mkv', ...H264, '-c:a', 'eac3', '-ac', '6'),
   // Playlists that name a local file
   ...['m3u', 'pls', 'xspf', 'asx', 'cue'].map((ext) => ({ name: `playlist ${ext}`, file: `playlist ${ext}.${ext}`, playlistOf: ext === 'cue' ? 'flac' : 'mp4 h264 aac', listen: ext === 'cue' })),
@@ -334,7 +340,7 @@ async function play(app, row, file) {
     if (watched < WATCH_MS) continue;
     const engine = inMpv ? 'mpv' : /\/media\/[0-9a-f]+/.test(now.video.src) ? 'converted' : 'in-app';
     const problem = !row.listen && !(inMpv ? now.mpv.codec : now.video.w > 0) ? 'sound but no picture'
-      : row.needs && engine !== row.needs && !withoutMpv ? `played by the wrong engine, so its subtitles are missing`
+      : row.needs && engine !== row.needs && !withoutMpv ? `played by the wrong engine`
       : row.subs && inMpv && now.mpv.subs < row.subs ? 'subtitle missing' : null;
     return {
       ok: !problem, problem, engine,
@@ -372,7 +378,7 @@ try {
     if (row.stream) {
       if (!origin) { results.push([row, null]); continue; }
       file = path.join(SAMPLES, `open ${row.name}.m3u`);
-      fs.writeFileSync(file, `#EXTM3U\n#EXTINF:-1,${row.name}\n${origin.base}/${encodeURIComponent(row.folder)}/${row.file}\n`);
+      fs.writeFileSync(file, `#EXTM3U\n${(row.listed ?? []).map((line) => `${line}\n`).join('')}#EXTINF:-1,${row.name}\n${origin.base}/${encodeURIComponent(row.folder)}/${row.file}\n`);
     }
     const r = await play(app, row, file);
     results.push([row, r]);

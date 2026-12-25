@@ -336,6 +336,8 @@ export interface ProbeFailure {
 export interface RendererCapabilities {
   /** ffprobe codec name → whether `canPlayType` returned anything but "". */
   video: Record<string, boolean>;
+  /** ffprobe codec name → whether 4K of it is decoded by the graphics chip here, for codecs the renderer plays at all. */
+  uhdInHardware?: Record<string, boolean>;
   /** DRM scheme → whether `requestMediaKeySystemAccess` succeeded on this machine. */
   eme?: Partial<Record<DrmType, boolean>>;
 }

@@ -180,6 +180,9 @@ const UHD_PIXELS = 3840 * 2160;
  */
 const ABOVE_UHD_HEIGHT = 2160;
 
+/** Above 1440p is 4K for the question of whether the processor can decode it, whatever black bars were cut off. */
+const ABOVE_QHD_HEIGHT = 1440;
+
 /**
  * Multichannel: more than stereo, and therefore something a downmix throws away.
  *
@@ -1032,10 +1035,26 @@ function decideBrowserStrategy(
 export function shouldRouteToNativeEngine(
   decision: StrategyDecision,
   metadata: MediaMetadata,
-  native: NativeEngineCapability
+  native: NativeEngineCapability,
+  capabilities: RendererCapabilities | null = null
 ): boolean {
   if (!native.available || native.policy === 'off') return false;
   if (decision.strategy === 'EME_NATIVE') return false;
+  /**
+   * 4K the graphics chip does not decode. The browser plays it on the processor
+   * and falls behind: measured without a graphics chip, 4K H.264 dropped 9
+   * frames a second in the page and none in mpv, which draws with less work once
+   * it has to (`smoothPlayback.ts`). A playlist is left alone: its player can
+   * step down to a smaller picture instead.
+   */
+  const inPage = decision.strategy === 'DIRECT' || decision.plan.videoAction === 'copy';
+  if (
+    inPage &&
+    (metadata.video?.height ?? 0) > ABOVE_QHD_HEIGHT &&
+    capabilities?.uhdInHardware?.[metadata.video?.codec.toLowerCase() ?? ''] === false
+  ) {
+    return true;
+  }
   /**
    * Anything already playing in the browser stays there. `DASH_NATIVE` joins
    * this list rather than being routed: Shaka is playing it natively through
@@ -1221,7 +1240,9 @@ export function decideStrategy(
     preferredAudioIndex
   );
   const decision = withFfmpegExtras(browser, metadata, drm, transport, host);
-  if (!shouldRouteToNativeEngine(decision, metadata, native)) return decision;
+  // mpv is given no key: it would play an encrypted film as noise and report success.
+  if (requiresEmeDecryption(drm)) return decision;
+  if (!shouldRouteToNativeEngine(decision, metadata, native, capabilities)) return decision;
 
   /**
    * The plan is emptied rather than carried over.

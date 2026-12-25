@@ -17,8 +17,8 @@ test('Widevine plan configures SW_SECURE_CRYPTO, decodes serverCertificate, and 
   assert.ok(plan);
   assert.deepEqual(plan.drm.servers, { 'com.widevine.alpha': 'https://lic.example/wv' });
   const wvAdv = plan.drm.advanced?.['com.widevine.alpha'] as Record<string, unknown>;
-  assert.equal(wvAdv.videoRobustness, 'SW_SECURE_CRYPTO');
-  assert.equal(wvAdv.audioRobustness, 'SW_SECURE_CRYPTO');
+  assert.deepEqual(wvAdv.videoRobustness, ['SW_SECURE_CRYPTO']);
+  assert.deepEqual(wvAdv.audioRobustness, ['SW_SECURE_CRYPTO']);
   assert.equal('headers' in wvAdv, false, 'Shaka ignores headers inside drm.advanced');
   assert.equal((wvAdv.serverCertificate as Uint8Array).length, 16);
   assert.deepEqual(plan.licenseHeaders, { Authorization: 'Bearer secret', 'X-AxDRM-Message': 'jwt' });
