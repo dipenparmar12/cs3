@@ -504,7 +504,8 @@ export const UiInspector: React.FC = () => {
   const selectedRect = useTrackedRect(focusNode);
   const hoverText = useMemo(() => (hovered ? hoverLabel(hovered) : undefined), [hovered]);
 
-  const dockLeft = selectedRect ? selectedRect.left + selectedRect.width / 2 > window.innerWidth / 2 : false;
+  const dockView = (getOverlayWindows()[0] ?? window);
+  const dockLeft = selectedRect ? selectedRect.left + selectedRect.width / 2 > dockView.innerWidth / 2 : false;
 
   // --- actions ---------------------------------------------------------------
   const openSource = useCallback(
@@ -535,22 +536,23 @@ export const UiInspector: React.FC = () => {
 
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault();
+    const view = event.currentTarget.ownerDocument?.defaultView ?? window;
     const startX = event.clientX;
     const startWidth = width;
     const move = (e: PointerEvent) => {
       const delta = dockLeft ? e.clientX - startX : startX - e.clientX;
-      setWidth(Math.max(300, Math.min(window.innerWidth - 120, startWidth + delta)));
+      setWidth(Math.max(300, Math.min(view.innerWidth - 120, startWidth + delta)));
     };
     const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+      view.removeEventListener('pointermove', move);
+      view.removeEventListener('pointerup', up);
       setWidth((current) => {
         writeStore(WIDTH_KEY, current);
         return current;
       });
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    view.addEventListener('pointermove', move);
+    view.addEventListener('pointerup', up);
   };
 
   // --- render ------------------------------------------------------------------
@@ -579,30 +581,36 @@ export const UiInspector: React.FC = () => {
     content || itemPosition || childGroups.length > 0 || (sourceNode && (sourceNode.bindings.length > 0 || sourceNode.conditions.length > 0))
   );
 
+  const activeOverlayDoc = getOverlayWindows()[0]?.document ?? null;
+  const uiTargetDoc = activeOverlayDoc ?? document;
+  if (activeOverlayDoc) syncInspectorStyles(activeOverlayDoc);
+
   const renderBox = (node: Element | null, rect: DOMRect | null, variant: 'hover' | 'selected', label?: string) => {
     if (!rect) return null;
     const box = <Box rect={rect} variant={variant} label={label} />;
-    const targetDoc = node?.ownerDocument;
-    if (targetDoc && targetDoc !== document) {
-      syncInspectorStyles(targetDoc);
-      return createPortal(box, targetDoc.body);
-    }
-    return box;
+    const targetDoc = node?.ownerDocument ?? uiTargetDoc;
+    if (targetDoc !== document) syncInspectorStyles(targetDoc);
+    return createPortal(box, targetDoc.body);
   };
 
   return (
-    <div data-cs3-inspector>
+    <>
       {picking && renderBox(hovered, hoverRect, 'hover', hoverText)}
       {selection && renderBox(focusNode, selectedRect, 'selected')}
 
-      {picking && (
-        <div className="ui-inspector__hint" role="status">
-          <Crosshair size={14} /> Click anything to inspect it · Esc to stop
-        </div>
-      )}
+      {picking &&
+        createPortal(
+          <div data-cs3-inspector className="ui-inspector__hint" role="status">
+            <Crosshair size={14} /> Click anything to inspect it · Esc to stop
+          </div>,
+          uiTargetDoc.body
+        )}
 
-      {selection && element && (
+      {selection &&
+        element &&
+        createPortal(
         <aside
+          data-cs3-inspector
           className={`ui-inspector${dockLeft ? ' ui-inspector--left' : ''}`}
           style={{ width }}
           aria-label="UI inspector"
@@ -947,9 +955,10 @@ export const UiInspector: React.FC = () => {
               <Check size={12} /> {flash}
             </div>
           )}
-        </aside>
-      )}
-    </div>
+        </aside>,
+          uiTargetDoc.body
+        )}
+    </>
   );
 };
 
