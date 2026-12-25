@@ -16,6 +16,7 @@ import type {
 import type { MediaProxy } from '../mediaProxy';
 import type { MediaTranscoder } from '../mediaTranscoder';
 import {
+  decryptableClearKeys,
   blindFallbackPlan,
   audioFilePlan,
   decideStrategy,
@@ -499,6 +500,19 @@ export class PlaybackEngine {
       const transport = request.isDash
         ? 'dash'
         : transportFromUrl(originUrl, isM3u8);
+      /*
+       * A film whose key we hold is measured all the same. The names ffprobe
+       * reads from an encrypted file are right, only the pictures are not, and
+       * without them the plan had no sound track to keep: an encrypted MP4 the
+       * browser plays by itself was converted, in silence.
+       */
+      if (transport === 'progressive' && decryptableClearKeys(declaredDrm) && this.deps.transcoder.isAvailable()) {
+        const { metadata, latencyMs } = await this.inspectWithRetry(resolvedUrl, false, false, signal);
+        signal?.throwIfAborted();
+        if (metadata) {
+          return this.measuredCapability(resolvedUrl, { transport, drm: declaredDrm, metadata, latencyMs, segmentsUnread: false }, host, request);
+        }
+      }
       const decision = decideStrategy(
         { formatName: transport, video: null, audio: [], subtitles: [] },
         transport,

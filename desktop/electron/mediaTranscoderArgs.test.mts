@@ -94,3 +94,12 @@ test('the picture is made smaller before it is tone-mapped', () => {
     setFfmpegToneMapSupport(false);
   }
 });
+
+test('one key is given the way every FFmpeg takes it, and several are parted by colons', () => {
+  const before = (decryptionKeys: Record<string, string>) => {
+    const args = transcoder.buildArgs({ ...session, plan: { ...session.plan, decryptionKeys } }, 0);
+    return args.slice(0, args.indexOf('-i')).slice(-2);
+  };
+  assert.deepEqual(before({ aa: '11' }), ['-decryption_key', '11']);
+  assert.deepEqual(before({ aa: '11', bb: '22' }), ['-decryption_keys', 'aa=11:bb=22']);
+});

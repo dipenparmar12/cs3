@@ -171,6 +171,25 @@ const DownloadCenter = lazy(() =>
 /** How long a resume waits for the provider page before starting without it. */
 const RESUME_DETAIL_WAIT_MS = 4000;
 
+/** Which codecs this computer's graphics chip decodes at 4K, as Chromium sees it. A codec it cannot say is left out. */
+async function measureUhdDecoding(): Promise<Record<string, boolean>> {
+  const types = {
+    h264: 'video/mp4; codecs="avc1.640033"',
+    hevc: 'video/mp4; codecs="hvc1.1.6.L153.B0"',
+    vp9: 'video/webm; codecs="vp09.00.51.08"',
+    av1: 'video/mp4; codecs="av01.0.12M.08"',
+  };
+  const result: Record<string, boolean> = {};
+  await Promise.all(
+    Object.entries(types).map(async ([codec, contentType]) => {
+      const video = { contentType, width: 3840, height: 2160, bitrate: 20_000_000, framerate: 24 };
+      const answer = await navigator.mediaCapabilities?.decodingInfo({ type: 'file', video }).catch(() => undefined);
+      if (answer?.supported) result[codec] = answer.powerEfficient;
+    })
+  );
+  return result;
+}
+
 /** Subtitles read from beside a local file, as the player takes them. */
 function subtitlesBeside(
   served: { subtitles?: Array<{ name: string; vtt?: string; url?: string; bitmap?: boolean }> }
@@ -803,6 +822,10 @@ export const App: React.FC = () => {
       for (const [codec, type] of Object.entries(probes)) {
         video[codec] = element.canPlayType(type) !== '';
       }
+      // Registered before the slower questions below: a film opened right after
+      // start-up is decided on what is known by then (INV-RACE-4).
+      await window.cloudstream?.setMediaCapabilities?.({ video });
+      const uhdInHardware = await measureUhdDecoding();
       const eme: Partial<Record<'clearkey' | 'widevine' | 'playready', boolean>> = {};
       if (typeof navigator.requestMediaKeySystemAccess === 'function') {
         const emeConfig: MediaKeySystemConfiguration[] = [
@@ -838,7 +861,7 @@ export const App: React.FC = () => {
         eme.widevine = widevine;
         eme.playready = playready;
       }
-      await window.cloudstream?.setMediaCapabilities?.({ video, eme });
+      await window.cloudstream?.setMediaCapabilities?.({ video, uhdInHardware, eme });
     })();
 
     // Subscribed once, filtered by session id: the player is driven entirely by
@@ -980,6 +1003,7 @@ export const App: React.FC = () => {
       title: served.title || name.replace(/\.[^.]+$/, ''),
       infoHash: `local:${filePath}`,
       subtitles: subtitlesBeside(served),
+      drm: served.drm,
       ...(served.startSeconds
         ? { progress: { mediaUrl: `local:${filePath}`, resumeAt: served.startSeconds } }
         : {}),
@@ -2839,6 +2863,7 @@ export const App: React.FC = () => {
               episodeTitle={playback.episodeTitle}
               infoHash={playback.infoHash}
               subtitles={playback.subtitles}
+              drm={playback.drm}
               onBack={handleClosePlayer}
               onSearchTitle={handleSearchFromPlayer}
               onOpenDetail={handleOpenDetailFromPlayer}

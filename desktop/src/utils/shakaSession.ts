@@ -54,12 +54,9 @@ export async function attachShaka(
   const player = new shaka.Player();
   await player.attach(video);
 
-  // Enable automatic low-latency streaming when an LL-DASH manifest declares it.
-  player.configure({
-    streaming: {
-      autoLowLatencyMode: true,
-    },
-  });
+  // Among renditions of the same film, those this computer decodes smoothly and
+  // on its graphics chip. Low-latency streaming needs nothing: Shaka 5 has it on.
+  player.configure({ preferredDecodingAttributes: ['smooth', 'powerEfficient'] });
 
   const drmPlan = buildShakaDrmPlan(capability.drm);
   if (drmPlan) {

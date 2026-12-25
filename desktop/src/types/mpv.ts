@@ -125,6 +125,8 @@ export interface MpvSnapshot {
   hardwareDecoder: string;
   frameRate: number;
   droppedFrames: number;
+  /** Frames are still being dropped with the lightest drawing: the film is too much for this computer. */
+  fallingBehind?: boolean;
 
   videoTracks: MpvTrack[];
   selectedVideoId: number | null;

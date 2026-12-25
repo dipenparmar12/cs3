@@ -318,6 +318,7 @@ export class MpvEngine {
   private readonly drops = new DropWatch();
   private dropTimer: NodeJS.Timeout | null = null;
   private lightened = false;
+  private fallingBehind = false;
 
   /** While the outputs and options are being tried, one that fails is not news. */
   private launching = false;
@@ -536,6 +537,7 @@ export class MpvEngine {
 
     this.dropWaitingTracks();
     this.fileLoaded = false;
+    this.fallingBehind = false;
     const result = await this.command([
       'loadfile',
       request.url,
@@ -996,7 +998,6 @@ export class MpvEngine {
    * decode, or a busy minute, says nothing about the graphics chip.
    */
   private checkSmoothness(): void {
-    if (this.effectivePictureAndSound().drawing !== 'auto') return;
     const verdict = this.drops.sample({
       now: Date.now(),
       playing: this.state === 'playing',
@@ -1004,12 +1005,17 @@ export class MpvEngine {
       fps: this.numberProperty('container-fps') * (this.audio.speed || 1),
     });
     if (!verdict) return;
-    if (verdict === 'falling-behind' && !this.drawsLight()) {
+    const automatic = this.effectivePictureAndSound().drawing === 'auto';
+    if (verdict === 'falling-behind' && (this.drawsLight() || !automatic)) {
+      if (this.fallingBehind) return;
+      this.fallingBehind = true;
+      this.emit();
+    } else if (verdict === 'falling-behind') {
       this.lightened = true;
       this.drops.restart(Date.now());
       log.info('drawing_lightened', { droppedFrames: this.numberProperty('frame-drop-count'), url: this.currentUrl });
       void this.applyDrawing(true);
-    } else if (verdict === 'smooth' && this.lightened && !this.deps.lightDrawing?.get()) {
+    } else if (automatic && this.lightened && !this.deps.lightDrawing?.get()) {
       this.deps.lightDrawing?.set(true);
     }
   }
@@ -1412,6 +1418,7 @@ export class MpvEngine {
       hardwareDecoder: (this.properties.get('hwdec-current') as string | undefined) ?? 'no',
       frameRate: this.numberProperty('estimated-vf-fps'),
       droppedFrames: this.numberProperty('frame-drop-count'),
+      ...(this.fallingBehind ? { fallingBehind: true } : {}),
 
       videoTracks: video,
       selectedVideoId:

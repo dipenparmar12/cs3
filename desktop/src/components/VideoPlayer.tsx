@@ -30,7 +30,7 @@ import { providerCoverage, type SourceExpansionProps } from './SourceExpansionMe
 import type { Bookmark } from '../../electron/cs3/bookmarkStore';
 import { playbackSourceKey } from '../../electron/cs3/bookmarkStore';
 import type { SwarmReport, TorrentStreamStats } from '../types/torrent';
-import type { Episode } from '../types/api';
+import type { Episode, ProviderDrm } from '../types/api';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
 import type {
   ExternalPlaybackSnapshot,
@@ -141,6 +141,8 @@ import { SourceVote } from './feedback/SourceVote';
 import { startingAudio } from './player/startVolume';
 
 interface VideoPlayerProps {
+  /** The key for a stream that came from no source: a playlist opened from disk. */
+  drm?: ProviderDrm;
   onPlaySaved?: (target: ResumeTarget) => void;
   streamUrl: string;
   mimeType: string;
@@ -447,7 +449,7 @@ export interface AudioTrackInfo {
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   streamUrl, mimeType, title, originalTitle, episodeTitle, providerProvenance,
-  infoHash, subtitles, onBack, series, onSelectEpisode, channels, onSelectChannel, switchingTo, switchError,
+  infoHash, subtitles, drm, onBack, series, onSelectEpisode, channels, onSelectChannel, switchingTo, switchError,
   progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences, onPlaySaved,
   hidden = false, mini = false, onMinimize, onExpand, onHideForFloating, showAspectRatioControl,
   showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail, posterUrl,
@@ -727,12 +729,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     () => ({
       headers: activeSource?.directHeaders,
       isDash: activeSource?.isDash,
-      drm: activeSource?.drm,
+      drm: activeSource?.drm ?? drm,
       hasExternalAudio: Boolean(activeSource?.audioTracks?.length),
     }),
     // Deliberately keyed on the serialised identity rather than the object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeSourceKey]
+    [activeSourceKey, drm]
   );
 
   const [resolvedProvenance, setResolvedProvenance] = useState<{
@@ -1615,6 +1617,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [quality, setQuality] = useState<number>(AUTO_QUALITY);
 
   const [audioTracks, setAudioTracks] = useState<AudioTrackInfo[]>([]);
+  /** The stream the viewer was told is too heavy for this computer; said once. */
+  const strainedFor = useRef<string | null>(null);
   const [liveStreamTitle, setLiveStreamTitle] = useState<string | null>(null);
   const [activeAudioTrack, setActiveAudioTrack] = useState<string | number>('default');
   const detectAudioTracksRef = useRef<(() => void) | null>(null);
@@ -1761,6 +1765,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
     }
     setLiveStreamTitle(snapshot.streamTitle ?? null);
+    if (snapshot.fallingBehind && (snapshot.height ?? 0) > 1080 && strainedFor.current !== streamUrl) {
+      strainedFor.current = streamUrl;
+      notify('This computer cannot keep up with a picture this large. A 1080p source will play smoothly.');
+    }
   };
   const probeFailure = capability?.failure ?? null;
   const probeFailureRef = useRef<typeof probeFailure>(null);
@@ -2039,6 +2047,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           enableCEA708Captions: true,
           enableWebVTT: true,
           enableIMSC1: true,
+          // A computer that drops a fifth of the frames is given a smaller picture.
+          capLevelOnFPSDrop: true,
         });
         hlsRef.current = hls;
         hls.loadSource(playbackUrl);

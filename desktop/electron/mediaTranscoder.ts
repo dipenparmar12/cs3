@@ -560,14 +560,15 @@ export class MediaTranscoder {
      * plausible-looking success, which is exactly what made encrypted provider
      * streams read as corrupt downloads.
      */
-    const decryption = plan.decryptionKeys
-      ? [
-          '-decryption_keys',
-          Object.entries(plan.decryptionKeys)
-            .map(([kid, key]) => `${kid}=${key}`)
-            .join(','),
-        ]
-      : [];
+    const keys = Object.entries(plan.decryptionKeys ?? {});
+    const decryption =
+      keys.length === 0
+        ? []
+        : keys.length === 1
+          ? // The spelling every FFmpeg has; the plural is newer than 6.1.
+            ['-decryption_key', keys[0][1]]
+          : // Pairs are parted by a colon. With a comma the file does not open.
+            ['-decryption_keys', keys.map(([kid, key]) => `${kid}=${key}`).join(':')];
 
     // Before -i: seeks by keyframe without decoding everything up to it.
     const seek = seekSeconds > 0 ? ['-ss', String(seekSeconds)] : [];
