@@ -184,12 +184,57 @@ function hoverLabel(element: Element): string {
   return `${owner ? `${owner} · ` : ''}${tag}${cls}  ${Math.round(rect.width)}×${Math.round(rect.height)}`;
 }
 
+/**
+ * Copy text using the document that owns the user gesture (the main window or
+ * the native mpv overlay window). `execCommand('copy')` runs synchronously in
+ * the focused window and works on `about:blank` overlay portals where
+ * `navigator.clipboard.writeText` can resolve without writing to the clipboard.
+ */
+async function copyText(text: string, targetDoc: Document): Promise<boolean> {
+  try {
+    const area = targetDoc.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    area.style.top = '0';
+    targetDoc.body.append(area);
+    const prevFocus = targetDoc.activeElement as HTMLElement | null;
+    area.focus({ preventScroll: true });
+    area.select();
+    const ok = targetDoc.execCommand('copy');
+    area.remove();
+    prevFocus?.focus?.({ preventScroll: true });
+    if (ok) return true;
+  } catch {
+    // Fall through to async Clipboard API.
+  }
+  const view = targetDoc.defaultView ?? window;
+  try {
+    await view.navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const CopyButton: React.FC<{ value: string; label?: string; onCopied: (what: string) => void }> = ({
   value,
   label = 'Copy',
   onCopied,
 }) => (
-  <Button variant="ambient" iconOnly icon={Copy} className="ui-inspector__icon" title={label} aria-label={label} onClick={() => { void navigator.clipboard.writeText(value).then( () => onCopied('Copied'), () => onCopied('Copy failed') ); }} />
+  <Button
+    variant="ambient"
+    iconOnly
+    icon={Copy}
+    className="ui-inspector__icon"
+    title={label}
+    aria-label={label}
+    onClick={(event) => {
+      const targetDoc = event.currentTarget.ownerDocument ?? document;
+      void copyText(value, targetDoc).then((ok) => onCopied(ok ? 'Copied' : 'Copy failed'));
+    }}
+  />
 );
 
 const Section: React.FC<{
@@ -515,10 +560,7 @@ export const UiInspector: React.FC = () => {
       if (!parsed) return;
       const result = await window.cloudstream?.openInEditor?.(parsed.file, parsed.line, parsed.column, editor);
       if (!result?.ok) {
-        const copied = await navigator.clipboard.writeText(location ?? '').then(
-          () => true,
-          () => false
-        );
+        const copied = await copyText(location ?? '', getOverlayWindows()[0]?.document ?? document);
         notify(`${result?.error ?? 'Could not open the editor'}${copied ? ' — path copied' : ''}`);
       }
     },
@@ -938,13 +980,12 @@ export const UiInspector: React.FC = () => {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => {
-                void navigator.clipboard
-                  .writeText(formatForAgent(selection.inspection, focused, sourceNode, copySections))
-                  .then(
-                    () => notify('Inspection copied'),
-                    () => notify('Copy failed')
-                  );
+              onClick={(event) => {
+                const targetDoc = event.currentTarget.ownerDocument ?? document;
+                const text = formatForAgent(selection.inspection, focused, sourceNode, copySections);
+                void copyText(text, targetDoc).then((ok) =>
+                  notify(ok ? 'Inspection copied' : 'Copy failed')
+                );
               }}
             >
               {flash === 'Inspection copied' ? <Check size={13} /> : <Copy size={13} />} Copy inspection

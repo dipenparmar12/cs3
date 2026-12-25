@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `15:54` **fix(devtools)** : fixed UI Inspector copy silently writing nothing when portaled into the `about:blank` native `mpv` overlay window by copying synchronously in the gesture's owning document (`execCommand('copy')` with Clipboard API fallback).
 - `15:52` **fix(devtools)** : portaled the UI Inspector panel, picking hint, and highlight boxes directly to `document.body` (or the active native `mpv` overlay window's `body`) so it stays visible above the native video surface, modals, and stacking contexts on every screen.
 - `15:48` **feat(devtools)** : UI Inspector copy output is now token-efficient by default (component, source location, and content only; `JSX Expressions`, `Rendered Items`, `Source Tree`, `Props`, `State`, `Layout`, and `Interaction` excluded by default) with persistent per-section checkboxes; `Source tree` and `Props` start collapsed.
 - `15:45` **chore(ui)** : removed the Provider Inspector (`F12`), its top navbar button, Help menu item, `app:toggleInspector` IPC listener, and unused `ProviderInspector.tsx` drawer.
