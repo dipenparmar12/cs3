@@ -1,6 +1,6 @@
 # What the August branches still had to give
 
-**Asked by dpn, 2026-12-25.** Reviewed against `claude/2026-12-updates-v2` at `b6f8d4b9`. Built on `claude/2026-12-august-work`, not merged: dpn decides. The four August branches stay as they are.
+**Asked by dpn, 2026-12-25.** Reviewed against `claude/2026-12-updates-v2` at `b6f8d4b9`. Built on `claude/2026-12-august-work`, merged into `claude/2026-12-updates-v2` the same day at dpn's word. The four August branches stay as they are.
 
 ## 1. Objective
 
