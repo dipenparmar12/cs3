@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `23:00` **fix(test)** : the no-pinned-window rule lets the fullscreen redraw pulse (raise and lower at once) through; a lasting pin still fails it.
 - `15:59` **feat(window)** : switching focus to another app now exits fullscreen automatically (reusing the `awayCheck` blur guard so moving to the `mpv` overlay or floating player keeps fullscreen).
 - `15:58` **fix(window)** : on Windows, refocusing a fullscreen window after switching apps reasserts true display bounds and hides the taskbar (`setAlwaysOnTop` pulse) and realigns the `mpv` overlay window.
 - `15:56` **feat(player)** : added per-item remove button (`Trash2`) beside each saved source inside the player's **Saved** menu, reusing `removeBookmarkPlayback` / `removeBookmark` for both the current page and other saved pages of the same title.

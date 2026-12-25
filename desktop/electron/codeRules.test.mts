@@ -39,7 +39,9 @@ test('no error is described by its message alone (use describeError)', () => {
 
 test('the CloudStream window is never put above other apps', () => {
   // Pinned, it covered whatever the viewer switched to; only the small player may float.
-  const found = [...sources('electron'), ...sources('src')].filter((file) => /mainWindow\??\.setAlwaysOnTop/.test(read(file)));
+  // Raised and lowered in the same tick is not a pin: Windows needs that to redraw a fullscreen window over the taskbar.
+  const pulse = /mainWindow\.setAlwaysOnTop\(true, 'screen-saver'\);\s*mainWindow\.setAlwaysOnTop\(false\);/g;
+  const found = [...sources('electron'), ...sources('src')].filter((file) => /mainWindow\??\.setAlwaysOnTop/.test(read(file).replace(pulse, '')));
   assert.deepEqual(found, []);
   assert.doesNotMatch(read(path.join('electron', 'main.ts')).match(/mainWindow = new BrowserWindow\(\{[\s\S]*?\n {2}\}\)/)?.[0] ?? assert.fail('main window not found'), /alwaysOnTop/);
 });
