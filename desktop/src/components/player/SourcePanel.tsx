@@ -527,6 +527,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                         <SourcePanelRow
                           key={`${source.infoHash}-${index}`}
                           source={source}
+                          origin={group.origin}
                           playing={index === playingIndex}
                           starting={switchingTo === source.infoHash}
                           outcome={outcome}

@@ -194,7 +194,8 @@
 /* The row's own buttons lie over the end of the name while it is pointed at. */
 .source-panel__actions {
   position: absolute;
-  inset: 0 0.65rem 0 auto;
+  /* Inside the focus ring. */
+  inset: 3px 0.65rem 3px auto;
   display: flex;
   align-items: center;
   padding-left: 2rem;
