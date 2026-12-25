@@ -65,6 +65,8 @@ const BETTER_LINK_WAIT_MS = 2_000;
 const MAX_STALE_RECOVERY_PROVIDERS = 3;
 
 export type SourceExpansion = Exclude<SourceQuery['continuation'], 'auto' | undefined>;
+/** `more`: a resumed search, so these are links beyond the ones listed. */
+export type SearchGoal = NonNullable<SearchProgress['goal']> & { more?: boolean };
 export interface PlaybackSnapshot {
   sessionId: string;
   phase: PlaybackPhase;
@@ -104,7 +106,7 @@ export interface PlaybackSnapshot {
    */
   walk?: SourceResponse['walk'];
   /** While searching: the links found of the number it pauses at (`SearchProgress.goal`). */
-  goal?: SearchProgress['goal'];
+  goal?: SearchGoal;
   /**
    * True when the providers this title came from had nothing and the app went
    * and asked everything else on its own.
@@ -175,7 +177,7 @@ interface Session {
   bufferHealth?: BufferHealthMetrics;
   canWiden: boolean;
   walk?: SourceResponse['walk'];
-  goal?: SearchProgress['goal'];
+  goal?: SearchGoal;
   /** How far the running search has got, for a pause to report. */
   coverage?: SearchProgress['coverage'];
   widened: boolean;
@@ -590,7 +592,7 @@ export class PlaybackSessionManager {
         (progress) => {
           if (session.disposed || controller.signal.aborted) return;
           session.sources = this.keepPinned(session, this.mergeSources(progress.results, session.sources, resuming));
-          session.goal = progress.goal;
+          session.goal = progress.goal && { ...progress.goal, more: resuming };
           session.coverage = progress.coverage ?? session.coverage;
           session.searched = progress.settled;
           session.totalIndexers = progress.totalRelevant;

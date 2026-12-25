@@ -5,6 +5,7 @@ import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { plainMessage } from '../../utils/experienceMode';
 import { Button } from '../ui';
 import { useSettledPhase } from './useSettledPhase';
+import { placesChecked, searchPause } from '../../utils/searchPause';
 import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 import { failureSummary } from '../../utils/failureSummary';
 import { searchEndedLabel, stageLabel } from '../../utils/resolveStage';
@@ -97,6 +98,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   onWiden,
   canWiden,
   walk,
+  goal,
   onCancelSearch,
   searchCancelled,
   widened,
@@ -113,8 +115,11 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
     asked: totalIndexers,
     asking: lastIndexerName?.startsWith('Asking ') ? lastIndexerName : undefined,
   };
-  const coverage = searchDone && providerCoverage(walk);
-  const expansion = searchDone && (
+  const pause = searchDone ? searchPause(walk, sources) : null;
+  const coverage = pause ? `${pause.title} · ${pause.detail}` : searchDone && providerCoverage(walk);
+  const expansion = pause && onWiden ? (
+    <Button icon={Play} onClick={() => onWiden('more')}>Resume search</Button>
+  ) : searchDone && (
     <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
   );
   const stop = !searchDone && onCancelSearch && (
@@ -182,7 +187,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
         ) : null}
         {phase === 'searching' && totalIndexers > 1 && !searchDone && (
           // The climbing count is what says the app is working rather than stuck.
-          <span className="muted">Checked {searched} of {totalIndexers} places</span>
+          <span className="muted">{placesChecked(searched, totalIndexers, goal)}</span>
         )}
         {coverage && <span className="muted">{coverage}</span>}
         <div className="player__overlay-actions">
@@ -270,7 +275,7 @@ const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
       {coverage && <span className="muted">{coverage}</span>}
       {phase === 'searching' && totalIndexers > 0 && !searchDone && (
         <span className="muted">
-          Checked {searched} of {totalIndexers} places
+          {placesChecked(searched, totalIndexers, goal)}
           {lastIndexerName && !searchDone ? ` · last: ${lastIndexerName}` : ''}
         </span>
       )}

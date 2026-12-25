@@ -2374,6 +2374,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
         notice={pickerNotice}
         onWiden={(count) => void refreshSources(count ?? true)}
         walk={discovery?.walk}
+        goal={discovery?.goal}
         canWiden={discovery?.canWiden ?? false}
         widened={discovery?.widened ?? false}
         onCancelSearch={() => {
