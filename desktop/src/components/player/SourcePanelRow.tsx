@@ -20,9 +20,12 @@ function describe({ parsed: p }: TorrentResult, technical: boolean): string {
   ].filter(Boolean).join(' · ');
 }
 
-/** A release name breaks at its own dots and brackets, not in the middle of a word. */
+/** A release name breaks at its own dots and brackets, not in the middle of a word or of "2.31". */
 const breakable = (name: string) =>
-  name.split(/(?<=[._\-\])])(?=[^\s])/).map((part, index) => <React.Fragment key={index}>{index > 0 && <wbr />}{part}</React.Fragment>);
+  name.split(/(?<=[._\-\])])(?=\S)(?<!\d\.(?=\d))/).map((part, index) => <React.Fragment key={index}>{index > 0 && <wbr />}{part}</React.Fragment>);
+
+/** A size tagged on the end is already in the column beside it. The tooltip keeps the whole name. */
+const SIZE_TAG = /\s*[[(]\s*[\d.,]+\s*[KMGT]i?B\s*[\])]\s*$/i;
 
 /**
  * One link: quality and size first, because that is what the choice is made by,
@@ -65,7 +68,7 @@ export const SourcePanelRow: React.FC<{
           {size > 0 && <span className="source-panel__size">{formatReleaseSize(size)}</span>}
         </span>
         <span className="source-panel__text">
-          <span className="source-panel__name">{breakable(source.title)}</span>
+          <span className="source-panel__name">{breakable((size > 0 && source.title.replace(SIZE_TAG, '')) || source.title)}</span>
           <span className="source-panel__meta">
             {starting ? <span className="source-panel__playing"><Loader2 className="spin" size={12} /> Starting…</span>
               : playing ? <span className="source-panel__playing"><AudioLines size={12} /> Playing</span>
@@ -78,7 +81,7 @@ export const SourcePanelRow: React.FC<{
               <span title="People sharing it"><Users size={12} /> {source.seedersUnknown ? '?' : source.seeders}</span>
             )}
             {host && <span>{host}</span>}
-            {technical && chain && <span className="source-panel__chain">{chain}</span>}
+            {technical && chain && chain !== source.providerName && <span className="source-panel__chain">{chain}</span>}
           </span>
         </span>
       </button>

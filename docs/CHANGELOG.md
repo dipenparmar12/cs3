@@ -6,6 +6,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `13:30` **fix(sources)** : a link's quality comes from its name, not from the library's number for "unknown" (400), which put `400p` on 1080p links in the list, the filters and the player. Once a link plays, its real picture and size replace the claim. `1080p?` and `–` when it is not certain. [Spec](./roadmap/2026-12-25-source-quality-and-panel.md)
+- `13:30` **feat(player)** : the sources panel is one flat list: provider headers that belong to it and fold in place, no sideways scroll, a quality and size column, full names, and one line for the search with Resume. "Expand all" works on lists of more than 30.
+- `13:30` **fix(ui)** : menus opened over the picture stay dark in the light theme.
 - `12:32` **fix(release)** : the package check accepts .NET code made for any CPU. It took the WebView2 library of the protected player for a 32-bit file and would have stopped every Windows release.
 - `12:24` **fix(player)** : a torrent whose peers are slow to send the first piece is waited for instead of being skipped as "could not be reached" after about 30 seconds (from `claude/refine`, August).
 - `12:24` **fix(player)** : an episode whose link is cut halfway in mpv no longer jumps to the next one (from `dev/feature-2`, August).

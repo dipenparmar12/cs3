@@ -29,6 +29,8 @@ interface Answers {
   /** Links a site gives; the one the title was opened from has none. */
   links?: (site: string) => number;
   quality?: number;
+  /** The number the provider gives, when it is not the one in the name. 400 is the library's "unknown". */
+  declared?: number;
   language?: string;
   /** Every link is a magnet. */
   torrents?: boolean;
@@ -38,7 +40,7 @@ interface Answers {
   lanes?: number;
 }
 
-async function app(t: TestContext, { links = () => 10, quality = 1080, language, torrents, silent = [], lanes = 8 }: Answers = {}) {
+async function app(t: TestContext, { links = () => 10, quality = 1080, declared = quality, language, torrents, silent = [], lanes = 8 }: Answers = {}) {
   const archive = join(freshUserData(), 'extension.cs3');
   writeFileSync(archive, '');
   const datastore = new DatastoreManager();
@@ -64,7 +66,7 @@ async function app(t: TestContext, { links = () => 10, quality = 1080, language,
       const site = String(params.provider);
       const count = site === 'Site 1' ? 0 : links(site);
       return { json: JSON.stringify({ ok: true, links: Array.from({ length: count }, (_, i) => ({
-        source: site, name: `Film ${quality}p ${language ?? ''}`, quality,
+        source: site, name: `Film ${quality}p ${language ?? ''}`, quality: declared,
         ...(torrents
           ? { url: `magnet:?xt=urn:btih:${Buffer.from(`${site}-${i}`).toString('hex').padEnd(40, '0').slice(0, 40)}`, type: 'MAGNET' }
           : { url: `https://cdn.example/${site}/${i}.mkv`, type: 'VIDEO' }),
@@ -141,6 +143,13 @@ test('a lower quality goes on to 150, another language to 300', async (t) => {
   const other = await content.getSources(film, undefined, { urgent: true });
   assert.ok(other.sources.length >= 300 && other.sources.length < 380, `${other.sources.length} links`);
   assert.equal(other.walk?.stoppedBy, 'enough');
+});
+
+test('a link is as sharp as its name says, and "unknown" is not 400p', async (t) => {
+  const { sources, walk } = await (await app(t, { declared: 400, lanes: 1 })).content.getSources(film, undefined, { urgent: true });
+  assert.ok(sources.length > 0 && sources.every((source) => source.parsed.resolution === 1080), String(sources[0]?.parsed.resolution));
+  assert.equal(walk?.stoppedBy, 'enough');
+  assert.ok(sources.length < 130, `${sources.length} links: they fit, so the search pauses at the first number`);
 });
 
 test('the number is a setting, and Never asks everybody', async (t) => {
