@@ -2380,15 +2380,7 @@ export interface CloudStreamElectronAPI {
   onSourceFix: (callback: (state: SourceFixState) => void) => () => void;
   /** Leaves sources out of searches and their warning. They are listed under Extensions, Excluded. */
   excludeSources: (providers: string[]) => Promise<Envelope>;
-  /**
-   * Commands from the application menu.
-   *
-   * The menu is the only place these are discoverable — a keyboard shortcut with
-   * nothing naming it is a feature only its author knows about, which is what
-   * the provider inspector was for as long as F12 was being swallowed before the
-   * renderer ever saw it.
-   */
-  onToggleInspector: (callback: () => void) => () => void;
+  /** Commands from the application menu. */
   onShowLicences: (callback: () => void) => () => void;
   onOpenSettings: (callback: () => void) => () => void;
   /** A file the user picked from File → Open, to be prepared and played. */
@@ -3038,7 +3030,6 @@ const api: CloudStreamElectronAPI = {
   dismissSourceFix: () => ipcRenderer.invoke('extension:dismissSourceFix'),
   onSourceFix: (callback) => subscribe('extension:sourceFixUpdate', callback),
   excludeSources: (providers) => ipcRenderer.invoke('extension:excludeSources', providers),
-  onToggleInspector: (callback) => subscribe('app:toggleInspector', callback),
   onShowLicences: (callback) => subscribe('app:showLicences', callback),
   onOpenSettings: (callback) => subscribe('app:openSettings', callback),
   onOpenLocalFile: (callback) => {

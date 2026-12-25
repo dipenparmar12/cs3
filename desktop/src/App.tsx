@@ -13,7 +13,6 @@ import { pickedQueryText } from './utils/pickedTitle';
 import { useAdultMode } from './utils/useAdultMode';
 import type { OttCategoryState, OttPlatformSummary } from './views/OttPlatformView';
 import type { TorrentPlayRequest } from './views/TorrentView';
-import { ProviderInspector } from './components/ProviderInspector';
 import { useIsDeveloper } from './utils/ExperienceModeContext';
 import { BinarySetupModal } from './components/BinarySetupModal';
 import { DependencyProgressIndicator } from './components/DependencyProgressIndicator';
@@ -541,17 +540,8 @@ export const App: React.FC = () => {
   }, [refreshMissingComponents]);
 
   // `startSession` is handed down into the detail view and must not close over
-  /**
-   * Whether the viewer has asked to see how the app is built.
-   *
-   * Mirrored into a ref as well as read directly, because the keyboard listener
-   * below is installed once and would otherwise close over the value the mode
-   * had at mount — so turning developer mode on would leave F12 dead until the
-   * next reload, which reads as the setting not working.
-   */
+  /** Whether the viewer has asked to see how the app is built. */
   const isDeveloper = useIsDeveloper();
-  const isDeveloperRef = useRef(isDeveloper);
-  isDeveloperRef.current = isDeveloper;
 
   // `session`, or it would go stale between episode switches.
   const sessionRef = useRef<ActiveSession | null>(null);
@@ -569,8 +559,6 @@ export const App: React.FC = () => {
     const timer = window.setInterval(check, 30_000);
     return () => { window.removeEventListener('focus', check); window.clearInterval(timer); };
   }, [activeTab]);
-  /** Indexer names, for the F12 inspector. The search scope owns its own list. */
-  const [providersList, setProvidersList] = useState<string[]>([]);
   /**
    * The streaming-service destinations, held here rather than in the sidebar.
    *
@@ -601,7 +589,6 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   /** A person or studio picked from the search box, with the chips in force when it was picked. */
   const openEntity = useCallback(
     (entity: EntitySuggestion, categories: SearchCategory[]) =>
@@ -767,9 +754,6 @@ export const App: React.FC = () => {
         const aria2Item = snapshot.items.find((i) => i.id === 'aria2c');
         if (aria2Item) setHasBinaries(aria2Item.state === 'ready');
       });
-      window.cloudstream
-        .getIndexerConfigs()
-        .then((configs) => setProvidersList(configs.filter((c) => c.enabled).map((c) => c.name)));
       void refreshOttPlatforms();
 
       const debouncedRefresh = () => {
@@ -884,26 +868,7 @@ export const App: React.FC = () => {
       setSearch((current) => (current && current.id === snapshot.id ? snapshot : current));
     });
 
-    /**
-     * F12 opens the provider inspector.
-     *
-     * This listener existed and could never fire: the main process bound F12 to
-     * Chromium's DevTools in `before-input-event` and called `preventDefault()`,
-     * which suppresses the page keyboard event — so the inspector, which has no
-     * other entry point, was unreachable. DevTools is `Ctrl+Shift+I` now, and
-     * the same command is in the Help menu so it is discoverable at all.
-     */
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'F12') {
-        e.preventDefault();
-        // Gated with the toolbar button rather than left open as a hidden
-        // shortcut: a panel of provider diagnostics that a stray keypress can
-        // summon is exactly the surprise standard mode exists to prevent.
-        if (!isDeveloperRef.current) return;
-        setIsInspectorOpen((prev) => !prev);
-        return;
-      }
-
       // Ctrl+Shift+, opens quick settings over the current screen.
       if (isQuickSettingsShortcut(e)) {
         e.preventDefault();
@@ -941,11 +906,6 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
 
-    const disposeInspector = window.cloudstream?.onToggleInspector?.(() => {
-      if (!isDeveloperRef.current) return;
-      setIsInspectorOpen((prev) => !prev);
-    });
-
     const disposeSettings = window.cloudstream?.onOpenSettings?.(() => {
       switchTab('settings');
       setTimeout(() => {
@@ -971,7 +931,6 @@ export const App: React.FC = () => {
       disposeDepsChanged?.();
       disposePlayback?.();
       disposeSearch?.();
-      disposeInspector?.();
       disposeSettings?.();
       disposeLicences?.();
     };
@@ -2646,7 +2605,6 @@ export const App: React.FC = () => {
           onOpenSavedSearch={handleOpenSavedSearch}
           isSearching={Boolean(search && !search.done)}
           onScopeChange={handleScopeChange}
-          onOpenInspector={() => setIsInspectorOpen(true)}
           onOpenQuickSettings={openQuickSettings}
           onOpenEntity={openEntity}
           onSearchPeople={(query, categories) => void handleSearchPeople(query, categories)}
@@ -3215,13 +3173,6 @@ export const App: React.FC = () => {
           />
         </Suspense>
       )}
-
-      {/* Provider Inspector Panel Drawer — developer mode only. */}
-      <ProviderInspector
-        isOpen={isInspectorOpen && isDeveloper}
-        onClose={() => setIsInspectorOpen(false)}
-        providers={providersList}
-      />
 
       {/* 1-Click Binary Setup Modal */}
       <BinarySetupModal
