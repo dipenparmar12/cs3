@@ -17,6 +17,7 @@ import { PlaybackPreparation } from './player/playbackPreparation';
 import { SeekController, type SeekMode, type SeekRequest } from './player/seekController';
 import { shouldSkipStalledTorrent, startOfFilePercent } from './player/torrentStall';
 import { reachedTheEnd } from './player/endOfFilm';
+import { opensInOwnWindow } from './player/nativeWindow';
 import { usePlaybackPrivacy } from './player/usePlaybackPrivacy';
 import {
   Play, Pause, Volume2, VolumeX, Maximize, Minimize,
@@ -33,7 +34,7 @@ import type { Bookmark } from '../../electron/cs3/bookmarkStore';
 import { playbackSourceKey } from '../../electron/cs3/bookmarkStore';
 import type { SwarmReport, TorrentStreamStats } from '../types/torrent';
 import type { Episode, ProviderDrm } from '../types/api';
-import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, type PlayerControlLayout } from '../types/player';
+import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, PLAYER_OWN_WINDOW_KEY, type PlayerControlLayout } from '../types/player';
 import type {
   ExternalPlaybackSnapshot,
   FloatingPlayerPayload,
@@ -1692,7 +1693,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [nativeEmbedded, setNativeEmbedded] = useState(false);
   const [nativeHandoff, setNativeHandoff] = useState<{ url: string; separate: boolean; position: number; paused: boolean; speed: number; audioId?: number; subtitleId?: number | null }>();
   const handoff = nativeHandoff?.url === prepared?.playbackUrl ? nativeHandoff : undefined;
-  const separateNative = handoff?.separate ?? false;
+  // Read once per player, so a change in Settings never restarts the film. Null until
+  // it is known: mpv must not open inside and then move out.
+  const [ownWindow, setOwnWindow] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    const known = (value: boolean) => { if (active) setOwnWindow(value); };
+    void Promise.resolve(window.cloudstream?.getSetting(PLAYER_OWN_WINDOW_KEY, 'false'))
+      .then((value) => known(String(value) === 'true'), () => known(false));
+    return () => { active = false; };
+  }, []);
+  const separateNative = opensInOwnWindow({
+    windows: navigator.userAgent.includes('Windows'),
+    protectedStream: isProtectedStream,
+    chosen: handoff?.separate,
+    remembered: ownWindow === true,
+  });
   const nativeStandalone = isNativeEngine && (separateNative || Boolean(nativeSnapshot?.url === prepared?.playbackUrl && !nativeEmbedded));
   const handleMpvSnapshot = (snapshot: MpvSnapshot) => {
     setNativeSnapshot(snapshot);
@@ -6005,7 +6021,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
       )}
 
-      {isNativeEngine && capability && prepared?.playbackUrl && (
+      {isNativeEngine && capability && prepared?.playbackUrl && ownWindow !== null && (
         <NativeEngineStage
           url={prepared.playbackUrl}
           protection={isProtectedStream ? { drm: capability.drm, transport: capability.transport } : undefined}
