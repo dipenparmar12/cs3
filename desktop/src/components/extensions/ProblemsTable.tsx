@@ -147,6 +147,7 @@ export const ProblemsTable: React.FC<{
       </div>
       <DataTable
         key={kind.id}
+        flow="page"
         name={`extension-problems-${kind.id}`}
         noun="extensions"
         rows={rows}

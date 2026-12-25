@@ -20,6 +20,7 @@ import {
   searchLines,
 } from './drilldownModel.ts';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin.ts';
+import type { ExtensionFailure } from '../../../electron/cs3/extensionFailures.ts';
 
 const REPO_URL = 'https://raw.githubusercontent.com/owner/repo-a/main/plugins.json';
 
@@ -316,8 +317,8 @@ test('the filters keep repositories with something to show, and one whose list i
   assert.equal(findRepositories([unread], linesOf, 'installed', '').rows.length, 0);
 });
 
-const failure = (internalName: string, kind: 'install' | 'update', message = 'HTTP 404 Not Found') =>
-  [internalName, { internalName, name: internalName, kind, message, at: 5, count: 2, lasting: true, builds: [] }] as const;
+const failure = (internalName: string, kind: 'install' | 'update', message = 'HTTP 404 Not Found'): [string, ExtensionFailure] =>
+  [internalName, { internalName, name: internalName, kind, message, at: 5, count: 2, lasting: true, builds: [] }];
 const kept = (lines: ReturnType<typeof extensionLinesFor>, show: Parameters<typeof lineShown>[1]) => names(lines.filter((line) => lineShown(line, show)));
 
 test('"Not installed" is what installing all of it would install: nothing excluded, failed or marked down', () => {

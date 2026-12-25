@@ -114,6 +114,7 @@ export const ExcludedTab: React.FC<{
       </div>
       <DataTable
         key={shown.id}
+        flow="page"
         name="hidden-items"
         noun="excluded items"
         rows={entries.filter((e) => excludedGroup(e) === shown.id)}

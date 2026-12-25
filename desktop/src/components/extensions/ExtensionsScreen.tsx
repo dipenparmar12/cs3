@@ -787,7 +787,7 @@ export const ExtensionsScreen: React.FC<{
   }, []);
 
   return (
-    <div className={`ext-screen${show !== null && show !== 'updates' ? ' ext-screen--fill' : ''}`}>
+    <div className="ext-screen">
       <header className="ext-header">
         <div className="ext-header__title">
           <Boxes size={18} />
@@ -956,6 +956,7 @@ export const ExtensionsScreen: React.FC<{
                 <ProblemsTable lines={problemLines} found={foundProblems} search={search} onSkipUpdate={skipUpdate} />
               ) : listView === 'extensions' ? (
                 <ExtensionsTable
+                  flow="page"
                   rows={inventoryAll.repositories}
                   show={show}
                   search={search}

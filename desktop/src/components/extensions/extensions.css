@@ -20,12 +20,6 @@
   margin: 0 auto;
 }
 
-.ext-screen--fill {
-  height: calc(100vh - 4rem);
-  overflow: hidden;
-  box-sizing: border-box;
-}
-
 .ext-notice {
   margin: 0;
   padding: 0.35rem 0.65rem;
@@ -816,12 +810,8 @@
 .ext-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
   gap: 0.85rem;
-  align-items: stretch;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  align-items: start;
 }
 
 .ext-workspace--inspecting {
@@ -830,10 +820,6 @@
 
 .ext-workspace__main {
   min-width: 0;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
 }
 
 .ext-inventory-summary {

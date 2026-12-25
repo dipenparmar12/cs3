@@ -53,6 +53,7 @@ export const ExtensionUpdates: React.FC<{ updates: ExtensionUpdatesState; onOpen
       {waiting.length > 0 && (
         <div className="ext-updates__table">
           <DataTable
+            flow="page"
             name="extension-updates"
             noun="updates"
             rows={waiting}
