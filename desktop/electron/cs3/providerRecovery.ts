@@ -74,6 +74,8 @@ export interface RecoveryPlan {
   blocked?: string;
   /** The extension recovery believes owns this provider, when it knows. */
   extension?: { internalName: string; name: string; repositoryUrl?: string };
+  /** The viewer turned it off, uninstalled it or excluded it: Search does not warn about it. */
+  excluded?: boolean;
 }
 
 /**
@@ -100,6 +102,8 @@ export interface RecoveryContext {
   /** Which repository id a given extension belongs to. */
   repositoryIdOf: (internalName: string) => string;
   adultAllowed: boolean;
+  /** A video platform nobody has turned on: off without being on any list. */
+  heldOff?: (internalName: string) => boolean;
 }
 
 /**
@@ -203,7 +207,7 @@ export function planRecovery(provider: string, context: RecoveryContext): Recove
       });
     }
   }
-  if (context.disabledExtensions.has(internalName)) {
+  if (context.disabledExtensions.has(internalName) || context.heldOff?.(internalName)) {
     steps.push({
       kind: 'enable-extension',
       target: internalName,

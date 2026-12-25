@@ -167,6 +167,7 @@ import { MPV_OVERLAY_FRAME, type MpvOpenRequest, type MpvViewport } from '../src
 import { RepositoryDirectory } from './cs3/repositoryDirectory';
 import { mergeCatalogueRepositories } from './cs3/newRepositories';
 import { OFFICIAL_REPOSITORIES, type OfficialRepository } from './officialRepositories';
+import { SourceFixes } from './cs3/sourceFixes.ts';
 import { EXCLUSION_TEXT, isTurnedOff } from './cs3/exclusions.ts';
 import { isMarkedDown, type ExtensionCopy } from './cs3/extensionCopies.ts';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
@@ -1011,6 +1012,16 @@ const restoreTarget = {
   enqueueExtensionJobs: (requests: ExtensionJobRequest[]) => restoredExtensions.queue(requests),
   isAdultAllowed: () => bootstrap.isAdultAllowed(),
 };
+
+/** Search's "Fix", in the background: closing its window, or leaving Search, does not stop it. */
+const sourceFixes = new SourceFixes({
+  plan: (providers) => pluginManager.planProviderRecoveryBulk(providers),
+  recover: (provider) => pluginManager.runProviderRecovery(provider),
+  concurrency: () => extensionJobs.getConcurrency(),
+  notify: (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extension:sourceFixUpdate', state);
+  },
+});
 
 const titleOutcomes = new TitleOutcomeStore(datastore);
 
@@ -9023,12 +9034,22 @@ ipcMain.handle('extension:planProviderRecoveryBulk', async (_, providers: string
   }
 });
 
-ipcMain.handle('extension:recoverProviders', async (_, providers: string[]) => {
+/** Returns at once; `extension:sourceFixUpdate` carries every change, whole. */
+ipcMain.handle('extension:startSourceFix', async (_, providers: string[]) =>
+  sourceFixes.start(Array.isArray(providers) ? providers : [])
+);
+
+ipcMain.handle('extension:getSourceFix', async () => sourceFixes.snapshot());
+
+ipcMain.handle('extension:stopSourceFix', async () => sourceFixes.stop());
+
+ipcMain.handle('extension:dismissSourceFix', async () => sourceFixes.dismiss());
+
+/** Leaves these sources out of searches and of Search's warning; they are listed under Excluded. */
+ipcMain.handle('extension:excludeSources', async (_, providers: string[]) => {
   try {
-    if (!Array.isArray(providers) || providers.length === 0) {
-      return { ok: true, results: [] };
-    }
-    return { ok: true, results: await pluginManager.runProviderRecoveryBulk(providers) };
+    pluginManager.excludeSources(Array.isArray(providers) ? providers : []);
+    return { ok: true };
   } catch (error) {
     return fail(error);
   }
