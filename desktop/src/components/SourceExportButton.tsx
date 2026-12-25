@@ -18,6 +18,7 @@ import { Button, Menu } from './ui';
 export const SourceExportButton: React.FC<SourceReportOptions & {
   sources: TorrentResult[];
   allSources: TorrentResult[];
+  /** One icon, with copying inside the menu. */
   compact?: boolean;
 }> = ({ sources, allSources, provenanceFor, sourceStates, heading = 'Sources', mediaContext, compact }) => {
   const { message, flash } = useFlash(2000);
@@ -57,27 +58,29 @@ export const SourceExportButton: React.FC<SourceReportOptions & {
 
   return (
     <div className="source-export">
-      <Button
-        size="compact"
-        variant="ambient"
-        icon={message === 'Copied' ? Check : ClipboardCopy}
-        disabled={!sources.length}
-        className={`source-export__main${compact ? ' source-export__main--compact' : ''}`}
-        onClick={copyCsv}
-        title="Copy visible sources as CSV with provider links"
-      >
-        <span role="status">{message ?? `Copy ${sources.length}`}</span>
-      </Button>
+      {!compact && (
+        <Button
+          size="compact"
+          variant="ambient"
+          icon={message === 'Copied' ? Check : ClipboardCopy}
+          disabled={!sources.length}
+          className="source-export__main"
+          onClick={copyCsv}
+          title="Copy visible sources as CSV with provider links"
+        >
+          <span role="status">{message ?? `Copy ${sources.length}`}</span>
+        </Button>
+      )}
       <Menu
         label="Export sources"
         trigger={(props) => (
           <Button
             {...props}
-            size="compact"
+            size={compact ? undefined : 'compact'}
             variant="ambient"
             iconOnly
-            icon={Download}
-            className="source-export__more"
+            icon={compact && message === 'Copied' ? Check : Download}
+            className={compact ? undefined : 'source-export__more'}
             aria-label="Export sources"
             title="Download all sources as CSV or Markdown, or copy visible sources"
           />
@@ -97,8 +100,15 @@ export const SourceExportButton: React.FC<SourceReportOptions & {
               : 'Same columns in a single table',
             onSelect: () => save('md'),
           },
-          {
+          ...(compact ? [{
             separatorBefore: true,
+            disabled: !sources.length,
+            label: `Copy ${sources.length} as CSV`,
+            description: 'Visible sources with provider links',
+            onSelect: copyCsv,
+          }] : []),
+          {
+            separatorBefore: !compact,
             disabled: !sources.length,
             label: 'Copy as text',
             description: 'Visible sources with link details',

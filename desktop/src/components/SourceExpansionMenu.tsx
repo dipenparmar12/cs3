@@ -1,8 +1,8 @@
 import type { PlaybackSnapshot, SourceExpansion } from '../../electron/playbackSession';
-import { Pause, Play } from 'lucide-react';
+import { ListPlus, MoreHorizontal, Pause, Play, RefreshCw, RotateCcw } from 'lucide-react';
 import { PROVIDER_BATCH_OPTIONS } from '../types/api';
 import { searchPause } from '../utils/searchPause';
-import { Button, Select } from './ui';
+import { Button, Menu, Select, type MenuItem } from './ui';
 
 export interface SourceExpansionProps {
   canWiden?: boolean;
@@ -41,6 +41,34 @@ export function SearchPaused({ pause, onWiden }: { pause: ReturnType<typeof sear
   );
 }
 
+const batches = (walk: SourceExpansionProps['walk']) => PROVIDER_BATCH_OPTIONS.filter((count) => !walk || count < walk.remaining);
+
+/** Every way to go on searching, behind one button: the player's panel has room for one. */
+export function SourceSearchMenu({ canWiden, walk, onWiden, onRefresh }: SourceExpansionProps & { onRefresh?: () => void }) {
+  const items: MenuItem[] = [];
+  if (onRefresh) items.push({ label: 'Refresh links', description: 'Asks the same providers again. The list stays.', icon: RefreshCw, onSelect: onRefresh });
+  if (onWiden && canWiden) {
+    items.push(
+      { label: 'Search automatically', description: 'Stops by itself when there are enough', icon: ListPlus, separatorBefore: items.length > 0, onSelect: () => onWiden() },
+      ...batches(walk).map((count) => ({ label: `Next ${count} providers`, onSelect: () => onWiden(count) })),
+      { label: 'All remaining providers', onSelect: () => onWiden('all') },
+    );
+  }
+  if (onWiden && walk?.retryable) {
+    items.push({ label: 'Retry failed providers', icon: RotateCcw, separatorBefore: items.length > 0, onSelect: () => onWiden('retry') });
+  }
+  if (!items.length) return null;
+  return (
+    <Menu
+      label="Find more sources"
+      items={items}
+      trigger={(props) => (
+        <Button {...props} variant="ambient" size="compact" iconOnly icon={MoreHorizontal} aria-label="Find more sources" title="Find more sources" />
+      )}
+    />
+  );
+}
+
 /** A native menu stays visible even in the small, scrollable source panel. */
 export function SourceExpansionMenu({ canWiden, walk, onWiden }: SourceExpansionProps) {
   if (!onWiden) return null;
@@ -49,7 +77,7 @@ export function SourceExpansionMenu({ canWiden, walk, onWiden }: SourceExpansion
       ? <Button size="compact" onClick={() => onWiden('retry')}>Retry failed providers</Button>
       : null;
   }
-  const sizes = PROVIDER_BATCH_OPTIONS.filter((count) => !walk || count < walk.remaining);
+  const sizes = batches(walk);
   return (
     <Select
       size="compact"
