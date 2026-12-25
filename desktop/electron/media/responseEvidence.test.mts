@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EVIDENCE_LIMIT, unexpectedResponse, refusedInProbe } from './responseEvidence.ts';
+import { EVIDENCE_LIMIT, unexpectedResponse, refusedInProbe, unansweredSource } from './responseEvidence.ts';
 
 const base = new URL('https://cdn.example/video/poster.jpg');
 const hls = '#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\n0.ts\n#EXT-X-ENDLIST';
@@ -97,4 +97,12 @@ test('a refusal ffprobe named through our proxy is the answer; anything else is 
   assert.equal(said('http://127.0.0.1:1/stream/ab: Server returned 5XX Server Error reply'), undefined);
   assert.equal(said('http://127.0.0.1:1/stream/ab: Server returned 4XX Client Error, but not one of 40{0,1,3,4}'), undefined);
   assert.equal(refusedInProbe(undefined), null);
+});
+
+test('a torrent that has not sent its first piece is slow, not gone', () => {
+  assert.equal(unansweredSource('http://127.0.0.1:6123/webtorrent/ab12/cafe/Film.mkv', 'timed out').dead, false);
+  // A link through the media proxy, or straight to a host, still moves on.
+  for (const url of ['http://127.0.0.1:6123/stream/ab12', 'https://cdn.example/webtorrent/film.mkv']) {
+    assert.deepEqual(unansweredSource(url, 'timed out'), { dead: true, reason: 'The source could not be reached: timed out' });
+  }
 });

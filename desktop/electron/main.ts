@@ -246,7 +246,7 @@ import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
 import type { LiveQuery } from '../src/types/live';
 import { isStreamAddress } from './media/networkStream.ts';
-import { refusedLink } from './media/responseEvidence.ts';
+import { refusedLink, unansweredSource } from './media/responseEvidence.ts';
 import type { DownloadTask } from '../src/types/download';
 import { DownloadState } from '../src/types/download';
 import type { SitePlugin } from '../src/types/plugin';
@@ -5397,10 +5397,7 @@ async function describeUnreadableSource(url: string, signal?: AbortSignal): Prom
         'The source is reachable but its format could not be read. It may use a container or codec that cannot be played here.',
     };
   } catch (error) {
-    return {
-      dead: true,
-      reason: `The source could not be reached: ${describeError(error)}`,
-    };
+    return unansweredSource(url, describeError(error));
   }
 }
 

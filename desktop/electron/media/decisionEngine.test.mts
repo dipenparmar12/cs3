@@ -1097,6 +1097,37 @@ test('the explanation keeps the browser-side reason and says what changed', () =
   assert.match(decision.explanation, /HDR/);
 });
 
+test('VP8 is never copied into MP4, which FFmpeg cannot write', () => {
+  const vp8 = video({ codec: 'vp8' });
+  // The wrapper alone is wrong: any other codec here would be repackaged.
+  const mkv = decide(media({ formatName: 'matroska,webm', video: vp8 }));
+  assert.equal(mkv.strategy, 'VIDEO_TRANSCODE');
+  assert.equal(mkv.plan.audioAction, 'copy');
+  assert.match(mkv.explanation, /VP8 cannot be repackaged/);
+  assert.equal(decide(media({ formatName: 'matroska,webm' })).strategy, 'REMUX_CONTAINER');
+  // Only the sound is wrong.
+  assert.equal(
+    decide(media({ formatName: 'matroska,webm', video: vp8, audio: [audio({ codec: 'ac3' })] })).plan.videoAction,
+    'transcode'
+  );
+  // A WebM whose second language is wanted: not a copy, and not the file as it is.
+  const second = decideStrategy(
+    media({
+      formatName: 'matroska,webm',
+      video: vp8,
+      audio: [
+        audio({ index: 0, codec: 'opus', language: 'eng' }),
+        audio({ index: 1, codec: 'opus', language: 'hin', isDefault: false }),
+      ],
+    }),
+    'progressive', PLAIN, GPU, NO_DRM, undefined, undefined, 1
+  );
+  assert.equal(second.strategy, 'VIDEO_TRANSCODE');
+  assert.equal(second.plan.selectedAudioIndex, 1);
+  // The file itself still plays untouched.
+  assert.equal(decide(media({ formatName: 'matroska,webm', video: vp8, audio: [audio({ codec: 'opus' })] })).strategy, 'DIRECT');
+});
+
 // --- runner ----------------------------------------------------------------
 
 let failed = 0;
