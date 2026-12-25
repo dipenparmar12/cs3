@@ -1934,11 +1934,6 @@ function buildApplicationMenu(): Menu {
       label: '&Help',
       submenu: [
         {
-          label: 'Provider Inspector',
-          accelerator: 'F12',
-          click: () => mainWindow?.webContents.send('app:toggleInspector'),
-        },
-        {
           label: 'Open Log Folder',
           click: () => void shell.openPath(logger.directory()),
         },

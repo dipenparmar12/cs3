@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Loader2, Paperclip, Eye, EyeOff, X, Square, Trash2, VenetianMask, Code2, SlidersHorizontal } from 'lucide-react';
+import { Search, Loader2, Paperclip, Eye, EyeOff, X, Square, Trash2, VenetianMask, SlidersHorizontal } from 'lucide-react';
 import { usePrivacy } from '../utils/usePrivacy';
 import { isAdultMedia, isSensitiveTitle } from '../utils/adultContent';
 import { EMERGENCY_BLUR_KEY_LABEL } from '../utils/emergencyBlur';
 import { setAdultVisualBlurred, useAdultMode } from '../utils/useAdultMode';
-import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { SearchScopePicker } from './SearchScopePicker';
 import { LiveScopeChoice, LiveSearchBar } from './live/LiveSearchBar';
 import { LIVE_CHIPS, livePlaceholder, scopeOf, type LiveScope } from './live/liveSearch';
@@ -54,7 +53,6 @@ interface NavbarProps {
   isSearching?: boolean;
   /** Fired when the scope picker closes having changed the scope. */
   onScopeChange?: () => void;
-  onOpenInspector?: () => void;
   /** Opens quick settings over the current screen (Ctrl+Shift+,). */
   onOpenQuickSettings?: () => void;
   /**
@@ -127,7 +125,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onTorrentPickFailed,
   isSearching = false,
   onScopeChange,
-  onOpenInspector,
   onOpenQuickSettings,
   externalQuery,
   onOpenSavedSearch,
@@ -139,7 +136,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSearchLive,
   onPlayChannel,
 }) => {
-  const isDeveloper = useIsDeveloper();
   const [query, setQuery] = useState('');
   const { active: incognito, setActive: setIncognito } = usePrivacy();
   const adult = useAdultMode();
@@ -775,19 +771,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           {incognito && <span className="navbar__incognito-dot" aria-hidden />}
           <span className="navbar__incognito-label">Incognito</span>
         </button>
-
-        {/* Developer UI Inspector trigger (developer mode only) */}
-        {isDeveloper && onOpenInspector && (
-          <Button
-            variant="ambient"
-            iconOnly
-            icon={Code2}
-              className="navbar-control-btn navbar-inspector-btn"
-            onClick={onOpenInspector}
-            title="Open Developer Inspector Drawer"
-            aria-label="Open Developer Inspector"
-          />
-        )}
 
         {/* Subtitles, playback, appearance and privacy without leaving the screen. */}
         {onOpenQuickSettings && (
