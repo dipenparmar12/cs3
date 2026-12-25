@@ -1055,6 +1055,22 @@ test('under `auto` a remux whose only or forced subtitles are bitmap (PGS/VobSub
   assert.equal(optionalBitmapBesideText.strategy, 'REMUX_CONTAINER');
 });
 
+test('4K HDR is made smaller even with a graphics encoder, because the tone-map is the processor\'s', () => {
+  const plan = (metadata: MediaMetadata, host: HostEncodeCapability) => decideStrategy(metadata, 'progressive', null, host).plan;
+  const hdr = { ...HEVC_10BIT_4K, video: { ...HEVC_10BIT_4K.video!, isHdr: true } };
+  assert.deepEqual([plan(hdr, GPU).videoAction, plan(hdr, GPU).targetHeight], ['downscale', 1080]);
+  assert.equal(plan(HEVC_10BIT_4K, GPU).videoAction, 'transcode', 'SDR keeps its size');
+  assert.equal(plan(hdr, { ...GPU, logicalCores: 16 }).videoAction, 'transcode');
+});
+
+test('sound on its own: mpv takes it, and without mpv it converts without asking for a picture', () => {
+  const wma = media({ formatName: 'asf', video: null, audio: [{ index: 0, codec: 'wmav2', channels: 2, isDefault: true, isForced: false, playable: false }] });
+  assert.equal(decideNative(wma, MPV_AUTO).strategy, 'NATIVE_MPV');
+  const converted = decideNative(wma, MPV_MISSING);
+  assert.equal(converted.strategy, 'AUDIO_TRANSCODE');
+  assert.equal(converted.plan.audioOnly, true);
+});
+
 test('the explanation keeps the browser-side reason and says what changed', () => {
   const decision = decideNative(HEVC_10BIT_4K, MPV_AUTO);
   assert.match(decision.explanation, /native engine \(mpv\)/);

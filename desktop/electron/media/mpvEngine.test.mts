@@ -22,6 +22,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DEFAULT_PICTURE_AND_SOUND } from '../../src/types/mpv.ts';
 import { MAX_VOLUME, MpvEngine, NATIVE_KEY_BINDINGS, clampVolume } from './mpvEngine.ts';
 import type { MpvSnapshot } from '../../src/types/mpv.ts';
 
@@ -231,6 +232,22 @@ try {
   });
   await engine.open({ url: fixture, title: 'switched source' });
   await waitFor((s) => s.state === 'playing' && s.positionSeconds > 0, 20_000, 'the film to play again');
+
+  /**
+   * Drawing with less work and back again, asked of mpv itself: a property it
+   * does not take would fail silently, as `--video-rotate=auto` did at launch.
+   */
+  const scale = async () => (engine as unknown as { command(c: unknown[]): Promise<{ data?: unknown }> }).command(['get_property', 'scale']);
+  const usualScale = (await scale()).data;
+  await engine.setPictureAndSound({ ...DEFAULT_PICTURE_AND_SOUND, drawing: 'light' });
+  const lightScale = (await scale()).data;
+  await engine.setPictureAndSound({ ...DEFAULT_PICTURE_AND_SOUND, drawing: 'best' });
+  const restoredScale = (await scale()).data;
+  check('light drawing is applied to a running film, and put back', () => {
+    assert.equal(lightScale, 'bilinear');
+    assert.notEqual(usualScale, 'bilinear');
+    assert.equal(restoredScale, usualScale);
+  });
 
   check('a stop racing the open that follows it does not kill the new stream', () => {
     assert.equal(switched.state, 'playing');
