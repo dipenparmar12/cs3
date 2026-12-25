@@ -5,7 +5,8 @@
 .live-filters { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .live-filters__reading { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--text-subtle); }
 
-.live-recent__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; min-height: 28px; margin-bottom: 0.35rem; }
+/* As tall as the question that opens in it, so the row under it stays where it is. */
+.live-recent__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; min-height: 38px; margin-bottom: 0.15rem; }
 .live-recent__head .channel-shelf__title { margin: 0; }
 
 .live-platforms { display: flex; gap: 0.4rem; padding: 2px; overflow-x: auto; scrollbar-width: none; }
