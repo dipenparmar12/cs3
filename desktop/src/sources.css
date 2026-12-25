@@ -11916,6 +11916,7 @@ video::cue {
 .home-row__menu.btn[aria-expanded="true"] { color: var(--text-main); }
 /* Sits beside the menu that opened it, never in "Show all"'s place. */
 .home-row .home-row__confirm,
+.live-recent__head .home-row__confirm,
 .category-page__head-end .home-row__confirm {
   margin-left: 0;
   padding: 0.25rem 0.35rem 0.25rem 0.7rem;

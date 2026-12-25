@@ -686,6 +686,22 @@ export const EntityInspector: React.FC<{
             </dd>
           </>
         ) : null}
+        {row.official?.communityUrl ? (
+          <>
+            <dt>Community</dt>
+            <dd>
+              <ExternalLink url={row.official.communityUrl} />
+            </dd>
+          </>
+        ) : null}
+        {row.official?.shortcode ? (
+          <>
+            <dt>Shortcode</dt>
+            <dd>
+              <code>{row.official.shortcode}</code>
+            </dd>
+          </>
+        ) : null}
         <dt>Installed</dt>
         <dd>{row.installedCount}</dd>
         <dt>Providers</dt>
