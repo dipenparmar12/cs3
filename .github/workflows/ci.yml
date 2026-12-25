@@ -17,12 +17,4 @@ jobs:
       - run: bun install --frozen-lockfile | Select-Object -Last 2
       - run: bun run build:media 2>&1 | Select-Object -Last 10
       - run: bunx vite build 2>&1 | Select-Object -Last 2
-      - run: |
-          node ../tools/e2e/format-matrix.mjs --only "wav 16,ac3" --keep
-          Get-ChildItem $env:TEMP/cs3-format-profile-*/logs -Recurse -File | Get-Content | Select-String "mpv|ffmpeg|play|error|warn" | Select-Object -Last 40
-      - if: always()
-        run: |
-          Get-CimInstance Win32_SoundDevice | Format-Table Name,Status
-          $f = Get-ChildItem $env:TEMP/cs3-format-samples -Filter "wav 16*" | Select-Object -First 1
-          echo "== as is"; & media-runtime/mpv.com --no-config --vo=null --length=2 $f.FullName; echo "exit $LASTEXITCODE"
-          echo "== fallback"; & media-runtime/mpv.com --no-config --vo=null --length=2 --audio-fallback-to-null=yes $f.FullName; echo "exit $LASTEXITCODE"
+      - run: node ../tools/e2e/format-matrix.mjs --only "alac,wav,au,eac3,mlp,tta,mp2,caf,dts,wma,amr,aiff,ac3,truehd,wavpack"
