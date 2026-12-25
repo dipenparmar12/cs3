@@ -49,6 +49,8 @@ interface Options {
   read: (part: string) => string | null;
   write: (part: string, value: string | null) => void;
   scroller: React.RefObject<HTMLDivElement | null>;
+  /** What moves the table sideways, when that is not the scroller itself (`usePageTable.ts`). */
+  sideways?: React.RefObject<HTMLDivElement | null>;
 }
 
 interface DragState {
@@ -69,7 +71,7 @@ interface DragState {
 
 const rootClass = (name: string, on: boolean) => document.documentElement.classList.toggle(name, on);
 
-export function useColumnLayout({ ids, shown, labelOf, read, write, scroller }: Options) {
+export function useColumnLayout({ ids, shown, labelOf, read, write, scroller, sideways }: Options) {
   const [savedOrder, setSavedOrder] = useState<string[]>(() => readOrder(read('order'), ids));
   const order = useMemo(() => reconcileOrder(savedOrder, ids), [savedOrder, ids]);
   const [widths, setWidths] = useState<Record<string, number>>(() => readWidths(read('widths'), ids));
@@ -427,9 +429,10 @@ export function useColumnLayout({ ids, shown, labelOf, read, write, scroller }: 
     if (state.x < box.left + SCROLL_EDGE) speed = -Math.ceil((box.left + SCROLL_EDGE - state.x) / 3);
     else if (state.x > box.right - SCROLL_EDGE) speed = Math.ceil((state.x - (box.right - SCROLL_EDGE)) / 3);
     if (speed !== 0) {
-      const before = scroller.current.scrollLeft;
-      scroller.current.scrollLeft += speed;
-      if (scroller.current.scrollLeft !== before) retarget(state);
+      const mover = sideways?.current ?? scroller.current;
+      const before = mover.scrollLeft;
+      mover.scrollLeft += speed;
+      if (mover.scrollLeft !== before) retarget(state);
     }
     state.frame = requestAnimationFrame(autoScroll);
   };

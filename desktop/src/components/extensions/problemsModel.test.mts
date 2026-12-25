@@ -20,7 +20,7 @@ test('every kind has its words, and every reason is told in plain ones', () => {
   assert.deepEqual(PROBLEM_KINDS.map((kind) => kind.id), ['install', 'update', 'marked', 'broken']);
   assert.match(describeProblem({ kind: 'install', message: 'HTTP 404 Not Found' }), /file that is not there/);
   assert.match(describeProblem({ kind: 'install', message: 'This site is rate-limiting us; it will answer again shortly.' }), /refusing downloads just now/);
-  assert.match(describeProblem({ kind: 'marked' }), /maker marks it/);
+  assert.match(describeProblem({ kind: 'marked' }), /not working by its maker/);
   for (const message of ['NoClassDefFoundError: android/widget/Spinner', "NoSuchMethodError: 'java.lang.String android.os.Build.getSerial()'"]) {
     assert.match(describeProblem({ kind: 'broken', message }), /a computer does not have/);
   }

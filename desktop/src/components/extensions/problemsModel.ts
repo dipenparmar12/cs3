@@ -25,7 +25,7 @@ const ON_A_COMPUTER = 'It needs a part of Android that a computer does not have.
 
 /** Why, in words a viewer can use. What was reported stays in the row's tooltip. */
 export function describeProblem(problem: LineProblem): string {
-  if (problem.kind === 'marked') return 'Its maker marks it as not working just now.';
+  if (problem.kind === 'marked') return 'Marked as not working by its maker.';
   if (problem.kind === 'broken') {
     return /NoClassDefFound|NoSuchMethod|NoSuchField|Unsatisfied|AbstractMethod/i.test(problem.message ?? '')
       ? ON_A_COMPUTER

@@ -239,6 +239,8 @@ export const ExtensionsTable: React.FC<{
   scoped?: boolean;
   /** Drawn inside another table's row: no further nesting, table view only. */
   nested?: boolean;
+  /** On the screen itself, where the page scrolls. */
+  flow?: 'page';
   emptyMessage?: string;
   reveal?: { key: string; token: number } | null;
   show?: ShowFilter;
@@ -246,7 +248,7 @@ export const ExtensionsTable: React.FC<{
   search?: DataTableProps<ExtensionLine>['search'];
   /** What to find: the search, or for a nested table the text its repository was found by. */
   query?: string;
-}> = ({ rows, listing, name = 'installed-extensions', scoped, nested, emptyMessage, reveal = null, show = 'all', search, query = '' }) => {
+}> = ({ rows, listing, name = 'installed-extensions', scoped, nested, flow, emptyMessage, reveal = null, show = 'all', search, query = '' }) => {
   const actions = useTableActions();
   const { adultAllowed, selectedTarget } = actions;
   const all = useMemo(
@@ -340,6 +342,7 @@ export const ExtensionsTable: React.FC<{
   return (
     <NotesOpen.Provider value={notesOpen}>
       <DataTable
+        flow={nested ? 'inline' : flow}
         name={name}
         noun="extensions"
         rows={lines}
@@ -576,6 +579,7 @@ export const ProvidersTable: React.FC<{
 
   return (
     <DataTable
+      flow={nested ? 'inline' : undefined}
       name={name}
       noun="sources"
       rows={lines}
@@ -700,7 +704,7 @@ export const RepositoriesTable: React.FC<{
         defaultVisible: false,
       },
       { ...withLanguageUi(languageColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.languages)), hideBelow: 720 },
-      { ...withContentUi(contentColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.kinds, { adultAllowed })), hideBelow: 960 },
+      { ...withContentUi(contentColumn<InventoryRepositoryRow>((r) => contents.get(r.key)?.kinds, { adultAllowed })), hideBelow: 1200 },
       withCategoryUi(categoryColumn<InventoryRepositoryRow>((r) => r.category, { defaultVisible: false })),
       {
         id: 'origin',
@@ -801,6 +805,7 @@ export const RepositoriesTable: React.FC<{
 
   return (
     <DataTable
+      flow="page"
       name="installed-repositories"
       noun="repositories"
       rows={found.rows}
