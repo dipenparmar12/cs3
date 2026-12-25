@@ -1,5 +1,7 @@
 # Universal Media Support: Out-of-the-Box Architecture, Format Matrix & Implementation Guide
 
+> **2026-12-25:** the Dec 24 build broke playback through mpv. What was wrong, and which rows below have been played in the real app, is in [the repair spec](./2026-12-25-media-playback-repair-and-smooth-4k.md). Where the two differ, that one is right. Widevine and PlayReady do **not** play: stock Electron carries neither module.
+
 **Status:** Partially implemented on 2026-12-24 (Phases 3 & 4 + DRM/runtime/packaging seams shipped and unit-tested: expanded containers/audio/playlists `.m3u`/`.pls`/`.xspf`/`.asx`/`.cue`, standalone TTML/DFXP + VobSub `.idx`/`.sub` & PGS `.sup` sidecars + bitmap-sub routing to `mpv`, Shaka `LICENSE` header filter + PlayReady/Widevine/LL-DASH/DASH multi-audio, castLabs ECS `drmRuntime.ts` + live EME & FFmpeg 7.1+ USAC inventory, `ExtractorLink.audioTracks`, Settings → **Picture and sound** HDR/passthrough/hwdec/deinterlace/ReplayGain, `mpv` chapters/ICY radio metadata/`powerSaveBlocker`, and `--enable-nonfree`/P0 build verification). Remaining open work: Phase 1 fixture corpus runner, Phase 2 macOS/Linux bundled `mpv`, Phase 5 `libmpv` `sharedTexture` addon, and Phase 6 ECS Electron fork decision. Builds on [the format catalogue](../../desktop/electron/media/formatCatalog.ts), [domain media notes](../agents/media.md), [any-file-player-plan](./2026-12-22-any-file-player-plan.md), [live-tv-and-radio-plan](./2026-12-22-live-tv-and-radio-plan.md), [audio-player-plan](./2026-12-24-audio-player-sidebar-services-live-ux.md), [universal_playback](./universal_playback.md), and [the compatibility PRD](./2026-12-16%20CS3-PRD-Universal-Media-Compatibility.md). Open work is tracked in [ROADMAP](./ROADMAP.md) §2.
 
 **Goal:** A fresh install of CloudStream 3 Desktop plays every video, audio, live stream, subtitle, and playlist format that can legally and technically be played—on **Windows, macOS, and Linux**—with **zero extra downloads and zero user setup**. Where a format cannot be played due to DRM licensing, missing hardware, or unsupported legacy runtimes, the app explains the exact reason honestly and never silently drops audio, garbles colors, or hangs.
@@ -162,7 +164,7 @@ Priority tiers:
 | **HDR → SDR Fallback (FFmpeg transcoder)** | P0 | FFmpeg (`zscale`) | Keep existing rule: only tone-map when `zscale` (`libzimg`) is detected; never use bare `tonemap` without `zscale`. |
 | **High Frame Rate (60 / 120 / 144 fps)** | P1 | mpv / Chromium | GPU decode + swapchain sync (`video-sync=audio` default; optional `display-resample` in future). |
 | **Interlaced Video (1080i / 480i / 576i)** | P1 | mpv (`deinterlace=auto`) / FFmpeg (`bwdif`/`yadif`) | Enable `--deinterlace=auto` in mpv so interlaced broadcasts/DVDs deinterlace automatically without combing artifacts. |
-| **Display Rotation Metadata (`rotate` tag)** | P1 | mpv (`video-rotate=auto`) / Chromium | Mobile phone recordings carry 90°/180°/270° rotation tags; mpv honors them by default (`video-rotate=auto`). |
+| **Display Rotation Metadata (`rotate` tag)** | P1 | mpv (its default) / Chromium | Mobile phone recordings carry 90°/180°/270° rotation tags; mpv honors them by default. Do not pass `--video-rotate=auto`: it is not a value mpv takes, and mpv exits on it. |
 | **3D (SBS/TAB/MVC), 180°/360° VR, Alpha Video** | P2 / No | — | Play 3D as 2D (mpv default); play alpha as opaque video; no VR projection shader planned. |
 
 ### 3.7 Encryption, Widevine CDM & Multi-DRM
@@ -320,7 +322,6 @@ Never load a user's personal `mpv.conf` (`--no-config`). Always pass explicit, d
 --demuxer-max-bytes=128MiB
 --demuxer-max-back-bytes=128MiB
 --deinterlace=auto
---video-rotate=auto
 
 # Hardware decoding (user-selectable: auto-safe | auto-copy-safe | no)
 --hwdec=auto-safe

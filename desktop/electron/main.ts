@@ -1297,6 +1297,8 @@ function watchSurfacePointer(): void {
 }
 
 const PICTURE_AND_SOUND_KEY = 'mpv_picture_and_sound';
+/** This computer needed light drawing to play smoothly. Learned, not chosen; choosing in Settings clears it. */
+const LIGHT_DRAWING_KEY = 'mpv_light_drawing';
 function storedPictureAndSound(): PictureAndSoundSettings {
   return normalizePictureAndSound(datastore.getObject(PICTURE_AND_SOUND_KEY, DEFAULT_PICTURE_AND_SOUND));
 }
@@ -1327,6 +1329,10 @@ const mpvEngine = new MpvEngine({
   resolveBinary: (name) => binaryDownloader.resolveBinary(name),
   getSubtitleStyle: () => getStoredMpvSubtitleProperties(),
   getPictureAndSound: () => storedPictureAndSound(),
+  lightDrawing: {
+    get: () => datastore.getObject<boolean>(LIGHT_DRAWING_KEY, false) === true,
+    set: (needed) => datastore.setObject(LIGHT_DRAWING_KEY, needed),
+  },
   onUpdate: (snapshot) => {
     syncMpvSleepBlocker(snapshot.state === 'playing');
     mainWindow?.webContents.send('mpv:update', snapshot);
@@ -5888,8 +5894,9 @@ ipcMain.handle('mpv:getPictureAndSound', async () => ({
 
 ipcMain.handle('mpv:setPictureAndSound', async (_, patch: Partial<PictureAndSoundSettings>) => {
   const next = normalizePictureAndSound({ ...storedPictureAndSound(), ...(patch ?? {}) });
-  datastore.setObject(PICTURE_AND_SOUND_KEY, next);
+  // The engine first: it compares with what was stored to know what changed.
   await mpvEngine.setPictureAndSound(next);
+  datastore.setObject(PICTURE_AND_SOUND_KEY, next);
   return { ok: true, settings: next };
 });
 
@@ -8519,6 +8526,8 @@ ipcMain.handle(
           titleOverride: record.origin.title,
           season: record.season,
           episode: record.episode,
+          // Only that release will do, however many other links there are.
+          pauseAfter: 0,
         },
         undefined,
         { bypassCache: true, urgent: true }

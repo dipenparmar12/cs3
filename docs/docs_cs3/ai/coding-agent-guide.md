@@ -48,7 +48,7 @@ UI: never remount the `<video>`; Esc consumed only when it closed something; nev
 | Lint | `bunx oxlint` | no `lint` script on purpose |
 | Sidecar | `mvn test` in `sidecar/` | |
 | Live providers/links/metadata | `tools/e2e/*` | needs network; cloud containers usually block hosts |
-| UI | `bun run dev` and use it | Electron cannot launch headless — say so if you could not |
+| UI | `bun run dev` and use it | Headless: Xvfb and `--no-sandbox` (`AGENTS.md` §3.3) — say so if you could not |
 Report honestly: "typechecks with `tsc -b`" is not "tested". Never state an Android-source claim unless the submodule is initialised.
 
 ## 6. Debugging workflow

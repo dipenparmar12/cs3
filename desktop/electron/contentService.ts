@@ -1,4 +1,4 @@
-import { DEFAULT_DISCOVERY_MODE, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, REUSE_SOURCES_KEY, SOURCE_FALLBACK_KEY, TvType, type ExactMedia, type ExtractorLink, type SearchExpansion, type SearchOptions, type SearchResponse } from '../src/types/api';
+import { DEFAULT_DISCOVERY_MODE, DISCOVERY_MODE_KEY, discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, PAUSE_AFTER_LINKS_KEY, pauseAfterLinks, REUSE_SOURCES_KEY, SOURCE_FALLBACK_KEY, TvType, type ExactMedia, type ExtractorLink, type SearchExpansion, type SearchOptions, type SearchResponse } from '../src/types/api';
 import type {
   IndexerQuery,
   ParsedRelease,
@@ -58,6 +58,7 @@ import { classifyFailure } from './cs3/failureTaxonomy.ts';
 import { planSourceScope, shouldEscalateScope } from './cs3/sourceScope';
 import { judgeProviderHit } from './cs3/providerHitMatch.ts';
 import { siblingRoutes } from './cs3/searchSiblings.ts';
+import { countLinks, enoughLinks, type FoundLink } from './cs3/enoughLinks.ts';
 import { planSourceDiscovery, providerCoverage, walkDiscovery, type WalkStop } from './cs3/discoveryWalk.ts';
 import { ProviderAttemptStore, reusablePage, type ProviderAttempt } from './cs3/providerAttempts.ts';
 import { currentProfileId } from './profiles/profileContext.ts';
@@ -194,8 +195,13 @@ export interface SourceQuery {
    */
   exhaustive?: boolean;
   /** Continue from current evidence, without re-running earlier providers. */
-  continuation?: 'auto' | SearchExpansion;
+  continuation?: 'auto' | 'more' | SearchExpansion;
   excludeHashes?: string[];
+  /**
+   * Pause once this many direct links are found (`cs3/enoughLinks.ts`), 0 for
+   * never. Unset takes the setting. A caller that needs one exact release says 0.
+   */
+  pauseAfter?: number;
   /**
    * Restricts discovery to one provider or indexer (case-insensitive origin
    * name) and replaces only that origin's cached rows, for per-source refresh.
@@ -216,6 +222,11 @@ const ESCALATED_PAGE_MS = 3_000;
 const SILENT_MS = 8_000;
 /** How many providers an open page may ask before Play is pressed. */
 const PAGE_PROVIDERS = 18;
+
+/** How long the providers already asked may go on once there are enough links. */
+const FINISH_MS = 8_000;
+/** And how far they may take the list past the pause: with fifteen at once they could double it. */
+const MOST_AFTER_PAUSE = 1.5;
 
 /** Pages and link requests read at once, and as many again for the open title. */
 const EXTRACTIONS = 4;
@@ -1375,8 +1386,9 @@ export class ContentService {
       // without this it would share a slot with the play that does, and the
       // viewer would be handed the narrow empty answer it settled for.
       autoWiden ? 'widen' : 'narrow',
-      // A ranked walk and an exhaustive one answer differently.
+      // A ranked walk and an exhaustive one answer differently, and so does one that pauses.
       request.exhaustive ? 'exhaustive' : 'ranked',
+      request.pauseAfter ?? 0,
     ]);
   }
 
@@ -1497,12 +1509,17 @@ export class ContentService {
       autoWiden?: boolean;
       /** The title's page is open and Play is not pressed: widen, but only so far. */
       browsing?: boolean;
+      /** Links that are no news to the caller: listed before, or failed since. Read while the search runs. */
+      ruledOut?: ReadonlyArray<ReadonlySet<string>>;
       /** Set only by {@link escalateToAllSources}; changes the wording, nothing else. */
       escalated?: boolean;
     } = {}
   ): Promise<SourceResponse> {
-    // Search all providers is the exhaustive walk, chosen once in Settings.
-    if (!request.continuation && !request.exhaustive && this.discoveryMode() === 'all') request = { ...request, exhaustive: true };
+    // Asking on after the first good source is the default, up to enough links.
+    // A number of providers, or all of them, is what the viewer asked for: no pause.
+    if (request.continuation === 'more' || (!request.continuation && !request.exhaustive && this.discoveryMode() === 'all')) {
+      request = { ...request, exhaustive: true, pauseAfter: request.pauseAfter ?? this.pauseAfter() };
+    }
     const autoWiden = options.autoWiden ?? true;
     const bypass = Boolean(options.bypassCache || request.continuation || request.onlyOrigin) || (autoWiden && !this.isOn(REUSE_SOURCES_KEY));
     options.signal?.throwIfAborted();
@@ -1524,6 +1541,7 @@ export class ContentService {
           escalated: options.escalated,
           browsing: options.browsing,
           urgent: options.urgent,
+          ruledOut: options.ruledOut,
         }),
       {
         onProgress,
@@ -1567,6 +1585,7 @@ export class ContentService {
       autoWiden?: boolean;
       browsing?: boolean;
       escalated?: boolean;
+      ruledOut?: ReadonlyArray<ReadonlySet<string>>;
     } = {}
   ): Promise<SourceResponse> {
     const finish = log.begin('discovery', {
@@ -1665,6 +1684,7 @@ export class ContentService {
       autoWiden?: boolean;
       browsing?: boolean;
       escalated?: boolean;
+      ruledOut?: ReadonlyArray<ReadonlySet<string>>;
     } = {}
   ): Promise<SourceResponse> {
     const fromUrl = parseEpisodeParams(request.mediaUrl);
@@ -1680,6 +1700,11 @@ export class ContentService {
     const identity = identityOf(base, season, episode);
     const revision = (name: string) => this.plugins.providerRevision(name);
     const { answers, pages } = this.attempts.forDiscovery(identity, revision);
+    // A search that was stopped goes on for a moment and saves its answers at its
+    // end. Resume pressed before that must not ask those providers again.
+    for (const other of this.answering.get(identity) ?? []) {
+      for (const [name, answer] of other) if (!answers.has(name)) answers.set(name, answer);
+    }
     const preferences = this.getPreferences();
     const rejected = new Set(request.excludeHashes);
     const permitted = (source: TorrentResult) => !rejected.has(source.infoHash)
@@ -1819,7 +1844,11 @@ export class ContentService {
               fromCache: true,
               widenedAutomatically: hasBroad && requestedScope === 'origin' && !narrow.fresh.some((s) => seen.has(s.infoHash)),
               canWiden: !standalone && (coverage.remaining > 0 || (!hasBroad && eligibleIndexers.size > 0)),
-              walk: { ...coverage, asked: 0, stoppedBy: coverage.remaining ? 'verified' : 'finished' },
+              walk: {
+                ...coverage, asked: 0,
+                stoppedBy: !coverage.remaining ? 'finished'
+                  : request.pauseAfter && sources.filter((source) => source.directUrl).length >= request.pauseAfter ? 'enough' : 'verified',
+              },
             };
           };
           // Refresh the rest in the background; the last provider that played
@@ -2258,6 +2287,15 @@ export class ContentService {
     const answered: Array<Omit<ProviderAttempt, 'at'>> = [];
     const hashes = new Set<string>();
     let satisfactory = false;
+    const target = request.pauseAfter ?? 0;
+    const links: FoundLink[] = [];
+    const counted = () => countLinks(links, options.ruledOut);
+    let finishing: number | undefined;
+    let most = Infinity;
+    let full = false;
+    // Ends the walk's own requests: the caller leaving, or the last ones taking too long after a pause.
+    const letGo = new AbortController();
+    const walkSignal = options.signal ? AbortSignal.any([options.signal, letGo.signal]) : letGo.signal;
     let extensionsSettled = 0;
     let latestIndexerProgress: SearchProgress | undefined;
     let lastPush = -Infinity;
@@ -2274,9 +2312,14 @@ export class ContentService {
       onProgress({
         results: [...fromExtensions, ...(progress?.results ?? [])],
         settled: (progress?.settled ?? 0) + extensionsSettled,
-        totalRelevant: (progress?.totalRelevant ?? (askIndexers ? allowedIndexers.size : 0)) + Math.min(limit(), selection.names.length),
+        totalRelevant: (progress?.totalRelevant ?? (askIndexers ? allowedIndexers.size : 0)) +
+          (finishing === undefined ? Math.min(limit(), selection.names.length) : finishing),
         lastIndexerName: progress?.lastIndexerName ?? 'Extension provider',
         done: false,
+        coverage: providerCoverage(eligible, answers),
+        goal: target > 0 && !browsing()
+          ? { found: counted().links, target, finishing: finishing === undefined ? undefined : finishing - extensionsSettled }
+          : undefined,
       });
     };
 
@@ -2288,7 +2331,7 @@ export class ContentService {
     // Known pages and search hits share extraction, filtering and accounting.
     // A link is only a candidate. Only actual media progress earns playback credit.
     const collect = async (name: string, hits: SearchResponse[], error?: string) => {
-      if (options.signal?.aborted) return;
+      if (walkSignal.aborted) return;
       const route = routes.get(name);
       const candidates: Array<{ url: string; matched: boolean }> = [];
       let wrong: string | undefined;
@@ -2308,9 +2351,13 @@ export class ContentService {
       let produced = false;
       let failure = error ? classifyFailure(error) : undefined;
       const own: typeof ownPages = [];
+      // The one that fills the list is still an answer; whoever comes after it is asked again on Resume.
+      let filled = false;
+      const over = () => walkSignal.aborted || (full && !filled);
       for (const candidate of candidates) {
-        if (options.signal?.aborted) return;
+        if (over()) return;
         const take = (found: TorrentResult[], whole = false) => {
+          if (over()) return;
           const before = hashes.size;
           for (const source of found) {
             if (!permitted(source) || hashes.has(source.infoHash)) continue;
@@ -2319,8 +2366,14 @@ export class ContentService {
             const languages = source.parsed.languages;
             const languageFits = !preferences.preferredLanguages.length || !languages.length || source.parsed.isMultiAudio ||
               languages.some((lang) => preferences.preferredLanguages.includes(lang));
-            if (candidate.matched && languageFits && !this.oftenWrong(name)) satisfactory = true;
+            const fits = candidate.matched && languageFits && !this.oftenWrong(name);
+            if (fits) satisfactory = true;
+            links.push({
+              hash: source.infoHash, torrent: !source.directUrl, fits,
+              sharp: source.parsed.resolution >= preferences.preferredResolution,
+            });
           }
+          if (!full && counted().links >= most) full = filled = true;
           if (before !== hashes.size) report(whole || before === 0);
         };
         const elsewhere = candidate.matched && candidate.url !== base;
@@ -2343,8 +2396,8 @@ export class ContentService {
             .answers.get(name)?.outcome === 'no-sources')) continue;
         }
         try {
-          const res = await this.extensionSources(candidate.url, season, episode, options, (found) => take(found));
-          if (options.signal?.aborted) return;
+          const res = await this.extensionSources(candidate.url, season, episode, { signal: walkSignal, urgent: options.urgent }, (found) => take(found));
+          if (over()) return;
           if (candidate.matched && (res.sources.length || !page)) page = reusablePage(name, candidate.url);
           const kind = res.diagnosis?.kind;
           if (kind && kind !== 'no-links' && kind !== 'links-unusable' && kind !== 'filtered-out') failure = kind;
@@ -2355,14 +2408,13 @@ export class ContentService {
             own.push(...places().map((at) => ({ ...at, links })));
           }
         } catch (cause) {
-          if (options.signal?.aborted) return;
+          if (over()) return;
           failure = classifyFailure(describeError(cause));
         }
       }
       ++extensionsSettled;
-      report();
       if (!produced && failure && (failure === 'runtime-down' || failure === 'runtime-unavailable' ||
-        failure === 'provider-missing' || failure === 'cancelled' || localOutage.excuses(name, failure))) return;
+        failure === 'provider-missing' || failure === 'cancelled' || localOutage.excuses(name, failure))) return report();
       const mismatch = !candidates.length && wrong;
       const answer: Omit<ProviderAttempt, 'at'> = {
         provider: name, work: workKey, identity, revision: revision(name), page,
@@ -2377,10 +2429,23 @@ export class ContentService {
         answered.push({ ...answer, identity: identityOf(url, season, episode), outcome: links.length ? 'sources' : 'no-sources', detail: undefined });
       }
       answers.set(name, { ...answer, at: Date.now() });
+      report();
     };
 
     report(true);
     const lanes = () => this.plugins.searchConcurrency();
+    const askOne = async (name: string) => {
+      const hits = routes.has(name) ? [] : refresh ? undefined : this.searches.cachedProviderResult(wanted.title, name);
+      if (hits) return collect(name, hits);
+      await this.plugins.searchEach(wanted.title, [name], async (result) => {
+        if (!result.cooling) await collect(result.provider, result.results, result.error);
+      }, walkSignal, { ranked: true, ignoreCooldown: Boolean(onlyOrigin || request.continuation === 'retry'), urgent: options.urgent });
+    };
+    // Resolves for whoever is still silent when the walk lets go of them.
+    const released = new Promise<void>((resolve) => letGo.signal.addEventListener('abort', () => resolve(), { once: true }));
+    let finishTimer: NodeJS.Timeout | undefined;
+    const answering = this.answering.get(identity) ?? new Set();
+    this.answering.set(identity, answering.add(answers));
     const [outcome, walked] = await Promise.all([
       this.registry.search(
         indexerQuery,
@@ -2400,18 +2465,28 @@ export class ContentService {
         get lanes() { return browsing() ? Math.min(selection.first, lanes()) : lanes(); },
         get maximum() { return limit(); },
         get budgetMs() { return selection.automatic || browsing() ? WALK_BUDGET_MS : Infinity; },
-        enough: () => (selection.automatic || browsing()) && satisfactory,
+        enough: () => ((selection.automatic || browsing()) && satisfactory) ||
+          (enoughLinks(counted(), target) ? 'enough' : false),
+        onStop: (stoppedBy, still) => {
+          if (stoppedBy !== 'enough') return;
+          finishing = extensionsSettled + still;
+          most = Math.max(counted().links, target * MOST_AFTER_PAUSE);
+          finishTimer = setTimeout(() => letGo.abort(), FINISH_MS);
+          report(true);
+        },
         now: Date.now,
         signal: options.signal,
-        ask: async (name) => {
-          const hits = routes.has(name) ? [] : refresh ? undefined : this.searches.cachedProviderResult(wanted.title, name);
-          if (hits) return collect(name, hits);
-          await this.plugins.searchEach(wanted.title, [name], async (result) => {
-            if (!result.cooling) await collect(result.provider, result.results, result.error);
-          }, options.signal, { ranked: true, ignoreCooldown: Boolean(onlyOrigin || request.continuation === 'retry'), urgent: options.urgent });
+        ask: (name) => {
+          const asked = askOne(name).then(() => { if (full) letGo.abort(); });
+          // Whoever was let go may still fail; nobody is listening.
+          asked.catch(() => {});
+          return Promise.race([asked, released]);
         },
-      }),
-    ]);
+      }).finally(() => clearTimeout(finishTimer)),
+    ]).finally(() => {
+      answering.delete(answers);
+      if (!answering.size) this.answering.delete(identity);
+    });
     // Keep completed answers on cancellation. An interrupted provider has no
     // entry and is still eligible next time. Never write across privacy changes.
     lifetime.signal.throwIfAborted();
@@ -3153,6 +3228,9 @@ export class ContentService {
    */
   private playedProviders: ((title: string, year?: number) => string[]) | null = null;
 
+  /** The answers of searches still going, by title: they are saved when a search ends. */
+  private readonly answering = new Map<string, Set<Map<string, ProviderAttempt>>>();
+
   /** What each provider answered for each work (`cs3/providerAttempts.ts`). */
   private attempts: ProviderAttemptStore;
   private readonly settings: DatastoreManager;
@@ -3165,6 +3243,11 @@ export class ContentService {
    */
   private discoveryMode(): 'ranked' | 'all' {
     return discoveryModeOf(this.settings.getString(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE, true));
+  }
+
+  /** "Pause when there are enough links" in Settings. */
+  private pauseAfter(): number {
+    return pauseAfterLinks(this.settings.getString(PAUSE_AFTER_LINKS_KEY, '', true));
   }
 
   /** A switch under Settings → Finding videos that is on until it is turned off. */

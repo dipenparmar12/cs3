@@ -16,8 +16,8 @@ export interface ShakaDrmPlan {
     advanced?: Record<
       string,
       {
-        videoRobustness?: string;
-        audioRobustness?: string;
+        videoRobustness?: string[];
+        audioRobustness?: string[];
         serverCertificate?: Uint8Array;
       }
     >;
@@ -109,8 +109,9 @@ export function buildShakaDrmPlan(drm: DrmConfiguration): ShakaDrmPlan | null {
     servers[ks] = drm.licenseUrl;
     if (ks === 'com.widevine.alpha') {
       advanced[ks] = {
-        videoRobustness: 'SW_SECURE_CRYPTO',
-        audioRobustness: 'SW_SECURE_CRYPTO',
+        // Lists since Shaka 5: a bare string is "wrong type" and left out.
+        videoRobustness: ['SW_SECURE_CRYPTO'],
+        audioRobustness: ['SW_SECURE_CRYPTO'],
         ...(cert ? { serverCertificate: cert } : {}),
       };
     }

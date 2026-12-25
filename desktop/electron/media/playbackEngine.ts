@@ -16,6 +16,7 @@ import type {
 import type { MediaProxy } from '../mediaProxy';
 import type { MediaTranscoder } from '../mediaTranscoder';
 import {
+  decryptableClearKeys,
   blindFallbackPlan,
   audioFilePlan,
   decideStrategy,
@@ -499,6 +500,19 @@ export class PlaybackEngine {
       const transport = request.isDash
         ? 'dash'
         : transportFromUrl(originUrl, isM3u8);
+      /*
+       * A film whose key we hold is measured all the same. The names ffprobe
+       * reads from an encrypted file are right, only the pictures are not, and
+       * without them the plan had no sound track to keep: an encrypted MP4 the
+       * browser plays by itself was converted, in silence.
+       */
+      if (transport === 'progressive' && decryptableClearKeys(declaredDrm) && this.deps.transcoder.isAvailable()) {
+        const { metadata, latencyMs } = await this.inspectWithRetry(resolvedUrl, false, false, signal);
+        signal?.throwIfAborted();
+        if (metadata) {
+          return this.measuredCapability(resolvedUrl, { transport, drm: declaredDrm, metadata, latencyMs, segmentsUnread: false }, host, request);
+        }
+      }
       const decision = decideStrategy(
         { formatName: transport, video: null, audio: [], subtitles: [] },
         transport,
@@ -870,7 +884,16 @@ export class PlaybackEngine {
     // forced engine change so a failing local decoder does not loop.
     const force = request.force && !(rendererLostRange && capability.recovery && !request.avoidNativeEngine);
 
-    if (force && capability.requiresEmeDecryption) {
+    /*
+     * A film whose ClearKey we hold is the exception: FFmpeg can open it too.
+     * Refused by the built-in player (packaged in a way Chromium does not read),
+     * it used to end here with the key in hand. It showed on Windows first,
+     * where the window has HEVC and so tries such a film itself.
+     */
+    const filmKeys = capability.transport === 'progressive' && this.deps.transcoder.isAvailable()
+      ? decryptableClearKeys(capability.drm)
+      : null;
+    if (force && capability.requiresEmeDecryption && !filmKeys) {
       const error = 'The protected stream could not be played. ' + capability.explanation;
       this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: error });
       return { ok: false, error, playbackUrl: '', sessionId: '', capability, subtitles: [] };
@@ -919,12 +942,13 @@ export class PlaybackEngine {
       !capability.requiresEmeDecryption &&
       native?.available && native.policy !== 'off' && !preferConversion;
 
-    const plan =
+    const basePlan =
       force && !forcedToNative
-        ? capability.metadata?.audioOnly
+        ? capability.metadata && !capability.metadata.video && capability.metadata.audio.length > 0
           ? audioFilePlan(capability.transformationPlan.selectedAudioIndex)
           : blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
         : capability.transformationPlan;
+    const plan = force && filmKeys ? { ...basePlan, decryptionKeys: filmKeys } : basePlan;
     const strategy = forcedToNative
       ? 'NATIVE_MPV'
       : force

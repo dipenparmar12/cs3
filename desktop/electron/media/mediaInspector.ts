@@ -175,7 +175,10 @@ const BROWSER_USER_AGENT =
 
 export function inputOptionsFor(url: string, transport: MediaTransport): string[] {
   const options: string[] = [];
-  if (transport === 'hls' || transport === 'dash') options.push(...hlsDemuxerOptions());
+  if (transport === 'hls') options.push(...hlsDemuxerOptions());
+  // `-extension_picky` is the HLS demuxer's alone. The DASH one answers "Option
+  // not found" and nothing opens, so no DASH conversion worked on FFmpeg 7.1+.
+  if (transport === 'dash') options.push(...HLS_BASE_OPTIONS);
   if (!/^https?:\/\//i.test(url)) return options;
   // The local file server has a finite, exact length. Reconnecting at EOF
   // asks for byte size+1 and turns a successful demux into HTTP 416.
@@ -880,7 +883,13 @@ export function parseProbeOutput(raw: string): MediaMetadata | null {
 
   for (const stream of parsed.streams ?? []) {
     if (stream.codec_type === 'video' && !video) {
-      if (stream.disposition?.attached_pic || stream.codec_name === 'mjpeg' || stream.codec_name === 'png') continue;
+      // Cover art, which some files do not flag, and a page's JPEG: neither has a
+      // frame rate of its own, except the made-up one an image reader gives.
+      // A camera's Motion JPEG film has one, in a film's container.
+      const still =
+        stream.codec_name === 'mjpeg' &&
+        (!(parseFrameRate(stream.avg_frame_rate) > 0) || /image2|_pipe|^mjpeg/.test(parsed.format?.format_name ?? ''));
+      if (stream.disposition?.attached_pic || still || stream.codec_name === 'png') continue;
       const pixelFormat = stream.pix_fmt;
       const transfer = stream.color_transfer;
       /**

@@ -28,7 +28,11 @@ export type MpvAudioPassthrough = 'off' | 'standard' | 'hd';
 export type MpvDeinterlaceMode = 'auto' | 'yes' | 'no';
 export type MpvReplayGainMode = 'no' | 'track' | 'album';
 
+/** How much work goes into drawing each frame. `auto` starts careful and goes light once frames are dropped. */
+export type MpvDrawingMode = 'auto' | 'light' | 'best';
+
 export interface PictureAndSoundSettings {
+  drawing: MpvDrawingMode;
   hdrMode: MpvHdrMode;
   hwdec: MpvHwdecMode;
   audioChannels: MpvAudioChannels;
@@ -38,6 +42,7 @@ export interface PictureAndSoundSettings {
 }
 
 export const DEFAULT_PICTURE_AND_SOUND: Readonly<PictureAndSoundSettings> = {
+  drawing: 'auto',
   hdrMode: 'auto',
   hwdec: 'auto-safe',
   audioChannels: 'auto-safe',
@@ -120,6 +125,8 @@ export interface MpvSnapshot {
   hardwareDecoder: string;
   frameRate: number;
   droppedFrames: number;
+  /** Frames are still being dropped with the lightest drawing: the film is too much for this computer. */
+  fallingBehind?: boolean;
 
   videoTracks: MpvTrack[];
   selectedVideoId: number | null;
