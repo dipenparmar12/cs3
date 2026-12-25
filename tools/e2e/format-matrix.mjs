@@ -156,10 +156,11 @@ const ROWS = [
   stream('dash h264', 'index.mpd', ...H264, ...AAC, '-seg_duration', '2'),
   stream('dash hevc', 'index.mpd', ...X265, '-tag:v', 'hvc1', '-g', '25', ...AAC, '-seg_duration', '2'),
   stream('dash vp9 opus', 'index.mpd', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-g', '25', '-c:a', 'libopus', '-seg_duration', '2'),
-  // Converted, because the app's own window has no HEVC here. FFmpeg marks its encrypted fragments in a way
-  // Chromium does not read, so in-app ClearKey needs a file from a real packager.
-  { ...stream('clearkey hevc', 'film.mp4', ...X265, '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-g', '25', ...AAC, '-encryption_scheme', 'cenc-aes-ctr', '-encryption_key', KEY, '-encryption_kid', KID, '-movflags', 'frag_keyframe+empty_moov+default_base_moof'),
-    needs: 'converted', listed: ['#KODIPROP:inputstream.adaptive.license_type=clearkey', `#KODIPROP:inputstream.adaptive.license_key=${KID}:${KEY}`] },
+  // FFmpeg marks its encrypted fragments in a way Chromium does not read. Where the window has the codec
+  // (H.264 everywhere, HEVC on Windows) its own player is tried first and refuses; the film is then converted.
+  ...[['h264', H264], ['hevc', [...X265, '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-g', '25']]].map(([codec, video]) => ({
+    ...stream(`clearkey ${codec}`, 'film.mp4', ...video, ...AAC, '-encryption_scheme', 'cenc-aes-ctr', '-encryption_key', KEY, '-encryption_kid', KID, '-movflags', 'frag_keyframe+empty_moov+default_base_moof'),
+    needs: 'converted', listed: ['#KODIPROP:inputstream.adaptive.license_type=clearkey', `#KODIPROP:inputstream.adaptive.license_key=${KID}:${KEY}`] })),
   stream('http mkv eac3', 'film.mkv', ...H264, '-c:a', 'eac3', '-ac', '6'),
   // Playlists that name a local file
   ...['m3u', 'pls', 'xspf', 'asx', 'cue'].map((ext) => ({ name: `playlist ${ext}`, file: `playlist ${ext}.${ext}`, playlistOf: ext === 'cue' ? 'flac' : 'mp4 h264 aac', listen: ext === 'cue' })),
