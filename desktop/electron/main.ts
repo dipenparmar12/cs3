@@ -6700,6 +6700,8 @@ interface StoredPlayerPreferences {
   backgroundPlayback: 'continue' | 'audio-only' | 'pause';
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway: boolean;
+  /** The audio bar was left open upwards. */
+  audioExpanded?: boolean;
   wheelAction?: 'volume' | 'seek';
   /** Whether a video starts at the last volume or muted (#52). */
   startVolume?: StartVolume;
@@ -6781,6 +6783,7 @@ function sanitizePlayerPreferences(
     preferences.backgroundPlayback = DEFAULT_PLAYER_PREFERENCES.backgroundPlayback;
   }
   preferences.floatWhenAway = preferences.floatWhenAway !== false;
+  preferences.audioExpanded = preferences.audioExpanded === true;
   if (!WHEEL_ACTIONS.has(String(preferences.wheelAction))) {
     preferences.wheelAction = DEFAULT_PLAYER_PREFERENCES.wheelAction;
   }

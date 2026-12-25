@@ -2719,6 +2719,7 @@ export const App: React.FC = () => {
               barHost={barHost}
               expectsSound={isRadioAddress(session.context.progress?.mediaUrl ?? '')}
               onListeningChange={setListening}
+              silenced={Boolean(trailer)}
               onMinimize={handleMinimizePlayer}
               onExpand={handleExpandPlayer}
               onHideForFloating={handleHideForFloating}
@@ -2810,6 +2811,7 @@ export const App: React.FC = () => {
               barHost={barHost}
               expectsSound={isRadioAddress(preparing.mediaUrl ?? '')}
               onListeningChange={setListening}
+              silenced={Boolean(trailer)}
               onMinimize={handleMinimizePlayer}
               onExpand={handleExpandPlayer}
               onHideForFloating={handleHideForFloating}
@@ -2844,6 +2846,7 @@ export const App: React.FC = () => {
               barHost={barHost}
               expectsSound={isRadioAddress(playback.progress?.mediaUrl ?? '')}
               onListeningChange={setListening}
+              silenced={Boolean(trailer)}
               onMinimize={handleMinimizePlayer}
               onExpand={handleExpandPlayer}
               onHideForFloating={handleHideForFloating}

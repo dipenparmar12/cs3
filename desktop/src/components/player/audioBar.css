@@ -46,12 +46,24 @@
 }
 .audio-bar__timeline input { flex: 1; min-width: 0; accent-color: var(--accent-primary); }
 
-/* A narrow window keeps the logo, the name, pause and close. */
+/* Open upwards. The stream list is the player's own panel, laid flat. */
+.audio-bar__panel { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.6rem; }
+.audio-bar__guide { display: flex; flex-direction: column; gap: 0.15rem; margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.audio-bar__note { margin: 0; font-size: 0.8rem; color: var(--text-subtle); }
+.audio-bar .player-panel {
+  position: static; width: 100%; max-width: none; max-height: min(360px, 45vh);
+  border: 0; border-radius: var(--radius-md); animation: none;
+}
+
+/* A narrow window keeps the logo, the name, pause, expand and close; the rest comes back when opened. */
 @container (max-width: 620px) {
   .audio-bar__volume input { display: none; }
 }
 @container (max-width: 480px) {
   .audio-bar__volume, .audio-bar__heart, .audio-bar__step, .audio-bar__live { display: none; }
+  .audio-bar--expanded .audio-bar__row { flex-wrap: wrap; justify-content: flex-end; }
+  .audio-bar--expanded .audio-bar__words { flex-basis: 60%; }
+  .audio-bar--expanded :is(.audio-bar__volume, .audio-bar__heart, .audio-bar__step) { display: inline-flex; }
 }
 
 /* Windows parked in the bottom corner sit above the bar, not over it. */

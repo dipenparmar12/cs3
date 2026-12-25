@@ -1065,12 +1065,16 @@ export class BootstrapService {
   /** Stopped in this session; one cut short by closing the app is in the datastore. */
   private stoppedEverything: EverythingOptions | null = null;
 
-  /** Every repository on the Extensions screen: the catalogue, and the ones the viewer added. */
+  /**
+   * Every repository on the Extensions screen: the catalogue, and the ones the viewer added.
+   *
+   * One that was dead when the catalogue was last checked is read as well. The
+   * screen lists it once it answers again, and what it holds then stayed "Not
+   * installed" however often everything was installed (35 of them, 2026-12-25).
+   */
   private everythingTargets(): ReadTarget[] {
     const allowAdult = this.isAdultAllowed();
-    const catalogue = (this.services?.catalogue?.() ?? OFFICIAL_REPOSITORIES).filter(
-      (repo) => repo.verified !== false && (!repo.adult || allowAdult)
-    );
+    const catalogue = (this.services?.catalogue?.() ?? OFFICIAL_REPOSITORIES).filter((repo) => !repo.adult || allowAdult);
     const known = new Set(
       [...OFFICIAL_REPOSITORIES, ...catalogue].flatMap((repo) => [
         canonicalRepoAddress(repo.rawRepoUrl),

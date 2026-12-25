@@ -1208,6 +1208,8 @@ export interface CloudStreamElectronAPI {
         /** Pin the app above other windows while a floating player is showing. */
         /** The small in-app player floats above other apps while the viewer is in one. */
         floatWhenAway: boolean;
+        /** The audio bar was left open upwards. */
+        audioExpanded?: boolean;
         /** Mouse wheel scroll action in player: 'volume' (default) or 'seek' (timeline). */
         wheelAction?: 'volume' | 'seek';
         /** Whether a video starts at the last volume or muted. */
@@ -1230,6 +1232,7 @@ export interface CloudStreamElectronAPI {
     floatingMode?: 'mini' | 'pip' | 'background';
     backgroundPlayback?: 'continue' | 'audio-only' | 'pause';
     floatWhenAway?: boolean;
+    audioExpanded?: boolean;
     wheelAction?: 'volume' | 'seek';
     startVolume?: 'last' | 'muted';
   }) => Promise<Envelope>;

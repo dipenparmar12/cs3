@@ -88,6 +88,8 @@ export interface StoredPlayerPreferences {
   backgroundPlayback: 'continue' | 'audio-only' | 'pause';
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway?: boolean;
+  /** The audio bar was left open upwards: its streams and programme show. */
+  audioExpanded?: boolean;
   wheelAction?: WheelAction;
   /** Whether a video starts at the last volume or muted. */
   startVolume?: 'last' | 'muted';

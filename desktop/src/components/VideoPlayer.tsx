@@ -252,6 +252,8 @@ interface VideoPlayerProps {
   onListeningChange?: (listening: boolean) => void;
   /** Where the audio bar is drawn: under the screen, inside the content area. */
   barHost?: HTMLElement | null;
+  /** Something else has the sound (a trailer): the audio bar pauses and stays paused. */
+  silenced?: boolean;
   /** Shrinks the player without ending the session. */
   onMinimize?: () => void;
   /** Returns the mini player to full size. */
@@ -467,7 +469,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences, onPlaySaved,
   hidden = false, mini = false, onMinimize, onExpand, onHideForFloating, showAspectRatioControl,
   showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail, posterUrl,
-  expectsSound = false, onListeningChange, barHost,
+  expectsSound = false, onListeningChange, barHost, silenced = false,
 }) => {
   /**
    * Whether the viewer has asked to see how the app is built.
@@ -560,6 +562,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [floatingMode, setFloatingMode] = useState<FloatingMode>('mini');
   const [backgroundPlayback, setBackgroundPlayback] = useState<BackgroundPlayback>('continue');
   const [floatWhenAway, setFloatWhenAway] = useState(true);
+  const [audioExpanded, setAudioExpanded] = useState(false);
   const [wheelAction, setWheelAction] = useState<'volume' | 'seek'>('volume');
   const wheelActionRef = useRef<'volume' | 'seek'>('volume');
   wheelActionRef.current = wheelAction;
@@ -3259,6 +3262,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (privacy.state !== 'open' && floating.isPip) void floating.exitPip();
   }, [privacy.state, floating.isPip, floating.exitPip]);
 
+  const onSilenced = useEffectEvent(() => {
+    if (listening && isPlaying) togglePlayRaw();
+  });
+  useEffect(() => {
+    if (silenced) onSilenced();
+  }, [silenced]);
+
   const toggleFullscreen = useCallback(() => {
     void toggleWindowFullScreen().then(fullScreen => {
       if (fullScreen !== undefined) fullscreenOwnedRef.current = fullScreen;
@@ -3396,6 +3406,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setFloatingMode(preferences.floatingMode ?? 'mini');
       setBackgroundPlayback(preferences.backgroundPlayback ?? 'continue');
       setFloatWhenAway(preferences.floatWhenAway !== false);
+      setAudioExpanded(preferences.audioExpanded === true);
       const action = preferences.wheelAction === 'seek' ? 'seek' : 'volume';
       setWheelAction(action);
       wheelActionRef.current = action;
@@ -3939,6 +3950,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // The language the viewer keeps choosing, so the engine plans *that* track
         // (remuxing it in where the browser cannot pick it) rather than the default.
         preferredAudioLanguage: wantedAudioLanguage(),
+        // Sound never opens mpv's window: what the app cannot play it converts.
+        avoidNativeEngine: heard.current.listening,
       });
       if (cancelled || !response) return;
 
@@ -4109,7 +4122,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             refresh: !options?.asMeasured,
             force: !options?.asMeasured,
             // "Play in this window": convert for the element, never back to mpv.
-            avoidNativeEngine: inApp,
+            avoidNativeEngine: inApp || heard.current.listening,
           });
           if (!response) return;
           if (!response?.ok || !response.playbackUrl) {
@@ -5832,6 +5845,35 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ? sourceSession?.onRestart ?? restartStream
         : undefined}
       onClose={onBack}
+      expanded={audioExpanded}
+      onToggleExpanded={() => {
+        setAudioExpanded(!audioExpanded);
+        void window.cloudstream?.setPlayerPreferences({ audioExpanded: !audioExpanded });
+      }}
+      streams={sourceSession && sessionSources.length > 1 ? (
+        <SourcePanel
+          open
+          sources={sessionSources}
+          activeInfoHash={sourceSession.activeInfoHash}
+          searching={!sourceSession.searchDone}
+          searched={sourceSession.searched}
+          totalIndexers={sourceSession.totalIndexers}
+          cancelled={sourceSession.searchCancelled}
+          switchingTo={pendingSourceHash}
+          error={sourceSession.phase === 'error' ? sourceSession.error : undefined}
+          onClose={() => {
+            setAudioExpanded(false);
+            void window.cloudstream?.setPlayerPreferences({ audioExpanded: false });
+          }}
+          onSelect={(source) => {
+            setPendingSourceHash(source.infoHash);
+            switchSourceKeepingPosition(source);
+          }}
+          onRefresh={sourceSession.onRefresh}
+          sourceStates={sourceSession.sourceStates}
+          rememberedHash={rememberedHash}
+        />
+      ) : undefined}
     />,
     barHost,
   ) : null;
