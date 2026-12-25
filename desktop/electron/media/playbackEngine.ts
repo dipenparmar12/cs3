@@ -884,7 +884,16 @@ export class PlaybackEngine {
     // forced engine change so a failing local decoder does not loop.
     const force = request.force && !(rendererLostRange && capability.recovery && !request.avoidNativeEngine);
 
-    if (force && capability.requiresEmeDecryption) {
+    /*
+     * A film whose ClearKey we hold is the exception: FFmpeg can open it too.
+     * Refused by the built-in player (packaged in a way Chromium does not read),
+     * it used to end here with the key in hand. It showed on Windows first,
+     * where the window has HEVC and so tries such a film itself.
+     */
+    const filmKeys = capability.transport === 'progressive' && this.deps.transcoder.isAvailable()
+      ? decryptableClearKeys(capability.drm)
+      : null;
+    if (force && capability.requiresEmeDecryption && !filmKeys) {
       const error = 'The protected stream could not be played. ' + capability.explanation;
       this.record(request, capability, capability.requiredStrategy, startedAt, { stage: 'renderer', message: error });
       return { ok: false, error, playbackUrl: '', sessionId: '', capability, subtitles: [] };
@@ -933,12 +942,13 @@ export class PlaybackEngine {
       !capability.requiresEmeDecryption &&
       native?.available && native.policy !== 'off' && !preferConversion;
 
-    const plan =
+    const basePlan =
       force && !forcedToNative
         ? capability.metadata && !capability.metadata.video && capability.metadata.audio.length > 0
           ? audioFilePlan(capability.transformationPlan.selectedAudioIndex)
           : blindFallbackPlan(await this.hostCapability(), capability.transformationPlan.selectedAudioIndex)
         : capability.transformationPlan;
+    const plan = force && filmKeys ? { ...basePlan, decryptionKeys: filmKeys } : basePlan;
     const strategy = forcedToNative
       ? 'NATIVE_MPV'
       : force

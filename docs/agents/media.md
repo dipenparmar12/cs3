@@ -353,7 +353,7 @@ in-flight promise each fails a test).
 **Corrections (2026-12-25, played in the real app):**
 - **4K the renderer cannot decode in hardware goes to mpv.** `App.tsx` asks `mediaCapabilities.decodingInfo().powerEfficient` per codec (`uhdInHardware`); above 1440p, "not efficient" routes to mpv. Without mpv, 4K HDR is converted to 1080p on machines under 16 threads, and **scaled before it is tone-mapped** (0.88x to 1.68x realtime on 4 cores).
 - **`-extension_picky` belongs to the HLS demuxer only.** Passed to a DASH input, FFmpeg 7.1+ refuses to start.
-- **Encrypted streams never go to mpv**: it has no CDM and plays noise. ClearKey films are inspected with their key, so the sound is converted too. One key uses `-decryption_key`; several use `-decryption_keys k=v:k=v`, which older FFmpeg lacks.
+- **Encrypted streams never go to mpv**: it has no CDM and plays noise. ClearKey films are inspected with their key, so the sound is converted too. When the built-in player refuses such a film, the forced retry decrypts and converts it; any other encrypted stream still ends there. One key uses `-decryption_key`; several use `-decryption_keys k=v:k=v`, which older FFmpeg lacks.
 - **Widevine and PlayReady do not play.** Stock Electron has neither module; the app says so.
 - **An unnamed codec is not a playable codec.** ffprobe older than the codec returns an empty name; that used to pass and played as sound over black.
 
