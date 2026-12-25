@@ -1,10 +1,10 @@
 import React from 'react';
 import { AlertTriangle, AudioLines, Check, CheckCircle2, Download, Link2, Loader2, Users } from 'lucide-react';
 import type { TorrentResult } from '../../types/torrent';
-import { formatReleaseSize, resolveSourceSize } from '../../utils/format';
+import { resolveSourceSize } from '../../utils/format';
 import { sourceAddress, sourceHost } from '../../utils/sourceExport';
 import { verdictLabel, type SourceVerdict } from '../../utils/sourceVerdict';
-import { SourceQuality } from '../SourceQuality';
+import { SourceQuality, SourceSize } from '../SourceQuality';
 import { Button } from '../ui';
 
 /** What the film will look and sound like; the codecs too for a reader who knows what they mean. */
@@ -24,12 +24,12 @@ function describe({ parsed: p }: TorrentResult, technical: boolean): string {
 const breakable = (name: string) =>
   name.split(/(?<=[._\-\])])(?=\S)(?<!\d\.(?=\d))/).map((part, index) => <React.Fragment key={index}>{index > 0 && <wbr />}{part}</React.Fragment>);
 
-/** A size tagged on the end is already in the column beside it. The tooltip keeps the whole name. */
+/** A size tagged on the end is already in the chip below it. The tooltip keeps the whole name. */
 const SIZE_TAG = /\s*[[(]\s*[\d.,]+\s*[KMGT]i?B\s*[\])]\s*$/i;
 
 /**
- * One link: quality and size first, because that is what the choice is made by,
- * then the name in full. The whole row plays it; copy and download are buttons
+ * One link: full title first, then compact quality and size chips with status
+ * metadata underneath. The whole row plays it; copy and download are buttons
  * of their own, shown over its end while it is pointed at.
  */
 export const SourcePanelRow: React.FC<{
@@ -65,13 +65,11 @@ export const SourcePanelRow: React.FC<{
         aria-current={playing || undefined}
         title={`${playing ? 'Playing. Press to start it again.' : 'Play this source'}\n${about}`}
       >
-        <span className="source-panel__facts">
-          <SourceQuality source={source} />
-          {size > 0 && <span className="source-panel__size">{formatReleaseSize(size)}</span>}
-        </span>
         <span className="source-panel__text">
           <span className="source-panel__name">{breakable((size > 0 && source.title.replace(SIZE_TAG, '')) || source.title)}</span>
           <span className="source-panel__meta">
+            <SourceQuality source={source} chip />
+            <SourceSize bytes={size} />
             {starting ? <span className="source-panel__playing"><Loader2 className="spin" size={12} /> Starting…</span>
               : playing ? <span className="source-panel__playing"><AudioLines size={12} /> Playing</span>
                 : failed ? (

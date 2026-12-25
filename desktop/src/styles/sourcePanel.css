@@ -13,8 +13,6 @@
   --panel-band: #171d2a;
   --panel-line: rgba(255, 255, 255, 0.08);
   --panel-inset: 1.1rem;
-  /* Quality and size share this column, so names start on one line. */
-  --panel-facts: 3.9rem;
   padding: 0;
   gap: 0;
   overflow: hidden;
@@ -151,12 +149,12 @@
 .source-panel__row--current:is(:hover, :focus-within) { --row-face: #122039; background: var(--row-face); box-shadow: inset 3px 0 0 var(--accent-primary); }
 .source-panel__play {
   display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
+  flex-direction: column;
+  align-items: stretch;
   width: 100%;
   /* Clear of the header that sticks above it, when the arrows reach it. */
   scroll-margin: 44px 0 8px;
-  padding: 0.6rem 0.9rem 0.6rem var(--panel-inset);
+  padding: 0.55rem 0.9rem 0.55rem var(--panel-inset);
   border: 0;
   background: none;
   color: inherit;
@@ -165,23 +163,19 @@
   cursor: pointer;
 }
 .source-panel__play:disabled { cursor: default; }
-.source-panel__facts { flex: none; width: var(--panel-facts); display: flex; flex-direction: column; gap: 0.1rem; }
-/* What a source is chosen by: blue, and larger than anything else on the row. */
-.source-panel__facts .source-quality { font-size: 0.95rem; font-weight: 700; line-height: 1.2; color: var(--accent-light); }
-.source-panel__size { font-size: 0.76rem; font-weight: 500; line-height: 1.35; color: var(--accent-light); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.source-panel__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.source-panel__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.28rem; }
 .source-panel__name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 0.8rem;
-  line-height: 1.4;
+  font-size: 0.81rem;
+  line-height: 1.38;
   color: var(--text-normal);
 }
 .source-panel__row--current .source-panel__name { font-weight: 500; }
-.source-panel__meta { display: flex; align-items: center; gap: 0.65rem; min-width: 0; font-size: 0.72rem; line-height: 1.35; color: var(--text-muted); white-space: nowrap; }
+.source-panel__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.48rem; min-width: 0; font-size: 0.72rem; line-height: 1.35; color: var(--text-muted); white-space: nowrap; }
 .source-panel__meta:empty { display: none; }
 .source-panel__meta > span { display: inline-flex; align-items: center; gap: 0.25rem; min-width: 0; }
 .source-panel__meta svg { flex: none; }
@@ -189,7 +183,7 @@
 .source-panel__playing { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; font-weight: 600; color: var(--accent-light); }
 .source-panel__played svg { color: var(--status-success); }
 .source-panel__failed { color: var(--status-warning); }
-.source-panel__row--failed :is(.source-panel__name, .source-quality, .source-panel__size) { color: var(--text-muted); }
+.source-panel__row--failed :is(.source-panel__name, .source-chip) { color: var(--text-muted); background: rgba(255, 255, 255, 0.05); }
 
 /* The row's own buttons lie over the end of the name while it is pointed at. */
 .source-panel__actions {
@@ -206,7 +200,7 @@
 .source-panel__row:is(:hover, :focus-within) .source-panel__actions { opacity: 1; }
 .source-panel__row:is(:hover, :focus-within) .source-panel__actions > * { pointer-events: auto; }
 .source-panel :is(.source-panel__fold, .source-panel__play):focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent-primary); }
-.source-panel__more.btn { margin: 0 0 0.5rem calc(var(--panel-inset) + var(--panel-facts) + 0.25rem); color: var(--text-muted); }
+.source-panel__more.btn { margin: 0 0 0.5rem var(--panel-inset); color: var(--text-muted); }
 
 .source-panel .stale-sources { margin: 0; padding: 0; }
 .source-panel .stale-sources__head { height: 40px; padding: 0 0.65rem 0 calc(var(--panel-inset) - 3px); border-radius: 0; background: var(--panel-band); font-size: 0.86rem; }
@@ -215,8 +209,42 @@
 .source-panel .stale-sources__note { margin: 0 var(--panel-inset) 0.5rem; }
 .source-panel .stale-sources__group { margin: 0 calc(var(--panel-inset) - 0.6rem) 0.5rem; }
 
+/* Shared compact metadata chips across every source list. */
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.38rem;
+  border-radius: 4px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.source-chip--quality {
+  color: var(--accent-light, #60a5fa);
+  background: color-mix(in srgb, var(--accent-primary, #3b82f6) 13%, transparent);
+}
+.source-chip--size {
+  color: var(--status-success, #4ade80);
+  background: color-mix(in srgb, var(--status-success, #4ade80) 13%, transparent);
+}
+.source-panel .source-chip--quality {
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.14);
+}
+.source-panel .source-chip--size {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.13);
+}
+
 /* Every source list: a quality that is not certain, or not known, is quieter. */
 .source-quality--unsure > span { color: var(--text-muted); font-weight: 400; }
+.source-chip--quality.source-quality--unsure {
+  color: var(--text-muted);
+  background: rgba(148, 163, 184, 0.1);
+}
 
 @media (hover: none) {
   .source-panel__bar-tools { opacity: 1; }
