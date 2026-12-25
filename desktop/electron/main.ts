@@ -8526,6 +8526,8 @@ ipcMain.handle(
           titleOverride: record.origin.title,
           season: record.season,
           episode: record.episode,
+          // Only that release will do, however many other links there are.
+          pauseAfter: 0,
         },
         undefined,
         { bypassCache: true, urgent: true }
