@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { useFlash } from '../utils/useFlash';
 import {
-  X, Users, HardDrive, Loader2, AlertTriangle, Filter, ChevronDown,
+  X, Users, Loader2, AlertTriangle, Filter, ChevronDown,
   ChevronRight, ChevronsDownUp, ChevronsUpDown, Play, Download, Info, Zap,
   ShieldAlert, Square, Link2, Check, ClipboardCopy, Globe, RefreshCw, Eraser,
   FileDown,
@@ -37,7 +37,7 @@ import {
 } from '../utils/sourceFilter';
 import { formatReleaseSize, resolveSourceSize } from '../utils/format';
 import { describeQuality } from '../utils/sourceQuality';
-import { SourceQuality } from './SourceQuality';
+import { SourceQuality, SourceSize } from './SourceQuality';
 import {
   collapseAllOrigins,
   expandAllOrigins,
@@ -263,7 +263,6 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
       const isExpanded = expandedHash === source.infoHash;
       const isTorrent = !source.directUrl && Boolean(source.magnet);
       const effectiveSize = resolveSourceSize(source);
-      const sizeText = effectiveSize > 0 ? formatReleaseSize(effectiveSize) : '';
       const tags: string[] = [];
       if (source.parsed.source !== 'Unknown') tags.push(source.parsed.source);
       if (isDeveloper && source.parsed.videoCodec !== 'Unknown') tags.push(source.parsed.videoCodec);
@@ -298,12 +297,8 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
             </div>
 
             <div className="source-row__meta">
-              <SourceQuality source={source} className="source-row__highlight" />
-              {sizeText && (
-                <span className="source-row__highlight" title="Size">
-                  <HardDrive size={11} /> {sizeText}
-                </span>
-              )}
+              <SourceQuality source={source} chip />
+              <SourceSize bytes={effectiveSize} />
               {tagText && <span className="source-row__tags">{tagText}</span>}
               {isTorrent && (
                 <span className={healthClass(source.seeders)} title="Seeders">

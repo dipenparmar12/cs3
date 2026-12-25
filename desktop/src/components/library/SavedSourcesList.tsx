@@ -18,8 +18,8 @@ import { storedSourceToTorrentResult } from '../../../electron/cs3/libraryStore'
 import { isLinkUsable } from '../../../electron/cs3/playedSource';
 import type { PlayedSource, StoredSource } from '../../types/library';
 import type { TorrentResult } from '../../types/torrent';
-import { formatReleaseSize } from '../../utils/format';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
+import { SourceSize } from '../SourceQuality';
 import { Button } from '../ui';
 
 interface Props {
@@ -102,9 +102,11 @@ export const SavedSourcesList: React.FC<Props> = ({ entry, onPlay, onOpenPage })
                       {source.title || source.sourceName}
                     </span>
                     <span className="saved-sources__meta">
-                      {source.quality ? <strong>{source.quality}</strong> : null}
+                      {source.quality ? (
+                        <span className="source-chip source-chip--quality">{source.quality}</span>
+                      ) : null}
+                      <SourceSize bytes={source.sizeBytes} />
                       <span>{source.providerName || source.indexerName || 'Direct link'}</span>
-                      {source.sizeBytes ? <span>{formatReleaseSize(source.sizeBytes)}</span> : null}
                       {source.languages?.length ? <span>{source.languages.join(', ')}</span> : null}
                       {torrent ? (
                         <span>
