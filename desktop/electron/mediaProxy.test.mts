@@ -103,6 +103,10 @@ const bodies: Record<
     type: 'application/octet-stream',
     length: true,
   },
+  'https://cdn.origin.test/subtitled.mpd': {
+    body: '<?xml version="1.0"?><MPD><Period><AdaptationSet contentType="text"><Representation id="0" mimeType="text/vtt"><BaseURL>s-en.webvtt</BaseURL></Representation></AdaptationSet></Period></MPD>',
+    type: 'application/dash+xml',
+  },
   'https://cdn.origin.test/protected.m3u8': {
     body: '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",URI="data:text/plain;base64,AAAA"\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT="com.apple.streamingkeydelivery",URI="skd://asset"\n#EXTINF:6,\ns1.mp4\n',
     type: 'application/vnd.apple.mpegurl',
@@ -335,6 +339,11 @@ test('a file BaseURL (SegmentBase DASH) is routed as a file with XML entities de
     'https://cdn.origin.test/dash/video_1080_h265.mp4?exp=123&sig=abc%2Bdef'
   )
   assert.equal(seen.at(-1)?.referer, 'https://moviebox.example/')
+})
+
+test('a subtitle file named by a DASH manifest is routed as a file', async () => {
+  const text = await (await fetch(await proxy.wrap('https://cdn.origin.test/subtitled.mpd', {}))).text()
+  assert.match(text, /<Representation[^>]*><BaseURL>http:\/\/127\.0\.0\.1:\d+\/stream\/[0-9a-f]{32}<\/BaseURL>/)
 })
 
 test('percent-encoded query parameters on /base/ DASH segments are preserved', async () => {

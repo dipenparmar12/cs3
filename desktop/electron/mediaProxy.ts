@@ -2213,7 +2213,7 @@ export class MediaProxy {
       try {
         const parsed = new URL(absolute)
         if (parsed.search.length > 0) return true
-        return /\.(?:mp4|m4s|m4a|m4v|webm|ts|mkv|cmfv|cmfa|mp3|aac|ogg|opus)$/i.test(parsed.pathname)
+        return /\.(?:mp4|m4s|m4a|m4v|webm|ts|mkv|cmfv|cmfa|mp3|aac|ogg|opus|vtt|webvtt|ttml|dfxp|srt)$/i.test(parsed.pathname)
       } catch {
         return false
       }

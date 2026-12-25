@@ -75,6 +75,8 @@ async function load(request: ProtectedLoad): Promise<void> {
   const licence = request.licenseProxy;
   player.configure({
     preferredDecodingAttributes: ['smooth', 'powerEfficient'],
+    // A subtitle file that is gone never stops the film.
+    streaming: { ignoreTextStreamFailures: true },
     ...(request.audioLanguage ? { preferredAudio: [{ language: request.audioLanguage }] } : {}),
     drm: drmSettings(request, {
       serverCertificate: request.serverCertificate

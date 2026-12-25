@@ -389,7 +389,7 @@ export class ProtectedEngine {
         this.deps.onLimited?.(event.height, event.of);
         return;
       case 'error':
-        log.write('warn', 'stream_failed', { failure: event.failure, detail: event.detail, system: this.system });
+        log.write('warn', 'stream_failed', { failure: event.failure, detail: event.detail, status: event.httpStatus, system: this.system });
         this.fail(protectedFailureMessage(event.failure, this.system, event.httpStatus));
     }
   }

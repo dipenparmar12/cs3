@@ -85,11 +85,36 @@ The exact words are in `protectedFailureMessage` (`src/protected/protocol.ts`) a
 |---|---|---|
 | Added to app start | 0 | 0: nothing is started or asked |
 | Added to the installer | under 2 MB | 0.9 MB |
-| Protected stream to first picture | under 8 s | see section 8 |
+| First protected stream after a start | under 8 s | 10 to 15 s on a slow test machine |
+| Later protected streams | under 5 s | 2.6 to 4.3 s |
 
 ## 8. Checks
 
-PLACEHOLDER
+Run on GitHub's Windows Server 2025 machines, in the real app, 6 s of each stream, no graphics chip.
+
+| Stream | Built app | `bun run dev` |
+|---|---|---|
+| Widevine, DASH (Google, Shaka) | plays, 0 dropped | plays, 1 dropped |
+| Widevine, HLS (Google, Shaka) | plays, 0 dropped | plays, 0 dropped |
+| Widevine, 1080p, licence with a token (Axinom) | plays, 0 dropped | plays, 0 dropped |
+| PlayReady, 1080p, licence with a token (Axinom) | Windows does not offer PlayReady there; the app says so | same |
+
+- First protected stream after a fresh start: 10 to 15 s to the picture on those machines, because WebView2 sets up its folder. Later ones: 2.6 to 4.3 s.
+- The same three Widevine streams also played on Windows 11 in the player alone, outside the app.
+- Type check and all 351 test files pass on Windows and Linux.
+CONTROLS
+
+**PlayReady has not been played anywhere yet.** To test it on a PC with a graphics chip, from `desktop/`:
+
+```
+bun run build:media
+node_modules/.bin/vite build
+node ../tools/e2e/format-matrix.mjs --protected
+```
+
+Or open `tools/e2e/protected-streams.m3u` in the app.
+
+Also not tested: a stream from a real extension, a long film, a second screen, and Widevine at the hardware level.
 
 ## 9. Mac and Linux
 
