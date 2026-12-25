@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import {
-  DEFAULT_DISCOVERY_MODE, DEFAULT_MIX, DEFAULT_PROVIDER_LIMIT, DEFAULT_PROVIDER_ORDER, DISCOVERY_MODE_KEY,
-  discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, MAX_MIX_PLACES, mixOf, PROVIDER_MIX_KEY,
+  DEFAULT_DISCOVERY_MODE, DEFAULT_MIX, DEFAULT_PAUSE_AFTER_LINKS, DEFAULT_PROVIDER_LIMIT, DEFAULT_PROVIDER_ORDER, DISCOVERY_MODE_KEY,
+  discoveryModeOf, INITIAL_PROVIDER_LIMIT, initialProviderLimit, MAX_MIX_PLACES, mixOf,
+  PAUSE_AFTER_LINKS_KEY, PAUSE_AFTER_LINKS_OPTIONS, pauseAfterLinks, PROVIDER_MIX_KEY,
   PROVIDER_ORDER_KEY, providerOrderOf, REUSE_SOURCES_KEY, SOURCE_FALLBACK_KEY, type ProviderMix,
 } from '../../types/api';
 import { Button, RadioGroup, Select, Switch } from '../ui';
@@ -39,6 +40,7 @@ export const SourceSearchSettings: React.FC = () => {
   const [atOnce, setAtOnce] = useState<{ value: number; min: number; max: number; def: number } | null>(null);
   const [fallback, setFallback] = useState(true);
   const [keepLooking, setKeepLooking] = useState(true);
+  const [pauseAfter, setPauseAfter] = useState(DEFAULT_PAUSE_AFTER_LINKS);
   const [reuse, setReuse] = useState(true);
   const [inAdvance, setInAdvance] = useState(true);
   const [mix, setMix] = useState<ProviderMix>(DEFAULT_MIX);
@@ -59,6 +61,7 @@ export const SourceSearchSettings: React.FC = () => {
       setHadOwnOrder(order === 'configured');
       setSearch((now) => ({ ...now, order, limit }));
       setKeepLooking(discoveryModeOf(await api.getSetting(DISCOVERY_MODE_KEY, DEFAULT_DISCOVERY_MODE)) === 'all');
+      setPauseAfter(pauseAfterLinks(await api.getSetting(PAUSE_AFTER_LINKS_KEY, '')));
       setFallback((await api.getSetting(SOURCE_FALLBACK_KEY, 'true')) !== 'false');
       setReuse((await api.getSetting(REUSE_SOURCES_KEY, 'true')) !== 'false');
       setMix(mixOf(await api.getSetting(PROVIDER_MIX_KEY, '')));
@@ -87,6 +90,7 @@ export const SourceSearchSettings: React.FC = () => {
   const changeAtOnce = (count: number) => void window.cloudstream?.setSearchConcurrency(count).then(setAtOnce);
   const changeFallback = (on: boolean) => { setFallback(on); save(SOURCE_FALLBACK_KEY, String(on)); };
   const changeKeepLooking = (on: boolean) => { setKeepLooking(on); save(DISCOVERY_MODE_KEY, on ? 'all' : 'ranked'); };
+  const changePauseAfter = (links: number) => { setPauseAfter(links); save(PAUSE_AFTER_LINKS_KEY, String(links)); };
   const changeReuse = (on: boolean) => { setReuse(on); save(REUSE_SOURCES_KEY, String(on)); };
   const changeInAdvance = (on: boolean) =>
     void window.cloudstream?.setSourcePrefetchSetting(on).then((response) => response.ok && setInAdvance(response.enabled));
@@ -173,6 +177,27 @@ export const SourceSearchSettings: React.FC = () => {
           onChange={changeKeepLooking}
         />
       </SettingRow>
+
+      {keepLooking && (
+        <SettingRow
+          label="Pause when there are enough links"
+          onReset={pauseAfter !== DEFAULT_PAUSE_AFTER_LINKS && (() => changePauseAfter(DEFAULT_PAUSE_AFTER_LINKS))}
+          description="Stops asking more sources for a title once this many links are found. Resume goes on with the rest."
+          keywords="limit maximum number of links stop resume search every provider torrents"
+          hint="Torrents do not count. It goes on a little longer when too few links are in your quality or language."
+        >
+          <Select
+            size="compact"
+            aria-label="Pause when there are enough links"
+            value={String(pauseAfter)}
+            options={[
+              ...numberChoices([...PAUSE_AFTER_LINKS_OPTIONS], pauseAfter).filter(Boolean).map((n) => ({ value: String(n), label: `${n} links` })),
+              { value: '0', label: 'Never' },
+            ]}
+            onChange={(event) => changePauseAfter(Number(event.target.value))}
+          />
+        </SettingRow>
+      )}
 
       <SettingRow
         label="Use links found before"

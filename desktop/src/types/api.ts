@@ -255,6 +255,20 @@ export function discoveryModeOf(value: string | null | undefined): DiscoveryMode
 }
 
 /**
+ * How many links a search finds before it pauses (Settings → Pause when there
+ * are enough links); `0` never pauses. Torrents do not count. Only while
+ * `DISCOVERY_MODE_KEY` is `all`: `ranked` stops sooner by itself.
+ */
+export const PAUSE_AFTER_LINKS_KEY = 'cs3_pause_after_links';
+export const DEFAULT_PAUSE_AFTER_LINKS = 100;
+export const PAUSE_AFTER_LINKS_OPTIONS = [50, 100, 150, 200, 300] as const;
+
+export function pauseAfterLinks(value: string | null | undefined): number {
+  const n = Number(value || NaN);
+  return Number.isSafeInteger(n) && n >= 0 ? n : DEFAULT_PAUSE_AFTER_LINKS;
+}
+
+/**
  * Which providers a search asks first (Settings → Sources → How to search).
  *
  * `balanced`, the default, deals a new order on every search from providers that

@@ -7,7 +7,7 @@ import { CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown
 } from 'lucide-react';
 import type { TorrentResult } from '../../types/torrent';
 import { SourceFilterBar } from '../SourceFilterBar';
-import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
+import { SearchPaused, SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
 import { SourceExportButton } from '../SourceExportButton';
 import { useSourceProvenance } from '../useSourceProvenance';
 import {
@@ -17,6 +17,7 @@ import {
   sourceHost,
   type SourceReportMediaContext,
 } from '../../utils/sourceExport';
+import { searchPause, searchProgress } from '../../utils/searchPause';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import {
   DEFAULT_FILTER_STATE,
@@ -136,6 +137,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
   onWiden,
   canWiden,
   walk,
+  goal,
   onCancelSearch,
   onDownload,
   onRefreshOrigin,
@@ -443,6 +445,9 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
 
   if (!open) return null;
 
+  const progress = searchProgress({ searched, total: totalIndexers, found: sources.length, goal });
+  const pause = searching ? null : searchPause(walk, sources);
+
   const allCollapsed = groups.length > 0 && collapsedCount >= groups.length;
 
   // A mouse wheel over the provider chips scrolls them sideways; the strip has no
@@ -467,7 +472,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                 ? `${sources.length}`
                 : `${displayedSources.length} of ${sources.length}`}
               {groups.length > 1 && ` · ${groups.length} providers`}
-              {cancelled && !searching && ' · stopped'}
+              {cancelled && !searching && !pause && ' · stopped'}
             </span>
           </div>
         </div>
@@ -551,12 +556,8 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             <>
               <div className="player-panel__search-line">
                 <Loader2 className="spin" size={13} />
-                <span>
-                  {totalIndexers > 0
-                    ? `Searching ${searched}/${totalIndexers}`
-                    : 'Searching…'}
-                </span>
-                <strong>{sources.length} found</strong>
+                <span>{progress.label}</span>
+                <strong>{progress.count}</strong>
                 {onCancelSearch && (
                   <Button
                     size="compact"
@@ -574,35 +575,36 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
                   role="progressbar"
                   aria-label="Source search progress"
                   aria-valuemin={0}
-                  aria-valuemax={totalIndexers}
-                  aria-valuenow={searched}
+                  aria-valuemax={100}
+                  aria-valuenow={progress.percent}
                 >
                   <div
                     className="player-panel__search-fill"
-                    style={{
-                      width: `${Math.min(100, Math.round((searched / totalIndexers) * 100))}%`,
-                    }}
+                    style={{ width: `${progress.percent}%` }}
                   />
                 </div>
               )}
             </>
           ) : (
+            <>
+            <SearchPaused pause={pause} onWiden={onWiden} />
             <div className="player-panel__search-row">
               <Button
                 size="compact"
-                icon={cancelled ? Search : RefreshCw}
+                icon={cancelled && !pause ? Search : RefreshCw}
                 onClick={onRefresh}
                 title={
-                  cancelled
-                    ? 'Search the providers again from where it stopped (keeps the sources found)'
+                  cancelled && !pause
+                    ? 'Search again (keeps the sources found)'
                     : "Re-check this title's providers (keeps existing sources)"
                 }
               >
-                {cancelled ? 'Resume search' : 'Refresh'}
+                {cancelled && !pause ? 'Search again' : 'Refresh'}
               </Button>
               <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
-              {walk && <span className="player-panel__search-badge">{providerCoverage(walk)}</span>}
+              {walk && !pause && <span className="player-panel__search-badge">{providerCoverage(walk)}</span>}
             </div>
+            </>
           )}
         </div>
 

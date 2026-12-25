@@ -5,6 +5,8 @@ import {
   searchEndedLabel,
   stageLabel,
 } from '../../utils/resolveStage.ts';
+import { placesChecked } from '../../utils/searchPause.ts';
+import type { PlaybackSnapshot } from '../../../electron/playbackSession';
 
 /**
  * What the small player says while it has no picture to show.
@@ -29,6 +31,7 @@ export interface MiniStatusInput {
     searchDone: boolean;
     searchCancelled?: boolean;
     canWiden?: boolean;
+    goal?: PlaybackSnapshot['goal'];
     retryingElsewhere?: boolean;
     refreshingOrigin?: string;
     restoring?: boolean;
@@ -96,7 +99,7 @@ export function miniStatus(input: MiniStatusInput): MiniStatus | null {
     if (resolving.refreshingOrigin) return busy(label, `Refreshing ${resolving.refreshingOrigin}…`);
     if (resolving.retryingElsewhere) return busy(label, 'Looking in more places…');
     if (phase === 'searching' && totalIndexers > 1) {
-      return busy(label, `Checked ${searched} of ${totalIndexers} places`);
+      return busy(label, placesChecked(searched, totalIndexers, resolving.goal));
     }
     return busy(label);
   }

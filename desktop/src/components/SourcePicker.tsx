@@ -11,7 +11,8 @@ import type { PlaybackSnapshot } from '../../electron/playbackSession';
 import type { SourceDiagnosis } from '../types/diagnostics';
 import { Resolution } from '../types/torrent';
 import { SourceFilterBar } from './SourceFilterBar';
-import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from './SourceExpansionMenu';
+import { searchPause, searchProgress } from '../utils/searchPause';
+import { SearchPaused, SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from './SourceExpansionMenu';
 import { CopyErrorButton } from './CopyErrorButton';
 import { SourceExportButton } from './SourceExportButton';
 import { useSourceProvenance } from './useSourceProvenance';
@@ -151,7 +152,7 @@ function resolutionLabel(resolution: number): string {
 export const SourcePicker: React.FC<SourcePickerProps> = ({
   isOpen, isLoading, data, error, contextLabel, onClose, onPlay, onDownload, onRetry,
   searching = false, searched = 0, totalSources = 0, cancelled = false, onCancelSearch,
-  onWiden, canWiden = false, walk, widened = false, onClearCache, notice,
+  onWiden, canWiden = false, walk, goal, widened = false, onClearCache, notice,
   onRefreshOrigin, onRemoveOrigin, refreshingOrigin, leadOrigin,
 }) => {
   const [showFiltered, setShowFiltered] = useState(false);
@@ -554,7 +555,10 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
   const failedIndexers = data?.indexerOutcomes.filter((o) => !o.ok && !o.skipped) ?? [];
   const hasSources = !isLoading && !error && Boolean(data && data.sources.length > 0);
-  const coverage = !searching && providerCoverage(walk);
+  const listed = data?.sources ?? [];
+  const progress = searchProgress({ searched, total: totalSources, found: listed.length, goal });
+  const pause = searching || error ? null : searchPause(walk, listed);
+  const coverage = !searching && !pause && providerCoverage(walk);
   const expansion = !searching && (
     <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
   );
@@ -599,7 +603,7 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                     season: data.query?.season,
                     episode: data.query?.episode,
                     imdbId: data.query?.imdbId,
-                    searchSummary: coverage || undefined,
+                    searchSummary: providerCoverage(walk),
                   }}
                   compact
                 />
@@ -657,12 +661,8 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
           <div className="source-picker__progress">
             <div className="source-picker__progress-line">
               <Loader2 className="spin" size={14} />
-              <span>
-                {totalSources > 0
-                  ? `Searching sources… ${searched} / ${totalSources}`
-                  : 'Searching sources…'}
-              </span>
-              <strong>{data?.sources.length ?? 0} found</strong>
+              <span>{progress.label}</span>
+              <strong>{progress.count}</strong>
               {onCancelSearch && (
                 <button className="source-picker__progress-stop" onClick={onCancelSearch}>
                   <Square size={11} /> Stop
@@ -680,17 +680,19 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
                 className="source-picker__progress-track"
                 role="progressbar"
                 aria-valuemin={0}
-                aria-valuemax={totalSources}
-                aria-valuenow={searched}
+                aria-valuemax={100}
+                aria-valuenow={progress.percent}
               >
                 <div
                   className="source-picker__progress-fill"
-                  style={{ width: `${Math.min(100, Math.round((searched / totalSources) * 100))}%` }}
+                  style={{ width: `${progress.percent}%` }}
                 />
               </div>
             )}
           </div>
         )}
+
+        {pause && !isLoading && <SearchPaused pause={pause} onWiden={onWiden} />}
 
         {isLoading && (
           <div className="source-picker__state">
