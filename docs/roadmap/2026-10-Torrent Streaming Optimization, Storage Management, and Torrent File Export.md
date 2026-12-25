@@ -1,5 +1,7 @@
 # PRD: Torrent Streaming Optimization, Storage Management, and Torrent File Export
 
+> **Update 2026-12-22.** A torrent is handed to the player once 1 MB has arrived, not once its opening 4 MB is complete: [torrent engines plan](./2026-12-22-torrent-engines-plan.md), step 4. Open work: [ROADMAP](./ROADMAP.md) §2.
+
 ## 0. Status and Phase 1 findings (2026-10-30)
 
 **Status: Partial.** Phases 1–4 built and measured in the built app; a read-ahead cap (§0.3) and an OS share sheet are not. Rules in `docs/agents/torrents-and-search.md` §7.1a.

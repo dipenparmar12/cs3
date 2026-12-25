@@ -88,6 +88,32 @@ test('saveConfigs replaces configs and persists to datastore', () => {
   assert(reloaded.getConfigs().every((c) => !c.enabled));
 });
 
+test('an upgrade turns off what stopped answering and keeps every choice the viewer made', () => {
+  const datastore = fakeDatastore();
+  const old = (id: string, enabled: boolean): IndexerConfig => ({ id, name: id, kind: IndexerKind.Builtin, enabled });
+  const mine: IndexerConfig = { ...old('my-jackett', true), kind: IndexerKind.Torznab, baseUrl: 'http://127.0.0.1:9117' };
+  datastore.setObject('torrent_indexer_configs', [
+    old('torrentio', false), old('1337x', true), old('tokyotosho', true), old('knightcrawler', true), mine,
+  ]);
+  datastore.setInt('torrent_indexer_configs_version', 5);
+
+  const on = new Map(new IndexerRegistry(datastore).getConfigs().map((c) => [c.id, c.enabled]));
+  assert.equal(on.get('torrentio'), false, 'turned off by the viewer');
+  assert.equal(on.get('tokyotosho'), true, 'turned on by the viewer: it was off by default');
+  assert.equal(on.get('1337x'), false, 'on only because it was the default');
+  assert.equal(on.get('comet'), true, 'new to this list');
+  assert.equal(on.has('knightcrawler'), false, 'gone');
+  assert.equal(on.get('my-jackett'), true, 'the viewer’s own');
+});
+
+test('every built-in engine has an adapter and an address to test', () => {
+  const registry = new IndexerRegistry(fakeDatastore());
+  const ids = registry.getConfigs().map((c) => c.id);
+  assert.deepEqual(registry.probeTargets().map((t) => t.id), ids);
+  const build = (registry as unknown as { buildAdapter(c: IndexerConfig): unknown }).buildAdapter;
+  for (const config of registry.getConfigs()) assert.ok(build.call(registry, config), config.id);
+});
+
 let passed = 0;
 for (const [name, fn] of tests) {
   try {

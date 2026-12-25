@@ -124,11 +124,16 @@ const PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [/sidecar|extension runtime|NoClassDefFound|LinkageError/i, 'An extension could not be run.'],
 ];
 
+const PROTECTED_STREAM =
+  /^(This (stream’s )?(Widevine|PlayReady) |This stream(’s (Widevine|PlayReady)| is protected by)|The (stream’s )?(Widevine|PlayReady)|Windows on this computer|Protected streams play|The protected player)/;
+
 export function plainMessage(raw: string | null | undefined): PlainMessage {
   const detail = (raw ?? '').trim();
   if (!detail) {
     return { summary: 'Something went wrong.', detail: '' };
   }
+  // Written for the viewer already, and more exact than any pattern below (`protected/protocol.ts`).
+  if (PROTECTED_STREAM.test(detail)) return { summary: detail, detail };
   for (const [pattern, summary] of PATTERNS) {
     if (pattern.test(detail)) return { summary, detail };
   }

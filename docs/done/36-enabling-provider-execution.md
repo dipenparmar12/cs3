@@ -2,6 +2,8 @@
 
 # 36 — Enabling Provider Execution: What Is Left, In Order
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `WebViewResolver.jvm.kt`, `repo.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Generated:** 2026-08-12
 **Status:** Work plan. Depends on [35](./35-phase1-translation-spike-results.md) (translation proven) and [31](./31-cs3-dropin-compatibility.md) (architecture).
 **Goal:** every `.cs3` extension the Android community publishes runs on Windows with no maintainer action, and updates itself when its author ships a fix.

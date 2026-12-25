@@ -1,5 +1,6 @@
 import type { TorrentResult } from '../types/torrent.ts';
-import { Resolution } from '../types/torrent.ts';
+import { resolveSourceSize } from './format.ts';
+import { resolutionOf } from './sourceQuality.ts';
 import { normaliseReleaseName } from './sourceIdentity.ts';
 
 export type KindFilterValue = 'all' | 'direct' | 'torrent';
@@ -37,39 +38,19 @@ export const DEFAULT_FILTER_STATE: SourceFilterState = {
   sortBy: 'score',
 };
 
-/**
- * Regex patterns for non-standard resolutions when `parsed.resolution` is missing or unknown.
- */
-const RES_REGEX_PATTERNS: Array<[RegExp, '4k' | '1440p' | '1080p' | '720p' | '480p']> = [
-  [/\b(?:2160p?|4k|uhd|3840x2160|2160)\b/i, '4k'],
-  [/\b(?:1440p?|2560x1440|qhd|1440)\b/i, '1440p'],
-  [/\b(?:1080[pi]?|1920x1080|fhd|fullhd|1080)\b/i, '1080p'],
-  [/\b(?:720p?|1280x720|hd|720)\b/i, '720p'],
-  [/\b(?:480[pi]?|576[pi]?|640x480|720x480|720x576|sd|480|360p?|240p?)\b/i, '480p'],
-];
-
-/**
- * Detects resolution category using parsed.resolution first, falling back to regex scanning on release title.
- */
+/** The step a row is filtered under: what the row itself shows (`sourceQuality.ts`). */
 export function detectResolutionCategory(source: TorrentResult): '4k' | '1440p' | '1080p' | '720p' | '480p' | 'unknown' {
-  const resNum = source.parsed?.resolution;
-  if (resNum === Resolution.UHD_4K) return '4k';
-  if (resNum === Resolution.QHD) return '1440p';
-  if (resNum === Resolution.FHD) return '1080p';
-  if (resNum === Resolution.HD) return '720p';
-  if (resNum === Resolution.SD || resNum === Resolution.LD) return '480p';
-
-  const title = (source.title || '').toLowerCase();
-  for (const [pattern, category] of RES_REGEX_PATTERNS) {
-    if (pattern.test(title)) return category;
-  }
-
-  return 'unknown';
+  const resolution = resolutionOf(source);
+  if (resolution >= 2160) return '4k';
+  if (resolution >= 1440) return '1440p';
+  if (resolution >= 1080) return '1080p';
+  if (resolution >= 720) return '720p';
+  return resolution > 0 ? '480p' : 'unknown';
 }
 
 export function matchesSize(source: TorrentResult, sizeFilter: SizeFilterValue): boolean {
   if (sizeFilter === 'all') return true;
-  const bytes = source.sizeBytes || 0;
+  const bytes = resolveSourceSize(source);
   if (bytes <= 0) return true; // Don't discard unknown sizes unless strict
 
   const gb = bytes / (1000 * 1000 * 1000);
@@ -151,11 +132,11 @@ export function matchesSearchText(source: TorrentResult, text: string): boolean 
 export function sortSources(sources: TorrentResult[], sortBy: SortOption): TorrentResult[] {
   return [...sources].sort((a, b) => {
     if (sortBy === 'seeders') return b.seeders - a.seeders;
-    if (sortBy === 'size_desc') return (b.sizeBytes || 0) - (a.sizeBytes || 0);
-    if (sortBy === 'size_asc') return (a.sizeBytes || 0) - (b.sizeBytes || 0);
+    if (sortBy === 'size_desc') return resolveSourceSize(b) - resolveSourceSize(a);
+    if (sortBy === 'size_asc') return (resolveSourceSize(a) || Infinity) - (resolveSourceSize(b) || Infinity) || 0;
     if (sortBy === 'res_desc') {
-      const resA = a.parsed?.resolution || 0;
-      const resB = b.parsed?.resolution || 0;
+      const resA = resolutionOf(a);
+      const resB = resolutionOf(b);
       if (resA !== resB) return resB - resA;
     }
     return (b.score || 0) - (a.score || 0);
@@ -289,18 +270,136 @@ export function originSlug(origin: string): string {
   return origin.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
+export function originOf(source: TorrentResult): string {
+  // A row several indexers listed reads 'Torrentio, The Pirate Bay': the first names it.
+  return (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
+}
+
+/**
+ * The provider a `cs3ext://<provider>/…` address names: the one the viewer
+ * opened the title from (a search row, a bookmark, a revisit). Undefined for
+ * catalogue pages, magnets and web pages, which name no provider.
+ */
+export function selectedProviderOf(url: string | undefined): string | undefined {
+  if (!url?.startsWith('cs3ext://')) return undefined;
+  const rest = url.slice('cs3ext://'.length);
+  const slash = rest.indexOf('/');
+  if (slash <= 0) return undefined;
+  try {
+    return decodeURIComponent(rest.slice(0, slash)) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One group per provider or indexer, in the order their best row appears.
+ *
+ * `lead` is the provider the viewer opened the title from. Its group comes
+ * first whatever its rows score, so the list, the automatic walk and the
+ * next-source buttons all try the viewer's choice before anything else
+ * (issue #80). The other groups keep their order.
+ */
 export function groupSourcesByOrigin(
-  sources: TorrentResult[]
+  sources: TorrentResult[],
+  lead?: string
 ): Array<{ origin: string; sources: TorrentResult[] }> {
   const groups = new Map<string, TorrentResult[]>();
   for (const source of sources) {
-    // A row several indexers listed reads 'Torrentio, The Pirate Bay': the first names it.
-    const origin = (source.providerName || source.indexerName || 'Other').split(',')[0].trim() || 'Other';
+    const origin = originOf(source);
     const list = groups.get(origin) ?? [];
     list.push(source);
     groups.set(origin, list);
   }
-  return [...groups.entries()].map(([origin, list]) => ({ origin, sources: list }));
+  const all = [...groups.entries()].map(([origin, list]) => ({ origin, sources: list }));
+  const wanted = lead?.trim().toLowerCase();
+  if (!wanted) return all;
+  const index = all.findIndex((group) => group.origin.toLowerCase() === wanted);
+  return index > 0 ? [all[index], ...all.slice(0, index), ...all.slice(index + 1)] : all;
+}
+
+/**
+ * Flattens `sources` into the exact top-to-bottom order shown in `SourcePanel`
+ * and `SourcePicker` (score-sorted, then grouped by origin, the viewer's
+ * provider first).
+ */
+export function orderedSourcesForWalk(sources: TorrentResult[], lead?: string): TorrentResult[] {
+  return groupSourcesByOrigin(sortSources(sources, 'score'), lead).flatMap((group) => group.sources);
+}
+
+/** Lifecycles whose link must be found again before anything plays it. */
+const STALE_LIFECYCLES: ReadonlySet<string> = new Set(['expired', 'temporarily-unavailable', 'failed']);
+
+/**
+ * True when a row may be started as it is.
+ *
+ * A cached row whose link expired or kept failing is shown so the viewer can
+ * see what was found before, but starting it would only fail: its provider is
+ * asked again first. Rows without a lifecycle are live discovery answers.
+ */
+export function isPlayableAsIs(source: TorrentResult): boolean {
+  return !source.lifecycle || !STALE_LIFECYCLES.has(source.lifecycle);
+}
+
+/**
+ * Untried sources in visual order, starting immediately after `afterInfoHash`
+ * and wrapping around to earlier untried rows once the bottom is reached.
+ */
+export function nextCandidateSources(
+  sources: TorrentResult[],
+  excluded: ReadonlySet<string>,
+  afterInfoHash?: string,
+  options: { requireInfoHash?: boolean; leadOrigin?: string } = {}
+): TorrentResult[] {
+  const ordered = orderedSourcesForWalk(sources, options.leadOrigin);
+  const afterIndex = afterInfoHash
+    ? ordered.findIndex((source) => source.infoHash === afterInfoHash)
+    : -1;
+  const rotated =
+    afterIndex >= 0
+      ? [...ordered.slice(afterIndex + 1), ...ordered.slice(0, afterIndex)]
+      : ordered;
+  // Never an automatic start for a row whose link is known to be stale.
+  return rotated.filter((source) =>
+    isPlayableAsIs(source) && (source.infoHash ? !excluded.has(source.infoHash) : !options.requireInfoHash)
+  );
+}
+
+/**
+ * Previous and next playable sources in `SourcePanel` visual order (deduped by
+ * `infoHash`), for one-click stepping without opening the source panel.
+ */
+export function adjacentSources(
+  sources: TorrentResult[],
+  activeInfoHash?: string,
+  leadOrigin?: string
+): {
+  ordered: TorrentResult[];
+  currentIndex: number;
+  previous: TorrentResult | null;
+  next: TorrentResult | null;
+} {
+  const seen = new Set<string>();
+  const ordered: TorrentResult[] = [];
+  for (const source of orderedSourcesForWalk(sources, leadOrigin)) {
+    const key = source.infoHash || source.directUrl || source.title;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(source);
+  }
+  if (ordered.length === 0) {
+    return { ordered, currentIndex: -1, previous: null, next: null };
+  }
+  const foundIndex = activeInfoHash
+    ? ordered.findIndex((source) => source.infoHash === activeInfoHash)
+    : -1;
+  const currentIndex = foundIndex >= 0 ? foundIndex : 0;
+  return {
+    ordered,
+    currentIndex,
+    previous: currentIndex > 0 ? ordered[currentIndex - 1] : null,
+    next: currentIndex + 1 < ordered.length ? ordered[currentIndex + 1] : null,
+  };
 }
 
 export interface FacetCount {
@@ -319,7 +418,7 @@ const FIXED_OPTIONS: Record<Exclude<FacetDimension, 'source'>, Array<[string, st
     ['1440p', '1440p'],
     ['1080p', '1080p'],
     ['720p', '720p'],
-    ['480p', '480p / SD'],
+    ['480p', '480p and lower'],
   ],
   size: [
     ['under1gb', 'Under 1 GB'],

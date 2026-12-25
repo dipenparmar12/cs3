@@ -76,6 +76,7 @@ export class TorznabIndexer implements TorrentIndexer {
    * layout it uses.
    */
   private candidateEndpoints(): string[] {
+    if (this.baseUrl.endsWith('/torznab')) return [`${this.baseUrl}/api`];
     return [
       `${this.baseUrl}/api/v2.0/indexers/${this.slug}/results/torznab/api`, // Jackett
       `${this.baseUrl}/api/v1/indexer/${this.slug}/newznab`, // Prowlarr

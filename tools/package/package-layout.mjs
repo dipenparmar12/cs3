@@ -90,6 +90,31 @@ const MACHO_CPU = { 0x7: 'ia32', 0x01000007: 'x64', 0xc: 'arm', 0x0100000c: 'arm
 const PE_MACHINE = { 0x14c: 'ia32', 0x8664: 'x64', 0xaa64: 'arm64', 0x1c4: 'arm' };
 
 /**
+ * Whether a PE file marked ia32 is .NET code compiled for any CPU, which says
+ * ia32 in its header and runs as x64 or arm64 all the same. Its CLR header
+ * tells: pure IL (1), and not "32-bit required" (2). WebView2's
+ * `Microsoft.Web.WebView2.Core.dll` is one (2026-12-25).
+ */
+function runsOnAnyCpu(fd, peOffset) {
+  const head = Buffer.alloc(2048);
+  fs.readSync(fd, head, 0, head.length, peOffset);
+  const optional = 24;
+  if (head.readUInt16LE(optional) !== 0x10b) return false;
+  const clr = head.readUInt32LE(optional + 208);
+  if (!clr) return false;
+  const sections = head.readUInt16LE(6);
+  for (let i = 0, at = optional + head.readUInt16LE(20); i < sections && at + 40 <= head.length; i++, at += 40) {
+    const start = head.readUInt32LE(at + 12);
+    const size = Math.max(head.readUInt32LE(at + 8), head.readUInt32LE(at + 16));
+    if (clr < start || clr >= start + size) continue;
+    const flags = Buffer.alloc(4);
+    fs.readSync(fd, flags, 0, 4, clr - start + head.readUInt32LE(at + 20) + 16);
+    return (flags.readUInt32LE(0) & 3) === 1;
+  }
+  return false;
+}
+
+/**
  * The architectures a native binary runs on, read from its header: ELF, PE or
  * Mach-O (thin or universal). `null` for anything that is not one of those.
  *
@@ -115,6 +140,7 @@ export function binaryArchs(file) {
       fs.readSync(fd, pe, 0, 6, peOffset);
       if (pe.readUInt32BE(0) !== 0x50450000) return null;
       const machine = pe.readUInt16LE(4);
+      if (machine === 0x14c && runsOnAnyCpu(fd, peOffset)) return Object.values(PE_MACHINE);
       return [PE_MACHINE[machine] ?? `pe-0x${machine.toString(16)}`];
     }
     const thin = head.readUInt32LE(0);

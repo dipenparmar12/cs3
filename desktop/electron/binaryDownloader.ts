@@ -6,6 +6,7 @@ import {
   ffmpegSources,
   installHint,
   mpvMacMirrors,
+  resolveMpvWindowsMirrors,
   windowsTar,
   ytDlpMirrors,
 } from './platform/binarySources.ts';
@@ -14,8 +15,10 @@ import {
   isPreferBundled,
   orderBinaryCandidates,
   probeManagedBinaryAsync,
+  isDeadBinary,
   probeManagedBinarySync,
   resolveBinaryCandidate,
+  startFailure,
   systemSearchDirs,
   type ManagedToolName,
   type ToolResolution,
@@ -23,8 +26,7 @@ import {
 import path from 'path';
 import { app } from 'electron';
 import child_process from 'child_process';
-import { FastChunkDownloader, type DownloadMirror, type DownloadProgress } from './fastDownloader';
-import { fetchJson } from './torrent/http';
+import { FastChunkDownloader, type DownloadProgress } from './fastDownloader';
 import { formatSetupSize } from '../src/utils/format.ts';
 
 export interface BinaryTestResult {
@@ -254,7 +256,7 @@ export class BinaryDownloader {
     return new Promise((resolve) => {
       child_process.execFile(probePath, [flag], { timeout, windowsHide: true }, (err, stdout, stderr) => {
         if (err && !stdout && !stderr) {
-          resolve({ ok: false, path: binPath, error: err.message });
+          resolve({ ok: false, path: binPath, error: startFailure(err) });
           return;
         }
 
@@ -263,6 +265,17 @@ export class BinaryDownloader {
         resolve({ ok: true, version: firstLine, path: binPath });
       });
     });
+  }
+
+  /**
+   * Deletes the app's own mpv when it does not start; answers whether it did.
+   * The app's own copies are used because they exist, so a dead one was called
+   * ready after the next start and given every 4K film.
+   */
+  public async discardDeadMpv(): Promise<boolean> {
+    const { origin, path: file } = this.resolveBinaryWithOrigin('mpv');
+    if (origin !== 'app-managed' || !file || !(await isDeadBinary('mpv', file))) return false;
+    return this.removeBinary('mpv');
   }
 
   /**
@@ -305,7 +318,7 @@ export class BinaryDownloader {
     /**
      * `media` deliberately does not include mpv. Removing the ffmpeg pair is how
      * a user repairs a broken probe; taking the native engine with it would
-     * silently undo a 32 MB download they made on purpose.
+     * silently undo a 66 MB download they made on purpose.
      */
     if (name === 'mpv' || name === 'all') {
       targets.push('mpv.exe', 'mpv.com', 'mpv');
@@ -352,6 +365,7 @@ export class BinaryDownloader {
           /^ffmpeg-tmp/.test(entry) ||
           entry === 'aria2.zip' ||
           entry === 'aria2-tmp' ||
+          entry === 'mpv.zip' ||
           entry === 'mpv.7z' ||
           entry === 'mpv-macos.tar.gz' ||
           entry === 'mpv-tmp';
@@ -421,7 +435,7 @@ export class BinaryDownloader {
   }
 
   /**
-   * Fast native archive extraction (zip, 7z, tar.gz, tar.xz) with cross-platform fallbacks.
+   * Fast native archive extraction (zip, tar.gz, tar.xz) with cross-platform fallbacks.
    */
   private extractArchive(archivePath: string, destinationDir: string): { ok: boolean; error?: string } {
     try {
@@ -450,8 +464,7 @@ export class BinaryDownloader {
     const errors: string[] = [];
 
     if (process.platform === 'win32') {
-      // System32's libarchive tar by path: a GNU tar earlier on PATH reads
-      // neither zip nor mpv's 7z, and Expand-Archive below cannot read 7z.
+      // System32's libarchive tar by path: a GNU tar earlier on PATH does not read zip.
       const tar = windowsTar() ?? 'tar.exe';
       const tarErr = runAttempt(tar, ['-xf', archivePath, '-C', destinationDir]);
       if (tarErr === null) return { ok: true };
@@ -915,76 +928,12 @@ export class BinaryDownloader {
   /**
    * Sets up all missing binaries concurrently with status updates.
    */
-  /**
-   * Where to get mpv, and why this list is resolved rather than hardcoded.
-   *
-   * mpv publishes no "latest" URL for Windows. Every official-adjacent build is
-   * tagged by date and commit — `mpv-x86_64-20260818-git-e7191f2a65.7z` — so a
-   * constant would rot into a 404 on a schedule nobody is watching. The release
-   * API is asked for the current asset first, and these remain as the answer for
-   * a machine that cannot reach api.github.com but can reach the CDN.
-   */
-  private static readonly MPV_RELEASE_API =
-    'https://api.github.com/repos/zhongfly/mpv-winbuild/releases/latest';
-  private static readonly MIRRORS_MPV_FALLBACK: DownloadMirror[] = [
-    'https://github.com/zhongfly/mpv-winbuild/releases/download/2026-08-18-e7191f2a65/mpv-x86_64-20260818-git-e7191f2a65.7z',
-  ];
-
   private inFlightMpv: Promise<boolean> | null = null;
 
   /**
-   * Asks the release feed which archive is current.
-   *
-   * `x86_64` rather than `x86_64-v3`: the v3 build requires AVX2 and simply
-   * crashes on anything older, which is a failure mode with no diagnostic — the
-   * process dies before it can say why. A few percent of decode throughput is
-   * not worth an app that will not start on a 2013 laptop.
-   */
-  private async resolveMpvMirrors(): Promise<DownloadMirror[]> {
-    try {
-      // Through the shared client so this honours the DNS-over-HTTPS setting
-      // and the system proxy; a release feed the network cannot reach is
-      // exactly the case the fallback mirrors below exist for.
-      const release = await fetchJson<{
-        assets?: Array<{ name?: string; browser_download_url?: string; digest?: string | null }>;
-      }>(BinaryDownloader.MPV_RELEASE_API, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cloudstream-desktop' },
-        timeoutMs: 10_000,
-      });
-      const asset = (release.assets ?? []).find(
-        (candidate) =>
-          /^mpv-x86_64-\d/.test(candidate.name ?? '') && !/debug|dev/.test(candidate.name ?? '')
-      );
-      if (asset?.browser_download_url) {
-        /*
-         * GitHub states each new asset's SHA-256 in the release feed. With it,
-         * the download is verified whichever mirror serves it, and the
-         * ghproxy.net copy becomes usable; without it, GitHub only (SEC-03).
-         */
-        const sha256 = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest ?? '')?.[1];
-        const url = asset.browser_download_url;
-        return sha256 ? [{ url, sha256 }, { url: `https://ghproxy.net/${url}`, sha256 }] : [url];
-      }
-    } catch {
-      /* the fallbacks below are exactly for this */
-    }
-    return BinaryDownloader.MIRRORS_MPV_FALLBACK;
-  }
-
-  /**
-   * Installs the native playback engine.
-   *
-   * One 119 MB statically-linked executable, and no DLLs beside it — which is
-   * why this can be a single file copy where ffmpeg needed a directory. It is
-   * the largest thing the app fetches, so it is deliberately **not** part of
-   * `setupAll`: someone who only ever watches H.264 web releases never needs it,
-   * and spending 32 MB of their bandwidth to prove that would be rude.
-   *
-   * The archive is 7-Zip, which is not a passing detail. Windows' own `tar.exe`
-   * is bsdtar/libarchive and reads 7z fine; PowerShell's `Expand-Archive` does
-   * not, so the fallback path in {@link extractZip} cannot rescue this one. On a
-   * system where bsdtar is missing the honest outcome is a named failure rather
-   * than a half-extracted directory.
+   * Installs the native playback engine: on Windows one 160 MB program with no
+   * DLLs beside it (`mpvWindowsMirrors`). Recommended, so the first-run set-up
+   * offers it ticked; not part of `setupAll`.
    */
   public async setupMpv(
     onStatus?: (status: string, percent: number) => void,
@@ -1083,16 +1032,7 @@ export class BinaryDownloader {
           try { fs.unlinkSync(archivePath); } catch {}
         }
 
-        emit('verifying', 'Verifying mpv...', 95);
-        const verified = await this.testBinary('mpv');
-        emit(
-          'verifying',
-          verified.ok
-            ? `Native engine ready (${verified.version || 'mpv'}).`
-            : `mpv verification failed: ${verified.error || installHint('mpv', process.platform)}`,
-          verified.ok ? 100 : 0
-        );
-        return verified.ok;
+        return this.finishMpv(emit);
       }
 
       /**
@@ -1104,14 +1044,11 @@ export class BinaryDownloader {
         return false;
       }
 
-      emit('downloading', 'Locating the current native engine build...', 4);
-      const mirrors = await this.resolveMpvMirrors();
-      if (options?.signal?.aborted) return false;
-
-      const archivePath = path.join(this.binDir, 'mpv.7z');
-      emit('downloading', 'Downloading the native playback engine (~32 MB)...', 8);
+      const archivePath = path.join(this.binDir, 'mpv.zip');
+      emit('downloading', 'Downloading the high-performance player (66 MB)...', 8);
 
       try {
+        const mirrors = await resolveMpvWindowsMirrors(options?.signal);
         await FastChunkDownloader.download({
           mirrors,
           targetPath: archivePath,
@@ -1139,12 +1076,12 @@ export class BinaryDownloader {
         return false;
       }
 
-      emit('installing', 'Extracting the native playback engine...', 88);
+      emit('installing', 'Unpacking the high-performance player...', 88);
       const extractDir = path.join(this.binDir, 'mpv-tmp');
       try {
         const extracted = this.extractArchive(archivePath, extractDir);
         if (!extracted.ok) {
-          emit('installing', 'Could not extract the engine: this system has no 7-Zip-capable tar.', 0);
+          emit('installing', `Could not unpack the player: ${extracted.error || 'tar failed'}`, 0);
           return false;
         }
         /**
@@ -1167,7 +1104,7 @@ export class BinaryDownloader {
         }
       } catch (error) {
         console.warn('[BinaryDownloader] mpv extraction failed:', error);
-        emit('installing', 'Could not extract the native playback engine.', 0);
+        emit('installing', 'Could not unpack the high-performance player.', 0);
         return false;
       } finally {
         try {
@@ -1182,21 +1119,29 @@ export class BinaryDownloader {
         }
       }
 
-      emit('verifying', 'Verifying mpv...', 95);
-      const verified = await this.testBinary('mpv');
-      emit(
-        'verifying',
-        verified.ok
-          ? `Native engine ready (${verified.version || 'mpv'}).`
-          : 'Installation incomplete.',
-        verified.ok ? 100 : 0
-      );
-      return verified.ok;
+      return this.finishMpv(emit);
     })().finally(() => {
       this.inFlightMpv = null;
     });
 
     return this.inFlightMpv;
+  }
+
+  /** The last step on every platform: the new copy must start, or it does not stay. */
+  private async finishMpv(
+    emit: (stage: BinarySetupDetail['stage'], status: string, percent: number) => void
+  ): Promise<boolean> {
+    emit('verifying', 'Checking that the player starts...', 95);
+    const verified = await this.testBinary('mpv');
+    if (!verified.ok) await this.discardDeadMpv();
+    emit(
+      'verifying',
+      verified.ok
+        ? `Native engine ready (${verified.version || 'mpv'}).`
+        : `The player was downloaded, but ${verified.error}.`,
+      verified.ok ? 100 : 0
+    );
+    return verified.ok;
   }
 
   public async setupAll(

@@ -93,12 +93,50 @@ export interface HandlerInfo {
   depth: number;
 }
 
-export interface ContextInfo {
-  name: string;
-  value?: unknown;
+export interface RenderedContent {
+  kind: 'text' | 'value' | 'checked' | 'img' | 'link';
+  text: string;
 }
 
-export type ComponentRole = 'State Owner' | 'Controlled Component' | 'Presentational' | 'Layout';
+export interface RenderedChildGroup {
+  name: string;
+  count: number;
+  definedAt?: string;
+  fiber: Fiber;
+}
+
+export interface RenderedItemsInfo {
+  /** 0-based position when the clicked element is one of multiple repeated sibling items. */
+  itemIndex?: number;
+  /** Total sibling items rendered at the same source location. */
+  totalItems?: number;
+  /** App child components rendered by the focused component, grouped by component name. */
+  children: RenderedChildGroup[];
+}
+
+export interface SourceBinding {
+  kind: 'prop' | 'expr';
+  name?: string;
+  expression: string;
+}
+
+export interface SourceCondition {
+  type: 'map' | 'if' | 'ternary';
+  expression: string;
+  alias?: string;
+  line: number;
+  loc?: string;
+}
+
+export interface SourceNodeDetails {
+  file: string;
+  line: number;
+  column: number;
+  tag: string;
+  snippet: string;
+  bindings: SourceBinding[];
+  conditions: SourceCondition[];
+}
 
 export type StateCategory = 'flag' | 'filter' | 'selection' | 'data' | 'status' | 'general';
 
@@ -109,27 +147,20 @@ export interface ClassifiedState {
   preview: string;
 }
 
-export interface DataDependencyAnalysis {
-  role: ComponentRole;
-  roleSummary: string;
-  dataProps: Array<[string, unknown]>;
-  callbackProps: string[];
-  contexts: ContextInfo[];
-  immediateChildren: ComponentInfo[];
-}
-
 export interface Inspection {
   element: ElementInfo;
-  /** Root first, the nearest component last. */
+  /** Current visible/rendered content of the clicked element. */
+  content?: RenderedContent;
+  /** Repeated list item position and grouped app children rendered here. */
+  renderedItems?: RenderedItemsInfo;
+  /** Application components only (`src/`), root first, nearest last. */
   hierarchy: ComponentInfo[];
   /** The nearest application component — "the component responsible". */
   responsible?: ComponentInfo;
-  /** The component whose render produced the element (its JSX owner). */
+  /** The application component whose render produced the element (its JSX owner). */
   owner?: ComponentInfo;
-  /** Immediate child components of the focused component. */
-  immediateChildren?: ComponentInfo[];
-  /** React Context providers supplying data to this component. */
-  contexts?: ContextInfo[];
+  /** Immediate application child components of the focused component. */
+  immediateChildren: ComponentInfo[];
 }
 
 /** Wrappers that are infrastructure, not UI anyone would ask to change. */
@@ -170,11 +201,17 @@ export function componentName(fiber: Fiber): string {
   return named(outer) || named(inner) || 'Anonymous';
 }
 
+export function isAppSourcePath(location: string | undefined): boolean {
+  if (!location) return false;
+  const normalized = location.replace(/\\/g, '/');
+  return normalized.startsWith('src/') && !normalized.includes('node_modules');
+}
+
 function sourceOf(fiber: Fiber): string | undefined {
   const outer = fiber.type as Record<string, unknown> | null;
   const inner = componentType(fiber);
   const value = (outer && outer.__cs3Source) || (inner && inner.__cs3Source);
-  return typeof value === 'string' ? value : undefined;
+  return typeof value === 'string' && isAppSourcePath(value) ? value : undefined;
 }
 
 export function isComponentFiber(fiber: Fiber): boolean {
@@ -187,11 +224,13 @@ export function kindOf(fiber: Fiber): ComponentKind {
   return sourceOf(fiber) ? 'app' : 'library';
 }
 
-/** Props worth showing: no children, no stamps, functions by name only. */
+const NOISE_PROP = /^(children|className|style|tabIndex|role|aria-.*|data-.*)$/;
+
+/** Props worth showing: no children, styling/DOM noise, stamps, or undefined values. */
 export function visibleProps(props: Record<string, unknown> | null | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(props ?? {})) {
-    if (key === 'children' || key === 'data-cs3-site' || key === 'data-cs3-loc') continue;
+    if (value === undefined || NOISE_PROP.test(key)) continue;
     out[key] = value;
   }
   return out;
@@ -227,7 +266,7 @@ export function describeComponent(fiber: Fiber): ComponentInfo {
     name: componentName(fiber),
     kind: kindOf(fiber),
     definedAt: sourceOf(fiber),
-    renderedAt: typeof site === 'string' ? site : undefined,
+    renderedAt: typeof site === 'string' && isAppSourcePath(site) ? site : undefined,
     props: visibleProps(props),
     state: componentState(fiber),
     fiber,
@@ -257,10 +296,10 @@ export function firstHostNode(fiber: Fiber | null): Element | null {
 }
 
 /**
- * Immediate child components rendered by this component fiber.
+ * Immediate application child components rendered by this component fiber.
  *
- * Traverses down through host nodes and fragments until finding the
- * first component fibers in each branch of the subtree, without recursing
+ * Traverses down through host nodes, fragments, and library wrappers until
+ * finding the first `app` component fibers in each branch, without recursing
  * into their own children.
  */
 export function findImmediateChildren(fiber: Fiber | null): ComponentInfo[] {
@@ -269,48 +308,34 @@ export function findImmediateChildren(fiber: Fiber | null): ComponentInfo[] {
   const queue: Fiber[] = [fiber.child];
   const seenFibers = new Set<Fiber>();
 
-  while (queue.length > 0 && children.length < 30) {
+  while (queue.length > 0 && children.length < 60) {
     const current = queue.shift()!;
     if (seenFibers.has(current)) continue;
     seenFibers.add(current);
 
-    if (isComponentFiber(current)) {
+    if (isComponentFiber(current) && kindOf(current) === 'app') {
       children.push(describeComponent(current));
-    } else {
-      if (current.child) queue.push(current.child);
+    } else if (current.child) {
+      queue.push(current.child);
     }
     if (current.sibling) queue.push(current.sibling);
   }
   return children;
 }
 
-/**
- * Finds React Context providers above the given fiber in the tree.
- * Extracts context name and current value.
- */
-export function contextProvidersAbove(fiber: Fiber | null): ContextInfo[] {
-  const contexts: ContextInfo[] = [];
-  const seen = new Set<string>();
-
-  for (let current = fiber?.return; current; current = current.return) {
-    if (
-      current.tag === FiberTag.ContextProvider ||
-      (current.type && typeof current.type === 'object' && '_context' in (current.type as Record<string, unknown>))
-    ) {
-      const type = current.type as Record<string, unknown>;
-      const ctx = (type._context ?? type) as Record<string, unknown>;
-      const rawName = (ctx?.displayName ?? type?.displayName ?? type?.name ?? '') as string;
-      const name = rawName || 'Context';
-      if (!seen.has(name)) {
-        seen.add(name);
-        contexts.push({
-          name,
-          value: current.memoizedProps?.value,
-        });
-      }
+export function groupChildComponents(children: ComponentInfo[]): RenderedChildGroup[] {
+  const map = new Map<string, RenderedChildGroup>();
+  for (const child of children) {
+    if (child.kind !== 'app') continue;
+    const key = `${child.name}|${child.definedAt ?? ''}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.count++;
+    } else {
+      map.set(key, { name: child.name, count: 1, definedAt: child.definedAt, fiber: child.fiber });
     }
   }
-  return contexts;
+  return [...map.values()];
 }
 
 /**
@@ -353,57 +378,15 @@ export function classifyState(value: unknown, index: number): ClassifiedState | 
   return { index, category: 'general', value, preview: preview(value) };
 }
 
-/**
- * Analyzes component role, data flow, props, contexts, and immediate children.
- */
-export function analyzeDependencies(
-  info: ComponentInfo,
-  owner?: ComponentInfo
-): DataDependencyAnalysis {
-  const propEntries = Object.entries(info.props);
-  const callbackProps = propEntries
-    .filter(([k, v]) => /^on[A-Z]/.test(k) && typeof v === 'function')
-    .map(([k]) => k);
-  const dataProps = propEntries.filter(([k]) => !/^on[A-Z]/.test(k));
-  const hasLocalState = info.state.length > 0;
-
-  let role: ComponentRole = 'Layout';
-  let roleSummary = 'Structural layout container';
-
-  const isControlled =
-    callbackProps.length > 0 &&
-    dataProps.some(([dp]) =>
-      callbackProps.some((cp) => cp.toLowerCase().includes(dp.toLowerCase()) || cp === 'onChange' || cp === 'onSelect')
-    );
-
-  if (isControlled) {
-    role = 'Controlled Component';
-    roleSummary = `Controlled by ${owner?.name ?? 'parent'} (receives state & event callbacks)`;
-  } else if (hasLocalState && callbackProps.length === 0) {
-    role = 'State Owner';
-    roleSummary = `Coordinates local state (${info.state.length} active hook${info.state.length === 1 ? '' : 's'}) and child components`;
-  } else if (hasLocalState) {
-    role = 'State Owner';
-    roleSummary = `Coordinates local state and dispatches actions to children`;
-  } else if (dataProps.length > 0) {
-    role = 'Presentational';
-    roleSummary = `Renders data received via ${dataProps.length} prop${dataProps.length === 1 ? '' : 's'}`;
-  }
-
-  const contexts = contextProvidersAbove(info.fiber);
-  const immediateChildren = findImmediateChildren(info.fiber);
-
-  return {
-    role,
-    roleSummary,
-    dataProps,
-    callbackProps,
-    contexts,
-    immediateChildren,
-  };
-}
-
 const SKIPPED_ATTRIBUTES = new Set(['class', 'style', 'data-cs3-loc', 'data-cs3-site']);
+
+function nearestSourceElement(element: Element): Element | null {
+  for (let cur: Element | null = element; cur && cur !== document.body; cur = cur.parentElement) {
+    const loc = cur.getAttribute('data-cs3-loc');
+    if (loc && isAppSourcePath(loc)) return cur;
+  }
+  return null;
+}
 
 function reactProps(element: Element): Record<string, unknown> {
   for (const key of Object.keys(element)) {
@@ -418,13 +401,16 @@ function handlersAround(element: Element): HandlerInfo[] {
   const found: HandlerInfo[] = [];
   let current: Element | null = element;
   for (let depth = 0; current && depth <= HANDLER_DEPTH && current !== document.body; depth++) {
-    const props = reactProps(current);
-    const names = Object.keys(props).filter((key) => /^on[A-Z]/.test(key) && typeof props[key] === 'function');
-    if (names.length > 0) {
-      const tag = current.tagName.toLowerCase();
-      const cls = current.classList[0] ? `.${current.classList[0]}` : '';
-      for (const name of names) {
-        found.push({ name, on: `${tag}${cls}`, at: current.getAttribute('data-cs3-loc') ?? undefined, depth });
+    const at = current.getAttribute('data-cs3-loc') ?? undefined;
+    if (at && isAppSourcePath(at)) {
+      const props = reactProps(current);
+      const names = Object.keys(props).filter((key) => /^on[A-Z]/.test(key) && typeof props[key] === 'function');
+      if (names.length > 0) {
+        const tag = current.tagName.toLowerCase();
+        const cls = current.classList[0] ? `.${current.classList[0]}` : '';
+        for (const name of names) {
+          found.push({ name, on: `${tag}${cls}`, at, depth });
+        }
       }
     }
     current = current.parentElement;
@@ -432,14 +418,62 @@ function handlersAround(element: Element): HandlerInfo[] {
   return found;
 }
 
+function cleanText(element: Element | null): string {
+  return (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+export function describeContent(element: Element): RenderedContent | undefined {
+  const tag = element.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+    const input = element as HTMLInputElement;
+    if (input.type === 'checkbox' || input.type === 'radio') {
+      return { kind: 'checked', text: String(input.checked) };
+    }
+    const val = input.value ?? '';
+    return { kind: 'value', text: val || (input.placeholder ? `(placeholder: ${input.placeholder})` : '') };
+  }
+  if (tag === 'img') {
+    const alt = element.getAttribute('alt') ?? '';
+    const src = element.getAttribute('src') ?? '';
+    const text = alt ? `${alt}${src ? ` (${src})` : ''}` : src;
+    return text ? { kind: 'img', text: text.slice(0, 240) } : undefined;
+  }
+  if (tag === 'a') {
+    const text = cleanText(element);
+    const href = element.getAttribute('href') ?? '';
+    const combined = text ? (href ? `${text} → ${href}` : text) : href;
+    return combined ? { kind: 'link', text: combined.slice(0, 240) } : undefined;
+  }
+  const sourceEl = nearestSourceElement(element);
+  const text = cleanText(element) || (sourceEl && sourceEl !== element ? cleanText(sourceEl) : '');
+  return text ? { kind: 'text', text: text.slice(0, 240) } : undefined;
+}
+
+export function findRepeatedItemPosition(element: Element, matchLoc?: string): { itemIndex: number; totalItems: number } | null {
+  for (let cur: Element | null = element; cur && cur !== document.body; cur = cur.parentElement) {
+    const loc = cur.getAttribute('data-cs3-loc');
+    if (!loc || !isAppSourcePath(loc)) continue;
+    if (matchLoc && loc !== matchLoc) continue;
+    const parent = cur.parentElement;
+    if (!parent) continue;
+    const siblings = Array.from(parent.children).filter((child) => child.getAttribute('data-cs3-loc') === loc);
+    if (siblings.length > 1) {
+      return { itemIndex: siblings.indexOf(cur), totalItems: siblings.length };
+    }
+    if (matchLoc) return null;
+  }
+  return null;
+}
+
 export function describeElement(element: Element): ElementInfo {
   const rect = element.getBoundingClientRect();
-  const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const sourceEl = nearestSourceElement(element);
+  const text = cleanText(element);
   return {
     tag: element.tagName.toLowerCase(),
     id: element.id || undefined,
     classes: [...element.classList],
-    writtenAt: element.getAttribute('data-cs3-loc') ?? undefined,
+    writtenAt: sourceEl?.getAttribute('data-cs3-loc') ?? undefined,
     attributes: [...element.attributes]
       .filter((attribute) => !SKIPPED_ATTRIBUTES.has(attribute.name))
       .map((attribute) => [attribute.name, attribute.value] as [string, string]),
@@ -451,20 +485,31 @@ export function describeElement(element: Element): ElementInfo {
 
 export function inspect(element: Element): Inspection {
   const fiber = fiberFromNode(element);
-  const hierarchy = componentPath(fiber);
-  const responsible = [...hierarchy].reverse().find((entry) => entry.kind === 'app');
-  const ownerFiber = fiber?._debugOwner && isComponentFiber(fiber._debugOwner) ? fiber._debugOwner : null;
-  const targetFiber = responsible?.fiber ?? ownerFiber ?? (hierarchy.length ? hierarchy[hierarchy.length - 1].fiber : null);
+  // Strictly app source components (`src/`): never expose library or framework internals.
+  const hierarchy = componentPath(fiber).filter((entry) => entry.kind === 'app');
+  const responsible = hierarchy.length > 0 ? hierarchy[hierarchy.length - 1] : undefined;
+  const ownerFiber =
+    fiber?._debugOwner && isComponentFiber(fiber._debugOwner) && kindOf(fiber._debugOwner) === 'app'
+      ? fiber._debugOwner
+      : null;
+  const owner = ownerFiber ? describeComponent(ownerFiber) : undefined;
+  const targetFiber = responsible?.fiber ?? ownerFiber ?? null;
   const immediateChildren = targetFiber ? findImmediateChildren(targetFiber) : [];
-  const contexts = targetFiber ? contextProvidersAbove(targetFiber) : [];
+  const groupedChildren = groupChildComponents(immediateChildren);
+  const position = findRepeatedItemPosition(element);
+  const renderedItems: RenderedItemsInfo | undefined =
+    position || groupedChildren.length > 0
+      ? { ...position, children: groupedChildren }
+      : undefined;
 
   return {
     element: describeElement(element),
+    content: describeContent(element),
+    renderedItems,
     hierarchy,
     responsible,
-    owner: ownerFiber ? describeComponent(ownerFiber) : undefined,
+    owner,
     immediateChildren,
-    contexts,
   };
 }
 
@@ -502,27 +547,68 @@ export function shortLocation(location: string | undefined): string | undefined 
 }
 
 /**
- * The inspection as text an AI coding agent can act on without a screenshot.
- *
- * Ordered by what resolves ambiguity fastest: which component, which file and
- * line, how it is nested, then the specifics of this instance.
+ * The inspection as concise text an AI coding agent can act on without a screenshot.
+ * Strictly application source (`src/`), leading with exact source, current content,
+ * and rendered items.
  */
-export function formatForAgent(inspection: Inspection, selected: ComponentInfo | undefined): string {
-  const focus = selected ?? inspection.responsible ?? inspection.owner;
+export function formatForAgent(
+  inspection: Inspection,
+  selected: ComponentInfo | undefined,
+  sourceNode?: SourceNodeDetails | null
+): string {
+  const candidate = selected ?? inspection.responsible ?? inspection.owner;
+  const focus = candidate?.kind === 'app' ? candidate : undefined;
   const lines: string[] = [];
   lines.push('UI Component:', `  ${focus?.name ?? 'unknown'}`, '');
   lines.push('Source:');
   if (focus?.definedAt) lines.push(`  defined   ${focus.definedAt}`);
   if (focus?.renderedAt) lines.push(`  rendered  ${focus.renderedAt}`);
   if (inspection.element.writtenAt) lines.push(`  element   ${inspection.element.writtenAt}`);
+  if (sourceNode?.snippet) lines.push(`  jsx       ${sourceNode.snippet}`);
   if (!focus?.definedAt && !inspection.element.writtenAt) {
     lines.push('  (no source location — run the app with `bun run dev` for source stamps)');
   }
   lines.push('');
 
+  const contentText = inspection.content?.text ?? inspection.element.text;
+  if (contentText) {
+    const label = inspection.content && inspection.content.kind !== 'text' ? ` (${inspection.content.kind})` : '';
+    lines.push(`Content${label}:`, `  ${JSON.stringify(contentText)}`, '');
+  }
+
+  const children = focus?.fiber
+    ? groupChildComponents(findImmediateChildren(focus.fiber))
+    : inspection.renderedItems?.children ?? [];
+  const itemPos = inspection.renderedItems;
+  const mapConditions = sourceNode?.conditions.filter((c) => c.type === 'map') ?? [];
+  if (itemPos?.totalItems || children.length > 0 || mapConditions.length > 0) {
+    lines.push('Rendered Items:');
+    if (itemPos?.itemIndex !== undefined && itemPos.totalItems) {
+      lines.push(`  Item ${itemPos.itemIndex + 1} of ${itemPos.totalItems}`);
+    }
+    for (const cond of mapConditions) {
+      lines.push(`  map       ${cond.expression}.map(${cond.alias ?? 'item'})  (${sourceNode!.file}:${cond.line})`);
+    }
+    if (children.length > 0) {
+      lines.push(`  children  ${children.map((c) => (c.count > 1 ? `${c.name} ×${c.count}` : c.name)).join(', ')}`);
+    }
+    lines.push('');
+  }
+
+  if (sourceNode && (sourceNode.bindings.length > 0 || sourceNode.conditions.some((c) => c.type !== 'map'))) {
+    lines.push('JSX Expressions:');
+    for (const b of sourceNode.bindings) {
+      lines.push(`  ${b.name ? `${b.name}={${b.expression}}` : `{${b.expression}}`}`);
+    }
+    for (const c of sourceNode.conditions.filter((cond) => cond.type !== 'map')) {
+      lines.push(`  ${c.type}       ${c.expression}  (${sourceNode.file}:${c.line})`);
+    }
+    lines.push('');
+  }
+
   const tree = inspection.hierarchy.filter((entry) => entry.kind === 'app');
   if (tree.length > 0) {
-    lines.push('Hierarchy (application components, outermost first):');
+    lines.push('Source Tree (src/ only):');
     tree.forEach((entry, index) => {
       const marker = entry.fiber === focus?.fiber ? '  ← selected' : '';
       lines.push(`${'  '.repeat(index + 1)}${entry.name}${entry.definedAt ? `  (${shortLocation(entry.definedAt)})` : ''}${marker}`);
@@ -530,60 +616,32 @@ export function formatForAgent(inspection: Inspection, selected: ComponentInfo |
     lines.push('');
   }
 
-  const immediateChildren = focus?.fiber ? findImmediateChildren(focus.fiber) : inspection.immediateChildren ?? [];
-  const appChildren = immediateChildren.filter((c) => c.kind === 'app');
-  if (appChildren.length > 0) {
-    const childNames = [...new Set(appChildren.map((c) => c.name))];
-    lines.push('Immediate Children:');
-    lines.push(`  ${childNames.join(', ')}`);
-    lines.push('');
-  }
-
-  if (focus) {
-    const analysis = analyzeDependencies(focus, inspection.owner);
-    lines.push('Data Sources & Role:');
-    lines.push(`  Role: ${analysis.role} — ${analysis.roleSummary}`);
-    if (analysis.contexts.length > 0) {
-      const contextStr = analysis.contexts
-        .map((c) => `${c.name}${c.value !== undefined ? ` (${preview(c.value)})` : ''}`)
-        .join(', ');
-      lines.push(`  Contexts: ${contextStr}`);
-    }
-    if (analysis.dataProps.length > 0) {
-      const dataPropNames = analysis.dataProps.map(([k]) => k).slice(0, 10).join(', ');
-      lines.push(`  Data Props (${analysis.dataProps.length} from parent): ${dataPropNames}`);
-    }
-    lines.push('');
-  }
-
-  const element = inspection.element;
-  lines.push('Element:');
-  lines.push(`  <${element.tag}${element.id ? `#${element.id}` : ''}>  ${element.size.width}×${element.size.height}`);
-  if (element.classes.length) lines.push(`  class: ${element.classes.join(' ')}`);
-  if (element.text) lines.push(`  text: ${JSON.stringify(element.text)}`);
-  for (const [name, value] of element.attributes.slice(0, 8)) lines.push(`  ${name}: ${JSON.stringify(value)}`);
-  lines.push('');
-
   const props = Object.entries(focus?.props ?? {});
   if (props.length) {
     lines.push(`Props (${focus?.name}):`);
     for (const [key, value] of props.slice(0, 25)) lines.push(`  ${key}: ${preview(value)}`);
     lines.push('');
   }
-  if (focus?.state.length) {
-    lines.push(`State (${focus.name}, hook order):`);
-    focus.state.slice(0, 15).forEach((value, index) => {
-      const classified = classifyState(value, index);
-      const tag = classified && classified.category !== 'general' ? `  (${classified.category})` : '';
-      lines.push(`  [${index}] ${preview(value)}${tag}`);
-    });
+
+  const visibleState = (focus?.state ?? [])
+    .map((value, index) => classifyState(value, index))
+    .filter((entry): entry is ClassifiedState => entry !== null);
+  if (visibleState.length) {
+    lines.push(`State (${focus?.name}):`);
+    for (const entry of visibleState.slice(0, 15)) {
+      const tag = entry.category !== 'general' ? `  (${entry.category})` : '';
+      lines.push(`  [${entry.index}] ${entry.preview}${tag}`);
+    }
     lines.push('');
   }
+
   const handlers = [
-    ...element.handlers.map(
-      (handler) => `${handler.name} on <${handler.on}>${handler.at ? `  (${shortLocation(handler.at)})` : ''}`
-    ),
-    ...Object.entries(focus?.props ?? {})
+    ...inspection.element.handlers
+      .filter((handler) => isAppSourcePath(handler.at))
+      .map(
+        (handler) => `${handler.name} on <${handler.on}>${handler.at ? `  (${shortLocation(handler.at)})` : ''}`
+      ),
+    ...props
       .filter(([key, value]) => /^on[A-Z]/.test(key) && typeof value === 'function')
       .map(([key]) => `${key} (prop of ${focus?.name})`),
   ];

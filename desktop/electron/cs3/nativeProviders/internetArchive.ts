@@ -51,6 +51,7 @@
  * put a scan of a 16mm reduction print behind a poster for the 4K restoration.
  */
 import { fetchJson } from '../../torrent/http.ts';
+import { formatResolutionLabel, pictureResolution } from '../../../src/utils/sourceQuality.ts';
 import { TvType, type ExtractorLink, type LoadResponse, type SearchResponse } from '../../../src/types/api.ts';
 import type {
   NativeCapabilities,
@@ -391,6 +392,7 @@ export class InternetArchiveProvider implements NativeProvider {
       url: `${DOWNLOAD_BASE}/${encodeURIComponent(identifier)}/${encodeURIComponent(file.name ?? '')}`,
       referer: `${DETAILS_BASE}/${encodeURIComponent(identifier)}`,
       quality: qualityOf(file),
+      sizeBytes: Number(file.size) || undefined,
       linkType: 'VIDEO' as const,
     }));
   }
@@ -433,8 +435,8 @@ function playableFiles(files: MetadataFile[]): MetadataFile[] {
 }
 
 function qualityOf(file: MetadataFile): number {
-  const height = Number(file.height);
-  if (Number.isFinite(height) && height > 0) return height;
+  const resolution = pictureResolution(Number(file.width), Number(file.height));
+  if (resolution) return resolution;
   // The low-bitrate derivative is the one case where the label says more than
   // the (absent) dimensions do.
   if ((file.format ?? '').startsWith('512Kb')) return 360;
@@ -442,8 +444,8 @@ function qualityOf(file: MetadataFile): number {
 }
 
 function formatLabel(file: MetadataFile): string {
-  const height = Number(file.height);
-  if (Number.isFinite(height) && height > 0) return `${height}p`;
+  const resolution = pictureResolution(Number(file.width), Number(file.height));
+  if (resolution) return formatResolutionLabel(resolution);
   return file.format || 'video';
 }
 

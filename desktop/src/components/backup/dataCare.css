@@ -1,0 +1,74 @@
+/* Back up, Restore and Reset: three dialogs with one body layout. */
+.care { display: flex; flex-direction: column; gap: 1rem; color: var(--text-muted); font-size: 0.85rem; line-height: 1.45; }
+.care p { margin: 0; }
+.care strong { color: var(--text-main); font-weight: 600; }
+
+/* A heading over a part of the dialog: quieter than the title, louder than text. */
+.care-title { margin: 0 0 0.45rem; color: var(--text-main); font-size: 0.85rem; font-weight: 600; }
+
+/* What goes beside what stays. */
+.care-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.25rem; }
+.care-sides ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
+.care-sides li { display: grid; grid-template-columns: 16px 1fr; gap: 0.5rem; align-items: start; }
+.care-sides li > svg { margin-top: 0.15rem; color: var(--text-subtle); }
+.care-sides--stay li > svg { color: var(--status-success); }
+.care-sides small { display: block; color: var(--text-subtle); font-size: 0.78rem; overflow-wrap: anywhere; }
+
+/* One message that needs reading: said in words, the colour only supports it. */
+.care-say { display: flex; gap: 0.55rem; align-items: flex-start; padding: 0.6rem 0.75rem; border-radius: var(--control-radius); background: var(--surface-subtle); }
+.care-say > svg { flex: none; margin-top: 0.15rem; }
+.care-say > div { min-width: 0; flex: 1 1 auto; }
+.care-say--warn > svg { color: var(--status-warning); }
+.care-say--bad > svg { color: var(--status-error); }
+.care-say--good > svg { color: var(--status-success); }
+
+.care-choices { display: grid; gap: 0.75rem; }
+
+/* The state after the last press: nothing to choose, one thing to watch. */
+.care-busy { display: flex; align-items: center; justify-content: center; gap: 0.6rem; min-height: 7rem; color: var(--text-main); }
+
+.care-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+/* "Show more" under something: its arrow lines up with the text above it. */
+.btn.care-more { margin: 0.35rem 0 0 -0.6rem; }
+.care-more + ul { margin-top: 0.5rem; }
+.care .care-sum { margin-bottom: 0.5rem; }
+.care-meta { margin-left: 0.45rem; color: var(--text-subtle); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.care-plain { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; }
+
+/* Three groups, each with its categories behind one press. */
+.care-groups { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.care-groups > li + li { border-top: 1px solid var(--border-subtle); }
+.care-group { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; padding: 0.7rem 0.8rem; }
+.care-group > .btn { flex: none; font-variant-numeric: tabular-nums; }
+.care-group__rows { list-style: none; margin: 0; padding: 0.1rem 0.8rem 0.8rem 2.4rem; display: grid; gap: 0.6rem; }
+
+/* A backup is a row to press, not a button to aim at. */
+.care-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.btn.care-file {
+  width: 100%; height: auto; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md); text-align: left; white-space: normal;
+}
+.care-file__text { min-width: 0; display: grid; gap: 0.1rem; font-weight: 400; }
+.care-file__text small { color: var(--text-muted); font-size: 0.78rem; overflow-wrap: anywhere; }
+.care-file > svg { flex: none; color: var(--text-subtle); }
+
+/* Merge or Replace: two sentences to compare, so the cards are wide and read from the left. */
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) { display: grid; grid-template-columns: 1fr 1fr; }
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) .choice-card { display: grid; grid-template-columns: auto 1fr; justify-items: start; align-content: start; align-items: center; gap: 0.3rem 0.5rem; padding: 0.75rem 0.85rem; text-align: left; }
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) .choice-card__label { font-size: 0.9rem; }
+:is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) .choice-card__hint { grid-column: 1 / -1; color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; }
+
+/* One line for each thing that changes: what, how much, and a few names. */
+.care-changes { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.care-changes li { display: grid; grid-template-columns: minmax(9rem, 13rem) 1fr; gap: 0.75rem; padding: 0.4rem 0; border-top: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
+.care-changes li:first-child { border-top: 0; padding-top: 0; }
+.care-changes small { display: block; color: var(--text-subtle); font-size: 0.78rem; }
+
+.care-questions { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.care-questions li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.75rem; }
+
+@media (max-width: 620px) {
+  :is(.care, .setup-choice) .choice-cards:not(.choice-cards--compact) { grid-template-columns: 1fr; }
+  .care-changes li { grid-template-columns: 1fr; gap: 0.1rem; }
+  .care-sides { grid-template-columns: 1fr; }
+}

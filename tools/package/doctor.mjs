@@ -40,6 +40,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildSandbox, sandboxIsCurrent, SANDBOX_EXE } from './build-sandbox.mjs';
+import { buildProtectedPlayer, protectedPlayerIsCurrent } from './build-protected-player.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '..', '..');
@@ -702,6 +703,26 @@ function buildChecks(ctx) {
       hint: 'node tools/package/build-sandbox.mjs',
     },
     {
+      // Widevine and PlayReady streams (desktop/electron/media/protectedEngine.ts).
+      // Everything else plays without it, so it never stops anything.
+      id: 'protected-player',
+      label: 'Protected player (desktop/media-runtime/protected)',
+      modes: ['check', 'setup', 'dev'],
+      platforms: ['win32'],
+      advisory: true,
+      inspect() {
+        return protectedPlayerIsCurrent()
+          ? { ok: true, detail: 'built and current' }
+          : { ok: false, detail: 'not built — Widevine and PlayReady streams will not play' };
+      },
+      fix: {
+        kind: 'safe',
+        describe: () => 'fetch the WebView2 SDK (2 MB) and compile Cs3ProtectedPlayer.cs with the .NET Framework csc.exe',
+        run: () => buildProtectedPlayer(),
+      },
+      hint: 'node tools/package/build-protected-player.mjs',
+    },
+    {
       id: 'runtime',
       label: 'Provider runtime (sidecar/runtime: library-jvm + bridge)',
       modes: ['check', 'setup', 'dev'],
@@ -746,9 +767,9 @@ function buildChecks(ctx) {
       platforms: ['win32'],
       inspect() {
         const tar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
-        return fs.existsSync(tar) ? { ok: true, detail: 'present' } : { ok: false, detail: 'missing — mpv ships as .7z' };
+        return fs.existsSync(tar) ? { ok: true, detail: 'present' } : { ok: false, detail: 'missing — ffmpeg and mpv ship as .zip' };
       },
-      hint: 'Windows 10 1803+ includes it; otherwise install 7-Zip and put 7z on PATH',
+      hint: 'Windows 10 1803+ includes it; otherwise put unzip on PATH',
     },
     // Advisory system-utility visibility (PRD-57): never blocks dev/setup, never downloads duplicates.
     {

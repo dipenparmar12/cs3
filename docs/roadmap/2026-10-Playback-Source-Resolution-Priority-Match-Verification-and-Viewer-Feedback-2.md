@@ -1,5 +1,7 @@
 # PRD: Playback Source Resolution, Foreground Prioritization, Content Verification, and Provider Feedback Ranking
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 8 file name(s) here that no longer exist in the code, e.g. `electron/cs3/requestScheduler.ts`, `workMatch.ts`, `feedbackStore.ts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status:** Proposed  
 **Priority:** Critical  
 **Scope:** CS3 Desktop playback, source discovery, provider scheduling, content matching, source refresh, and provider ranking  

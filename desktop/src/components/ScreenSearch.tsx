@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { SearchInput } from './ui/Field';
 import { SCREEN_SEARCH_FOCUS_EVENT, claimScreenSearch } from '../utils/screenSearch';
+import { Button } from './ui';
 
 interface ScreenSearchProps {
   /** What is being searched, as the viewer calls it: "library", "history". */
@@ -52,15 +53,7 @@ export const ScreenSearch: React.FC<ScreenSearchProps> = ({ label, value, onChan
 
   if (!open) {
     return (
-      <button
-        type="button"
-        className="screen-search screen-search--closed"
-        onClick={focus}
-        title={tooltip}
-        aria-label={`Find in ${label}`}
-      >
-        <Search size={15} />
-      </button>
+      <Button variant="ambient" iconOnly icon={Search} className="screen-search screen-search--closed" onClick={focus} title={tooltip} aria-label={`Find in ${label}`} />
     );
   }
 

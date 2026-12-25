@@ -3,6 +3,12 @@ import { Loader2, Play, AlertTriangle, RefreshCw, ListVideo, Globe } from 'lucid
 import type { TorrentResult } from '../../types/torrent';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { plainMessage } from '../../utils/experienceMode';
+import { Button } from '../ui';
+import { useSettledPhase } from './useSettledPhase';
+import { placesChecked, searchPause } from '../../utils/searchPause';
+import { SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from '../SourceExpansionMenu';
+import { failureSummary } from '../../utils/failureSummary';
+import { searchEndedLabel, stageLabel } from '../../utils/resolveStage';
 
 /**
  * What the viewer sees between pressing play and the picture appearing.
@@ -15,7 +21,9 @@ import { plainMessage } from '../../utils/experienceMode';
  * feels immediate while waiting on a spinner does not.
  */
 
-interface SourceResolveOverlayProps {
+interface SourceResolveOverlayProps extends SourceExpansionProps {
+  onCancelSearch?: () => void;
+  searchCancelled?: boolean;
   phase: 'searching' | 'starting' | 'error';
   sources: TorrentResult[];
   searched: number;
@@ -30,16 +38,6 @@ interface SourceResolveOverlayProps {
   onPlayNow: () => void;
   onOpenSources: () => void;
   onRetry: () => void;
-  /**
-   * Ask every other provider and the torrent indexers.
-   *
-   * This is the most valuable place to offer it: the scoped search has just
-   * come up short, and the sentence above says the providers this title came
-   * from had nothing. Making the reader go and find a menu item at that moment
-   * is what turns a one-click recovery into a dead end.
-   */
-  onWiden?: () => void;
-  canWiden?: boolean;
   /**
    * The scoped search came up empty and the app widened by itself.
    *
@@ -56,47 +54,34 @@ interface SourceResolveOverlayProps {
   retryingElsewhere?: boolean;
   /** Sources ruled out so far, for "trying link 3 of 12". */
   tried?: number;
+  /** A provider whose links are being asked for again, by name. */
+  refreshingOrigin?: string;
+  /** The source being started is the one that played last time. */
+  restoring?: boolean;
   /** Starts the whole attempt again. Standard mode's "Try again". */
   onRestart?: () => void;
   onBack: () => void;
 }
 
-/**
- * What the wait is called.
- *
- * The stages this app goes through are real and each one is a different thing
- * to be waiting on — a scope being resolved, fifteen scrapers answering, a
- * swarm producing leading bytes. Naming them is the right thing to do for
- * whoever is debugging a source and the wrong thing to put in front of someone
- * who pressed play: "Connecting to the swarm" asks them to know what a swarm
- * is in order to understand that the film is starting.
- *
- * So each stage has both spellings, and neither is a lie — the standard one is
- * the same fact at a coarser grain.
- */
-function stageLabel(
-  phase: 'searching' | 'starting',
-  sourceCount: number,
-  isDeveloper: boolean,
-  tried = 0
-): string {
-  if (phase === 'starting') {
-    if (isDeveloper) return 'Connecting to the swarm…';
-    // The link being tried, as the Android player counts them. Once one has
-    // failed this is what says the app is moving on rather than stuck.
-    return tried > 0 && sourceCount > 0
-      ? `Trying link ${Math.min(tried + 1, sourceCount)} of ${sourceCount}…`
-      : 'Starting…';
+/** The failed attempts, one line per distinct reason, with who produced them. */
+function summariseAttempts(attempts: SourceResolveOverlayProps['attempts']) {
+  const byReason = new Map<string, { count: number; who: Set<string> }>();
+  for (const a of attempts) {
+    const reason = plainMessage(a.error).detail.trim();
+    const row = byReason.get(reason) ?? { count: 0, who: new Set<string>() };
+    row.count++;
+    if (a.indexerName) row.who.add(a.indexerName);
+    byReason.set(reason, row);
   }
-  if (sourceCount > 0) {
-    return isDeveloper
-      ? `${sourceCount} source${sourceCount === 1 ? '' : 's'} found`
-      : `${sourceCount} link${sourceCount === 1 ? '' : 's'} found`;
-  }
-  return isDeveloper ? 'Searching for sources…' : 'Finding links…';
+  return [...byReason].map(([reason, row]) => ({ reason, count: row.count, who: [...row.who] }));
 }
 
-export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
+export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = (props) => {
+  const shown = useSettledPhase<SourceResolveOverlayProps['phase']>(props.phase, 'starting');
+  return <SourceResolveView {...props} phase={shown} />;
+};
+
+const SourceResolveView: React.FC<SourceResolveOverlayProps> = ({
   phase,
   sources,
   searched,
@@ -112,43 +97,64 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
   onRetry,
   onWiden,
   canWiden,
+  walk,
+  goal,
+  onCancelSearch,
+  searchCancelled,
   widened,
   retryingElsewhere,
   tried = 0,
+  refreshingOrigin,
+  restoring = false,
   onRestart,
   onBack,
 }) => {
   const isDeveloper = useIsDeveloper();
-
-  /*
-   * Standard mode: what a streaming service shows. The title, how many links
-   * there are and which one is being tried, a way to skip the rest of the
-   * search, and — only when everything has been tried, here and everywhere
-   * else — one plain sentence and what to do next. Everything else on this
-   * overlay is a developer's.
-   */
+  const stage = {
+    restoring,
+    asked: totalIndexers,
+    asking: lastIndexerName?.startsWith('Asking ') ? lastIndexerName : undefined,
+  };
+  // While a link is being tried the search is not what is being waited for.
+  const pause = searchDone && phase !== 'starting' ? searchPause(walk, sources) : null;
+  const coverage = pause ? `${pause.title} · ${pause.detail}` : searchDone && providerCoverage(walk);
+  const expansion = pause && onWiden ? (
+    <Button icon={Play} onClick={() => onWiden('more')}>Resume search</Button>
+  ) : searchDone && (
+    <SourceExpansionMenu onWiden={onWiden} canWiden={canWiden} walk={walk} />
+  );
+  const stop = !searchDone && onCancelSearch && (
+    <Button onClick={onCancelSearch}>Stop search</Button>
+  );
+  // A stop after one or a few sources leaves the rest to walk: one tap does it
+  // (the app's walk, so a failure moves on rather than stopping again).
+  const failure = failureSummary({ listed: sources.length, tried, attempts: attempts.length });
+  const tryOthers = phase === 'error' && failure.untried > 0 && (
+    <Button variant="prominent" icon={Play} onClick={onPlayNow}>
+      Try the other {failure.untried}
+    </Button>
+  );
   if (!isDeveloper) {
     const heading = episodeTitle ? `${title} — ${episodeTitle}` : title;
     if (phase === 'error') {
       return (
         <div className="player__overlay player__overlay--simple">
           <AlertTriangle size={32} />
-          <p>This title would not play right now.</p>
+          <p>{searchEndedLabel({ searchCancelled, canWiden })}</p>
           <span className="muted">
-            {sources.length > 0
-              ? `None of the ${sources.length} link${sources.length === 1 ? '' : 's'} found would start. They often come back — try again in a little while, or pick one yourself.`
-              : 'No links were found for it. Try again in a little while.'}
+            {coverage || (canWiden
+              ? 'More providers are available for this title.'
+              : sources.length ? 'Try another link or search again.' : 'No links were found. Try again later.')}
           </span>
           <div className="player__overlay-actions">
-            <button className="btn btn-primary" onClick={onRestart ?? onRetry}>
-              <RefreshCw size={16} /> Try again
-            </button>
+            {expansion}
+            {stop}
+            {tryOthers}
+            <Button variant={tryOthers ? 'default' : 'prominent'} icon={RefreshCw} onClick={onRestart ?? onRetry}>Try again</Button>
             {sources.length > 0 && (
-              <button className="btn" onClick={onOpenSources}>
-                <ListVideo size={16} /> Choose a link
-              </button>
+              <Button icon={ListVideo} onClick={onOpenSources}>Choose a link</Button>
             )}
-            <button className="btn" onClick={onBack}>Back</button>
+            <Button onClick={onBack}>Back</Button>
           </div>
         </div>
       );
@@ -156,10 +162,19 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
 
     return (
       <div className="player__overlay player__overlay--simple">
-        <Loader2 className="spin" size={36} />
-        <p>{stageLabel(phase, sources.length, false, tried)}</p>
-        <span className="muted">{heading}</span>
-        {retryingElsewhere ? (
+        {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
+        <p>{stageLabel(phase, sources.length, false, { ...stage, tried })}</p>
+        <span className="muted">
+          {heading}
+          {phase === 'starting' && tried === 0 && sources.length > 0 && ` · ${sources.length} link${sources.length === 1 ? '' : 's'}`}
+        </span>
+        {refreshingOrigin ? (
+          // The provider that played before is asked first: say so, because a
+          // known source being refreshed is not "searching" and not stuck.
+          <span className="muted"><RefreshCw size={12} /> Refreshing {refreshingOrigin}…</span>
+        ) : lastIndexerName?.startsWith('Refreshing ') && !searchDone ? (
+          <span className="muted"><RefreshCw size={12} /> {lastIndexerName}…</span>
+        ) : retryingElsewhere ? (
           <span className="muted">
             <Globe size={13} /> Those links did not play — looking in more places…
           </span>
@@ -168,22 +183,26 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
             <Globe size={13} />{' '}
             {searchDone && sources.length > 0
               ? 'Found elsewhere by title — check it is the right one before playing.'
-              : 'Nothing where this title was found — looking everywhere else.'}
+              : 'Looking for alternative sources…'}
           </span>
         ) : null}
-        {phase === 'searching' && totalIndexers > 0 && !searchDone && (
+        {phase === 'searching' && totalIndexers > 1 && !searchDone && (
           // The climbing count is what says the app is working rather than stuck.
-          <span className="muted">Checked {searched} of {totalIndexers} places</span>
+          <span className="muted">{placesChecked(searched, totalIndexers, goal)}</span>
         )}
+        {coverage && <span className="muted">{coverage}</span>}
         <div className="player__overlay-actions">
           {phase === 'searching' && sources.length > 0 && (
             // Android's "skip loading": stop waiting for the slowest sites and
             // start with the best of what has arrived.
-            <button className="btn btn-primary" onClick={onPlayNow}>
-              <Play size={16} /> Skip and play
-            </button>
+            <Button variant="prominent" icon={Play} onClick={onPlayNow}>{searchDone ? 'Play now' : 'Skip and play'}</Button>
           )}
-          <button className="btn" onClick={onBack}>Cancel</button>
+          {phase === 'searching' && sources.length > 0 && (
+            <Button icon={ListVideo} onClick={onOpenSources}>Choose a link</Button>
+          )}
+          {phase === 'searching' && expansion}
+          {stop}
+          <Button onClick={onBack}>Back</Button>
         </div>
       </div>
     );
@@ -192,42 +211,37 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
   // Developer mode from here on: the stages by name, the failover list, and
   // every action, because the stop is the information.
   if (phase === 'error') {
+    const groups = summariseAttempts(attempts);
     return (
       <div className="player__overlay">
         <AlertTriangle size={36} />
+        <p>{failure.heading}</p>
         {/* The original, verbatim — `plainMessage` keeps it as `detail`. */}
-        <p>{error ? plainMessage(error).detail : 'Could not start playback.'}</p>
+        {error && attempts.length === 0 && <span className="muted">{plainMessage(error).detail}</span>}
 
-        {/*
-          The failover list is the most useful thing on this screen for whoever
-          is diagnosing a provider: release name, scraper name and HTTP status
-          for each source that was tried.
-        */}
-        {attempts.length > 0 && (
+        {/* One line per distinct reason, not one per attempt: the same refusal
+            repeated four times says it once, with a count. */}
+        {groups.length > 0 && (
           <ul className="player__attempts">
-            {attempts.slice(0, 4).map((attempt, i) => (
-              <li key={`${attempt.title}-${i}`}>
-                <strong>{attempt.title}</strong> ({attempt.indexerName}) — {attempt.error}
+            {groups.slice(0, 4).map((g) => (
+              <li key={g.reason}>
+                {g.count > 1 ? `${g.count}× ` : ''}{g.reason}
+                {g.who.length > 0 && <span className="muted"> — {g.who.slice(0, 3).join(', ')}{g.who.length > 3 ? ` +${g.who.length - 3}` : ''}</span>}
               </li>
             ))}
           </ul>
         )}
 
+        {coverage && <span className="muted">{coverage}</span>}
         <div className="player__overlay-actions">
+          {tryOthers}
           {sources.length > 0 && (
-            <button className="btn btn-primary" onClick={onOpenSources}>
-              <ListVideo size={16} /> Choose a source ({sources.length})
-            </button>
+            <Button variant={tryOthers ? 'default' : 'prominent'} icon={ListVideo} onClick={onOpenSources}>Choose a source ({sources.length})</Button>
           )}
-          {onWiden && canWiden ? (
-            <button className="btn btn-primary" onClick={onWiden}>
-              <Globe size={16} /> Search all sources
-            </button>
-          ) : null}
-          <button className="btn" onClick={onRetry}>
-            <RefreshCw size={16} /> Search again
-          </button>
-          <button className="btn" onClick={onBack}>Back</button>
+          <Button icon={RefreshCw} onClick={onRetry}>Search again</Button>
+          {expansion}
+          {stop}
+          <Button onClick={onBack}>Back</Button>
         </div>
       </div>
     );
@@ -237,9 +251,10 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
 
   return (
     <div className="player__overlay">
-      <Loader2 className="spin" size={36} />
+      {(!searchDone || phase === 'starting') && <Loader2 className="spin" size={36} />}
 
-      <p>{stageLabel(phase, sources.length, true)}</p>
+      <p>{stageLabel(phase, sources.length, true, stage)}</p>
+      {refreshingOrigin && <span className="muted"><RefreshCw size={12} /> Refreshing {refreshingOrigin}…</span>}
 
       <span className="muted">
         {episodeTitle ? `${title} — ${episodeTitle}` : title}
@@ -253,14 +268,15 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
         <span className="muted">
           <Globe size={13} />{' '}
           {searchDone && sources.length > 0
-            ? 'No sources from where this title was found. These were found elsewhere by title and may be a different release or work — choose one to play.'
-            : 'No sources from where this title was found — asking every provider and indexer.'}
+            ? 'These sources were found by title. Check the release before playing.'
+            : 'Checking additional providers…'}
         </span>
       )}
 
-      {phase === 'searching' && totalIndexers > 0 && (
+      {coverage && <span className="muted">{coverage}</span>}
+      {phase === 'searching' && totalIndexers > 0 && !searchDone && (
         <span className="muted">
-          Searched {searched} of {totalIndexers} indexers
+          {placesChecked(searched, totalIndexers, goal)}
           {lastIndexerName && !searchDone ? ` · last: ${lastIndexerName}` : ''}
         </span>
       )}
@@ -276,15 +292,13 @@ export const SourceResolveOverlay: React.FC<SourceResolveOverlayProps> = ({
       <div className="player__overlay-actions">
         {phase === 'searching' && sources.length > 0 && (
           <>
-            <button className="btn btn-primary" onClick={onPlayNow}>
-              <Play size={16} /> Play now
-            </button>
-            <button className="btn" onClick={onOpenSources}>
-              <ListVideo size={16} /> Choose source
-            </button>
+            <Button variant="prominent" icon={Play} onClick={onPlayNow}>Play now</Button>
+            <Button icon={ListVideo} onClick={onOpenSources}>Choose source</Button>
           </>
         )}
-        <button className="btn" onClick={onBack}>Cancel</button>
+        {phase === 'searching' && expansion}
+        {stop}
+        <Button onClick={onBack}>Back</Button>
       </div>
     </div>
   );

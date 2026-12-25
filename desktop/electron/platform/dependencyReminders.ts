@@ -155,8 +155,8 @@ export function evaluateDependencyReminder(input: EvaluateReminderInput): Depend
   const missingIds = missing.map((item) => item.id);
   const summary =
     missing.length === 1
-      ? `Optional tool available: ${missing[0].title}`
-      : `${missing.length} optional tools can improve downloads and playback`;
+      ? `Recommended: ${missing[0].title}`
+      : `${missing.length} recommended tools are not installed`;
   const benefits = missing.map((item) => `${item.title} — ${item.benefit}`);
 
   return {

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Button } from '../ui';
 import { useFlash } from '../../utils/useFlash';
 import { Download, ExternalLink, MonitorPlay, RefreshCw } from 'lucide-react';
 
@@ -58,9 +59,9 @@ export const ExternalPlayerFallback: React.FC<{ streamUrl: string; compact?: boo
           </span>
           <div className="extplayer__row">
             {players.map((player) => (
-              <button key={player.id} className="btn btn-secondary" onClick={() => open(player.id, player.name)}>
+              <Button key={player.id} size="compact" onClick={() => open(player.id, player.name)}>
                 {player.name}
-              </button>
+              </Button>
             ))}
           </div>
         </>
@@ -75,18 +76,19 @@ export const ExternalPlayerFallback: React.FC<{ streamUrl: string; compact?: boo
           </p>
           <div className="extplayer__row">
             {downloads.map((entry) => (
-              <button
+              <Button
                 key={entry.id}
-                className="btn btn-secondary"
+                size="compact"
+                icon={ExternalLink}
                 title={entry.note}
                 onClick={() => window.cloudstream?.openExternalLink?.(entry.url)}
               >
-                <ExternalLink size={12} /> {entry.name}
-              </button>
+                {entry.name}
+              </Button>
             ))}
-            <button className="btn btn-secondary" onClick={() => load(true)} disabled={checking}>
-              <RefreshCw size={12} /> {checking ? 'Checking…' : 'Check again'}
-            </button>
+            <Button size="compact" icon={RefreshCw} onClick={() => load(true)} disabled={checking}>
+              {checking ? 'Checking…' : 'Check again'}
+            </Button>
           </div>
         </>
       )}

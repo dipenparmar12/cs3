@@ -9,9 +9,12 @@ import {
   datastoreRowKey,
   describeKey,
   describeValue,
+  holdsPrivateValue,
   isDatastoreRow,
   type DatastoreRow,
 } from './backup/datastoreCategories.ts';
+import { addressMark, slotOf, type RemovalKind } from './backup/removals.ts';
+import { mergeSetting } from './backup/settingMerge.ts';
 import { isAdultPlugin } from './starterPlugins.ts';
 import type { RestoreFailure } from '../../src/types/backup.ts';
 import type { DownloadTask } from '../../src/types/download.ts';
@@ -22,12 +25,18 @@ import type { IndexerConfig } from '../../src/types/torrent.ts';
 import type { SitePlugin } from '../../src/types/plugin.ts';
 import type { AnalyticsSettings, ProviderPreference } from '../../src/types/analytics.ts';
 import type { WatchProgress, SourceMemory } from './libraryStore.ts';
-import type { Bookmark } from './bookmarkStore.ts';
+import { MAX_BOOKMARKS, MAX_PREVIOUS_PLAYBACKS, playbackSourceKey, type Bookmark } from './bookmarkStore.ts';
+import { MAX_HISTORY_EVENTS } from './historyStore.ts';
+import type { VoteRecord } from './community/communityFeedback.ts';
+import type { ExtensionMark } from '../pluginManager.ts';
 import type { PageSnapshot } from './pageSnapshot.ts';
-import type { TitleOutcome } from './titleOutcomes.ts';
-import type { SavedSearch } from '../savedSearches.ts';
+import { MAX_ENTRIES as MAX_OUTCOMES, type TitleOutcome } from './titleOutcomes.ts';
+import { MAX_ENTRIES as MAX_SEARCHES } from '../searchHistory.ts';
+import { MAX_SAVED_SEARCHES, savedSearchKey, type SavedSearch } from '../savedSearches.ts';
 import type { ExtensionJobRequest } from './extensionJobs.ts';
+import type { TelemetryConsent } from '../../src/types/telemetry.ts';
 import { describeError } from '../../src/utils/errors.ts';
+import { describeViewPref, isViewPref } from '../../src/utils/viewPrefs.ts';
 
 /**
  * Every store's backup registration, in one table.
@@ -82,12 +91,26 @@ export interface BackupSectionDeps {
     setProvidersEnabled(names: string[], enabled: boolean): unknown;
     setExtensionsEnabled(names: string[], enabled: boolean): unknown;
     setRepositoriesEnabled(names: string[], enabled: boolean): unknown;
+    getProvidersList(): string[];
+    extensionMarks(): Record<ExtensionMark, string[]>;
+    setExtensionMark(mark: ExtensionMark, names: string[], marked: boolean): void;
   };
   /** Queues extension installs and updates on the background job queue. */
   enqueueExtensionJobs(requests: ExtensionJobRequest[]): void;
   isAdultAllowed(): boolean;
   indexers: { getConfigs(): IndexerConfig[]; saveConfigs(configs: IndexerConfig[]): void };
   adult: { notifyAdultChange(): void };
+  /** What the viewer removed one by one, and when. */
+  removals: { at(kind: RemovalKind, key: string): number | undefined };
+  votes: {
+    exportVotes(): { salt: string; votes: VoteRecord[] };
+    adoptMarks(salt: string): void;
+    restoreVotes(votes: VoteRecord[]): void;
+  };
+  /** Kinds of sharing this build has and the viewer switched off, and doing the same here. */
+  sharing: { off(): Array<keyof TelemetryConsent>; switchOff(kind: keyof TelemetryConsent): void };
+  /** Preferences the window keeps itself; the window writes what `write` is given. */
+  view: { read(): Record<string, string>; write(changes: Record<string, string | null>): void };
 }
 
 export interface KnownPluginRow {
@@ -98,14 +121,17 @@ export interface KnownPluginRow {
   version?: number;
 }
 
+/** An indexer as a file holds it; the mark says its key exists and is not in the file. */
+type SavedIndexer = IndexerConfig & { keyLeftOut?: true };
+
+/** A row whose key was left out, with the key this computer has for it. */
+function withKeyOf({ keyLeftOut, ...row }: SavedIndexer, local?: IndexerConfig): IndexerConfig {
+  return keyLeftOut && local?.apiKey ? { ...row, apiKey: local.apiKey } : row;
+}
+
 const isObject = (row: unknown): row is Record<string, unknown> => !!row && typeof row === 'object';
 const hasString = (row: unknown, field: string): boolean =>
   isObject(row) && typeof row[field] === 'string' && (row[field] as string).length > 0;
-
-/** `key|season|episode`, the slot one watch-progress or source row occupies. */
-function slotOf(row: { key: string; season?: number; episode?: number }): string {
-  return `${row.key}|${row.season ?? ''}|${row.episode ?? ''}`;
-}
 
 function episodeLabel(title: string, season?: number, episode?: number): string {
   if (season === undefined && episode === undefined) return title;
@@ -123,6 +149,23 @@ function sameExcept<T>(...volatile: string[]) {
     return canonical(strip(a)) === canonical(strip(b));
   };
 }
+
+/** For rows where one copy is as good as the other and nobody should be asked. */
+const either = <T>(winner: T): T => winner;
+
+/** The winner's items, then those only the other has. */
+const union = <T>(winner: T[] | undefined, other: T[] | undefined): T[] => [
+  ...new Set([...(winner ?? []), ...(other ?? [])]),
+];
+
+/** The winner, with what it does not know taken from the other. */
+function filled<T extends object>(winner: T, other: T, fields: Array<keyof T>): T {
+  const out = { ...winner };
+  for (const field of fields) if (out[field] === undefined && other[field] !== undefined) out[field] = other[field];
+  return out;
+}
+
+const lastSaved = (row: Bookmark) => Math.max(row.savedAt ?? 0, row.updatedAt ?? 0);
 
 const dateOnly = (at: number | undefined) =>
   typeof at === 'number' && at > 0 ? `Changed ${new Date(at).toISOString().slice(0, 10)}` : 'Different';
@@ -145,10 +188,17 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           describe: (row: LibraryEntry) => (row.year ? `${row.title} (${row.year})` : row.title),
           updatedAt: (row: LibraryEntry) => row.updatedAt,
           preview: (row: LibraryEntry) => `${row.status ?? 'In library'} · ${dateOnly(row.updatedAt)}`,
-          // Addresses only this computer knows are still ways to reach the title.
-          combine: (backup: LibraryEntry, local: LibraryEntry) => ({
-            ...backup,
-            urls: [...new Set([...(backup.urls ?? []), ...(local.urls ?? [])])],
+          removedAt: (key) => deps.removals.at('library', key),
+          // The list, the rating and the rest are the later copy's: a rating it
+          // lacks may have been taken back. Only addresses, all of them ways to
+          // reach the title, and facts nobody chose are added from the other.
+          combine: (winner: LibraryEntry, other: LibraryEntry) => ({
+            ...filled(winner, other, ['originalTitle', 'posterUrl', 'backdropUrl', 'plot', 'genres', 'duration', 'metadata']),
+            urls: union(
+              winner.urls,
+              other.urls?.filter((url) => !deps.removals.at('library', addressMark(winner.key, url)))
+            ),
+            addedAt: Math.min(winner.addedAt ?? Infinity, other.addedAt ?? Infinity),
           }),
           commit: ({ next }) => deps.library.replaceEntries(next),
         } satisfies BackupPart<LibraryEntry>,
@@ -159,6 +209,7 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: PlayedSource) => (hasString(row, 'key') && isObject(row.source) ? slotOf(row) : null),
           describe: (row: PlayedSource) => episodeLabel(row.origin?.title ?? row.key, row.season, row.episode),
           updatedAt: (row: PlayedSource) => row.playedAt,
+          combine: either,
           commit: ({ next }) => deps.library.replacePlayedSources(next),
         } satisfies BackupPart<PlayedSource>,
         {
@@ -168,6 +219,7 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: SourceMemory) => (hasString(row, 'key') ? slotOf(row) : null),
           describe: (row: SourceMemory) => row.sourceTitle || row.key,
           updatedAt: (row: SourceMemory) => row.chosenAt,
+          combine: either,
           commit: ({ next }) => deps.library.replaceSourceMemory(next),
         } satisfies BackupPart<SourceMemory>,
       ],
@@ -186,6 +238,13 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: WatchProgress) => (hasString(row, 'key') ? slotOf(row) : null),
           describe: (row: WatchProgress) => episodeLabel(row.title || row.key, row.season, row.episode),
           updatedAt: (row: WatchProgress) => row.updatedAt,
+          removedAt: (key) => deps.removals.at('progress', key),
+          // Taking a title off the row does not touch its position, so it can
+          // be known to the copy that is otherwise older.
+          combine: (winner: WatchProgress, other: WatchProgress) => {
+            const dismissedAt = Math.max(winner.dismissedAt ?? 0, other.dismissedAt ?? 0);
+            return dismissedAt > 0 ? { ...winner, dismissedAt } : winner;
+          },
           preview: (row: WatchProgress) =>
             row.completed
               ? 'Finished'
@@ -208,6 +267,14 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: HistoryEvent) => (hasString(row, 'id') && hasString(row, 'title') ? row.id : null),
           describe: (row: HistoryEvent) => episodeLabel(row.title, row.season, row.episode),
           updatedAt: (row: HistoryEvent) => row.timestamp,
+          // Taken off the Recent row here and not there is no change of what was watched.
+          same: sameExcept<HistoryEvent>('hiddenFromRecent'),
+          removedAt: (key) => deps.removals.at('history', key),
+          keeps: MAX_HISTORY_EVENTS,
+          // An event keeps its first time while it is watched on: the copy that
+          // got further is the later one.
+          combine: (winner: HistoryEvent, other: HistoryEvent) =>
+            (other.positionSeconds ?? 0) > (winner.positionSeconds ?? 0) ? other : winner,
           commit: ({ next }) => deps.history.replaceAll(next),
         } satisfies BackupPart<HistoryEvent>,
       ],
@@ -225,9 +292,15 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           local: () => deps.bookmarks.list(),
           identify: (row: Bookmark) => (hasString(row, 'mediaUrl') ? row.mediaUrl : null),
           describe: (row: Bookmark) => row.title || row.mediaUrl,
-          updatedAt: (row: Bookmark) => row.savedAt,
+          updatedAt: lastSaved,
           same: sameExcept<Bookmark>('openCount', 'lastOpenedAt', 'id'),
           preview: (row: Bookmark) => (row.note ? `Note: ${row.note.slice(0, 40)}` : dateOnly(row.savedAt)),
+          removedAt: (key) => deps.removals.at('bookmark', key),
+          keeps: MAX_BOOKMARKS,
+          combine: (winner: Bookmark, other: Bookmark) => ({
+            ...filled(winner, other, ['note', 'originalTitle', 'posterUrl', 'backdropUrl', 'plot', 'genres', 'rating', 'duration']),
+            ...allPlaybacks(winner, other),
+          }),
           commit: ({ next }) => deps.bookmarks.replaceAll(next),
         } satisfies BackupPart<Bookmark>,
         {
@@ -237,6 +310,8 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: PageSnapshot) => (hasString(row, 'url') && hasString(row, 'title') ? row.url : null),
           describe: (row: PageSnapshot) => row.title,
           updatedAt: (row: PageSnapshot) => row.verifiedAt,
+          removedAt: (key) => deps.removals.at('bookmark', key),
+          combine: either,
           same: sameExcept<PageSnapshot>('lastUsedAt'),
           commit: ({ next }) => deps.pageSnapshots.replacePinned(next),
         } satisfies BackupPart<PageSnapshot>,
@@ -257,7 +332,10 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
             hasString(row, 'query') ? row.query.trim().toLowerCase() : null,
           describe: (row: SearchHistoryEntry) => row.query,
           updatedAt: (row: SearchHistoryEntry) => row.at,
-          same: sameExcept<SearchHistoryEntry>('resultCount'),
+          removedAt: (key) => deps.removals.at('search', key),
+          keeps: MAX_SEARCHES,
+          combine: either,
+          same: sameExcept<SearchHistoryEntry>('resultCount', 'sources'),
           commit: ({ next }) => deps.searchHistory.replaceAll(next),
         } satisfies BackupPart<SearchHistoryEntry>,
       ],
@@ -273,9 +351,14 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           id: 'searches',
           label: 'saved searches',
           local: () => deps.savedSearches.exportAll(),
-          identify: (row: SavedSearch) => (hasString(row, 'id') && hasString(row, 'query') ? row.id : null),
+          // The words and the sources, as the store itself matches them: the id
+          // is random, so the same search saved on two computers has two.
+          identify: (row: SavedSearch) => (hasString(row, 'id') && hasString(row, 'query') ? savedSearchKey(row) : null),
           describe: (row: SavedSearch) => row.query,
           updatedAt: (row: SavedSearch) => row.savedAt,
+          removedAt: (key) => deps.removals.at('savedSearch', key),
+          keeps: MAX_SAVED_SEARCHES,
+          combine: either,
           commit: ({ next }) => deps.savedSearches.replaceAll(next),
         } satisfies BackupPart<SavedSearch>,
       ],
@@ -324,6 +407,8 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: TitleOutcome) => (hasString(row, 'url') && typeof row.at === 'number' ? row.url : null),
           describe: (row: TitleOutcome) => row.url,
           updatedAt: (row: TitleOutcome) => row.at,
+          keeps: MAX_OUTCOMES,
+          combine: either,
           commit: ({ next }) => deps.titleOutcomes.replaceAll(next),
         } satisfies BackupPart<TitleOutcome>,
       ],
@@ -347,12 +432,29 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
           identify: (row: IndexerConfig) => (hasString(row, 'id') ? row.id : null),
           describe: (row: IndexerConfig) => row.name || row.id,
           preview: (row: IndexerConfig) => (row.enabled ? 'On' : 'Off') + (row.baseUrl ? ` · ${row.baseUrl}` : ''),
-          // A connection carries this machine's host and API key. Merge keeps
+          // A connection carries this machine's host and API key. A merge keeps
           // working credentials rather than overwriting them with another
           // machine's; the failure otherwise is a search that finds nothing.
-          mergePrefers: 'local',
-          commit: ({ next }) => deps.indexers.saveConfigs(next),
-        } satisfies BackupPart<IndexerConfig>,
+          // One never connected here takes the backup's connection whole: a key
+          // without its address, or switched off, does nothing.
+          combine: (winner: IndexerConfig, other: IndexerConfig, from) => {
+            const [mine, theirs] = from === 'local' ? [winner, other] : [other, winner];
+            const connected = mine.apiKey ? mine : theirs.apiKey ? theirs : winner;
+            return {
+              ...winner,
+              baseUrl: connected.baseUrl,
+              apiKey: connected.apiKey,
+              indexerSlug: connected.indexerSlug,
+              enabled: connected === theirs ? theirs.enabled : winner.enabled,
+            };
+          },
+          same: (backup: SavedIndexer, local: SavedIndexer) => canonical(withKeyOf(backup, local)) === canonical(local),
+          withoutKeys: ({ apiKey, ...row }: SavedIndexer) => (apiKey ? { ...row, keyLeftOut: true } : row),
+          commit: ({ next }) => {
+            const here = new Map(deps.indexers.getConfigs().map((row) => [row.id, row]));
+            deps.indexers.saveConfigs(next.map((row: SavedIndexer) => withKeyOf(row, here.get(row.id))));
+          },
+        } satisfies BackupPart<SavedIndexer>,
       ],
     },
     {
@@ -398,10 +500,27 @@ export function createBackupSections(deps: BackupSectionDeps): BackupSection[] {
       ],
     },
 
+    votesSection(deps),
+
     // --- settings, split by what they are about ---------------------------
+    viewSection(deps),
+    sharingSection(deps),
     ...DATASTORE_CATEGORIES.map((category) => datastoreSection(deps, category.id)),
   ];
   return sections.sort(byGroup);
+}
+
+/** The playbacks saved with either copy of a page, one per source, the winner's first. */
+function allPlaybacks(winner: Bookmark, other: Bookmark): Pick<Bookmark, 'playback' | 'previousPlaybacks'> {
+  const bySource = new Map<string | null, NonNullable<Bookmark['playback']>>();
+  for (const row of [winner, other]) {
+    for (const playback of [row.playback, ...(row.previousPlaybacks ?? [])]) {
+      const key = playbackSourceKey(playback);
+      if (playback && !bySource.has(key)) bySource.set(key, playback);
+    }
+  }
+  const [playback, ...previous] = bySource.values();
+  return { playback, previousPlaybacks: previous.length ? previous.slice(0, MAX_PREVIOUS_PLAYBACKS) : undefined };
 }
 
 const GROUP_ORDER = { content: 0, sources: 1, settings: 2 } as const;
@@ -510,13 +629,15 @@ function extensionsSection(deps: BackupSectionDeps): BackupSection {
  * a download and a DEX translation each. What cannot be found is reported by
  * name; nothing here fails the restore.
  */
-async function restoreExtensions(
-  deps: BackupSectionDeps,
+export async function restoreExtensions(
+  deps: Pick<BackupSectionDeps, 'plugins' | 'enqueueExtensionJobs' | 'isAdultAllowed'>,
   rows: KnownPluginRow[]
-): Promise<{ failed: RestoreFailure[]; notes: string[]; unchanged: number }> {
+): Promise<{ failed: RestoreFailure[]; notes: string[]; unchanged: number; unanswered: KnownPluginRow[] }> {
   const installed = new Map(deps.plugins.getInstalledPlugins().map((plugin) => [plugin.internalName, plugin]));
   const failed: RestoreFailure[] = [];
   const jobs: ExtensionJobRequest[] = [];
+  /** Those whose repository did not answer: it may at the next launch. */
+  const unanswered: KnownPluginRow[] = [];
   let unchanged = 0;
 
   // Known first, so a saved `cs3ext://` page can name what to install even if
@@ -550,6 +671,7 @@ async function restoreExtensions(
       } catch (error) {
         const reason = `Its repository could not be reached (${describeError(error)}).`;
         for (const row of list) failed.push({ label: row.name || row.internalName, reason });
+        unanswered.push(...list);
         return;
       }
       const byName = new Map(offered.map((plugin) => [plugin.internalName, plugin]));
@@ -568,10 +690,16 @@ async function restoreExtensions(
 
   if (jobs.length) deps.enqueueExtensionJobs(jobs);
   const notes = jobs.length
-    ? [`${jobs.length} extension${jobs.length === 1 ? ' is' : 's are'} being installed or updated in the background.`]
+    ? [`${jobs.length} extension${jobs.length === 1 ? ' is' : 's are'} being installed or updated in the background. A restart does not stop that.`]
     : [];
-  return { failed, notes, unchanged };
+  return { failed, notes, unchanged, unanswered };
 }
+
+const MARKS: ExtensionMark[] = ['uninstalled', 'leftOut', 'offForLanguage', 'allowed'];
+type MarkRow = { mark: ExtensionMark; name: string };
+
+const installedNames = (deps: BackupSectionDeps) =>
+  new Set(deps.plugins.getInstalledPlugins().map((plugin) => plugin.internalName));
 
 type SwitchRow = { kind: 'provider' | 'extension' | 'repository'; name: string };
 
@@ -599,6 +727,14 @@ function switchesSection(deps: BackupSectionDeps): BackupSection {
         ],
         identify: (row: SwitchRow) => (kinds.has(row?.kind) && hasString(row, 'name') ? `${row.kind}:${row.name}` : null),
         describe: (row: SwitchRow) => `${row.name} (${row.kind})`,
+        // Only what is off is stored, so one that is here and on has no row: a
+        // merge must not take the missing row for no choice and switch it off.
+        settledHere: (key) => {
+          const name = key.slice(key.indexOf(':') + 1);
+          if (key.startsWith('repository:')) return deps.plugins.getInstalledRepositories().includes(name);
+          if (key.startsWith('extension:')) return installedNames(deps).has(name);
+          return deps.plugins.getProvidersList().includes(name);
+        },
         // A row present means "off". Removing one turns it back on — which is
         // Replace's whole reason to exist here: merge can only ever add
         // exclusions, never undo one.
@@ -611,9 +747,136 @@ function switchesSection(deps: BackupSectionDeps): BackupSection {
           }
         },
       } satisfies BackupPart<SwitchRow>,
+      {
+        id: 'marks',
+        label: 'extension choices',
+        local: () => {
+          const marks = deps.plugins.extensionMarks();
+          return MARKS.flatMap((mark) => marks[mark].map((name) => ({ mark, name })));
+        },
+        identify: (row: MarkRow) => (MARKS.includes(row?.mark) && hasString(row, 'name') ? `${row.mark}:${row.name}` : null),
+        describe: (row: MarkRow) => row.name,
+        quiet: true,
+        settledHere: (key) => !key.startsWith('allowed:') && installedNames(deps).has(key.slice(key.indexOf(':') + 1)),
+        commit: ({ put, remove }) => {
+          for (const mark of MARKS) {
+            const off = remove.filter((key) => key.startsWith(`${mark}:`)).map((key) => key.slice(mark.length + 1));
+            const on = put.filter((row) => row.mark === mark).map((row) => row.name);
+            if (off.length) deps.plugins.setExtensionMark(mark, off, false);
+            if (on.length) deps.plugins.setExtensionMark(mark, on, true);
+          }
+        },
+      } satisfies BackupPart<MarkRow>,
     ],
   };
 }
+
+/** Your thumbs on providers. Restoring them shares nothing. */
+function votesSection(deps: BackupSectionDeps): BackupSection {
+  return {
+    id: 'votes',
+    label: 'Your ratings of sources',
+    description: 'The thumbs up and down you gave, which help to order sources.',
+    group: 'sources',
+    schemaVersion: 1,
+    parts: [
+      {
+        id: 'marks',
+        label: 'title marks',
+        // Only with thumbs: an app without any takes over the backup's.
+        local: () => {
+          const { salt, votes } = deps.votes.exportVotes();
+          return votes.length ? [{ id: 'salt', salt }] : [];
+        },
+        identify: (row: { id: string; salt: string }) => (row?.id === 'salt' && hasString(row, 'salt') ? row.id : null),
+        describe: () => 'Title marks',
+        quiet: true,
+        removable: false,
+        combine: either,
+        commit: ({ put }) => {
+          for (const row of put) deps.votes.adoptMarks(row.salt);
+        },
+      } satisfies BackupPart<{ id: string; salt: string }>,
+      {
+        id: 'votes',
+        label: 'ratings',
+        local: () => deps.votes.exportVotes().votes,
+        valid: (row) => isObject(row) && (row.vote === 'up' || row.vote === 'down') && typeof row.at === 'number',
+        identify: (row: VoteRecord) => (hasString(row, 'provider') && hasString(row, 'key') ? `${row.provider}|${row.key}` : null),
+        describe: (row: VoteRecord) => row.provider,
+        updatedAt: (row: VoteRecord) => row.at,
+        combine: either,
+        commit: ({ next }) => deps.votes.restoreVotes(next),
+      } satisfies BackupPart<VoteRecord>,
+    ],
+  };
+}
+
+type ViewRow = { key: string; value: string };
+
+function viewSection(deps: BackupSectionDeps): BackupSection {
+  return {
+    id: 'view',
+    label: 'Look of the app',
+    description: 'Theme, technical details, table columns, and the rows and sections you hid or folded.',
+    group: 'settings',
+    schemaVersion: 1,
+    parts: [
+      {
+        id: 'preferences',
+        label: 'settings',
+        local: () => Object.entries(deps.view.read()).map(([key, value]) => ({ key, value })),
+        valid: (row) => hasString(row, 'key') && isViewPref((row as ViewRow).key) && typeof (row as ViewRow).value === 'string',
+        identify: (row: ViewRow) => row.key,
+        describe: (row: ViewRow) => describeViewPref(row.key),
+        preview: () => 'Set differently',
+        commit: ({ put, remove }) => {
+          const changes: Record<string, string | null> = {};
+          for (const key of remove) changes[key] = null;
+          for (const row of put) changes[row.key] = row.value;
+          deps.view.write(changes);
+        },
+      } satisfies BackupPart<ViewRow>,
+    ],
+    restartAfterRestore: true,
+  };
+}
+
+/**
+ * Sharing that was switched off, and only that: a backup may keep sharing off,
+ * never start it. Without it, resetting and restoring would share again.
+ */
+function sharingSection(deps: BackupSectionDeps): BackupSection {
+  const labels: Record<keyof TelemetryConsent, string> = {
+    errors: 'Error reports',
+    usage: 'Usage information',
+    performance: 'Speed measurements',
+  };
+  type SharingRow = { off: keyof TelemetryConsent };
+  return {
+    id: 'sharing',
+    label: 'Sharing you switched off',
+    description: 'What you chose not to share. A backup never switches sharing on.',
+    group: 'settings',
+    schemaVersion: 1,
+    parts: [
+      {
+        id: 'off',
+        label: 'choices',
+        local: () => deps.sharing.off().map((off) => ({ off })),
+        identify: (row: SharingRow) => (hasString(row, 'off') && Object.hasOwn(labels, row.off) ? row.off : null),
+        describe: (row: SharingRow) => labels[row.off],
+        removable: false,
+        commit: ({ put }) => {
+          for (const row of put) deps.sharing.switchOff(row.off);
+        },
+      } satisfies BackupPart<SharingRow>,
+    ],
+  };
+}
+
+/** Categories read from the store each time they are shown. */
+const READ_AFRESH: ReadonlySet<string> = new Set(['activity', 'liveFavourites']);
 
 function datastoreSection(deps: BackupSectionDeps, categoryId: string): BackupSection {
   const category = DATASTORE_CATEGORIES.find((entry) => entry.id === categoryId)!;
@@ -627,6 +890,12 @@ function datastoreSection(deps: BackupSectionDeps, categoryId: string): BackupSe
     describe: (row) => describeKey(row.key),
     same: (a, b) => a.type === b.type && canonical(comparableValue(a)) === canonical(comparableValue(b)),
     preview: (row) => describeValue(row),
+    combine: (winner, other) => {
+      const value = mergeSetting(winner.key, comparableValue(winner), comparableValue(other));
+      if (value === undefined) return null;
+      return { ...winner, value: typeof winner.value === 'string' ? JSON.stringify(value) : value };
+    },
+    withoutKeys: (row) => (holdsPrivateValue(row) ? null : row),
     commit: ({ put, remove }) =>
       deps.datastore.writeRows(
         put,
@@ -643,8 +912,9 @@ function datastoreSection(deps: BackupSectionDeps, categoryId: string): BackupSe
     group: category.group,
     schemaVersion: 1,
     parts: [part],
+    sameSystemOnly: category.sameSystemOnly,
     // These are read by services that keep them in memory from startup.
-    restartAfterRestore: category.id !== 'activity',
+    restartAfterRestore: !READ_AFRESH.has(category.id),
     afterRestore:
       category.id === 'contentFilters'
         ? () => {

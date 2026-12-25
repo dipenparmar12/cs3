@@ -28,12 +28,25 @@
  * `this.providers`.
  */
 import type { DatastoreManager } from '../datastore.ts';
+import { DefaultOffAllowance } from './defaultOffAllowance.ts';
+import { allowedNativeKey, defaultOffPlatform, defaultOffReason } from '../../src/utils/defaultOff.ts';
 import { DisabledSet } from '../util/disabledSet.ts';
 import { serviceOf, servicesOff } from './sharedServices.ts';
-import { getLogger } from '../logging/logger.ts';
+import { scopedLogger } from '../logging/logger.ts';
 import type { SearchResponse, SubtitleFile, TvType } from '../../src/types/api.ts';
 import { InternetArchiveProvider } from './nativeProviders/internetArchive.ts';
 import { IptvOrgProvider } from './nativeProviders/iptvOrg.ts';
+import { RadioBrowserProvider } from './nativeProviders/radioBrowser.ts';
+import {
+  addressEntry,
+  PlaylistProvider,
+  playlistId,
+  playlistName,
+  readPlaylist,
+  StreamAddressProvider,
+  type StoredPlaylist,
+} from './nativeProviders/yourChannels.ts';
+import { isNetworkStream, isStreamAddress } from '../media/networkStream.ts';
 import { PeerTubeProvider } from './nativeProviders/peerTube.ts';
 import {
   StremioAddonProvider,
@@ -52,13 +65,21 @@ import type {
   NativeProvider,
 } from './nativeProviders/types.ts';
 import { parseNativeAddress } from './nativeProviders/types.ts';
+import { LiveLists, type LiveList } from './liveChannels.ts';
+import type { LiveAdded, LivePage, LiveQuery } from '../../src/types/live.ts';
 import { describeError } from '../../src/utils/errors.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
 
-const log = getLogger().child('provider', { component: 'native' });
+const log = scopedLogger('provider', { component: 'native' });
 
 const DISABLED_KEY = 'cs3_disabled_native_providers';
 const ADULT_KEY = 'cs3_adult_content_enabled';
+const LIVE_BETA_KEY = 'live_beta';
+const LIVE_BETA_OFF = 'Live TV & radio is turned off. Turn it on in Settings → General.';
+/** How long channels already here wait for the open list, on its first download only. */
+const FIRST_LIST_WAIT_MS = 2_500;
 const ADDONS_KEY = 'cs3_stremio_addons';
+const PLAYLISTS_KEY = 'cs3_playlists';
 const SERVERS_KEY = 'cs3_media_servers';
 
 /**
@@ -103,11 +124,34 @@ export interface NativeProviderSummary {
 export class NativeProviderRegistry {
   private readonly datastore: DatastoreManager;
   private readonly disabled: DisabledSet;
+  /** PeerTube and the Internet Archive are general video platforms: off until the viewer turns one on (`defaultOff.ts`). */
+  private readonly defaultOffAllowed: DefaultOffAllowance;
   private readonly providers = new Map<string, NativeProvider>();
+  private generation = 0;
+  /** Names of the sources that ship with the app, never of one the viewer added. */
+  private builtInNames: ReadonlySet<string> = new Set();
+  private directory: string | undefined;
+  private readonly addresses = new StreamAddressProvider();
+
+  /** A server with the same name may have been re-added under a different account. */
+  get searchRevision(): string {
+    return `native:${this.generation}`;
+  }
 
   constructor(datastore: DatastoreManager) {
     this.datastore = datastore;
     this.disabled = new DisabledSet(datastore, DISABLED_KEY);
+    this.defaultOffAllowed = new DefaultOffAllowance(datastore);
+    this.rebuild();
+  }
+
+  public isBuiltIn(name: string): boolean {
+    return this.builtInNames.has(name);
+  }
+
+  /** Where providers with a large list keep it between starts. */
+  public setDirectory(directory: string): void {
+    this.directory = directory;
     this.rebuild();
   }
 
@@ -119,13 +163,21 @@ export class NativeProviderRegistry {
    * once at construction would not notice an addon being added until a restart.
    */
   private rebuild(): void {
+    this.generation++;
     this.providers.clear();
     const adultAllowed = () => this.adultAllowed();
 
-    for (const provider of [
+    const builtIn = [
       new InternetArchiveProvider({ adultAllowed }),
       new PeerTubeProvider({ adultAllowed }),
-      new IptvOrgProvider({ adultAllowed }),
+      new IptvOrgProvider({ adultAllowed, directory: this.directory }),
+      new RadioBrowserProvider(),
+      this.addresses,
+    ];
+    this.builtInNames = new Set(builtIn.map((provider) => provider.name));
+    for (const provider of [
+      ...builtIn,
+      ...this.storedPlaylists().map((stored) => new PlaylistProvider(stored, this.directory)),
     ]) {
       this.providers.set(provider.id, provider);
     }
@@ -268,9 +320,46 @@ export class NativeProviderRegistry {
     return record;
   }
 
+  private storedPlaylists(): StoredPlaylist[] {
+    const raw = this.datastore.getObject<StoredPlaylist[]>(PLAYLISTS_KEY, []) ?? [];
+    return Array.isArray(raw) ? raw.filter((p) => p?.localId && p?.name && p?.source) : [];
+  }
+
+  /**
+   * Adds a playlist of channels, or answers with the channel to play when the
+   * address holds only one. `source` is an address, or a file the viewer chose.
+   */
+  public async addLive(source: string): Promise<LiveAdded> {
+    const file = !isStreamAddress(source);
+    const playlist = isNetworkStream(source) ? null : await readPlaylist(source);
+    if (!playlist || playlist.entries.length === 1) {
+      if (!playlist && file) throw new Error('This file does not hold a list of channels.');
+      return { channel: this.addresses.channel(playlist?.entries[0] ?? addressEntry(source)) };
+    }
+
+    const localId = playlistId(source);
+    const existing = this.storedPlaylists();
+    if (existing.some((p) => p.localId === localId)) throw new Error('This playlist has already been added.');
+    // The name is what the rest of the app tells sources apart by.
+    const wanted = playlistName(playlist, source);
+    const taken = new Set([...this.providers.values()].map((p) => p.name));
+    let name = wanted;
+    for (let n = 2; taken.has(name); n++) name = `${wanted} ${n}`;
+
+    this.datastore.setObject(PLAYLISTS_KEY, [...existing, { localId, name, source, addedAt: Date.now() }]);
+    this.rebuild();
+    const added = this.providers.get(localId);
+    if (added instanceof PlaylistProvider) added.keep(playlist);
+    return { playlist: { id: localId, name } };
+  }
+
+  /** Forgets an add-on or a playlist. */
   public removeAddon(localId: string): void {
+    const provider = this.providers.get(localId);
+    if (provider instanceof PlaylistProvider) provider.forget();
     const remaining = this.storedAddons().filter((a) => a.localId !== localId);
     this.datastore.setObject(ADDONS_KEY, remaining);
+    this.datastore.setObject(PLAYLISTS_KEY, this.storedPlaylists().filter((p) => p.localId !== localId));
     // The disabled entry goes with it, or re-adding the same addon later comes
     // back switched off with nothing on screen explaining why.
     this.disabled.set([localId], true);
@@ -335,6 +424,7 @@ export class NativeProviderRegistry {
     const offServices = new Set([...this.switchedOffServices(), ...(this.serviceGate?.() ?? [])]);
     return this.all()
       .filter((p) => !off.has(p.id))
+      .filter((p) => !this.heldOffByDefault(p) && !this.waitsForLive(p))
       .filter((p) => {
         const service = serviceOf(p.name);
         return !service || !offServices.has(service);
@@ -342,6 +432,22 @@ export class NativeProviderRegistry {
       .filter((p) => allowAdult || !p.adult)
       .filter((p) => !p.requiresConfig)
       .map((p) => p.name);
+  }
+
+  /** With Live TV & radio turned off, its sources answer nothing. */
+  private waitsForLive(provider: NativeProvider): boolean {
+    return Boolean(provider.liveKinds) && !this.liveOn();
+  }
+
+  private liveOn(): boolean {
+    return this.datastore.getString(LIVE_BETA_KEY, '', true) !== 'off';
+  }
+
+  /** The viewer's own extensions that carry channels (`cs3/extensionChannels.ts`). */
+  private extensionChannels: () => LiveList[] = () => [];
+
+  public setExtensionChannels(lists: () => LiveList[]): void {
+    this.extensionChannels = lists;
   }
 
   /** The enabled providers themselves, for callers that need to invoke them. */
@@ -363,16 +469,29 @@ export class NativeProviderRegistry {
     return servicesOff(this.all().filter((p) => off.has(p.id)).map((p) => p.name));
   }
 
+  /** Turning a video platform on by hand is the viewer's allowance for it, and sticks. */
   public setEnabled(id: string, enabled: boolean): string[] {
-    if (!this.providers.has(id)) return this.disabled.list();
+    const provider = this.providers.get(id);
+    if (!provider) return this.disabled.list();
+    if (enabled && defaultOffPlatform(provider.name, provider.id)) {
+      this.defaultOffAllowed.set([allowedNativeKey(id)], true);
+    }
     return this.disabled.set([id], enabled);
+  }
+
+  private heldOffByDefault(provider: NativeProvider): boolean {
+    return (
+      defaultOffPlatform(provider.name, provider.id) !== null &&
+      !this.defaultOffAllowed.has(allowedNativeKey(provider.id))
+    );
   }
 
   public summaries(): NativeProviderSummary[] {
     const off = new Set(this.disabled.list());
     const allowAdult = this.adultAllowed();
     return this.all().map((p) => {
-      const enabled = !off.has(p.id);
+      const heldOff = this.heldOffByDefault(p);
+      const enabled = !off.has(p.id) && !heldOff;
       const blockedByAdult = Boolean(p.adult) && !allowAdult;
       return {
         id: p.id,
@@ -382,8 +501,12 @@ export class NativeProviderRegistry {
         adult: Boolean(p.adult),
         requiresConfig: Boolean(p.requiresConfig),
         enabled,
-        effectivelyEnabled: enabled && !blockedByAdult && !p.requiresConfig,
-        unavailableReason: blockedByAdult
+        effectivelyEnabled: enabled && !blockedByAdult && !p.requiresConfig && !this.waitsForLive(p),
+        unavailableReason: heldOff
+          ? defaultOffReason(defaultOffPlatform(p.name, p.id))
+          : this.waitsForLive(p)
+          ? LIVE_BETA_OFF
+          : blockedByAdult
           ? 'Adult content is turned off in Settings.'
           : p.requiresConfig
             ? 'Needs to be set up in Settings before it can answer.'
@@ -430,6 +553,81 @@ export class NativeProviderRegistry {
     return rows;
   }
 
+  private readonly liveLists = new LiveLists();
+
+  /**
+   * A page of the channels or stations of every enabled source that has them.
+   * `region`: the countries to open on, and to put first in a search by name.
+   */
+  public async live(query: LiveQuery, region: string[], signal: AbortSignal): Promise<LivePage> {
+    const text = query.text?.trim() ?? '';
+    // A name is looked for everywhere, unless countries are chosen for the search itself.
+    const asked = { ...query, countries: query.countries ?? (text ? [] : region) };
+    const own = this.enabledProviders().filter((p) => p.liveKinds?.includes(query.kind));
+    const onRegionAlone = !query.countries && region.length > 0 && !text && !query.languages?.length && !query.categories?.length && !query.sources?.length;
+    if (query.kind === 'radio') return this.liveRadio(own, asked, region, onRegionAlone, signal);
+
+    const extensions = this.liveOn() ? this.extensionChannels() : [];
+    const failed: string[] = [];
+    let late = false;
+    // The viewer's own lists first: a channel on two lists is shown from the first.
+    const sources = own.filter((p) => p.channels).sort((a, b) => Number(Boolean(b.yours)) - Number(Boolean(a.yours)));
+    const othersHaveSome = extensions.some((list) => list.rows.length > 0);
+    const lists = await Promise.all(
+      sources.map(async (p): Promise<LiveList[]> => {
+        try {
+          const reading = p.channels!(signal);
+          // The open list's first download takes a while; what is here is not held back for it.
+          const rows = await (othersHaveSome ? Promise.race([reading, sleep(FIRST_LIST_WAIT_MS, null, { ref: false })]) : reading);
+          if (!rows) {
+            late = true;
+            reading.catch(() => undefined);
+            return [];
+          }
+          return [{ id: p.id, name: p.name, origin: p.yours ? 'yours' : 'open', rows, everywhere: p.yours }];
+        } catch (error) {
+          failed.push(p.name);
+          log.warn('live_list_failed', { provider: p.id, error: describeError(error) });
+          return [];
+        }
+      })
+    );
+    const all = [...lists.flat(), ...extensions];
+    if (all.length === 0 && failed.length > 0) throw new Error('The channel list could not be read. Check the connection and try again.');
+
+    let page = this.liveLists.page(all, asked, region);
+    // A region or a saved country without one channel opens the whole list, not an empty screen.
+    if (page.total === 0 && onRegionAlone) {
+      page = this.liveLists.page(all, { ...asked, countries: [] }, region);
+    }
+    let pending = late || extensions.some((list) => list.pending);
+    for (const provider of sources) {
+      if (!provider.withGuide || !page.channels.some((channel) => channel.apiName === provider.name)) continue;
+      const guided = await provider.withGuide(page.channels).catch(() => ({ rows: page.channels, pending: false }));
+      page = { ...page, channels: guided.rows };
+      pending ||= Boolean(guided.pending);
+    }
+    return { ...page, region, pending, failed };
+  }
+
+  private async liveRadio(
+    own: NativeProvider[],
+    query: LiveQuery & { countries: string[] },
+    region: string[],
+    onRegionAlone: boolean,
+    signal: AbortSignal
+  ): Promise<LivePage> {
+    const directories = own.filter((p) => p.live);
+    const directory = directories.find((p) => !query.sources?.length || query.sources.includes(p.id));
+    const nothing = { channels: [], offset: 0, total: 0, revision: 'radio', countries: query.countries, options: { countries: [], languages: [], categories: [], sources: [] } };
+    let page = directory ? await directory.live!(query, signal) : nothing;
+    if (directory && page.total === 0 && onRegionAlone) {
+      page = await directory.live!({ ...query, countries: [] }, signal);
+    }
+    const sources = directories.map((p) => ({ value: p.id, name: p.name, origin: 'open' as const, count: 0 }));
+    return { ...page, options: { ...page.options, sources }, region };
+  }
+
   /**
    * True when this address belongs to an enabled native provider.
    *
@@ -461,9 +659,10 @@ export class NativeProviderRegistry {
     if (!provider) {
       return `"${parsed.providerId}" is not a built-in provider in this version of the app.`;
     }
-    if (this.disabled.has(provider.id)) {
-      return `${provider.name} is switched off. Turn it back on under Extensions → Built-in sources.`;
+    if (this.disabled.has(provider.id) || this.heldOffByDefault(provider)) {
+      return `${provider.name} is switched off. Turn it on under Extensions → Built-in sources.`;
     }
+    if (this.waitsForLive(provider)) return LIVE_BETA_OFF;
     if (provider.adult && !this.adultAllowed()) {
       return `${provider.name} carries adult content, which is turned off in Settings.`;
     }

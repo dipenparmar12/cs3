@@ -3,16 +3,18 @@
  *
  * Collapsed to one line by default — "Installing 2 · 5 waiting" — because the
  * rows themselves already show their own state; the tray exists for the work
- * that is *not* on screen (an Install-all's forty extensions, an update started
- * from another tab) and for the failures, which stay here with a Retry until
- * cleared.
+ * that is *not* on screen (an Install-all's forty extensions) and for the
+ * failures, which stay here with a Retry until cleared. Updates and "Install
+ * everything" are not here: each has its own button in the header.
  */
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, RotateCcw, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Loader2, RotateCcw, X } from 'lucide-react';
 import { ProgressBar } from './primitives';
 import { useExtensionJobs, type ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
-import { plainMessage } from '../../utils/experienceMode';
+import { plainJobFailure } from './jobFailure';
+import { Button } from '../ui';
+import { FloatingTray, type FloatingTrayView } from '../ui/FloatingTray';
 
 const KIND_LABEL: Record<ExtensionJob['kind'], string> = {
   install: 'Install',
@@ -46,7 +48,7 @@ function outcomeText(job: ExtensionJob, technical: boolean): string | undefined 
     if (job.kind === 'update') return 'Updated';
     return job.message;
   }
-  return plainMessage(job.message).summary;
+  return plainJobFailure(job.message);
 }
 
 export const JobRow: React.FC<{
@@ -83,43 +85,48 @@ export const JobRow: React.FC<{
         ) : null}
       </span>
       {job.state === 'queued' ? (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm btn-icon"
-          aria-label={`Cancel ${job.label}`}
-          title="Cancel"
-          onClick={() => onCancel(job.id)}
-        >
-          <X size={12} />
-        </button>
+        <Button variant="ambient" iconOnly icon={X}  size="compact" aria-label={`Cancel ${job.label}`} title="Cancel" onClick={() => onCancel(job.id)} />
       ) : null}
       {job.state === 'failed' || job.state === 'cancelled' ? (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRetry(job.id)}>
-          <RotateCcw size={12} /> Retry
-        </button>
+        <Button size="compact" icon={RotateCcw} onClick={() => onRetry(job.id)}>Retry</Button>
       ) : null}
     </li>
   );
 };
 
-export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) => {
-  const { snapshot, cancel, cancelQueued, retry, clearFinished } = useExtensionJobs();
-  const [open, setOpen] = useState(false);
+const POSITION_KEY = 'cs3.jobsTray.position';
 
-  const jobs = snapshot.jobs.filter(job => !hideUpdates || job.kind !== 'update');
+/**
+ * The extension queue in the shared background-activity window
+ * ({@link FloatingTray}). Collapsed to one line by default; close hides it
+ * until new work starts. A failure always brings it back open, because a
+ * failure is the one outcome that needs a decision.
+ */
+export const JobsTray: React.FC = () => {
+  const { snapshot, cancel, cancelQueued, retry, clearFinished } = useExtensionJobs();
+  const [view, setView] = useState<FloatingTrayView>('collapsed');
+  // Jobs that were already there when the tray was closed stay hidden; anything newer brings it back.
+  const [hiddenBefore, setHiddenBefore] = useState<number | null>(null);
+
+  // Updates and "Install everything" have their own buttons in the header, with everything they do behind them.
+  const jobs = snapshot.jobs.filter((job) => !job.group);
   const queued = jobs.filter(job => job.state === 'queued');
   const running = jobs.filter(job => job.state === 'running').length;
   const failed = jobs.filter(job => job.state === 'failed').length;
   const done = jobs.filter(job => job.state === 'done').length;
   const finished = jobs.length - queued.length - running;
   const busy = queued.length + running > 0;
+  const newest = jobs.reduce((latest, job) => Math.max(latest, job.enqueuedAt), 0);
+  const hidden = hiddenBefore !== null && newest <= hiddenBefore;
 
-  // A failure opens the list: it is the one outcome that needs a decision.
   useEffect(() => {
-    if (failed > 0) setOpen(true);
+    if (failed > 0) {
+      setView('open');
+      setHiddenBefore(null);
+    }
   }, [failed]);
 
-  if (jobs.length === 0) return null;
+  if (jobs.length === 0 || hidden) return null;
 
   // Newest first, with anything still working ahead of what has finished.
   const ordered = [...jobs].sort((a, b) => {
@@ -129,46 +136,47 @@ export const JobsTray: React.FC<{ hideUpdates?: boolean }> = ({ hideUpdates }) =
   });
 
   return (
-    <section className={`ext-jobs${busy ? ' ext-jobs--busy' : ''}`} aria-live="polite">
-      <div className="ext-jobs__head">
-        {busy ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-        <span className="ext-jobs__summary">
-          {summary(queued.length, running, failed, done)}
-        </span>
-        <span className="ext-jobs__hint">Keeps going if you leave this screen</span>
-        <span className="ext-bulk__spacer" />
-        {queued.length > 0 ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void cancelQueued(hideUpdates ? 'other' : undefined)}>
-            Cancel waiting
-          </button>
-        ) : null}
-        {finished > 0 ? (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void clearFinished(hideUpdates ? 'other' : undefined)}>
-            Clear finished
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm btn-icon"
-          aria-expanded={open}
-          aria-label={open ? 'Hide activity' : 'Show activity'}
-          onClick={() => setOpen((value) => !value)}
-        >
-          {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-        </button>
-      </div>
-      {open ? (
-        <ul className="ext-jobs__list">
-          {ordered.map((job) => (
-            <JobRow
-              key={job.id}
-              job={job}
-              onCancel={(id) => void cancel(id)}
-              onRetry={(id) => void retry(id)}
-            />
-          ))}
-        </ul>
-      ) : null}
-    </section>
+    <FloatingTray
+      label="Background activity"
+      summary={summary(queued.length, running, failed, done)}
+      tone={busy ? 'busy' : failed > 0 ? 'failed' : 'done'}
+      count={busy ? running + queued.length : jobs.length}
+      view={view}
+      onViewChange={setView}
+      onClose={() => {
+        setHiddenBefore(newest);
+        setView('collapsed');
+      }}
+      closeTitle={busy ? 'Close. Work keeps going; this comes back when something new starts.' : 'Close'}
+      positionKey={POSITION_KEY}
+      footer={
+        queued.length > 0 || finished > 0 ? (
+          <>
+            <span className="ui-tray__hint">Keeps going if you leave this screen</span>
+            {queued.length > 0 ? (
+              <Button size="compact" onClick={() => void cancelQueued('other')}>
+                Cancel {queued.length} waiting
+              </Button>
+            ) : null}
+            {finished > 0 ? (
+              <Button size="compact" variant="ambient" onClick={() => void clearFinished('other')}>
+                Clear finished
+              </Button>
+            ) : null}
+          </>
+        ) : null
+      }
+    >
+      <ul className="ui-tray__list">
+        {ordered.map((job) => (
+          <JobRow
+            key={job.id}
+            job={job}
+            onCancel={(id) => void cancel(id)}
+            onRetry={(id) => void retry(id)}
+          />
+        ))}
+      </ul>
+    </FloatingTray>
   );
 };

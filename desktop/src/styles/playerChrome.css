@@ -1,0 +1,319 @@
+/* ===========================================================================
+   Player chrome, after the trailer player (TrailerPopup, `.trailer-popup__*`).
+
+   Flat, transparent controls over the picture: no pill backgrounds or borders
+   at rest, a soft white tint and full-white icon on hover, accent colour for
+   "on". Tooltips are the controls' own `title`s, so they appear after the
+   platform's hover delay, as they do in the trailer player.
+
+   Kept in its own file, loaded after `sources.css` and `theme.css`, so the
+   player's layout rules there stay untouched. The player scope is dark in every
+   appearance and style (theme.css §1b), so these values hold for light and
+   dark, Modern and Classic alike. The mini player has its own bar
+   (`.player-mini__*`) and is left as it is.
+   =========================================================================== */
+
+.player:not(.player--mini) {
+  --player-chrome-icon: #e5e7eb;
+  --player-chrome-hover: rgba(255, 255, 255, 0.15);
+  --player-chrome-active: rgba(255, 255, 255, 0.22);
+  --player-chrome-size: 34px;
+  --player-chrome-radius: 6px;
+}
+
+/* --- Bars ---------------------------------------------------------------- */
+
+/* The trailer's top fade: dark behind the title, gone by two thirds down. The
+   docked layout keeps its solid bar, and an embedded mpv window keeps its
+   transparent one (sources.css), both by more specific rules. */
+.player--overlay .player__top {
+  padding: 0.75rem 1.25rem;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 60%, transparent 100%);
+  transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+.player--overlay .player__controls {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent);
+  transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+
+.player:not(.player--mini) .player__buttons { gap: 0.35rem; }
+
+/* Window actions: Minimise, Float and Close, grouped at the top right. */
+.player__window-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+/* --- Icon buttons -------------------------------------------------------- */
+
+.player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(.btn-icon, .icon-button) {
+  width: var(--player-chrome-size);
+  min-width: var(--player-chrome-size);
+  height: var(--player-chrome-size);
+  min-height: var(--player-chrome-size);
+  padding: 0;
+  border: none;
+  border-radius: var(--player-chrome-radius);
+  color: var(--player-chrome-icon);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(.btn-icon, .icon-button):not(.hover-menu__trigger) > svg {
+  width: 18px;
+  height: 18px;
+}
+.player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(.btn-icon, .icon-button):hover:not(:disabled) {
+  background: var(--player-chrome-hover);
+  color: #fff;
+}
+.player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(.btn-icon, .icon-button):active:not(:disabled) {
+  background: var(--player-chrome-active);
+  transform: none;
+}
+.player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(.btn-icon, .icon-button):focus-visible {
+  outline: none;
+  box-shadow: var(--control-focus-ring);
+}
+.player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(.btn-icon, .icon-button):disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+/* "On" (an open panel, the floating window) reads as the accent, as the
+   trailer's subtitle button does. */
+.player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(
+  .btn-icon[aria-pressed='true'], .icon-button.active
+) {
+  color: var(--accent-light, #7cb2ff);
+}
+
+/* Play/pause leads the row; a touch larger so the eye lands on it first. */
+.player:not(.player--mini) .player__buttons > .btn-icon:first-of-type > svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The ±10 numeral on the skip buttons stays, sized to the new icons. */
+.player:not(.player--mini) .player__buttons .icon-button__badge {
+  font-size: 0.5rem;
+  color: inherit;
+}
+
+/* --- Volume and time ----------------------------------------------------- */
+
+.player:not(.player--mini) .player__volume {
+  width: 72px;
+  height: 4px;
+  margin: 0 0.2rem;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+.player:not(.player--mini) .player__time.player__time-toggle {
+  margin-left: 0.35rem;
+  color: var(--player-chrome-icon);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.player:not(.player--mini) .player__time-toggle:hover,
+.player:not(.player--mini) .player__time-toggle:focus-visible {
+  color: #fff;
+  background: var(--player-chrome-hover);
+}
+
+/* --- Tracks and quality, speed, display ---------------------------------
+   The labelled triggers keep their words (the subtitle language, the quality)
+   and lose the boxed look: transparent until pointed at, like the icons. */
+.player:not(.player--mini) .player__buttons .hover-menu__trigger,
+.player:not(.player--mini) .player__media-controls .player__media-control {
+  width: auto;
+  min-width: 0;
+  height: var(--player-chrome-size);
+  min-height: var(--player-chrome-size);
+  padding: 0 0.55rem;
+  border: 1px solid transparent;
+  border-radius: var(--player-chrome-radius);
+  background-color: transparent;
+  color: var(--player-chrome-icon);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.player:not(.player--mini) .player__buttons .hover-menu__trigger .hover-menu__value {
+  color: inherit;
+}
+.player:not(.player--mini) .player__buttons .hover-menu__trigger:hover,
+.player:not(.player--mini) .player__buttons .hover-menu[data-open='true'] .hover-menu__trigger,
+.player:not(.player--mini) .player__media-controls .player__media-control:hover:not(:disabled) {
+  background: var(--player-chrome-hover);
+  border-color: transparent;
+  color: #fff;
+}
+.player:not(.player--mini) .player__buttons .hover-menu__trigger:focus-visible,
+.player:not(.player--mini) .player__media-controls .player__media-control:focus-visible {
+  outline: none;
+  border-color: transparent;
+  box-shadow: var(--control-focus-ring);
+}
+.player:not(.player--mini) .player__media-controls .player__media-control--on,
+.player:not(.player--mini) .player__media-controls .player__media-control--on:hover {
+  color: var(--accent-light, #7cb2ff);
+}
+.player:not(.player--mini) .player__media-controls .player__media-control--off {
+  color: rgba(255, 255, 255, 0.65);
+}
+.player:not(.player--mini) .player__media-status {
+  height: var(--player-chrome-size);
+  border-radius: var(--player-chrome-radius);
+}
+
+/* --- Timeline ------------------------------------------------------------
+   The trailer's bar: 4px, 6px when pointed at, accent fill, a white playhead
+   with a soft shadow. The playhead stays visible at rest (sources.css explains
+   why the player keeps it); it grows on hover instead of appearing. */
+.player:not(.player--mini) .player__seek { height: 16px; }
+.player:not(.player--mini) :is(.player__seek-track, .player__seek-torrent, .player__seek-buffer, .player__seek-played) {
+  height: 4px;
+  border-radius: 2px;
+  transition: height 0.15s ease;
+}
+.player:not(.player--mini) .player__seek-track { background: rgba(255, 255, 255, 0.28); }
+.player:not(.player--mini) .player__seek-played { background: var(--accent-primary); }
+.player:not(.player--mini) .player__seek:hover :is(.player__seek-track, .player__seek-torrent, .player__seek-buffer, .player__seek-played) {
+  height: 6px;
+}
+.player:not(.player--mini) .player__seek-handle {
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease;
+}
+.player:not(.player--mini) .player__seek:hover .player__seek-handle {
+  transform: translateX(-50%) scale(1.2);
+}
+
+/* --- Title ----------------------------------------------------------------
+   The title button keeps its click (open details); it only takes the
+   trailer's quiet hover. */
+.player:not(.player--mini) .player__title-btn {
+  border-radius: var(--player-chrome-radius);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.player:not(.player--mini) .player__title-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* An embedded mpv window draws under the page; the controls keep the solid
+   matte sources.css gives them there, or the icons would sit on bare video. */
+.player.player--overlay:has(.native-stage--embedded) .player__buttons button:not(:hover) {
+  background-color: #0a0d13;
+}
+.player.player--overlay:has(.native-stage--embedded) .player__buttons button:hover:not(:disabled) {
+  background-color: #222833;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player:not(.player--mini) :is(.player__buttons, .player__window-actions) :is(.btn-icon, .icon-button),
+  .player:not(.player--mini) .player__seek-handle,
+  .player:not(.player--mini) :is(.player__seek-track, .player__seek-torrent, .player__seek-buffer, .player__seek-played) {
+    transition: none;
+  }
+}
+
+/* --- The mini player while there is no picture ---------------------------- */
+
+/* Finding, starting, buffering or failed: the poster and one line, in place of
+   the full player's overlays, which stay mounted but have no room here. */
+.player--mini .player__overlay { display: none; }
+
+.player-mini__status {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 38px 1.1rem 1.1rem;
+  background: #0a0d13;
+  overflow: hidden;
+  animation: player-mini-status-in 0.22s ease-out;
+}
+@keyframes player-mini-status-in {
+  from { opacity: 0; }
+}
+
+.player-mini__backdrop {
+  position: absolute;
+  inset: -24px;
+  opacity: 0.32;
+  filter: blur(18px) saturate(0.85);
+  pointer-events: none;
+}
+.player-mini__poster {
+  position: relative;
+  flex: none;
+  height: 100%;
+  max-height: 156px;
+  aspect-ratio: 2 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+:is(.player-mini__backdrop, .player-mini__poster) img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-mini__status-text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.player-mini__status > .player-mini__status-text:only-child {
+  flex: 1;
+  align-items: center;
+  text-align: center;
+}
+.player-mini__state {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #fff;
+}
+.player-mini__state svg { flex: none; color: rgba(255, 255, 255, 0.75); }
+.player-mini__status--error .player-mini__state svg { color: #fbbf24; }
+.player-mini__detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.68);
+}
+.player-mini__status .btn { margin-top: 0.3rem; }
+
+/* Mid-film the picture stays; only a mark over it. */
+.player-mini__pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(10, 13, 19, 0.78);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.player-mini__pill .player-mini__state { font-size: 0.78rem; }
+
+/* Title, Expand and Close stay in reach; there is nothing to seek or pause. */
+.player--mini-waiting .player-mini__top { opacity: 1; }
+.player--mini-waiting :is(.player-mini__bar, .player-mini__progress) { display: none; }

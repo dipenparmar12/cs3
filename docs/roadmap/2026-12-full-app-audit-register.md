@@ -1,5 +1,7 @@
 # Full-app audit register
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `cs3_datastore.json`, `.info.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Audited revision:** `4ffee59`; fixed through `c8e756f` (§6) · **Passes:** 2026-12-05 (desk review), 2026-12-09 (evidence pass, area-by-area sweep, then the fix pass recorded in §6) · **Scope:** the whole desktop app, its Java sidecar, the Android-compatibility layer, extensions, sources, build and docs.
 
 This is the one consolidated audit file asked for by the comprehensive audit PRD (§34). It holds the inventory, coverage register, findings, backlog, fixes, test and performance results, decisions and remaining issues. Status of PRDs stays in [`ROADMAP.md`](./ROADMAP.md); domain rules stay in `AGENTS.md` and `docs/agents/`. Older lists it supersedes or links: [`product-hardening-backlog.md`](./product-hardening-backlog.md) (2026-08), [`../audits/2026-10-14-codebase-audit.md`](../audits/2026-10-14-codebase-audit.md).

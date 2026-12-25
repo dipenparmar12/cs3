@@ -26,7 +26,7 @@ export type PlaybackTerminalState =
   | 'lease-exhausted'
   | 'engine-switch';
 
-export type SelectedPlaybackEngine = 'html5' | 'hlsjs' | 'shaka' | 'mpv';
+export type SelectedPlaybackEngine = 'html5' | 'hlsjs' | 'shaka' | 'mpv' | 'webview2';
 
 export type SubtitlePresentationMode =
   | 'none'
@@ -44,6 +44,7 @@ export type InspectionStrategyType =
   | 'progressive';
 
 export interface PlaybackTelemetryRecord {
+  recovery?: 'download-range' | 'download-transport';
   // ── Identity & provenance ────────────────────────────────
   sessionId: string;
   sourceId: string;
@@ -144,6 +145,7 @@ export function generateCapabilityFingerprint(details: {
  * `engineAttachMs` is the prepare's wall time outside the probe.
  */
 export function sessionTelemetry(input: {
+  recovery?: PlaybackTelemetryRecord['recovery'];
   sessionId: string;
   url: string;
   strategy: PlaybackStrategyType;
@@ -160,6 +162,8 @@ export function sessionTelemetry(input: {
   const engine: SelectedPlaybackEngine =
     input.strategy === 'NATIVE_MPV'
       ? 'mpv'
+      : input.strategy === 'PROTECTED'
+        ? 'webview2'
       : input.strategy === 'HLS_NATIVE'
         ? 'hlsjs'
         : input.strategy === 'DASH_NATIVE'
@@ -168,6 +172,7 @@ export function sessionTelemetry(input: {
   const sourceFingerprint = createHash('sha256').update(input.url).digest('hex').slice(0, 16);
   return {
     sessionId: input.sessionId,
+    ...(input.recovery ? { recovery: input.recovery } : {}),
     sourceId: sourceFingerprint,
     sourceFingerprint,
     timestamp: Date.now(),
