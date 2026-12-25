@@ -56,6 +56,8 @@ import { SourcePanelRow } from './SourcePanelRow';
 
 interface SourcePanelProps extends SourceExpansionProps {
   open: boolean;
+  /** Set while the panel was opened with its key: it then takes the keyboard. */
+  openedByKey?: React.RefObject<boolean>;
   sources: TorrentResult[];
   activeInfoHash?: string;
   /** True while discovery is still running, so the list is known to be partial. */
@@ -94,6 +96,7 @@ interface SourcePanelProps extends SourceExpansionProps {
 
 export const SourcePanel: React.FC<SourcePanelProps> = ({
   open,
+  openedByKey,
   sources,
   activeInfoHash,
   searching,
@@ -291,6 +294,37 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
     [groups, foldState, displayedSources.length, playingOrigin]
   );
 
+  // Opened with its key: start on what is playing, or on the first provider.
+  useEffect(() => {
+    if (!open || !openedByKey?.current) return;
+    const list = scroller.current;
+    const start = list?.querySelector<HTMLElement>('.source-panel__row--current .source-panel__play') ?? list?.querySelector<HTMLElement>('.source-panel__fold');
+    start?.focus({ preventScroll: true });
+    start?.scrollIntoView({ block: start.matches('.source-panel__fold') ? 'nearest' : 'center' });
+  }, [open, openedByKey]);
+
+  /** Arrows move through headers and sources; left and right close and open the provider. */
+  const onListKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const at = (event.target as HTMLElement).closest<HTMLElement>('.source-panel__fold, .source-panel__play');
+    if (!at || !event.key.startsWith('Arrow')) return;
+    event.preventDefault();
+    const header = at.closest('.source-panel__group')?.querySelector<HTMLElement>('.source-panel__fold');
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const opening = event.key === 'ArrowRight';
+      if (header && header.getAttribute('aria-expanded') !== String(opening)) {
+        header.focus({ preventScroll: true });
+        header.click();
+      }
+      return;
+    }
+    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('.source-panel__fold, .source-panel__play:enabled')];
+    const next = stops[stops.indexOf(at) + (event.key === 'ArrowDown' ? 1 : -1)];
+    next?.focus({ preventScroll: true });
+    // Headers stick to the top, so "nearest" could leave a row under one.
+    next?.scrollIntoView({ block: 'nearest' });
+  };
+
   if (!open) return null;
 
   /**
@@ -368,7 +402,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
             heading={mediaContext?.title || 'Sources'}
             compact
           />
-          <Button variant="ambient" iconOnly icon={X} onClick={onClose} title="Close" aria-label="Close source list" />
+          <Button variant="ambient" iconOnly icon={X} onClick={onClose} title="Close (O)" aria-label="Close source list" />
         </div>
       </header>
 
@@ -417,7 +451,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({
         )}
       </div>
 
-      <div className="source-panel__list" ref={scroller}>
+      <div className="source-panel__list" ref={scroller} onKeyDown={onListKey}>
         {showFilterBar && sources.length > 0 && (
           <SourceFilterBar
             sources={sources}
