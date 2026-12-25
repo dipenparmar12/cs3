@@ -1022,16 +1022,6 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .choice-cards--compact .choice-card:last-child { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
 .choice-cards--compact .choice-card__label { font-size: 0.78rem; }
 
-/* Provider chips in the source panel: a thin scrollbar says they scroll, and the
-   mouse wheel moves them sideways (SourcePanel scrollChipsWithWheel). */
-.player-panel__group-chips { scrollbar-width: thin; overscroll-behavior-x: contain; padding-bottom: 3px; }
-.player-panel__group-chips::-webkit-scrollbar { display: block; height: 4px; }
-.player-panel__group-chips::-webkit-scrollbar-thumb { background: var(--control-border-hover); border-radius: 4px; }
-
-/* Source rows: one line of title; the full title and details are on hover. */
-.player-panel__source-head { min-width: 0; }
-.player-panel__source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* Recommended score chips: text must reach 4.5:1 on its tint in both themes.
    The good band used --accent-primary, about 3.4:1 on the dark surface; the
    light accent token clears it on both (dark #6ea8ff ~7:1, light #1d4ed8 ~6:1). */
@@ -1307,9 +1297,6 @@ select.ui-select:disabled { opacity: var(--control-disabled-opacity); cursor: no
 .source-group__head:hover {
   background: linear-gradient(var(--control-ambient-hover), var(--control-ambient-hover)), var(--bg-card);
 }
-.player-panel__scroll { padding-top: 0; }
-.player-panel--sources .source-group__bar { padding: 0.35rem 0 0.2rem; background: #0b0e16; }
-.player-panel--sources .source-group__head:hover { background: #1a2132; }
 /* The report menu sits at the foot of cards and dialogs: open it upward so nothing clips it. */
 
 /* ===========================================================================

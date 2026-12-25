@@ -9,6 +9,7 @@ import {
 import type { TorrentResult } from '../types/torrent';
 import type { PlaybackSnapshot } from '../../electron/playbackSession';
 import type { SourceDiagnosis } from '../types/diagnostics';
+import { FacetMenu } from './FacetMenu';
 import { SourceFilterBar } from './SourceFilterBar';
 import { searchPause, searchProgress } from '../utils/searchPause';
 import { SearchPaused, SourceExpansionMenu, providerCoverage, type SourceExpansionProps } from './SourceExpansionMenu';
@@ -49,7 +50,6 @@ import {
   type SourceGroupFoldState,
 } from './player/sourceGroupFold';
 import { Button } from './ui';
-import { Chip } from './ui';
 import { StaleSourceList } from './StaleSourceList';
 
 export interface SourcePickerData {
@@ -804,22 +804,22 @@ export const SourcePicker: React.FC<SourcePickerProps> = ({
 
             {groups.length > 1 && (
               <nav className="source-picker__groups" aria-label="Jump to a source">
-                <div className="source-picker__group-chips">
-                  {groups.map((group) => (
-                    <Chip key={group.origin} size="compact" className="source-picker__group-chip"
-                      onClick={() => {
-                        updateFoldState((now) => expandOriginFold(now, group.origin));
-                        requestAnimationFrame(() =>
-                          document
-                            .getElementById(`source-group-${originSlug(group.origin)}`)
-                            ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-                        );
-                      }}
-                    >
-                      {group.origin} <span>{group.total}</span>
-                    </Chip>
-                  ))}
-                </div>
+                <FacetMenu
+                  label={`${groups.length} providers`}
+                  title="Go to a provider"
+                  allLabel="Top of the list"
+                  value="all"
+                  options={groups.map((group) => ({ value: group.origin, label: group.origin, count: group.total }))}
+                  onChange={(origin) => {
+                    const target = origin === 'all' ? groups[0].origin : origin;
+                    if (origin !== 'all') updateFoldState((now) => expandOriginFold(now, origin));
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById(`source-group-${originSlug(target)}`)
+                        ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+                    );
+                  }}
+                />
                 <button
                   type="button"
                   className="icon-button source-picker__fold-toggle"

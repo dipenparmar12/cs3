@@ -93,8 +93,11 @@ export const PopoverPortal = React.forwardRef<HTMLDivElement, Props>(function Po
     };
   }, [place, anchor]);
 
+  // Moved to the body, a menu opened over the picture would lose the player's dark palette (theme.css, 1b).
+  const onMedia = Boolean(anchor.current?.closest('.player, .player-panel, .trailer-popup, .detail-hero'));
+
   return createPortal(
-    <div {...rest} ref={setRef} data-popover style={{ ...style, ...box }}>
+    <div {...rest} ref={setRef} data-popover data-on-media={onMedia || undefined} style={{ ...style, ...box }}>
       {children}
     </div>,
     anchor.current?.ownerDocument.body ?? document.body

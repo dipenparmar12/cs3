@@ -190,7 +190,6 @@
   cursor: pointer;
 }
 .source-picker__progress-stop:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.13); }
-/* See `.player-panel__search-note` — same explanation, the detail page's copy. */
 .source-picker__progress-note {
   display: flex;
   align-items: flex-start;
@@ -2676,61 +2675,6 @@
   where "the link expired, go and get another" is expressed and it has to be
   findable by someone who does not already know the app.
 */
-.player-panel__search-state {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.55rem 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-.player-panel__search-line {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-.player-panel__search-line strong {
-  margin-left: auto;
-  font-size: 0.75rem;
-  color: var(--text-primary, #fff);
-}
-.player-panel__search-track {
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.1);
-  overflow: hidden;
-}
-.player-panel__search-fill {
-  height: 100%;
-  background: var(--accent-primary, #3b82f6);
-  transition: width 0.25s ease;
-}
-.player-panel__search-action {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  width: 100%;
-  padding: 0.42rem 0.65rem;
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: var(--text-main, #e5e7eb);
-  background: var(--surface-subtle, rgba(255, 255, 255, 0.03));
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.07));
-  border-radius: var(--control-radius-compact, 6px);
-  cursor: pointer;
-  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
-}
-.player-panel__search-action:hover {
-  background: var(--control-ambient-hover, rgba(255, 255, 255, 0.08));
-  border-color: var(--border-default, #262d3d);
-}
-.player-panel__search-action .muted {
-  margin-left: auto;
-  font-weight: 400;
-  font-size: 0.7rem;
-  color: var(--text-muted);
-}
 
 /*
  * Why the list is showing providers the viewer never searched.
@@ -2739,16 +2683,6 @@
  * it explains, it does not warn. Nothing has gone wrong — the app took the
  * step the viewer would otherwise have had to take themselves.
  */
-.player-panel__search-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.4rem;
-  padding: 0.35rem 0.1rem;
-  font-size: 0.72rem;
-  line-height: 1.35;
-  color: var(--text-muted);
-}
-.player-panel__search-note svg { flex: none; margin-top: 0.15rem; }
 
 .player-panel__tags {
   display: flex;
@@ -3436,82 +3370,7 @@
   color: var(--status-warning, #fbbf24);
 }
 .player-panel__empty { margin: 0; font-size: 0.78rem; color: var(--text-muted); }
-
-.player-panel__sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
-.player-panel__sources > li { position: relative; }
-
-.player-panel__source {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.player-panel__source:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
-.player-panel__source:disabled { cursor: default; opacity: 0.75; }
-.player-panel__source--current { background: rgba(255, 255, 255, 0.1); border-color: var(--accent-primary); }
-
-.player-panel__source-text { min-width: 0; flex: 1; }
-.player-panel__source-text strong {
-  display: block;
-  font-size: 0.76rem;
-  line-height: 1.35;
-  /* Release names are long and the useful part is the front of the string. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.player-panel__source-text > span {
-  display: block;
-  margin-top: 0.15rem;
-  font-size: 0.69rem;
-  color: var(--accent-light);
-}
-.player-panel__source-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin-top: 0.2rem;
-  font-size: 0.69rem;
-  color: var(--text-muted);
-  min-width: 0;
-}
-.player-panel__source-facts span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.player-panel__source-facts span svg { flex-shrink: 0; }
 .player-panel__now { display: inline-flex; align-items: center; gap: 0.2rem; }
-
-.player-panel__source-download {
-  position: absolute;
-  right: 0.5rem;
-  bottom: 0.5rem;
-  padding: 0.12rem 0.4rem;
-  font-size: 0.64rem;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(0, 0, 0, 0.45);
-  color: var(--text-muted);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-.player-panel__sources > li:hover .player-panel__source-download,
-.player-panel__sources > li:focus-within .player-panel__source-download { opacity: 1; }
-.player-panel__source-download:hover { color: #fff; border-color: var(--accent-primary); }
 
 /* --- Resolve overlay: the wait between pressing play and the picture ---- */
 
@@ -4233,97 +4092,6 @@
   text-align: center;
 }
 
-/* --- Source panel: pinned header + group jump bar, independent scroll ---- */
-
-.player-panel--sources {
-  padding: 0;
-  gap: 0;
-  overflow: hidden;
-}
-.player-panel__head--sticky {
-  flex: 0 0 auto;
-  padding: 0.95rem 1.15rem 0.65rem;
-  background: rgba(9, 11, 18, 0.98);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-/* Compact pinned bar: jump to playing, jump to any source group, expand/collapse all. */
-.player-panel__group-bar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 1.15rem;
-  background: rgba(11, 14, 22, 0.98);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  min-width: 0;
-}
-.player-panel__jump-playing {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.24rem 0.58rem;
-  border-radius: 999px;
-  border: 1px solid rgba(59, 130, 246, 0.45);
-  background: rgba(59, 130, 246, 0.16);
-  color: var(--accent-light, #93c5fd);
-  font-size: 0.72rem;
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
-}
-.player-panel__jump-playing:hover {
-  background: rgba(59, 130, 246, 0.26);
-  border-color: rgba(59, 130, 246, 0.7);
-}
-.player-panel__group-chips {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.player-panel__group-chips::-webkit-scrollbar { display: none; }
-.player-panel__group-chip {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  padding: 0.22rem 0.55rem;
-  font-size: 0.72rem;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.player-panel__group-chip--playing {
-  border-color: rgba(59, 130, 246, 0.45);
-  background: rgba(59, 130, 246, 0.1);
-  color: var(--text-main);
-}
-.player-panel__group-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-primary, #3b82f6);
-  flex-shrink: 0;
-}
-.player-panel__fold-toggle {
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--control-radius-compact, 6px);
-  color: var(--text-muted);
-}
-.player-panel__fold-toggle:hover {
-  color: var(--text-main);
-}
-
 .search-paused {
   display: flex;
   align-items: center;
@@ -4339,251 +4107,11 @@
   padding: 0.6rem 1.25rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
-.player-panel__search-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
-.player-panel__search-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  height: 26px;
-  padding: 0 0.55rem;
-  border-radius: var(--control-radius-compact, 6px);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-main);
-  font-size: 0.74rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
-}
-.player-panel__search-pill:hover {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: var(--border-default, #262d3d);
-}
-.player-panel__search-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-left: auto;
-  font-size: 0.7rem;
-  color: var(--text-muted);
-}
-
-.player-panel__scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.55rem 0.9rem 1rem;
-}
-
-.player-panel__group-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-.player-panel--sources .source-group {
-  margin-bottom: 0;
-  scroll-margin-top: 0.25rem;
-}
-.player-panel--sources .source-group__bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-.player-panel--sources .source-group__head {
-  padding: 0.36rem 0.55rem;
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.07));
-  background: #141926;
-  font-size: 0.76rem;
-  transition: background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
-}
-.player-panel--sources .source-group__head:hover {
-  background: #1a2132;
-  border-color: var(--border-default, #262d3d);
-}
-.player-panel--sources .source-group__head--playing {
-  border-color: rgba(59, 130, 246, 0.38);
-  background: #141d31;
-}
 .source-group__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.player-panel--sources .source-group > .player-panel__sources {
-  margin-top: 0.25rem;
-  padding-left: 0.3rem;
-  border-left: 2px solid rgba(255, 255, 255, 0.06);
-}
-.player-panel--sources .source-group--playing > .player-panel__sources {
-  border-left-color: rgba(59, 130, 246, 0.32);
-}
-
-.player-panel__source-row {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.36rem 0.45rem;
-  border-radius: var(--control-radius-compact, 6px);
-  border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.025);
-  min-width: 0;
-  overflow: hidden;
-  transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease),
-    border-color var(--duration-fast, 120ms) var(--ease-standard, ease);
-}
-.player-panel__source-row:hover {
-  background: rgba(255, 255, 255, 0.065);
-  border-color: var(--border-subtle, rgba(255, 255, 255, 0.08));
-}
-.player-panel__source-row--current {
-  background: var(--control-selected-bg, rgba(59, 130, 246, 0.16));
-  border-color: rgba(59, 130, 246, 0.42);
-}
-
-/* Play: quiet at rest so rows don't compete; prominent on the active source or row hover. */
-.player-panel__source-play {
-  flex: 0 0 auto;
-  align-self: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-main);
-  cursor: pointer;
-  transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease),
-    border-color var(--duration-fast, 120ms) var(--ease-standard, ease);
-}
-.player-panel__source-row--current .player-panel__source-play,
-.player-panel__source-row:hover .player-panel__source-play:not(:disabled),
-.player-panel__source-play:focus-visible {
-  background: var(--accent-primary);
-  border-color: transparent;
-  color: #fff;
-}
-.player-panel__source-play:disabled { opacity: 0.6; cursor: default; }
-
-.player-panel__source-body {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 0.12rem;
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.player-panel__source-body:disabled { cursor: default; }
-.player-panel__source-head {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  min-width: 0;
-}
-.player-panel__source-head strong {
-  font-size: 0.77rem;
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--text-main);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 1;
-}
-.player-panel__source-row--current .player-panel__source-head strong {
-  font-weight: 600;
-}
-.player-panel__source-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 0.69rem;
-  line-height: 1.2;
-  color: var(--text-muted);
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.player-panel__source-meta > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.18rem;
-  flex-shrink: 0;
-}
-.player-panel__source-meta > .player-panel__source-desc {
-  display: block;
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.player-panel__source-highlight {
-  color: var(--accent-light, #60a5fa);
-}
-.player-panel__source-chain {
-  opacity: 0.75;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 120px;
-}
-
-.player-panel__source-actions {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  opacity: 0;
-  transition: opacity var(--duration-fast, 120ms) ease;
-}
-.player-panel__source-row:hover .player-panel__source-actions,
-.player-panel__source-row:focus-within .player-panel__source-actions {
-  opacity: 1;
-}
-
-/* Download & link: quiet secondary actions revealed on engagement. */
-.player-panel__source-download,
-.player-panel__source-link {
-  position: static;
-  flex: 0 0 auto;
-  align-self: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border-radius: var(--control-radius-compact, 6px);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background-color var(--duration-fast, 120ms) ease, color var(--duration-fast, 120ms) ease;
-}
-.player-panel__source-download:hover,
-.player-panel__source-link:hover {
-  color: var(--text-main);
-  background: var(--control-ambient-hover, rgba(255, 255, 255, 0.08));
-}
-@media (hover: none) {
-  .player-panel__source-actions { opacity: 1; }
 }
 
 /* --- First-run setup strip ----------------------------------------------- */
@@ -5446,6 +4974,7 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.03);
   color: var(--text-muted);
+  font-family: inherit;
   font-size: 0.72rem;
   cursor: pointer;
   white-space: nowrap;
@@ -5509,6 +5038,7 @@
   background: none;
   outline: none;
   color: var(--text-main);
+  font-family: inherit;
   font-size: 0.74rem;
 }
 
@@ -5522,6 +5052,7 @@
   background: none;
   border-radius: var(--radius-sm);
   color: var(--text-main);
+  font-family: inherit;
   font-size: 0.75rem;
   text-align: left;
   cursor: pointer;
@@ -7019,6 +6550,7 @@
   background: none;
   outline: none;
   color: var(--text-main);
+  font-family: inherit;
   font-size: 0.74rem;
 }
 
@@ -8603,8 +8135,6 @@
 .source-export__more { border-radius: 0 6px 6px 0; padding-inline: 0.3rem; }
 .source-export__main:hover,
 .source-export__more:hover { background: rgba(255, 255, 255, 0.12); color: var(--text-main); }
-.source-export__main--compact span { display: none; }
-@media (min-width: 480px) { .source-export__main--compact span { display: inline; } }
 
 .source-export__menu {
   position: absolute;
@@ -8641,41 +8171,6 @@
    `indexerName` beside the seeders is the *extractor* for an extension link —
    a file host the provider picked. This is the chain that names something the
    user can actually act on: the repository, the extension, the provider. */
-.player-panel__source-origin {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-top: 0.1rem;
-  font-size: 0.69rem;
-  color: var(--text-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.player-panel__source-origin svg { flex-shrink: 0; }
-.player-panel__source-origin span { overflow: hidden; text-overflow: ellipsis; }
-
-.player-panel__source-link {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  align-self: center;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-radius: var(--control-radius-compact, 6px);
-  opacity: 0.35;
-  transition: opacity var(--duration-fast, 120ms) ease, background-color var(--duration-fast, 120ms) ease, color var(--duration-fast, 120ms) ease;
-}
-.player-panel__source-row:hover .player-panel__source-link,
-.player-panel__source-row:focus-within .player-panel__source-link,
-.player-panel__source-link:focus-visible { opacity: 1; }
-.player-panel__source-link:hover { background: var(--control-ambient-hover, rgba(255, 255, 255, 0.08)); color: var(--text-main); }
 
 .source-picker__toolbar-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 
@@ -14245,9 +13740,6 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .source-outcome--failed { color: #fbbf24; }
 /* Why a source was left (sourceVerdict.ts), under its description. */
 .source-outcome-label { color: #fbbf24; font-size: 0.75rem; }
-.player-panel__source-row--failed .player-panel__source-body { opacity: 0.72; }
-.player-panel__source-row--failed:hover .player-panel__source-body,
-.player-panel__source-row--failed:focus-within .player-panel__source-body { opacity: 1; }
 
 /* --- trailer, minimised ---------------------------------------------------
    A corner card that keeps playing while the rest of the app is used. The
@@ -14424,7 +13916,7 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
 .episode-picker__status--missing { color: var(--status-error); background: var(--status-error-bg); }
 .episode-picker__status--paused { color: var(--status-warning); background: var(--status-warning-bg); }
 .episode-picker__more { display: flex; justify-content: center; padding: 0.4rem 0; }
-/* Source picker: one foldable section per provider, with single-line jump chips. */
+/* Source picker: one foldable section per provider, with a menu that goes to one. */
 .source-picker__groups {
   display: flex;
   align-items: center;
@@ -14432,18 +13924,6 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   padding: 0.4rem 0.9rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
-.source-picker__group-chips {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.source-picker__group-chips::-webkit-scrollbar { display: none; }
-.source-picker__group-chip { cursor: pointer; flex-shrink: 0; white-space: nowrap; }
-.source-picker__group-chip span { margin-left: 0.25rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .source-picker__fold-toggle { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; }
 .source-picker__more { margin: 0.35rem 0 0.25rem 2.4rem; }
 .source-group { margin-bottom: 0.5rem; }

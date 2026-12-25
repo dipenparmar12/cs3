@@ -29,6 +29,8 @@ export function foldNewGroups(
  */
 export interface SourceGroupFoldState {
   defaultCollapsed: boolean;
+  /** "Expand all" was pressed: a long list is not folded by itself. */
+  defaultExpanded?: boolean;
   collapsed: string[];
   expanded: string[];
 }
@@ -106,6 +108,7 @@ export function isOriginCollapsed(
   if (state.collapsed.includes(origin)) return true;
   if (state.expanded.includes(origin)) return false;
   if (state.defaultCollapsed) return true;
+  if (state.defaultExpanded) return false;
   return totalRows > 30 && index > 0 && origin !== playingOrigin;
 }
 
@@ -116,13 +119,13 @@ export function toggleOriginFold(
 ): SourceGroupFoldState {
   if (currentlyCollapsed) {
     return {
-      defaultCollapsed: state.defaultCollapsed,
+      ...state,
       collapsed: state.collapsed.filter((o) => o !== origin),
       expanded: state.expanded.includes(origin) ? state.expanded : [...state.expanded, origin],
     };
   }
   return {
-    defaultCollapsed: state.defaultCollapsed,
+    ...state,
     collapsed: state.collapsed.includes(origin) ? state.collapsed : [...state.collapsed, origin],
     expanded: state.expanded.filter((o) => o !== origin),
   };
@@ -132,11 +135,10 @@ export function expandOriginFold(
   state: SourceGroupFoldState,
   origin: string
 ): SourceGroupFoldState {
-  if (!state.collapsed.includes(origin) && (!state.defaultCollapsed || state.expanded.includes(origin))) {
-    return state;
-  }
+  // "Not folded by the viewer" is not "open": a long list folds groups by itself.
+  if (!state.collapsed.includes(origin) && (state.defaultExpanded || state.expanded.includes(origin))) return state;
   return {
-    defaultCollapsed: state.defaultCollapsed,
+    ...state,
     collapsed: state.collapsed.filter((o) => o !== origin),
     expanded: state.expanded.includes(origin) ? state.expanded : [...state.expanded, origin],
   };
@@ -147,14 +149,16 @@ export function collapseAllOrigins(): SourceGroupFoldState {
 }
 
 export function expandAllOrigins(): SourceGroupFoldState {
-  return { defaultCollapsed: false, collapsed: [], expanded: [] };
+  return { defaultCollapsed: false, defaultExpanded: true, collapsed: [], expanded: [] };
 }
 
 /**
  * A picker that opens with every provider folded tells a first-time viewer
- * nothing. "Collapse all" is a choice for the list in front of you, so it does
- * not survive the panel closing; folds picked one by one still do.
+ * nothing. "Collapse all" and "Expand all" are choices for the list in front of
+ * you, so they do not survive the panel closing; folds picked one by one still do.
  */
 export function foldStateOnOpen(state: SourceGroupFoldState): SourceGroupFoldState {
-  return state.defaultCollapsed ? { ...state, defaultCollapsed: false } : state;
+  return state.defaultCollapsed || state.defaultExpanded
+    ? { defaultCollapsed: false, collapsed: state.collapsed, expanded: state.expanded }
+    : state;
 }

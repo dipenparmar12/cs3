@@ -5,6 +5,7 @@ import {
   expandAllOrigins,
   expandOriginFold,
   foldNewGroups,
+  foldStateOnOpen,
   isOriginCollapsed,
   loadFoldState,
   saveFoldState,
@@ -53,6 +54,12 @@ state = expandAllOrigins();
 assert.equal(isOriginCollapsed(state, 'MovieBox', 0, 10, undefined), false);
 assert.equal(isOriginCollapsed(state, 'Torrentio', 1, 10, undefined), false);
 
+// It holds for a long list too, which folds by itself until then; one group can still be folded.
+assert.equal(isOriginCollapsed(DEFAULT_FOLD_STATE, 'Torrentio', 1, 200, undefined), true);
+assert.equal(isOriginCollapsed(state, 'Torrentio', 1, 200, undefined), false);
+assert.equal(isOriginCollapsed(toggleOriginFold(state, 'Torrentio', false), 'Torrentio', 1, 200, undefined), true);
+assert.equal(isOriginCollapsed(foldStateOnOpen(state), 'Torrentio', 1, 200, undefined), true);
+
 // Collapsing one group in default-open mode persists across reload.
 state = toggleOriginFold(DEFAULT_FOLD_STATE, 'Torrentio', false);
 saveFoldState(state, store);
@@ -64,6 +71,11 @@ assert.equal(isOriginCollapsed(reloaded, 'MovieBox', 1, 10, undefined), false);
 state = expandOriginFold(collapseAllOrigins(), 'Torrentio');
 assert.equal(isOriginCollapsed(state, 'Torrentio', 1, 10, undefined), false);
 assert.equal(isOriginCollapsed(state, 'MovieBox', 0, 10, undefined), true);
+
+// Also where the list folded it by itself.
+state = expandOriginFold(DEFAULT_FOLD_STATE, 'Torrentio');
+assert.equal(isOriginCollapsed(state, 'Torrentio', 3, 200, undefined), false);
+assert.equal(expandOriginFold(state, 'Torrentio'), state);
 
 console.log('sourceGroupFold: ok');
 
