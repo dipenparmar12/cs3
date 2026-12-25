@@ -29,6 +29,7 @@ test('progress is against the links it is after', () => {
   assert.deepEqual(at({ found: 130, target: 100 }).count, '130 links', 'still going: none in the right quality yet');
   assert.equal(at({ found: 112, target: 100, finishing: 3 }).label, 'Enough links. Waiting for 3 more providers');
   assert.equal(at({ found: 112, target: 100, finishing: 1 }).label, 'Enough links. Waiting for one more provider');
+  assert.equal(at({ found: 112, target: 100, finishing: 11 }).label, 'Enough links. Waiting for 11 more providers');
   assert.equal(at({ found: 5, target: 100 }, 200, 400).percent, 50, 'few links: how far through the providers');
 });
 

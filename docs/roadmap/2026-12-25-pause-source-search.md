@@ -35,7 +35,7 @@ Who starts this search, and what each does now:
 3. **Poor links do not end the search early.** With fewer than 5 in the preferred quality it goes on to 150. With fewer than 5 of the right title and language it goes on to 300, where it stops whatever they are. (100 and 150 are dpn's numbers; 300 is three times the setting and is only a stop for a title whose links cannot be judged.)
 4. **The first group is always asked** (the opened provider, up to three that showed the title, three others), so one provider with 120 links cannot be the whole answer.
 5. **Who is asked first is unchanged:** the mix in Settings → Sources → How to search (reliable, random, fits, worked lately, new), pinned first.
-6. **At the pause nobody new is asked.** Providers already asked get 8 s to finish and their links are kept. One still silent is let go and counts as not asked, so Resume asks it again.
+6. **At the pause nobody new is asked.** Providers already asked get 8 s to finish and their links are kept, unless the list is already half as long again as the number. One still silent is let go and counts as not asked, so Resume asks it again.
 7. **Resume goes on, never starts again.** Only providers not asked yet, until another 100 *new* links or everybody has answered. The list keeps its order and new links are added below it.
 8. **Stop and the pause during playback use the same line and the same Resume.**
 9. **Failover resumes by itself** when every link so far has failed.
@@ -74,4 +74,20 @@ Who starts this search, and what each does now:
 
 ## 7. Results
 
-(filled in below as it is measured)
+Simulated: the app's own search over 400 providers, 3 in 10 with the title and 1 to 4 links each, 15 asked at once, 1 in 20 hanging for 15 s; five titles, median (`node --experimental-strip-types ../tools/e2e/source-pause.mjs` in `desktop/`; `--never` is the old behaviour).
+
+| | Before | Now |
+|---|---|---|
+| Providers asked | 399 | 159 |
+| Requests to sites | 504 | 202 |
+| Links listed | 275 | 119 |
+| First link | 6.2 s | 6.2 s |
+| Search over after | 104 s | 45 s |
+
+In the real app (Linux, Xvfb; the extension runtime replaced by a stand-in with 400 providers): the title page's list paused at 116 links with 128 of 400 asked, Resume added 115 new ones and asked nobody twice, the player's panel paused, resumed and stopped, and with every link answering 404 the player kept going through the providers by itself.
+
+Automatic: `electron/pauseSourceSearch.test.mts` (13, the app's own search and session; 8 fail with the pause switched off), `cs3/enoughLinks.test.mts` (6), `src/utils/searchPause.test.mts` (4), and the quick suites.
+
+Not tested: Windows, real provider sites (blocked in the cloud), real torrent indexes beside a pause, series and season downloads in the running app.
+
+Known: torrent indexes stopped by **Stop** before they answered are not asked again by Resume; Refresh does that.

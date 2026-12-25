@@ -49,7 +49,7 @@ export function searchProgress({ searched, total, found, goal }: {
   const more = goal.more ? 'new link' : 'link';
   if (goal.finishing !== undefined) {
     return {
-      label: goal.finishing > 0 ? `Enough links. Waiting for ${some(goal.finishing, 'more provider').replace('1 more', 'one more')}` : 'Enough links',
+      label: goal.finishing > 0 ? `Enough links. Waiting for ${goal.finishing === 1 ? 'one more provider' : `${goal.finishing} more providers`}` : 'Enough links',
       count: some(goal.found, more),
       percent: 100,
     };
