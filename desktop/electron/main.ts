@@ -5549,7 +5549,8 @@ ipcMain.handle('mpv:status', async () => ({ ok: true, status: await mpvEngine.st
 
 ipcMain.handle('mpv:setViewport', (event, sessionId: string, bounds: MpvViewport | null) => {
   if (!mpvSurface || !sessionId || sessionId !== surfaceSession || event.sender !== mainWindow?.webContents) return false;
-  mpvSurface.layout(bounds);
+  if (!bounds && protectedEngine.isRunning()) mpvSurface.standby();
+  else mpvSurface.layout(bounds);
   if (!bounds) stopSurfacePointer();
   else if (!surfacePointer) watchSurfacePointer();
   return true;
@@ -5585,6 +5586,7 @@ ipcMain.handle('mpv:open', async (event, request: MpvOpenRequest) => {
     : undefined;
   if (request.protection) {
     await mpvEngine.stop();
+    if (handle && revision === surfaceRevision) mpvSurface?.standby();
     const opened = await protectedEngine.open({ ...request, ...request.protection }, handle);
     if (revision === surfaceRevision && opened.embedded) surfaceSession = opened.sessionId;
     return opened;
