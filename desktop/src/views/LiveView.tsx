@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, ListPlus, Plus, Puzzle } from 'lucide-react';
 import { Button, Chip, Menu } from '../components/ui';
+import { ClearRowActions } from '../components/ClearRowActions';
 import { HorizontalRail } from '../components/ui/HorizontalRail';
 import { AddLiveDialog } from '../components/live/AddLiveDialog';
 import { ChannelCard, ChannelPlace } from '../components/live/ChannelCard';
@@ -19,6 +20,7 @@ import { useAfter } from '../utils/useAfter';
 import { useSessionState } from '../utils/useSessionState';
 import './live.css';
 
+/** Cards on the Recent row. */
 const RECENT = 20;
 /** Up to here a list ends within a screen, and the next one can follow it. Also the places drawn before the first answer. */
 const FEW = 24;
@@ -76,26 +78,35 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const readRecent = useCallback(async () => {
+    const played = await window.cloudstream?.getRecentChannels?.(RECENT);
+    if (!played?.ok) return;
+    setRecent(
+      played.events.map((event) => ({
+        name: event.title,
+        url: event.mediaUrl,
+        apiName: event.source?.providerName ?? '',
+        type: 'Live',
+        posterUrl: event.posterUrl,
+        country: '',
+        language: '',
+        categories: [],
+      }))
+    );
+  }, []);
   useEffect(() => {
-    if (watching) return;
-    void window.cloudstream?.listHistory?.({ type: 'live', limit: 100 }).then((history) => {
-      const seen = new Map<string, LiveChannel>();
-      for (const event of history?.items ?? []) {
-        if (!event.mediaUrl || seen.has(event.mediaUrl)) continue;
-        seen.set(event.mediaUrl, {
-          name: event.title,
-          url: event.mediaUrl,
-          apiName: event.source?.providerName ?? '',
-          type: 'Live',
-          posterUrl: event.posterUrl,
-          country: '',
-          language: '',
-          categories: [],
-        });
-      }
-      setRecent([...seen.values()].slice(0, RECENT));
-    });
-  }, [watching]);
+    if (!watching) void readRecent();
+  }, [watching, readRecent]);
+
+  /** The place on the Recent row whose card was just removed: the focus goes to the one that takes it. */
+  const emptied = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (emptied.current === null) return;
+    const left = screen.current?.querySelectorAll<HTMLElement>('.live-recent .channel-card__remove') ?? [];
+    const next = left[Math.min(emptied.current, left.length - 1)] ?? screen.current?.querySelector<HTMLElement>('.live-filters button');
+    emptied.current = null;
+    next?.focus({ preventScroll: true });
+  }, [recent]);
 
   const query = useMemo(() => saved && queryOf(text, saved, passing), [text, saved, passing]);
   const kinds = kindsOf(scope);
@@ -158,14 +169,37 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
   const browsing = !searching && passing.categories.length + passing.sources.length === 0;
   const platforms = (tv.results?.about.options.sources ?? []).filter(({ origin, count }) => origin === 'extension' && count > 0);
 
-  const shelf = (title: string, channels: LiveChannel[]) => {
-    const ours = channels.filter((channel) => kinds.includes(isRadioAddress(channel.url) ? 'radio' : 'tv'));
+  // Read again rather than cut here: the one after the last shown moves up.
+  const removeRecent = async (channel: LiveChannel, place: number) => {
+    await window.cloudstream?.dismissRecentChannel?.(channel.url);
+    emptied.current = place;
+    await readRecent();
+  };
+  const clearRecent = async () => {
+    await window.cloudstream?.clearRecentChannels?.(kinds);
+    emptied.current = 0;
+    await readRecent();
+  };
+
+  const inScope = (channels: LiveChannel[]) => channels.filter((channel) => kinds.includes(isRadioAddress(channel.url) ? 'radio' : 'tv'));
+  const shelf = (title: string, ours: LiveChannel[], removable?: boolean) => {
+    const heading = <h3 className="channel-shelf__title">{title}</h3>;
     return (
       ours.length > 0 && (
-        <section>
-          <h3 className="channel-shelf__title">{title}</h3>
+        <section className={removable ? 'live-recent' : undefined}>
+          {removable ? (
+            <div className="live-recent__head">
+              {heading}
+              <ClearRowActions
+                row={title}
+                kept="They stay in History"
+                question={`Clear the row? ${scope === 'radio' ? 'Stations' : 'Channels'} stay in History, and playing one brings it back.`}
+                onClear={clearRecent}
+              />
+            </div>
+          ) : heading}
           <HorizontalRail label={title} trackClassName="channel-rail" itemCount={ours.length}>
-            {ours.map((channel) => (
+            {ours.map((channel, place) => (
               <ChannelCard
                 key={channel.url}
                 channel={channel}
@@ -174,6 +208,7 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
                 favourite={isFavourite(channel)}
                 onPlay={() => onPlay(channel, ours)}
                 onToggleFavourite={() => toggleFavourite(channel)}
+                onRemove={removable ? () => void removeRecent(channel, place) : undefined}
               />
             ))}
           </HorizontalRail>
@@ -247,8 +282,8 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, onPlay, onOpenExte
           </HorizontalRail>
         </section>
       )}
-      {browsing && shelf('Favourites', favourites)}
-      {browsing && shelf('Recent', recent)}
+      {browsing && shelf('Favourites', inScope(favourites))}
+      {browsing && shelf('Recent', inScope(recent).slice(0, RECENT), true)}
 
       <p className="sr-only" role="status">{settled && !nothing ? kinds.map((kind) => lists[kind].results && counted(lists[kind].results.total, NOUN[kind])).filter(Boolean).join(', ') : ''}</p>
 

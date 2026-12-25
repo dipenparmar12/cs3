@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `13:17` **feat(live)** : the **Recent** row of Live TV & radio can be emptied: ✕ on a card takes that channel off it, **⋯ → Clear the row** takes all of them. History keeps every event, and playing a channel again brings it back, as on Continue watching. One channel played over and over no longer pushes the others off the row.
 - `12:32` **fix(release)** : the package check accepts .NET code made for any CPU. It took the WebView2 library of the protected player for a 32-bit file and would have stopped every Windows release.
 - `12:24` **fix(player)** : a torrent whose peers are slow to send the first piece is waited for instead of being skipped as "could not be reached" after about 30 seconds (from `claude/refine`, August).
 - `12:24` **fix(player)** : an episode whose link is cut halfway in mpv no longer jumps to the next one (from `dev/feature-2`, August).

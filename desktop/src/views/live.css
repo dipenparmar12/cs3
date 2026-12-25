@@ -5,6 +5,9 @@
 .live-filters { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .live-filters__reading { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--text-subtle); }
 
+.live-recent__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; min-height: 28px; margin-bottom: 0.35rem; }
+.live-recent__head .channel-shelf__title { margin: 0; }
+
 .live-platforms { display: flex; gap: 0.4rem; padding: 2px; overflow-x: auto; scrollbar-width: none; }
 .live-platforms > * { flex: none; }
 
@@ -53,14 +56,19 @@
 }
 .channel-card--place .channel-card__detail { width: 55%; border-width: 4px 0; }
 
-.channel-card__heart {
+/* The heart is on the right of every card; removing is kept away from it. */
+.channel-card__heart,
+.channel-card__remove {
   position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 30px; height: 30px;
   border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; opacity: 0; cursor: pointer;
 }
+.channel-card__remove { right: auto; left: 6px; }
 .channel-card:hover .channel-card__heart,
-.channel-card__heart:focus-visible,
 .channel-card:focus-within .channel-card__heart,
-.channel-card__heart--on { opacity: 1; }
-@media (hover: none) { .channel-card__heart { opacity: 1; } }
+.channel-card__heart--on,
+.channel-card:hover .channel-card__remove,
+.channel-card:focus-within .channel-card__remove { opacity: 1; }
+.channel-card__remove:hover { background: rgba(190, 60, 60, 0.9); }
+@media (hover: none) { .channel-card__heart, .channel-card__remove { opacity: 1; } }
 
 .player-panel__episode img.channel-logo { padding: 6px; object-fit: contain; background: #5b6475; }
