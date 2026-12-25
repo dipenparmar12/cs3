@@ -101,6 +101,7 @@ Run on GitHub's Windows Server 2025 machines, in the real app, 6 s of each strea
 
 - First protected stream after a fresh start: 10 to 15 s to the picture on those machines, because WebView2 sets up its folder. Later ones: 2.6 to 4.3 s.
 - The same three Widevine streams also played on Windows 11 in the player alone, outside the app.
+- Ordinary formats on Windows, 10 samples: 9 play as before. `clearkey hevc` fails, and fails the same way without this work (`134eba1`). It plays on Linux. Not looked into.
 - Type check and all 351 test files pass on Windows and Linux.
 - Also played from a packaged build (`win-unpacked`), all three.
 - Checked while playing: pause, seek, speed, volume, mute, quality, sound track, the stream's own subtitles, a subtitle file of your own, 16:9, and the controls over the picture.
@@ -131,8 +132,8 @@ Signing goes before Apple's own code signing. Windows needs none of this: the mo
 
 ## 10. Acceptance
 
-- [ ] The three Widevine test streams play in the real app on Windows.
+- [x] The three Widevine test streams play in the real app on Windows.
 - [ ] The PlayReady test stream plays on a PC with a graphics chip.
-- [ ] Clear streams, mpv, conversion and ClearKey behave as before.
-- [ ] Builds on Mac and Linux are unchanged.
-- [ ] Every state in section 5 has its own words.
+- [x] Clear streams, mpv, conversion and ClearKey behave as before.
+- [ ] Builds on Mac and Linux are unchanged. (Linux: type check and tests only. Mac: not run.)
+- [x] Every state in section 5 has its own words.
