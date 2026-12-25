@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-25
+- `12:57` **fix(logging)** : what the home catalogue, discovery and the built-in providers log reaches the app log. They kept the logger that exists while modules load, which writes nowhere the app reads; a rule in `codeRules.test.mts` keeps it that way (from `claude/refine`, August).
 - `12:58` **fix(player)** : a film opened just after mpv lost its control channel starts a new mpv instead of going to a full re-encode, and waiting commands end at once instead of after 8 s (from `claude/refine`, August).
 - `12:59` **fix(media)** : after the player refuses a first plan, the log and the player's own note say "Fully re-encoded in place of …" instead of repeating "without re-encoding" (from `claude/refine`, August).
 - `12:32` **fix(release)** : the package check accepts .NET code made for any CPU. It took the WebView2 library of the protected player for a 32-bit file and would have stopped every Windows release.
