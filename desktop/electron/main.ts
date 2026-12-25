@@ -2279,7 +2279,14 @@ function createWindow() {
     if (awayCheck) clearTimeout(awayCheck);
     awayCheck = setTimeout(() => {
       awayCheck = null;
-      if (!BrowserWindow.getFocusedWindow()) reportInApp(false);
+      if (!BrowserWindow.getFocusedWindow()) {
+        reportInApp(false);
+        // Leave fullscreen when switching to another app so the window returns
+        // in a normal state without taskbar/z-order quirks.
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen()) {
+          mainWindow.setFullScreen(false);
+        }
+      }
     }, 200);
   });
   mainWindow.on('focus', () => {
