@@ -2971,7 +2971,7 @@ export class PluginManager {
    * non-empty on a machine where nothing is installed, which is the case the
    * whole feature exists for.
    */
-  private recoveryContext(): RecoveryContext {
+  private recoveryContext(providers: readonly string[] = []): RecoveryContext {
     const installed = new Map<string, { name: string; repositoryUrl: string }>();
     for (const plugin of this.getInstalledPlugins()) {
       installed.set(plugin.internalName, {
@@ -2996,6 +2996,13 @@ export class PluginManager {
     for (const row of this.getKnownPlugins()) {
       known.set(row.internalName, { name: row.name, repositoryUrl: row.repositoryUrl });
     }
+    // Uninstalled, but a repository the app already lists still has it.
+    for (const provider of providers) {
+      const origin = this.loadProviderOrigins().get(provider)?.internalName;
+      if (!origin || installed.has(origin) || known.has(origin)) continue;
+      const [copy] = this.copiesOf(origin);
+      if (copy) known.set(origin, { name: copy.plugin.name || origin, repositoryUrl: copy.repositoryUrl });
+    }
 
     return {
       registered,
@@ -3008,12 +3015,44 @@ export class PluginManager {
       disabledRepositories: new Set(this.getDisabledRepositories()),
       repositoryIdOf: (internalName) => this.repositoryIdOf(internalName),
       adultAllowed: this.adultAllowed(),
+      heldOff: (internalName) =>
+        extensionHeldOff({ internalName, name: this.installedPlugins.get(internalName)?.meta?.name }, this.defaultOffAllowed),
     };
+  }
+
+  /**
+   * Whether the viewer said no to a source, itself or through its extension or
+   * repository. Search leaves these out without a word. What setup or a
+   * default keeps off is not their choice, so that is still offered.
+   */
+  public isSourceExcluded(name: string): boolean {
+    if (this.disabledProviders.has(name)) return true;
+    const internalName = this.providers.get(name)?.pluginInternalName ?? this.loadProviderOrigins().get(name)?.internalName;
+    if (!internalName) return false;
+    const why = this.exclusionOf({ internalName, name: this.installedPlugins.get(internalName)?.meta?.name });
+    return why !== null && why !== 'language' && why !== 'video-platform';
+  }
+
+  /**
+   * "Exclude" in Search. An extension that is not installed is left out of
+   * installs as well, so nothing brings the source back; otherwise it is the
+   * source alone, and its extension's others go on answering.
+   */
+  public excludeSources(names: readonly string[]): void {
+    const extensions = new Set<string>();
+    const sources: string[] = [];
+    for (const name of names) {
+      const internalName = this.providers.get(name)?.pluginInternalName ?? this.loadProviderOrigins().get(name)?.internalName;
+      if (internalName && !this.installedPlugins.has(internalName)) extensions.add(internalName);
+      else sources.push(name);
+    }
+    this.addBulkExcluded([...extensions]);
+    if (sources.length > 0) this.setProvidersEnabled(sources, false);
   }
 
   /** What it would take to make `provider` answer, without doing any of it. */
   public planProviderRecovery(provider: string): RecoveryPlan {
-    return planRecovery(provider, this.recoveryContext());
+    return this.explained(planRecovery(provider, this.recoveryContext([provider])));
   }
 
   /**
@@ -3025,8 +3064,17 @@ export class PluginManager {
    * checklist. The context is built once here and shared across every plan.
    */
   public planProviderRecoveryBulk(providers: string[]): RecoveryPlan[] {
-    const context = this.recoveryContext();
-    return providers.map((provider) => planRecovery(provider, context));
+    const context = this.recoveryContext(providers);
+    return providers.map((provider) => ({
+      ...this.explained(planRecovery(provider, context)),
+      excluded: this.isSourceExcluded(provider),
+    }));
+  }
+
+  /** No switch to flip and still not answering: it says why, or the window would offer a button that does nothing. */
+  private explained(plan: RecoveryPlan): RecoveryPlan {
+    if (plan.blocked || plan.steps.length > 0 || this.isProviderEnabled(plan.provider)) return plan;
+    return { ...plan, blocked: this.explainMissingProvider(plan.provider) };
   }
 
   /**
@@ -3042,36 +3090,6 @@ export class PluginManager {
    * for a switch on nothing. What already succeeded is kept, since a repository
    * added before the archive failed to download is still worth having.
    */
-  /**
-   * Recovers several, and keeps going when one fails.
-   *
-   * Sequential rather than parallel, deliberately. Two providers from one
-   * extension would otherwise both reach `install-extension` and race on the
-   * same archive path, and several at once is tens of concurrent downloads
-   * against community repositories — the same restraint `SourcePrefetcher`
-   * shows, and for the same reason.
-   *
-   * A failure never abandons the rest: the point of a bulk fix is that the one
-   * repository whose host is down today does not cost the user the other
-   * sixty-nine.
-   */
-  public async runProviderRecoveryBulk(providers: string[]): Promise<RecoveryOutcome[]> {
-    const results: RecoveryOutcome[] = [];
-    for (const provider of providers) {
-      try {
-        results.push(await this.runProviderRecovery(provider));
-      } catch (error) {
-        results.push({
-          ok: false,
-          provider,
-          done: [],
-          error: describeError(error),
-        });
-      }
-    }
-    return results;
-  }
-
   public async runProviderRecovery(provider: string): Promise<RecoveryOutcome> {
     const plan = this.planProviderRecovery(provider);
     const done: RecoveryOutcome['done'] = [];
@@ -3099,10 +3117,14 @@ export class PluginManager {
           case 'install-extension': {
             const repositoryUrl = plan.extension?.repositoryUrl;
             if (!repositoryUrl) throw new Error('No repository is recorded for this extension.');
-            const fetched = await this.fetchRepository(repositoryUrl);
-            const entry = fetched.plugins.find(
-              (candidate) => candidate.internalName === step.target
-            );
+            // The stored lists first: forty sources are forty reads of a few lists otherwise.
+            const listed = this.copiesOf(step.target);
+            const copy = listed.find((candidate) => candidate.repositoryUrl === repositoryUrl) ?? listed[0];
+            const entry =
+              copy?.plugin ??
+              (await this.fetchRepository(repositoryUrl)).plugins.find(
+                (candidate) => candidate.internalName === step.target
+              );
             if (!entry) {
               /*
                * The extension is gone from the repository it used to be in.
@@ -3115,7 +3137,7 @@ export class PluginManager {
                   'It may have been renamed or withdrawn.'
               );
             }
-            const result = await this.installPlugin(entry, repositoryUrl);
+            const result = await this.installPlugin(entry, copy?.repositoryUrl ?? repositoryUrl, { newest: true });
             if (!result.ok) throw new Error(result.message);
             break;
           }

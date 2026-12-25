@@ -339,7 +339,11 @@ export class SearchSession {
       const indexerScope = this.options.providers
         ? SearchScopeStore.override(enabledIndexers, [])
         : this.deps.scope.resolveIndexers(enabledIndexers);
-      this.scopeReport = this.deps.scope.report(providerScope, indexerScope);
+      this.scopeReport = this.deps.scope.report(
+        providerScope,
+        indexerScope,
+        (name) => this.deps.plugins.isSourceExcluded(name) || this.deps.natives.isTurnedOff(name)
+      );
 
       const plan = this.plan(providerScope, indexerScope, enabledProviders);
       this.providerCount = plan.providers.length;
@@ -866,6 +870,10 @@ export class SearchSession {
       return `No results for “${this.query}” so far. More providers are available.`;
     }
 
+    const excluded = this.scopeReport.excludedProviders?.length ?? 0;
+    if (outcomes.length === 0 && excluded > 0 && missing.length === 0) {
+      return `You excluded ${excluded === 1 ? 'the only source' : `all ${excluded} sources`} this search is limited to. Choose other sources, or include ${excluded === 1 ? 'it' : 'them'} again under Extensions, Excluded.`;
+    }
     if (outcomes.length === 0) {
       return this.scopeReport.active
         ? `The selected source(s) are not installed or are switched off${missing.length > 0 ? `: ${missing.join(', ')}` : ''}. Reset the scope to search everything.`
@@ -887,7 +895,7 @@ export class SearchSession {
     }
 
     const wentMissing =
-      missing.length > 0 ? ` ${missing.length} selected source(s) are gone: ${missing.join(', ')}.` : '';
+      missing.length > 0 ? ` ${missing.length} selected source(s) could not be asked: ${missing.slice(0, 6).join(', ')}${missing.length > 6 ? '…' : ''}.` : '';
 
     if (this.scopeReport.active) {
       const names = outcomes.map((outcome) => outcome.name);

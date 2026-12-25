@@ -84,6 +84,7 @@ import type {
 } from '../src/types/torrent';
 import type { OfficialRepository } from './officialRepositories';
 import type { ExtensionFailure } from './cs3/extensionFailures';
+import type { SourceFixState } from './cs3/sourceFixes';
 import type { ExtensionJobRequest, ExtensionJobScope, ExtensionJobsSnapshot, RefusedRequest } from './cs3/extensionJobs';
 import type { SaveSearchInput, SavedSearch, SavedSearchSummary } from './savedSearches';
 import type { MetadataDetail } from './metadataProvider';
@@ -2355,14 +2356,23 @@ export interface CloudStreamElectronAPI {
         steps: Array<{ kind: string; target: string; label: string; costly?: boolean }>;
         blocked?: string;
         extension?: { internalName: string; name: string; repositoryUrl?: string };
+        /** The viewer excluded it: listed, and not counted as something to fix. */
+        excluded?: boolean;
       }>;
     }
   >;
-  recoverProviders: (providers: string[]) => Promise<
-    Envelope & {
-      results?: Array<{ ok: boolean; provider: string; error?: string }>;
-    }
-  >;
+  /**
+   * Fixes them in the background, one run for the whole app. Answers at once
+   * with the state; every change after that is pushed whole.
+   */
+  startSourceFix: (providers: string[]) => Promise<SourceFixState>;
+  getSourceFix: () => Promise<SourceFixState>;
+  /** Those already started finish. */
+  stopSourceFix: () => Promise<SourceFixState>;
+  dismissSourceFix: () => Promise<SourceFixState>;
+  onSourceFix: (callback: (state: SourceFixState) => void) => () => void;
+  /** Leaves sources out of searches and their warning. They are listed under Extensions, Excluded. */
+  excludeSources: (providers: string[]) => Promise<Envelope>;
   /**
    * Commands from the application menu.
    *
@@ -3012,8 +3022,12 @@ const api: CloudStreamElectronAPI = {
   recoverProvider: (provider) => ipcRenderer.invoke('extension:recoverProvider', provider),
   planProviderRecoveryBulk: (providers) =>
     ipcRenderer.invoke('extension:planProviderRecoveryBulk', providers),
-  recoverProviders: (providers) =>
-    ipcRenderer.invoke('extension:recoverProviders', providers),
+  startSourceFix: (providers) => ipcRenderer.invoke('extension:startSourceFix', providers),
+  getSourceFix: () => ipcRenderer.invoke('extension:getSourceFix'),
+  stopSourceFix: () => ipcRenderer.invoke('extension:stopSourceFix'),
+  dismissSourceFix: () => ipcRenderer.invoke('extension:dismissSourceFix'),
+  onSourceFix: (callback) => subscribe('extension:sourceFixUpdate', callback),
+  excludeSources: (providers) => ipcRenderer.invoke('extension:excludeSources', providers),
   onToggleInspector: (callback) => subscribe('app:toggleInspector', callback),
   onShowLicences: (callback) => subscribe('app:showLicences', callback),
   onOpenSettings: (callback) => subscribe('app:openSettings', callback),

@@ -13,7 +13,7 @@ import type { SearchOptions } from '../src/types/api.ts';
 function fixture(size: number) {
   const providers = Array.from({ length: size }, (_, i) => `P${i + 1}`);
   const state = {
-    providers, natives: [] as string[], limit: '' as string, adult: false, scoped: [] as string[],
+    providers, excluded: [] as string[], natives: [] as string[], limit: '' as string, adult: false, scoped: [] as string[],
     indexers: [] as string[], calls: [] as string[], catalogueCalls: 0, peak: 0,
     revisions: new Map<string, string>(),
     tiers: new Map<string, { tier: 'liked' | 'penalised'; points: number }>(),
@@ -48,6 +48,7 @@ function fixture(size: number) {
   const manager = new SearchSessionManager({
     plugins: {
       listEnabledProviders: async () => state.providers,
+      isSourceExcluded: (name: string) => state.excluded.includes(name),
       whenMoreProviders: async () => {
         state.waits++;
         await tick();
@@ -74,6 +75,7 @@ function fixture(size: number) {
     } as unknown as ConstructorParameters<typeof SearchScopeStore>[0]),
     natives: {
       enabledProviderNames: () => state.natives,
+      isTurnedOff: () => false,
       byName: (name: string) => ({
         capabilities: () => ({ search: true }),
         search: async () => (await search(name)).results,
@@ -94,6 +96,18 @@ function fixture(size: number) {
   });
   return { state, start, manager };
 }
+
+test('what the viewer excluded is left out without a warning, and said only when nothing else is left', async () => {
+  const { state, start } = fixture(3);
+  state.excluded = ['Gone'];
+  state.scoped = ['P1', 'Gone', 'Broken'];
+  const some = await start();
+  assert.deepEqual([some.scope.missingProviders, some.scope.excludedProviders], [['Broken'], ['Gone']]);
+  state.scoped = ['Gone'];
+  const none = await start();
+  assert.deepEqual(none.scope.missingProviders, []);
+  assert.match(none.emptyReason ?? '', /You excluded the only source/);
+});
 
 test('empty, missing and per-search scopes do not leak catalogues or stored indexers', async () => {
   const { state, start } = fixture(100);

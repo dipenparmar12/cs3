@@ -418,6 +418,12 @@ export class NativeProviderRegistry {
    * Every gate, applied in one place — the native mirror of
    * `PluginManager.enabledProviderNames`.
    */
+  /** Whether the viewer switched this built-in source off. */
+  public isTurnedOff(name: string): boolean {
+    const provider = this.all().find((entry) => entry.name === name);
+    return provider !== undefined && this.disabled.has(provider.id);
+  }
+
   public enabledProviderNames(): string[] {
     const off = new Set(this.disabled.list());
     const allowAdult = this.adultAllowed();
