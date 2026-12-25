@@ -556,9 +556,10 @@ export class PlaybackSessionManager {
     const resuming = options.continuation === 'more';
 
     session.canWiden = false;
+    // Stopped again before anybody answered, a resumed search is where it was.
+    if (!resuming) session.coverage = undefined;
     session.walk = undefined;
     session.goal = undefined;
-    session.coverage = undefined;
     session.searchDone = false;
     session.searchCancelled = false;
     session.searched = 0;
@@ -649,6 +650,8 @@ export class PlaybackSessionManager {
       session.diagnosis = response.diagnosis;
       session.canWiden = saved || response.canWiden;
       session.walk = response.walk;
+      const { checked, total, remaining, retryable } = response.walk ?? {};
+      if (checked !== undefined && total !== undefined) session.coverage = { checked, total, remaining: remaining ?? 0, retryable: retryable ?? 0 };
       if (response.scopeUsed === 'all') session.request = { ...session.request, scope: 'all' };
       if (response.widenedAutomatically) session.widened = true;
     } catch (error) {
@@ -1084,9 +1087,11 @@ export class PlaybackSessionManager {
     session.discovery?.abort();
     session.searchDone = true;
     session.retryingElsewhere = false;
+    // It had enough and was only waiting for the last ones: that is what it says.
+    const why = stoppedBy === 'playing' && session.goal?.finishing !== undefined ? 'enough' : stoppedBy;
     session.goal = undefined;
     // Without a count (one provider was asked) there is nothing to resume from.
-    session.walk = session.coverage && { stoppedBy, asked: session.searched, ...session.coverage };
+    session.walk = session.coverage && { stoppedBy: why, asked: session.searched, ...session.coverage };
     session.canWiden = true;
   }
 
