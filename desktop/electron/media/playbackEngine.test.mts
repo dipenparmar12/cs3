@@ -581,3 +581,27 @@ test('a report arriving after the next source was prepared amends the closed rec
   assert.equal(records[0].terminalState, 'engine-switch');
   assert.equal(records[0].seekCount, 2);
 });
+
+test('sound only is never handed to mpv, which would open a window for it', async () => {
+  const url = 'https://cdn.example/song.mka';
+  const kept = new Map<string, unknown>();
+  const inspections = new InspectionStore({
+    getObject: (key: string, fallback: unknown) => kept.get(key) ?? fallback,
+    setObject: (key: string, value: unknown) => kept.set(key, value),
+  } as unknown as DatastoreManager);
+  inspections.write(inspectionKey(url, {}, false, false, true)!, {
+    formatName: 'matroska,webm', subtitles: [],
+    audio: [{ index: 0, codec: 'dts', channels: 6, language: 'eng', isDefault: true }],
+  } as unknown as MediaMetadata, 'progressive', { type: 'none' });
+  const proxy = new MediaProxy(async () => { throw Error('No extra request expected'); });
+  const transcoder = new MediaTranscoder({ resolveBinary: () => process.execPath } as unknown as BinaryDownloader);
+  transcoder.hostCapability = async () => GPU;
+  transcoder.createSession = async () => 'http://127.0.0.1/media/song';
+  opened.push(proxy, transcoder);
+  const playback = new PlaybackEngine({
+    proxy, transcoder, inspections, compatibility: true, nativeEngine: () => ({ available: true, policy: 'aggressive' }),
+    diagnostics: { record() {} }, fetchText: async () => null, describeUnreadable: async () => ({ reason: 'unreadable', dead: false }),
+  });
+  playback.setCapabilities({ video: { h264: true, vp9: true, av1: true, hevc: false, hevc10: false } });
+  assert.notEqual((await playback.prepare({ url })).capability.requiredStrategy, 'NATIVE_MPV');
+});
