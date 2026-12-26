@@ -704,7 +704,9 @@ export class PlaybackEngine {
       inspection.drm.type === 'none' && !measured.video && measured.audio.length > 0 &&
       /^(mov|mp4|matroska|webm|ogg|flac|mp3|wav|aac|ac3|eac3|aiff|ape|dts)(,|$)/.test(measured.formatName);
     const metadata = audioOnly ? { ...measured, audioOnly: true } : measured;
-    const native = request.avoidNativeEngine ? undefined : this.deps.nativeEngine();
+    // Sound never opens mpv's window: what the app cannot play it converts.
+    const soundOnly = !measured.video && measured.audio.length > 0;
+    const native = request.avoidNativeEngine || soundOnly ? undefined : this.deps.nativeEngine();
     const baseDecision = decideStrategy(
       metadata,
       inspection.transport,
