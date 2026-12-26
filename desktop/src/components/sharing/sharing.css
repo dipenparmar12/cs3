@@ -1,0 +1,8 @@
+.sharing-line {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.sharing-line .link-button { font: inherit; }
+.ui-dialog__foot .sharing-line { margin-bottom: 0.65rem; }

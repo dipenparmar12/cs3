@@ -40,7 +40,7 @@ import {
   QUALITY_GATE,
   SECTIONS as IA_SECTIONS,
 } from './nativeProviders/internetArchive.ts';
-import { parseQuality } from './nativeProviders/iptvOrg.ts';
+import { parseQuality } from './nativeProviders/iptvIndex.ts';
 import { splitHandle } from './nativeProviders/peerTube.ts';
 import {
   StremioAddonProvider,
@@ -48,7 +48,6 @@ import {
   fetchManifest,
   normaliseBase,
   packHandle,
-  qualityFromLabel,
   unpackHandle,
 } from './nativeProviders/stremioAddon.ts';
 import {
@@ -57,6 +56,8 @@ import {
   type JellyfinServerConfig,
 } from './nativeProviders/jellyfin.ts';
 import { NativeProviderRegistry, addonLocalId } from './nativeProviderRegistry.ts';
+import type { LiveList } from './liveChannels.ts';
+import type { LiveChannel } from '../../src/types/live.ts';
 
 const tests: Array<[string, () => void | Promise<void>]> = [];
 const test = (name: string, fn: () => void | Promise<void>) => tests.push([name, fn]);
@@ -65,6 +66,7 @@ const test = (name: string, fn: () => void | Promise<void>) => tests.push([name,
 function fakeDatastore(initial: Record<string, unknown> = {}) {
   const store = new Map<string, unknown>(Object.entries(initial));
   return {
+    getString: (key: string) => JSON.stringify(store.get(key) ?? []),
     getBool: (key: string, dflt = false) => (store.has(key) ? Boolean(store.get(key)) : dflt),
     getObject: <T,>(key: string, dflt: T | null = null) =>
       (store.has(key) ? (store.get(key) as T) : dflt),
@@ -306,8 +308,84 @@ test('every built-in provider is listed, enabled, and describes itself', () => {
   for (const s of summaries) {
     assert.ok(s.id && s.name && s.description, `${s.id} is missing its identity`);
     assert.ok(s.types.length > 0, `${s.id} declares no content types`);
+    if (['peertube', 'internet-archive'].includes(s.id)) continue; // video platforms: off by default, below
     assert.equal(s.enabled, true, 'a new provider must work without being opted into');
   }
+});
+
+for (const [id, name] of [['peertube', 'PeerTube'], ['internet-archive', 'Internet Archive']]) {
+  test(`${name} is off until the viewer turns it on, and then stays on`, () => {
+    const store = fakeDatastore();
+    const registry = new NativeProviderRegistry(store as never);
+    const platform = () => registry.summaries().find((s) => s.id === id);
+    assert.equal(platform()?.enabled, false);
+    assert.match(platform()?.unavailableReason ?? '', /Off by default/);
+    assert.ok(!registry.enabledProviderNames().includes(name), 'not searched');
+    registry.setEnabled(id, true);
+    assert.ok(registry.enabledProviderNames().includes(name));
+    const again = new NativeProviderRegistry(store as never);
+    assert.ok(again.enabledProviderNames().includes(name), 'the choice is stored');
+    registry.setEnabled(id, false);
+    assert.ok(!registry.enabledProviderNames().includes(name), 'and can be taken back');
+  });
+}
+
+const withLive = (answer: () => string) => {
+  const store = fakeDatastore();
+  return new NativeProviderRegistry({ ...store, getString: (key: string) => (key === 'live_beta' ? answer() : store.getString(key)) } as never);
+};
+
+test('broadcasts are on from the start, and a "no thanks" given before stands', () => {
+  let saved = '';
+  const registry = withLive(() => saved);
+  const live = registry.all().filter((p) => p.liveKinds).map((p) => p.name);
+  const asked = () => registry.enabledProviderNames().filter((name) => live.includes(name));
+  assert.ok(live.length >= 2);
+  assert.deepEqual(asked(), live, 'never asked');
+  saved = 'on';
+  assert.deepEqual(asked(), live);
+  saved = 'off';
+  assert.deepEqual(asked(), []);
+  assert.match(registry.summaries().find((s) => s.name === live[0])?.unavailableReason ?? '', /turned off/);
+});
+
+/** The registry with one open list in place of the real ones, and what extensions bring. */
+function liveRegistry(open: () => Promise<readonly LiveChannel[]>, extensions: LiveList[] = []) {
+  const registry = withLive(() => '');
+  for (const provider of registry.all()) if (provider.liveKinds) Object.assign(provider, { channels: undefined, live: undefined });
+  const [tv] = registry.all().filter((p) => p.liveKinds?.includes('tv'));
+  Object.assign(tv!, { channels: open });
+  registry.setExtensionChannels(() => extensions);
+  return registry;
+}
+const channel = (name: string, country: string): LiveChannel => ({ name, country, language: '', categories: [], url: `x://${name}`, apiName: 'x', type: 'Live' });
+const fromExtension = (...rows: LiveChannel[]): LiveList => ({ id: 'ext:JioTV', name: 'JioTV', origin: 'extension', rows });
+const never = new AbortController().signal;
+const live = async (registry: NativeProviderRegistry, query: object, region: string[]) => {
+  const page = await registry.live({ kind: 'tv', limit: 10, ...query }, region, never);
+  return [page.channels.map((c) => c.name), page.countries, page.region];
+};
+
+test('the live list opens on the viewer’s region, extensions included, until they choose', async () => {
+  const registry = liveRegistry(async () => [channel('DD', 'IN'), channel('CNN', 'US')], [fromExtension(channel('Colors', ''))]);
+  assert.deepEqual(await live(registry, {}, ['IN']), [['DD', 'Colors'], ['IN'], ['IN']]);
+  assert.deepEqual(await live(registry, { countries: ['US'] }, ['IN']), [['CNN', 'Colors'], ['US'], ['IN']]);
+  assert.deepEqual((await live(registry, { countries: [] }, ['IN']))[0], ['CNN', 'Colors', 'DD']);
+  assert.deepEqual((await live(registry, { text: 'cnn' }, ['IN']))[0], ['CNN'], 'a name is looked for everywhere');
+});
+
+test('a region without one channel opens the whole list, a choice without one does not', async () => {
+  const registry = liveRegistry(async () => [channel('CNN', 'US')]);
+  assert.deepEqual(await live(registry, {}, ['AQ']), [['CNN'], [], ['AQ']]);
+  assert.deepEqual((await live(registry, { countries: ['AQ'] }, ['AQ']))[0], []);
+  assert.deepEqual((await live(registry, { languages: ['Hindi'] }, ['AQ']))[0], []);
+});
+
+test('one list that cannot be read leaves the others, and none at all says so', async () => {
+  const down = async () => { throw new Error('offline'); };
+  const page = await liveRegistry(down, [fromExtension(channel('Colors', ''))]).live({ kind: 'tv', limit: 10 }, [], never);
+  assert.deepEqual([page.channels.length, page.failed?.length], [1, 1]);
+  await assert.rejects(liveRegistry(down).live({ kind: 'tv', limit: 10 }, [], never), /could not be read/);
 });
 
 test('provider names are unique, because the scope and enable list key on them', () => {
@@ -320,6 +398,7 @@ test('provider names are unique, because the scope and enable list key on them',
 
 test('disabling a provider withdraws it from enabledProviderNames', () => {
   const registry = new NativeProviderRegistry(fakeDatastore() as never);
+  registry.setEnabled('internet-archive', true);
   const before = registry.enabledProviderNames();
   assert.ok(before.includes('Internet Archive'));
   registry.setEnabled('internet-archive', false);
@@ -355,6 +434,9 @@ test('a disabled provider never reaches the network at all', async () => {
 test('a disabled provider no longer owns its own addresses', () => {
   const registry = new NativeProviderRegistry(fakeDatastore() as never);
   const address = nativeAddress('internet-archive', 'x');
+  // Off by default, a saved title still names the switch.
+  assert.match(registry.explain(address), /switched off/);
+  registry.setEnabled('internet-archive', true);
   assert.equal(registry.handles(address), true);
   registry.setEnabled('internet-archive', false);
   assert.equal(registry.handles(address), false);
@@ -453,13 +535,6 @@ test('two deployments of one addon are two providers', () => {
   assert.notEqual(a, b);
   // Namespaced, so an addon can never claim a built-in provider's id.
   assert.ok(a.startsWith('addon:'));
-});
-
-test('quality is read out of an addon\'s free-text label', () => {
-  assert.equal(qualityFromLabel('Torrentio 4k HDR | RARBG'), 2160);
-  assert.equal(qualityFromLabel('1080p WEB-DL'), 1080);
-  assert.equal(qualityFromLabel('720p'), 720);
-  assert.equal(qualityFromLabel('some release with no resolution'), 0);
 });
 
 test('capabilities are declared from the manifest, not assumed', () => {

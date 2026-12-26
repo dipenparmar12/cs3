@@ -1,5 +1,7 @@
 # Extensions and the Sidecar Runtime
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `manifest.json`, `cs3-provider-registry.json`, `runtime-stamp.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 An Android `.cs3` is a ZIP of DEX bytecode (`manifest.json` + `classes.dex`) built against upstream's Kotlin
 provider API. Desktop keeps that ecosystem working with **no maintainer action** by running them in a JVM child
 process. (Android's own loading is described in [../android/03_extension_and_plugin_system.md](../android/03_extension_and_plugin_system.md).)
@@ -30,8 +32,10 @@ Everything after the verified download runs through `PluginManager.oneAtATime` â
 
 ## 3. Lazy loading
 Hydrate descriptions from `cs3-provider-registry.json` at launch (the sidecar is not started: 6.6 s â†’ 8 ms measured
-on 117 archives). `ensureProviderActive(name)` loads one archive on demand; `warmProviders()` does the rest in the
-background queue. A failed activation withdraws its registry row. `loadProviders(force)` clears the cache.
+on 117 archives). Archives with no usable row load behind the app, one at a time, only when switched on
+(`cs3/coldLoads.ts`); no screen or search waits for them. `ensureProviderActive(name)` loads one archive on demand;
+`warmProviders()` does the rest in the background queue. A failed activation withdraws its registry row.
+`loadProviders(force)` clears the cache.
 
 ## 4. The stale-runtime trap
 The app runs the copy in `%APPDATA%/<app>/cs3-runtime/`, not what you just built. `runtime-stamp.json` records a

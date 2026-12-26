@@ -46,6 +46,7 @@
  * credential out of every one of those.
  */
 import { fetchJson } from '../../torrent/http.ts';
+import { formatResolutionLabel, pictureResolution } from '../../../src/utils/sourceQuality.ts';
 import { TvType, type ExtractorLink, type LoadResponse, type SearchResponse } from '../../../src/types/api.ts';
 import type {
   NativeCapabilities,
@@ -81,7 +82,7 @@ interface JellyfinItem {
     Name?: string;
     Container?: string;
     Size?: number;
-    MediaStreams?: Array<{ Type?: string; Height?: number; Codec?: string }>;
+    MediaStreams?: Array<{ Type?: string; Width?: number; Height?: number; Codec?: string }>;
   }>;
 }
 
@@ -271,6 +272,7 @@ export class JellyfinProvider implements NativeProvider {
 
     return mediaSources.map((source) => {
       const video = (source.MediaStreams ?? []).find((s) => s.Type === 'Video');
+      const resolution = pictureResolution(video?.Width, video?.Height);
       const query = new URLSearchParams({
         // The original file, not a server-side transcode — this app has its own
         // compatibility engine and a second one on the user's NAS would produce
@@ -280,12 +282,13 @@ export class JellyfinProvider implements NativeProvider {
       });
       return {
         source: this.name,
-        name: [source.Name || item.Name, video?.Height ? `${video.Height}p` : null, source.Container?.toUpperCase()]
+        name: [source.Name || item.Name, resolution ? formatResolutionLabel(resolution) : null, source.Container?.toUpperCase()]
           .filter(Boolean)
           .join(' · '),
         url: `${this.config.url}/Videos/${encodeURIComponent(item.Id!)}/stream?${query.toString()}`,
         referer: this.config.url,
-        quality: video?.Height ?? 0,
+        quality: resolution,
+        sizeBytes: source.Size,
         linkType: 'VIDEO' as const,
         // The proxy applies these, so the credential never reaches a URL that
         // gets cached, exported or logged.

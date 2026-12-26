@@ -40,7 +40,9 @@ import { useEffect, type RefObject } from 'react';
 export function useDismissable(
   open: boolean,
   wrapper: RefObject<HTMLElement | null>,
-  onDismiss: () => void
+  onDismiss: () => void,
+  /** Other elements that count as inside — a list drawn in a portal. */
+  also: RefObject<HTMLElement | null>[] = []
 ): void {
   useEffect(() => {
     const doc = wrapper.current?.ownerDocument;
@@ -51,7 +53,9 @@ export function useDismissable(
       // No wrapper yet means the menu is mid-mount; a click cannot be "outside"
       // something that is not on screen, and dismissing here would close it on
       // the very gesture that opened it.
-      if (node && !node.contains(event.target as Node)) onDismiss();
+      const target = event.target as Node;
+      if (also.some((ref) => ref.current?.contains(target))) return;
+      if (node && !node.contains(target)) onDismiss();
     };
 
     const onKey = (event: KeyboardEvent) => {
@@ -67,5 +71,6 @@ export function useDismissable(
       doc.removeEventListener('pointerdown', onOutside, true);
       doc.removeEventListener('keydown', onKey, true);
     };
-  }, [open, wrapper, onDismiss]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, wrapper, onDismiss, ...also]);
 }

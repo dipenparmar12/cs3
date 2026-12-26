@@ -102,7 +102,9 @@ function scoreResolution(result: TorrentResult, prefs: SourcePreferences): Contr
   // is penalised harder (visible quality loss).
   const steps = Object.values(Resolution).filter((r) => r > 0).sort((a, b) => b - a);
   const wantIndex = steps.indexOf(prefs.preferredResolution);
-  const gotIndex = steps.indexOf(actual);
+  // 576p and the like sit with the step below them.
+  const nearest = steps.findIndex((step) => actual >= step);
+  const gotIndex = nearest < 0 ? steps.length : nearest;
   const distance = Math.abs(wantIndex - gotIndex);
   const penalty = gotIndex < wantIndex ? distance * 20 : distance * 40;
   const points = Math.max(-120, 120 - penalty);
@@ -204,11 +206,11 @@ function scoreExtras(result: TorrentResult, prefs: SourcePreferences): Contribut
 }
 
 /** Reasons a result is rejected outright rather than merely ranked low. */
-function hardRejectReason(result: TorrentResult, ctx: RankContext): string | null {
+export function hardRejectReason(result: TorrentResult, ctx: RankContext): string | null {
   const prefs = ctx.preferences;
   const p = result.parsed;
 
-  if (!result.seedersUnknown && result.seeders < prefs.minSeeders) {
+  if (!result.directUrl && !result.seedersUnknown && result.seeders < prefs.minSeeders) {
     return `Below minimum seeders (${result.seeders} < ${prefs.minSeeders})`;
   }
   if (prefs.excludeLowQualitySources && LOW_QUALITY_SOURCES.includes(p.source)) {

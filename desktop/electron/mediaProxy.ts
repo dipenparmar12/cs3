@@ -9,6 +9,8 @@ import type { AddressInfo } from 'net'
 import { classifyNetworkError } from './networkResilience.ts'
 import type { DiagnosticsSink } from './pluginManager.ts'
 import type { SourceLease } from './media/sourceLease.ts'
+import { unexpectedResponse, type ResponseEvidence } from './media/responseEvidence.ts'
+import { describeError } from '../src/utils/errors.ts'
 
 /**
  * Serves a provider's stream with the headers that provider requires.
@@ -53,6 +55,7 @@ import type { SourceLease } from './media/sourceLease.ts'
  */
 
 import { mayServeLocalFile } from './security/localFiles.ts'
+import { FRONT_ONLY_HEADER } from './media/mediaInspector.ts'
 
 /** The path with links and junctions resolved, or as given when it does not exist (yet). */
 function realPathOf(p: string): string {
@@ -68,6 +71,21 @@ const MAX_RESUME_ATTEMPTS = 4
 
 /** Pause before a resume, so a CDN having a moment is not hammered. */
 const RESUME_DELAY_MS = 400
+
+/**
+ * How long a bounded-range window may go without a byte before it is asked
+ * again. Generous, because a slow link is not a dead one; finite, because a
+ * connection that has silently stopped never errors on its own.
+ */
+const WINDOW_STALL_MS = 15_000
+
+/** Refusals worth asking again: the origin is busy or briefly unwell. */
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500
+}
+
+export const CHROME_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
 
 /** LRU cache limits to prevent memory accumulation in long-running sessions. */
 /**
@@ -121,6 +139,10 @@ interface Route {
    * image header glued on the front — see {@link unwrapDisguisedSegment}.
    */
   fromPlaylist?: boolean
+  /** A formerly opaque response recovered by an opt-in media probe. */
+  recovered?: 'hls' | 'dash' | 'hls-rendition'
+  /** Keep resources referenced by a recovered playlist on the checked origin. */
+  sameOrigin?: boolean
   /**
    * Whether this origin honoured a `Range`, once it has been asked one.
    *
@@ -157,7 +179,9 @@ interface Route {
 
 interface LocalRoute {
   file: string
+  contentType: string
   lastAccess: number
+  authorize?: (stat: fs.Stats) => boolean
 }
 
 /** Response headers worth passing through; the rest are the proxy's own business. */
@@ -244,6 +268,18 @@ function offsetFromContentRange(value: string | null): number | null {
 function offsetFromRange(value: string | undefined): number | null {
   const match = value?.match(/bytes=(\d+)-/i)
   return match ? Number(match[1]) : null
+}
+
+/**
+ * The headers a route is fetched with: its own, a browser User-Agent where it
+ * named none, and a `Referer` the origin will not throw away.
+ */
+function upstreamHeaders(route: { url: string; headers: Record<string, string> }): Record<string, string> {
+  const hasUserAgent = Object.keys(route.headers).some((k) => k.toLowerCase() === 'user-agent')
+  return alignRefererScheme(route.url, {
+    ...(hasUserAgent ? {} : { 'User-Agent': CHROME_USER_AGENT }),
+    ...route.headers,
+  })
 }
 
 function delay(ms: number): Promise<void> {
@@ -403,16 +439,17 @@ async function bufferHead(
     buffered += next.value.byteLength
   }
 
-  const head = new Uint8Array(buffered)
+  const head = new Uint8Array(Math.min(buffered, maxBytes))
   let at = 0
   for (const chunk of chunks) {
-    head.set(chunk, at)
-    at += chunk.byteLength
+    const part = chunk.subarray(0, head.length - at)
+    head.set(part, at)
+    at += part.byteLength
   }
 
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      if (head.byteLength > 0) controller.enqueue(head)
+      for (const chunk of chunks) controller.enqueue(chunk)
       if (done) controller.close()
     },
     async pull(controller) {
@@ -476,8 +513,10 @@ const DASH_URL_ATTRIBUTE = /\b(media|initialization|sourceURL|initializationSegm
 
 export class MediaProxy {
   private server: http.Server | null = null
+  private listening: Promise<void> | null = null
   private port = 0
   private routes = new Map<string, Route>()
+  private probes = new Map<string, { evidence?: ResponseEvidence }>()
   /** Directory routes, for DASH — see {@link prefixRouteFor}. */
   private prefixes = new Map<string, Route>()
   /** Leases held by token, for signed URL re-resolution per PRD-40.1 §4.1. */
@@ -517,8 +556,14 @@ export class MediaProxy {
   private fetchImpl: FetchLike
   private diagnostics: DiagnosticsSink | null = null
 
-  constructor(fetchImpl: FetchLike) {
+  /** See {@link RESUME_DELAY_MS} and {@link WINDOW_STALL_MS}; overridable so tests need not wait. */
+  private readonly resumeDelayMs: number
+  private readonly windowStallMs: number
+
+  constructor(fetchImpl: FetchLike, timing: { resumeDelayMs?: number; windowStallMs?: number } = {}) {
     this.fetchImpl = fetchImpl
+    this.resumeDelayMs = timing.resumeDelayMs ?? RESUME_DELAY_MS
+    this.windowStallMs = timing.windowStallMs ?? WINDOW_STALL_MS
     // No default folders: `process.cwd()` was one, which for a packaged app is
     // wherever it was launched from. See `security/localFiles.ts` (SEC-05).
   }
@@ -638,6 +683,24 @@ export class MediaProxy {
   }
 
   /**
+   * Observe the first response ffprobe already requested. The temporary query
+   * is local to this proxy, never sent upstream or reused for playback.
+   */
+  public async observeProbe<T>(url: string, run: (url: string) => Promise<T>): Promise<{ result: T; evidence?: ResponseEvidence }> {
+    if (!this.getTargetRoute(url)) return { result: await run(url) }
+    const probe = new URL(url)
+    probe.searchParams.set('inspect', this.mintToken())
+    const key = probe.pathname + probe.search
+    const captured: { evidence?: ResponseEvidence } = {}
+    this.probes.set(key, captured)
+    try {
+      return { result: await run(probe.href), evidence: captured.evidence }
+    } finally {
+      this.probes.delete(key)
+    }
+  }
+
+  /**
    * Serves a file from disk over the same loopback origin.
    *
    * A finished download used to be handed to `shell.openPath` — the OS default
@@ -651,7 +714,7 @@ export class MediaProxy {
    * `contextIsolation` renderer does not. Range support is what makes seeking
    * work, and it is the whole reason this cannot be a plain `readFile`.
    */
-  public async serveFile(filePath: string): Promise<string> {
+  public async serveFile(filePath: string, authorize?: LocalRoute['authorize'], contentType = 'video/mp4'): Promise<string> {
     if (!filePath || filePath.includes('\0')) {
       throw new Error(`Invalid file path: ${filePath}`)
     }
@@ -668,15 +731,35 @@ export class MediaProxy {
     // clear failure now instead of an empty player later.
     const stat = await fs.promises.stat(resolved)
     if (!stat.isFile()) throw new Error(`Not a file: ${resolved}`)
+    if (authorize && !authorize(stat)) throw new Error('Download changed before playback')
 
     await this.ensureServer()
     this.evictExpiredRoutes()
 
-    const existing = this.localTokensByPath.get(resolved)
+    // A recovery token carries stricter permissions than an explicit file open.
+    // Never replace or inherit the other route's access check.
+    const existing = authorize ? undefined : this.localTokensByPath.get(resolved)
     const token = existing ?? this.mintToken()
-    this.localTokensByPath.set(resolved, token)
-    this.localRoutes.set(token, { file: resolved, lastAccess: Date.now() })
+    if (!authorize) this.localTokensByPath.set(resolved, token)
+    this.localRoutes.set(token, { file: resolved, lastAccess: Date.now(), authorize, contentType })
     return `http://127.0.0.1:${this.port}/local/${token}`
+  }
+
+  /** Correct the initial generic type only on a file served by this proxy. */
+  public identifyLocalAudio(url: string, format: string): void {
+    const prefix = `http://127.0.0.1:${this.port}/local/`
+    if (!url.startsWith(prefix)) return
+    const route = this.localRoutes.get(url.slice(prefix.length))
+    if (!route) return
+    switch (format.split(',')[0]) {
+      case 'matroska': case 'webm': route.contentType = 'audio/webm'; break
+      case 'mov': case 'mp4': route.contentType = 'audio/mp4'; break
+      case 'ogg': route.contentType = 'audio/ogg'; break
+      case 'wav': route.contentType = 'audio/wav'; break
+      case 'mp3': route.contentType = 'audio/mpeg'; break
+      case 'aac': route.contentType = 'audio/aac'; break
+      case 'flac': route.contentType = 'audio/flac'; break
+    }
   }
 
   /**
@@ -687,11 +770,24 @@ export class MediaProxy {
    * none of that applies to a local disk, where a short read is a real error
    * rather than something to paper over.
    */
-  private serveLocal(req: http.IncomingMessage, res: http.ServerResponse, file: string): void {
+  private serveLocal(req: http.IncomingMessage, res: http.ServerResponse, { file, authorize, contentType }: LocalRoute): void {
     let size: number
+    let fd: number | undefined
     try {
-      size = fs.statSync(file).size
+      if (authorize) {
+        // Check the same open file descriptor the range will read, even if a
+        // different download has replaced this path since the previous seek.
+        fd = fs.openSync(file, 'r')
+        const stat = fs.fstatSync(fd)
+        if (!stat.isFile() || !authorize(stat)) {
+          fs.closeSync(fd)
+          res.writeHead(410).end()
+          return
+        }
+        size = stat.size
+      } else size = fs.statSync(file).size
     } catch {
+      if (fd !== undefined) fs.closeSync(fd)
       res.writeHead(404).end('That file is no longer on disk.')
       return
     }
@@ -701,6 +797,7 @@ export class MediaProxy {
     const end = match && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1
 
     if (start >= size || start > end) {
+      if (fd !== undefined) fs.closeSync(fd)
       // The header the spec requires with a 416; without it a player retries
       // the same bad range forever instead of correcting itself.
       res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end()
@@ -709,18 +806,19 @@ export class MediaProxy {
 
     const partial = Boolean(match)
     res.writeHead(partial ? 206 : 200, {
-      'Content-Type': 'video/mp4',
+      'Content-Type': contentType,
       'Content-Length': String(end - start + 1),
       'Accept-Ranges': 'bytes',
       ...(partial ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
       'Access-Control-Allow-Origin': '*',
     })
     if (req.method === 'HEAD') {
+      if (fd !== undefined) fs.closeSync(fd)
       res.end()
       return
     }
 
-    const stream = fs.createReadStream(file, { start, end })
+    const stream = fs.createReadStream(file, { start, end, fd })
     stream.on('error', () => res.destroy())
     // Seeking abandons the response mid-flight, and an undestroyed read stream
     // holds the file handle open for the life of the process.
@@ -815,6 +913,7 @@ export class MediaProxy {
       if (now - idleSince(route) > ROUTE_TTL_MS) {
         if (route.key) this.tokensByKey.delete(route.key)
         this.routes.delete(token)
+        this.leases.delete(token)
       }
     }
 
@@ -827,7 +926,7 @@ export class MediaProxy {
 
     for (const [token, local] of this.localRoutes.entries()) {
       if (now - local.lastAccess > ROUTE_TTL_MS) {
-        this.localTokensByPath.delete(local.file)
+        if (!local.authorize) this.localTokensByPath.delete(local.file)
         this.localRoutes.delete(token)
       }
     }
@@ -873,6 +972,7 @@ export class MediaProxy {
       for (const [token, route] of toRemove) {
         if (route.key) this.tokensByKey.delete(route.key)
         this.routes.delete(token)
+        this.leases.delete(token)
       }
     }
   }
@@ -882,9 +982,11 @@ export class MediaProxy {
     headers: Record<string, string>,
     fromPlaylist = false,
     boundedRanges = false,
+    checkedChild?: 'segment' | 'rendition',
   ): string {
     this.evictExpiredRoutes()
-    const key = `${url} ${JSON.stringify(headers)}`
+    // Never reuse a binary segment token for a playlist at the same URL.
+    const key = `${checkedChild ? checkedChild + ' ' : ''}${url} ${JSON.stringify(headers)}`
     let token = this.tokensByKey.get(key)
     if (!token) {
       token = this.mintToken()
@@ -896,6 +998,8 @@ export class MediaProxy {
         createdAt: Date.now(),
         fromPlaylist,
         boundedRanges,
+        sameOrigin: !!checkedChild,
+        recovered: checkedChild === 'rendition' ? 'hls-rendition' : undefined,
       })
     } else {
       // Re-minting is a playlist saying it still points here, which is a reason
@@ -919,15 +1023,15 @@ export class MediaProxy {
    * The base always ends in `/` so `new URL(rest, base)` appends rather than
    * replacing the last path element.
    */
-  private prefixRouteFor(baseUrl: string, headers: Record<string, string>): string {
+  private prefixRouteFor(baseUrl: string, headers: Record<string, string>, sameOrigin = false): string {
     this.evictExpiredRoutes()
     const normalised = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
-    const key = `base ${normalised} ${JSON.stringify(headers)}`
+    const key = `base ${sameOrigin ? 'same-origin ' : ''}${normalised} ${JSON.stringify(headers)}`
     let token = this.tokensByKey.get(key)
     if (!token) {
       token = this.mintToken()
       this.tokensByKey.set(key, token)
-      this.prefixes.set(token, { url: normalised, headers, key, createdAt: Date.now() })
+      this.prefixes.set(token, { url: normalised, headers, key, createdAt: Date.now(), sameOrigin })
     } else {
       const existing = this.prefixes.get(token)
       if (existing) existing.createdAt = Date.now()
@@ -948,11 +1052,14 @@ export class MediaProxy {
     if (!prefix) return null
     prefix.lastAccess = Date.now()
     try {
-      const target = new URL(rest, prefix.url)
+      const q = rest.indexOf('?')
+      const decodedPath = decodeURIComponent(q >= 0 ? rest.slice(0, q) : rest)
+      const suffix = q >= 0 ? `${decodedPath}${rest.slice(q)}` : decodedPath
+      const target = new URL(suffix, prefix.url)
       const base = new URL(prefix.url)
       if (target.origin !== base.origin) return null
       if (!target.pathname.startsWith(base.pathname)) return null
-      return { url: target.toString(), headers: prefix.headers }
+      return { url: target.toString(), headers: prefix.headers, sameOrigin: prefix.sameOrigin }
     } catch {
       return null
     }
@@ -969,18 +1076,25 @@ export class MediaProxy {
     return tracker.count > RATE_LIMIT_MAX_REQUESTS
   }
 
-  private async ensureServer(): Promise<void> {
-    if (this.server) return
-    this.server = http.createServer((req, res) => {
+  private ensureServer(): Promise<void> {
+    // Concurrent first probes must all wait for the actual ephemeral port.
+    if (this.listening) return this.listening
+    const server = http.createServer((req, res) => {
       void this.handle(req, res)
     })
-    await new Promise<void>((resolve) => {
+    this.server = server
+    this.listening = new Promise<void>((resolve, reject) => {
+      server.once('error', (error) => {
+        this.listening = null
+        reject(error)
+      })
       // Loopback only: see the class comment.
-      this.server!.listen(0, '127.0.0.1', () => {
-        this.port = (this.server!.address() as AddressInfo).port
+      server.listen(0, '127.0.0.1', () => {
+        this.port = (server.address() as AddressInfo).port
         resolve()
       })
     })
+    return this.listening
   }
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -1027,7 +1141,7 @@ export class MediaProxy {
         return
       }
       entry.lastAccess = Date.now()
-      this.serveLocal(req, res, entry.file)
+      this.serveLocal(req, res, entry)
       return
     }
 
@@ -1042,7 +1156,7 @@ export class MediaProxy {
     const route = direct
       ? this.routes.get(direct)
       : prefixed
-        ? this.resolvePrefixed(prefixed[1], decodeURIComponent(prefixed[2]))
+        ? this.resolvePrefixed(prefixed[1], prefixed[2])
         : undefined
     if (!route) {
       res.writeHead(404).end('Unknown stream')
@@ -1050,8 +1164,12 @@ export class MediaProxy {
     }
     route.lastAccess = Date.now()
 
-    const CHROME_USER_AGENT =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+    // Offsets in the upstream envelope do not correspond to offsets in the
+    // rewritten manifest. Never expose a slice that skipped revalidation.
+    if (route.recovered && req.headers.range && offsetFromRange(req.headers.range) !== 0) {
+      res.writeHead(416, { 'Accept-Ranges': 'none' }).end()
+      return
+    }
 
     const hasUserAgent = Object.keys(route.headers).some((k) => k.toLowerCase() === 'user-agent')
 
@@ -1085,7 +1203,7 @@ export class MediaProxy {
      * stitching windows, so nothing downstream learns it is unusual.
      */
     if (route.boundedRanges && req.method !== 'HEAD') {
-      await this.serveWindowed(route, req, res, requestHeaders, abort)
+      await this.serveWindowed(route, req, res, requestHeaders, abort, direct ? this.leases.get(direct) : undefined)
       return
     }
 
@@ -1093,7 +1211,7 @@ export class MediaProxy {
       let upstream = await this.fetchImpl(route.url, {
         method: req.method === 'HEAD' ? 'HEAD' : 'GET',
         headers: requestHeaders,
-        redirect: 'follow',
+        redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
         signal: abort.signal,
       })
 
@@ -1124,7 +1242,7 @@ export class MediaProxy {
           upstream = await this.fetchImpl(route.url, {
             method: req.method === 'HEAD' ? 'HEAD' : 'GET',
             headers: refreshedHeaders,
-            redirect: 'follow',
+            redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
             signal: abort.signal,
           })
         } catch (refreshErr) {
@@ -1164,7 +1282,74 @@ export class MediaProxy {
       /** Playlist bytes, when the peek already buffered them. */
       let peekedPlaylist: Buffer | null = null
 
-      if (!servesPlaylist && looksLikeHls(route.url, contentType)) {
+      const rendition = route.recovered === 'hls-rendition'
+      const probe = rendition ? undefined : this.probes.get(req.url ?? '')
+      if (!probe && route.recovered && (!upstream.ok || !upstream.body)) {
+        // Never run the permissive MIME-based rewriter on an error body.
+        void upstream.body?.cancel().catch(() => undefined)
+        res.writeHead(upstream.status).end()
+        return
+      }
+      // Preserve an actual refusal after any lease refresh. A second diagnostic
+      // GET may time out or return 502, which must not turn a denial into an
+      // eligible transport failure.
+      if (probe && [401, 403, 429, 451].includes(upstream.status)) {
+        const status = upstream.status
+        probe.evidence = { failure: {
+          status, dead: true,
+          ...(status === 429 ? { kind: 'rate-limited' as const } : {}),
+          reason: status === 429
+            ? 'This source asked to slow down (HTTP 429). Try again later.'
+            : `The source refused access (HTTP ${status}). Try another source.`,
+        } }
+      }
+      if ((route.recovered || (probe && !playlistByType && !looksLikeDash(route.url, contentType))) &&
+          upstream.ok && upstream.body &&
+          (!req.headers.range || offsetFromRange(req.headers.range) === 0)) {
+        const peeked = await bufferHead(upstream.body, PLAYLIST_PROBE_BYTES)
+        const base = new URL(upstream.url || route.url)
+        let evidence = await unexpectedResponse(peeked.head, peeked.body, base)
+        // A redirect seen by the initial opaque probe cannot grant its final
+        // origin the original route's headers on playlist or child requests.
+        if (evidence && 'transport' in evidence && base.origin !== new URL(route.url).origin) {
+          evidence = { failure: { dead: true, kind: 'unsupported-manifest',
+            reason: 'This playlist moved to another origin. Try another source.' } }
+        }
+        if (probe && evidence) {
+          probe.evidence = evidence
+          route.recovered = 'transport' in evidence ? evidence.transport : undefined
+          // The manifest parser owns the response. Never let ffprobe open
+          // unrewritten child URLs, or mistake an HTML page for a movie.
+          res.writeHead(415).end()
+          return
+        }
+        if (probe) route.recovered = undefined
+        if (route.recovered && !probe) {
+          if (!evidence || !('transport' in evidence) || (rendition
+            ? evidence.transport !== 'hls' || evidence.master
+            : route.recovered !== evidence.transport)) {
+            if (!evidence) void peeked.body.cancel().catch(() => undefined)
+            res.writeHead(415).end()
+            return
+          }
+          const isHls = evidence.transport === 'hls'
+          const rewritten = isHls
+            ? this.rewritePlaylist(evidence.manifest, base.href, route.headers, evidence.master ? 'rendition' : 'segment')
+            : this.rewriteDashManifest(evidence.manifest, base.href, route.headers, true)
+          res.writeHead(200, {
+            'Content-Type': isHls ? 'application/vnd.apple.mpegurl' : 'application/dash+xml',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+          })
+          res.end(rewritten)
+          return
+        }
+        peekedBody = peeked.body
+        servesPlaylist = false
+      }
+
+      if (route.sameOrigin) servesPlaylist = false
+      if (!route.sameOrigin && !peekedBody && !servesPlaylist && looksLikeHls(route.url, contentType)) {
         if (req.method === 'HEAD' || !upstream.body) {
           // Nothing to peek at; keep the old HEAD behaviour of answering
           // from the headers alone.
@@ -1173,10 +1358,7 @@ export class MediaProxy {
           const peeked = await bufferHead(upstream.body, PLAYLIST_PROBE_BYTES)
           if (startsWithHlsMagic(peeked.head)) {
             servesPlaylist = true
-            const rest = peeked.body
-              ? Buffer.from(await new Response(peeked.body).arrayBuffer())
-              : Buffer.alloc(0)
-            peekedPlaylist = Buffer.concat([Buffer.from(peeked.head), rest])
+            peekedPlaylist = Buffer.from(await new Response(peeked.body).arrayBuffer())
           } else {
             peekedBody = peeked.body
           }
@@ -1215,7 +1397,7 @@ export class MediaProxy {
        * already consumed the body and found it was not a playlist — a body is
        * read once.
        */
-      if (!peekedBody && looksLikeDash(route.url, contentType)) {
+      if (!route.sameOrigin && !peekedBody && looksLikeDash(route.url, contentType)) {
         const body = await upstream.text()
         const rewritten = this.rewriteDashManifest(body, upstream.url || route.url, route.headers)
         res.writeHead(upstream.status, {
@@ -1248,7 +1430,7 @@ export class MediaProxy {
           declaredLength <= MAX_SNIFF_BYTES) ||
         /application\/xml|text\/xml/i.test(contentType ?? '')
 
-      if (sniffable && !req.headers.range) {
+      if (!route.sameOrigin && sniffable && !req.headers.range) {
         /**
          * Read as bytes, and decoded only to look at.
          *
@@ -1424,7 +1606,18 @@ export class MediaProxy {
         }
       }
 
-      res.writeHead(upstream.status, headers)
+      let status = upstream.status
+      if (req.headers[FRONT_ONLY_HEADER.toLowerCase()] && status === 206 && requestedOffset === 0) {
+        const peeked = await bufferHead(body, 4)
+        body = peeked.body
+        // Matroska only: an MP4 may keep its track list at the end.
+        if (Buffer.from(peeked.head).toString('hex') === '1a45dfa3') {
+          status = 200
+          delete headers['content-range']
+          headers['Accept-Ranges'] = 'none'
+        }
+      }
+      res.writeHead(status, headers)
 
       await this.stream(
         new Response(body, { status: upstream.status, headers: upstream.headers }),
@@ -1551,7 +1744,7 @@ export class MediaProxy {
         response = await this.fetchImpl(route.url, {
           method: 'GET',
           headers: { ...requestHeaders, Range: `bytes=${startedAt + sent}-` },
-          redirect: 'follow',
+          redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
           signal,
         })
 
@@ -1584,8 +1777,6 @@ export class MediaProxy {
    * `bytes=N-` — and gets one continuous response. Upstream is asked in
    * {@link WINDOW_BYTES} windows and the pieces are written out back to back.
    *
-   * Three things about it are load-bearing:
-   *
    * **The total length comes from the first window's `Content-Range`.** That
    * header is the only place the full size appears, since every reply is a 206
    * for a slice. Without it the response has no `Content-Length` and a media
@@ -1596,10 +1787,31 @@ export class MediaProxy {
    * client 206 when it asked for the whole file would tell a player it received
    * a partial response and leave it waiting for the rest.
    *
-   * **A window that does not answer ends the response rather than retrying
-   * forever.** The bytes already written are a valid prefix of a media file; a
-   * loop that kept asking would hold the socket open on a link that has expired
-   * — which for a signed URL is a matter of hours, not of a bad moment.
+   * ## A window that fails midway is asked again, from the byte it stopped at
+   *
+   * This is what made trailers stop a minute in. The response promises the
+   * whole file in its `Content-Length`, so once the head is written every
+   * window has to arrive. The old loop gave up on the first window that threw,
+   * was cut short or was refused, and *ended* the response — short of the
+   * length it had promised. Measured against a stub origin whose third window
+   * dies mid-body: the client received nothing more and waited **six seconds**,
+   * until Node's keep-alive timer closed the socket, before it even learned the
+   * stream was short. For a trailer that is ffmpeg blocked on one of its two
+   * inputs: the picture freezes while the other input carries on, and whatever
+   * the element makes of the stall is reported as a broken trailer.
+   *
+   * So a failed window — a thrown fetch, a body that errors or stops early, a
+   * body that goes silent for {@link WINDOW_STALL_MS}, or a refusal — is asked
+   * again from the exact byte reached, after a short pause, up to
+   * {@link MAX_RESUME_ATTEMPTS} times without progress. A 401 or 403 first asks
+   * the route's lease, where there is one, for a fresh link. Only when that is
+   * spent does it give up, and it gives up by **destroying** the socket rather
+   * than ending the response, so the client learns at once and its own
+   * reconnect (ffmpeg's `-reconnect`) asks again from where it got to instead
+   * of sitting out a keep-alive timeout.
+   *
+   * Before anything is written, a refusal is still answered straight away with
+   * upstream's status: a dead link should fail in one round trip, not five.
    */
   private async serveWindowed(
     route: Route,
@@ -1607,6 +1819,7 @@ export class MediaProxy {
     res: http.ServerResponse,
     baseHeaders: Record<string, string>,
     abort: AbortController,
+    lease?: SourceLease,
   ): Promise<void> {
     /**
      * How much is asked for at once.
@@ -1625,9 +1838,7 @@ export class MediaProxy {
      * and until the first reply arrives the total length is unknown. Measured
      * on YouTube: asking `bytes=0-4194303` of a 2,742,140-byte audio rung
      * answers **403**, not a clamped 206, so a full-size opening window fails
-     * on every file smaller than the window. The video rung beside it is 61 MB
-     * and succeeded, which is exactly the kind of difference that looks like
-     * "audio is broken" rather than "the first range was too long".
+     * on every file smaller than the window.
      *
      * 64 KB is comfortably smaller than any media file worth streaming, and the
      * reply carries `Content-Range: … /<total>` — so one small request buys the
@@ -1640,30 +1851,47 @@ export class MediaProxy {
     const start = bounds ? Number.parseInt(bounds[1], 10) : 0
     const explicitEnd = bounds?.[2] ? Number.parseInt(bounds[2], 10) : undefined
 
+    let headers = baseHeaders
     let offset = start
     let total: number | undefined
     let wroteHead = false
+    /** Failed windows since the last byte was delivered. */
+    let failures = 0
+    let lastProblem = ''
 
-    try {
-      for (;;) {
-        if (abort.signal.aborted || res.writableEnded) return
-        if (total !== undefined && offset >= total) break
-        if (explicitEnd !== undefined && offset > explicitEnd) break
+    const giveUp = (status: number | undefined, reason: string) => {
+      if (!wroteHead) {
+        res.writeHead(status ?? 502, { 'Access-Control-Allow-Origin': '*' })
+        res.end()
+        return
+      }
+      this.recordFailure(
+        route.url,
+        new Error(reason),
+        `windowed stream gave up at byte ${offset} of ${total ?? 'unknown'}`,
+        { offset, total, failures },
+      )
+      // Never `end()` here: the head promised `Content-Length` bytes, and an
+      // ended response short of it leaves the client waiting for the rest.
+      res.destroy()
+    }
 
+    while (!abort.signal.aborted && !res.writableEnded && !res.destroyed) {
+      if (total !== undefined && offset >= total) break
+      if (explicitEnd !== undefined && offset > explicitEnd) break
+
+      let upstream: Response | null = null
+      let refusal: number | undefined
+      let last = offset
+      try {
         /**
-         * A refused window is halved and asked again before giving up.
-         *
-         * Two different causes produce the same 403 and this covers both. A
-         * window can simply be too long for the file — measured, a 2 MB request
-         * against a 2.7 MB rung was refused while 512 KB of it was served — and
-         * an origin can refuse a window for a moment under load. Halving costs
-         * one extra request in the rare case and nothing in the ordinary one,
-         * and it stops at 64 KB because below that the failure is about the URL
-         * rather than the size.
+         * A refused window is halved and asked again before it counts as a
+         * failure: a window can simply be too long for the file — measured, a
+         * 2 MB request against a 2.7 MB rung was refused while 512 KB of it was
+         * served. It stops at 64 KB, because below that the refusal is about
+         * the URL rather than the size.
          */
-        let upstream: Response | null = null
         let window = total === undefined ? FIRST_WINDOW_BYTES : WINDOW_BYTES
-        let last = offset
         for (;;) {
           last = Math.min(
             offset + window - 1,
@@ -1672,8 +1900,8 @@ export class MediaProxy {
           )
           const attempt = await this.fetchImpl(route.url, {
             method: 'GET',
-            headers: { ...baseHeaders, Range: `bytes=${offset}-${last}` },
-            redirect: 'follow',
+            headers: { ...headers, Range: `bytes=${offset}-${last}` },
+            redirect: route.sameOrigin || route.recovered ? 'error' : 'follow',
             signal: abort.signal,
           })
           if (attempt.status === 206 || attempt.status === 200) {
@@ -1682,42 +1910,83 @@ export class MediaProxy {
           }
           await attempt.body?.cancel().catch(() => undefined)
           if (window <= FIRST_WINDOW_BYTES) {
-            if (!wroteHead) {
-              res.writeHead(attempt.status, { 'Access-Control-Allow-Origin': '*' })
-            }
-            res.end()
-            return
+            refusal = attempt.status
+            break
           }
           window = Math.max(FIRST_WINDOW_BYTES, Math.floor(window / 2))
         }
+      } catch (error) {
+        if (abort.signal.aborted) return
+        lastProblem = describeError(error)
+      }
 
-        if (total === undefined) {
-          const range = upstream.headers.get('content-range')
-          const parsed = range?.match(/\/(\d+)\s*$/)
-          total = parsed ? Number.parseInt(parsed[1], 10) : undefined
+      if (!upstream) {
+        if (refusal !== undefined) lastProblem = `HTTP ${refusal}`
+
+        // A signed link that stopped working is renewed, not retried as is.
+        if (
+          (refusal === 401 || refusal === 403) &&
+          lease?.shouldTriggerRefresh(refusal)
+        ) {
+          try {
+            const fresh = await lease.refreshSource()
+            route.url = fresh.url
+            route.headers = this.clean(fresh.headers)
+            route.rangeSupport = undefined
+            headers = upstreamHeaders(route)
+            continue
+          } catch (refreshError) {
+            this.recordFailure(route.url, refreshError, 'lease refresh failed on a windowed stream')
+          }
         }
 
-        if (!wroteHead) {
-          const end = explicitEnd ?? (total !== undefined ? total - 1 : undefined)
-          const headers: Record<string, string> = {
-            'Content-Type': upstream.headers.get('content-type') ?? 'video/mp4',
-            'Accept-Ranges': 'bytes',
-            'Cache-Control': 'no-store',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Headers': '*',
-            'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-          }
-          if (total !== undefined && end !== undefined) {
-            headers['Content-Length'] = String(end - start + 1)
-            // A client that asked for a range gets a range; one that asked for
-            // the file gets the file, whatever shape upstream answered in.
-            if (bounds) headers['Content-Range'] = `bytes ${start}-${end}/${total}`
-          }
-          res.writeHead(bounds ? 206 : 200, headers)
-          wroteHead = true
+        // Nothing sent yet and upstream said no: that is the answer.
+        if (!wroteHead && refusal !== undefined && !isRetryableStatus(refusal)) {
+          giveUp(refusal, lastProblem)
+          return
         }
+        failures += 1
+        if (failures > MAX_RESUME_ATTEMPTS) {
+          giveUp(refusal, lastProblem)
+          return
+        }
+        await delay(this.resumeDelayMs * failures)
+        continue
+      }
 
-        let written = 0
+      if (total === undefined) {
+        const range = upstream.headers.get('content-range')
+        const parsed = range?.match(/\/(\d+)\s*$/)
+        total = parsed ? Number.parseInt(parsed[1], 10) : undefined
+      }
+
+      if (!wroteHead) {
+        const end = explicitEnd ?? (total !== undefined ? total - 1 : undefined)
+        const head: Record<string, string> = {
+          'Content-Type': upstream.headers.get('content-type') ?? 'video/mp4',
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': '*',
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        }
+        if (total !== undefined && end !== undefined) {
+          head['Content-Length'] = String(end - start + 1)
+          // A client that asked for a range gets a range; one that asked for
+          // the file gets the file, whatever shape upstream answered in.
+          if (bounds) head['Content-Range'] = `bytes ${start}-${end}/${total}`
+        }
+        res.writeHead(bounds ? 206 : 200, head)
+        wroteHead = true
+      }
+
+      // An origin that ignored the range sent the whole file from byte zero;
+      // there is nothing to stitch, and asking again would send it twice.
+      const wholeFile = upstream.status === 200
+      const expected = last - offset + 1
+      let written = 0
+      let broken = false
+      try {
         await this.pump(
           upstream,
           res,
@@ -1725,16 +1994,35 @@ export class MediaProxy {
           (count) => {
             written += count
           },
+          this.windowStallMs,
         )
-        if (written === 0) break
-        offset += written
+      } catch (error) {
+        if (abort.signal.aborted) return
+        broken = true
+        lastProblem = describeError(error)
       }
-    } catch (error) {
-      this.recordFailure(route.url, error, 'windowed range fetch failed')
-      if (!wroteHead) res.writeHead(502, { 'Access-Control-Allow-Origin': '*' })
-    } finally {
-      if (!res.writableEnded) res.end()
+      if (abort.signal.aborted || res.writableEnded || res.destroyed) return
+      offset += written
+      if (written > 0) {
+        failures = 0
+        lease?.markStreamSuccess()
+      }
+      if (wholeFile) break
+
+      if (!broken && written >= expected) continue
+      // Without a known length, a short window is the end of the file.
+      if (!broken && total === undefined) break
+
+      if (!broken) lastProblem = `window cut short at ${written} of ${expected} bytes`
+      failures += 1
+      if (failures > MAX_RESUME_ATTEMPTS) {
+        giveUp(undefined, lastProblem)
+        return
+      }
+      await delay(this.resumeDelayMs * failures)
     }
+
+    if (!res.writableEnded && !res.destroyed) res.end()
   }
 
   private async pump(
@@ -1742,13 +2030,31 @@ export class MediaProxy {
     res: http.ServerResponse,
     cancelled: () => boolean,
     onBytes: (count: number) => void,
+    /**
+     * Fail when upstream sends nothing for this long. Only the read is timed,
+     * never the wait for the client to drain: a paused player is not a stall.
+     */
+    stallMs?: number,
   ): Promise<void> {
     if (!response.body) return
     const reader = response.body.getReader()
 
+    // Electron's Node typings have no global ReadableStreamReadResult; take it from the reader.
+    const read = (): ReturnType<typeof reader.read> => {
+      if (!stallMs) return reader.read()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const stalled = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`upstream sent nothing for ${Math.round(stallMs / 1000)}s`)),
+          stallMs,
+        )
+      })
+      return Promise.race([reader.read(), stalled]).finally(() => clearTimeout(timer))
+    }
+
     try {
       for (;;) {
-        const { done, value } = await reader.read()
+        const { done, value } = await read()
         if (done) return
         if (cancelled() || res.writableEnded) return
         if (!value) continue
@@ -1826,10 +2132,14 @@ export class MediaProxy {
    * requested one, so a playlist reached through a redirect still resolves its
    * segments against where it actually came from.
    */
-  private rewritePlaylist(body: string, baseUrl: string, headers: Record<string, string>): string {
+  private rewritePlaylist(
+    body: string, baseUrl: string, headers: Record<string, string>, checkedChild?: 'segment' | 'rendition',
+  ): string {
     const absolute = (uri: string): string => {
+      // `data:` (Widevine, PlayReady) and `skd:` (FairPlay) keys are not places to fetch from.
+      if (/^(?!https?:)[a-z][a-z\d+.-]*:/i.test(uri)) return uri
       try {
-        return this.routeFor(new URL(uri, baseUrl).toString(), headers, true)
+        return this.routeFor(new URL(uri, baseUrl).toString(), headers, true, false, checkedChild)
       } catch {
         return uri
       }
@@ -1880,20 +2190,48 @@ export class MediaProxy {
     body: string,
     manifestUrl: string,
     headers: Record<string, string>,
+    sameOrigin = false,
   ): string {
     const directoryOf = (url: string): string => url.slice(0, url.lastIndexOf('/') + 1)
     const manifestBase = directoryOf(manifestUrl)
+    const decodeXmlEntities = (raw: string): string =>
+      raw
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+
+    /**
+     * A `<BaseURL>` in a SegmentBase / byte-range MPD names an actual media file
+     * (e.g. `video_1080.mp4` or `https://cdn/.../video.mp4?sig=...`) rather than
+     * a directory. Routing it through `prefixRouteFor` would append a trailing
+     * `/` and turn every range fetch into a 404/403.
+     */
+    const looksLikeFileBaseUrl = (raw: string, absolute: string): boolean => {
+      if (raw.endsWith('/')) return false
+      try {
+        const parsed = new URL(absolute)
+        if (parsed.search.length > 0) return true
+        return /\.(?:mp4|m4s|m4a|m4v|webm|ts|mkv|cmfv|cmfa|mp3|aac|ogg|opus|vtt|webvtt|ttml|dfxp|srt)$/i.test(parsed.pathname)
+      } catch {
+        return false
+      }
+    }
 
     const proxiedDirectory = (absolute: string): string =>
       this.prefixRouteFor(directoryOf(absolute), headers)
 
-    let sawBaseUrl = false
+    let sawDirectoryBaseUrl = false
     let rewritten = body.replace(DASH_BASE_URL, (match, attrs: string, value: string) => {
-      const trimmed = value.trim()
+      const trimmed = decodeXmlEntities(value.trim())
       if (!trimmed) return match
-      sawBaseUrl = true
       try {
         const absolute = new URL(trimmed, manifestBase).toString()
+        if (looksLikeFileBaseUrl(trimmed, absolute)) {
+          return `<BaseURL${attrs}>${this.routeFor(absolute, headers, true)}</BaseURL>`
+        }
+        sawDirectoryBaseUrl = true
         return `<BaseURL${attrs}>${this.prefixRouteFor(absolute, headers)}</BaseURL>`
       } catch {
         return match
@@ -1901,10 +2239,11 @@ export class MediaProxy {
     })
 
     rewritten = rewritten.replace(DASH_URL_ATTRIBUTE, (match, name: string, value: string) => {
+      const decoded = decodeXmlEntities(value)
       // Relative values are handled by BaseURL; only absolute ones escape it.
-      if (!/^https?:\/\//i.test(value)) return match
+      if (!/^https?:\/\//i.test(decoded)) return match
       try {
-        const directory = proxiedDirectory(value)
+        const directory = proxiedDirectory(decoded)
         const file = value.slice(value.lastIndexOf('/') + 1)
         return `${name}="${directory}${file}"`
       } catch {
@@ -1912,8 +2251,8 @@ export class MediaProxy {
       }
     })
 
-    if (!sawBaseUrl) {
-      const base = this.prefixRouteFor(manifestBase, headers)
+    if (!sawDirectoryBaseUrl) {
+      const base = this.prefixRouteFor(manifestBase, headers, sameOrigin)
       rewritten = rewritten.replace(
         /(<MPD[^>]*>)/i,
         (match) => `${match}\n  <BaseURL>${base}</BaseURL>`,
@@ -1926,6 +2265,8 @@ export class MediaProxy {
   /** Wired into app shutdown, like every other socket owner. */
   public shutdown(): void {
     this.routes.clear()
+    this.probes.clear()
+    this.leases.clear()
     this.prefixes.clear()
     this.tokensByKey.clear()
     this.localRoutes.clear()
@@ -1933,5 +2274,6 @@ export class MediaProxy {
     this.rateLimits.clear()
     this.server?.close()
     this.server = null
+    this.listening = null
   }
 }

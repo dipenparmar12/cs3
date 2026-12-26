@@ -220,6 +220,108 @@ export function mpvMacMirrors(arch: string): BinaryMirror[] {
   return [];
 }
 
+/**
+ * mpv's own Windows release, pinned: one 160 MB program that needs only what
+ * Windows has. The daily builds used before import a `vulkan-1.dll` function an
+ * older graphics driver lacks (GT 730, 2017 driver: exit 0xC0000139), so they
+ * downloaded and never started, and their pages are deleted after about a month.
+ * The digest is GitHub's own for the asset. `tools/package/build-media-runtime.mjs`
+ * packages the same build.
+ */
+const MPV_WIN_ZIP = 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip';
+const MPV_WIN_ZIP_SHA256 = 'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd';
+const MPV_WIN_ASSET_PATTERN = /^mpv-v[\d.]+-x86_64-w64-mingw32-full\.zip$/i;
+
+export interface GithubReleaseLike {
+  draft?: boolean;
+  prerelease?: boolean;
+  assets?: Array<{
+    name?: string;
+    browser_download_url?: string;
+    digest?: string | null;
+  }>;
+}
+
+/**
+ * Extracts download mirrors for the newest stable GitHub release whose assets
+ * match `assetPattern`. A third-party proxy mirror is included only when GitHub
+ * supplies a SHA-256 digest for the asset (SEC-03).
+ */
+export function parseGithubReleaseMirrors(
+  releases: unknown,
+  assetPattern: RegExp,
+  proxyPrefix?: string
+): BinaryMirror[] {
+  if (!Array.isArray(releases)) return [];
+  for (const release of releases as GithubReleaseLike[]) {
+    if (!release || release.draft || release.prerelease || !Array.isArray(release.assets)) continue;
+    const asset = release.assets.find(
+      (a) => typeof a?.name === 'string' && assetPattern.test(a.name) && typeof a?.browser_download_url === 'string'
+    );
+    if (!asset?.browser_download_url) continue;
+
+    const match =
+      typeof asset.digest === 'string' ? /^sha256:([0-9a-f]{64})$/i.exec(asset.digest.trim()) : null;
+    const sha256 = match ? match[1].toLowerCase() : null;
+    if (sha256) {
+      const mirrors: BinaryMirror[] = [{ url: asset.browser_download_url, sha256 }];
+      if (proxyPrefix) mirrors.push({ url: `${proxyPrefix}${asset.browser_download_url}`, sha256 });
+      return mirrors;
+    }
+    return [asset.browser_download_url];
+  }
+  return [];
+}
+
+export function mpvWindowsMirrors(): BinaryMirror[] {
+  return [
+    { url: MPV_WIN_ZIP, sha256: MPV_WIN_ZIP_SHA256 },
+    { url: `${PROXY}${MPV_WIN_ZIP}`, sha256: MPV_WIN_ZIP_SHA256 },
+  ];
+}
+
+/**
+ * Resolves the newest stable official `mpv-player/mpv` Windows release and
+ * appends the pinned `mpvWindowsMirrors()` as fallback when offline or rate-limited.
+ */
+export async function resolveMpvWindowsMirrors(signal?: AbortSignal): Promise<BinaryMirror[]> {
+  const fallback = mpvWindowsMirrors();
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) return fallback;
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), 8_000);
+  try {
+    const response = await fetch('https://api.github.com/repos/mpv-player/mpv/releases?per_page=5', {
+      headers: {
+        'User-Agent': 'cloudstream-desktop',
+        Accept: 'application/vnd.github+json',
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) return fallback;
+    const dynamic = parseGithubReleaseMirrors(await response.json(), MPV_WIN_ASSET_PATTERN, PROXY);
+    if (dynamic.length === 0) return fallback;
+
+    const seen = new Set<string>();
+    const combined: BinaryMirror[] = [];
+    for (const mirror of [...dynamic, ...fallback]) {
+      const url = typeof mirror === 'string' ? mirror : mirror.url;
+      if (seen.has(url)) continue;
+      seen.add(url);
+      combined.push(mirror);
+    }
+    return combined;
+  } catch {
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 /** What to tell someone whose platform installs this through its package manager. */
 export function installHint(tool: 'mpv' | 'ffmpeg' | 'aria2c', platform: string): string {
   const pkg = tool === 'aria2c' ? 'aria2' : tool;

@@ -17,6 +17,16 @@ export function countVerdict(record: ProviderAnalyticsRecord, verdict: SourceVer
 }
 
 /**
+ * Whether a link from this provider says little: two of its plays lately, and
+ * most of them, were not the title. Results fade, so it is believed again
+ * after about two weeks, or sooner when it plays.
+ */
+export function oftenWrong(record: ProviderAnalyticsRecord | undefined): boolean {
+  const mismatches = record?.validation?.['confirmed-mismatch'] ?? 0;
+  return mismatches >= 1.5 && mismatches * 2 > record!.stages.playback.successes;
+}
+
+/**
  * How often what this provider played was the title asked for.
  *
  * Starts are the playback stage's successes (a clip that started is one of

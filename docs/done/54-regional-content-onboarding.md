@@ -2,6 +2,8 @@
 
 # PRD-54 — Regional content onboarding and configuration
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `plugins.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 Status: **built** (2026-10-03). Code: `electron/cs3/regions.ts` (pure, tested), `electron/cs3/bootstrap.ts`,
 `src/components/regions/`. Supersedes the locale-only half of `starterPlugins.ts`'s first-run rule.
 

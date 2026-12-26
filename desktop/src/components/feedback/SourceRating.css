@@ -1,0 +1,13 @@
+/* SourceRating (issue #38): a quiet one-line prompt, palette tokens only. */
+.source-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.source-rating__question { color: inherit; }
+.source-rating__hint { flex-basis: 100%; font-size: 0.78rem; }
+.source-rating__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.source-rating--done { font-style: italic; }

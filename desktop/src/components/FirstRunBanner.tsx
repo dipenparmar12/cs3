@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, PackagePlus } from 'lucide-react';
 import type { BootstrapProgress } from '../../electron/cs3/bootstrap';
 
@@ -19,6 +19,7 @@ import type { BootstrapProgress } from '../../electron/cs3/bootstrap';
 export const FirstRunBanner: React.FC = () => {
   const [progress, setProgress] = useState<BootstrapProgress | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const prevPhaseRef = useRef<BootstrapProgress['phase'] | null>(null);
 
   useEffect(() => {
     let dispose: (() => void) | undefined;
@@ -27,20 +28,35 @@ export const FirstRunBanner: React.FC = () => {
     return () => dispose?.();
   }, []);
 
+  // A new bootstrap run (e.g. adding a region later in the same session)
+  // should surface again even if an earlier run already auto-dismissed.
+  useEffect(() => {
+    const phase = progress?.phase ?? null;
+    if (phase === 'running' && prevPhaseRef.current !== 'running') {
+      setDismissed(false);
+    }
+    prevPhaseRef.current = phase;
+  }, [progress?.phase]);
+
   // The "done" state is worth showing briefly — it is the moment search becomes
   // materially better — but it is not worth keeping.
+  const queued = progress?.queued ?? 0;
   useEffect(() => {
-    if (progress?.phase !== 'done' || progress.installed === 0) return;
+    if (progress?.phase !== 'done' || (progress.installed === 0 && queued === 0)) return;
     const timer = window.setTimeout(() => setDismissed(true), 6000);
     return () => window.clearTimeout(timer);
-  }, [progress?.phase, progress?.installed]);
+  }, [progress?.phase, progress?.installed, queued]);
 
   if (dismissed || !progress || progress.phase === 'idle' || progress.phase === 'needs-regions') return null;
-  if (progress.phase === 'done' && progress.installed === 0) return null;
+  if (progress.phase === 'done' && progress.installed === 0 && queued === 0) return null;
 
   const done = progress.phase === 'done';
-  const settled = progress.installed + progress.failed;
-  const percent = progress.total === 0 ? 0 : Math.min(100, Math.round((settled / progress.total) * 100));
+  // Every repository's list is read first; extensions are counted after.
+  const reading =
+    !done && (progress.repositoriesRead ?? 0) < (progress.repositoriesTotal ?? 0) ? progress : null;
+  const settled = reading ? (reading.repositoriesRead ?? 0) : progress.installed + progress.failed;
+  const denominator = reading ? (reading.repositoriesTotal ?? 0) : progress.total;
+  const percent = denominator === 0 ? 0 : Math.min(100, Math.round((settled / denominator) * 100));
 
   return (
     <div className={`first-run${done ? ' first-run--done' : ''}`} role="status">
@@ -51,15 +67,21 @@ export const FirstRunBanner: React.FC = () => {
       <div className="first-run__body">
         <strong>
           {done
-            ? `${progress.installed} extension${progress.installed === 1 ? '' : 's'} ready`
+            ? progress.installed > 0
+              ? `${progress.installed} extension${progress.installed === 1 ? '' : 's'} ready`
+              : `${queued} extension${queued === 1 ? '' : 's'} queued`
             : 'Setting up your extensions'}
         </strong>
         <span className="first-run__detail">
           {done
-            ? 'Search now draws on every provider they registered.'
-            : progress.repository
-              ? `${progress.repository} — ${settled} of ${progress.total}`
-              : 'Fetching repositories…'}
+            ? queued > 0
+              ? `${queued} more install${queued === 1 ? 's' : ''} on the Extensions queue, in the background.`
+              : 'Search now draws on every provider they registered.'
+            : reading
+              ? `Reading repositories — ${settled} of ${denominator}`
+              : progress.repository
+                ? `${progress.repository} — ${settled} of ${progress.total}`
+                : 'Fetching repositories…'}
         </span>
         {!done && (
           <div className="first-run__bar">

@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * Loads translated CloudStream plugins, reproducing Android's load sequence.
@@ -231,6 +232,7 @@ public final class PluginHost {
             Method setter = hostBridge.getMethod("setHandler", java.util.function.BiFunction.class);
             setter.invoke(null, (java.util.function.BiFunction<String, String, String>)
                     (method, paramsJson) -> dispatchHostCall(channel, method, paramsJson));
+            hostBridge.getMethod("setForCall", ThreadLocal.class).invoke(null, HostChannel.CALL);
         } catch (ClassNotFoundException | NoSuchMethodException e) {
             // An older bridge jar. Say so once; the fallbacks are correct.
             System.err.println("[cs3-sidecar] the provider bridge has no host channel ("
@@ -649,11 +651,14 @@ public final class PluginHost {
                 (names == null || names.isEmpty()) ? providersByName.keySet() : names;
 
         Map<String, Future<String>> futures = new LinkedHashMap<>();
+        String call = HostChannel.CALL.get();
         for (String name : new ArrayList<>(targets)) {
             Object provider = providersByName.get(name);
             if (provider == null) continue;
-            futures.put(name, providerPool.submit(
-                    () -> callBridge("search", provider, query, timeoutMs)));
+            futures.put(name, providerPool.submit(() -> {
+                HostChannel.CALL.set(call);
+                return callBridge("search", provider, query, timeoutMs);
+            }));
         }
 
         Map<String, String> out = new LinkedHashMap<>();
@@ -678,9 +683,12 @@ public final class PluginHost {
         return callBridge("load", requireProvider(providerName), url, timeoutMs);
     }
 
-    public String loadLinksFromProvider(String providerName, String data, long timeoutMs)
-            throws Exception {
-        return callBridge("loadLinks", requireProvider(providerName), data, timeoutMs);
+    /** {@code onLink} gets each link as the site gives it, in the form the answer lists them; may be null. */
+    public String loadLinksFromProvider(
+            String providerName, String data, long timeoutMs, Consumer<String> onLink) throws Exception {
+        Method m = bridge().getMethod(
+                "loadLinks", Object.class, String.class, long.class, Consumer.class);
+        return String.valueOf(m.invoke(null, requireProvider(providerName), data, timeoutMs, onLink));
     }
 
     /**

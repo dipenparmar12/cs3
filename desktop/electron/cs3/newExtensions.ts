@@ -1,4 +1,5 @@
 import type { SitePlugin } from '../../src/types/plugin.ts';
+import { EXCLUSION_TEXT, type Exclusion } from './exclusions.ts';
 
 /**
  * Which newly published extensions to install from repositories already in use.
@@ -15,6 +16,7 @@ import type { SitePlugin } from '../../src/types/plugin.ts';
  * - Only repositories the viewer installed at least one extension from.
  * - Never one the maintainer marks down (status 0), never an adult-only one
  *   while adult content is off.
+ * - Never one the viewer keeps out: a repository turned off, a video platform (`exclusions.ts`).
  * - An extension the viewer uninstalled was known before, so it never returns.
  *
  * Pure: the caller fetches, stores the known lists and enqueues.
@@ -47,6 +49,7 @@ export function planNewExtensions(input: {
   usedRepositories: ReadonlySet<string>;
   known: Readonly<Record<string, readonly string[]>>;
   adultAllowed: boolean;
+  exclusionOf: (plugin: SitePlugin, repositoryUrl: string) => Exclusion | null;
 }): NewExtensionPlan {
   const install: NewExtensionPlan['install'] = [];
   const skipped: NewExtensionPlan['skipped'] = [];
@@ -63,12 +66,13 @@ export function planNewExtensions(input: {
     for (const plugin of listing.plugins) {
       const name = plugin.internalName;
       if (!name || seen.has(name) || input.installed.has(name) || queued.has(name)) continue;
+      const excluded = input.exclusionOf(plugin, listing.url);
       const reason =
         Number(plugin.status) === STATUS_DOWN
           ? 'marked not working by its maintainer'
           : !input.adultAllowed && adultOnly(plugin)
             ? 'adult-only while adult content is off'
-            : null;
+            : excluded && EXCLUSION_TEXT[excluded];
       if (reason) {
         skipped.push({ internalName: name, repositoryUrl: listing.url, reason });
         continue;

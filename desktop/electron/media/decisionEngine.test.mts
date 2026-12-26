@@ -136,6 +136,13 @@ test('Matroska is judged by its contents, not its name', () => {
   assert.equal(canPlayContainer('mov,mp4,m4a,3gp,3g2,mj2', 'h264', 'aac'), true);
 });
 
+test('sound on its own plays as it is, and with a picture it does not', () => {
+  // A radio station converted for no reason took 10 s to start, in the other engine.
+  assert.equal(canPlayContainer('mp3', undefined, 'mp3'), true);
+  assert.equal(canPlayContainer('aac', undefined, 'aac'), true);
+  assert.equal(canPlayContainer('mp3', 'mjpeg', 'mp3'), false);
+});
+
 test('an unrecognised container is assumed unplayable', () => {
   // Remuxing something that would have played costs one stream copy; not
   // remuxing something that will not play costs the viewer the film.
@@ -960,6 +967,15 @@ test('DASH routes only when the browser path would have re-encoded it', () => {
     'dash'
   );
   assert.equal(hevc.strategy, 'NATIVE_MPV');
+
+  // Under the default `auto` policy too: HEVC DASH would otherwise require a
+  // video transcode in FFmpeg, which is exactly what the native engine avoids.
+  const hevcAuto = decideNative(
+    media({ formatName: 'dash', video: video({ codec: 'hevc' }) }),
+    MPV_AUTO,
+    'dash'
+  );
+  assert.equal(hevcAuto.strategy, 'NATIVE_MPV');
 });
 
 test('an encrypted DASH stream is never handed to mpv, which holds no CDM', () => {
@@ -1003,11 +1019,113 @@ test('at 4K and below a plain remux is still left in the app', () => {
   assert.equal(decision.strategy, 'REMUX_CONTAINER');
 });
 
+test('under `auto` a remux whose only or forced subtitles are bitmap (PGS/VobSub/DVB) routes to mpv so they render', () => {
+  const pgsOnly = decideNative(
+    media({
+      formatName: 'matroska,webm',
+      subtitles: [{ index: 0, codec: 'hdmv_pgs_subtitle', language: 'eng', isDefault: false, isForced: false, isBitmap: true }],
+    }),
+    MPV_AUTO
+  );
+  assert.equal(pgsOnly.strategy, 'NATIVE_MPV');
+
+  const forcedPgsBesideSrt = decideNative(
+    media({
+      formatName: 'matroska,webm',
+      subtitles: [
+        { index: 0, codec: 'subrip', language: 'eng', isDefault: true, isForced: false, isBitmap: false },
+        { index: 1, codec: 'dvd_subtitle', language: 'eng', isDefault: false, isForced: true, isBitmap: true },
+      ],
+    }),
+    MPV_AUTO
+  );
+  assert.equal(forcedPgsBesideSrt.strategy, 'NATIVE_MPV');
+
+  // When an unforced text track exists alongside an optional bitmap track, the browser remux stays valid.
+  const optionalBitmapBesideText = decideNative(
+    media({
+      formatName: 'matroska,webm',
+      subtitles: [
+        { index: 0, codec: 'subrip', language: 'eng', isDefault: true, isForced: false, isBitmap: false },
+        { index: 1, codec: 'hdmv_pgs_subtitle', language: 'jpn', isDefault: false, isForced: false, isBitmap: true },
+      ],
+    }),
+    MPV_AUTO
+  );
+  assert.equal(optionalBitmapBesideText.strategy, 'REMUX_CONTAINER');
+});
+
+test('4K HDR is made smaller even with a graphics encoder, because the tone-map is the processor\'s', () => {
+  const plan = (metadata: MediaMetadata, host: HostEncodeCapability) => decideStrategy(metadata, 'progressive', null, host).plan;
+  const hdr = { ...HEVC_10BIT_4K, video: { ...HEVC_10BIT_4K.video!, isHdr: true } };
+  assert.deepEqual([plan(hdr, GPU).videoAction, plan(hdr, GPU).targetHeight], ['downscale', 1080]);
+  assert.equal(plan(HEVC_10BIT_4K, GPU).videoAction, 'transcode', 'SDR keeps its size');
+  assert.equal(plan(hdr, { ...GPU, logicalCores: 16 }).videoAction, 'transcode');
+});
+
+test('4K the graphics chip cannot decode goes to mpv; anything it can, and any smaller film, stays in the page', () => {
+  const film = (height: number, formatName = 'mov,mp4') => media({ formatName, video: video({ codec: 'h264', width: height * 16 / 9, height }), audio: [audio({ codec: 'aac', channels: 2 })] });
+  const route = (metadata: MediaMetadata, uhdInHardware?: Record<string, boolean>, transport: 'progressive' | 'hls' = 'progressive') =>
+    decideStrategy(metadata, transport, { video: { h264: true }, uhdInHardware }, CPU, undefined, MPV_AUTO).strategy;
+  assert.equal(route(film(2160), { h264: false }), 'NATIVE_MPV');
+  assert.equal(route(film(2160, 'matroska,webm'), { h264: false }), 'NATIVE_MPV', 'a remux is still decoded by the page');
+  assert.equal(route(film(2160), { h264: true }), 'DIRECT');
+  assert.equal(route(film(2160)), 'DIRECT', 'not measured is not slow');
+  assert.equal(route(film(1080), { h264: false }), 'DIRECT');
+  assert.equal(route(film(2160), { h264: false }, 'hls'), 'HLS_NATIVE');
+});
+
+test('an encrypted film is never handed to mpv, which has no key and would play noise', () => {
+  const drm = { type: 'clearkey' as const, clearKeys: { AAAAAAAAAAAAAAAAAAAAAA: 'AAAAAAAAAAAAAAAAAAAAAA' } };
+  const decision = decideStrategy(HEVC_10BIT_4K, 'progressive', null, CPU, drm, MPV_AUTO);
+  assert.notEqual(decision.strategy, 'NATIVE_MPV');
+  assert.ok(decision.plan.decryptionKeys);
+});
+
+test('sound on its own: mpv takes it, and without mpv it converts without asking for a picture', () => {
+  const wma = media({ formatName: 'asf', video: null, audio: [{ index: 0, codec: 'wmav2', channels: 2, isDefault: true, isForced: false, playable: false }] });
+  assert.equal(decideNative(wma, MPV_AUTO).strategy, 'NATIVE_MPV');
+  const converted = decideNative(wma, MPV_MISSING);
+  assert.equal(converted.strategy, 'AUDIO_TRANSCODE');
+  assert.equal(converted.plan.audioOnly, true);
+});
+
 test('the explanation keeps the browser-side reason and says what changed', () => {
   const decision = decideNative(HEVC_10BIT_4K, MPV_AUTO);
   assert.match(decision.explanation, /native engine \(mpv\)/);
   assert.match(decision.explanation, /HEVC/);
   assert.match(decision.explanation, /HDR/);
+});
+
+test('VP8 is never copied into MP4, which FFmpeg cannot write', () => {
+  const vp8 = video({ codec: 'vp8' });
+  // The wrapper alone is wrong: any other codec here would be repackaged.
+  const mkv = decide(media({ formatName: 'matroska,webm', video: vp8 }));
+  assert.equal(mkv.strategy, 'VIDEO_TRANSCODE');
+  assert.equal(mkv.plan.audioAction, 'copy');
+  assert.match(mkv.explanation, /VP8 cannot be repackaged/);
+  assert.equal(decide(media({ formatName: 'matroska,webm' })).strategy, 'REMUX_CONTAINER');
+  // Only the sound is wrong.
+  assert.equal(
+    decide(media({ formatName: 'matroska,webm', video: vp8, audio: [audio({ codec: 'ac3' })] })).plan.videoAction,
+    'transcode'
+  );
+  // A WebM whose second language is wanted: not a copy, and not the file as it is.
+  const second = decideStrategy(
+    media({
+      formatName: 'matroska,webm',
+      video: vp8,
+      audio: [
+        audio({ index: 0, codec: 'opus', language: 'eng' }),
+        audio({ index: 1, codec: 'opus', language: 'hin', isDefault: false }),
+      ],
+    }),
+    'progressive', PLAIN, GPU, NO_DRM, undefined, undefined, 1
+  );
+  assert.equal(second.strategy, 'VIDEO_TRANSCODE');
+  assert.equal(second.plan.selectedAudioIndex, 1);
+  // The file itself still plays untouched.
+  assert.equal(decide(media({ formatName: 'matroska,webm', video: vp8, audio: [audio({ codec: 'opus' })] })).strategy, 'DIRECT');
 });
 
 // --- runner ----------------------------------------------------------------

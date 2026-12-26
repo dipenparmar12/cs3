@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { playUnlessBlocked } from './playbackPrivacy';
 
 /**
- * The three ways a film can keep playing while the user does something else,
+ * The ways a film can keep playing while the user does something else,
  * and the rule for which one applies.
  *
- * ## Why there are three and not one
+ * ## Why there is more than one
  *
  * They are not variations on a theme; they are different mechanisms with
  * different reach, and each is the *only* answer in some situation:
@@ -14,17 +14,14 @@ import { playUnlessBlocked } from './playbackPrivacy';
  * |---|---|---|
  * | In-app mini player | nothing — a CSS geometry change | always, but only while this app is the front window; while the viewer is in another app it moves to the floating window (`VideoPlayer`, `floatWhenAway`) |
  * | Native Picture-in-Picture | the `<video>` element's rendering surface, to an OS window | only while the element is what is playing |
- * | App window always-on-top | a window level | always, whatever is inside the window |
- * | mpv `ontop` | a window level | only while the native engine holds the stream |
  *
- * The middle row is the reason this is not simply "pin the window". PiP is what
- * people mean when they say "like Chrome does it" — a small OS window with the
- * system's own controls, resizable, outliving the app losing focus, and
- * genuinely above full-screen applications. It is also unavailable for exactly
- * the content this app most often plays: a stream routed to mpv renders in
- * mpv's window and a handoff to VLC renders in VLC's, and neither has a
- * `<video>` element to detach. So PiP is offered when it can work and the
- * window pin is what makes the feature exist for everything else.
+ * CloudStream's own window is never put above other apps: pinned, it covered
+ * whatever the viewer switched to. A stream in mpv keeps its picture in the
+ * in-app player.
+ *
+ * PiP is a small OS window with the system's own controls, resizable, and
+ * above full-screen applications. A stream routed to mpv or handed to VLC has
+ * no `<video>` element to detach, so it is offered only when it can work.
  *
  * ## What is load-bearing
  *
@@ -50,7 +47,7 @@ import { playUnlessBlocked } from './playbackPrivacy';
  * media keys on the keyboard, which people expect to work.
  */
 
-export type FloatingMode = 'mini' | 'floating' | 'pip' | 'background';
+export type FloatingMode = 'mini' | 'pip' | 'background';
 export type BackgroundPlayback = 'continue' | 'audio-only' | 'pause';
 
 export interface FloatingPlayerOptions {
@@ -59,7 +56,6 @@ export interface FloatingPlayerOptions {
   isFloating: boolean;
   mode: FloatingMode;
   backgroundPlayback: BackgroundPlayback;
-  alwaysOnTop: boolean;
   /** The native engine is holding the stream, so the element has nothing to detach. */
   isNativeEngine: boolean;
   /**
@@ -93,7 +89,7 @@ export interface FloatingPlayerState {
 }
 
 export function useFloatingPlayer(options: FloatingPlayerOptions): FloatingPlayerState {
-  const { video, isFloating, mode, backgroundPlayback, alwaysOnTop, isNativeEngine } = options;
+  const { video, isFloating, mode, backgroundPlayback, isNativeEngine } = options;
   const [isPip, setIsPip] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -191,33 +187,6 @@ export function useFloatingPlayer(options: FloatingPlayerOptions): FloatingPlaye
     if (document.pictureInPictureElement) await exitPip();
     else await enterPip();
   }, [enterPip, exitPip]);
-
-  // --- the window pin ------------------------------------------------------
-
-  /**
-   * Applied whenever the floating state or the preference changes, and
-   * *unapplied* on unmount.
-   *
-   * Leaving the app pinned above every other window after the player closed
-   * would be the single most annoying thing in this file: it is not visible
-   * anywhere, it survives navigation, and the control that would undo it is
-   * inside a player that no longer exists.
-   */
-  useEffect(() => {
-    const wanted =
-      (alwaysOnTop || mode === 'floating') &&
-      isFloating &&
-      mode !== 'background' &&
-      mode !== 'pip';
-    void window.cloudstream?.setWindowAlwaysOnTop?.(wanted);
-    void window.cloudstream?.setMpvOnTop?.(wanted);
-    return () => {
-      if (wanted) {
-        void window.cloudstream?.setWindowAlwaysOnTop?.(false);
-        void window.cloudstream?.setMpvOnTop?.(false);
-      }
-    };
-  }, [alwaysOnTop, isFloating, mode]);
 
   // --- background policy ---------------------------------------------------
 

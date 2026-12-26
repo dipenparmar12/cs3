@@ -6,6 +6,8 @@ import {
   History,
   Download,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pin,
   PinOff,
   Plus,
@@ -14,11 +16,29 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  Tv,
+  type LucideIcon,
 } from 'lucide-react';
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
+import { useLiveBeta } from '../utils/useLiveBeta';
+import { useAppearance } from '../theme/AppearanceContext';
+import type { SidebarDragResult } from '../theme/appearanceModel';
+import { SidebarResizeHandle } from './SidebarResizeHandle';
 import { StreamingServicePicker } from './StreamingServicePicker';
 import appIconUrl from '../assets/app-icon.svg';
+import { Button } from './ui';
+
+interface NavItem {
+  id: ActiveTab;
+  label: string;
+  icon: LucideIcon;
+  /** A word beside the label, for a screen that is not finished. */
+  tag?: string;
+  badge?: number;
+  activity?: number;
+  warnBadge?: string;
+}
 
 /**
  * The `ott:` arm is a template literal rather than a fixed union because the
@@ -29,6 +49,7 @@ import appIconUrl from '../assets/app-icon.svg';
 export type ActiveTab =
   | 'home'
   | 'search'
+  | 'live'
   | 'library'
   | 'history'
   | 'downloads'
@@ -297,6 +318,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setServiceQuery('');
   };
   const { snapshot: extensionJobs } = useExtensionJobs();
+  const { sidebarLayout, toggleSidebar, preferences, updatePreferences } = useAppearance();
+  /*
+   * While the edge is being dragged, the sidebar draws the dragged state;
+   * the preference is written once, on release.
+   */
+  const [resizePreview, setResizePreview] = useState<SidebarDragResult | null>(null);
+  const layout = resizePreview?.layout ?? sidebarLayout;
+  const expandedWidth = resizePreview?.width ?? preferences.sidebarWidth;
+  const isCompact = layout === 'compact';
 
   // Opening a service that is not installed should not then hide the row that
   // is currently selected.
@@ -306,9 +336,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   }, [activeTab, unavailable]);
 
-  const navItems = [
+  const [live] = useLiveBeta();
+  const navItems: NavItem[] = [
     { id: 'home' as ActiveTab, label: 'Home', icon: Home },
     { id: 'search' as ActiveTab, label: 'Search', icon: Search },
+    ...(live ? [{ id: 'live' as ActiveTab, label: 'Live TV & radio', icon: Tv, tag: 'Beta' }] : []),
     { id: 'library' as ActiveTab, label: 'Library', icon: Film },
     { id: 'history' as ActiveTab, label: 'History', icon: History },
     { id: 'downloads' as ActiveTab, label: 'Downloads', icon: Download, badge: downloadCount },
@@ -329,39 +361,64 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <aside style={{
-      width: '240px',
-      backgroundColor: 'var(--bg-sidebar)',
-      borderRight: '1px solid var(--border-color)',
-      display: 'flex',
-      flexDirection: 'column',
-      padding: '1.25rem 1rem',
-      gap: '2rem'
-    }}>
+    <aside
+      className={[
+        'sidebar',
+        isCompact ? 'sidebar--compact' : '',
+        resizePreview ? 'sidebar--resizing' : '',
+      ].filter(Boolean).join(' ')}
+      style={{
+        // The dragged width; the CSS variable keeps anything else that reads
+        // it in step.
+        ['--sidebar-width-expanded' as string]: `${expandedWidth}px`,
+        width: isCompact ? 'var(--sidebar-width-compact)' : 'var(--sidebar-width-expanded)',
+        minWidth: isCompact ? 'var(--sidebar-width-compact)' : 'var(--sidebar-width-expanded)',
+        position: 'relative',
+        backgroundColor: 'var(--bg-sidebar)',
+        borderRight: '1px solid var(--border-color)',
+        display: 'flex',
+        flexDirection: 'column',
+        padding: isCompact ? '1rem 0.45rem' : '1.25rem 1rem',
+        gap: isCompact ? '1.25rem' : '2rem',
+      }}
+    >
       {/* Brand Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '0.5rem' }}>
-        <img
-          src={appIconUrl}
-          alt="CloudStream"
-          width={38}
-          height={38}
-          draggable={false}
-          style={{
-            width: '38px',
-            height: '38px',
-            borderRadius: '10px',
-            flexShrink: 0,
-            filter: 'drop-shadow(0 4px 10px rgba(59, 130, 246, 0.35))',
-          }}
-        />
-        <div>
-          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em', color: '#fff' }}>
-            CloudStream
-          </h1>
-          <span style={{ fontSize: '0.68rem', color: 'var(--text-subtle)', fontWeight: 600 }}>
-            DESKTOP V1.0
-          </span>
+      <div className="sidebar__header-row" style={{ paddingLeft: isCompact ? 0 : '0.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+          <img
+            src={appIconUrl}
+            alt="CloudStream"
+            width={isCompact ? 32 : 38}
+            height={isCompact ? 32 : 38}
+            draggable={false}
+            style={{
+              width: isCompact ? '32px' : '38px',
+              height: isCompact ? '32px' : '38px',
+              borderRadius: '10px',
+              flexShrink: 0,
+            }}
+          />
+          {!isCompact && (
+            <div className="sidebar-brand-text">
+              <h1 style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--text-main)' }}>
+                CloudStream
+              </h1>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-subtle)', fontWeight: 600 }}>
+                DESKTOP V1.0
+              </span>
+            </div>
+          )}
         </div>
+        <button
+          type="button"
+          className="sidebar__collapse-btn"
+          onClick={toggleSidebar}
+          title={isCompact ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={isCompact ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!isCompact}
+        >
+          {isCompact ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
+        </button>
       </div>
 
       {/* Nav List */}
@@ -376,17 +433,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           return (
             <button
               key={item.id}
+              className={isActive ? 'nav-item nav-item--active' : 'nav-item'}
               onClick={() => setActiveTab(item.id)}
+              title={isCompact ? item.label : undefined}
+              aria-label={item.tag ? `${item.label}, ${item.tag}` : item.label}
+              aria-current={isActive ? 'page' : undefined}
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '0.62rem 0.9rem',
+                justifyContent: isCompact ? 'center' : 'space-between',
+                padding: isCompact ? '0.62rem 0' : '0.62rem 0.9rem',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: isActive ? 'var(--control-selected-bg)' : 'transparent',
+                backgroundColor: isActive ? 'var(--accent-subtle)' : 'transparent',
                 color: isActive ? 'var(--text-main)' : 'var(--text-muted)',
                 border: '1px solid transparent',
-                fontWeight: isActive ? 600 : 500,
+                fontWeight: isActive ? 500 : 450,
                 fontSize: 'var(--text-base)',
                 cursor: 'pointer',
                 transition: 'var(--transition)'
@@ -394,7 +455,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                 <Icon size={18} style={{ color: isActive ? 'var(--accent-light)' : 'inherit', flexShrink: 0 }} />
-                <span>{item.label}</span>
+                <span className="sidebar-label">{item.label}</span>
               </div>
               {item.id === 'search' && hasSearchResults && onClearResults && (
                 <span
@@ -435,20 +496,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Trash2 size={13} />
                 </span>
               )}
+              {item.tag && <span className="nav-badge nav-tag">{item.tag}</span>}
               {item.badge !== undefined && item.badge > 0 && (
-                <span style={{
-                  background: 'var(--accent-primary)',
-                  color: '#fff',
-                  fontSize: '0.7rem',
-                  fontWeight: 700,
-                  padding: '2px 7px',
-                  borderRadius: 'var(--radius-full)'
-                }}>
+                <span
+                  className="nav-badge"
+                  style={{
+                    background: 'var(--accent-primary)',
+                    color: 'var(--text-on-accent)',
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    padding: '2px 7px',
+                    borderRadius: 'var(--radius-full)',
+                  }}
+                >
                   {item.badge}
                 </span>
               )}
               {item.activity !== undefined && item.activity > 0 && (
                 <span
+                  className="nav-badge"
                   title={`${item.activity} extension task${item.activity === 1 ? '' : 's'} running or waiting`}
                   style={{
                     display: 'inline-flex',
@@ -456,22 +522,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     gap: '0.25rem',
                     color: 'var(--accent-light)',
                     fontSize: '0.7rem',
-                    fontWeight: 700,
+                    fontWeight: 600,
                   }}
                 >
                   <Loader2 size={12} className="spin" /> {item.activity}
                 </span>
               )}
               {item.warnBadge && (
-                <span style={{
-                  background: 'rgba(245, 158, 11, 0.2)',
-                  color: '#f59e0b',
-                  border: '1px solid rgba(245, 158, 11, 0.4)',
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  padding: '1px 6px',
-                  borderRadius: 'var(--radius-full)'
-                }} title={`${item.warnBadge} component(s) need setup`}>
+                <span
+                  className="nav-badge"
+                  style={{
+                    background: 'var(--status-warning-bg)',
+                    color: 'var(--status-warning)',
+                    border: '1px solid var(--status-warning)',
+                    fontSize: '0.68rem',
+                    fontWeight: 600,
+                    padding: '1px 6px',
+                    borderRadius: 'var(--radius-full)',
+                  }}
+                  title={`${item.warnBadge} component(s) need setup`}
+                >
                   {item.warnBadge}
                 </span>
               )}
@@ -479,7 +549,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
 
-        {platformsList.length > 0 && (
+        {/*
+          Every service, as in the labelled list. It used to stop at six, so
+          the rest could be neither seen nor scrolled to until the sidebar was
+          expanded. The whole nav scrolls; the list just has to be all there.
+        */}
+        {platformsList.length > 0 && isCompact && (
+          <div
+            className="sidebar-ott-compact"
+            role="group"
+            aria-label="Streaming services"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '0.35rem',
+              marginTop: '0.6rem',
+              paddingTop: '0.6rem',
+              borderTop: '1px solid var(--border-subtle)',
+            }}
+          >
+            {orderedRows.map((platform) => {
+              const isActive = activeTab === `ott:${platform.id}`;
+              const mark = platform.name
+                .split(/\s+/)
+                .map((w) => w[0] ?? '')
+                .join('')
+                .slice(0, 2)
+                .toUpperCase();
+              return (
+                <button
+                  key={platform.id}
+                  type="button"
+                  className="sidebar-ott-item"
+                  onClick={() => setActiveTab(`ott:${platform.id}`)}
+                  title={platform.name}
+                  aria-label={platform.name}
+                  aria-current={isActive ? 'page' : undefined}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid transparent',
+                    backgroundColor: isActive ? 'var(--control-selected-bg)' : 'transparent',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span
+                    className="sidebar-ott-mark"
+                    style={{ '--ott-brand-accent': platform.accent } as React.CSSProperties}
+                  >
+                    {mark}
+                  </span>
+                </button>
+              );
+            })}
+            <Button variant="ambient" iconOnly icon={SlidersHorizontal} className="sidebar-ott-item" onClick={() => setPickerOpen(true)} title="All streaming services" aria-label="All streaming services" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '34px', borderRadius: 'var(--radius-md)', border: '1px solid transparent', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', }} />
+          </div>
+        )}
+
+        {platformsList.length > 0 && !isCompact && (
           <>
             <div style={{
               display: 'flex',
@@ -493,35 +625,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               textTransform: 'uppercase',
               color: 'var(--text-subtle)',
             }}>
-              <button
-                onClick={() => {
-                  setSearchOpen((open) => !open);
-                  setServiceQuery('');
-                }}
-                title="Find a streaming service"
-                aria-label="Find a streaming service"
-                aria-expanded={searchOpen}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: searchOpen ? 'var(--accent-light)' : 'var(--text-subtle)',
-                  cursor: 'pointer',
-                  padding: 0,
-                  display: 'inline-flex',
-                }}
-              >
-                <Search size={13} />
-              </button>
+              <Button variant="ambient" iconOnly icon={Search} onClick={() => { setSearchOpen((open) => !open); setServiceQuery(''); }} title="Find a streaming service" aria-label="Find a streaming service" aria-expanded={searchOpen} style={{ background: 'none', border: 'none', color: searchOpen ? 'var(--accent-light)' : 'var(--text-subtle)', cursor: 'pointer', padding: 0, display: 'inline-flex', }} />
               <span style={{ flex: 1 }}>Streaming services</span>
               {onOttPlatformsChanged && (
-                <button
-                  onClick={() => setPickerOpen(true)}
-                  title="Choose which services appear here"
-                  aria-label="Choose streaming services"
-                  style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem' }}
-                >
-                  <SlidersHorizontal size={13} />
-                </button>
+                <Button variant="ambient" iconOnly icon={SlidersHorizontal} onClick={() => setPickerOpen(true)} title="Choose which services appear here" aria-label="Choose streaming services" style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem' }} />
               )}
             </div>
 
@@ -638,7 +745,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     // Dimmed rather than hidden: the row still says the service
                     // exists and is one click from working, which is the whole
                     // reason unavailable platforms are listed at all.
-                    opacity: platform.availability === 'ready' ? 1 : 0.6,
+                    opacity: platform.availability === 'ready' ? 1 : 0.8,
                   }}
                 >
                   <span
@@ -780,9 +887,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {isDeveloper && (
         <div className="sidebar__status" title="The window runs with Chromium's sandbox and context isolation">
           <ShieldCheck size={14} aria-hidden />
-          <span>Sandboxed renderer</span>
+          <span className="sidebar-sandbox-label">Sandboxed renderer</span>
         </div>
       )}
+
+      <SidebarResizeHandle
+        layout={layout}
+        width={expandedWidth}
+        onPreview={setResizePreview}
+        onCommit={(result) =>
+          updatePreferences({ sidebarMode: result.layout, sidebarWidth: result.width })
+        }
+        onToggle={toggleSidebar}
+      />
     </aside>
   );
 };

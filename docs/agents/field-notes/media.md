@@ -615,8 +615,9 @@ does not shrink below its content unless you say so.**
 
 What is left in the stage is what the player's bar genuinely cannot do — mpv
 track selection and fullscreening mpv's own window — sitting in the surface where
-nothing covers it. Transport state now flows the other way: `onPausedChange`
-reports the engine's own `paused` up, because the play button reads the
+nothing covers it. Transport state now flows the other way: the engine's own `paused` reaches the stage as a prop
+(_status 2026-12-17: the name `onPausedChange` in the original text is not in the code;
+`NativeEngineStage.tsx` takes a `paused` prop_), because the play button reads the
 `<video>` element's events and those never fire here. It showed "Play" over a
 film that was playing, and the first press paused it. Buffering is deliberately
 *not* forwarded into `isBuffering` — that flag drives an overlay reading
@@ -695,8 +696,31 @@ Things that will bite:
 - **`mpv.com` ships beside `mpv.exe`.** `mpv.exe` is a GUI-subsystem binary whose stdout
   goes nowhere, so without the console front-end `--version` and `--hwdec=help` return
   empty and every diagnostic about the engine is blank.
-- **The 7z archive needs bsdtar.** Windows' own `tar.exe` is libarchive and reads 7z;
-  PowerShell's `Expand-Archive` does not, so `extractZip`'s fallback cannot rescue this one.
+- **A rolling mpv build is not a dependency (2026-12-22).** The app and the installer both took
+  the newest daily build. The one of 2026-12-21 imports `vkGetPhysicalDeviceProperties2`, which a
+  2017 driver's `vulkan-1.dll` (1.0.61, GeForce GT 730) lacks: it exits 0xC0000139 in 0.6 s, before
+  it can print. The backup address was a 404, because that site keeps about 30 days. Now mpv's own
+  v0.42.0 `mingw32-full` release: Windows' own libraries only, 66 MB to fetch, 160 MB on disk, first
+  start 0.45 s, the 27 checks of `mpvEngine.test.mts` pass. The smaller `msvc` release (29 MB)
+  needs the Visual C++ runtime, which a clean Windows lacks.
+- **A dead copy was worse than none.** The failed install left `mpv.exe` in `bin`, where copies are
+  used because they exist: after a restart it was "ready" and was given every 4K, HEVC, HDR and
+  surround-sound video. One viewer's log: all 6 links handed to it, of two films, stopped at 0:00, 48
+  failed starts, four per attempt. Now a failed `mpv:open` goes to the built-in player (first picture
+  10 s after Play, one of those films) and the copy is deleted.
+- **Hiding the picture is quick only once it is up.** `vid=no` answers in 13 to 50 ms on a running film
+  and in 370 to 550 ms while the video window is still opening, on two builds of 0.42.0. The privacy
+  check in `mpvEngine.test.mts` therefore lets 0.3 s of film pass first.
+- **ffmpeg was told to ask again at the end of every file (2026-12-22).** `-reconnect_at_eof` and
+  `-reconnect_streamed` (since 2026-08-14). From a site that ignores `Range` the second answer is the
+  whole file again. Through the real proxy, 40 ms a request, stopped after 12 s:
+
+  | Input | Both options, 9.1 | Both options, 7.1 | `-reconnect 1` only, both |
+  |---|---|---|---|
+  | playlist | never opens, 207 requests | not measured | 0.2 s, 2 requests |
+  | 20 s film, length stated | starts over, 156 downloads | starts over, 178 downloads | 0.1 to 0.4 s, 1 request |
+  | 20 s film, `Range` honoured | 0.1 s | 8.2 s | 0.1 to 0.4 s |
+  | connection cut every 600 KB | whole film | whole film, 8.8 s | whole film, 1.0 s |
 - **mpv is a child process with its own window** and is wired into `before-quit`. Without
   that it outlives the app and keeps playing with nothing left on screen to stop it.
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Chip } from '../ui';
 import { Poster } from '../Poster';
 import { X, Play, Star, Calendar, Clock, Check } from 'lucide-react';
 import type { Episode } from '../../types/api';
@@ -114,9 +115,7 @@ export const EpisodePanel: React.FC<EpisodePanelProps> = ({
             )}
           </div>
         </div>
-        <button className="icon-button" onClick={onClose} aria-label="Close episode list">
-          <X size={18} />
-        </button>
+        <Button variant="ambient" iconOnly icon={X} onClick={onClose} aria-label="Close episode list" />
       </header>
 
       {series.plot && <p className="player-panel__plot">{series.plot}</p>}
@@ -124,17 +123,14 @@ export const EpisodePanel: React.FC<EpisodePanelProps> = ({
       {seasonNumbers.length > 1 && (
         <div className="player-panel__seasons" role="tablist" aria-label="Seasons">
           {seasonNumbers.map((season) => (
-            <button
+            <Chip
               key={season}
-              role="tab"
-              aria-selected={season === activeSeason}
-              className={`player-panel__season${
-                season === activeSeason ? ' player-panel__season--active' : ''
-              }`}
+              size="compact"
+              selected={season === activeSeason}
               onClick={() => setActiveSeason(season)}
             >
               S{season}
-            </button>
+            </Chip>
           ))}
         </div>
       )}

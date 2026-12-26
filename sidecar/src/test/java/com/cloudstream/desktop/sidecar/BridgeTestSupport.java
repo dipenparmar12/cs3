@@ -24,11 +24,17 @@ final class BridgeTestSupport {
 
     /** Runs `resolver.resolveUsingWebView(url)` to completion and returns the Pair. */
     static Object awaitResolve(ClassLoader shared, Object resolver, String url) throws Exception {
+        Object empty = Class.forName("kotlin.coroutines.EmptyCoroutineContext", true, shared)
+                .getField("INSTANCE").get(null);
+        return awaitResolve(shared, resolver, url, empty);
+    }
+
+    /** The same, in the coroutine {@code context} of a running provider. */
+    static Object awaitResolve(ClassLoader shared, Object resolver, String url, Object context) throws Exception {
         Class<?> function1 = Class.forName("kotlin.jvm.functions.Function1", true, shared);
         Class<?> function2 = Class.forName("kotlin.jvm.functions.Function2", true, shared);
         Class<?> continuation = Class.forName("kotlin.coroutines.Continuation", true, shared);
         Class<?> builders = Class.forName("kotlinx.coroutines.BuildersKt", true, shared);
-        Class<?> context = Class.forName("kotlin.coroutines.EmptyCoroutineContext", true, shared);
 
         // `(Request) -> Boolean`, the callback upstream uses to filter matches.
         // Always false here: the tests are about the wire, not the filtering.
@@ -48,10 +54,9 @@ final class BridgeTestSupport {
         };
         Object block = Proxy.newProxyInstance(shared, new Class<?>[] { function2 }, body);
 
-        Object empty = context.getField("INSTANCE").get(null);
         Method runBlocking = builders.getMethod("runBlocking",
                 Class.forName("kotlin.coroutines.CoroutineContext", true, shared), function2);
-        return runBlocking.invoke(null, empty, block);
+        return runBlocking.invoke(null, context, block);
     }
 
     private static Object defaultObjectMethod(Object proxy, Method method, Object[] args) {

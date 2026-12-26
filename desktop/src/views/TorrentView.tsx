@@ -20,6 +20,7 @@ import type { TorrentImportRecord } from '../../electron/torrent/torrentImport';
 import { formatBytes } from '../utils/format';
 import { EmptyState } from '../components/EmptyState';
 import { useFlash } from '../utils/useFlash';
+import { Button } from '../components/ui';
 
 /**
  * What is inside a torrent, before a byte of it has been fetched.
@@ -277,14 +278,7 @@ export const TorrentView: React.FC<{
 
       <span className="torrent-file__actions">
         {file.kind === 'video' && (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => onPlay(requestFor(file))}
-            title="Stream this file now — the rest of the torrent is not downloaded"
-          >
-            <Play size={13} /> Play
-          </button>
+          <Button variant="prominent" size="compact" icon={Play} onClick={() => onPlay(requestFor(file))} title="Stream this file now — the rest of the torrent is not downloaded">Play</Button>
         )}
         <button
           type="button"
@@ -332,13 +326,7 @@ export const TorrentView: React.FC<{
 
         <div className="torrent-view__head-actions">
           {contents.primary && contents.shape !== 'series' && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onPlay(requestFor(contents.primary!))}
-            >
-              <Play size={16} /> Play
-            </button>
+            <Button variant="prominent" icon={Play} onClick={() => onPlay(requestFor(contents.primary!))}>Play</Button>
           )}
           <button
             type="button"
@@ -348,9 +336,7 @@ export const TorrentView: React.FC<{
           >
             <FileDown size={16} /> Save .torrent
           </button>
-          <button type="button" className="btn" onClick={onBack}>
-            Back
-          </button>
+          <Button onClick={onBack}>Back</Button>
         </div>
       </header>
 
@@ -364,9 +350,7 @@ export const TorrentView: React.FC<{
             aria-label="Search inside this torrent"
           />
           {query && (
-            <button type="button" onClick={() => setQuery('')} aria-label="Clear search">
-              <X size={13} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} onClick={() => setQuery('')} aria-label="Clear search" />
           )}
         </div>
 
@@ -445,12 +429,8 @@ export const TorrentView: React.FC<{
             {selected.size} selected · {formatBytes(selectedBytes)}
           </span>
           <div>
-            <button type="button" className="btn btn-sm" onClick={() => setSelected(new Set())}>
-              Clear
-            </button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={downloadSelected}>
-              <Download size={13} /> Download selected
-            </button>
+            <Button size="compact" onClick={() => setSelected(new Set())}>Clear</Button>
+            <Button variant="prominent" size="compact" icon={Download} onClick={downloadSelected}>Download selected</Button>
           </div>
         </div>
       )}

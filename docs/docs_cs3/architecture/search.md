@@ -1,5 +1,7 @@
 # Search, Catalogue and Discovery
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 5 file name(s) here that no longer exist in the code, e.g. `saved-searches.json`, `cs3-catalogue-cache.json`, `cs3-ratings-cache.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Search: user input → rows
 
 ```

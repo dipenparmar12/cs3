@@ -21,6 +21,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { PROTECTED_FILES } from './build-protected-player.mjs';
 import {
   RELEASE_DIR,
   binaryArchs,
@@ -89,6 +90,12 @@ if (!slim) {
   // The JVM forks processes through jspawnhelper on macOS and Linux; without its
   // exec bit every ProcessBuilder call fails with "error=13".
   if (platform !== 'win32') expectBinary(path.join(sidecar, 'jre', 'lib', 'jspawnhelper'), 'the JRE process helper');
+}
+// Without it a Windows app cannot open Widevine or PlayReady streams (protectedEngine.ts).
+if (platform === 'win32' && !slim) {
+  const player = path.join(resources, 'media', 'protected');
+  expectBinary(path.join(player, 'cs3-protected-player.exe'), 'the protected player');
+  for (const name of PROTECTED_FILES.slice(1)) expectFile(path.join(player, name), name);
 }
 const runtimeDir = path.join(sidecar, 'runtime');
 const jars = fs.existsSync(runtimeDir) ? fs.readdirSync(runtimeDir).filter((f) => f.endsWith('.jar')).length : 0;

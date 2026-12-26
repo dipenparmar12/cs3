@@ -24,12 +24,18 @@
  * retained and replayed on join, so a caller that attaches halfway through sees
  * the sources found so far instead of an empty list until the next site
  * answers.
+ *
+ * A caller may leave a `graceMs` behind. When it was the last, the work goes on
+ * that long: a viewer who closes the player over its page, or leaves a page and
+ * comes back, finds the same run going instead of asking the same site twice.
  */
 
 export interface SharedRunHandle<TProgress> {
   /** Fires on every progress event from the moment of joining, plus a replay. */
   onProgress?: (progress: TProgress) => void;
   signal?: AbortSignal;
+  /** How long the run waits for somebody else once this caller has left it alone. */
+  graceMs?: number;
 }
 
 interface Subscriber<TProgress> {
@@ -43,6 +49,8 @@ interface Run<TResult, TProgress> {
   lastProgress: TProgress | null;
   /** Caller-defined tag used to decide whether a new request may join. */
   tag: string;
+  /** Set once everyone has left; ends the run unless somebody joins first. */
+  leaving?: ReturnType<typeof setTimeout>;
 }
 
 export class SharedDiscovery<TResult, TProgress> {
@@ -116,13 +124,16 @@ export class SharedDiscovery<TResult, TProgress> {
 
     const subscriber: Subscriber<TProgress> = { onProgress: handle.onProgress };
     run.subscribers.add(subscriber);
+    clearTimeout(run.leaving);
 
     let detach = (): void => {};
     if (handle.signal) {
       const signal = handle.signal;
       const onAbort = () => {
         run.subscribers.delete(subscriber);
-        if (run.subscribers.size === 0) run.controller.abort();
+        if (run.subscribers.size > 0) return;
+        if (handle.graceMs) run.leaving = setTimeout(() => run.controller.abort(), handle.graceMs);
+        else run.controller.abort();
       };
       signal.addEventListener('abort', onAbort, { once: true });
       detach = () => signal.removeEventListener('abort', onAbort);
