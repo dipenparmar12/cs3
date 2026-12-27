@@ -3,8 +3,8 @@ issue: 30
 url: https://github.com/dipenparmar12/cs3/issues/30
 created: 2026-11-23
 github_state: open
-status: WIP
-tags: [WIP, enhancement, prd]
+status: completed
+tags: [completed, enhancement, prd]
 ---
 
 # #30 PRD: Trailer Experience, Source Discovery, Automatic Source Switching, and Saved Source Management
@@ -12,7 +12,11 @@ tags: [WIP, enhancement, prd]
 - **Issue:** [#30](https://github.com/dipenparmar12/cs3/issues/30)
 - **GitHub state:** open
 - **Created:** 2026-11-23
-- **Tags:** `WIP` `enhancement` `prd`
+- **Tags:** `completed` `enhancement` `prd`
+
+## Update 2026-12-27: trailers that are not on YouTube
+
+Two trailers from Dailymotion opened through the app's own code, in 4 seconds each, and were ready to play. Vimeo shows its videos only to people who are signed in there; the app now says that, instead of the tool's own advice about its command line, and offers the browser. None of the sources the app takes trailers from names Vimeo.
 
 ## Update 2026-12-22: checked against the code
 

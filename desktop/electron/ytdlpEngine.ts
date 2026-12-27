@@ -291,6 +291,8 @@ function describeYtDlpFailure(error: ExecException, stderr: string): string {
     .map((line) => line.trim())
     .filter((line) => line.startsWith('ERROR:'))
     .pop();
+  // Followed by advice for its command line, which nobody here can take.
+  if (reported && /logged[- ]in|--cookies/i.test(reported)) return 'The site shows this video only to people who are signed in there.';
   if (reported) return reported.replace(/^ERROR:\s*/, '').replace(/^\[[^\]]+\]\s*[^:]*:\s*/, '');
   return error.message || 'yt-dlp could not read that page.';
 }
