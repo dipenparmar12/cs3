@@ -62,7 +62,7 @@ export const CommunityRatingRows: React.FC<{ onSay?: (message: string) => void }
         level="advanced"
         unavailable={unavailable}
         description="Sends your thumbs and daily source counts to help other viewers."
-        hint="Sent: the source’s name, its extension and repository, thumbs up or down with an optional reason, and daily counts of searches and plays that worked or failed. Never titles, searches, links, or anything that says what you watched. Sent under a random id that is replaced when you turn this off."
+        hint="Sent: the source’s name, its extension and repository, thumbs up or down with an optional reason, and daily counts of searches and plays that worked, failed, were watched for a while or were left at once. Never titles, searches, links, or anything that says what you watched. Sent under a random id that is replaced when you turn this off."
         note={sharingNote}
         keywords="community ratings thumbs vote crowd privacy send upload contribute other viewers"
       >

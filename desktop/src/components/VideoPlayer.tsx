@@ -11,6 +11,7 @@ import { isLiveStream, reconnects, rewindable, secondsBehind, type LiveWindow } 
 import { NativeEngineStage, trackLabel } from './player/NativeEngineStage';
 import { useMpvOverlay } from './player/useMpvOverlay';
 import { NEXT_AFTER_SECONDS, useSkipSegment } from './player/useSkipSegment';
+import { useSourceUse } from './player/useSourceUse';
 import { chapterAt, DEFAULT_SKIP_MODE, SEGMENT_NAMES, segmentAt, type SkipMode } from '../utils/mediaSegments';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
 import { mediaSessionRecord } from './player/playbackPrivacy';
@@ -795,6 +796,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     (!activeSource && !isPlaceholderOrigin(providerProvenance?.provider) ? providerProvenance?.provider : undefined);
   /** The title, for "one vote per provider and title": IMDb id, else its page. */
   const ratedWork = subtitleContext?.imdbId || progress?.mediaUrl || title;
+  const tellWrongMedia = useSourceUse({
+    provider: ratedProvider,
+    work: ratedWork,
+    streamUrl,
+    playing: isPlaying && hasStartedPlayback,
+    content: series ? 'series' : 'movie',
+  });
 
   useEffect(() => {
     let active = true;
@@ -1467,6 +1475,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const reason = wrongMediaReason(actual, expected!);
     if (sourceSession?.onSourceUnplayable) {
       notify('That source was not the title — trying the next one', 'info');
+      tellWrongMedia();
       sourceSession.onSourceUnplayable(reason, 'confirmed-mismatch');
     } else {
       notify(reason, 'bad');
@@ -4012,6 +4021,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (clip) {
         sanityCheckedFor.current = streamUrl;
         notify('That source was not the title — trying the next one', 'info');
+        tellWrongMedia();
         skipRef.current?.(clip, 'confirmed-mismatch');
         return;
       }

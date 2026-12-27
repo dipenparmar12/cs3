@@ -132,7 +132,6 @@ import type {
   CommunitySettings,
   CommunityState,
   DownReason,
-  RateResult,
   ViewerStanding,
   VoteResult,
 } from '../src/types/community';
@@ -1730,18 +1729,6 @@ export interface CloudStreamElectronAPI {
   setCommunitySettings: (
     next: Partial<CommunitySettings>
   ) => Promise<Envelope & { settings: CommunitySettings }>;
-  /**
-   * One thumbs vote on a provider for a work. `work` identifies the title on
-   * this machine only (it is stored hashed and never sent). Counts locally at
-   * once; shared only while the viewer shares.
-   */
-  rateSource: (input: {
-    provider: string;
-    work: string;
-    vote: 'up' | 'down';
-    reason?: DownReason;
-    content?: CommunityContentKind;
-  }) => Promise<RateResult>;
   getSourceRating: (provider: string, work: string) => Promise<Envelope & { vote: 'up' | 'down' | null }>;
   /**
    * The player's thumbs: set, change or take back (`vote: null`) this title's
@@ -2861,7 +2848,6 @@ const api: CloudStreamElectronAPI = {
 
   getCommunityState: () => ipcRenderer.invoke('community:getState'),
   setCommunitySettings: (next) => ipcRenderer.invoke('community:setSettings', next),
-  rateSource: (input) => ipcRenderer.invoke('community:rate', input),
   getSourceRating: (provider, work) => ipcRenderer.invoke('community:hasRated', provider, work),
   setSourceVote: (input) => ipcRenderer.invoke('community:setVote', input),
   getViewerStandings: () => ipcRenderer.invoke('community:standings'),

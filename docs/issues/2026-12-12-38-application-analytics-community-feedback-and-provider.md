@@ -14,6 +14,15 @@ tags: [WIP, enhancement, prd]
 - **Created:** 2026-12-12
 - **Tags:** `WIP` `enhancement` `prd`
 
+## Update 2026-12-27: decided, and the player reports
+
+- The open decisions are taken by the plan's own recommendations: see §10 of the [plan](../roadmap/2026-12-Community-Source-Ratings-and-Product-Analytics.md). Sharing stays off; thumbs only; the ranking is public and names sources only.
+- New: the player says when a source was watched for five minutes, was left within a minute for another provider, or was not the title. Kept only while the viewer shares, never in Incognito. The text in Settings says so.
+- After the first vote the player's message says once where the switch for sharing is.
+- The rating card that was never shown is removed; the thumbs beside the source's name replaced it.
+
+Left: the owner's Supabase project (`tools/community/README.md`), without which every rating stays on the viewer's computer.
+
 ## Update 2026-12-22: checked against the code
 
 In the code: thumbs up and down, and a community score that takes part in the order (`electron/cs3/community/`).

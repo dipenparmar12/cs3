@@ -2,7 +2,7 @@
 
 > **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `provider-ratings.json`, `.github/workflows/ratings.yml`, `data/provider-ratings.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
 
-Filed 2026-12-12. Status: **Proposed**; nothing in §5–§8 is built. Owner decisions open: §10.
+Filed 2026-12-12. Status: **Proposed**; nothing in §5–§8 is built. Decisions: §10.
 
 > **Update 2026-12-18: D-2 decided as Supabase, client built.** See §11. The Apps Script + Sheet + GitHub Action design in §5 and §7 step 2 is superseded for ratings; GA4 product analytics (§6, §7 step 1) is unchanged.
 
@@ -189,14 +189,16 @@ Secrets are pasted by the owner into Script Properties and GitHub; they never pa
 | Cloudflare Workers + D1 | Free and fast, but it is code the developer deploys and maintains: the server the owner wants to avoid. |
 | GitHub Issues or Discussions as feedback | Needs a GitHub account per viewer; not one click. |
 
-## 10. Open decisions (owner)
+## 10. Decisions
 
-- **D-1** Keep GA4 (built) or move product analytics to PostHog. Recommended: GA4 now.
-- **D-2** Ratings store: ~~Apps Script + private Sheet (recommended) or Supabase.~~ **Supabase** (2026-12-18, §11).
-- **D-3** Consent wording and whether the first rating offers sharing inline (recommended) or only Settings.
-- **D-4** Implicit-signal thresholds (5 min engaged, 60 s abandoned) after a month of local data.
-- **D-5** Thumbs only, or a 5-star variant later.
-- **D-6** Public or private ranking file: the aggregate holds only provider names and rates; publishing it lets maintainers see their own scores. Recommended: public.
+Decided 2026-12-27, by the recommendations here; the owner left the choice to the build:
+
+- **D-1** GA4 stays; no move to PostHog.
+- **D-2** Ratings store: **Supabase** (2026-12-18, §11).
+- **D-3** Sharing is off. After the first vote the player's message says once where the switch is (Settings, Sources). No question over the picture.
+- **D-4** Watched is 5 minutes, left is under 60 seconds; to be looked at again after a month of real data.
+- **D-5** Thumbs only.
+- **D-6** The ranking is public: it holds source names and rates, nothing about viewers. It becomes so when the owner's Supabase project runs.
 
 ## 11. Decision and build, 2026-12-18 (issue #38)
 
@@ -217,12 +219,12 @@ Secrets are pasted by the owner into Script Properties and GitHub; they never pa
 | Scoring: Wilson lower bound, thresholds (5 installs, 5 votes, 10 plays) | `electron/cs3/community/communityScore.ts` |
 | Ranking criteria `viewer-rating` (1.2) and `community-approval` (0.6, only when the viewer turns it on) | `electron/cs3/providerRanking.ts` |
 | Measured outcomes shared from the same filtered funnel as local scores | `ProviderAnalytics.onObserve` |
-| IPC `community:*`, Settings group, thumbs control (`SourceRating`, not mounted yet) | `main.ts`, `preload.ts`, `src/components/settings/CommunityRatingsGroup.tsx`, `src/components/feedback/` |
+| IPC `community:*`, Settings group, thumbs beside the source's name in the player (`SourceVote`) | `main.ts`, `preload.ts`, `src/components/settings/CommunityRatingsGroup.tsx`, `src/components/feedback/` |
 | Database: tables, validation, caps, aggregate, cron | `tools/community/supabase/schema.sql`, checked by `verify.sh` (local Postgres 16) |
 
 Abuse limits: one vote per install per provider per day counted; implicit counts capped at 200 per row per day; 48 batches per install per day; 20,000 batches an hour across the service; up/down in the aggregate are distinct installs' net verdicts. A determined attacker can still mint installation ids; that is why community data is off by default, weighted below local evidence, and never disables a provider.
 
-Still to do: mount `SourceRating` in the player/source picker once those branches land; send `engaged`/`abandoned` from the player (`observeSourceUse`); developer view of `community.provider_report`.
+Since 2026-12-27 the player also says when a source was watched for five minutes, left within a minute for another provider, or was not the title (`player/useSourceUse.ts`). Still to do: developer view of `community.provider_report`.
 
 ### Owner setup
 

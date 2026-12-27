@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `21:33` **test(player)** : RTSP, 12-bit video, Dailymotion trailers and jumps over a slow connection tried in the app; start-up time and memory unchanged by the sidebar and Live work.
+- `21:33` **feat(ratings)** : the player reports, for viewers who share, when a source was watched, left at once or was not the title; the plan's open decisions are taken. [#38](./issues/2026-12-12-38-application-analytics-community-feedback-and-provider.md)
 - `18:22` **feat(extensions)** : a sign-in on a source's own site now works for sites with only a login page, and only for the source it was opened from; **Open its site** also stands beside a source that failed in a search. [#54](./issues/2026-12-16-54-bypass-auth-and-bot-gaurds-by-cookies-and-user.md)
 - `18:14` **fix(player)** : in the separate window a converted file showed the wrong length and could not be moved forward.
 - `18:14` **feat(player)** : downloaded episodes of one season are compared by sound, on this computer, so Skip intro and credits works without chapters; the separate window has the button too. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)

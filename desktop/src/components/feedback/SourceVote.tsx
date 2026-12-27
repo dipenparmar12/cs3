@@ -68,7 +68,11 @@ export const SourceVote: React.FC<SourceVoteProps> = ({ provider, work, content,
     }
     setVote(result.vote);
     updateViewerStanding(result.standing);
-    onVoted?.(voteMessage(provider, result.vote, result.standing));
+    // Said once, to someone who has just rated: where the switch for sharing is.
+    const community = await window.cloudstream?.getCommunityState?.();
+    const tellSharing = Boolean(result.vote && community?.ok && community.state.configured && !community.state.settings.asked);
+    if (tellSharing) void window.cloudstream?.setCommunitySettings?.({ asked: true });
+    onVoted?.(voteMessage(provider, result.vote, result.standing) + (tellSharing ? ' You can share your ratings in Settings, Sources.' : ''));
   };
 
   return (

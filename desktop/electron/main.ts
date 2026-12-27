@@ -4474,22 +4474,6 @@ ipcMain.handle('community:setSettings', async (_, next: unknown) => {
   return { ok: true, settings };
 });
 
-ipcMain.handle('community:rate', async (_, input: unknown) => {
-  const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
-  const provider = typeof value.provider === 'string' ? value.provider : '';
-  const record = provider ? providerAnalytics.get(provider) : undefined;
-  return communityFeedback.rate(
-    {
-      provider,
-      work: typeof value.work === 'string' ? value.work : '',
-      vote: value.vote === 'up' || value.vote === 'down' ? value.vote : (undefined as never),
-      reason: value.reason as never,
-      content: value.content as never,
-    },
-    { extension: record?.extensionInternalName, repository: record?.repositoryId }
-  );
-});
-
 /**
  * The player's thumbs (dpn, Dec 19): set, change or take back this title's
  * vote on the provider that is playing. `vote: null` takes it back. Answers
