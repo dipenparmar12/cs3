@@ -4212,6 +4212,9 @@
   font-size: 1.1rem;
   line-height: 1;
   cursor: pointer;
+  /* Large enough for a finger. */
+  min-width: 28px;
+  min-height: 28px;
   padding: 0 0.2rem;
 }
 .first-run__close:hover { color: var(--text-main); }

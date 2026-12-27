@@ -3,8 +3,8 @@ issue: 28
 url: https://github.com/dipenparmar12/cs3/issues/28
 created: 2026-11-11
 github_state: open
-status: WIP
-tags: [WIP, enhancement, prd]
+status: completed
+tags: [completed, enhancement, prd]
 ---
 
 # #28 PRD: Settings Navigation and User Experience Redesign
@@ -12,7 +12,13 @@ tags: [WIP, enhancement, prd]
 - **Issue:** [#28](https://github.com/dipenparmar12/cs3/issues/28)
 - **GitHub state:** open
 - **Created:** 2026-11-11
-- **Tags:** `WIP` `enhancement` `prd`
+- **Tags:** `completed` `enhancement` `prd`
+
+## Update 2026-12-27: read as a screen reader would
+
+Every screen and all 12 Settings pages were read through the accessibility tree the browser gives to screen readers: about 1,500 controls, none without a name, headings in order. The check does notice a nameless button. The close button of the first-run notice was 17 pixels wide; it is 28 now.
+
+Not tried: a finger on a real touch screen. The controls are ordinary buttons and switches.
 
 ## Update 2026-12-22: checked against the code
 
