@@ -260,10 +260,10 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
   },
   {
     id: 'activity',
-    label: 'Recently opened titles',
-    description: 'Which titles you have opened, so they show as visited.',
+    label: 'Recently opened titles and services',
+    description: 'Which titles you have opened, so they show as visited, and the streaming services you opened last.',
     group: 'content',
-    keys: ['cs3_title_visits'],
+    keys: ['cs3_title_visits', 'ott_recent_platforms'],
   },
   {
     id: 'other',
@@ -333,6 +333,7 @@ export function isDatastoreRow(raw: unknown): raw is DatastoreRow {
 const KEY_LABELS: Record<string, string> = {
   ott_enabled_platforms: 'Services shown',
   ott_pinned_platforms: 'Pinned services and their order',
+  ott_recent_platforms: 'Services you opened last',
   cs3_search_scope: 'Search filter',
   cs3_source_profiles: 'Search profiles',
   cs3_stremio_addons: 'Stremio add-ons',

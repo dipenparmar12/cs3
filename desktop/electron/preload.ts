@@ -2300,14 +2300,6 @@ export interface CloudStreamElectronAPI {
    * anywhere.
    */
   /**
-   * Every streaming service including the ones switched off, for the screen
-   * that offers to switch them back on. `listOttPlatforms` returns the chosen
-   * set, which is what a sidebar wants.
-   */
-  listAllOttPlatforms: () => Promise<
-    Envelope & { platforms?: unknown[]; enabled?: string[] }
-  >;
-  /**
    * What is on this streaming service, from a keyless metadata catalogue.
    *
    * A claim about the *platform*, not about this app: these rows carry no
@@ -2327,16 +2319,15 @@ export interface CloudStreamElectronAPI {
       }>;
     }
   >;
-  setOttPlatformEnabled: (
-    platformId: string,
-    enabled: boolean
-  ) => Promise<Envelope & { enabled?: string[] }>;
-  /** Replaces the pinned services, in order; answers the whole pinned list. */
-  setOttPinnedPlatforms: (ids: string[]) => Promise<Envelope & { pinned?: string[] }>;
-  /** Bulk form of `setOttPlatformEnabled`; answers the whole enabled set. */
-  setOttPlatformsEnabled: (
-    changes: Record<string, boolean>
-  ) => Promise<Envelope & { enabled?: string[] }>;
+  /** The pinned services, all of them and in order; one that was hidden is shown again. */
+  setOttPinned: (ids: string[]) => Promise<Envelope>;
+  /** Hidden services are left out of the lists, and lose their pin. Their extensions stay on. */
+  setOttHidden: (ids: string[], hidden: boolean) => Promise<Envelope>;
+  /** Remembers that a service was opened; not in Incognito. */
+  noteOttOpened: (id: string) => Promise<Envelope>;
+  forgetOttOpened: () => Promise<Envelope>;
+  /** Nothing pinned, nothing hidden. */
+  restoreOttDefaults: () => Promise<Envelope>;
   planProviderRecovery: (provider: string) => Promise<
     Envelope & {
       plan?: {
@@ -2897,13 +2888,13 @@ const api: CloudStreamElectronAPI = {
   getOttSuggestions: (platformId) => ipcRenderer.invoke('ott:getSuggestions', platformId),
   installOttSuggestion: (platformId, repositoryId) =>
     ipcRenderer.invoke('ott:installSuggestion', platformId, repositoryId),
-  listAllOttPlatforms: () => ipcRenderer.invoke('ott:listAllPlatforms'),
   getOttMetadataCatalog: (platformId) =>
     ipcRenderer.invoke('ott:getMetadataCatalog', platformId),
-  setOttPlatformEnabled: (platformId, enabled) =>
-    ipcRenderer.invoke('ott:setPlatformEnabled', platformId, enabled),
-  setOttPlatformsEnabled: (changes) => ipcRenderer.invoke('ott:setPlatformsEnabled', changes),
-  setOttPinnedPlatforms: (ids) => ipcRenderer.invoke('ott:setPinnedPlatforms', ids),
+  setOttPinned: (ids) => ipcRenderer.invoke('ott:setPinned', ids),
+  setOttHidden: (ids, hidden) => ipcRenderer.invoke('ott:setHidden', ids, hidden),
+  noteOttOpened: (id) => ipcRenderer.invoke('ott:opened', id),
+  forgetOttOpened: () => ipcRenderer.invoke('ott:forgetOpened'),
+  restoreOttDefaults: () => ipcRenderer.invoke('ott:restoreDefaults'),
   addRepository: (url) => ipcRenderer.invoke('extension:addRepository', url),
   installRepository: (url, options) => ipcRenderer.invoke('extension:installRepository', url, options),
   removeRepository: (repoUrl) => ipcRenderer.invoke('extension:removeRepository', repoUrl),

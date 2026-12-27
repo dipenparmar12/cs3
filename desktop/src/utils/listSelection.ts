@@ -73,6 +73,8 @@ export interface ListSelection {
   selected: ReadonlySet<string>;
   count: number;
   total: number;
+  /** Selected, but not among what the screen shows now: no action reaches them. */
+  elsewhere: number;
   isSelected: (id: string) => boolean;
   toggle: (id: string) => void;
   toggleMany: (ids: readonly string[]) => void;
@@ -128,6 +130,7 @@ export function useListSelection(scope: readonly string[]): ListSelection {
     selected,
     count: selected.size,
     total: scope.length,
+    elsewhere: stored.size - selected.size,
     isSelected,
     toggle,
     toggleMany,

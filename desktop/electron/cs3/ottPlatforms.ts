@@ -70,8 +70,6 @@ export interface OttPlatformDefinition {
   providerPatterns: RegExp[];
   /** Repositories to offer when nothing for this platform is installed. */
   suggestedRepositories: RepositoryId[];
-  /** Whether this platform appears in the sidebar without being asked for. */
-  defaultEnabled: boolean;
 }
 
 /**
@@ -93,7 +91,6 @@ export const OTT_PLATFORMS: OttPlatformDefinition[] = [
     providerNames: ['Netflix', 'NetflixMirror'],
     providerPatterns: [/^netflix/],
     suggestedRepositories: ['netmirror', 'cncverse'],
-    defaultEnabled: true,
   },
   {
     id: 'primevideo',
@@ -104,7 +101,6 @@ export const OTT_PLATFORMS: OttPlatformDefinition[] = [
     // Anchored, so `PrimeWire` — a real provider in this corpus — cannot reach it.
     providerPatterns: [/^(amazon)?primevideo/],
     suggestedRepositories: ['netmirror', 'cncverse'],
-    defaultEnabled: true,
   },
   /**
    * Disney+ Hotstar was a platform here and is deliberately not one now.
@@ -147,7 +143,6 @@ export const OTT_PLATFORMS: OttPlatformDefinition[] = [
      */
     providerPatterns: [/^disney(plus)?m?$/],
     suggestedRepositories: ['netmirror', 'cncverse'],
-    defaultEnabled: true,
   },
 ];
 
@@ -211,7 +206,7 @@ export interface OttPlatformView {
   suggestedRepositories: RepositoryId[];
   /**
    * True for a platform discovered from an installed provider rather than
-   * listed in `OTT_PLATFORMS`. Off in the sidebar until the viewer picks it.
+   * listed in `OTT_PLATFORMS`.
    */
   discovered?: boolean;
   /** For a discovered platform: the extension that registered the provider. */
@@ -230,8 +225,10 @@ export interface OttPlatformView {
    * warning, with its 18+ rows hidden or blurred per row.
    */
   mixedAdult?: boolean;
-  /** Pinned to the top of the sidebar by the viewer. Set by `OttService`. */
+  /** What the viewer did with it, from `serviceShelf.ts`: pinned, its place among those opened lately, hidden. */
   pinned?: boolean;
+  recent?: number;
+  hidden?: boolean;
 }
 
 /** What the inventory knows about one provider, from the registry — no JVM. */

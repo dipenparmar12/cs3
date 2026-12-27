@@ -182,9 +182,9 @@ One commit per task or sub-task. A box is ticked only when its tests pass, `tsc 
 
 ### S. Streaming services
 
-- [ ] **S1. Recent and the shorter sidebar.** Pinned, Recent, All services; hand-picked services stay reachable (§9, question 2).
-- [ ] **S2. Browse dialog.** Opens a service; search, filters, group, sort; 300 services scroll smoothly. *After S1.*
-- [ ] **S3. Select mode.** Bulk pin and hide with a stated scope; selection survives a filter change; Restore defaults is separate. Replaces `StreamingServicePicker`. *After S2.*
+- [x] **S1. Recent and the shorter sidebar.** (2026-12-27, `cs3/serviceShelf.ts`) Pinned, Recent, All services; hand-picked services stay reachable (§9, question 2).
+- [x] **S2. Browse dialog.** (2026-12-27, `services/ServicesDialog.tsx`, `utils/serviceList.ts`) Opens a service; search, filters, group, sort; 300 services scroll smoothly. *After S1.*
+- [x] **S3. Select mode.** (2026-12-27) Bulk pin and hide with a stated scope; selection survives a filter change; Restore defaults is separate. Replaces `StreamingServicePicker`. *After S2.*
 
 ### R. Region
 

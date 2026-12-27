@@ -99,7 +99,7 @@ Done in this pass:
   (the undefined `.input` is now defined anyway); confirm-clear overlay → `Dialog`.
 - Dialogs: delete download, download confirmation, season download → `Dialog`
   (their own Escape listeners removed).
-- Source export menu → `Menu`. Streaming-service picker search → `SearchInput`.
+- Source export menu → `Menu`. The streaming services window → `Dialog`, `SearchInput`, `FacetMenu`, `SelectionToolbar`.
 - Downloads, Extension updates, Components, Player settings, Error boundary: inline-sized
   buttons → `btn-sm` (/ `btn--danger-text`), disclosures → ambient buttons with `aria-expanded`.
 - `.btn`, `.btn-*`, `.icon-button` restyled on the tokens; `.input` defined.
@@ -118,7 +118,7 @@ Still to migrate — each is a bounded follow-up, listed so nobody re-audits:
 | `VideoPlayer`, `MiniPlayerBar`, `PlayerDownloadPanel`, `SubtitlePanel` | player overlay buttons | The player is a deliberate "glass over video" variant; it needs a `player` tone on `Button` designed against video, not a mechanical swap. Since 2026-12-18 the main player's top and bottom bars share one look, scoped in `styles/playerChrome.css` after the trailer player; the remaining raw `icon-button`s there still want the `Button` swap. |
 | `SourcePicker`, `BinarySetupModal`, `TrailerPopup` | dialog shells | Large custom layouts (and a focus trap in `BinarySetupModal`); move the shell to `Dialog` one at a time, with a look at each. |
 | `ProviderInspector`, `HistoryView` inspector drawer | `position: fixed` side panels | A drawer is a different pattern from a dialog; add `ui/Drawer` first. |
-| `HomeView` (one `marginLeft`), `ProviderInspector` (developer tool) | 1–2 inline-styled buttons each | Small; take them with the next change to each file. `SubtitleSettings` swatches and `StreamingServicePicker` tiles keep an inline *data* colour on purpose. |
+| `HomeView` (one `marginLeft`), `ProviderInspector` (developer tool) | 1–2 inline-styled buttons each | Small; take them with the next change to each file. `SubtitleSettings` swatches and the marks in `ServicesDialog` keep an inline *data* colour on purpose. |
 | `CopyErrorButton`, `PlayerCopyMenu`, `SourceProfileBar`, `CataloguePicker`, `Sidebar`, `LibraryBucketSelector` (detail variant) | own `role="menu"` implementations | Move to `Menu` (or `FacetMenu` where they select a value). |
 | 37 native checkboxes outside Settings switches | `<input type="checkbox">` | Move to `Checkbox` where a label sits beside it. |
 | `sources.css` bespoke `*__btn` classes | 55 | Delete as their call sites move to `Button`. |

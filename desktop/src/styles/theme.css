@@ -338,7 +338,7 @@
 /* Shared material surfaces in Glass (Shell, Dialogs, Popovers — NEVER per-card).
    NOTE: Never apply backdrop-filter directly to .navbar or .sidebar! A CSS
    backdrop-filter creates a containing block for position:fixed descendants
-   (e.g. Search Source modal, Profile PIN dialog, StreamingServicePicker),
+   (e.g. Search Source modal, Profile PIN dialog, the streaming services),
    clipping them inside the 64px navbar or 240px sidebar. Instead, paint the
    frosted material on a ::before layer behind the shell's children. */
 :root[data-style="glass"] .sidebar,
@@ -349,7 +349,6 @@
 }
 
 :root[data-style="glass"] .ui-dialog,
-:root[data-style="glass"] .ssp,
 :root[data-style="glass"] .scope-modal__panel {
   background: var(--overlay-solid);
   border: 1px solid var(--border-subtle);
@@ -381,8 +380,6 @@
 
   :root[data-style="glass"][data-material="full"] .ui-dialog,
   :root[data-style="glass"][data-material="reduced"] .ui-dialog,
-  :root[data-style="glass"][data-material="full"] .ssp,
-  :root[data-style="glass"][data-material="reduced"] .ssp,
   :root[data-style="glass"][data-material="full"] .scope-modal__panel,
   :root[data-style="glass"][data-material="reduced"] .scope-modal__panel {
     background: var(--overlay-tint);
@@ -399,8 +396,7 @@
   }
 
   /* Subtle frosted monochrome noise on elevated Glass dialogs only */
-  :root[data-style="glass"][data-material="full"] .ui-dialog::after,
-  :root[data-style="glass"][data-material="full"] .ssp::after {
+  :root[data-style="glass"][data-material="full"] .ui-dialog::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -413,8 +409,7 @@
 
   /* Smoke modal backdrop */
   :root[data-style="glass"][data-material="full"] .modal-overlay,
-  :root[data-style="glass"][data-material="full"] .ui-modal-backdrop,
-  :root[data-style="glass"][data-material="full"] .ssp-backdrop {
+  :root[data-style="glass"][data-material="full"] .ui-modal-backdrop {
     background: var(--smoke-backdrop);
     backdrop-filter: blur(4px);
   }
@@ -479,8 +474,7 @@
   }
 }
 
-.ui-dialog,
-.ssp {
+.ui-dialog {
   animation: cs3-dialog-enter var(--duration-normal) var(--ease-decelerate);
 }
 
@@ -541,9 +535,7 @@
 }
 
 :root[data-motion="reduced"] .ui-dialog::after,
-:root[data-motion="reduced"] .ssp::after,
-:root[data-material="solid"] .ui-dialog::after,
-:root[data-material="solid"] .ssp::after {
+:root[data-material="solid"] .ui-dialog::after {
   display: none;
 }
 
@@ -551,7 +543,6 @@
   .sidebar,
   .navbar,
   .ui-dialog,
-  .ssp,
   .modal-overlay {
     backdrop-filter: none !important;
     background: Canvas !important;

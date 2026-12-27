@@ -835,7 +835,8 @@ export const App: React.FC = () => {
   }, [activeTab, searchQuery, selectedMedia, playback, session]);
 
   /**
-   * Re-read the inventory when a streaming-service page is opened.
+   * Note the visit and re-read the inventory when a streaming-service page is
+   * opened.
    *
    * Availability changes on the extensions screen — a provider switched off, a
    * repository removed — and nothing pushes that back here. Without this, a
@@ -843,7 +844,8 @@ export const App: React.FC = () => {
    * fails when something is clicked.
    */
   useEffect(() => {
-    if (activeTab.startsWith('ott:')) void refreshOttPlatforms();
+    if (!activeTab.startsWith('ott:')) return;
+    void window.cloudstream?.noteOttOpened(activeTab.slice('ott:'.length)).finally(refreshOttPlatforms);
   }, [activeTab, refreshOttPlatforms]);
   const [isBinaryModalOpen, setIsBinaryModalOpen] = useState(false);
   const [hasBinaries, setHasBinaries] = useState(true);
@@ -2721,8 +2723,8 @@ export const App: React.FC = () => {
         missingComponentCount={missingComponents}
         hasSearchResults={hasSearchResults}
         onClearResults={handleClearSearchResults}
-        ottPlatforms={ottPlatforms}
-        onOttPlatformsChanged={() => void refreshOttPlatforms()}
+        services={ottPlatforms}
+        onServicesChanged={refreshOttPlatforms}
       />
 
       {/* Main App View Area */}

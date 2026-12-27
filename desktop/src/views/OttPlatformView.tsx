@@ -12,6 +12,7 @@ import { sourceFix, useSourceFix } from '../components/search/sourceFixStore';
 import { useFlash } from '../utils/useFlash';
 import { acknowledgeAdult, isAdultAcknowledged } from '../utils/adultNotice';
 import { filterAdultItems } from '../utils/adultContent';
+import type { Service } from '../utils/serviceList';
 import { revealAdultForSession, useAdultMode } from '../utils/useAdultMode';
 import { HorizontalRail } from '../components/ui/HorizontalRail';
 import { Button } from '../components/ui';
@@ -68,17 +69,11 @@ const OttRailRow: React.FC<{
  * being told the platform does not exist.
  */
 
-export interface OttPlatformSummary {
-  id: string;
-  name: string;
+export interface OttPlatformSummary extends Service {
   tagline: string;
-  accent: string;
-  availability: 'ready' | 'disabled' | 'missing';
   providers: string[];
   disabledProviders: string[];
   suggestedRepositories: string[];
-  /** Declared adult (NSFW) by its provider: badged, and warned before loading. */
-  adult?: boolean;
 }
 
 interface OttPlatformViewProps {

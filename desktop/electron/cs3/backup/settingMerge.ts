@@ -88,6 +88,7 @@ const MERGES: Record<string, Merge> = {
   cs3_title_visits: visits,
   ott_enabled_platforms: perItem,
   ott_pinned_platforms: names,
+  ott_recent_platforms: names,
   cs3_removed_repositories: names,
 };
 

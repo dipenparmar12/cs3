@@ -5,12 +5,12 @@ import {
   Film,
   History,
   Download,
+  LayoutGrid,
   Loader2,
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
   PinOff,
-  Plus,
   Puzzle,
   Settings,
   ShieldCheck,
@@ -36,7 +36,9 @@ import {
 import { useAppearance } from '../theme/AppearanceContext';
 import type { SidebarDragResult } from '../theme/appearanceModel';
 import { SidebarResizeHandle } from './SidebarResizeHandle';
-import { StreamingServicePicker } from './StreamingServicePicker';
+import { ServicesDialog, type ServiceActions } from './services/ServicesDialog';
+import { AdultFlag } from './services/AdultFlag';
+import { sidebarServices, type Service } from '../utils/serviceList';
 import appIconUrl from '../assets/app-icon.svg';
 import { Button } from './ui';
 
@@ -67,38 +69,6 @@ export type ActiveTab =
   | 'settings'
   | `ott:${string}`;
 
-/** What the sidebar needs to draw one streaming-service row. */
-export interface SidebarOttPlatform {
-  id: string;
-  name: string;
-  accent: string;
-  availability: 'ready' | 'disabled' | 'missing';
-  /** Declared adult (NSFW) by its provider — shown with an 18+ flag. */
-  adult?: boolean;
-  /** Pinned by the viewer; the list arrives with pinned rows first, in order. */
-  pinned?: boolean;
-  /** Mostly general content with some 18+ rows — badged, but no age warning. */
-  mixedAdult?: boolean;
-}
-
-/**
- * The 18+ flag on a service row: sensitive content is disclosed before it is
- * opened. Outlined for a service that is general content with some 18+ rows.
- */
-const AdultFlag: React.FC<{ partial?: boolean }> = ({ partial }) =>
-  partial ? (
-    <span
-      className="adult-badge adult-badge--partial"
-      title="Has some adult (18+) rows — hidden while adult content is off, otherwise shown after you confirm your age"
-    >
-      18+
-    </span>
-  ) : (
-    <span className="adult-badge" title="Adult content (18+) — you will be asked to confirm your age">
-      18+
-    </span>
-  );
-
 interface SidebarProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
@@ -109,37 +79,14 @@ interface SidebarProps {
   /** Clears active search results from screen. */
   onClearResults?: () => void;
   /**
-   * The streaming services, newest inventory first.
-   *
-   * Passed in rather than fetched here so the list refreshes when an install
-   * changes it — the sidebar is mounted for the life of the app and would
-   * otherwise show the state it saw at launch forever.
+   * Every streaming service, the pinned ones first. Passed in rather than
+   * fetched here, so the list is the one the service pages use and follows an
+   * install.
    */
-  ottPlatforms?: SidebarOttPlatform[];
-  /** Re-reads the list after the service picker changes it. */
-  onOttPlatformsChanged?: () => void;
+  services: Service[];
+  /** Re-reads the list after a change made here. */
+  onServicesChanged: () => Promise<void>;
 }
-
-export const DEFAULT_SIDEBAR_PLATFORMS: SidebarOttPlatform[] = [
-  {
-    id: 'netflix',
-    name: 'Netflix',
-    accent: '#e50914',
-    availability: 'missing',
-  },
-  {
-    id: 'primevideo',
-    name: 'Prime Video',
-    accent: '#00a8e1',
-    availability: 'missing',
-  },
-  {
-    id: 'disney',
-    name: 'Disney+',
-    accent: '#113ccf',
-    availability: 'missing',
-  },
-];
 
 /** A menu opened near the bottom edge goes up instead of off it, and takes the keyboard. */
 const keepOnScreen = (menu: HTMLDivElement | null) => {
@@ -156,70 +103,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   missingComponentCount = 0,
   hasSearchResults = false,
   onClearResults,
-  ottPlatforms = [],
-  onOttPlatformsChanged,
+  services,
+  onServicesChanged,
 }) => {
   const isDeveloper = useIsDeveloper();
-  /**
-   * Services with nothing installed are collapsed behind a disclosure once some
-   * services are available. On launch or when none are ready yet, all default
-   * platforms are shown so the navigation list is never an empty void.
-   */
-  const [showUnavailable, setShowUnavailable] = useState(true);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const platformsList = ottPlatforms.length > 0 ? ottPlatforms : DEFAULT_SIDEBAR_PLATFORMS;
-  const available = platformsList.filter((p) => p.availability !== 'missing');
-  const unavailable = platformsList.filter((p) => p.availability === 'missing');
-
-  /*
-   * Find a service by typing. Matches the sidebar's own rows first, then every
-   * other enabled service the extensions provide (read when the box opens),
-   * which can be added and opened in one click.
-   */
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [serviceQuery, setServiceQuery] = useState('');
-  const [allPlatforms, setAllPlatforms] = useState<SidebarOttPlatform[] | null>(null);
-  useEffect(() => {
-    if (!searchOpen) return;
-    let live = true;
-    setAllPlatforms(null);
-    void window.cloudstream?.listAllOttPlatforms().then((response) => {
-      if (live) setAllPlatforms((response?.platforms ?? []) as SidebarOttPlatform[]);
-    });
-    return () => {
-      live = false;
-    };
-  }, [searchOpen]);
-
-  const queryWords = serviceQuery.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const searching = searchOpen && queryWords.length > 0;
-  const matchesService = (name: string) => {
-    const folded = name.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-    const compact = folded.replace(/ /g, '');
-    // "net" finds Netflix; "primev" finds Prime Video; "disney plus" finds Disney+.
-    return queryWords.every((q) => folded.split(' ').some((w) => w.startsWith(q)) || compact.includes(q));
-  };
-  const shownMatches = searching ? platformsList.filter((p) => matchesService(p.name)) : [];
-  const shownIds = new Set(platformsList.map((p) => p.id));
-  const extraMatches = searching
-    ? (allPlatforms ?? []).filter(
-        (p) => !shownIds.has(p.id) && p.availability !== 'missing' && matchesService(p.name)
-      )
-    : [];
-
+  /** The window with every service. */
+  const [allOpen, setAllOpen] = useState(false);
   /*
    * Pinning. The main process owns the order and sends the list pinned-first;
    * `localPinned` only holds a change until that list comes back, so a drag
    * lands where it was dropped instead of snapping back for a moment.
    */
-  const serverPinned = platformsList.filter((p) => p.pinned).map((p) => p.id);
+  const serverPinned = services.filter((p) => p.pinned).map((p) => p.id);
   const [localPinned, setLocalPinned] = useState<string[] | null>(null);
   const serverPinnedKey = serverPinned.join('|');
   useEffect(() => setLocalPinned(null), [serverPinnedKey]);
   const pinnedIds = localPinned ?? serverPinned;
-  // Right-click on a service row: Pin/Unpin and Remove. Remove only takes the
-  // service out of the sidebar (its provider and extension stay enabled); the
-  // picker can add it back.
+  // Right-click on a row. Hiding a service leaves its provider and extension
+  // on; the window with all of them shows it again.
   const [rowMenu, setRowMenu] = useState<{ kind: 'screen' | 'service'; id: string; name: string; x: number; y: number } | null>(null);
   useEffect(() => {
     if (!rowMenu) return;
@@ -289,11 +190,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => stopAutoScroll();
   }, [stopAutoScroll]);
 
+  const change = async (work?: Promise<{ ok: boolean }>) => {
+    const saved = (await work)?.ok === true;
+    await onServicesChanged();
+    return saved;
+  };
   const savePinned = async (next: string[]) => {
     setLocalPinned(next);
-    const response = await window.cloudstream?.setOttPinnedPlatforms(next);
-    if (!response?.ok) setLocalPinned(null);
-    onOttPlatformsChanged?.();
+    const saved = await change(window.cloudstream?.setOttPinned(next));
+    if (!saved) setLocalPinned(null);
+    return saved;
   };
   const togglePin = (platformId: string) =>
     void savePinned(
@@ -313,30 +219,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
     void savePinned(next);
   };
 
-  const byId = new Map(platformsList.map((p) => [p.id, p]));
-  const pinnedRows = pinnedIds
-    .map((pid) => byId.get(pid))
-    .filter((p): p is SidebarOttPlatform => Boolean(p));
-
-  // If there are no available platforms, always show unavailable platforms so
-  // the streaming services section is never an empty void.
-  const shouldShowUnavailable = showUnavailable || available.length === 0;
-
-  const orderedRows = [
-    ...pinnedRows,
-    ...available.filter((p) => !pinnedIds.includes(p.id)),
-    ...(shouldShowUnavailable ? unavailable.filter((p) => !pinnedIds.includes(p.id)) : []),
-  ];
-
-  const openService = async (platform: SidebarOttPlatform) => {
-    if (!shownIds.has(platform.id)) {
-      await window.cloudstream?.setOttPlatformEnabled(platform.id, true);
-      onOttPlatformsChanged?.();
-    }
-    setActiveTab(`ott:${platform.id}`);
-    setSearchOpen(false);
-    setServiceQuery('');
+  const serviceActions: ServiceActions = {
+    open: (service) => {
+      setAllOpen(false);
+      setActiveTab(`ott:${service.id}`);
+    },
+    setPinned: savePinned,
+    setHidden: (ids, hidden) => change(window.cloudstream?.setOttHidden(ids, hidden)),
+    forgetOpened: () => change(window.cloudstream?.forgetOttOpened()),
+    restoreDefaults: () => change(window.cloudstream?.restoreOttDefaults()),
   };
+  const shownServices = sidebarServices(
+    services
+      .map((service) => ({ ...service, pinned: pinnedIds.includes(service.id) }))
+      .sort((a, b) => (a.pinned && b.pinned ? pinnedIds.indexOf(a.id) - pinnedIds.indexOf(b.id) : Number(b.pinned) - Number(a.pinned))),
+    activeTab.startsWith('ott:') ? activeTab.slice('ott:'.length) : null
+  );
   const { snapshot: extensionJobs } = useExtensionJobs();
   const { sidebarLayout, toggleSidebar, preferences, updatePreferences } = useAppearance();
   /*
@@ -347,14 +245,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const layout = resizePreview?.layout ?? sidebarLayout;
   const expandedWidth = resizePreview?.width ?? preferences.sidebarWidth;
   const isCompact = layout === 'compact';
-
-  // Opening a service that is not installed should not then hide the row that
-  // is currently selected.
-  useEffect(() => {
-    if (activeTab.startsWith('ott:') && unavailable.some((p) => `ott:${p.id}` === activeTab)) {
-      setShowUnavailable(true);
-    }
-  }, [activeTab, unavailable]);
 
   const [live] = useLiveBeta();
   const allItems: NavItem[] = [
@@ -621,11 +511,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
 
         {/*
-          Every service, as in the labelled list. It used to stop at six, so
-          the rest could be neither seen nor scrolled to until the sidebar was
-          expanded. The whole nav scrolls; the list just has to be all there.
+          The same services as in the labelled list, then the window with all.
         */}
-        {platformsList.length > 0 && isCompact && (
+        {isCompact && (
           <div
             className="sidebar-ott-compact"
             role="group"
@@ -640,7 +528,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               borderTop: '1px solid var(--border-subtle)',
             }}
           >
-            {orderedRows.map((platform) => {
+            {shownServices.map((platform) => {
               const isActive = activeTab === `ott:${platform.id}`;
               const mark = platform.name
                 .split(/\s+/)
@@ -678,11 +566,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
-            <Button variant="ambient" iconOnly icon={SlidersHorizontal} className="sidebar-ott-item" onClick={() => setPickerOpen(true)} title="All streaming services" aria-label="All streaming services" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '34px', borderRadius: 'var(--radius-md)', border: '1px solid transparent', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', }} />
+            <Button variant="ambient" iconOnly icon={SlidersHorizontal} className="sidebar-ott-item" onClick={() => setAllOpen(true)} title="All streaming services" aria-label="All streaming services" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '34px', borderRadius: 'var(--radius-md)', border: '1px solid transparent', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', }} />
           </div>
         )}
 
-        {platformsList.length > 0 && !isCompact && (
+        {!isCompact && (
           <>
             <div style={{
               display: 'flex',
@@ -696,43 +584,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               textTransform: 'uppercase',
               color: 'var(--text-subtle)',
             }}>
-              <Button variant="ambient" iconOnly icon={Search} onClick={() => { setSearchOpen((open) => !open); setServiceQuery(''); }} title="Find a streaming service" aria-label="Find a streaming service" aria-expanded={searchOpen} style={{ background: 'none', border: 'none', color: searchOpen ? 'var(--accent-light)' : 'var(--text-subtle)', cursor: 'pointer', padding: 0, display: 'inline-flex', }} />
               <span style={{ flex: 1 }}>Streaming services</span>
-              {onOttPlatformsChanged && (
-                <Button variant="ambient" iconOnly icon={SlidersHorizontal} onClick={() => setPickerOpen(true)} title="Choose which services appear here" aria-label="Choose streaming services" style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem' }} />
-              )}
+              <Button variant="ambient" iconOnly icon={Search} onClick={() => setAllOpen(true)} title="Find a streaming service" aria-label="Find a streaming service" style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem', display: 'inline-flex' }} />
             </div>
 
-            {searchOpen && (
-              <input
-                autoFocus
-                value={serviceQuery}
-                onChange={(event) => setServiceQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    event.stopPropagation();
-                    setSearchOpen(false);
-                    setServiceQuery('');
-                  } else if (event.key === 'Enter') {
-                    const first = shownMatches[0] ?? extraMatches[0];
-                    if (first) void openService(first);
-                  }
-                }}
-                placeholder="Type to find… e.g. net"
-                aria-label="Find a streaming service"
-                style={{
-                  margin: '0 0.4rem 0.35rem',
-                  padding: '0.4rem 0.6rem',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--bg-card)',
-                  color: '#fff',
-                  fontSize: '0.8rem',
-                }}
-              />
-            )}
-
-            {(searching ? shownMatches : orderedRows).map((platform, index, list) => {
+            {shownServices.map((platform, index, list) => {
               const id: ActiveTab = `ott:${platform.id}`;
               const isActive = activeTab === id;
               const isPinned = pinnedIds.includes(platform.id);
@@ -745,13 +601,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className={[
                     'ott-side-row',
                     dropTarget === platform.id ? 'ott-side-row--drop' : '',
-                    lastPinned && !searching ? 'ott-side-row--last-pinned' : '',
+                    lastPinned ? 'ott-side-row--last-pinned' : '',
                     dragging === platform.id ? 'ott-side-row--dragging' : '',
                   ].join(' ')}
                   // Only pinned rows reorder, and only among themselves.
-                  draggable={isPinned && !searching}
+                  draggable={isPinned}
                   onContextMenu={(event) => {
-                    if (!onOttPlatformsChanged) return;
                     event.preventDefault();
                     setRowMenu({ kind: 'service', id: platform.id, name: platform.name, x: event.clientX, y: event.clientY });
                   }}
@@ -835,7 +690,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                   {platform.adult ? <AdultFlag /> : platform.mixedAdult ? <AdultFlag partial /> : null}
                 </button>
-                {onOttPlatformsChanged && (
                   <button
                     type="button"
                     className={`ott-side-pin${isPinned ? ' ott-side-pin--on' : ''}`}
@@ -846,73 +700,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     {isPinned ? <PinOff size={12} /> : <Pin size={12} />}
                   </button>
-                )}
                 </div>
               );
             })}
 
-            {/* Enabled services that are not in the sidebar yet: one click adds
-                and opens, so finding one never means a trip to the picker. */}
-            {searching && extraMatches.length > 0 && (
-              <>
-                <div style={{ padding: '0.4rem 0.9rem 0.15rem', fontSize: '0.66rem', color: 'var(--text-subtle)' }}>
-                  Not in sidebar — click to add
-                </div>
-                {extraMatches.map((platform) => (
-                  <button
-                    key={platform.id}
-                    onClick={() => void openService(platform)}
-                    title={`Add ${platform.name} to the sidebar and open it`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.75rem',
-                      padding: '0.45rem 0.9rem',
-                      borderRadius: 'var(--radius-md)',
-                      background: 'transparent',
-                      border: '1px dashed var(--border-color)',
-                      color: 'var(--text-muted)',
-                      fontSize: '0.8rem',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: platform.accent }} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, textAlign: 'left' }}>
-                      {platform.name}
-                    </span>
-                    {platform.adult ? <AdultFlag /> : platform.mixedAdult ? <AdultFlag partial /> : null}
-                    <Plus size={13} aria-hidden />
-                  </button>
-                ))}
-              </>
-            )}
-
-            {searching && shownMatches.length === 0 && extraMatches.length === 0 && (
-              <div style={{ padding: '0.35rem 0.9rem', fontSize: '0.75rem', color: 'var(--text-subtle)' }}>
-                {allPlatforms === null ? 'Looking…' : `No enabled service matches “${serviceQuery.trim()}”`}
-              </div>
-            )}
-
-            {!searching && unavailable.length > 0 && available.length > 0 && (
-              <button
-                onClick={() => setShowUnavailable((on) => !on)}
-                style={{
-                  marginTop: '0.15rem',
-                  padding: '0.35rem 0.9rem',
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-subtle)',
-                  fontSize: '0.72rem',
-                  fontWeight: 600,
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                }}
-              >
-                {shouldShowUnavailable
-                  ? 'Hide services you have not added'
-                  : `${unavailable.length} more available to add`}
-              </button>
-            )}
+            <button type="button" className="nav-item sidebar-all-services" onClick={() => setAllOpen(true)}>
+              <LayoutGrid size={14} aria-hidden />
+              <span>All services</span>
+              <span className="sidebar-all-services__count">{services.filter((service) => !service.hidden).length}</span>
+            </button>
           </>
         )}
       </nav>
@@ -943,7 +739,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {rowMenu?.kind === 'service' && onOttPlatformsChanged && (
+      {rowMenu?.kind === 'service' && (
         <div
           className="ott-side-menu"
           ref={keepOnScreen}
@@ -957,26 +753,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             role="menuitem"
-            onClick={async () => {
+            onClick={() => {
               const { id } = rowMenu;
               setRowMenu(null);
-              if (pinnedIds.includes(id)) await window.cloudstream?.setOttPinnedPlatforms(pinnedIds.filter((p) => p !== id));
-              await window.cloudstream?.setOttPlatformEnabled(id, false);
               if (activeTab === `ott:${id}`) setActiveTab('home');
-              onOttPlatformsChanged();
+              void serviceActions.setHidden([id], true);
             }}
           >
-            Remove
+            Hide
           </button>
         </div>
       )}
 
-      {pickerOpen && onOttPlatformsChanged && (
-        <StreamingServicePicker
-          onClose={() => setPickerOpen(false)}
-          onChanged={onOttPlatformsChanged}
-        />
-      )}
+      {allOpen && <ServicesDialog services={services} actions={serviceActions} onClose={() => setAllOpen(false)} />}
 
       {/*
         The renderer runs sandboxed (audit SEC-01). True, and meaningless to a

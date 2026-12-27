@@ -7755,13 +7755,6 @@ ipcMain.handle('ott:listPlatforms', async () => {
 });
 
 /**
- * Which streaming services appear in the sidebar.
- *
- * `includeHidden` is what the settings screen asks with: it has to list the
- * ones that are off in order to offer to switch them on, and every other
- * caller wants the user's chosen set.
- */
-/**
  * What is on this service, when no installed provider can say.
  *
  * Separate channel from `ott:getCatalog`, which asks a provider. These rows are
@@ -7782,42 +7775,24 @@ ipcMain.handle('ott:getMetadataCatalog', async (_, platformId: string) => {
   }
 });
 
-ipcMain.handle('ott:listAllPlatforms', async () => {
+/** A change to the pins, the hidden services or the recent ones. */
+const shelfChange = (change: () => void) => {
   try {
-    const platforms = await ottService.listPlatforms(true);
-    return { ok: true, platforms, enabled: ottService.shownPlatformIds(platforms) };
+    change();
+    return { ok: true };
   } catch (error) {
     return fail(error);
   }
-});
-
-ipcMain.handle('ott:setPlatformEnabled', async (_, platformId: string, enabled: boolean) => {
-  try {
-    if (!platformId) return { ok: false, error: 'No platform was named.' };
-    ottService.setPlatformEnabled(platformId, enabled);
-    return { ok: true, enabled: ottService.shownPlatformIds(await ottService.listPlatforms(true)) };
-  } catch (error) {
-    return fail(error);
-  }
-});
-
-ipcMain.handle('ott:setPinnedPlatforms', async (_, ids: string[]) => {
-  try {
-    return { ok: true, pinned: ottService.setPinnedPlatformIds(ids) };
-  } catch (error) {
-    return fail(error);
-  }
-});
-
-ipcMain.handle('ott:setPlatformsEnabled', async (_, changes: Record<string, boolean>) => {
-  try {
-    if (!changes || typeof changes !== 'object') return { ok: false, error: 'No platforms were named.' };
-    ottService.setPlatformsEnabled(changes);
-    return { ok: true, enabled: ottService.shownPlatformIds(await ottService.listPlatforms(true)) };
-  } catch (error) {
-    return fail(error);
-  }
-});
+};
+ipcMain.handle('ott:setPinned', async (_, ids: string[]) => shelfChange(() => ottService.shelf.setPinned(ids)));
+ipcMain.handle('ott:setHidden', async (_, ids: string[], hidden: boolean) => shelfChange(() => ottService.shelf.setHidden(ids, hidden === true)));
+ipcMain.handle('ott:opened', async (_, id: string) =>
+  shelfChange(() => {
+    if (!privacyMode.isActive()) ottService.shelf.opened(String(id ?? ''));
+  })
+);
+ipcMain.handle('ott:forgetOpened', async () => shelfChange(() => ottService.shelf.forgetOpened()));
+ipcMain.handle('ott:restoreDefaults', async () => shelfChange(() => ottService.shelf.restoreDefaults()));
 
 ipcMain.handle(
   'ott:getProviderCatalog',
