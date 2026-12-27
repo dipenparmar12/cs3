@@ -5,6 +5,14 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-27
+- `15:30` **docs(issues)** : #57, #64, #80, #95, #103, #104, #108, #109 and #110 written down, checked against the code, with priorities. [Audit](./audits/2026-12-27-discovery-to-playback-audit.md)
+- `15:30` **fix(search)** : the title typed comes before titles that only contain it, whichever provider answered first.
+- `15:30` **fix(ui)** : a screen no longer comes back at its top when its rows are drawn a moment late (`utils/restoreScroll.ts`); Extensions keeps its filter text.
+- `15:30` **feat(navigation)** : the sidebar opens a screen itself, not the page last open on it; Resume, Alt+Right and the mouse's forward button bring it back. [#109](./issues/2026-12-26-109-navigation-improvements-and-context-preservation.md)
+- `15:30` **fix(playback)** : a site whose link played another title, and a file host that does not answer, go behind the others; a page that may be another work waits up to 8 s for a sure one. [Audit](./audits/2026-12-27-discovery-to-playback-audit.md)
+- `15:30` **fix(sources)** : preferred quality, language, codec and size now order providers' links too, not only torrents. [Audit](./audits/2026-12-27-discovery-to-playback-audit.md)
+
 ## 2026-12-25
 - `17:25` **feat(search)** : **Fix sources** runs in the background. It has a search box, All, None and Invert, can be minimised, and lists what failed with Try again. Excluded sources are left out of searches and of the warning. [Spec](./roadmap/2026-12-25-extensions-problems-and-background-fixes.md)
 - `17:25` **feat(extensions)** : a **Problems** filter holds what could not be installed or updated, with the reason and Try again; **Excluded** holds everything left out. **Not installed** now reaches 0. [Spec](./roadmap/2026-12-25-extensions-problems-and-background-fixes.md)

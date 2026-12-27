@@ -552,3 +552,8 @@ that opens the sources over the current screen (`search/QuickSources.tsx`),
 hairline. Pinned by `cs3/cacheServe.test.mts`, `selectedProvider.test.mts`,
 `playbackFailover.test.mts`, `cardState.test.mts`.
 
+## Eighteen links of the wrong film (2026-12-27)
+
+A report for "Steps" listed 18 links of one anime site, each tried and marked "Not the title", before any real source. Three faults in a row: the title check said "one common word, no year to compare" and nobody passed that on; a wrong title was held against one link, though all 18 came from one page; and providers' links were ordered by resolution only, so the viewer's preferences never applied to them. Fixed in `providerHitMatch.ts` (`weak`), `playbackSession.ts` (`learnFrom`) and `ranker.ts` (`applyPreferences`). Pinned by `failoverEvidence.test.mts`, `ranker.test.mts` and `pauseSourceSearch.test.mts`; the first and last were run against the old code and fail there.
+
+One wrong title only moves a site back: a single host can swap in an advert. It takes two before the app searches further.
