@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `22:31` **fix(telemetry)** : usage figures go to a property of this app; the old stream was in none of the owner's accounts. Plan for a much [simpler relay](./roadmap/2026-12-27-simpler-analytics-relay.md). [#36](./issues/2026-12-12-36-prd-application-observability-sentry-integration-and-google.md)
 - `22:20` **feat(ratings)** : the community ratings service runs, with row-level security, and the next build uses it. [#38](./issues/2026-12-12-38-application-analytics-community-feedback-and-provider.md)
 - `22:20` **fix(telemetry)** : the live analytics relay was the first version and refused newer builds' figures; updated to version 2. [#36](./issues/2026-12-12-36-prd-application-observability-sentry-integration-and-google.md)
 - `21:44` **docs(issues)** : the audit of the whole app is registered, with what already exists for each part. [#111](./issues/2026-12-27-111-comprehensive-application-audit-research-and-roadmap.md)

@@ -192,6 +192,7 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/issues/2026-12-27-111-comprehensive-application-audit-research-and-roadmap.md | issue | 0 |  |
 | docs/audits/2026-12-27-discovery-to-playback-audit.md | audit | 0 |  |
 | docs/release/distribution.md | active | 2 | CS3-sbom.cdx.json, runtime-stamp.json |
+| docs/roadmap/2026-12-27-simpler-analytics-relay.md | proposal | 2 |  |
 | docs/roadmap/2026-10- Intelligent Content Validation, Source Verification, and Provider Reliability System.md | proposal | 0 |  |
 | docs/roadmap/2026-10- Metadata-Aware Search, People Discovery, and Intelligent Autocomplete.md | proposal | 0 |  |
 | docs/roadmap/2026-10-# PRD Simplify and Redesign the Search Source Scope Dialog.md | proposal | 0 |  |
