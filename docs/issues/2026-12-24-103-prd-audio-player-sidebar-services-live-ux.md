@@ -24,7 +24,9 @@ tags: [WIP, enhancement, prd, ux]
 
 **Checked** in the built app with a throwaway profile: the real open channel list (11,269 channels), a made-up playlist for playing, 300 made-up services, a window 900 px wide. Tests cover each step of the order.
 
-**Left:** the regression pass of the plan (Q1): light theme, Incognito and a comparison of start-up time and memory were not done. No channel of a real extension was played.
+The Live screen was also looked at in the light theme and in Incognito.
+
+**Left:** the rest of the plan's regression pass (Q1), above all start-up time and memory compared with before. No channel of a real extension was played.
 
 ## Update 2026-12-27: checked against the code
 

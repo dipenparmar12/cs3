@@ -15,6 +15,12 @@ tags: [WIP, enhancement, prd, player]
 - **Priority:** P2
 - **Tags:** `WIP` `enhancement` `prd` `player`
 
+## Update 2026-12-27 (3): the small player
+
+Skip shows in the small player too, tried with a made-up file whose chapters name a recap and an intro.
+
+Left: files without named chapters and without an entry in the databases show no button (finding an intro by sound is not built); marking and sharing times; the separate window outside the app has no Skip button. Looking times up online is **off** until it is turned on in Settings, Player.
+
 ## Update 2026-12-27: built from the file's chapters and three databases
 
 Built:

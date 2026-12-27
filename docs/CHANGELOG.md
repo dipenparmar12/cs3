@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `17:32` **feat(player)** : the Skip button shows in the small player too. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
 - `17:29` **fix(downloads)** : a season of 1,000 no longer freezes the window: queueing takes 7 s instead of 60, Downloads opens in 0.4 s instead of 8. [#46](./issues/2026-12-16-46-prd-unified-bulk-downloader-and-intelligent-episode.md)
 - `17:14` **feat(extensions)** : a provider's details can open its site in a window, to pass a check by hand or sign in; kept until **Forget this visit**. [#54](./issues/2026-12-16-54-bypass-auth-and-bot-gaurds-by-cookies-and-user.md)
 - `17:09` **feat(extensions)** : the progress window counts downloading, installing, waiting and done apart, shows one bar for the whole list, and can be reopened from **...** after closing. [#57](./issues/2026-12-16-57-progress-dialog-extension-installation.md)

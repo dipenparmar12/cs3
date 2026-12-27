@@ -12996,6 +12996,7 @@ video::cue {
   z-index: 6;
   animation: player-resume-notice-in .25s ease-out;
 }
+.player--mini .player__skip { right: 0.75rem; bottom: 3.25rem; }
 .player__resume-notice button:hover,
 .player__resume-notice button:focus-visible { background: rgba(255, 255, 255, .24); }
 @keyframes player-resume-notice-in {

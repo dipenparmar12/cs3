@@ -7053,9 +7053,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
       )}
 
-      {skipOffer && !showMini && !showUpNext && nextIn === null && (skipOffer.fresh || showPlayerControls) && (
+      {skipOffer && !showUpNext && nextIn === null && (skipOffer.fresh || showPlayerControls) && (
         <Button
           variant="prominent"
+          size={showMini ? 'compact' : undefined}
           className="player__skip"
           icon={SkipForward}
           title={`${skipOffer.label} (I)`}

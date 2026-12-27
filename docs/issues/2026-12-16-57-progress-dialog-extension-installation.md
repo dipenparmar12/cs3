@@ -23,7 +23,7 @@ tags: [WIP, bug, ux]
 
 **Checked** in the app during a real repository install: minimise, bring back, close (the work went on) and reopen. The separate counts are covered by tests, not seen with several installs at once.
 
-**Left:** a job that is already running cannot be cancelled, only one that waits.
+**Left:** a job that is already running cannot be cancelled, only one that waits. That is on purpose for now: a file takes a second or two, and stopping it half way could leave a broken extension.
 
 ## Update 2026-12-27: checked against the code
 
