@@ -3,7 +3,7 @@ import { AttemptTokens } from './download/attemptTokens.ts';
 import { CompletedMedia } from './media/completedMedia.ts';
 import fs from 'fs';
 import path from 'path';
-import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
+import type { DownloadRequestResult, DownloadTask, DownloadTidyPlan, DownloadTidyResult } from '../src/types/download';
 import { DownloadAction, DownloadState, isFinishedFile } from '../src/types/download';
 import {
   downloadTaskId,
@@ -451,16 +451,21 @@ export class DownloadService {
    * info files.
    */
   private claimTargetPath(task: DownloadTask): string {
+    const wanted = this.wantedPath(task);
+    return this.freePath(task, withoutExtension(wanted), path.extname(wanted));
+  }
+
+  /** Its name in today's layout, whether or not something has that name already. */
+  private wantedPath(task: DownloadTask): string {
     const plain = this.resolver.generateTargetFilePath(task);
-    const base = this.isOtherSeries(task, path.dirname(plain)) ? this.resolver.generateTargetFilePath(task, true) : plain;
-    return this.freePath(task, withoutExtension(base), path.extname(base));
+    return this.isOtherSeries(task, path.dirname(plain)) ? this.resolver.generateTargetFilePath(task, true) : plain;
   }
 
   /** `<place><ext>`, with a number when a file or another download has that name. */
-  private freePath(task: DownloadTask, place: string, ext: string): string {
+  private freePath(task: DownloadTask, place: string, ext: string, planned: ReadonlySet<string> = new Set()): string {
     const dir = path.dirname(place);
     const stem = path.basename(place);
-    const taken = new Set<string>();
+    const taken = new Set<string>(planned);
     for (const other of this.queue.values()) {
       for (const file of [other.id === task.id ? undefined : other.targetFilePath, other.replaces]) {
         if (file) taken.add(withoutExtension(file).toLowerCase());
@@ -478,6 +483,116 @@ export class DownloadService {
       const name = n === 1 ? stem : `${stem} (${n})`;
       if (isFree(name)) return path.join(dir, name + ext);
     }
+  }
+
+  /** Where a finished download belongs, or undefined when it is there; a number after its name is no reason to move. */
+  private tidyPath(task: DownloadTask, planned?: ReadonlySet<string>): string | undefined {
+    const at = withoutExtension(task.targetFilePath).toLowerCase();
+    const place = withoutExtension(this.wantedPath(task));
+    const wanted = place.toLowerCase();
+    if (at === wanted || (at.startsWith(`${wanted} (`) && /^ \(\d+\)$/.test(at.slice(wanted.length)))) return undefined;
+    return this.freePath(task, place, path.extname(task.targetFilePath), planned);
+  }
+
+  /** What `tidy` would move: finished files from before one folder per title (issue #110). */
+  public tidyPlan(): DownloadTidyPlan {
+    const folder = path.resolve(this.resolver.getDefaultDirectory());
+    const plan: DownloadTidyPlan = { folder, moves: [], torrents: 0, elsewhere: 0 };
+    const planned = new Set<string>();
+    for (const task of this.queue.values()) {
+      if (task.state !== DownloadState.Completed || !fs.existsSync(task.targetFilePath)) continue;
+      const to = this.tidyPath(task, planned);
+      if (!to) continue;
+      if (DownloadService.isMagnet(task.link.url)) plan.torrents++;
+      else if (!isInside(folder, path.resolve(task.targetFilePath))) plan.elsewhere++;
+      else {
+        planned.add(withoutExtension(to).toLowerCase());
+        plan.moves.push({ id: task.id, from: path.relative(folder, task.targetFilePath), to: path.relative(folder, to) });
+      }
+    }
+    return plan;
+  }
+
+  /** The last tidying, for its Undo. */
+  private tidied: Array<{ task: DownloadTask; from: string; to: string }> = [];
+
+  /** Moves them, each with what stands beside it. A file that is open stays, whole, where it was. */
+  public async tidy(): Promise<DownloadTidyResult> {
+    this.tidied = [];
+    const stayed: string[] = [];
+    for (const { id } of this.tidyPlan().moves) {
+      const task = this.queue.get(id);
+      if (task?.state !== DownloadState.Completed) continue;
+      const from = task.targetFilePath;
+      const to = this.tidyPath(task);
+      if (!to) continue;
+      if (await this.moveWithCompanions(task, from, to)) this.tidied.push({ task, from, to });
+      else stayed.push(path.basename(from));
+    }
+    if (this.tidied.length > 0) this.saveQueueToStorage();
+    log.info('downloads_tidied', { moved: this.tidied.length, stayed: stayed.length });
+    return { moved: this.tidied.length, stayed };
+  }
+
+  /** Puts back what the last `tidy` moved and what has not been changed since. */
+  public async untidy(): Promise<DownloadTidyResult> {
+    const stayed: string[] = [];
+    let moved = 0;
+    for (const { task, from, to } of this.tidied.splice(0).reverse()) {
+      if (this.queue.get(task.id) !== task || task.targetFilePath !== to) continue;
+      if (!fs.existsSync(from) && (await this.moveWithCompanions(task, to, from))) moved++;
+      else stayed.push(path.basename(to));
+    }
+    if (moved > 0) this.saveQueueToStorage();
+    return { moved, stayed };
+  }
+
+  /** The film first: if it cannot move, nothing does. */
+  private async moveWithCompanions(task: DownloadTask, from: string, to: string): Promise<boolean> {
+    try {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      await fs.promises.rename(from, to);
+    } catch (error) {
+      log.warn('download_tidy_stayed', { mediaTitle: task.title, error: describeError(error) });
+      this.removeEmptyFolders(path.dirname(to));
+      return false;
+    }
+    task.targetFilePath = to;
+    for (const name of this.beside(task, from)) {
+      const rest = name.slice(path.basename(withoutExtension(from)).length);
+      const target = withoutExtension(to) + rest;
+      try {
+        fs.renameSync(path.join(path.dirname(from), name), target);
+        if (/\.info\.(json|txt)$/.test(name)) this.correctInfoFile(target, from, to);
+      } catch {
+        // Its film has moved and plays; this one is found by hand in the old folder.
+      }
+    }
+    const stat = fs.statSync(to);
+    this.completedMedia.remember(task, stat, stat.size);
+    this.removeEmptyFolders(path.dirname(from));
+    return true;
+  }
+
+  /** Everything named after this file and after no other download: info files, subtitles, also the viewer's own. */
+  private beside(task: DownloadTask, file: string): string[] {
+    const dir = path.dirname(file);
+    const stem = `${path.basename(withoutExtension(file))}.`.toLowerCase();
+    const others = [...this.queue.values()]
+      .filter((other) => other !== task && path.dirname(other.targetFilePath) === dir)
+      .map((other) => `${path.basename(withoutExtension(other.targetFilePath))}.`.toLowerCase())
+      .filter((other) => other.startsWith(stem));
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name)
+      .filter((name) => name.toLowerCase().startsWith(stem) && !others.some((other) => name.toLowerCase().startsWith(other)));
+  }
+
+  /** The info files name the film's place; the rest of them, and when it was downloaded, stays. */
+  private correctInfoFile(file: string, from: string, to: string): void {
+    const inJson = (value: string) => JSON.stringify(value).slice(1, -1);
+    const text = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, text.replaceAll(inJson(from), inJson(to)).replaceAll(from, to), 'utf8');
   }
 
   /**

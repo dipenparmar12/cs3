@@ -244,3 +244,52 @@ test('a long season is not sent to the window once for each episode, and its las
   assert.equal(sent.at(-1), 120);
   assert.ok(sent.length < 20, `${sent.length} times`);
 });
+
+test('Tidy: files from before the new layout move with what is beside them, and Undo puts them back', async (t) => {
+  const { service, task, episode, done, folder, files } = app(t);
+  const old = (...parts: string[]) => path.join(folder, 'Shows', ...parts);
+  const one = await done(episode(1, { id: 'one', targetFilePath: old('Show - Part 1', '1080p A', 'Show.mkv') }));
+  const two = await done(episode(2, { id: 'two', targetFilePath: old('Show - Part 2', '1080p A', 'Show.mkv') }));
+  // Two in one folder, the name of the second beginning with the first's.
+  const film = await done(task({ id: 'film', targetFilePath: path.join(folder, 'Movies', 'Film.mkv') }));
+  await done(task({ id: 'cut', parentId: 'tt2', title: 'Film Cut', targetFilePath: path.join(folder, 'Movies', 'Film.Cut.mkv') }));
+  fs.writeFileSync(old('Show - Part 1', '1080p A', 'Show.my own.srt'), 'mine');
+  const before = files();
+
+  const plan = service.tidyPlan();
+  assert.deepEqual(plan.moves.map((m) => m.to.replaceAll('\\', '/')), [
+    'Show/Show - S01E01 - Part 1 - 1080p - A.mkv', 'Show/Show - S01E02 - Part 2 - 1080p - A.mkv', 'Film (2014)/Film (2014) - 1080p - A.mkv', 'Film Cut (2014)/Film Cut (2014) - 1080p - A.mkv',
+  ]);
+  assert.deepEqual(files(), before, 'a plan moves nothing');
+
+  assert.deepEqual(await service.tidy(), { moved: 4, stayed: [] });
+  assert.ok(files().includes('Show/Show - S01E01 - Part 1 - 1080p - A.my own.srt'));
+  assert.ok(files().includes('Film Cut (2014)/Film Cut (2014) - 1080p - A.info.json'));
+  assert.ok(!files().some((file) => /^(Shows|Movies)\//.test(file)), files().join('\n'));
+  assert.equal(files().length, before.length);
+  const info = JSON.parse(fs.readFileSync(one.targetFilePath.replace('.mkv', '.info.json'), 'utf8'));
+  assert.equal(info.download.targetFilePath, one.targetFilePath);
+  assert.ok(fs.existsSync(two.targetFilePath) && fs.existsSync(film.targetFilePath));
+  assert.deepEqual(service.tidyPlan().moves, [], 'a second time there is nothing to do');
+
+  assert.deepEqual(await service.untidy(), { moved: 4, stayed: [] });
+  assert.deepEqual(files(), before);
+  assert.equal(one.targetFilePath, old('Show - Part 1', '1080p A', 'Show.mkv'));
+});
+
+test('Tidy leaves torrents, files elsewhere, and a file that cannot move, whole', async (t) => {
+  const { service, task, done, folder, files } = app(t);
+  const elsewhere = path.join(path.dirname(folder), 'Other', 'Film.mkv');
+  await done(task({ id: 'far', targetFilePath: elsewhere }));
+  const torrent = await done(task({ id: 'torrent', parentId: 'tt2', title: 'Second', targetFilePath: path.join(folder, 'Second.2014', 'second.mkv') }));
+  torrent.link.url = 'magnet:?xt=urn:btih:0';
+  const open = await done(task({ id: 'open', parentId: 'tt3', title: 'Third', targetFilePath: path.join(folder, 'Movies', 'third.mkv') }));
+  const before = files();
+  t.mock.method(fs.promises, 'rename', async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); });
+  const plan = service.tidyPlan();
+  assert.deepEqual([plan.moves.map((m) => m.id), plan.torrents, plan.elsewhere], [['open'], 1, 1]);
+  assert.deepEqual(await service.tidy(), { moved: 0, stayed: ['third.mkv'] });
+  assert.deepEqual(files(), before);
+  assert.equal(open.targetFilePath, path.join(folder, 'Movies', 'third.mkv'));
+  assert.ok(fs.existsSync(elsewhere));
+});

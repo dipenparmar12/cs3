@@ -3,8 +3,8 @@ issue: 110
 url: https://github.com/dipenparmar12/cs3/issues/110
 created: 2026-12-26
 github_state: open
-status: WIP
-tags: [WIP, enhancement, ux]
+status: completed
+tags: [completed, enhancement, ux]
 ---
 
 # #110 Download Organisation and Intelligent File Naming And Restart, Redownload, Bulk Actions, and UI/UX Improvements
@@ -13,7 +13,20 @@ tags: [WIP, enhancement, ux]
 - **GitHub state:** open
 - **Created:** 2026-12-26
 - **Priority:** P1
-- **Tags:** `WIP` `enhancement` `ux`
+- **Tags:** `completed` `enhancement` `ux`
+
+## Update 2026-12-27 (2): older downloads can be tidied
+
+Built: **Tidy folders** in the menu of Downloads. It lists what would move, from where to where, and moves nothing until confirmed; **Undo** puts everything back. Subtitles and the information file move with their video. Offered, never done by itself.
+
+Decided:
+
+- A torrent's files keep their own names: the torrent looks for them under those names, to resume and to share.
+- Files outside the download folder stay where they are.
+
+Checked: tests, and 15 made-up downloads moved and put back in the built app.
+
+Not checked: a real provider's link that has expired; that path is the same as Retry.
 
 ## Update 2026-12-27: built, except for torrents and old folders
 

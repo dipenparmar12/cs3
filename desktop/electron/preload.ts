@@ -59,7 +59,7 @@ export interface SourceProfileSnapshot {
   narrowed: boolean;
 }
 import type { NativeProviderSummary } from './cs3/nativeProviderRegistry';
-import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
+import type { DownloadRequestResult, DownloadTask, DownloadTidyPlan, DownloadTidyResult } from '../src/types/download';
 import type { Segment, SegmentQuery } from '../src/utils/mediaSegments';
 import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset';
 import type {
@@ -1170,6 +1170,11 @@ export interface CloudStreamElectronAPI {
   resumeDownload: (id: string) => Promise<void>;
   /** From the beginning. A finished file is replaced when the new one is complete, or kept beside it. */
   restartDownload: (id: string, keepBoth?: boolean) => Promise<DownloadRequestResult>;
+  /** Finished files not yet in their title's folder, and where they would go. Moves nothing. */
+  getTidyPlan: () => Promise<DownloadTidyPlan>;
+  tidyDownloads: () => Promise<DownloadTidyResult>;
+  /** Puts back what the last tidying moved. */
+  undoTidyDownloads: () => Promise<DownloadTidyResult>;
   /**
    * Removes a download from the list, and its file when `deleteFile` is true.
    *
@@ -2687,6 +2692,9 @@ const api: CloudStreamElectronAPI = {
   pauseDownload: (id) => ipcRenderer.invoke('download:pause', id),
   resumeDownload: (id) => ipcRenderer.invoke('download:resume', id),
   restartDownload: (id, keepBoth) => ipcRenderer.invoke('download:restart', id, keepBoth),
+  getTidyPlan: () => ipcRenderer.invoke('download:tidyPlan'),
+  tidyDownloads: () => ipcRenderer.invoke('download:tidy'),
+  undoTidyDownloads: () => ipcRenderer.invoke('download:untidy'),
   removeDownload: (id, deleteFile) => ipcRenderer.invoke('download:remove', id, deleteFile),
   getPlayerPreferences: () => ipcRenderer.invoke('player:getPreferences'),
   findSegments: (query) => ipcRenderer.invoke('media:findSegments', query),

@@ -161,3 +161,19 @@ export interface DownloadEngine {
   remove(id: string): Promise<void>;
   getStatus(id: string): Promise<DownloadStatus>;
 }
+
+/** What "Tidy folders" would do. Paths are below the download folder. */
+export interface DownloadTidyPlan {
+  folder: string;
+  moves: Array<{ id: string; from: string; to: string }>;
+  /** Left where they are: the torrent engine finds its files by their own names. */
+  torrents: number;
+  /** Left where they are: outside the download folder. */
+  elsewhere: number;
+}
+
+export interface DownloadTidyResult {
+  moved: number;
+  /** Names of the files that stayed, most often because one is open. */
+  stayed: string[];
+}

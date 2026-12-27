@@ -13,6 +13,7 @@ import type { DownloadRequestResult, DownloadTask } from '../types/download';
 import { DownloadState } from '../types/download';
 import { ActionChoice, type Choice } from './downloads/ActionChoice';
 import { BatchPanel } from './downloads/BatchPanel';
+import { TidyDialog } from './downloads/TidyDialog';
 import { drawnRows, ROWS } from './downloads/drawnRows';
 import {
   CheckSquare,
@@ -22,6 +23,7 @@ import {
   ArrowDown,
   Folder,
   FolderOpen,
+  FolderTree,
   RotateCw,
   Zap,
   ChevronDown,
@@ -857,6 +859,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     counts.completed > 0 ? `${counts.completed} completed` : null,
     totalBytes > 0 ? `${formatDownloadSize(totalDownloaded)} of ${formatDownloadSize(totalBytes)}` : null,
   ].filter(Boolean);
+  const [tidying, setTidying] = useState(false);
   const moreActions = [
     ...(counts.failed > 0
       ? [{ label: `Retry failed (${counts.failed})`, icon: RotateCw, onSelect: handleRetryFailed }]
@@ -864,6 +867,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     ...(counts.completed > 0
       ? [{ label: 'Clear completed from the list', icon: Trash2, onSelect: handleClearCompleted }]
       : []),
+    ...(counts.completed > 0 ? [{ label: 'Tidy folders…', icon: FolderTree, onSelect: () => setTidying(true) }] : []),
     ...(onReveal ? [{ label: 'Open downloads folder', icon: FolderOpen, onSelect: () => onReveal() }] : []),
     ...(filteredTasks.length > 0 && !selection.active
       ? [{ label: 'Select…', icon: CheckSquare, onSelect: selection.enter }]
@@ -872,6 +876,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      {tidying && <TidyDialog onClose={() => setTidying(false)} />}
       <div className="screen-head">
         <div className="screen-head__titles">
           <h2 className="screen-head__title">Downloads</h2>

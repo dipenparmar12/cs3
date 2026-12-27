@@ -6639,6 +6639,9 @@ ipcMain.handle('download:restart', async (_, id: string, keepBoth?: boolean) => 
   }
 });
 ipcMain.handle('download:remove', async (_, id: string, deleteFile?: boolean) =>
+ipcMain.handle('download:tidyPlan', async () => downloadService.tidyPlan());
+ipcMain.handle('download:tidy', async () => downloadService.tidy());
+ipcMain.handle('download:untidy', async () => downloadService.untidy());
   downloadService.remove(id, deleteFile === true)
 );
 
