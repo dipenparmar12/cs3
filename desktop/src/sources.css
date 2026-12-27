@@ -12959,6 +12959,13 @@ video::cue {
   font-weight: 600;
   cursor: pointer;
 }
+.player__skip {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 6.5rem;
+  z-index: 6;
+  animation: player-resume-notice-in .25s ease-out;
+}
 .player__resume-notice button:hover,
 .player__resume-notice button:focus-visible { background: rgba(255, 255, 255, .24); }
 @keyframes player-resume-notice-in {
@@ -13492,6 +13499,24 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* Where the file says a chapter begins: a gap in the bar. */
+.player__seek-chapter {
+  position: absolute;
+  width: 2px;
+  height: 5px;
+  margin-left: -1px;
+  background: rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+.player__preview-chapter {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.72rem;
+  text-shadow: 0 1px 3px #000;
 }
 .player__preview--image .player__preview-time {
   position: absolute;

@@ -10,6 +10,8 @@ import { addNativeSubtitle, BESIDE_FILE } from './player/addNativeSubtitle';
 import { isLiveStream, reconnects, rewindable, secondsBehind, type LiveWindow } from './player/liveState';
 import { NativeEngineStage, trackLabel } from './player/NativeEngineStage';
 import { useMpvOverlay } from './player/useMpvOverlay';
+import { useSkipSegment } from './player/useSkipSegment';
+import { chapterAt, DEFAULT_SKIP_MODE, type SkipMode } from '../utils/mediaSegments';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
 import { mediaSessionRecord } from './player/playbackPrivacy';
 import { PlaybackStats } from './player/playbackStats';
@@ -79,7 +81,7 @@ import { SourceResolveOverlay } from './player/SourceResolveOverlay';
 import { SubtitlePanel } from './player/SubtitlePanel';
 import { SubtitleOverlay } from './player/SubtitleOverlay';
 import { PlayerDownloadPanel } from './player/PlayerDownloadPanel';
-import { hasOwnSurface, type MismatchWarningAnswer, type PlaybackStreamResponse, type SourceCapabilityModel } from '../types/media';
+import { hasOwnSurface, type MediaChapter, type MismatchWarningAnswer, type PlaybackStreamResponse, type SourceCapabilityModel } from '../types/media';
 import { attachClearKey, type ClearKeyAttachment } from '../utils/clearKeySession';
 import { attachShaka, type ShakaAttachment } from '../utils/shakaSession';
 import type { SeriesContext } from './player/seriesContext';
@@ -445,6 +447,7 @@ function conversionStart(carried: number | undefined, resumeAt: number | undefin
 const AUTO_QUALITY = -1;
 
 /** How long before the end the up-next card appears, and how long it counts down. */
+const NO_CHAPTERS: MediaChapter[] = [];
 const UP_NEXT_LEAD_SECONDS = 40;
 
 /**
@@ -628,6 +631,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [stats, setStats] = useState<TorrentStreamStats | null>(null);
   const [swarm, setSwarm] = useState<SwarmReport | null>(null);
   const [hasStartedPlayback, setHasStartedPlayback] = useState(false);
+  const [skipMode, setSkipMode] = useState<SkipMode>(DEFAULT_SKIP_MODE);
   const [isWaitingForBuffer, setIsWaitingForBuffer] = useState(false);
   const [isMpvBuffering, setIsMpvBuffering] = useState(false);
   const [activeSubtitle, setActiveSubtitle] = useState<string | null>(null);
@@ -3407,6 +3411,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setBackgroundPlayback(preferences.backgroundPlayback ?? 'continue');
       setFloatWhenAway(preferences.floatWhenAway !== false);
       setAudioExpanded(preferences.audioExpanded === true);
+      setSkipMode(preferences.skipSegments ?? DEFAULT_SKIP_MODE);
       const action = preferences.wheelAction === 'seek' ? 'seek' : 'volume';
       setWheelAction(action);
       wheelActionRef.current = action;
@@ -3424,6 +3429,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (prefs.floatingMode) setFloatingMode(prefs.floatingMode);
       if (prefs.backgroundPlayback) setBackgroundPlayback(prefs.backgroundPlayback);
       if (typeof prefs.floatWhenAway === 'boolean') setFloatWhenAway(prefs.floatWhenAway);
+      if (prefs.skipSegments) setSkipMode(prefs.skipSegments);
       if (prefs.wheelAction) {
         const action = prefs.wheelAction === 'seek' ? 'seek' : 'volume';
         setWheelAction(action);
@@ -3913,6 +3919,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, [sourceSessionPhase, sourceSessionActiveInfoHash]);
 
   const effectiveTime = scrubbingTime !== null ? scrubbingTime : currentTime;
+  // mpv reads the file itself; for the others it is what ffprobe found.
+  const chapters =
+    (isNativeEngine && nativeSnapshot?.url === prepared?.playbackUrl ? nativeSnapshot?.chapters : undefined) ??
+    capability?.metadata?.chapters ??
+    NO_CHAPTERS;
+  const hoverChapter = hoverTime !== null ? chapterAt(chapters, hoverTime) : null;
+  const skipOffer = useSkipSegment({
+    chapters,
+    duration: live ? 0 : duration,
+    time: currentTime,
+    // A file opened from disk has only its name.
+    isEpisode: Boolean(currentEpisode || episodeTitle) || progress?.episode !== undefined || /\bS\d{1,2}E\d{1,3}\b/i.test(title),
+    mode: skipMode,
+    streamUrl,
+    seekTo,
+    playNext: nextEpisode && onSelectEpisode ? () => onSelectEpisode(nextEpisode) : undefined,
+  });
   const progressPercent =
     duration > lineStart ? Math.min(100, Math.max(0, ((effectiveTime - lineStart) / (duration - lineStart)) * 100)) : 0;
 
@@ -5329,6 +5352,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     nextEpisode,
     previousEpisode,
     onSelectEpisode,
+    skipOffer,
     channelStep,
     panelOpen,
     sourcePanelOpen,
@@ -5372,6 +5396,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     nextEpisode,
     previousEpisode,
     onSelectEpisode,
+    skipOffer,
     channelStep,
     panelOpen,
     sourcePanelOpen,
@@ -5624,6 +5649,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           if (state.nextEpisode && state.onSelectEpisode) {
             e.preventDefault();
             state.onSelectEpisode(state.nextEpisode);
+          }
+          break;
+        case 'i':
+        case 'I':
+          if (state.skipOffer) {
+            e.preventDefault();
+            state.skipOffer.run();
           }
           break;
         case 'p':
@@ -6997,6 +7029,21 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
       )}
 
+      {skipOffer && !showMini && !showUpNext && (skipOffer.fresh || showPlayerControls) && (
+        <Button
+          variant="prominent"
+          className="player__skip"
+          icon={SkipForward}
+          title={`${skipOffer.label} (I)`}
+          onClick={(event) => {
+            event.stopPropagation();
+            skipOffer.run();
+          }}
+        >
+          {skipOffer.label}
+        </Button>
+      )}
+
       {showUpNext && nextEpisode && (
         <UpNextCard
           episode={nextEpisode}
@@ -7249,6 +7296,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             />
           ))}
           <div className="player__seek-played" style={{ width: `${progressPercent}%` }} />
+          {!live && duration > 0 && chapters.map((chapter) =>
+            chapter.timeSeconds > 0 && chapter.timeSeconds < duration ? (
+              <div key={chapter.index} className="player__seek-chapter" style={{ left: `${(chapter.timeSeconds / duration) * 100}%` }} />
+            ) : null
+          )}
           <div className="player__seek-handle" style={{ left: `${progressPercent}%` }} />
 
           {/*
@@ -7273,6 +7325,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   )}
                 </span>
               </div>
+              {hoverChapter && <div className="player__preview-chapter">{hoverChapter.title}</div>}
             </div>
           )}
 

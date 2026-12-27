@@ -335,6 +335,7 @@ interface FfprobeStream {
 
 interface FfprobeOutput {
   streams?: FfprobeStream[];
+  chapters?: Array<{ start_time?: string; tags?: { title?: string } }>;
   format?: {
     format_name?: string;
     format_long_name?: string;
@@ -975,7 +976,16 @@ export function parseProbeOutput(raw: string): MediaMetadata | null {
     }
   }
 
+  const chapters = (parsed.chapters ?? [])
+    .map((chapter, index) => ({
+      index,
+      title: chapter.tags?.title?.trim() || `Chapter ${index + 1}`,
+      timeSeconds: Number(chapter.start_time),
+    }))
+    .filter((chapter) => chapter.timeSeconds >= 0);
+
   return {
+    ...(chapters.length > 0 ? { chapters } : {}),
     formatName: parsed.format?.format_name ?? '',
     formatLongName: parsed.format?.format_long_name,
     durationSeconds: numberOrUndefined(parsed.format?.duration),
@@ -1329,6 +1339,8 @@ export class MediaInspector {
       '-v', 'error',
       '-print_format', 'json',
       '-show_streams',
+      // Read with the header anyway, so asking for them costs nothing.
+      '-show_chapters',
       '-show_entries', 'format=duration,format_name,format_long_name,bit_rate,size',
       '-probesize', String(probeSize || currentProbeConfig.probeSizeBytes),
       '-analyzeduration', String(probeSize || currentProbeConfig.probeSizeBytes),

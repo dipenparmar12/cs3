@@ -93,6 +93,8 @@ export interface StoredPlayerPreferences {
   wheelAction?: WheelAction;
   /** Whether a video starts at the last volume or muted. */
   startVolume?: 'last' | 'muted';
+  /** What to do with an intro, recap or credits the file names. */
+  skipSegments?: 'button' | 'auto' | 'off';
 }
 
 /**

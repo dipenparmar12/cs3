@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
-import { Ban, Download, ExternalLink, Headphones, Layers, Minimize2, Pause, PictureInPicture2, Play, Plus, RefreshCw, Rows3, SkipForward, Volume2, VolumeX, Wand2, Zap, X } from 'lucide-react';
+import { Ban, Download, ExternalLink, FastForward, Headphones, Layers, Minimize2, Pause, PictureInPicture2, Play, Plus, RefreshCw, Rows3, SkipForward, Volume2, VolumeX, Wand2, Zap, X } from 'lucide-react';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
+import { DEFAULT_SKIP_MODE, type SkipMode } from '../utils/mediaSegments';
 import { AspectRatioMode, PLAYER_CONTROL_LAYOUT_KEY, PLAYER_OWN_WINDOW_KEY, type PlayerControlLayout } from '../types/player';
 import {
   DEFAULT_PICTURE_AND_SOUND,
@@ -63,6 +64,7 @@ export const PlayerSettings: React.FC = () => {
   const [floatWhenAway, setFloatWhenAway] = useState(true);
   const [wheelAction, setWheelAction] = useState<WheelAction>('volume');
   const [startVolume, setStartVolume] = useState<StartVolume>('last');
+  const [skipSegments, setSkipSegments] = useState<SkipMode>(DEFAULT_SKIP_MODE);
 
   useEffect(() => {
     void window.cloudstream?.getPlayerPreferences().then((stored) => {
@@ -72,6 +74,7 @@ export const PlayerSettings: React.FC = () => {
       setFloatWhenAway(stored.preferences.floatWhenAway !== false);
       setWheelAction(stored.preferences.wheelAction ?? 'volume');
       setStartVolume(stored.preferences.startVolume === 'muted' ? 'muted' : 'last');
+      setSkipSegments(stored.preferences.skipSegments ?? DEFAULT_SKIP_MODE);
     });
   }, []);
 
@@ -86,12 +89,14 @@ export const PlayerSettings: React.FC = () => {
     floatWhenAway?: boolean;
     wheelAction?: WheelAction;
     startVolume?: StartVolume;
+    skipSegments?: SkipMode;
   }) => {
     if (patch.floatingMode !== undefined) setFloatingMode(patch.floatingMode);
     if (patch.backgroundPlayback !== undefined) setBackgroundPlayback(patch.backgroundPlayback);
     if (patch.floatWhenAway !== undefined) setFloatWhenAway(patch.floatWhenAway);
     if (patch.wheelAction !== undefined) setWheelAction(patch.wheelAction);
     if (patch.startVolume !== undefined) setStartVolume(patch.startVolume);
+    if (patch.skipSegments !== undefined) setSkipSegments(patch.skipSegments);
     await window.cloudstream?.setPlayerPreferences(patch);
   };
 
@@ -375,6 +380,25 @@ export const PlayerSettings: React.FC = () => {
             options={[
               { value: 'last', label: 'Last volume', icon: <Volume2 size={18} /> },
               { value: 'muted', label: 'Muted', icon: <VolumeX size={18} /> },
+            ]}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Intros, recaps and credits"
+          onReset={skipSegments !== DEFAULT_SKIP_MODE && (() => void saveFloating({ skipSegments: DEFAULT_SKIP_MODE }))}
+          description="For videos whose file says where these parts are."
+          keywords="skip intro outro opening ending recap preview credits chapters automatic next episode"
+          hint="Many files do not say, and then nothing is shown. Nothing is looked up online. After a skip, a button takes you back."
+        >
+          <ChoiceCards<SkipMode>
+            label="Intros, recaps and credits"
+            value={skipSegments}
+            onChange={(value) => void saveFloating({ skipSegments: value })}
+            options={[
+              { value: 'button', label: 'Show a Skip button', icon: <SkipForward size={18} /> },
+              { value: 'auto', label: 'Skip them', icon: <FastForward size={18} /> },
+              { value: 'off', label: 'Play them', icon: <Play size={18} /> },
             ]}
           />
         </SettingRow>

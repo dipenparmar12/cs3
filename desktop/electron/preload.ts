@@ -1216,6 +1216,8 @@ export interface CloudStreamElectronAPI {
         wheelAction?: 'volume' | 'seek';
         /** Whether a video starts at the last volume or muted. */
         startVolume?: 'last' | 'muted';
+        /** What to do with an intro, recap or credits the file names. */
+        skipSegments?: 'button' | 'auto' | 'off';
       };
     }
   >;
@@ -1237,6 +1239,7 @@ export interface CloudStreamElectronAPI {
     audioExpanded?: boolean;
     wheelAction?: 'volume' | 'seek';
     startVolume?: 'last' | 'muted';
+    skipSegments?: 'button' | 'auto' | 'off';
   }) => Promise<Envelope>;
   onPlayerPreferencesChanged: (
     callback: (preferences: StoredPlayerPreferences) => void

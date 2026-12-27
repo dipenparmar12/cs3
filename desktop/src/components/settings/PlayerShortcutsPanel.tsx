@@ -72,11 +72,12 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
   },
   {
     title: 'Speed and episodes',
-    note: 'Faster, slower, and moving between episodes.',
-    keywords: 'speed rate faster slower episodes next previous series n p e',
+    note: 'Faster, slower, skipping an intro, and moving between episodes.',
+    keywords: 'speed rate faster slower episodes next previous series skip intro recap credits n p e i',
     items: [
       { action: 'Faster', keys: ['>', ']'] },
       { action: 'Slower', keys: ['<', '['] },
+      { action: 'Skip the intro, recap or credits', keys: ['I'] },
       { action: 'Next episode', keys: ['N'] },
       { action: 'Previous episode', keys: ['P'] },
       { action: 'Show episodes', keys: ['E'] },

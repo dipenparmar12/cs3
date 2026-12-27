@@ -58,6 +58,7 @@ import {
   sanitizeStoredVolume,
   type StartVolume,
 } from '../src/components/player/startVolume.ts';
+import { DEFAULT_SKIP_MODE, SKIP_MODES, type SkipMode } from '../src/utils/mediaSegments.ts';
 import { createBackupSections, restoreExtensions } from './cs3/backupSections.ts';
 import { RestoredExtensions } from './cs3/backup/restoredExtensions.ts';
 import type {
@@ -6716,6 +6717,8 @@ interface StoredPlayerPreferences {
   wheelAction?: 'volume' | 'seek';
   /** Whether a video starts at the last volume or muted (#52). */
   startVolume?: StartVolume;
+  /** What to do with an intro, recap or credits the file names (#104). */
+  skipSegments?: SkipMode;
 }
 
 const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
@@ -6741,6 +6744,7 @@ const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
   floatWhenAway: true,
   wheelAction: 'volume',
   startVolume: DEFAULT_START_VOLUME,
+  skipSegments: DEFAULT_SKIP_MODE,
 };
 
 const FLOATING_MODES = new Set(['mini', 'pip', 'background']);
@@ -6795,6 +6799,7 @@ function sanitizePlayerPreferences(
   }
   preferences.floatWhenAway = preferences.floatWhenAway !== false;
   preferences.audioExpanded = preferences.audioExpanded === true;
+  if (!SKIP_MODES.includes(preferences.skipSegments as SkipMode)) preferences.skipSegments = DEFAULT_SKIP_MODE;
   if (!WHEEL_ACTIONS.has(String(preferences.wheelAction))) {
     preferences.wheelAction = DEFAULT_PLAYER_PREFERENCES.wheelAction;
   }

@@ -97,6 +97,13 @@ export interface SubtitleStreamMetadata {
   isBitmap: boolean;
 }
 
+/** A chapter the file itself names. */
+export interface MediaChapter {
+  index: number;
+  title: string;
+  timeSeconds: number;
+}
+
 export interface MediaMetadata {
   /** Measured progressive audio. A manifest with unknown video tracks is excluded. */
   audioOnly?: boolean;
@@ -111,6 +118,7 @@ export interface MediaMetadata {
   video: VideoStreamMetadata | null;
   audio: AudioStreamMetadata[];
   subtitles: SubtitleStreamMetadata[];
+  chapters?: MediaChapter[];
   /**
    * HLS whose audio languages are elementary streams inside each segment, not
    * `#EXT-X-MEDIA` renditions (`media/tsProgram.ts`). hls.js plays only the

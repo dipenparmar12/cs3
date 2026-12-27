@@ -8,13 +8,9 @@
  * uses, and for the same reason: the thing that knows the state is not the thing
  * drawing the controls.
  */
-import type { DrmConfiguration, MediaTransport } from './media.ts';
+import type { DrmConfiguration, MediaChapter, MediaTransport } from './media.ts';
 
-export interface MpvChapter {
-  index: number;
-  title: string;
-  timeSeconds: number;
-}
+export type MpvChapter = MediaChapter;
 
 export interface MpvExternalAudioTrack {
   url: string;
