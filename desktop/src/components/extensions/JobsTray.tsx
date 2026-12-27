@@ -1,7 +1,7 @@
 /**
  * What the extension queue is doing, above everything else on the screen.
  *
- * Collapsed to one line by default — "Installing 2 · 5 waiting" — because the
+ * Collapsed to one line by default — "Downloading 2 · 5 waiting" — because the
  * rows themselves already show their own state; the tray exists for the work
  * that is *not* on screen (an Install-all's forty extensions) and for the
  * failures, which stay here with a Retry until cleared. Updates and "Install
@@ -12,6 +12,7 @@ import { AlertCircle, CheckCircle2, Clock, Loader2, RotateCcw, X } from 'lucide-
 import { ProgressBar } from './primitives';
 import { useExtensionJobs, type ExtensionJob } from './useExtensionJobs';
 import { useReveal } from '../../utils/ExperienceModeContext';
+import { countJobs, jobsLine } from './jobCounts';
 import { plainJobFailure } from './jobFailure';
 import { Button } from '../ui';
 import { FloatingTray, type FloatingTrayView } from '../ui/FloatingTray';
@@ -23,15 +24,6 @@ const KIND_LABEL: Record<ExtensionJob['kind'], string> = {
   addRepository: 'Add repository',
   installRepository: 'Install repository',
 };
-
-function summary(queued: number, running: number, failed: number, done: number): string {
-  const parts: string[] = [];
-  if (running > 0) parts.push(`Working on ${running}`);
-  if (queued > 0) parts.push(`${queued} waiting`);
-  if (failed > 0) parts.push(`${failed} failed`);
-  if (parts.length === 0 && done > 0) parts.push(`All done — ${done} finished`);
-  return parts.join(' · ');
-}
 
 /**
  * The outcome in words a viewer can use.
@@ -94,6 +86,8 @@ export const JobRow: React.FC<{
   );
 };
 
+/** Sent by the screen's `...` menu to bring a closed window back. */
+export const SHOW_JOBS = 'cs3:show-extension-jobs';
 const POSITION_KEY = 'cs3.jobsTray.position';
 
 /**
@@ -112,8 +106,8 @@ export const JobsTray: React.FC = () => {
   const jobs = snapshot.jobs.filter((job) => !job.group);
   const queued = jobs.filter(job => job.state === 'queued');
   const running = jobs.filter(job => job.state === 'running').length;
-  const failed = jobs.filter(job => job.state === 'failed').length;
-  const done = jobs.filter(job => job.state === 'done').length;
+  const counts = countJobs(jobs);
+  const { failed } = counts;
   const finished = jobs.length - queued.length - running;
   const busy = queued.length + running > 0;
   const newest = jobs.reduce((latest, job) => Math.max(latest, job.enqueuedAt), 0);
@@ -125,6 +119,15 @@ export const JobsTray: React.FC = () => {
       setHiddenBefore(null);
     }
   }, [failed]);
+
+  useEffect(() => {
+    const show = () => {
+      setHiddenBefore(null);
+      setView('open');
+    };
+    window.addEventListener(SHOW_JOBS, show);
+    return () => window.removeEventListener(SHOW_JOBS, show);
+  }, []);
 
   if (jobs.length === 0 || hidden) return null;
 
@@ -138,7 +141,7 @@ export const JobsTray: React.FC = () => {
   return (
     <FloatingTray
       label="Background activity"
-      summary={summary(queued.length, running, failed, done)}
+      summary={jobsLine(counts)}
       tone={busy ? 'busy' : failed > 0 ? 'failed' : 'done'}
       count={busy ? running + queued.length : jobs.length}
       view={view}
@@ -147,7 +150,7 @@ export const JobsTray: React.FC = () => {
         setHiddenBefore(newest);
         setView('collapsed');
       }}
-      closeTitle={busy ? 'Close. Work keeps going; this comes back when something new starts.' : 'Close'}
+      closeTitle={busy ? 'Close. Work keeps going; the ... menu above brings this back.' : 'Close'}
       positionKey={POSITION_KEY}
       footer={
         queued.length > 0 || finished > 0 ? (
@@ -167,6 +170,11 @@ export const JobsTray: React.FC = () => {
         ) : null
       }
     >
+      {busy && jobs.length > 1 && (
+        <div className="ext-jobs__whole">
+          <ProgressBar step={`${counts.done + counts.failed} of ${counts.done + counts.failed + running + queued.length}`} percent={counts.percent} />
+        </div>
+      )}
       <ul className="ui-tray__list">
         {ordered.map((job) => (
           <JobRow

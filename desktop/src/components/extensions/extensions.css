@@ -604,6 +604,7 @@
   padding: 0.35rem 0.4rem;
   border-radius: var(--radius-sm);
 }
+.ext-jobs__whole { padding: 0.5rem 0.75rem 0.25rem; }
 .ext-job__icon { display: inline-flex; color: var(--text-subtle); }
 .ext-job--running .ext-job__icon { color: var(--accent-light); }
 .ext-job--done .ext-job__icon { color: var(--status-success); }

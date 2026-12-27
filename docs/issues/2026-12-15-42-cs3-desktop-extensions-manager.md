@@ -3,8 +3,8 @@ issue: 42
 url: https://github.com/dipenparmar12/cs3/issues/42
 created: 2026-12-15
 github_state: open
-status: WIP
-tags: [WIP, enhancement, ux, prd]
+status: completed
+tags: [completed, enhancement, ux, prd]
 ---
 
 # #42 CS3 Desktop: Extensions Manager Redesign
@@ -12,7 +12,13 @@ tags: [WIP, enhancement, ux, prd]
 - **Issue:** [#42](https://github.com/dipenparmar12/cs3/issues/42)
 - **GitHub state:** open
 - **Created:** 2026-12-15
-- **Tags:** `WIP` `enhancement` `ux` `prd`
+- **Tags:** `completed` `enhancement` `ux` `prd`
+
+## Update 2026-12-27: checked against the code and in the app
+
+Built together with #41: one tab with filters, **Problems** for what failed, **Excluded** for what is left out, and details in a side panel or a dialog.
+
+Left: nothing known. New has no shortcut of its own. Open for the owner's review.
 
 ## Update 2026-12-22: checked against the code
 

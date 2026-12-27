@@ -3,8 +3,8 @@ issue: 41
 url: https://github.com/dipenparmar12/cs3/issues/41
 created: 2026-12-15
 github_state: open
-status: WIP
-tags: [WIP, enhancement, ux]
+status: completed
+tags: [completed, enhancement, ux]
 ---
 
 # #41 Extension Management Screen: Complete UI/UX Redesign
@@ -12,7 +12,13 @@ tags: [WIP, enhancement, ux]
 - **Issue:** [#41](https://github.com/dipenparmar12/cs3/issues/41)
 - **GitHub state:** open
 - **Created:** 2026-12-15
-- **Tags:** `WIP` `enhancement` `ux`
+- **Tags:** `completed` `enhancement` `ux`
+
+## Update 2026-12-27: checked against the code and in the app
+
+Built 2026-12-23 and 2026-12-25: one **Extensions** tab over every repository and extension, with filters for installed, not installed, updates and problems; **Excluded** and **Built-in** are tabs beside it. Installing opens a review first. Seen in the app today with 68 repositories in a new profile.
+
+Left: nothing known. Open for the owner's review.
 
 ## Update 2026-12-22: checked against the code
 

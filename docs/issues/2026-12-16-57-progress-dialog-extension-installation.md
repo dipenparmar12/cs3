@@ -15,6 +15,16 @@ tags: [WIP, bug, ux]
 - **Priority:** P3
 - **Tags:** `WIP` `bug` `ux`
 
+## Update 2026-12-27 (2): counts, overall progress, reopening
+
+**Built**
+- Downloading, installing, waiting, done and failed are counted apart, with one bar for the whole list.
+- A closed window can be brought back: **...**, **Show progress**. Before, it stayed away until new work began.
+
+**Checked** in the app during a real repository install: minimise, bring back, close (the work went on) and reopen. The separate counts are covered by tests, not seen with several installs at once.
+
+**Left:** a job that is already running cannot be cancelled, only one that waits.
+
 ## Update 2026-12-27: checked against the code
 
 Built since it was filed: `JobsTray.tsx` in the shared `ui/FloatingTray.tsx` collapses, minimises to a pill with a count, closes without cancelling, lists each job with its state, and cancels or retries one or all. The update and Install everything runs have their own button and window. Tables refresh as jobs finish.

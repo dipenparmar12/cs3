@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `17:09` **feat(extensions)** : the progress window counts downloading, installing, waiting and done apart, shows one bar for the whole list, and can be reopened from **...** after closing. [#57](./issues/2026-12-16-57-progress-dialog-extension-installation.md)
 - `16:57` **feat(live)** : Live TV lists every country with your region first; sort by region, name or country; a List view with groups; removable filter chips; the playing channel is marked; Backspace goes back to the last channel or station. [#103](./issues/2026-12-24-103-prd-audio-player-sidebar-services-live-ux.md)
 - `16:42` **feat(sidebar)** : streaming services are now Pinned, the last few opened, and **All services**: one window to search, filter, group, open, pin and hide, also many at once. Services you had switched on by hand (up to 15) are pinned once. Replaces the old picker. [#103](./issues/2026-12-24-103-prd-audio-player-sidebar-services-live-ux.md)
 - `16:36` **test(media)** : the two media suites also look in the development build's folder. They had skipped themselves on this PC and counted as passed; both now run and pass.

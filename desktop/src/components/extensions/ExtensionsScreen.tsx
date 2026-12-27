@@ -42,7 +42,8 @@ import {
   NO_FILTER,
 } from './bulkSelection';
 import { BuiltInSources } from './BuiltInSources';
-import { JobsTray } from './JobsTray';
+import { countJobs, jobsLine } from './jobCounts';
+import { JobsTray, SHOW_JOBS } from './JobsTray';
 import { useExtensionJobs, useOnJobsSettled } from './useExtensionJobs';
 import type { SitePlugin } from '../../types/plugin';
 import './extensions.css';
@@ -138,6 +139,8 @@ export const ExtensionsScreen: React.FC<{
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [addingRepository, setAddingRepository] = useState(false);
   const jobs = useExtensionJobs();
+  /** The ones the progress window holds; updates and "Install everything" have their own. */
+  const ownJobs = jobs.snapshot.jobs.filter((job) => !job.group);
   // The tree is re-read, never predicted, once background work lands.
   useOnJobsSettled(jobs.snapshot, () => void refresh());
   const [tab, setTabState] = useState<Tab>(() => initialTab ?? storedView());
@@ -837,8 +840,17 @@ export const ExtensionsScreen: React.FC<{
             />
           )}
           items={[
+            ...(ownJobs.length > 0
+              ? [{
+                  label: 'Show progress',
+                  description: jobsLine(countJobs(ownJobs)),
+                  icon: Loader2,
+                  onSelect: () => window.dispatchEvent(new Event(SHOW_JOBS)),
+                }]
+              : []),
             {
               label: 'Regions',
+              separatorBefore: ownJobs.length > 0,
               icon: Globe,
               onSelect: () => setRegionsOpen(true),
             },

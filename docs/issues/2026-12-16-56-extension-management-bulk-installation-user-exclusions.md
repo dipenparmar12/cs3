@@ -3,8 +3,8 @@ issue: 56
 url: https://github.com/dipenparmar12/cs3/issues/56
 created: 2026-12-16
 github_state: open
-status: WIP
-tags: [WIP, enhancement, bug, ux]
+status: completed
+tags: [completed, enhancement, bug, ux]
 ---
 
 # #56 Extension Management: Bulk Installation, User Exclusions, and Navigation Improvements
@@ -12,7 +12,15 @@ tags: [WIP, enhancement, bug, ux]
 - **Issue:** [#56](https://github.com/dipenparmar12/cs3/issues/56)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `WIP` `enhancement` `bug` `ux`
+- **Tags:** `completed` `enhancement` `bug` `ux`
+
+## Update 2026-12-27: checked against the code
+
+Built: one rule, `exclusionOf` in `electron/cs3/exclusions.ts`, answers for every install, update and region change, and `exclusions.test.mts` runs every reason against each of them (2026-12-22). **Install everything** takes the newest copy that works, and what cannot be installed is under **Problems** with its reason (2026-12-25).
+
+Checked today: the tests, and the review window and Excluded tab in the app. Installing everything was not run again.
+
+Left: nothing known. Open for the owner's review.
 
 ## Update 2026-12-22: checked against the code
 
