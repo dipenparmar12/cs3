@@ -976,6 +976,9 @@ export class PluginManager {
     return this.providers.get(name)?.mainUrl;
   }
 
+  /** What the viewer's visit to a source's site left, for that source's calls; set by `main.ts`. */
+  public siteVisit: (provider: string) => Promise<string | undefined> = async () => undefined;
+
   /** Names an extension tried to register that another extension already held. */
   private providerNameClashes = new Map<string, string[]>();
 
@@ -4807,7 +4810,8 @@ export class PluginManager {
       provider,
       async () => {
         const waited = Date.now() - asked;
-        const response = await this.sidecar.call(method, params, PROVIDER_CALL_TIMEOUT_MS, options);
+        const visit = await this.siteVisit(provider);
+        const response = await this.sidecar.call(method, visit ? { ...params, visit } : params, PROVIDER_CALL_TIMEOUT_MS, { ...options, provider });
         return waited > 0 ? { ...response, queuedMs: (response.queuedMs ?? 0) + waited } : response;
       },
       options

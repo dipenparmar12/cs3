@@ -53,6 +53,8 @@ export interface CallScope {
   urgent?: boolean;
   /** Nobody does any more once this is aborted: the call is stopped. */
   signal?: AbortSignal;
+  /** The source that is asked. */
+  provider?: string;
 }
 
 /** One pending JSON-RPC call. */
@@ -579,8 +581,8 @@ export class SidecarSupervisor {
     }
 
     try {
-      const { urgent, signal } = this.pending.get(String(params.forCall)) ?? {};
-      const result = await handler(method, params, { urgent, signal });
+      const { urgent, signal, provider } = this.pending.get(String(params.forCall)) ?? {};
+      const result = await handler(method, params, { urgent, signal, provider });
       reply((result ?? { ok: false, error: `${method} produced no answer.` }) as Record<string, unknown>);
     } catch (error) {
       reply({ ok: false, error: describeError(error) });
@@ -614,7 +616,7 @@ export class SidecarSupervisor {
     timeoutMs = CALL_TIMEOUT_MS,
     options: CallScope & { onPart?: (json: string) => void } = {}
   ): Promise<RpcResult> {
-    const { onPart, urgent, signal } = options;
+    const { onPart, urgent, signal, provider } = options;
     const cancelled: RpcResult = {
       ok: false,
       errorKind: 'CANCELLED',
@@ -659,7 +661,7 @@ export class SidecarSupervisor {
       // The host waits slightly longer than the sidecar's own deadline so a
       // clean in-process timeout, which names the plugin, wins the race.
 
-      this.pending.set(id, { resolve, timer, method, onPart, urgent, signal });
+      this.pending.set(id, { resolve, timer, method, onPart, urgent, signal, provider });
       signal?.addEventListener('abort', stop, { once: true });
 
       try {

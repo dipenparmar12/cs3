@@ -108,6 +108,8 @@ const EXCLUDED_KEYS = new Set([
   'cs3_smoke_launch_count',
   // What was removed on this one (`backup/removals.ts`).
   'cs3_removed_since',
+  // Points at sign-ins that are in this computer's browser only.
+  'site_visits',
 ]);
 
 /**

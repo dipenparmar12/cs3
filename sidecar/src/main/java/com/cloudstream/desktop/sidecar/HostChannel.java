@@ -63,6 +63,9 @@ public final class HostChannel {
      */
     static final ThreadLocal<String> CALL = new ThreadLocal<>();
 
+    /** The viewer's visit to the site of the one source this call asks; null for any other call. */
+    static final ThreadLocal<String> VISIT = new ThreadLocal<>();
+
     private final Consumer<String> emitter;
     private final Map<String, CompletableFuture<Reply>> pending = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong(1);

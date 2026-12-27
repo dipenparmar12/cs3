@@ -182,6 +182,7 @@ public final class Main {
         boolean urgent = Boolean.TRUE.equals(params.get("urgent"));
         RpcLanes.Submitted<Map<String, Object>> call = lanes.submit(method, urgent, () -> {
             HostChannel.CALL.set(String.valueOf(id));
+            HostChannel.VISIT.set(params.get("visit") instanceof String visit ? visit : null);
             return dispatch(id, method, params);
         });
         Future<Map<String, Object>> future = call.future;

@@ -3,8 +3,8 @@ issue: 57
 url: https://github.com/dipenparmar12/cs3/issues/57
 created: 2026-12-16
 github_state: open
-status: WIP
-tags: [WIP, bug, ux]
+status: completed
+tags: [completed, bug, ux]
 ---
 
 # #57 progress dialog used for extension installation needs UI update
@@ -13,7 +13,11 @@ tags: [WIP, bug, ux]
 - **GitHub state:** open
 - **Created:** 2026-12-16
 - **Priority:** P3
-- **Tags:** `WIP` `bug` `ux`
+- **Tags:** `completed` `bug` `ux`
+
+## Update 2026-12-27 (3): decided
+
+A job that is already running is not cancelled. A file takes a second or two, and stopping it half way could leave a broken extension; waiting ones can be cancelled. Nothing else is open here.
 
 ## Update 2026-12-27 (2): counts, overall progress, reopening
 

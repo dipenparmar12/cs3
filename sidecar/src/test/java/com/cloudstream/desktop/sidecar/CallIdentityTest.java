@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class CallIdentityTest {
 
     /** A sidecar with one extension, and the frames it writes. */
-    private static final class Rig {
+    static final class Rig {
         final BlockingQueue<Map<String, Object>> frames = new LinkedBlockingQueue<>();
         final Main main;
         final ClassLoader shared;
@@ -54,11 +54,18 @@ class CallIdentityTest {
         private final java.lang.reflect.Field providers;
 
         /** Asks the site for links as the app's call {@code 7}. */
-        @SuppressWarnings("unchecked")
         void askForLinks(Function<Object, Object> site) throws Exception {
+            askForLinks("7", null, site);
+        }
+
+        /** The same, with what the viewer's visit to the site left. */
+        @SuppressWarnings("unchecked")
+        void askForLinks(String id, String visit, Function<Object, Object> site) throws Exception {
             ((Map<String, Object>) providers.get(host)).put("Site", LinkStreamTest.provider(shared, 5, site));
-            main.handle("{\"id\":\"7\",\"method\":\"providerLoadLinks\",\"params\":"
-                    + "{\"provider\":\"Site\",\"data\":\"film\",\"timeoutMs\":60000}}");
+            Map<String, Object> params = new java.util.HashMap<>(
+                    Map.of("provider", "Site", "data", "film", "timeoutMs", 60000));
+            if (visit != null) params.put("visit", visit);
+            main.handle(Json.write(Map.of("id", id, "method", "providerLoadLinks", "params", params)));
         }
 
         Map<String, Object> frame() throws InterruptedException {
@@ -68,7 +75,7 @@ class CallIdentityTest {
         }
     }
 
-    private static Rig rig(Path temp) throws Exception {
+    static Rig rig(Path temp) throws Exception {
         Path runtime = Paths.get("runtime").toAbsolutePath();
         assumeTrue(Files.isRegularFile(runtime.resolve("cs3-provider-bridge.jar")), "sidecar/runtime is not built");
         return new Rig(temp, runtime);

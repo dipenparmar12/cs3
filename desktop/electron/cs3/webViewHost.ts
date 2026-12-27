@@ -136,9 +136,9 @@ function toObserved(details: OnBeforeSendHeadersListenerDetails): ObservedReques
 
 export class WebViewHost {
   private ses: Session | null = null;
-  /** Whether a host's certificate must be valid; set by the app. */
-  public strictFor: (host: string) => Promise<boolean> = async () => false;
-  private handlersInstalled = false;
+  /** The session for a source's page on a site the viewer visited for it (`siteWindow.ts`); set by the app. */
+  public sessionFor: (provider: string | undefined, url: string) => Promise<Session | null> = async () => null;
+  private readonly handled = new WeakSet<Session>();
   /** Keyed by `webContents.id`, which is what the webRequest details carry. */
   private readonly active = new Map<number, Resolution>();
   private readonly places = new ProviderSlots(MAX_CONCURRENT, URGENT_EXTRA);
@@ -166,15 +166,10 @@ export class WebViewHost {
      * which URLs a page requests. It never carries the user's credentials, and
      * the stream it discovers is fetched afterwards through the ordinary path,
      * with ordinary verification. Widening this to the app's default session
-     * would be a different and much worse decision.
-     *
-     * The exception is a site the viewer has visited in `siteWindow.ts`: its
-     * cookies are here then, perhaps a signed-in session, so Chromium's own
-     * verdict (-3) stands.
+     * would be a different and much worse decision. A signed-in site has a
+     * session of its own, which does check (`sessionFor`).
      */
-    ses.setCertificateVerifyProc(({ hostname }, callback) => {
-      void this.strictFor(hostname).then((strict) => callback(strict ? -3 : 0), () => callback(-3));
-    });
+    ses.setCertificateVerifyProc((_request, callback) => callback(0));
 
     // One agent for every window and every replay, and one a real Chrome would
     // send — see `browserUserAgent`. A clearance is bound to the agent that
@@ -186,8 +181,8 @@ export class WebViewHost {
   }
 
   private installHandlers(ses: Session): void {
-    if (this.handlersInstalled) return;
-    this.handlersInstalled = true;
+    if (this.handled.has(ses)) return;
+    this.handled.add(ses);
 
     /*
      * Only third-party pages ever run in this partition, so they get nothing
@@ -273,9 +268,9 @@ export class WebViewHost {
     request: WebViewResolveRequest,
     intercept: CompiledPattern,
     queuedMs: number,
-    { urgent, signal }: CallScope
+    { urgent, signal, provider }: CallScope
   ): Promise<WebViewAnswer> {
-    const ses = this.ensureSession();
+    const ses = (await this.sessionFor(provider, request.url).catch(() => null)) ?? this.ensureSession();
     this.installHandlers(ses);
 
     /*
@@ -300,7 +295,7 @@ export class WebViewHost {
       width: 1280,
       height: 720,
       webPreferences: {
-        partition: PARTITION,
+        session: ses,
         // A hidden window has its timers throttled, and a challenge page is
         // mostly timers. Left on, the page takes minutes or never finishes —
         // which reads as the site being slow rather than as our own setting.
@@ -548,7 +543,7 @@ export class WebViewHost {
     return jar.map(({ name, value, expirationDate }) => ({ name, value, expirationDate }));
   }
 
-  /** A cookie the viewer's own visit earned (`siteWindow.ts`). */
+  /** The proof of a check the viewer passed (`siteWindow.ts`). */
   public async takeCookie(cookie: CookiesSetDetails): Promise<void> {
     await this.ensureSession().cookies.set(cookie);
   }
@@ -569,8 +564,9 @@ export class WebViewHost {
    * equivalent: its WebView and its OkHttp are just as different, and it lives
    * with the re-challenge.
    */
-  public async fetchInSession(url: string, init: { method?: string; headers?: Record<string, string>; body?: Uint8Array; signal?: AbortSignal }): Promise<Response> {
-    return this.ensureSession().fetch(url, {
+  public async fetchInSession(url: string, init: { method?: string; headers?: Record<string, string>; body?: Uint8Array; signal?: AbortSignal; provider?: string }): Promise<Response> {
+    const ses = (await this.sessionFor(init.provider, url).catch(() => null)) ?? this.ensureSession();
+    return ses.fetch(url, {
       method: init.method ?? 'GET',
       headers: init.headers,
       body: init.body,

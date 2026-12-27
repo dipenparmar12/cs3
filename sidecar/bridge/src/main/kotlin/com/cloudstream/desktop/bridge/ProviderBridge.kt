@@ -65,6 +65,8 @@ object ProviderBridge {
          * load over an optional extractor would take every provider with it.
          */
         NewPipeBootstrap.install()
+        runCatching { SiteVisits.install() }
+            .onFailure { System.err.println("[cs3-bridge] site visits are off: $it") }
     }
 
     /**
@@ -78,7 +80,7 @@ object ProviderBridge {
     private inline fun guarded(timeoutMs: Long, crossinline body: suspend () -> String): String =
         try {
             // A provider changes threads as it works; the call it works for goes along.
-            runBlocking(HostBridge.forCall.asContextElement()) { withTimeout(timeoutMs) { body() } }
+            runBlocking(HostBridge.forCall.asContextElement() + HostBridge.visit.asContextElement()) { withTimeout(timeoutMs) { body() } }
         } catch (t: Throwable) {
             when {
                 notImplemented(t) -> json {

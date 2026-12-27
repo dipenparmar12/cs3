@@ -664,11 +664,18 @@ const siteWindows = new SiteWindows({
       parent: mainWindow ?? undefined,
       webPreferences: { session: ses, nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
     }),
+  scratch: (site) => session.fromPartition(`cs3-site:${site}`),
+  allowed: {
+    get: () => datastore.getObject<Record<string, string>>('site_visits', {}) ?? {},
+    set: (allowed) => datastore.setObject('site_visits', allowed),
+  },
+  paused: () => privacyMode.isActive(),
   give: (cookie) => webViewHost.takeCookie(cookie),
   take: (url, name) => webViewHost.removeCookie(url, name),
   forgive: (host) => clearance.forgive(host),
 });
-webViewHost.strictFor = (host) => siteWindows.keeps(host);
+webViewHost.sessionFor = (provider, url) => siteWindows.sessionFor(provider, url);
+pluginManager.siteVisit = (provider) => siteWindows.visitFor(provider, pluginManager.siteOfProvider(provider));
 
 /** The renderer names a provider, never an address: only a source's own site can be opened this way. */
 async function onSite(provider: unknown, act: (url: string) => Promise<SiteState | null> | null) {
@@ -680,12 +687,12 @@ async function onSite(provider: unknown, act: (url: string) => Promise<SiteState
     return { ok: false, error: describeError(error) };
   }
 }
-ipcMain.handle('site:state', (_event, provider: string) => onSite(provider, (url) => siteWindows.state(url)));
-ipcMain.handle('site:forget', (_event, provider: string) => onSite(provider, (url) => siteWindows.forget(url)));
+ipcMain.handle('site:state', (_event, provider: string) => onSite(provider, (url) => siteWindows.state(provider, url)));
+ipcMain.handle('site:forget', (_event, provider: string) => onSite(provider, (url) => siteWindows.forget(provider, url)));
 ipcMain.handle('site:open', (_event, provider: string) => {
   // What a visit leaves behind is kept on disk, which Incognito promises not to do.
   if (privacyMode.isActive()) return { ok: false, error: 'Leave Incognito first: a visit keeps the site’s cookies.' };
-  return onSite(provider, (url) => siteWindows.visit(url));
+  return onSite(provider, (url) => siteWindows.visit(provider, url));
 });
 pluginManager.getSidecar().setHostCallHandler(async (method, params, call) => {
   if (method === 'webview.resolve') {
@@ -699,7 +706,7 @@ pluginManager.getSidecar().setHostCallHandler(async (method, params, call) => {
     return { ok: true };
   }
   if (method === 'clearance.fetch') {
-    return relayInSession(params, { clearance, host: webViewHost });
+    return relayInSession(params, { clearance, host: webViewHost }, call.provider);
   }
   return { ok: false, error: `The desktop app does not implement ${method}.` };
 });

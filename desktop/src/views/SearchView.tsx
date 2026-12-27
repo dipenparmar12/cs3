@@ -20,6 +20,7 @@ import { cardKeyOf, calculateVirtualWindow, gridColumns, rowPitch } from './sear
 import { resultSources } from '../utils/resultSources';
 import { FacetMenu, type FacetOption } from '../components/FacetMenu';
 import { CopyErrorButton } from '../components/CopyErrorButton';
+import { OpenSiteButton } from '../components/extensions/SiteSection';
 import { SourceWarning } from '../components/search/SourceWarning';
 import { useTitleEnrichment } from '../components/useTitleEnrichment';
 import { useReveal } from '../utils/ExperienceModeContext';
@@ -957,6 +958,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           open={sourcesOpen}
           onOpenChange={setSourcesOpen}
           anchorRef={sourcesRef}
+          onRetry={onExtend && (() => onExtend('retry'))}
         />
       )}
     </div>
@@ -1491,7 +1493,8 @@ const SourceSummary: React.FC<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
   anchorRef: React.RefObject<HTMLDetailsElement | null>;
-}> = ({ snapshot, open, onOpenChange, anchorRef }) => {
+  onRetry?: () => void;
+}> = ({ snapshot, open, onOpenChange, anchorRef, onRetry }) => {
   const ordered = [...snapshot.outcomes].sort((a, b) => b.count - a.count);
   const failed = ordered.filter((outcome) => outcome.state === 'failed').length;
   const answered = ordered.filter((outcome) => outcome.count > 0).length;
@@ -1550,14 +1553,15 @@ const SourceSummary: React.FC<{
       )}
       <ul>
         {ordered.map((outcome) => (
-          <SourceRow key={`${outcome.kind}:${outcome.id}`} outcome={outcome} />
+          <SourceRow key={`${outcome.kind}:${outcome.id}`} outcome={outcome} onVisited={open ? onRetry : undefined} />
         ))}
       </ul>
     </details>
   );
 };
 
-const SourceRow: React.FC<{ outcome: SearchSourceOutcome }> = ({ outcome }) => (
+/** `onVisited` only while the list is open: each button asks which site its source has. */
+const SourceRow: React.FC<{ outcome: SearchSourceOutcome; onVisited?: () => void }> = ({ outcome, onVisited }) => (
   <li className={`search-sources__row search-sources__row--${outcome.state}`}>
     <span className="search-sources__name">{outcome.name}</span>
     <span className="search-sources__kind">{outcome.kind}</span>
@@ -1574,6 +1578,9 @@ const SourceRow: React.FC<{ outcome: SearchSourceOutcome }> = ({ outcome }) => (
             ? 'not asked'
             : `${outcome.count} result${outcome.count === 1 ? '' : 's'}`}
     </span>
+    {onVisited && outcome.state === 'failed' && outcome.kind === 'provider' && (
+      <OpenSiteButton provider={outcome.name} onVisited={onVisited} />
+    )}
     {outcome.cached ? 'Reused' : outcome.latencyMs !== undefined && (
       <span className="search-sources__latency">{Math.round(outcome.latencyMs / 100) / 10}s</span>
     )}

@@ -49,6 +49,11 @@ object HostBridge {
     @Volatile
     var forCall: ThreadLocal<String?> = ThreadLocal()
 
+    /** The viewer's visit to a source's site, on the calls to that source. See [SiteVisits]. */
+    @JvmStatic
+    @Volatile
+    var visit: ThreadLocal<String?> = ThreadLocal()
+
     /** Installed reflectively by the sidecar once the shared loader exists. */
     @JvmStatic
     fun setHandler(handler: BiFunction<String, String, String>?) {

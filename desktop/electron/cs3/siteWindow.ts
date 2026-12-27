@@ -4,10 +4,14 @@
  *
  * It has a session of its own because the hidden one accepts any certificate,
  * so that sources with an expired one still work: nobody should type a password
- * into that. This one keeps Chromium's checks. When the window closes, the
- * cookies of the site it was opened on, and of no other, are handed to the
- * hidden browser; from then on that one is strict about the site as well
- * (`keeps`), or a forged certificate could collect the session.
+ * into that.
+ *
+ * A visit belongs to the source it was opened from. Opening the window is the
+ * viewer's leave for that one source, for that one site; a second source that
+ * reads the same site has to be opened itself. The source gets the visit with
+ * its own calls (`visitFor`, sent by the bridge's `SiteVisits.kt`) and for its
+ * own hidden pages (`sessionFor`). The hidden browser that all extensions share
+ * is given only the proof that a person passed the check (`isPass`).
  */
 import type { BrowserWindow as Window, Cookie, CookiesSetDetails, Session } from 'electron';
 import { browserUserAgent } from './clearance.ts';
@@ -17,9 +21,21 @@ export const SITE_PARTITION = 'persist:cs3-site';
 export interface SiteState {
   /** The host, without `www.`. */
   site: string;
-  /** Something from a visit is kept. */
+  /** A visit is kept, and this source uses it. */
   kept: boolean;
+  /** Not this one, but another source that reads the site does. */
+  elsewhere?: boolean;
 }
+
+/** What a bot check leaves behind: it says that a person passed, not who. */
+const PASSES = /^(cf_clearance|__cf|_cfuvid|__ddg|sucuri_|incap_ses|visid_incap|datadome)/i;
+export const isPass = (name: string): boolean => PASSES.test(name);
+
+/** A page of the site, or of a part of it such as `player.example.com`. */
+export const isOn = (host: string, site: string): boolean => {
+  const bare = site.replace(/^www\./, '');
+  return host === bare || host.endsWith(`.${bare}`);
+};
 
 /** A cookie's domain covers a host: its own, or one above it when it starts with a dot. */
 export function covers(domain: string | undefined, host: string): boolean {
@@ -50,6 +66,12 @@ export function handedOver(cookie: Cookie): CookiesSetDetails {
 export interface SiteWindowDeps {
   session: () => Session;
   open: (session: Session, title: string) => Window;
+  /** An empty session that lives in memory, one for each site. */
+  scratch: (site: string) => Session;
+  /** Source to the host it may use the visit of. A profile's own. */
+  allowed: { get: () => Record<string, string>; set: (allowed: Record<string, string>) => void };
+  /** Incognito: nobody is signed in anywhere. */
+  paused: () => boolean;
   /** The hidden browser's jar. */
   give: (cookie: CookiesSetDetails) => Promise<void>;
   take: (url: string, name: string) => Promise<void>;
@@ -59,7 +81,8 @@ export interface SiteWindowDeps {
 
 export class SiteWindows {
   private ready: Session | null = null;
-  private readonly open = new Map<string, { window: Window; closed: Promise<SiteState> }>();
+  private readonly scratches = new Map<string, Session>();
+  private readonly open = new Map<string, { window: Window; closed: Promise<void> }>();
   private readonly deps: SiteWindowDeps;
 
   constructor(deps: SiteWindowDeps) {
@@ -67,14 +90,16 @@ export class SiteWindows {
   }
 
   private session(): Session {
-    if (this.ready) return this.ready;
-    const ses = this.deps.session();
+    return (this.ready ??= this.guarded(this.deps.session()));
+  }
+
+  /** Only pages from the web ever run in these. */
+  private guarded(ses: Session): Session {
     // A clearance is bound to the agent that earned it, so both browsers present the same.
     ses.setUserAgent(browserUserAgent(ses.getUserAgent()));
     ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);
     ses.on('will-download', (event) => event.preventDefault());
-    this.ready = ses;
     return ses;
   }
 
@@ -82,25 +107,71 @@ export class SiteWindows {
     return (await this.session().cookies.get({})).filter(({ domain }) => covers(domain, host));
   }
 
-  /** Whether the viewer has been on this host's site and left something there. */
-  async keeps(host: string): Promise<boolean> {
-    return (await this.cookiesOf(host.toLowerCase())).length > 0;
+  /** The host whose visit a source may use now. */
+  private leave(provider: string | undefined): string | null {
+    if (!provider || this.deps.paused()) return null;
+    const allowed = this.deps.allowed.get();
+    return Object.hasOwn(allowed, provider) ? allowed[provider]! : null;
   }
 
-  async state(url: string): Promise<SiteState | null> {
+  async state(provider: string, url: string): Promise<SiteState | null> {
     const host = siteOf(url);
-    return host ? { site: host.replace(/^www\./, ''), kept: await this.keeps(host) } : null;
+    if (!host) return null;
+    const allowed = this.deps.allowed.get();
+    const visited = Object.values(allowed).includes(host) && (await this.cookiesOf(host)).length > 0;
+    const kept = visited && Object.hasOwn(allowed, provider) && allowed[provider] === host;
+    return { site: host.replace(/^www\./, ''), kept, ...(visited && !kept ? { elsewhere: true } : {}) };
+  }
+
+  /**
+   * What a source's call to the extension runtime carries, as the document
+   * `SiteVisits.kt` reads. `url` is the site the source names now: an update
+   * that points it somewhere else does not take the visit along.
+   */
+  async visitFor(provider: string, url: string | undefined): Promise<string | undefined> {
+    const host = this.leave(provider);
+    if (!host || !url || siteOf(url) !== host) return undefined;
+    const now = Date.now() / 1000;
+    const cookies = (await this.cookiesOf(host)).filter(({ expirationDate }) => !expirationDate || expirationDate > now);
+    if (cookies.length === 0) return undefined;
+    return JSON.stringify({
+      userAgent: this.session().getUserAgent(),
+      cookies: cookies.map(({ name, value, domain = '', path = '/', secure = false }) => ({
+        name, value, path, secure, domain: domain.replace(/^\./, ''), hostOnly: !domain.startsWith('.'),
+      })),
+    });
+  }
+
+  /**
+   * The session for a hidden page a source opens on the site it was visited on:
+   * that site's cookies and no others, and Chromium's own check of certificates.
+   * Null for every other page, which opens in the browser all extensions share.
+   */
+  async sessionFor(provider: string | undefined, url: string): Promise<Session | null> {
+    const site = this.leave(provider);
+    const host = siteOf(url);
+    if (!site || !host || !isOn(host, site)) return null;
+    const cookies = await this.cookiesOf(site);
+    if (cookies.length === 0) return null;
+    let ses = this.scratches.get(site);
+    if (!ses) this.scratches.set(site, (ses = this.guarded(this.deps.scratch(site))));
+    for (const cookie of cookies) await ses.cookies.set(handedOver(cookie)).catch(() => undefined);
+    return ses;
   }
 
   /** Answers when the viewer closes the window. A second press brings the one that is open to the front. */
-  visit(url: string): Promise<SiteState> | null {
+  visit(provider: string, url: string): Promise<SiteState | null> | null {
     const host = siteOf(url);
     if (!host) return null;
     const running = this.open.get(host);
-    if (running) {
-      running.window.focus();
-      return running.closed;
-    }
+    if (running) running.window.focus();
+    return (running?.closed ?? this.show(host, url)).then(async () => {
+      if ((await this.cookiesOf(host)).length > 0) this.deps.allowed.set({ ...this.deps.allowed.get(), [provider]: host });
+      return this.state(provider, url);
+    });
+  }
+
+  private show(host: string, url: string): Promise<void> {
     const window = this.deps.open(this.session(), host);
     const { webContents } = window;
     const web = (address: string) => siteOf(address) !== null;
@@ -116,9 +187,10 @@ export class SiteWindows {
     name();
     const closed = new Promise<void>((done) => window.once('closed', () => done())).then(async () => {
       this.open.delete(host);
-      for (const cookie of await this.cookiesOf(host)) await this.deps.give(handedOver(cookie)).catch(() => undefined);
+      for (const cookie of await this.cookiesOf(host)) {
+        if (isPass(cookie.name)) await this.deps.give(handedOver(cookie)).catch(() => undefined);
+      }
       this.deps.forgive(host);
-      return (await this.state(url))!;
     });
     this.open.set(host, { window, closed });
     // A refused certificate or no connection: Chromium shows nothing, and the viewer closes it.
@@ -126,15 +198,17 @@ export class SiteWindows {
     return closed;
   }
 
-  /** Signs out here and in the hidden browser. */
-  async forget(url: string): Promise<SiteState | null> {
+  /** Signs out of the site, for every source that used the visit. */
+  async forget(provider: string, url: string): Promise<SiteState | null> {
     const host = siteOf(url);
     if (!host) return null;
+    this.deps.allowed.set(Object.fromEntries(Object.entries(this.deps.allowed.get()).filter(([, site]) => site !== host)));
+    await this.scratches.get(host)?.clearStorageData();
     for (const cookie of await this.cookiesOf(host)) {
       const { url: at } = handedOver(cookie);
       await this.session().cookies.remove(at, cookie.name);
       await this.deps.take(at, cookie.name);
     }
-    return this.state(url);
+    return this.state(provider, url);
   }
 }

@@ -11,10 +11,16 @@ import { electron } from '../testing/mainProcess.mts';
 /** Pages that never finish loading, as many of the real ones do not. */
 const open = new Map<string, number>();
 const everOpened: string[] = [];
+const sessions: unknown[] = [];
 let ids = 0;
 class Page {
   url = '';
   readonly webContents = { id: ++ids, setWindowOpenHandler() {}, on() {}, setUserAgent() {} };
+  readonly session: unknown;
+  constructor(options: { webPreferences: { session: unknown } }) {
+    this.session = options.webPreferences.session;
+    sessions.push(this.session);
+  }
   on() {}
   loadURL(url: string) {
     this.url = url;
@@ -33,14 +39,14 @@ class Page {
 type Seen = (details: Record<string, unknown>, answer: () => void) => void;
 let seen: Seen;
 electron.BrowserWindow = Page;
-electron.session = {
-  fromPartition: () => ({
+const browser = () => ({
     setCertificateVerifyProc() {}, setUserAgent() {}, getUserAgent: () => 'Test', on() {},
     setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
     webRequest: { onBeforeRequest() {}, onBeforeSendHeaders: (_: unknown, handler: Seen) => { seen = handler; } },
     cookies: { get: async () => [] },
-  }),
-};
+});
+const shared = browser();
+electron.session = { fromPartition: () => shared };
 const { WebViewHost } = await import('./webViewHost.ts');
 
 const page = (name: string, timeoutMs = 60_000) => ({ url: `https://${name}.example/`, interceptUrl: '\\.m3u8', timeoutMs });
@@ -54,6 +60,7 @@ const finds = (name: string) => seen(
 beforeEach(() => {
   open.clear();
   everOpened.length = 0;
+  sessions.length = 0;
 });
 
 test('a page for the open title does not wait behind other work, and one title opens a few at most', async () => {
@@ -103,4 +110,17 @@ test('a page whose time went by while it waited for a place does not open', asyn
   finds('a');
   assert.equal((await late).ok, false);
   assert.deepEqual(names(), ['b', 'c']);
+});
+
+test('a signed-in site opens in its own session, and still answers with what its page asked for', async () => {
+  const host = new WebViewHost();
+  const own = browser();
+  host.sessionFor = async (provider, url) => (provider === 'Mine' && url === page('site').url ? (own as never) : null);
+
+  const answer = host.resolve(page('site'), { provider: 'Mine' });
+  void host.resolve(page('cdn'), { provider: 'Mine' });
+  void host.resolve(page('stranger'), { provider: 'Another' });
+  await wait(5);
+  assert.deepEqual(sessions, [own, shared, shared]);
+  void answer;
 });

@@ -30,6 +30,8 @@ export const PERSONAL_KEYS: ReadonlySet<string> = new Set([
   'cs3_title_visits',
   'cs3_provider_attempts',
   'live_favourites',
+  // Which source may use the viewer's visit to its site (`cs3/siteWindow.ts`).
+  'site_visits',
   // Streaming services opened lately.
   'ott_recent_platforms',
   // What this person removed one by one (`cs3/backup/removals.ts`).

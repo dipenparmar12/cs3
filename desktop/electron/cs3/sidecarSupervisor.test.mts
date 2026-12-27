@@ -47,14 +47,14 @@ test('what the runtime asks for on the way inherits who waits', async () => {
     return { ok: true };
   });
   const viewer = new AbortController();
-  const call = supervisor.call('providerLoadLinks', {}, 60_000, { urgent: true, signal: viewer.signal });
+  const call = supervisor.call('providerLoadLinks', {}, 60_000, { urgent: true, signal: viewer.signal, provider: 'Site' });
   const [{ id, params }] = runtime.asked;
   assert.equal(params.urgent, true);
 
   runtime.say({ hostCall: 'webview.resolve', hostId: 'h1', params: { forCall: id } });
   // From a runtime that does not say whose it is.
   runtime.say({ hostCall: 'webview.resolve', hostId: 'h2', params: {} });
-  assert.deepEqual(pages.map((page) => [page.urgent, page.signal?.aborted]), [[true, false], [undefined, undefined]]);
+  assert.deepEqual(pages.map((page) => [page.urgent, page.signal?.aborted, page.provider]), [[true, false, 'Site'], [undefined, undefined, undefined]]);
 
   viewer.abort();
   await call;

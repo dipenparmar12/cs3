@@ -3,8 +3,8 @@ issue: 54
 url: https://github.com/dipenparmar12/cs3/issues/54
 created: 2026-12-16
 github_state: open
-status: WIP
-tags: [WIP, enhancement, provider, security]
+status: completed
+tags: [completed, enhancement, provider, security]
 ---
 
 # #54 Bypass auth and bot gaurds by cookies and user sessions
@@ -12,7 +12,24 @@ tags: [WIP, enhancement, provider, security]
 - **Issue:** [#54](https://github.com/dipenparmar12/cs3/issues/54)
 - **GitHub state:** open
 - **Created:** 2026-12-16
-- **Tags:** `WIP` `enhancement` `provider` `security`
+- **Tags:** `completed` `enhancement` `provider` `security`
+
+## Update 2026-12-27 (2): signed in, for one source only
+
+**Built**
+- A sign-in now works on a site that only has a login page. The source's own requests carry it (`SiteVisits.kt` in the bridge), and so do the hidden pages it opens on that site.
+- **Only the source it was opened from uses it.** Opening the site from a source's details is the leave for that source; another one that reads the same site says so and has to be opened itself. There is no extra question. Kept per profile, not in a backup.
+- The browser all extensions share is given only the proof of a passed check (`cf_clearance` and the like), never a sign-in.
+- Not used in Incognito.
+- **Open its site** also stands beside a source that failed, in the source list of a search. When the window closes, the failed sources are asked again.
+
+**Checked:** tests on both sides (the Java one with real requests: not sent to another host after a redirect, not to another source); a made-up site with a sign-in in the app's own browser engine.
+
+**Not checked:** a real source with a real account.
+
+**Limits**
+- An extension that builds its web client from nothing, instead of the app's, does not get the sign-in.
+- A site that changes its session at every request signs the source out; open the site again.
 
 ## Update 2026-12-27: a page the viewer can see
 
