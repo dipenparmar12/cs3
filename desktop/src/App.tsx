@@ -8,6 +8,7 @@ import { Navbar } from './components/Navbar';
 import { MiniPlayerBar } from './components/player/MiniPlayerBar';
 import { PendingStart } from './components/player/pendingStart';
 import { ResumeLastMediaToast } from './components/player/ResumeLastMediaToast';
+import { ResumePlaceNotice } from './components/ResumePlaceNotice';
 import { pickStartupResumeCandidate } from './components/player/resumePrompt';
 import { pickedQueryText } from './utils/pickedTitle';
 import { useAdultMode } from './utils/useAdultMode';
@@ -82,16 +83,23 @@ import {
 import type { SettingsTabId } from './views/SettingsView';
 import { isWindowFullScreen, setWindowFullScreen, useWindowFullScreen } from './utils/useWindowFullScreen';
 import {
+  advance,
+  decline,
   depthOf,
   emptyNavigation,
   isSameNavigationItem,
+  leftPage,
   pop,
   push,
+  reachable,
   reset,
+  resume,
   scrollKey,
   topOf,
+  toRoot,
   type TabNavigationState,
 } from './utils/tabNavigation';
+import { restoreScroll } from './utils/restoreScroll';
 import { overlayAnchor, pruneOverlays, takeOverlay, type OverlayAnchor } from './utils/returnOverlays';
 import type { FilmographyPlace, FilmographyView } from './components/detail/FilmographyDialog';
 
@@ -249,6 +257,13 @@ export const DEFAULT_OTT_PLATFORMS: OttPlatformSummary[] = [
   },
 ];
 
+/** What the sidebar closed on a screen besides its pages. `scroll` is the grid's. */
+interface ParkedPlace {
+  category?: HomeCategoryState | OttCategoryState;
+  scroll?: number;
+  torrent?: string;
+}
+
 export const App: React.FC = () => {
   const { active: incognito } = usePrivacy();
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -310,6 +325,21 @@ export const App: React.FC = () => {
   onScreenSearch.current = { ...onScreenSearch.current, search, searchQuery, searchUi, searchError };
   // The home row opened with "Show all" — held here for `searchUi`'s reason.
   const [homeCategory, setHomeCategory] = useState<HomeCategoryState | null>(null);
+  /** A platform row opened with "Show all" — held here so Back from a title returns to it. */
+  const [ottCategory, setOttCategory] = useState<OttCategoryState | null>(null);
+  /**
+   * The imported torrent being browsed, or null.
+   *
+   * Held beside the tab rather than inside it: opening a torrent is a
+   * navigation that can start from anywhere — a drop on the home screen, a
+   * paste in search, a file association at launch — and routing it through a
+   * tab would mean every one of those first switching to that tab.
+   */
+  const [openTorrent, setOpenTorrent] = useState<string | null>(null);
+  /** What the sidebar closed on a screen besides its pages, for Resume. */
+  const [parked, setParked] = useState<Record<string, ParkedPlace>>({});
+  const nested = useRef({ homeCategory, ottCategory, openTorrent, parked });
+  nested.current = { homeCategory, ottCategory, openTorrent, parked };
   /** The main scroller, so returning from a title lands where you left. */
   const viewportRef = useRef<HTMLElement | null>(null);
 
@@ -345,17 +375,11 @@ export const App: React.FC = () => {
   const selectedMediaRef = useRef(selectedMedia);
   selectedMediaRef.current = selectedMedia;
 
-  /*
-   * Restored after paint rather than immediately: the screen being returned
-   * to does not exist yet when the state changes, so setting `scrollTop`
-   * before layout scrolls a shorter page and clamps to whatever fits.
-   */
+  /** Scrolls the screen being opened. A later call replaces one still waiting for its page to fill. */
+  const cancelScroll = useRef<() => void>(() => {});
   const scrollAfterPaint = useCallback((target: number) => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (viewportRef.current) viewportRef.current.scrollTop = target;
-      });
-    });
+    cancelScroll.current();
+    cancelScroll.current = restoreScroll(() => viewportRef.current, target);
   }, []);
   const rememberScroll = useCallback((tab: string) => {
     scrollMemory.current.set(
@@ -364,20 +388,29 @@ export const App: React.FC = () => {
     );
   }, []);
 
+  const unpark = useCallback((tab: string) => {
+    setParked((current) => (current[tab] ? { ...current, [tab]: {} } : current));
+  }, []);
+
   /** Opens a title's page on the current screen, keeping the place under it. */
   const openDetail = useCallback(
     (item: SearchResponse) => {
       const tab = activeTabRef.current;
       const currentTop = topOf(navigationRef.current, tab);
-      if (currentTop && isSameNavigationItem(currentTop, item)) return;
+      if (currentTop && isSameNavigationItem(currentTop, item)) {
+        setOpenTorrent(null);
+        return;
+      }
       const next = push(navigationRef.current, tab, item, 30, isSameNavigationItem);
       const returnDepth = Math.max(0, depthOf(next, tab) - 1);
       scrollMemory.current.set(scrollKey(tab, returnDepth), viewportRef.current?.scrollTop ?? 0);
-      pruneOverlays(returnOverlays.current, next.stacks);
+      pruneOverlays(returnOverlays.current, reachable(next));
       setNavigation((current) => push(current, tab, item, 30, isSameNavigationItem));
+      setOpenTorrent(null);
+      unpark(tab);
       scrollAfterPaint(0);
     },
-    [scrollAfterPaint]
+    [scrollAfterPaint, unpark]
   );
 
   /** One step back on the current screen, to the scroll that level had. */
@@ -387,45 +420,156 @@ export const App: React.FC = () => {
       setFilmography(null);
       return;
     }
+    // A torrent is drawn over whatever page was open when it arrived.
+    if (nested.current.openTorrent) {
+      setOpenTorrent(null);
+      return;
+    }
     const tab = activeTabRef.current;
     const depth = depthOf(navigationRef.current, tab);
     if (depth === 0) return;
+    // For Forward, which comes back to this page.
+    rememberScroll(tab);
     const next = pop(navigationRef.current, tab);
-    pruneOverlays(returnOverlays.current, next.stacks);
+    pruneOverlays(returnOverlays.current, reachable(next));
     // The cast window this page was left through, if any, opens again.
     const overlay = takeOverlay(returnOverlays.current, overlayAnchor(topOf(next, tab), tab));
     setNavigation((current) => pop(current, tab));
     if (overlay) setFilmography(overlay);
     scrollAfterPaint(scrollMemory.current.get(scrollKey(tab, depth - 1)) ?? 0);
-  }, [scrollAfterPaint]);
+  }, [rememberScroll, scrollAfterPaint]);
 
   /** Back to a screen's root, forgetting the pages opened on it. */
   const resetScreen = useCallback((tab: string) => {
     setFilmography(null);
-    pruneOverlays(returnOverlays.current, reset(navigationRef.current, tab).stacks, [tab]);
+    pruneOverlays(returnOverlays.current, reachable(reset(navigationRef.current, tab)), [tab]);
     setNavigation((current) => reset(current, tab));
+    unpark(tab);
     for (const key of [...scrollMemory.current.keys()]) {
       if (key.startsWith(`${tab}:`)) scrollMemory.current.delete(key);
     }
+  }, [unpark]);
+
+  /** The "Show all" grid open on a screen, which only Home and the services have. */
+  const categoryOf = useCallback((tab: string): ParkedPlace['category'] => {
+    if (tab === 'home') return nested.current.homeCategory ?? undefined;
+    return tab.startsWith('ott:') ? nested.current.ottCategory ?? undefined : undefined;
+  }, []);
+  const setCategory = useCallback((tab: string, category: ParkedPlace['category'] | null) => {
+    if (tab === 'home') setHomeCategory(category ?? null);
+    else if (tab.startsWith('ott:')) setOttCategory((category as OttCategoryState | undefined) ?? null);
   }, []);
 
-  /** Another screen, exactly as it was left. Settings alone opens at its top. */
+  const changeHomeCategory = useCallback((next: HomeCategoryState | null) => {
+    setHomeCategory(next);
+    if (next) unpark('home');
+  }, [unpark]);
+  const changeOttCategory = useCallback((next: OttCategoryState | null) => {
+    setOttCategory(next);
+    if (next) unpark(activeTabRef.current);
+  }, [unpark]);
+
+  /**
+   * A screen itself: its rows, its grid, where they were scrolled to. What was
+   * open on it waits for {@link resumePlace} or Forward (issue #109).
+   */
+  const showRoot = useCallback(
+    (tab: string, torrent?: string | null) => {
+      const depth = depthOf(navigationRef.current, tab);
+      const category = categoryOf(tab);
+      const rootScroll = scrollMemory.current.get(scrollKey(tab, 0)) ?? 0;
+      if (depth > 0 || category || torrent) {
+        setParked((current) => ({
+          ...current,
+          [tab]: { ...(category ? { category, scroll: rootScroll } : current[tab]), torrent: torrent ?? undefined },
+        }));
+        setNavigation((current) => toRoot(current, tab));
+      }
+      if (category) {
+        // Until now the screen's own scroll was the grid's.
+        scrollMemory.current.set(scrollKey(tab, 0), category.returnScroll);
+        setCategory(tab, null);
+      }
+      scrollAfterPaint(tab === 'settings' ? 0 : category ? category.returnScroll : rootScroll);
+    },
+    [categoryOf, scrollAfterPaint, setCategory]
+  );
+
+  /** Another screen, at its root. Settings alone always opens at its top. */
   const switchTab = useCallback(
     (next: ActiveTab) => {
       const current = activeTabRef.current;
+      const torrent = nested.current.openTorrent;
+      setOpenTorrent(null);
       if (next === current) return;
-      rememberScroll(current);
+      if (torrent) setParked((places) => ({ ...places, [current]: { ...places[current], torrent } }));
+      else rememberScroll(current);
       // The window belongs to the screen it was opened on.
       setFilmography(null);
       setActiveTab(next);
-      scrollAfterPaint(
-        next === 'settings'
-          ? 0
-          : scrollMemory.current.get(scrollKey(next, depthOf(navigationRef.current, next))) ?? 0
-      );
+      showRoot(next, nested.current.parked[next]?.torrent);
     },
-    [rememberScroll, scrollAfterPaint]
+    [rememberScroll, showRoot]
   );
+
+  /** What the sidebar does: a press on the screen already showing goes to its root too. */
+  const openScreen = useCallback(
+    (tab: ActiveTab) => {
+      if (tab !== activeTabRef.current) {
+        switchTab(tab);
+        return;
+      }
+      const torrent = nested.current.openTorrent;
+      if (torrent || categoryOf(tab) || depthOf(navigationRef.current, tab) > 0) {
+        if (!torrent) rememberScroll(tab);
+        setFilmography(null);
+        setOpenTorrent(null);
+        showRoot(tab, torrent);
+      } else {
+        scrollAfterPaint(0);
+      }
+    },
+    [categoryOf, rememberScroll, scrollAfterPaint, showRoot, switchTab]
+  );
+
+  /** Everything the sidebar closed on the current screen, as it was. */
+  const resumePlace = useCallback(() => {
+    const tab = activeTabRef.current;
+    const place = nested.current.parked[tab];
+    rememberScroll(tab);
+    if (place?.category) {
+      setCategory(tab, place.category);
+      scrollMemory.current.set(scrollKey(tab, 0), place.scroll ?? 0);
+    }
+    if (place?.torrent) setOpenTorrent(place.torrent);
+    const next = resume(navigationRef.current, tab);
+    setNavigation((current) => resume(current, tab));
+    unpark(tab);
+    scrollAfterPaint(scrollMemory.current.get(scrollKey(tab, depthOf(next, tab))) ?? 0);
+  }, [rememberScroll, scrollAfterPaint, setCategory, unpark]);
+
+  /** The offer to resume was closed or ran out. The pages stay reachable with Forward. */
+  const declinePlace = useCallback(() => {
+    const tab = activeTabRef.current;
+    setNavigation((current) => decline(current, tab));
+    unpark(tab);
+  }, [unpark]);
+
+  /** Undoes one Back; straight after a sidebar press it is the same as Resume. */
+  const goForward = useCallback(() => {
+    const tab = activeTabRef.current;
+    const place = nested.current.parked[tab];
+    if (place?.category || place?.torrent) {
+      resumePlace();
+      return;
+    }
+    const next = advance(navigationRef.current, tab);
+    if (next === navigationRef.current) return;
+    rememberScroll(tab);
+    setFilmography(null);
+    setNavigation((current) => advance(current, tab));
+    scrollAfterPaint(scrollMemory.current.get(scrollKey(tab, depthOf(next, tab))) ?? 0);
+  }, [rememberScroll, resumePlace, scrollAfterPaint]);
   /**
    * Why a shared link did not open, if it did not.
    *
@@ -460,15 +604,6 @@ export const App: React.FC = () => {
     }, 5000);
     return () => window.clearTimeout(timer);
   }, [actionNotice]);
-  /**
-   * The imported torrent being browsed, or null.
-   *
-   * Held beside the tab rather than inside it: opening a torrent is a
-   * navigation that can start from anywhere — a drop on the home screen, a
-   * paste in search, a file association at launch — and routing it through a
-   * tab would mean every one of those first switching to that tab.
-   */
-  const [openTorrent, setOpenTorrent] = useState<string | null>(null);
   /** Whether something is being dragged over the window, for the overlay. */
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -573,8 +708,6 @@ export const App: React.FC = () => {
    * `effectivelyEnabled`.
    */
   const [ottPlatforms, setOttPlatforms] = useState<OttPlatformSummary[]>(DEFAULT_OTT_PLATFORMS);
-  /** A platform row opened with "Show all" — held here so Back from a title returns to it. */
-  const [ottCategory, setOttCategory] = useState<OttCategoryState | null>(null);
 
   /**
    * Re-reads the streaming-service inventory.
@@ -2442,13 +2575,25 @@ export const App: React.FC = () => {
   }, [activeTab, Boolean(selectedMedia), playerInFront]);
   useEffect(() => {
     const canGoBack = () =>
-      !playerInFront && (Boolean(filmographyRef.current) || depthOf(navigationRef.current, activeTabRef.current) > 0);
+      !playerInFront &&
+      (Boolean(filmographyRef.current) || Boolean(nested.current.openTorrent) ||
+        depthOf(navigationRef.current, activeTabRef.current) > 0);
     const onMouse = (event: MouseEvent) => {
+      if (event.button === 4 && !playerInFront) {
+        event.preventDefault();
+        goForward();
+        return;
+      }
       if (event.button !== 3 || !canGoBack()) return;
       event.preventDefault();
       goBack();
     };
     const onKey = (event: KeyboardEvent) => {
+      if (event.altKey && event.key === 'ArrowRight' && !playerInFront) {
+        event.preventDefault();
+        goForward();
+        return;
+      }
       if (event.altKey && event.key === 'ArrowLeft' && canGoBack()) {
         event.preventDefault();
         goBack();
@@ -2502,7 +2647,7 @@ export const App: React.FC = () => {
       window.removeEventListener('mouseup', onMouse);
       window.removeEventListener('keydown', onKey);
     };
-  }, [goBack, playerInFront]);
+  }, [goBack, goForward, playerInFront]);
 
   const [startupResumeRows, setStartupResumeRows] = useState<WatchProgress[]>([]);
   const [startupResumeDismissed, setStartupResumeDismissed] = useState(false);
@@ -2554,6 +2699,11 @@ export const App: React.FC = () => {
     adult.adultProviders,
   ]);
 
+  const place = parked[activeTab];
+  const leftHere = playerInFront || openTorrent || selectedMedia || categoryOf(activeTab)
+    ? undefined
+    : place?.torrent ? 'your torrent' : leftPage(navigation, activeTab)?.name ?? place?.category?.title;
+
   const isIncognitoBorderActive = incognito && !isFullscreen && !windowFullScreen;
 
   return (
@@ -2566,21 +2716,7 @@ export const App: React.FC = () => {
       {/* Sidebar Navigation */}
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={(tab) => {
-          if (tab !== activeTab) {
-            // Another screen, exactly as it was left — its open page, its
-            // grid, its scroll.
-            switchTab(tab);
-            return;
-          }
-          // The screen you are already on means its root, as tapping the
-          // current tab does everywhere: Home's rows (from inside "Show all"
-          // too), a streaming service's own page, Search's result grid.
-          resetScreen(tab);
-          if (tab === 'home') setHomeCategory(null);
-          if (tab.startsWith('ott:')) setOttCategory(null);
-          scrollAfterPaint(0);
-        }}
+        setActiveTab={openScreen}
         downloadCount={downloadQueue.filter((t) => t.state === 'Downloading' || t.state === 'Queued').length}
         missingComponentCount={missingComponents}
         hasSearchResults={hasSearchResults}
@@ -2894,6 +3030,10 @@ export const App: React.FC = () => {
             />
           )}
 
+          {leftHere && (
+            <ResumePlaceNotice key={`${activeTab}:${leftHere}`} title={leftHere} onResume={resumePlace} onDismiss={declinePlace} />
+          )}
+
           {startupResumeItem && (
             <ResumeLastMediaToast
               item={startupResumeItem}
@@ -2918,7 +3058,7 @@ export const App: React.FC = () => {
 
           <Suspense fallback={<ViewSkeleton />}>
           {/* Media Details View Overlay */}
-          {selectedMedia ? (
+          {selectedMedia && !openTorrent ? (
             <DetailView
               key={`${activeTab}:${depthOf(navigation, activeTab)}:${selectedMedia.url}`}
               mediaItem={selectedMedia}
@@ -2963,11 +3103,11 @@ export const App: React.FC = () => {
                     // through a search rather than straight into a detail page.
                     onSearch={handleSearchFromDetail}
                     category={homeCategory}
-                    onCategoryChange={setHomeCategory}
+                    onCategoryChange={changeHomeCategory}
                   />
                 </ErrorBoundary>
               )}
-              {activeTab.startsWith('ott:') && (
+              {!openTorrent && activeTab.startsWith('ott:') && (
                 <ErrorBoundary>
                   {(() => {
                     const platform = ottPlatforms.find(
@@ -2992,7 +3132,7 @@ export const App: React.FC = () => {
                         onOpenExtensions={() => switchTab('extensions')}
                         onInventoryChanged={() => void refreshOttPlatforms()}
                         category={ottCategory}
-                        onCategoryChange={setOttCategory}
+                        onCategoryChange={changeOttCategory}
                         onLeave={() => switchTab('home')}
                       />
                     );

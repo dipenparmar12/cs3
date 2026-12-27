@@ -89,6 +89,7 @@ import {
 } from './drilldownModel';
 import { profileStorage } from '../../utils/profileStorage';
 import { backupClient } from '../../utils/backupClient';
+import { useSessionState } from '../../utils/useSessionState';
 import { EntityInspector } from './EntityInspector';
 import { allowedExtensionKey, allowedProviderKey } from '../../utils/defaultOff';
 import {
@@ -142,7 +143,7 @@ export const ExtensionsScreen: React.FC<{
   const [tab, setTabState] = useState<Tab>(() => initialTab ?? storedView());
   /** The filter over the table, or null on the other two tabs. */
   const show: ShowFilter | null = tab === 'excluded' || tab === 'builtin' ? null : tab;
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useSessionState('extensions.query', '');
   // The box answers every key at once; the table follows.
   const find = useDeferredValue(query);
   const setTab = useCallback((next: Tab) => {
@@ -507,7 +508,7 @@ export const ExtensionsScreen: React.FC<{
     });
     // A dialog would cover the row it just found.
     if (detailsPlacement === 'dialog') closeInspector();
-  }, [detailsPlacement, closeInspector, setListView, setTab]);
+  }, [detailsPlacement, closeInspector, setListView, setQuery, setTab]);
 
   const setExtensionsOnOff = useCallback(
     async (names: string[], enabled: boolean) => {
@@ -617,7 +618,7 @@ export const ExtensionsScreen: React.FC<{
         return describeError(error);
       }
     },
-    [browseRepository, setListView, setTab]
+    [browseRepository, setListView, setQuery, setTab]
   );
 
   /*

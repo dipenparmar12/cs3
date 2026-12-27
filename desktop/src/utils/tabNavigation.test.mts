@@ -5,14 +5,20 @@
  */
 import assert from 'node:assert/strict';
 import {
+  advance,
+  decline,
   depthOf,
   emptyNavigation,
   isSameNavigationItem,
+  leftPage,
   pop,
   push,
+  reachable,
   reset,
+  resume,
   scrollKey,
   topOf,
+  toRoot,
   type NavigationItem,
 } from './tabNavigation.ts';
 
@@ -46,6 +52,60 @@ test('screens are independent', () => {
   state = reset(state, 'search');
   assert.equal(topOf(state, 'search'), null);
   assert.equal(topOf(state, 'library'), 'B');
+});
+
+// Issue #109: the sidebar opens the screen, not the page last open on it.
+test('the sidebar opens the screen itself, and Resume puts every page back', () => {
+  let state = push(push(emptyNavigation<string>(), 'search', 'A'), 'search', 'B');
+  state = push(state, 'library', 'L');
+  state = toRoot(state, 'search');
+  assert.equal(topOf(state, 'search'), null);
+  assert.equal(leftPage(state, 'search'), 'B', 'the offer names the page that was on screen');
+  assert.equal(topOf(state, 'library'), 'L', 'the other screens keep theirs');
+  state = resume(state, 'search');
+  assert.deepEqual(state.stacks.search, ['A', 'B']);
+  assert.equal(leftPage(state, 'search'), null, 'offered once');
+  assert.equal(topOf(pop(state, 'search'), 'search'), 'A', 'and Back walks the same way');
+});
+
+test('Resume returns to the page that was open, not to one stepped back from', () => {
+  let state = push(push(emptyNavigation<string>(), 'home', 'A'), 'home', 'B');
+  state = toRoot(pop(state, 'home'), 'home');
+  assert.equal(leftPage(state, 'home'), 'A');
+  state = resume(state, 'home');
+  assert.deepEqual(state.stacks.home, ['A']);
+  assert.equal(topOf(advance(state, 'home'), 'home'), 'B', 'which Forward still reaches');
+});
+
+test('Back alone makes no offer; Forward undoes it; opening a page forgets what was ahead', () => {
+  const back = pop(push(emptyNavigation<string>(), 'home', 'A'), 'home');
+  assert.equal(leftPage(back, 'home'), null);
+  assert.equal(topOf(advance(back, 'home'), 'home'), 'A');
+  const other = push(toRoot(push(emptyNavigation<string>(), 'home', 'A'), 'home'), 'home', 'B');
+  assert.equal(leftPage(other, 'home'), null);
+  assert.equal(advance(other, 'home'), other);
+});
+
+test('declining the offer keeps Forward; a new search keeps nothing', () => {
+  const root = toRoot(push(emptyNavigation<string>(), 'search', 'A'), 'search');
+  const declined = decline(root, 'search');
+  assert.equal(leftPage(declined, 'search'), null);
+  assert.equal(topOf(advance(declined, 'search'), 'search'), 'A');
+  assert.deepEqual(reset(root, 'search'), emptyNavigation());
+});
+
+test('at a root there is nothing to leave, resume or advance to', () => {
+  const state = emptyNavigation<string>();
+  assert.equal(toRoot(state, 'home'), state);
+  assert.equal(resume(state, 'home'), state);
+  assert.equal(advance(state, 'home'), state);
+  assert.equal(decline(state, 'home'), state);
+  assert.equal(leftPage(state, 'home'), null);
+});
+
+test('a page left open can still be reached, so what was opened over it is kept', () => {
+  const state = toRoot(push(emptyNavigation<string>(), 'search', 'A'), 'search');
+  assert.deepEqual(reachable(state), { search: ['A'] });
 });
 
 test('history is bounded, dropping the oldest', () => {
