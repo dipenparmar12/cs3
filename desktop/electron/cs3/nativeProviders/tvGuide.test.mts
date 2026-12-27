@@ -81,3 +81,13 @@ test('a guide that fails leaves the channels, and is not asked for again at once
   }
   assert.equal(asked, 1);
 });
+
+test('the guide view gets only channels the guide knows, the same rows until something changes', async () => {
+  const provider = new PlaylistProvider({ localId: 'playlist:c', name: 'C', source: `${base}/a.m3u`, addedAt: 0 });
+  const signal = new AbortController().signal;
+  await provider.guideRows(signal);
+  assert.equal(provider.namesGuide, true);
+  const { rows } = await provider.guideRows(signal);
+  assert.deepEqual(rows.map((r) => [r.name, r.programmes!.length]), [['One', 2]]);
+  assert.equal((await provider.guideRows(signal)).rows, rows, 'a new array would make every page a new list');
+});

@@ -2,7 +2,7 @@ import React from 'react';
 import { AudioLines, Heart, X } from 'lucide-react';
 import { Poster } from '../Poster';
 import type { LiveChannel } from '../../types/live';
-import { clock, nowAndNext } from './programmes';
+import { blocksIn, clock, nowAndNext, placeOf, type GuideWindow } from './programmes';
 
 interface ChannelCardProps {
   channel: LiveChannel;
@@ -14,6 +14,8 @@ interface ChannelCardProps {
   playing?: boolean;
   /** One line across, with what comes next at its end. */
   line?: boolean;
+  /** With `line`: its programmes in these hours instead of what comes next. */
+  hours?: GuideWindow;
   onPlay: () => void;
   onToggleFavourite: () => void;
   /** On the Recent row: takes the card off it. */
@@ -22,20 +24,20 @@ interface ChannelCardProps {
   tabIndex?: number;
 }
 
-export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, favourite, playing = false, line = false, onPlay, onToggleFavourite, onRemove, tabIndex }) => {
+export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, favourite, playing = false, line = false, hours, onPlay, onToggleFavourite, onRemove, tabIndex }) => {
   const { on, next } = nowAndNext(channel.programmes, now);
   const guide = [on && `${on.title}, until ${clock(on.stop)}`, next && `${clock(next.start)} ${next.title}`]
     .filter(Boolean)
     .join('\n');
   return (
-    <div className={['channel-card', line && 'channel-card--line', playing && 'channel-card--playing'].filter(Boolean).join(' ')}>
+    <div className={['channel-card', line && 'channel-card--line', hours && 'channel-card--guide', playing && 'channel-card--playing'].filter(Boolean).join(' ')}>
       <button
         type="button"
         className="channel-card__play"
         tabIndex={tabIndex}
         onClick={onPlay}
         aria-current={playing || undefined}
-        aria-label={`${playing ? 'Playing: ' : 'Play '}${channel.name}${on ? `, now ${on.title}` : detail ? `, ${detail}` : ''}`}
+        aria-label={`${playing ? 'Playing: ' : 'Play '}${channel.name}${on ? `, now ${on.title}` : detail ? `, ${detail}` : ''}${hours && next ? `, ${clock(next.start)} ${next.title}` : ''}`}
         aria-keyshortcuts="F"
       >
         <span className="channel-card__logo">
@@ -49,8 +51,24 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, 
           {playing && <span className="channel-card__playing" aria-hidden><AudioLines size={13} /> Playing</span>}
         </span>
         <span className="channel-card__name" title={channel.name}>{channel.name}</span>
-        <span className="channel-card__detail" title={guide || detail || undefined}>{on?.title ?? detail}</span>
-        {line && <span className="channel-card__next">{next && `${clock(next.start)} ${next.title}`}</span>}
+        <span className="channel-card__detail" title={guide || detail || undefined}>{hours ? detail : on?.title ?? detail}</span>
+        {hours && (
+          <span className="channel-card__hours" aria-hidden>
+            {/* First, so that the titles are drawn over it. */}
+            {now >= hours.from && now < hours.to && <span className="guide-now" style={{ left: `${placeOf(now, hours)}%` }} />}
+            {blocksIn(channel.programmes, hours).map(({ programme, left, width, begun }) => (
+              <span
+                key={programme.start}
+                className={['guide-block', programme === on && 'guide-block--on', begun && 'guide-block--begun'].filter(Boolean).join(' ')}
+                style={{ left: `${left}%`, width: `${width}%` }}
+                title={`${programme.title}\n${clock(programme.start)} to ${clock(programme.stop)}`}
+              >
+                {programme.title}
+              </span>
+            ))}
+          </span>
+        )}
+        {line && !hours && <span className="channel-card__next">{next && `${clock(next.start)} ${next.title}`}</span>}
       </button>
       <button
         type="button"

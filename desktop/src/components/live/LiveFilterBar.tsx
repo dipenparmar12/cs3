@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ArrowDownAZ, LayoutGrid, Loader2, Rows3, X } from 'lucide-react';
+import { ArrowDownAZ, CalendarClock, LayoutGrid, Loader2, Rows3, X } from 'lucide-react';
 import type { LivePage } from '../../types/live';
 import { getLanguageFlag } from '../../utils/languageFlag';
 import { FacetMenu, type FacetOption } from '../FacetMenu';
@@ -19,18 +19,21 @@ interface LiveFilterBarProps {
   /** Set when something is chosen. */
   onReset?: () => void;
   look: LiveLook;
+  /** A playlist names a programme guide. */
+  hasGuide: boolean;
   onLook: (look: LiveLook) => void;
 }
 
 const LAYOUTS = [
   { value: 'grid', label: 'Grid', icon: LayoutGrid },
   { value: 'list', label: 'List', icon: Rows3 },
+  { value: 'guide', label: 'Guide', icon: CalendarClock },
 ] as const;
 
 const SECTIONS = { yours: 'Your playlists', extension: 'Extensions', open: 'Open lists' } as const;
 
 /** Four menus of several choices each; within one any matches, between them all must. */
-export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, kept, passing, onKept, onPassing, onReset, look, onLook }) => {
+export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, kept, passing, onKept, onPassing, onReset, look, hasGuide, onLook }) => {
   const answered = pages.find((page) => page);
   const countries = searching ? passing.searchCountries : kept.countries;
   const onCountries = (next: string[]) => (searching ? onPassing({ ...passing, searchCountries: next }) : onKept({ ...kept, countries: next }));
@@ -112,8 +115,8 @@ export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, 
         onChange={(order) => onLook({ ...look, order: order as LiveLook['order'] })}
       />
       <div className="ext-view-switch" role="group" aria-label="View">
-        {LAYOUTS.map(({ value, label, icon: Icon }) => (
-          <button key={value} type="button" aria-pressed={look.layout === value} onClick={() => onLook({ ...look, layout: value })}>
+        {LAYOUTS.filter(({ value }) => value !== 'guide' || hasGuide).map(({ value, label, icon: Icon }) => (
+          <button key={value} type="button" aria-pressed={look.layout === value || (value === 'list' && look.layout === 'guide' && !hasGuide)} onClick={() => onLook({ ...look, layout: value })}>
             <Icon size={13} aria-hidden /> {label}
           </button>
         ))}

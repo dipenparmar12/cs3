@@ -3,8 +3,8 @@ issue: 95
 url: https://github.com/dipenparmar12/cs3/issues/95
 created: 2026-12-19
 github_state: open
-status: WIP
-tags: [WIP, enhancement, prd, player]
+status: completed
+tags: [completed, enhancement, prd, player]
 ---
 
 # #95 PRD: Live TV, Live Streaming and Dedicated TV Catalogue Architecture
@@ -13,7 +13,15 @@ tags: [WIP, enhancement, prd, player]
 - **GitHub state:** open
 - **Created:** 2026-12-19
 - **Priority:** P2
-- **Tags:** `WIP` `enhancement` `prd` `player`
+- **Tags:** `completed` `enhancement` `prd` `player`
+
+## Update 2026-12-27 (3): the programme guide
+
+Built: **Guide**, a third view beside the grid and the list, shown once one of your own playlists names a guide. Channels are rows, time runs across; Earlier, Now and Later step through the day up to tomorrow; the line marks this moment. A channel plays from its row. On a narrow window the guide shows fewer hours instead of scrolling sideways. Your own playlists no longer wait for the first download of the open list.
+
+Checked: tests; 60 made-up channels with a made-up guide in the built app, dark and light, at 900 px and wide.
+
+Not checked: a real public guide, and a long session with many extensions' channels. The open list names no guide, so its channels are not in this view.
 
 ## Update 2026-12-27 (2): the Live screen
 

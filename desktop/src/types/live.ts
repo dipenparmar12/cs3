@@ -43,6 +43,8 @@ export interface LiveQuery extends Partial<LiveFilters> {
   text?: string;
   offset?: number;
   limit: number;
+  /** Only channels a programme guide knows, each with a day of its programmes. Without any guide it is the whole list. */
+  guide?: boolean;
   /** The list to cut this page from, so that pages asked for one after another fit together. */
   revision?: string;
 }
@@ -80,6 +82,8 @@ export interface LivePage {
     categories: LiveOption[];
     sources: LiveSourceOption[];
   };
+  /** A source names a programme guide: `there` to be asked for, `shown` when this page is cut from it. */
+  guide?: 'there' | 'shown';
   /** A programme guide or a source is still being read; asking again later brings it. */
   pending?: boolean;
   /** Sources that could not be read just now. */

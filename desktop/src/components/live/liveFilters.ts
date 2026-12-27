@@ -10,7 +10,8 @@ export const NOTHING_KEPT: KeptFilters = { countries: [], languages: [] };
 
 /** How the screen is laid out: kept over restarts. */
 export interface LiveLook {
-  layout: 'grid' | 'list';
+  /** `guide` is there while a playlist names one; without it, that is the list. */
+  layout: 'grid' | 'list' | 'guide';
   order: LiveOrder;
   /** What the groups beside the list are. */
   groups: GroupedBy;
@@ -27,7 +28,7 @@ export function readLook(saved: string): LiveLook {
   }
   const one = <T extends string>(value: unknown, of: readonly T[]): T => of.find((each) => each === value) ?? of[0]!;
   return {
-    layout: one(kept?.layout, ['grid', 'list']),
+    layout: one(kept?.layout, ['grid', 'list', 'guide']),
     order: one(kept?.order, ['region', 'name', 'country']),
     groups: one(kept?.groups, ['categories', 'countries', 'languages', 'sources']),
   };

@@ -17,7 +17,7 @@ tags: [completed, enhancement, search, provider]
 
 ## Update 2026-12-27: checked against the code
 
-Built 2026-12-18 (PR #81, `93236029`): the opened provider is asked first, others follow only when it has nothing usable; provider order is as configured unless ranking is chosen. Extended 2026-12-27: when the opened provider's links turn out to be another title, the app moves on after the first and searches further after the second ([audit](../audits/2026-12-27-discovery-to-playback-audit.md)).
+Built 2026-12-18 (PR #81, `0557408f`): the opened provider is asked first, others follow only when it has nothing usable; provider order is as configured unless ranking is chosen. Extended 2026-12-27: when the opened provider's links turn out to be another title, the app moves on after the first and searches further after the second ([audit](../audits/2026-12-27-discovery-to-playback-audit.md)).
 
 Left: Nothing.
 

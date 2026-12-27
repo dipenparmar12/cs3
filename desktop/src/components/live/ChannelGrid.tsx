@@ -3,6 +3,7 @@ import type { LiveChannel } from '../../types/live';
 import { useGridWindow } from '../../utils/useGridWindow';
 import { calculateVirtualWindow } from '../../views/searchVirtualGrid';
 import { ChannelCard, ChannelPlace } from './ChannelCard';
+import type { GuideWindow } from './programmes';
 import { columnsIn, GAP, LINE, moveTo, rowHeight } from './channelGridModel';
 
 /** Rows above what stands in the middle of a list. */
@@ -13,6 +14,8 @@ interface ChannelGridProps {
   label: string;
   /** One channel to a line instead of cards. Left and Right are then the screen's, to go to its groups. */
   lines?: boolean;
+  /** With `lines`: the hours of the programme guide to draw on each. */
+  hours?: GuideWindow;
   isPlaying: (channel: LiveChannel) => boolean;
   /** Places in the list, also those whose channel is not here yet. */
   places: number;
@@ -32,7 +35,7 @@ interface ChannelGridProps {
  * list to the keyboard also where `between` stands in it.
  */
 export const ChannelGrid: React.FC<ChannelGridProps> = ({
-  label, lines = false, isPlaying, places, channelAt, detailOf, now, isFavourite, onPlay, onToggleFavourite, onView, between,
+  label, lines = false, hours, isPlaying, places, channelAt, detailOf, now, isFavourite, onPlay, onToggleFavourite, onView, between,
 }) => {
   const root = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLDivElement>(null);
@@ -111,6 +114,7 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
                 <ChannelCard
                   channel={channel}
                   line={lines}
+                  hours={hours}
                   playing={isPlaying(channel)}
                   now={now}
                   detail={detailOf(channel)}

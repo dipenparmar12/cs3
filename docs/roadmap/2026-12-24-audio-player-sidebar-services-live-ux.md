@@ -3,7 +3,7 @@
 **Date:** 2026-12-24 · **Status:** plan only, nothing built · **Screens:** [wireframes](./2026-12-24-audio-player-sidebar-services-live-ux-wireframes.md)
 **Builds on:** [Live TV and radio](./2026-12-22-live-tv-and-radio-plan.md) · [endless list, region, one search](./2026-12-23-live-tv-scroll-search-regions.md)
 
-Facts below were read in the code on 2026-12-24 at `44a86023`. Nothing was run in the app for this document.
+Facts below were read in the code on 2026-12-24 at `de0e8703`. Nothing was run in the app for this document.
 
 ## 1. What and why
 

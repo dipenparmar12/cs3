@@ -153,6 +153,10 @@ export interface NativeProvider {
   readonly yours?: boolean;
   /** Adds what is on now to the few rows about to be shown. */
   withGuide?(rows: LiveChannel[]): Promise<{ rows: LiveChannel[]; pending?: boolean }>;
+  /** Its list names a programme guide. Known once `channels()` answered. */
+  readonly namesGuide?: boolean;
+  /** Only the channels its guide knows, each with a day of programmes; the same array until that changes. */
+  guideRows?(signal: AbortSignal): Promise<{ rows: readonly LiveChannel[]; pending?: boolean }>;
   /** For a directory too large to hold, which answers each question itself. */
   live?(query: LiveQuery, region: LiveRegion, signal: AbortSignal): Promise<LivePageCore>;
 }

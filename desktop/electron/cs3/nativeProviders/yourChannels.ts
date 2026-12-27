@@ -8,7 +8,7 @@ import {
   type LoadResponse,
   type SearchResponse,
 } from '../../../src/types/api.ts';
-import type { LiveChannel } from '../../../src/types/live.ts';
+import type { LiveChannel, LiveProgramme } from '../../../src/types/live.ts';
 import { isStreamAddress } from '../../media/networkStream.ts';
 import { plain } from '../liveChannels.ts';
 import { nameOfAddress, parseChannelPlaylist, type ChannelPlaylist, type PlaylistEntry } from './channelPlaylist.ts';
@@ -25,6 +25,9 @@ const SEARCH_ROWS = 40;
 /** The channels are shown without their guide rather than wait longer for it. */
 const GUIDE_WAIT_MS = 1_000;
 const PROGRAMMES = 6;
+/** What the guide view is sent: its last window starts a day from now. */
+const DAY_MS = 28 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 /** A guide that did not come is not asked for again at every keystroke. */
 const GUIDE_RETRY_MS = 10 * 60 * 1000;
 
@@ -177,22 +180,54 @@ export class PlaylistProvider implements NativeProvider {
   }
 
   async withGuide(rows: LiveChannel[]): Promise<{ rows: LiveChannel[]; pending?: boolean }> {
-    const { guide: address, entries } = await this.list.get(AbortSignal.timeout(GUIDE_WAIT_MS));
-    if (!address || Date.now() - this.guideFailedAt < GUIDE_RETRY_MS) return { rows };
-
-    const guide = await this.guide.get(AbortSignal.timeout(GUIDE_WAIT_MS)).catch((error: unknown) =>
-      (error as Error)?.name === 'TimeoutError' ? 'pending' : null
-    );
+    const guide = await this.readGuide();
     if (guide === 'pending') return { rows, pending: true };
-    const guideIds = new Map(entries.map((entry) => [entry.name, entry.guideId?.toLowerCase() ?? '']));
+    if (!guide) return { rows };
     const now = Date.now();
     return {
       rows: rows.map((channel) =>
         channel.apiName === this.name
-          ? { ...channel, programmes: guide?.[guideIds.get(channel.name) ?? '']?.filter((p) => p.stop > now).slice(0, PROGRAMMES) }
+          ? { ...channel, programmes: guide(channel.name).filter((p) => p.stop > now).slice(0, PROGRAMMES) }
           : channel
       ),
     };
+  }
+
+  /** Known once the channels are read. */
+  get namesGuide(): boolean {
+    return Boolean(this.listed?.playlist.guide);
+  }
+
+  private guided: { of: readonly LiveChannel[]; guide: TvGuide; hour: number; rows: LiveChannel[] } | null = null;
+
+  async guideRows(signal: AbortSignal): Promise<{ rows: readonly LiveChannel[]; pending?: boolean }> {
+    const channels = await this.channels(signal);
+    const guide = await this.readGuide();
+    if (guide === 'pending') return { rows: [], pending: true };
+    if (!guide) return { rows: [] };
+    // The same array until something in it changes: that is what the pages are cut from.
+    const hour = Math.floor(Date.now() / HOUR_MS);
+    if (this.guided?.of !== channels || this.guided.guide !== guide.all || this.guided.hour !== hour) {
+      const from = hour * HOUR_MS;
+      const rows = channels.flatMap((channel) => {
+        const programmes = guide(channel.name).filter((p) => p.stop > from && p.start < from + DAY_MS);
+        return programmes.length > 0 ? [{ ...channel, programmes }] : [];
+      });
+      this.guided = { of: channels, guide: guide.all, hour, rows };
+    }
+    return { rows: this.guided.rows };
+  }
+
+  /** What a channel shows, by its name in the playlist; null when there is no guide, or none just now. */
+  private async readGuide(): Promise<(((name: string) => LiveProgramme[]) & { all: TvGuide }) | 'pending' | null> {
+    const { guide: address, entries } = await this.list.get(AbortSignal.timeout(GUIDE_WAIT_MS));
+    if (!address || Date.now() - this.guideFailedAt < GUIDE_RETRY_MS) return null;
+    const all = await this.guide.get(AbortSignal.timeout(GUIDE_WAIT_MS)).catch((error: unknown) =>
+      (error as Error)?.name === 'TimeoutError' ? 'pending' : null
+    );
+    if (all === 'pending' || !all) return all;
+    const ids = new Map(entries.map((entry) => [entry.name, entry.guideId?.toLowerCase() ?? '']));
+    return Object.assign((name: string) => all[ids.get(name) ?? ''] ?? [], { all });
   }
 
   private async entries(name: string): Promise<PlaylistEntry[]> {

@@ -41,7 +41,7 @@ export const AddLiveDialog: React.FC<AddLiveDialogProps> = ({ onClose, onAdded }
           if (address.trim()) void add(address);
         }}
       >
-        <FormField label="Playlist or stream address" error={error ?? undefined}>
+        <FormField label="Playlist or stream address" helper="A playlist that names a programme guide also gets a Guide view." error={error ?? undefined}>
           {(control) => (
             <Input
               {...control}

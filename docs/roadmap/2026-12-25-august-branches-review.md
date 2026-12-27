@@ -1,6 +1,6 @@
 # What the August branches still had to give
 
-**Asked by dpn, 2026-12-25.** Reviewed against `claude/2026-12-updates-v2` at `b6f8d4b9`. Built on `claude/2026-12-august-work`, merged into `claude/2026-12-updates-v2` the same day at dpn's word. The four August branches stay as they are.
+**Asked by dpn, 2026-12-25.** Reviewed against `claude/2026-12-updates-v2` at `27a4ac8d`. Built on `claude/2026-12-august-work`, merged into `claude/2026-12-updates-v2` the same day at dpn's word. The four August branches stay as they are.
 
 ## 1. Objective
 
@@ -73,11 +73,11 @@ Rules: today's behaviour wins. Nothing is merged or cherry-picked; an idea is wr
 
 ### Acceptance criteria
 
-- [x] With nothing changed in Settings, playback behaves as on `b6f8d4b9`.
+- [x] With nothing changed in Settings, playback behaves as on `27a4ac8d`.
 - [x] Each fix has a test that fails without it.
 - [x] Type check and every suite pass on Linux: 356 quick, the pipeline (33) and mpv suites.
-- [x] The format samples play in the real app on Linux: 97 of 98. The 98th, H.266, is a sample this week's FFmpeg writes without a picture (the same on `b6f8d4b9`); an H.266 file made by hand plays.
-- [x] Type check and quick suites on Windows and Linux (GitHub, `544a3698`).
+- [x] The format samples play in the real app on Linux: 97 of 98. The 98th, H.266, is a sample this week's FFmpeg writes without a picture (the same on `27a4ac8d`); an H.266 file made by hand plays.
+- [x] Type check and quick suites on Windows and Linux (GitHub, `45de1d19`).
 - [ ] On dpn's PC: **Its own window** opens mpv beside the app, the next episode too, and the player's button brings it back in.
 
 Sound-only samples used a stand-in sound output: the cloud machine has none.
@@ -86,7 +86,7 @@ Sound-only samples used a stand-in sound output: the cloud machine has none.
 
 **Not as one big change. One area at a time, when that area is being worked on anyway.** August's version cannot be used: it was written for 188 channels and today has 437.
 
-Measured on `b6f8d4b9`: `main.ts` is 9,521 lines. Its 439 handlers are about 3,850 of them, in 53 areas; 38 areas share no changing variable with the rest and could move as they are.
+Measured on `27a4ac8d`: `main.ts` is 9,521 lines. Its 439 handlers are about 3,850 of them, in 53 areas; 38 areas share no changing variable with the rest and could move as they are.
 
 - **What it gives:** a file that is easier to read. It fixes nothing a viewer sees. August's other reason was that a failed call could crash a screen that expects a list; 28 handlers answer a failure with less than a success, and every place that calls them checks first.
 - **What it costs:** 104 of the 557 commits since Dec 1 touch `main.ts`, so a big move conflicts with every branch in progress. `ipcSurface.test.mts` reads `main.ts` alone and has to learn the new folder first, or a lost handler goes unnoticed.

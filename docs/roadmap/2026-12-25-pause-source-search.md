@@ -8,7 +8,7 @@ Opening a title asks every enabled provider, every time, and brings 100 to 300 l
 
 ## 2. What happened before (read in code)
 
-- `cs3_discovery_mode` has been `all` by default since `c60093ba` (Dec 18, fixing titles that ended with 10 of 588 providers asked). `ContentService.getSources` then marks every search `exhaustive`: no time limit, no provider limit, no stop. That is why the whole search runs.
+- `cs3_discovery_mode` has been `all` by default since `e59e97f4` (Dec 18, fixing titles that ended with 10 of 588 providers asked). `ContentService.getSources` then marks every search `exhaustive`: no time limit, no provider limit, no stop. That is why the whole search runs.
 - `d246eda` (Dec 16) added the only pause: `recordPlayed`, after 10 s of confirmed playback. It never applies to a list opened to choose from, nor while links are failing, and 10 s is long enough for most of the damage. It also dropped how far the search had got, so the panel could not say.
 - "Resume search" after Stop was a refresh: it asked the same providers again from the beginning.
 

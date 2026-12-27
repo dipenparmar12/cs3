@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUp, ListPlus, Plus, Puzzle } from 'lucide-react';
 import { Button, Chip, Menu } from '../components/ui';
 import { ClearRowActions } from '../components/ClearRowActions';
@@ -6,13 +6,14 @@ import { HorizontalRail } from '../components/ui/HorizontalRail';
 import { AddLiveDialog } from '../components/live/AddLiveDialog';
 import { ChannelCard, ChannelPlace } from '../components/live/ChannelCard';
 import { ChannelGrid } from '../components/live/ChannelGrid';
+import { GuideTimes } from '../components/live/GuideTimes';
 import { LiveFilterBar } from '../components/live/LiveFilterBar';
 import { DEFAULT_LOOK, isNarrowed, NO_FILTERS, NOTHING_KEPT, queryOf, readKept, readLook, type KeptFilters, type LiveLook, type PassingFilters } from '../components/live/liveFilters';
 import { LiveGroups, type LivePlace } from '../components/live/LiveGroups';
 import { countryName, languageBeside } from '../components/live/liveLabels';
 import { channelAt, neighbours, placesIn, type LiveResults } from '../components/live/livePages';
 import { kindsOf, setLiveSearch } from '../components/live/liveSearch';
-import { useMinute } from '../components/live/programmes';
+import { guideWindow, useMinute, type GuideWindow } from '../components/live/programmes';
 import { useLivePages, type LivePages } from '../components/live/useLivePages';
 import { useLiveFavourites } from '../components/live/useLiveFavourites';
 import { useLiveSearch } from '../components/live/useLiveSearch';
@@ -107,13 +108,22 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, playingUrl, onPlay
     next?.focus({ preventScroll: true });
   }, [recent]);
 
-  const query = useMemo(() => saved && savedLook && queryOf(text, saved, passing, savedLook.order), [text, saved, passing, savedLook]);
-  const lines = look.layout === 'list';
+  const asksGuide = look.layout === 'guide' && scope !== 'radio';
+  const query = useMemo(
+    () => saved && savedLook && { ...queryOf(text, saved, passing, savedLook.order), ...(asksGuide ? { guide: true } : {}) },
+    [text, saved, passing, savedLook, asksGuide]
+  );
+  const lines = look.layout !== 'grid';
   /** Two endless lists do not fit beside one set of groups: radio is one of them then. A search shows both, being short. */
-  const kinds = lines && scope === 'both' && !searching ? (['tv'] as LiveKind[]) : kindsOf(scope);
+  const kinds = lines && scope === 'both' && (!searching || asksGuide) ? (['tv'] as LiveKind[]) : kindsOf(scope);
   const tv = useLivePages('tv', kinds.includes('tv') ? query : null);
   const radio = useLivePages('radio', kinds.includes('radio') ? query : null);
   const lists: Record<LiveKind, LivePages> = { tv, radio };
+  const hasGuide = scope !== 'radio' && Boolean(tv.results?.about.guide);
+  const guided = asksGuide && tv.results?.about.guide === 'shown';
+  const [step, setStep] = useState(0);
+  const wide = useWide();
+  const hours = useMemo(() => (guided ? guideWindow(now, step, wide ? 3 : 2) : undefined), [guided, now, step, wide]);
 
   const changeKept = (next: KeptFilters) => {
     setSaved(next);
@@ -231,7 +241,8 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, playingUrl, onPlay
   const other: LiveKind | null = scope === 'both' ? null : scope === 'tv' ? 'radio' : 'tv';
 
   const card = { onPlay, detailOf, now, isFavourite, isPlaying, onToggleFavourite: toggleFavourite, lines };
-  const own = { favourites: inScope(favourites), recent: inScope(recent) };
+  // Kept channels come without their programmes, so the guide has no groups for them.
+  const own = guided ? { favourites: [], recent: [] } : { favourites: inScope(favourites), recent: inScope(recent) };
   /** The last favourite can be taken off while they are what is shown. */
   const place: LivePlace = !lines || searching || chosenPlace === 'all' || own[chosenPlace].length === 0 ? 'all' : chosenPlace;
   const homeFirst = look.order === 'region' && !searching && kept.countries.length === 0;
@@ -255,6 +266,11 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, playingUrl, onPlay
       <p>{lost}</p>
       <Button onClick={() => kinds.forEach((kind) => lists[kind].retry())}>Try again</Button>
     </div>
+  ) : nothing && guided && !searching && !narrowed ? (
+    <div className="empty-state empty-state--compact" role="status">
+      <p>{tv.results?.about.pending ? 'Reading the programme guide…' : 'The programme guide could not be read, or knows none of your channels.'}</p>
+      <div className="live-view__ways"><Button onClick={() => changeLook({ ...look, layout: 'list' })}>Show the list</Button></div>
+    </div>
   ) : nothing ? (
     <div className="empty-state empty-state--compact">
       <p>
@@ -277,7 +293,9 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, playingUrl, onPlay
         kind={kind}
         list={lists[kind]}
         homeFirst={homeFirst}
-        between={kind === 'tv' && shelved && <LiveShelf kind="radio" list={radio} homeFirst={homeFirst} onAll={() => setLiveSearch({ scope: 'radio' })} {...card} />}
+        hours={kind === 'tv' ? hours : undefined}
+        head={kind === 'tv' && hours && ((title) => <GuideTimes title={title} window={hours} now={now} step={step} onStep={setStep} />)}
+        between={kind === 'tv' && shelved && !guided && <LiveShelf kind="radio" list={radio} homeFirst={homeFirst} onAll={() => setLiveSearch({ scope: 'radio' })} {...card} />}
         {...card}
       />
     ))
@@ -324,6 +342,7 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, playingUrl, onPlay
         onPassing={setPassing}
         onReset={narrowed ? reset : undefined}
         look={look}
+        hasGuide={hasGuide}
         onLook={changeLook}
       />
 
@@ -373,6 +392,19 @@ export const LiveView: React.FC<LiveViewProps> = ({ watching, playingUrl, onPlay
   );
 };
 
+/** Room for three hours of the guide beside the groups. */
+const WIDE = '(min-width: 1200px)';
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia(WIDE);
+      query.addEventListener('change', changed);
+      return () => query.removeEventListener('change', changed);
+    },
+    () => window.matchMedia(WIDE).matches
+  );
+}
+
 interface LiveListProps {
   kind: LiveKind;
   list: LivePages;
@@ -405,7 +437,7 @@ const Failure: React.FC<{ list: LivePages }> = ({ list }) => (
 );
 
 /** One endless list under its heading. `between` stands after its first rows. */
-const LiveSection: React.FC<LiveListProps & { between?: React.ReactNode }> = ({ kind, list, homeFirst, between, onPlay, ...card }) => {
+const LiveSection: React.FC<LiveListProps & { between?: React.ReactNode; head?: false | ((title: string) => React.ReactNode); hours?: GuideWindow }> = ({ kind, list, homeFirst, between, head, onPlay, ...card }) => {
   const { results, old, error, changed } = list;
   const section = useRef<HTMLElement>(null);
   const slow = useAfter(!results && !error, SLOW_MS);
@@ -413,7 +445,7 @@ const LiveSection: React.FC<LiveListProps & { between?: React.ReactNode }> = ({ 
 
   return (
     <section ref={section} className={`live-section${old && results ? ' live-section--old' : ''}`} aria-busy={old || undefined}>
-      <h3 className="channel-shelf__title">{headingOf(kind, results, slow, homeFirst)}</h3>
+      {head ? head(`${counted(results?.total ?? 0, 'channel')} with a programme guide`) : <h3 className="channel-shelf__title">{headingOf(kind, results, slow, homeFirst)}</h3>}
       {changed && (
         <div className="live-section__changed">
           <Button

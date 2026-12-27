@@ -574,13 +574,13 @@ export class NativeProviderRegistry {
     let late = false;
     // The viewer's own lists first: a channel on two lists is shown from the first.
     const sources = own.filter((p) => p.channels).sort((a, b) => Number(Boolean(b.yours)) - Number(Boolean(a.yours)));
-    const othersHaveSome = extensions.some((list) => list.rows.length > 0);
-    const lists = await Promise.all(
-      sources.map(async (p): Promise<LiveList[]> => {
+    const othersHaveSome = extensions.some((list) => list.rows.length > 0) || sources.some((p) => p.yours);
+    const read = (providers: NativeProvider[]) => Promise.all(
+      providers.map(async (p): Promise<LiveList[]> => {
         try {
           const reading = p.channels!(signal);
           // The open list's first download takes a while; what is here is not held back for it.
-          const rows = await (othersHaveSome ? Promise.race([reading, sleep(FIRST_LIST_WAIT_MS, null, { ref: false })]) : reading);
+          const rows = await (othersHaveSome && !p.yours ? Promise.race([reading, sleep(FIRST_LIST_WAIT_MS, null, { ref: false })]) : reading);
           if (!rows) {
             late = true;
             reading.catch(() => undefined);
@@ -594,8 +594,18 @@ export class NativeProviderRegistry {
         }
       })
     );
-    const all = [...lists.flat(), ...extensions];
-    if (all.length === 0 && failed.length > 0) throw new Error('The channel list could not be read. Check the connection and try again.');
+    const yours = read(sources.filter((p) => p.yours));
+    const others = read(sources.filter((p) => !p.yours));
+    const lists = await yours;
+    const guides = sources.filter((p) => p.namesGuide && p.guideRows);
+    if (query.guide && guides.length > 0) {
+      const guided = await Promise.all(guides.map(async (p) => ({ p, ...(await p.guideRows!(signal)) })));
+      const known = guided.map(({ p, rows }): LiveList => ({ id: p.id, name: p.name, origin: 'yours', rows, everywhere: true }));
+      return { ...this.liveLists.page(known, query, region), region: region.countries, guide: 'shown', pending: guided.some((g) => g.pending), failed };
+    }
+
+    const all = [...lists.flat(), ...(await others).flat(), ...extensions];
+    if (all.length === 0 && failed.length > 0 && !late) throw new Error('The channel list could not be read. Check the connection and try again.');
 
     let page = this.liveLists.page(all, query, region);
     let pending = late || extensions.some((list) => list.pending);
@@ -605,7 +615,7 @@ export class NativeProviderRegistry {
       page = { ...page, channels: guided.rows };
       pending ||= Boolean(guided.pending);
     }
-    return { ...page, region: region.countries, pending, failed };
+    return { ...page, region: region.countries, guide: guides.length > 0 ? 'there' : undefined, pending, failed };
   }
 
   private async liveRadio(own: NativeProvider[], query: LiveQuery, region: LiveRegion, signal: AbortSignal): Promise<LivePage> {
