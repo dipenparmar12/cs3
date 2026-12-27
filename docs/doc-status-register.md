@@ -189,6 +189,7 @@ These names are correct. They are files the build or the app generates at run ti
 | docs/issues/2026-12-25-108-universal-cross-agent-ai-collaboration-module.md | issue | 0 |  |
 | docs/issues/2026-12-26-109-navigation-improvements-and-context-preservation.md | issue | 0 |  |
 | docs/issues/2026-12-26-110-download-organisation-naming-restart-bulk-actions.md | issue | 0 |  |
+| docs/issues/2026-12-27-111-comprehensive-application-audit-research-and-roadmap.md | issue | 0 |  |
 | docs/audits/2026-12-27-discovery-to-playback-audit.md | audit | 0 |  |
 | docs/release/distribution.md | active | 2 | CS3-sbom.cdx.json, runtime-stamp.json |
 | docs/roadmap/2026-10- Intelligent Content Validation, Source Verification, and Provider Reliability System.md | proposal | 0 |  |

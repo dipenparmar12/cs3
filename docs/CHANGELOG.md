@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `21:44` **docs(issues)** : the audit of the whole app is registered, with what already exists for each part. [#111](./issues/2026-12-27-111-comprehensive-application-audit-research-and-roadmap.md)
 - `21:40` **feat(player)** : skip times can be set or corrected by hand for a video (Options, Skip times). [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
 - `21:33` **test(player)** : RTSP, 12-bit video, Dailymotion trailers and jumps over a slow connection tried in the app; start-up time and memory unchanged by the sidebar and Live work.
 - `21:33` **feat(ratings)** : the player reports, for viewers who share, when a source was watched, left at once or was not the title; the plan's open decisions are taken. [#38](./issues/2026-12-12-38-application-analytics-community-feedback-and-provider.md)
