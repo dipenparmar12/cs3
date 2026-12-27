@@ -59,6 +59,8 @@ export const PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   'live_filters',
   'live_scope',
   'live_beta',
+  // The order of the sidebar's own rows, and the ones hidden.
+  'sidebar_rows',
   // Which streaming services the sidebar shows, and in what order.
   'ott_enabled_platforms',
   'ott_pinned_platforms',

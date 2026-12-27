@@ -10,7 +10,10 @@ import {
 } from '../../theme/appearanceModel';
 import { useAppearance } from '../../theme/AppearanceContext';
 import { Layers, Monitor, Moon, Sun, Square, PanelLeft, PanelLeftClose, PanelLeftDashed, Minus } from 'lucide-react';
-import { Button, ChoiceCards } from '../ui';
+import { Button, ChoiceCards, Menu } from '../ui';
+import { canHideRow, DEFAULT_SIDEBAR_ROWS, isDefaultSidebarRows, SIDEBAR_LABELS, withRowShown } from '../../utils/sidebarRows';
+import { useSidebarRows } from '../../utils/useSidebarRows';
+import { useLiveBeta } from '../../utils/useLiveBeta';
 import { SettingGroup, SettingRow } from './SettingRow';
 
 export const AppearanceSettings: React.FC = () => {
@@ -18,6 +21,8 @@ export const AppearanceSettings: React.FC = () => {
   const resetOf = (key: keyof AppearanceChoices) =>
     preferences[key] !== DEFAULT_APPEARANCE_PREFERENCES[key] && (() => resetPreference(key));
   const isClassic = resolved.style === 'classic';
+  const [rows, saveRows] = useSidebarRows();
+  const [live] = useLiveBeta();
 
   return (
     <>
@@ -128,6 +133,27 @@ export const AppearanceSettings: React.FC = () => {
               { value: 'compact', label: 'Compact', icon: <PanelLeftClose size={18} /> },
               { value: 'auto', label: 'Auto', icon: <PanelLeftDashed size={18} /> },
             ]}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Rows in the sidebar"
+          onReset={!isDefaultSidebarRows(rows) && (() => saveRows(DEFAULT_SIDEBAR_ROWS))}
+          description="Drag a row in the sidebar to move it, or right-click it to move or hide it."
+          hint="On the keyboard: Alt+Shift+Up or Down on a row. Home and Settings always stay. A hidden screen still works where something else opens it."
+          keywords="sidebar order reorder move hide show rows navigation menu customize arrange"
+        >
+          <Menu
+            label="Rows in the sidebar"
+            trigger={(props) => <Button size="compact" {...props}>Choose rows</Button>}
+            items={rows.order
+              .filter((row) => row !== 'live' || live)
+              .map((row) => ({
+                label: SIDEBAR_LABELS[row],
+                checked: !rows.hidden.includes(row),
+                disabled: !canHideRow(row),
+                onSelect: () => saveRows(withRowShown(rows, row, rows.hidden.includes(row))),
+              }))}
           />
         </SettingRow>
 

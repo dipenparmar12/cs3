@@ -224,6 +224,13 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     keys: ['download_confirm_behavior', 'download_delete_behavior', 'download_concurrency'],
   },
   {
+    id: 'sidebar',
+    label: 'Sidebar',
+    description: 'The order of the rows in the sidebar, and the ones you hid.',
+    group: 'settings',
+    keys: ['sidebar_rows'],
+  },
+  {
     id: 'home',
     label: 'Home screen',
     description: 'Which catalogue the home screen uses and how it is laid out.',
@@ -362,6 +369,7 @@ const KEY_LABELS: Record<string, string> = {
   external_player_custom_paths: 'Player locations',
   download_concurrency: 'Downloads at the same time',
   live_favourites: 'Favourite channels',
+  sidebar_rows: 'Rows in the sidebar',
   live_beta: 'Live TV and radio',
   live_country: 'Live TV country',
   live_filters: 'Live TV countries and languages',

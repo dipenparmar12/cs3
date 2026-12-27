@@ -9388,6 +9388,21 @@ video::cue {
   background: var(--accent-light);
 }
 
+.nav-item--dragging { opacity: 0.4; }
+/* Not ::before, which is the mark on the open screen's row. */
+.nav-item--drop-before::after,
+.nav-item--drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0.6rem;
+  right: 0.6rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-light);
+}
+.nav-item--drop-before::after { top: -4px; }
+.nav-item--drop-after::after { bottom: -4px; }
+
 .ott-side-row--last-pinned {
   margin-bottom: 0.3rem;
   padding-bottom: 0.3rem;
@@ -12169,6 +12184,7 @@ video::cue {
   border-radius: 5px;
   cursor: pointer;
 }
+.ott-side-menu button:disabled { opacity: 0.45; cursor: default; }
 .ott-side-menu button:hover,
 .ott-side-menu button:focus-visible { background: rgba(255, 255, 255, 0.08); }
 

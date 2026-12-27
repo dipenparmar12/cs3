@@ -22,6 +22,17 @@ import {
 import { useExtensionJobs } from './extensions/useExtensionJobs';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { useLiveBeta } from '../utils/useLiveBeta';
+import { useSidebarRows } from '../utils/useSidebarRows';
+import { moveBeside, stepColumn } from '../utils/columnLayout';
+import {
+  canHideRow,
+  DEFAULT_SIDEBAR_ROWS,
+  dropSide,
+  isDefaultSidebarRows,
+  SIDEBAR_LABELS,
+  withRowShown,
+  type SidebarRow,
+} from '../utils/sidebarRows';
 import { useAppearance } from '../theme/AppearanceContext';
 import type { SidebarDragResult } from '../theme/appearanceModel';
 import { SidebarResizeHandle } from './SidebarResizeHandle';
@@ -30,8 +41,7 @@ import appIconUrl from '../assets/app-icon.svg';
 import { Button } from './ui';
 
 interface NavItem {
-  id: ActiveTab;
-  label: string;
+  id: SidebarRow;
   icon: LucideIcon;
   /** A word beside the label, for a screen that is not finished. */
   tag?: string;
@@ -131,6 +141,14 @@ export const DEFAULT_SIDEBAR_PLATFORMS: SidebarOttPlatform[] = [
   },
 ];
 
+/** A menu opened near the bottom edge goes up instead of off it, and takes the keyboard. */
+const keepOnScreen = (menu: HTMLDivElement | null) => {
+  if (!menu) return;
+  const over = menu.getBoundingClientRect().bottom - window.innerHeight + 8;
+  if (over > 0) menu.style.top = `${menu.offsetTop - over}px`;
+  menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+};
+
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
@@ -202,7 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Right-click on a service row: Pin/Unpin and Remove. Remove only takes the
   // service out of the sidebar (its provider and extension stay enabled); the
   // picker can add it back.
-  const [rowMenu, setRowMenu] = useState<{ id: string; name: string; x: number; y: number } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ kind: 'screen' | 'service'; id: string; name: string; x: number; y: number } | null>(null);
   useEffect(() => {
     if (!rowMenu) return;
     const close = () => setRowMenu(null);
@@ -222,6 +240,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [rowMenu]);
   const [dragging, setDragging] = useState<string | null>(null);
+  /** One of the sidebar's own rows being dragged; `dragging` is a pinned service. */
+  const [draggedRow, setDraggedRow] = useState<SidebarRow | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const scrollIntervalRef = useRef<number | null>(null);
@@ -234,7 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, []);
 
   const handleNavDragOver = useCallback((e: React.DragEvent) => {
-    if (!dragging || !navRef.current) return;
+    if ((!dragging && !draggedRow) || !navRef.current) return;
     const nav = navRef.current;
     const rect = nav.getBoundingClientRect();
     const mouseY = e.clientY;
@@ -263,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     } else {
       stopAutoScroll();
     }
-  }, [dragging, stopAutoScroll]);
+  }, [dragging, draggedRow, stopAutoScroll]);
 
   useEffect(() => {
     return () => stopAutoScroll();
@@ -337,28 +357,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [activeTab, unavailable]);
 
   const [live] = useLiveBeta();
-  const navItems: NavItem[] = [
-    { id: 'home' as ActiveTab, label: 'Home', icon: Home },
-    { id: 'search' as ActiveTab, label: 'Search', icon: Search },
-    ...(live ? [{ id: 'live' as ActiveTab, label: 'Live TV & radio', icon: Tv, tag: 'Beta' }] : []),
-    { id: 'library' as ActiveTab, label: 'Library', icon: Film },
-    { id: 'history' as ActiveTab, label: 'History', icon: History },
-    { id: 'downloads' as ActiveTab, label: 'Downloads', icon: Download, badge: downloadCount },
+  const allItems: NavItem[] = [
+    { id: 'home', icon: Home },
+    { id: 'search', icon: Search },
+    ...(live ? [{ id: 'live' as SidebarRow, icon: Tv, tag: 'Beta' }] : []),
+    { id: 'library', icon: Film },
+    { id: 'history', icon: History },
+    { id: 'downloads', icon: Download, badge: downloadCount },
     {
-      id: 'extensions' as ActiveTab,
-      label: 'Extensions',
+      id: 'extensions',
       icon: Puzzle,
       // Installs keep going when the viewer leaves the screen, so the one
       // place that is always visible says so.
       activity: extensionJobs.running + extensionJobs.queued,
     },
     {
-      id: 'settings' as ActiveTab,
-      label: 'Settings',
+      id: 'settings',
       icon: Settings,
       warnBadge: missingComponentCount > 0 ? `${missingComponentCount}` : undefined,
     },
   ];
+  /*
+   * The viewer's own order. Drag, the right-click menu or Alt+Shift+Up/Down on
+   * a row; nothing about it is drawn, and a click still only opens the screen.
+   */
+  const [rows, saveRows] = useSidebarRows();
+  const navItems = rows.order
+    .map((id) => allItems.find((item) => item.id === id))
+    .filter((item): item is NavItem => item !== undefined && !rows.hidden.includes(item.id));
+  const shownRows = navItems.map((item) => item.id);
+  const hiddenItems = allItems.filter((item) => rows.hidden.includes(item.id));
+  const stepRow = (id: SidebarRow, by: -1 | 1) => saveRows({ ...rows, order: stepColumn(rows.order, shownRows, id, by) as SidebarRow[] });
+  const [rowTarget, setRowTarget] = useState<SidebarRow | null>(null);
+  const endRowDrag = () => {
+    stopAutoScroll();
+    setDraggedRow(null);
+    setRowTarget(null);
+  };
+  const menuRow = rowMenu?.kind === 'screen' ? (rowMenu.id as SidebarRow) : null;
 
   return (
     <aside
@@ -430,13 +466,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
+          const label = SIDEBAR_LABELS[item.id];
           return (
             <button
               key={item.id}
-              className={isActive ? 'nav-item nav-item--active' : 'nav-item'}
+              className={[
+                'nav-item',
+                isActive ? 'nav-item--active' : '',
+                draggedRow === item.id ? 'nav-item--dragging' : '',
+                draggedRow && rowTarget === item.id ? `nav-item--drop-${dropSide(shownRows, draggedRow, item.id)}` : '',
+              ].filter(Boolean).join(' ')}
               onClick={() => setActiveTab(item.id)}
-              title={isCompact ? item.label : undefined}
-              aria-label={item.tag ? `${item.label}, ${item.tag}` : item.label}
+              onKeyDown={(event) => {
+                if (!event.altKey || !event.shiftKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+                event.preventDefault();
+                event.stopPropagation();
+                stepRow(item.id, event.key === 'ArrowUp' ? -1 : 1);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setRowMenu({ kind: 'screen', id: item.id, name: label, x: event.clientX, y: event.clientY });
+              }}
+              draggable
+              onDragStart={(event) => {
+                event.dataTransfer.setData('application/x-sidebar-row', item.id);
+                event.dataTransfer.effectAllowed = 'move';
+                setDraggedRow(item.id);
+              }}
+              onDragOver={(event) => {
+                if (!draggedRow) return;
+                event.preventDefault();
+                setRowTarget(item.id === draggedRow ? null : item.id);
+              }}
+              onDrop={(event) => {
+                if (!draggedRow) return;
+                event.preventDefault();
+                const side = dropSide(shownRows, draggedRow, item.id);
+                saveRows({ ...rows, order: moveBeside(rows.order, draggedRow, item.id, side) as SidebarRow[] });
+                endRowDrag();
+              }}
+              onDragEnd={endRowDrag}
+              title={isCompact ? label : undefined}
+              aria-label={item.tag ? `${label}, ${item.tag}` : label}
               aria-current={isActive ? 'page' : undefined}
               style={{
                 display: 'flex',
@@ -455,7 +526,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                 <Icon size={18} style={{ color: isActive ? 'var(--accent-light)' : 'inherit', flexShrink: 0 }} />
-                <span className="sidebar-label">{item.label}</span>
+                <span className="sidebar-label">{label}</span>
               </div>
               {item.id === 'search' && hasSearchResults && onClearResults && (
                 <span
@@ -682,7 +753,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onContextMenu={(event) => {
                     if (!onOttPlatformsChanged) return;
                     event.preventDefault();
-                    setRowMenu({ id: platform.id, name: platform.name, x: event.clientX, y: event.clientY });
+                    setRowMenu({ kind: 'service', id: platform.id, name: platform.name, x: event.clientX, y: event.clientY });
                   }}
                   onDragStart={(event) => {
                     event.stopPropagation();
@@ -846,9 +917,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </nav>
 
-      {rowMenu && onOttPlatformsChanged && (
+      {rowMenu && menuRow && (
         <div
           className="ott-side-menu"
+          role="menu"
+          aria-label={rowMenu.name}
+          ref={keepOnScreen}
+          style={{ position: 'fixed', left: rowMenu.x, top: rowMenu.y, zIndex: 10200 }}
+          // Every item is one change, so the click that makes it also closes the menu.
+          onClick={() => setRowMenu(null)}
+        >
+          <button type="button" role="menuitem" disabled={shownRows[0] === menuRow} onClick={() => stepRow(menuRow, -1)}>Move up</button>
+          <button type="button" role="menuitem" disabled={shownRows.at(-1) === menuRow} onClick={() => stepRow(menuRow, 1)}>Move down</button>
+          {canHideRow(menuRow) && (
+            <button type="button" role="menuitem" onClick={() => saveRows(withRowShown(rows, menuRow, false))}>Hide</button>
+          )}
+          {hiddenItems.map((item) => (
+            <button key={item.id} type="button" role="menuitem" onClick={() => saveRows(withRowShown(rows, item.id, true))}>
+              Show {SIDEBAR_LABELS[item.id]}
+            </button>
+          ))}
+          {!isDefaultSidebarRows(rows) && (
+            <button type="button" role="menuitem" onClick={() => saveRows(DEFAULT_SIDEBAR_ROWS)}>Reset the sidebar</button>
+          )}
+        </div>
+      )}
+
+      {rowMenu?.kind === 'service' && onOttPlatformsChanged && (
+        <div
+          className="ott-side-menu"
+          ref={keepOnScreen}
           role="menu"
           style={{ position: 'fixed', left: rowMenu.x, top: rowMenu.y, zIndex: 10200 }}
           onClick={(event) => event.stopPropagation()}

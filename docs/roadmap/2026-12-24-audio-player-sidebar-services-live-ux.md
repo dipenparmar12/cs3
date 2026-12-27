@@ -178,7 +178,7 @@ One commit per task or sub-task. A box is ticked only when its tests pass, `tsc 
 
 ### N. Sidebar
 
-- [ ] **N1. Reorder.** Drag, menu, keys, Reset order; kept after restart and in a backup; a click never moves anything.
+- [x] **N1. Reorder.** (2026-12-27, `utils/sidebarRows.ts`; rows can also be hidden, saved together as `sidebar_rows`.) Drag, menu, keys, Reset order; kept after restart and in a backup; a click never moves anything.
 
 ### S. Streaming services
 

@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `16:36` **test(media)** : the two media suites also look in the development build's folder. They had skipped themselves on this PC and counted as passed; both now run and pass.
+- `16:36` **feat(sidebar)** : drag a row to move it, right-click to move, hide or reset, or Alt+Shift+Up/Down; also in Settings → Appearance. Kept per profile and in a backup. [#103](./issues/2026-12-24-103-audio-player-sidebar-services-live-ux.md)
 - `16:31` **fix(downloads)** : a downloaded episode plays under its series' name and its own episode title.
 - `16:31` **feat(player)** : intro, recap and credits times can be looked up in SkipDB, IntroDB and TheIntroDB when the file does not name them; off until turned on in Settings → Player, never in Incognito. Two must agree before anything is skipped by itself. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
 - `16:07` **feat(player)** : chapters in the file are marked on the timeline, and a Skip button (I) shows for a recap, intro, credits or preview it names; Settings → Player can skip them by itself. Nothing is looked up online. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
