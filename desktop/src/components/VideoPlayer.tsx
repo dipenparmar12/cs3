@@ -12,6 +12,8 @@ import { NativeEngineStage, trackLabel } from './player/NativeEngineStage';
 import { useMpvOverlay } from './player/useMpvOverlay';
 import { NEXT_AFTER_SECONDS, useSkipSegment } from './player/useSkipSegment';
 import { useSourceUse } from './player/useSourceUse';
+import { useSegmentMarks } from './player/useSegmentMarks';
+import { SkipTimesPanel } from './player/SkipTimesPanel';
 import { chapterAt, DEFAULT_SKIP_MODE, SEGMENT_NAMES, segmentAt, type SkipMode } from '../utils/mediaSegments';
 import { PlaybackPrivacyOverlay } from './player/PlaybackPrivacyOverlay';
 import { mediaSessionRecord } from './player/playbackPrivacy';
@@ -650,13 +652,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, [mismatchWarning]);
   const [subtitlePanelOpen, setSubtitlePanelOpen] = useState(false);
   const [downloadPanelOpen, setDownloadPanelOpen] = useState(false);
+  const [skipTimesOpen, setSkipTimesOpen] = useState(false);
 
   const openSidePanel = useCallback(
-    (target: 'episodes' | 'sources' | 'subtitles' | 'downloads', toggle = false) => {
+    (target: 'episodes' | 'sources' | 'subtitles' | 'downloads' | 'skip-times', toggle = false) => {
       setPanelOpen((prev) => (target === 'episodes' ? (toggle ? !prev : true) : false));
       setSourcePanelOpen((prev) => (target === 'sources' ? (toggle ? !prev : true) : false));
       setSubtitlePanelOpen((prev) => (target === 'subtitles' ? (toggle ? !prev : true) : false));
       setDownloadPanelOpen((prev) => (target === 'downloads' ? (toggle ? !prev : true) : false));
+      setSkipTimesOpen(target === 'skip-times');
     },
     []
   );
@@ -668,6 +672,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     setSourcePanelOpen(false);
     setSubtitlePanelOpen(false);
     setDownloadPanelOpen(false);
+    setSkipTimesOpen(false);
   }, [mini]);
 
   // `s` and `o` in mpv's own window ask for the subtitle search and the sources, which live here.
@@ -3645,6 +3650,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     sourcePanelOpen ||
     subtitlePanelOpen ||
     downloadPanelOpen ||
+    skipTimesOpen ||
     !isPlaying ||
     Boolean(error) ||
     isHoveringControls ||
@@ -3727,7 +3733,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, []);
 
   const handleSurfaceClick = useCallback((_e: React.MouseEvent) => {
-    if (panelOpen || sourcePanelOpen || subtitlePanelOpen || downloadPanelOpen) {
+    if (panelOpen || sourcePanelOpen || subtitlePanelOpen || downloadPanelOpen || skipTimesOpen) {
+      setSkipTimesOpen(false);
       setPanelOpen(false);
       setSourcePanelOpen(false);
       setSubtitlePanelOpen(false);
@@ -3747,7 +3754,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       togglePlay();
       revealControls();
     }, 220);
-  }, [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, playerElement, togglePlay, revealControls]);
+  }, [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, skipTimesOpen, playerElement, togglePlay, revealControls]);
 
   const handleSurfaceDoubleClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -3935,26 +3942,32 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     (isNativeEngine && nativeSnapshot?.url === prepared?.playbackUrl ? nativeSnapshot?.chapters : undefined) ??
     capability?.metadata?.chapters ??
     NO_CHAPTERS;
+  // A file opened from disk has only its name.
+  const isEpisode = Boolean(currentEpisode || episodeTitle) || progress?.episode !== undefined || /\bS\d{1,2}E\d{1,3}\b/i.test(title);
+  // Asked only once it plays, so that it never makes a start slower.
+  const skipWork =
+    hasStartedPlayback && !live
+      ? {
+          imdbId: subtitleContext?.imdbId,
+          title,
+          year: progress?.year,
+          season: subtitleContext?.season ?? progress?.season,
+          episode: subtitleContext?.episode ?? progress?.episode,
+          downloadId: infoHash?.startsWith('download:') ? infoHash.slice('download:'.length) : undefined,
+        }
+      : null;
+  const [segmentMarks, markSegment] = useSegmentMarks(
+    skipWork && duration > 0 && skipMode !== 'off' ? { ...skipWork, isEpisode, durationSeconds: Math.round(duration) } : null
+  );
   const { offer: skipOffer, segments, nextIn } = useSkipSegment({
     chapters,
+    marks: segmentMarks,
     duration: live ? 0 : duration,
     time: currentTime,
-    // A file opened from disk has only its name.
-    isEpisode: Boolean(currentEpisode || episodeTitle) || progress?.episode !== undefined || /\bS\d{1,2}E\d{1,3}\b/i.test(title),
+    isEpisode,
     mode: skipMode,
     streamUrl,
-    // Asked only once it plays, so that it never makes a start slower.
-    work:
-      hasStartedPlayback && !live
-        ? {
-            imdbId: subtitleContext?.imdbId,
-            title,
-            year: progress?.year,
-            season: subtitleContext?.season ?? progress?.season,
-            episode: subtitleContext?.episode ?? progress?.episode,
-            downloadId: infoHash?.startsWith('download:') ? infoHash.slice('download:'.length) : undefined,
-          }
-        : null,
+    work: skipWork,
     seekTo,
     playNext: nextEpisode && onSelectEpisode && !upNextDismissed ? () => onSelectEpisode(nextEpisode) : undefined,
   });
@@ -5389,10 +5402,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     sourcePanelOpen,
     subtitlePanelOpen,
     downloadPanelOpen,
+    skipTimesOpen,
     setPanelOpen,
     setSourcePanelOpen,
     setSubtitlePanelOpen,
     setDownloadPanelOpen,
+    setSkipTimesOpen,
     openSidePanel,
     volume,
     setVolume,
@@ -5434,10 +5449,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     sourcePanelOpen,
     subtitlePanelOpen,
     downloadPanelOpen,
+    skipTimesOpen,
     setPanelOpen,
     setSourcePanelOpen,
     setSubtitlePanelOpen,
     setDownloadPanelOpen,
+    setSkipTimesOpen,
     openSidePanel,
     volume,
     setVolume,
@@ -5719,7 +5736,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           } else if (state.showMini) {
             e.preventDefault();
             state.onExpand?.();
-          } else if (state.panelOpen || state.sourcePanelOpen || state.subtitlePanelOpen || state.downloadPanelOpen) {
+          } else if (state.panelOpen || state.sourcePanelOpen || state.subtitlePanelOpen || state.downloadPanelOpen || state.skipTimesOpen) {
+            state.setSkipTimesOpen(false);
             state.setPanelOpen(false);
             state.setSourcePanelOpen(false);
             state.setSubtitlePanelOpen(false);
@@ -5754,7 +5772,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const player = playerElement();
       const focused = player?.ownerDocument.activeElement;
       if (focused !== player && !focused?.closest('.player-panel, [data-popover]')) player?.focus({ preventScroll: true });
-      if (!panelOpen && !sourcePanelOpen && !subtitlePanelOpen && !downloadPanelOpen) return;
+      if (!panelOpen && !sourcePanelOpen && !subtitlePanelOpen && !downloadPanelOpen && !skipTimesOpen) return;
       const target = e.target as HTMLElement;
       // If the click is inside a .player-panel element, leave it open. A menu
       // opened from a panel is drawn in the body (`ui/PopoverPortal`), outside
@@ -5763,12 +5781,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       if (target.closest('.player-panel, [data-popover]')) return;
       // Also ignore clicks on the toolbar buttons that toggle the panels.
       if (target.closest('[data-panel-toggle]')) return;
+      setSkipTimesOpen(false);
       setPanelOpen(false);
       setSourcePanelOpen(false);
       setSubtitlePanelOpen(false);
       setDownloadPanelOpen(false);
     },
-    [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, playerElement, revealControls]
+    [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, skipTimesOpen, playerElement, revealControls]
   );
 
   const miniFrame = useMiniFrame(showMini);
@@ -7215,6 +7234,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         canDragOnVideo={!isNativeEngine}
       />
 
+      <SkipTimesPanel
+        open={!mini && skipTimesOpen && skipWork !== null}
+        segments={segments}
+        marks={segmentMarks}
+        time={currentTime}
+        duration={duration}
+        isEpisode={isEpisode}
+        onMark={markSegment}
+        onSeek={seekTo}
+        onClose={() => setSkipTimesOpen(false)}
+      />
+
       <PlayerDownloadPanel
         open={!mini && downloadPanelOpen}
         tasks={downloadQueue}
@@ -7934,6 +7965,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             allSources={sourceSession?.sources}
             download={currentDownload ?? null}
             onOpenChange={onMenuOpenChange}
+            onSkipTimes={skipWork && skipMode !== 'off' ? () => openSidePanel('skip-times') : undefined}
             externalPlayers={isProtectedStream ? [] : isNativeEngine ? externalPlayers.filter(player => player.id !== 'mpv') : externalPlayers}
             onOpenExternal={(playerId) => void handleOpenExternalPlayer(playerId)}
             controlToggles={{

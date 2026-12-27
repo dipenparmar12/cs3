@@ -15,6 +15,19 @@ tags: [WIP, enhancement, prd, player]
 - **Priority:** P2
 - **Tags:** `WIP` `enhancement` `prd` `player`
 
+## Update 2026-12-27 (5): times set by hand
+
+Built: **Options → Skip times…** in the player. One row each for recap, intro, credits and preview, with the times the app has. Move the video to the place, then "Starts here" or "Ends here"; the bin says there is none in this video; the round arrow takes a change back. The Skip button and the marks on the timeline follow at once.
+
+- What the viewer sets stands before the file's chapters, the databases and the sound (`src/utils/segmentMarks.ts`), and counts as trusted when skipping by itself is on.
+- Kept per profile for that episode at that length, without its title (`electron/media/segmentMarkStore.ts`); part of a backup. In Incognito it lasts until the video closes.
+
+Checked: tests; in the built app with a made-up episode: a recap marked and skipped, credits marked and taken back, both kept after closing and opening the episode again.
+
+Decided: times set here are **not sent** to the databases. Each wants an account or key of its own for that, and a wrong time would reach everybody.
+
+Left: sharing times, if the owner wants it and opens such an account. Not tried with real episodes.
+
 ## Update 2026-12-27 (4): by sound, and in the separate window
 
 Built:

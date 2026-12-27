@@ -13,6 +13,7 @@ import {
   MonitorPlay,
   MoreHorizontal,
   PlayCircle,
+  SkipForward,
   Tv,
 } from 'lucide-react';
 import type { SourceCapabilityModel } from '../../types/media';
@@ -74,6 +75,8 @@ interface PlayerCopyMenuProps {
    * film carried on underneath VLC with both soundtracks playing.
    */
   onOpenExternal?: (playerId: string) => void;
+  /** Opens the panel for setting skip times by hand; absent where there is nothing to skip. */
+  onSkipTimes?: () => void;
   /** Toggleable player toolbar controls managed directly from the Options menu. */
   controlToggles?: {
     showSpeed: boolean;
@@ -163,6 +166,7 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
   onOpenChange,
   externalPlayers = [],
   onOpenExternal,
+  onSkipTimes,
   controlToggles,
 }) => {
   const isDeveloper = useIsDeveloper();
@@ -393,6 +397,9 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
       keepOpen: true,
       onSelect: item.toggle,
     })),
+    ...(onSkipTimes
+      ? [{ heading: 'This video', label: 'Skip times…', description: 'Mark the intro or credits, or correct them', leading: <SkipForward size={15} />, onSelect: onSkipTimes }]
+      : []),
     ...externalApps.map((p, i) => {
       const meta = playerAppMeta(p);
       return {

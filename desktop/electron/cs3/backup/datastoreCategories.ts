@@ -193,7 +193,7 @@ export const DATASTORE_CATEGORIES: DatastoreCategory[] = [
     label: 'Playback preferences',
     description: 'Player volume, speed, languages, subtitles, controls and which player is used.',
     group: 'settings',
-    keys: ['native_engine_policy', 'playback_speed_enabled_key', 'default_aspect_ratio', 'default_playback_speed'],
+    keys: ['native_engine_policy', 'segment_marks', 'playback_speed_enabled_key', 'default_aspect_ratio', 'default_playback_speed'],
     prefixes: ['player_'],
   },
   {
@@ -359,6 +359,7 @@ const KEY_LABELS: Record<string, string> = {
   cs3_content_regions: 'Regions',
   cs3_content_regions_cross: 'Search other regions',
   player_preferences: 'Player preferences',
+  segment_marks: 'Skip times you set',
   native_engine_policy: 'Native player',
   player_native_own_window: 'Where the high-performance player opens',
   download_confirm_behavior: 'Ask before downloading',

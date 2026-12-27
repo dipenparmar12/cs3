@@ -6744,6 +6744,18 @@
   gap: 0.4rem;
 }
 
+/* Skip times, set by hand */
+.skip-times p { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+.skip-times ul { margin: 0; padding: 0; list-style: none; }
+.skip-times__now strong { color: var(--text-main); font-variant-numeric: tabular-nums; }
+.skip-times__row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.7rem 0; border-top: 1px solid var(--border-subtle); }
+.skip-times__name { display: grid; gap: 0.15rem; min-width: 0; font-size: 0.88rem; }
+.skip-times__name span { font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.skip-times__name em { margin-left: 0.45rem; font-style: normal; color: var(--accent-light); }
+.skip-times__time { padding: 0; border: 0; background: none; color: var(--text-main); font: inherit; cursor: pointer; }
+.skip-times__time:hover { text-decoration: underline; }
+.skip-times__actions { display: flex; flex-shrink: 0; gap: 0.35rem; }
+
 /* Player Download Panel */
 .player-download-panel {
   z-index: 36;

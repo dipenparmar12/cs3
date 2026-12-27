@@ -250,6 +250,7 @@ import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
 import { DownloadIntros, readSound } from './media/downloadIntros.ts';
 import { SegmentLookup } from './media/segmentLookup.ts';
+import { SegmentMarkStore } from './media/segmentMarkStore.ts';
 import type { LiveKind, LiveQuery } from '../src/types/live';
 import { isStreamAddress } from './media/networkStream.ts';
 import { refusedLink, unansweredSource } from './media/responseEvidence.ts';
@@ -6866,6 +6867,13 @@ const downloadIntros = new DownloadIntros(
     return ffmpeg ? readSound(ffmpeg) : null;
   }
 );
+
+const segmentMarks = new SegmentMarkStore(datastore);
+ipcMain.handle('media:getSegmentMarks', async (_, query: SegmentQuery) => ({ ok: true, marks: segmentMarks.get(query) }));
+ipcMain.handle('media:setSegmentMarks', async (_, query: SegmentQuery, marks: unknown) => {
+  if (!privacyMode.isActive()) segmentMarks.set(query, marks);
+  return { ok: true };
+});
 
 ipcMain.handle('media:findSegments', async (_, query: SegmentQuery) => {
   const stored = sanitizePlayerPreferences(datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, true));

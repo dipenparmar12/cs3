@@ -61,6 +61,7 @@ export interface SourceProfileSnapshot {
 import type { NativeProviderSummary } from './cs3/nativeProviderRegistry';
 import type { DownloadRequestResult, DownloadTask, DownloadTidyPlan, DownloadTidyResult } from '../src/types/download';
 import type { Segment, SegmentQuery } from '../src/utils/mediaSegments';
+import type { SegmentMarks } from '../src/utils/segmentMarks';
 import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset';
 import type {
   BackupAnalysis,
@@ -1252,6 +1253,10 @@ export interface CloudStreamElectronAPI {
   }) => Promise<Envelope>;
   /** Intro, recap and credits times for this copy; empty unless the viewer allowed the lookup. */
   findSegments: (query: SegmentQuery) => Promise<Envelope & { segments: Segment[] }>;
+  /** Skip times the viewer set by hand for this video. */
+  getSegmentMarks: (query: SegmentQuery) => Promise<Envelope & { marks: SegmentMarks }>;
+  /** Not kept in Incognito. */
+  setSegmentMarks: (query: SegmentQuery, marks: SegmentMarks) => Promise<Envelope>;
   onPlayerPreferencesChanged: (
     callback: (preferences: StoredPlayerPreferences) => void
   ) => () => void;
@@ -2685,6 +2690,8 @@ const api: CloudStreamElectronAPI = {
   removeDownload: (id, deleteFile) => ipcRenderer.invoke('download:remove', id, deleteFile),
   getPlayerPreferences: () => ipcRenderer.invoke('player:getPreferences'),
   findSegments: (query) => ipcRenderer.invoke('media:findSegments', query),
+  getSegmentMarks: (query) => ipcRenderer.invoke('media:getSegmentMarks', query),
+  setSegmentMarks: (query, marks) => ipcRenderer.invoke('media:setSegmentMarks', query, marks),
   setPlayerPreferences: (patch) => ipcRenderer.invoke('player:setPreferences', patch),
   onPlayerPreferencesChanged: (callback) => subscribe('player:preferencesChanged', callback),
   openFloatingPlayer: (payload) => ipcRenderer.invoke('floating:open', payload),

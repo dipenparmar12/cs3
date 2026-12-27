@@ -11,6 +11,7 @@ import {
   type SegmentQuery,
   type SkipMode,
 } from '../../utils/mediaSegments';
+import { withMarks, type SegmentMarks } from '../../utils/segmentMarks';
 
 const SKIP_LABEL: Record<SegmentKind, string> = {
   recap: 'Skip recap',
@@ -30,6 +31,7 @@ const UNDO_MS = 8000;
 /** Skipping by itself, this much of the last credits plays before the next episode. */
 export const NEXT_AFTER_SECONDS = 10;
 const NONE: readonly Segment[] = [];
+const NO_MARKS: SegmentMarks = {};
 
 export interface SkipOffer {
   label: string;
@@ -62,6 +64,8 @@ export function useSkipSegment(options: {
   chapters: readonly MediaChapter[];
   /** Already worked out by the main window: used instead of the chapters. */
   known?: readonly Segment[];
+  /** Set by the viewer for this video; they stand before everything else. */
+  marks?: SegmentMarks;
   duration: number;
   time: number;
   isEpisode: boolean;
@@ -73,7 +77,7 @@ export function useSkipSegment(options: {
   /** Absent when there is no next episode, or the viewer has waved it away. */
   playNext?: () => void;
 }): { offer: SkipOffer | null; segments: readonly Segment[]; nextIn: number | null } {
-  const { chapters, known, duration, time, isEpisode, mode, streamUrl, work, seekTo, playNext } = options;
+  const { chapters, known, marks = NO_MARKS, duration, time, isEpisode, mode, streamUrl, work, seekTo, playNext } = options;
   const own = useMemo(
     () => (mode === 'off' ? [] : (known ?? segmentsFrom(chapters, duration, isEpisode))),
     [chapters, known, duration, isEpisode, mode]
@@ -84,7 +88,10 @@ export function useSkipSegment(options: {
     work && mode !== 'off' && duration > 0 && !complete ? { ...work, isEpisode, durationSeconds: Math.round(duration) } : null,
     streamUrl
   );
-  const segments = useMemo(() => withLookedUp(own, lookedUp), [own, lookedUp]);
+  const segments = useMemo(
+    () => (mode === 'off' ? NONE : withMarks(withLookedUp(own, lookedUp), marks, duration)),
+    [own, lookedUp, marks, duration, mode]
+  );
   const segment = segmentAt(segments, time);
 
   const [undo, setUndo] = useState<{ kind: SegmentKind; from: number } | null>(null);
