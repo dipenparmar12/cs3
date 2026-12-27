@@ -1,5 +1,7 @@
 # Community source ratings: owner setup
 
+**Done on 2026-12-27** for this repository: the project runs and both variables are set. The steps stay here for a new project or an update of the schema.
+
 The app side is built (issue #38, `desktop/electron/cs3/community/`). Without the two values below a build keeps every rating on the viewer's computer, and the Settings switches say so. About ten minutes, once.
 
 ## 1. Create the Supabase project
@@ -10,7 +12,7 @@ The app side is built (issue #38, `desktop/electron/cs3/community/`). Without th
 ## 2. Create the tables and functions
 
 1. Dashboard → **SQL Editor** → New query.
-2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql) → **Run**. It is safe to run again after an update.
+2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql) → **Run**. It is safe to run again after an update. Supabase warns about "destructive operations": the script replaces its own view, no table.
 3. Dashboard → **Database → Extensions**: make sure `pg_cron` is on (the script tries to enable it). If you had to switch it on by hand, run `schema.sql` once more so it schedules the daily refresh.
 
 Check: **Table Editor** → schema `community` shows `daily` and `batches` (empty).

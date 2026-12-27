@@ -3,8 +3,8 @@ issue: 38
 url: https://github.com/dipenparmar12/cs3/issues/38
 created: 2026-12-12
 github_state: open
-status: WIP
-tags: [WIP, enhancement, prd]
+status: completed
+tags: [completed, enhancement, prd]
 ---
 
 # #38 Application Analytics, Community Feedback, and Provider Quality Ranking
@@ -12,7 +12,16 @@ tags: [WIP, enhancement, prd]
 - **Issue:** [#38](https://github.com/dipenparmar12/cs3/issues/38)
 - **GitHub state:** open
 - **Created:** 2026-12-12
-- **Tags:** `WIP` `enhancement` `prd`
+- **Tags:** `completed` `enhancement` `prd`
+
+## Update 2026-12-27 (2): the ratings service runs
+
+The owner's Supabase project is set up with `tools/community/supabase/schema.sql`, and the builds have its address and public key (repository variables `CS3_COMMUNITY_URL` and `CS3_COMMUNITY_KEY`).
+
+- The tables now have row-level security as well, without any policy: a second lock behind the hidden schema.
+- Checked on the live project: the public key can call the two functions and read no table; both daily jobs are active. A made-up rating sent by the app's own code was accepted, not counted twice when sent again, refused when malformed, and came back in the ratings. A build with the settings downloads the ratings.
+
+The next build made by GitHub is the first to carry it; sharing stays off until a viewer turns it on. A free project pauses after a week without a call, so a build should go out within the week, or the project be resumed in the dashboard.
 
 ## Update 2026-12-27: decided, and the player reports
 

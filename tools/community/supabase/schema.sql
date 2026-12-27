@@ -47,6 +47,11 @@ create table if not exists community.daily (
 );
 create index if not exists daily_provider on community.daily (provider, extension, day);
 
+-- A second lock: no policy, so no API role gets a row even if this schema were
+-- ever exposed. The two functions run as the owner, whom this does not stop.
+alter table community.batches enable row level security;
+alter table community.daily enable row level security;
+
 -- Wilson score lower bound (95%): the issue's "9 of 10 must not outrank 9,000 of 10,000".
 create or replace function community.wilson(positive numeric, total numeric)
 returns numeric language sql immutable as $$

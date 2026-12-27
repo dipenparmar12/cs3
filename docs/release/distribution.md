@@ -152,7 +152,7 @@ Settings that only the owner can change, and what each must be:
 |---|---|---|
 | Settings → Actions → General → Actions permissions | Allow all actions, or allow `softprops/action-gh-release`, `signpath/*` and the `actions/*` ones | The release uses them |
 | Settings → Actions → General → Workflow permissions | Either choice works | Each job asks for what it needs; only the publish job gets `contents: write` |
-| Settings → Secrets and variables → Actions | `CS3_SENTRY_DSN`, `CS3_ANALYTICS_URL` (variables); `SENTRY_AUTH_TOKEN` (secret); signing ones when ready | Above |
+| Settings → Secrets and variables → Actions | `CS3_SENTRY_DSN`, `CS3_ANALYTICS_URL`, `CS3_COMMUNITY_URL`, `CS3_COMMUNITY_KEY` (variables); `SENTRY_AUTH_TOKEN` (secret); signing ones when ready | Above |
 | Settings → General → Releases | Leave *immutable releases* off unless a release never needs re-uploading | The publish job drafts, uploads, then publishes |
 
 **Do not push to `master` while a release or beta run is building.** `GITHUB_TOKEN` may create a tag only at a branch head. A tag push no longer names its commit when creating the release, so it is safe (fixed after v1.0.0 and v1.0.1 both failed publishing with `403 Resource not accessible by integration` on 2026-12-12, each because `master` had moved on during its build). A beta run still names its commit, because its tag does not exist yet: pushing to `master` during a beta build fails it the same way. Re-run it, or wait for it to finish before pushing.
