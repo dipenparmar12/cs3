@@ -970,6 +970,12 @@ export class PluginManager {
   private readonly defaultOffAllowed: DefaultOffAllowance;
 
   private providers = new Map<string, ExtensionProvider>();
+
+  /** The site a provider reads, as it names it itself. */
+  public siteOfProvider(name: string): string | undefined {
+    return this.providers.get(name)?.mainUrl;
+  }
+
   /** Names an extension tried to register that another extension already held. */
   private providerNameClashes = new Map<string, string[]>();
 

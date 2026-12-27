@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { SiteState } from './cs3/siteWindow';
 import type { LiveAdded, LiveKind, LivePage, LiveQuery } from '../src/types/live';
 import type { AspectRatioMode } from '../src/types/player';
 import type { LogLevel } from './logging/logger';
@@ -1796,6 +1797,10 @@ export interface CloudStreamElectronAPI {
    */
   /** Channels or stations for the Live TV screen. */
   addLive: (address?: string) => Promise<{ ok: boolean; error?: string; added?: LiveAdded }>;
+  /** A source's own site: what is kept from a visit, a window on it (answers when it closes), and forgetting it. */
+  getSiteState: (provider: string) => Promise<{ ok: boolean; error?: string; state?: SiteState | null }>;
+  openSite: (provider: string) => Promise<{ ok: boolean; error?: string; state?: SiteState | null }>;
+  forgetSite: (provider: string) => Promise<{ ok: boolean; error?: string; state?: SiteState | null }>;
   getLiveChannels: (query: LiveQuery) => Promise<{ ok: boolean; error?: string; page?: LivePage }>;
   listNativeProviders: () => Promise<{
     ok: boolean;
@@ -2868,6 +2873,9 @@ const api: CloudStreamElectronAPI = {
     ipcRenderer.invoke('extension:uninstallPlugin', internalName),
   getInstalledRepositories: () => ipcRenderer.invoke('extension:getInstalledRepositories'),
   addLive: (address?: string) => ipcRenderer.invoke('live:add', address),
+  getSiteState: (provider) => ipcRenderer.invoke('site:state', provider),
+  openSite: (provider) => ipcRenderer.invoke('site:open', provider),
+  forgetSite: (provider) => ipcRenderer.invoke('site:forget', provider),
   getLiveChannels: (query: LiveQuery) => ipcRenderer.invoke('live:channels', query),
   listNativeProviders: () => ipcRenderer.invoke('natives:list'),
   setNativeProviderEnabled: (id: string, enabled: boolean) =>

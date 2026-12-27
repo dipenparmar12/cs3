@@ -27,7 +27,7 @@
  * per browser, and a clearance earned on one resolve is what makes the next
  * twenty cheap; a partition per resolve would re-solve the challenge every time.
  */
-import { BrowserWindow, session, type Session, type OnBeforeSendHeadersListenerDetails } from 'electron';
+import { BrowserWindow, session, type CookiesSetDetails, type Session, type OnBeforeSendHeadersListenerDetails } from 'electron';
 import { scopedLogger } from '../logging/logger';
 import {
   classifyRequest,
@@ -136,6 +136,8 @@ function toObserved(details: OnBeforeSendHeadersListenerDetails): ObservedReques
 
 export class WebViewHost {
   private ses: Session | null = null;
+  /** Whether a host's certificate must be valid; set by the app. */
+  public strictFor: (host: string) => Promise<boolean> = async () => false;
   private handlersInstalled = false;
   /** Keyed by `webContents.id`, which is what the webRequest details carry. */
   private readonly active = new Map<number, Resolution>();
@@ -165,8 +167,14 @@ export class WebViewHost {
      * the stream it discovers is fetched afterwards through the ordinary path,
      * with ordinary verification. Widening this to the app's default session
      * would be a different and much worse decision.
+     *
+     * The exception is a site the viewer has visited in `siteWindow.ts`: its
+     * cookies are here then, perhaps a signed-in session, so Chromium's own
+     * verdict (-3) stands.
      */
-    ses.setCertificateVerifyProc((_request, callback) => callback(0));
+    ses.setCertificateVerifyProc(({ hostname }, callback) => {
+      void this.strictFor(hostname).then((strict) => callback(strict ? -3 : 0), () => callback(-3));
+    });
 
     // One agent for every window and every replay, and one a real Chrome would
     // send — see `browserUserAgent`. A clearance is bound to the agent that
@@ -538,6 +546,11 @@ export class WebViewHost {
   public async jarCookies(url: string): Promise<JarCookie[]> {
     const jar = await this.ensureSession().cookies.get({ url });
     return jar.map(({ name, value, expirationDate }) => ({ name, value, expirationDate }));
+  }
+
+  /** A cookie the viewer's own visit earned (`siteWindow.ts`). */
+  public async takeCookie(cookie: CookiesSetDetails): Promise<void> {
+    await this.ensureSession().cookies.set(cookie);
   }
 
   public async removeCookie(url: string, name: string): Promise<void> {

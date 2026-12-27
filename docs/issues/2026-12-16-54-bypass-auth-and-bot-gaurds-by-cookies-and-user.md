@@ -14,6 +14,20 @@ tags: [WIP, enhancement, provider, security]
 - **Created:** 2026-12-16
 - **Tags:** `WIP` `enhancement` `provider` `security`
 
+## Update 2026-12-27: a page the viewer can see
+
+**Built**
+- Extensions, a provider's details, **Its site**: opens the source's own site in a window. What the visit earns (a passed check, a sign-in) is used after the window closes and kept until **Forget this visit**.
+- The window has its own session with normal certificate checks, because the hidden browser accepts any certificate. Only the cookies of that one site are handed over, and from then on the hidden browser wants a valid certificate for it too.
+- Not offered in Incognito, since a visit is kept on disk.
+
+**Checked** in a real browser window against a made-up local site: the cookie arrives, an invalid certificate is refused, forgetting removes it from both. Tests in `siteWindow.test.mts`. Not tried with a real source or a real Cloudflare check.
+
+**Left**
+- A source that sends plain requests to a site with only a login wall does not send the sign-in; the cookies are asked for at a Cloudflare check, or when the source opens a page. That needs a change in the Java part (`CloudflareKiller.kt`), which could not be built on this PC.
+- The button is in the provider's details only, not beside a failed search.
+- An extension can read the session of a site it reads. Whether each extension should be allowed separately is the owner's decision.
+
 ## Update 2026-12-22: checked against the code
 
 In the code: a site's check is passed once in a hidden page and its clearance kept (`cs3/clearance.ts`).

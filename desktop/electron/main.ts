@@ -244,6 +244,7 @@ import { PageSnapshotStore, type PageSnapshotInput } from './cs3/pageSnapshot.ts
 import { WebViewHost, PARTITION as WEBVIEW_PARTITION, type WebViewResolveRequest } from './cs3/webViewHost';
 import { CLEARANCE_COOKIE, ClearanceService } from './cs3/clearance.ts';
 import { relayInSession } from './cs3/clearanceRelay.ts';
+import { SITE_PARTITION, SiteWindows, type SiteState } from './cs3/siteWindow.ts';
 import { DiscoveryService } from './cs3/discovery';
 import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
@@ -650,6 +651,40 @@ const clearance = new ClearanceService({
     return { ok: answer.ok, error: answer.error };
   },
   userAgent: () => webViewHost.userAgent(),
+});
+const siteWindows = new SiteWindows({
+  session: () => session.fromPartition(SITE_PARTITION),
+  open: (ses, title) =>
+    new BrowserWindow({
+      title,
+      width: 1100,
+      height: 800,
+      autoHideMenuBar: true,
+      parent: mainWindow ?? undefined,
+      webPreferences: { session: ses, nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
+    }),
+  give: (cookie) => webViewHost.takeCookie(cookie),
+  take: (url, name) => webViewHost.removeCookie(url, name),
+  forgive: (host) => clearance.forgive(host),
+});
+webViewHost.strictFor = (host) => siteWindows.keeps(host);
+
+/** The renderer names a provider, never an address: only a source's own site can be opened this way. */
+async function onSite(provider: unknown, act: (url: string) => Promise<SiteState | null> | null) {
+  const url = pluginManager.siteOfProvider(String(provider));
+  if (!url) return { ok: false, error: 'This source has not said which site it reads.' };
+  try {
+    return { ok: true, state: await act(url) };
+  } catch (error) {
+    return { ok: false, error: describeError(error) };
+  }
+}
+ipcMain.handle('site:state', (_event, provider: string) => onSite(provider, (url) => siteWindows.state(url)));
+ipcMain.handle('site:forget', (_event, provider: string) => onSite(provider, (url) => siteWindows.forget(url)));
+ipcMain.handle('site:open', (_event, provider: string) => {
+  // What a visit leaves behind is kept on disk, which Incognito promises not to do.
+  if (privacyMode.isActive()) return { ok: false, error: 'Leave Incognito first: a visit keeps the site’s cookies.' };
+  return onSite(provider, (url) => siteWindows.visit(url));
 });
 pluginManager.getSidecar().setHostCallHandler(async (method, params, call) => {
   if (method === 'webview.resolve') {

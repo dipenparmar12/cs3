@@ -32,6 +32,7 @@ import type { ExtensionJob } from './useExtensionJobs';
 import type { ProviderTreeExtension, SitePlugin } from '../../types/plugin';
 import { languageLabel, tagLabel } from './extensionFacets';
 import { categoryIcon, contentIcon, languageIcon } from './facetIcons';
+import { SiteSection } from './SiteSection';
 import { ViewerRatingBadge, ViewerRatingSection } from './viewerRating';
 import { useViewerStandings } from '../feedback/viewerStandings';
 
@@ -588,6 +589,7 @@ export const EntityInspector: React.FC<{
           </p>
         ) : null}
 
+        <SiteSection provider={provider.name} />
         <ViewerRatingSection provider={provider.name} />
 
         {extension.providers.length > 1 ? (
