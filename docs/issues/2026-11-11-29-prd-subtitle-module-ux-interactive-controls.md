@@ -3,8 +3,8 @@ issue: 29
 url: https://github.com/dipenparmar12/cs3/issues/29
 created: 2026-11-11
 github_state: open
-status: WIP
-tags: [WIP, enhancement, prd]
+status: completed
+tags: [completed, enhancement, prd]
 ---
 
 # #29 PRD: Subtitle Module UX & Interactive Controls Redesign
@@ -12,7 +12,13 @@ tags: [WIP, enhancement, prd]
 - **Issue:** [#29](https://github.com/dipenparmar12/cs3/issues/29)
 - **GitHub state:** open
 - **Created:** 2026-11-11
-- **Tags:** `WIP` `enhancement` `prd`
+- **Tags:** `completed` `enhancement` `prd`
+
+## Update 2026-12-27: position and preview checked
+
+Tried in the built app: a line can be picked up and put anywhere, Escape puts it back, the place is saved, and the panel has Tracks, Sync, Position and Appearance with a live preview.
+
+Left: nothing known for the built-in player. Dragging over mpv's own picture was not tried. Open for the owner's review.
 
 ## Update 2026-12-22: checked against the code
 

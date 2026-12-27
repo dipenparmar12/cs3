@@ -13,6 +13,7 @@ import type { DownloadRequestResult, DownloadTask } from '../types/download';
 import { DownloadState } from '../types/download';
 import { ActionChoice, type Choice } from './downloads/ActionChoice';
 import { BatchPanel } from './downloads/BatchPanel';
+import { drawnRows, ROWS } from './downloads/drawnRows';
 import {
   CheckSquare,
   Play,
@@ -769,6 +770,18 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
    * screen, in the order on screen. Remove goes through `requestDelete`, so a
    * batch gets the same choice as one row.
    */
+  const [drawLimit, setDrawLimit] = useState(ROWS);
+  useEffect(() => setDrawLimit(ROWS), [activeFilter, searchQuery, sortMode]);
+  const drawn = drawnRows(groups, (key) => Boolean(collapsedGroups[key]), drawLimit);
+  const drawnEnd = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = drawnEnd.current;
+    if (drawn.all || !node) return;
+    const observer = new IntersectionObserver((seen) => seen.some((entry) => entry.isIntersecting) && setDrawLimit((n) => n + ROWS), { rootMargin: '1200px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [drawn.all, drawLimit]);
+
   const taskIds = useMemo(() => groups.flatMap((g) => g.tasks.map((t) => t.id)), [groups]);
   const selection = useListSelection(taskIds);
   const selectedTasks = useMemo(
@@ -1063,7 +1076,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {groups.map((group) => {
+          {groups.filter((group) => drawn.rows.has(group.key)).map((group) => {
             // Render Series/Season Collapsible Container
             if (group.isBatch && group.tasks.length > 1) {
               const isCollapsed = Boolean(collapsedGroups[group.key]);
@@ -1327,7 +1340,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                   {/* Expandable Individual Episode Items */}
                   {!isCollapsed && (
                     <div className="download-group-body">
-                      {group.tasks.map((task) => (
+                      {group.tasks.slice(0, drawn.rows.get(group.key)).map((task) => (
                         <SingleTaskRow
                           key={task.id}
                           task={task}
@@ -1377,6 +1390,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               />
             );
           })}
+          {!drawn.all && <div ref={drawnEnd} aria-hidden style={{ height: 1 }} />}
         </div>
       )}
 

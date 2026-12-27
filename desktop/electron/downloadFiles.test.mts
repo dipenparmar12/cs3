@@ -232,3 +232,15 @@ test('what is not in the list cannot be restarted', async (t) => {
   const { service } = app(t);
   assert.equal((await service.restart('nothing')).ok, false);
 });
+
+test('a long season is not sent to the window once for each episode, and its last state arrives', async (t) => {
+  const { service, episode } = app(t);
+  gate.slow = true;
+  const sent: number[] = [];
+  service.setProgressCallback((tasks) => sent.push(tasks.length));
+  await Promise.all(Array.from({ length: 120 }, (_, i) => service.request(episode(i + 1))));
+  assert.equal(sent[0], 1, 'the first is shown at once');
+  await pause(400);
+  assert.equal(sent.at(-1), 120);
+  assert.ok(sent.length < 20, `${sent.length} times`);
+});

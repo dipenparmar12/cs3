@@ -15,6 +15,12 @@ tags: [WIP, enhancement, player, audit]
 - **Priority:** P2
 - **Tags:** `WIP` `enhancement` `player` `audit`
 
+## Update 2026-12-27 (2): network streams tried
+
+UDP, RTMP and SRT streams made on this PC play in the app from **Live TV, Add**: H.264 with AAC sound, 25 pictures a second, none dropped. The addresses were already accepted.
+
+Left: RTSP was not tried (it needs a camera or a server); DVD and Blu-ray images; 12-bit, 12K/16K and VR video.
+
 ## Update 2026-12-27: checked against the code
 
 Built: Settings, Help, Media compatibility lists every format against this machine's tools (`formatCatalog.ts`, `formatSupportService.ts`). 31 of 31 made samples play in the app. See the [any-file plan](../roadmap/2026-12-22-any-file-player-plan.md).

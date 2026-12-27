@@ -104,6 +104,7 @@ export class DownloadService {
   private onProgressCallback?: (tasks: DownloadTask[]) => void;
   private lastPersistAt = 0;
   private pushTimer: NodeJS.Timeout | null = null;
+  private pushedAt = 0;
   /** Where download outcomes are counted, when the host supplies a store. */
   private analytics: AnalyticsSink | null = null;
   /** Where user download events and history records are persisted. */
@@ -227,9 +228,7 @@ export class DownloadService {
     const list = Array.from(this.queue.values());
     this.datastore.setObject('download_queue_list', list);
     this.lastPersistAt = Date.now();
-    if (this.onProgressCallback) {
-      this.onProgressCallback(list);
-    }
+    this.announce();
   }
 
   /**
@@ -241,11 +240,24 @@ export class DownloadService {
       this.saveQueueToStorage();
       return;
     }
+    this.announce();
+  }
+
+  /**
+   * Sends the list to the window: at once after a quiet moment, else with what
+   * else changes meanwhile. It is the whole list, so a season of a thousand
+   * sent on each of its thousand additions froze the window for a minute.
+   */
+  private announce(): void {
     if (this.pushTimer) return;
-    this.pushTimer = setTimeout(() => {
+    const send = () => {
       this.pushTimer = null;
+      this.pushedAt = Date.now();
       this.onProgressCallback?.(Array.from(this.queue.values()));
-    }, PROGRESS_PUSH_MS);
+    };
+    const wait = this.pushedAt + PROGRESS_PUSH_MS - Date.now();
+    if (wait <= 0) send();
+    else this.pushTimer = setTimeout(send, wait);
   }
 
   public setProgressCallback(cb: (tasks: DownloadTask[]) => void): void {

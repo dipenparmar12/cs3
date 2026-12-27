@@ -14,6 +14,20 @@ tags: [WIP, enhancement, performance]
 - **Created:** 2026-12-14
 - **Tags:** `WIP` `enhancement` `performance`
 
+## Update 2026-12-27: compared with mpv on its own
+
+Ten exact jumps in the same 1080p HEVC file (a keyframe every 10 s), on this PC:
+
+| | Median | Worst |
+|---|---|---|
+| mpv alone | 39 ms | 125 ms |
+| The app's mpv, until the bar shows it | 52 ms | 79 ms |
+| The app's mpv, fast mode | 34 ms | 37 ms |
+
+Twenty jumps at once end on the last one. So the app adds next to nothing.
+
+Left: the comparison with VLC (not installed here), and a file over the network.
+
 ## Update 2026-12-22: checked against the code
 
 In the code: one seek controller for the bar, keys and buttons (`player/seekController.ts`), with fixes for dragging and the arrow keys. Changed today: the first look at a Matroska file is one request, not three.

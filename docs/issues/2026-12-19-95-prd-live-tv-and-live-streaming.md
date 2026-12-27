@@ -15,6 +15,12 @@ tags: [WIP, enhancement, prd, player]
 - **Priority:** P2
 - **Tags:** `WIP` `enhancement` `prd` `player`
 
+## Update 2026-12-27 (2): the Live screen
+
+Every country is listed with the viewer's region first, there is a List view with groups, and Backspace returns to the last channel (built for #103). Channels show what is on now and next where a guide names it.
+
+Left: a full programme guide (a grid over the day), and a long session with many extensions' channels.
+
 ## Update 2026-12-27: checked against the code
 
 Built: All six steps of the [plan](../roadmap/2026-12-22-live-tv-and-radio-plan.md) are built (beta, on by default): live is a known kind of stream, a Live TV and radio screen with filters, favourites and recent, next and previous channel, own playlists, reconnecting, no resume point or length for a broadcast.
