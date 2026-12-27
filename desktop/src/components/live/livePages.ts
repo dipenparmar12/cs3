@@ -22,7 +22,7 @@ export interface LiveResults {
   about: Omit<LivePage, 'channels' | 'offset' | 'total' | 'more' | 'revision'>;
 }
 
-const aboutOf = ({ countries, region, options, pending, failed }: LivePage): LiveResults['about'] => ({ countries, region, options, pending, failed });
+const aboutOf = ({ region, near, options, pending, failed }: LivePage): LiveResults['about'] => ({ region, near, options, pending, failed });
 
 export function firstResults(page: LivePage): LiveResults {
   return {

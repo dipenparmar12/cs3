@@ -10,9 +10,11 @@ import type {
   LiveChannel,
   LiveFilters,
   LiveOption,
+  LiveOrder,
   LiveOrigin,
   LivePage,
   LiveQuery,
+  LiveRegion,
   LiveSourceOption,
 } from '../../src/types/live.ts';
 
@@ -156,23 +158,53 @@ function rankOf(row: Row, words: readonly string[], phrase: string, squashed: st
 }
 const RANKS = 5;
 
+/**
+ * How near a channel is to the viewer: their own playlist and their country in
+ * their language, their country, their language from anywhere, the rest of the
+ * world, and last the ones nothing is known of.
+ */
+function distance({ channel, everywhere }: Row, region: Near): number {
+  const home = region.countries.has(channel.country);
+  const spoken = region.languages.has(channel.language);
+  if (everywhere || (home && spoken)) return 0;
+  if (home) return 1;
+  if (spoken) return 2;
+  return channel.country ? 3 : 4;
+}
+const DISTANCES = 5;
+
+interface Near {
+  countries: ReadonlySet<string>;
+  languages: ReadonlySet<string>;
+}
+const NOWHERE: LiveRegion = { countries: [], languages: [] };
+
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'code' });
+/** For sorting: by the name a viewer reads, and a channel from nowhere last. */
+const countryKey = ({ country }: LiveChannel): string => (/^[A-Z]{2}$/.test(country) ? countryNames.of(country)! : `\uffff${country}`);
+
 interface Filtered {
+  /** How many of the first rows are from the viewer's own countries, when those come first. */
+  near?: number;
   rows: LiveChannel[];
   options: Omit<LivePage['options'], 'sources'>;
 }
 
-function filter(rows: readonly Row[], spoken: Known['spoken'], filters: LiveFilters, text: string, prefer: readonly string[]): Filtered {
+function filter(rows: readonly Row[], spoken: Known['spoken'], filters: LiveFilters, text: string, region: LiveRegion, order: LiveOrder): Filtered {
   const phrase = plain(text.trim().replace(/\s+/g, ' '));
   const words = phrase.split(' ').filter(Boolean);
   const squashed = phrase.replace(/[^\p{L}\p{N}+]/gu, '');
   const inCountry = countryTest(filters.countries, spoken);
   const languages = new Set(filters.languages);
   const categories = new Set(filters.categories);
-  const first = new Set(filters.countries.length > 0 ? filters.countries : phrase ? prefer : []);
+  const near: Near = { countries: new Set(region.countries), languages: new Set(region.languages) };
+  /** A channel that says it is from a chosen country goes before one that may be. */
+  const first = new Set(filters.countries.length > 0 ? filters.countries : phrase ? region.countries : []);
+  const byDistance = order === 'region' && !phrase && filters.countries.length === 0 && near.countries.size + near.languages.size > 0;
 
   const counted = { countries: [] as string[], languages: [] as string[], categories: [] as string[] };
-  // By how well the name matches, then the countries that come first, each already by name.
-  const buckets: LiveChannel[][] = Array.from({ length: RANKS * 2 }, () => []);
+  // By how well the name matches, then what comes first, each already by name.
+  const buckets: LiveChannel[][] = Array.from({ length: RANKS * DISTANCES }, () => []);
   for (const row of rows) {
     const rank = phrase ? rankOf(row, words, phrase, squashed) : 0;
     if (rank < 0) continue;
@@ -184,11 +216,17 @@ function filter(rows: readonly Row[], spoken: Known['spoken'], filters: LiveFilt
     if (country && category) counted.languages.push(channel.language);
     if (country && language) counted.categories.push(...channel.categories);
     if (!country || !language || !category) continue;
-    const ahead = first.size === 0 || row.everywhere || first.has(channel.country);
-    buckets[rank * 2 + (ahead ? 0 : 1)]!.push(channel);
+    const after = byDistance ? distance(row, near) : first.size === 0 || row.everywhere || first.has(channel.country) ? 0 : 1;
+    buckets[rank * DISTANCES + after]!.push(channel);
+  }
+  const found = buckets.flat();
+  if (!phrase && order === 'country') {
+    const keys = new Map(found.map((channel) => [channel, countryKey(channel)]));
+    found.sort((a, b) => collator.compare(keys.get(a)!, keys.get(b)!)); // stable: by name within a country
   }
   return {
-    rows: buckets.flat(),
+    ...(byDistance ? { near: buckets[0]!.length + buckets[1]!.length } : {}),
+    rows: found,
     options: {
       countries: count(counted.countries),
       languages: count(counted.languages),
@@ -225,14 +263,15 @@ export class LiveLists {
   private readonly merged = new Recent<Row[]>(4);
   private readonly results = new Recent<{ filtered: Filtered; sources: LiveSourceOption[]; revision: string }>(12);
 
-  /** `prefer`: the viewer's countries, first among equals in a search by name. */
-  page(lists: readonly LiveList[], query: LiveQuery, prefer: readonly string[] = []): LivePageCore {
+  /** `region` comes first: in the whole list, and among equals in a search by name. */
+  page(lists: readonly LiveList[], query: LiveQuery, region: LiveRegion = NOWHERE): LivePageCore {
     const filters = filtersOf(query);
     const text = query.text ?? '';
-    const question = JSON.stringify([filters, plain(text.trim()), prefer]);
+    const order = query.order ?? 'region';
+    const question = JSON.stringify([filters, plain(text.trim()), region, order]);
     const answer =
       (query.revision ? this.results.get(`${query.revision}#${question}`) : undefined) ??
-      this.answer(lists, filters, text, prefer, question);
+      this.answer(lists, filters, text, region, order, question);
 
     const offset = query.offset ?? 0;
     return {
@@ -240,12 +279,12 @@ export class LiveLists {
       offset,
       total: answer.filtered.rows.length,
       revision: answer.revision,
-      countries: filters.countries,
+      near: answer.filtered.near,
       options: { ...answer.filtered.options, sources: answer.sources },
     };
   }
 
-  private answer(lists: readonly LiveList[], filters: LiveFilters, text: string, prefer: readonly string[], question: string) {
+  private answer(lists: readonly LiveList[], filters: LiveFilters, text: string, region: LiveRegion, order: LiveOrder, question: string) {
     const state = lists.map((list) => `${list.id}:${this.numberOf(list.rows)}`).join('|');
     const revision = this.names.get(state, () => `r${++this.counter}`)!;
     return this.results.get(`${revision}#${question}`, () => {
@@ -261,7 +300,7 @@ export class LiveLists {
       const chosen = filters.sources.length > 0 ? lists.filter((list) => filters.sources.includes(list.id)) : lists;
       const rows = this.merged.get(`${chosen.map((list) => this.numberOf(list.rows)).join()}/${open}`, () => together(chosen.map(rowsOf)))!;
       return {
-        filtered: filter(rows, known.spoken, filters, text, prefer),
+        filtered: filter(rows, known.spoken, filters, text, region, order),
         // All a source has, also what an earlier one shows already: choosing it shows that.
         sources: lists
           .filter((list) => list.rows.length > 0)
@@ -269,7 +308,7 @@ export class LiveLists {
             value: list.id,
             name: list.name,
             origin: list.origin,
-            count: filter(rowsOf(list), known.spoken, filters, text, prefer).rows.length,
+            count: filter(rowsOf(list), known.spoken, filters, text, region, 'name').rows.length,
           })),
         revision,
       };

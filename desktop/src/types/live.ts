@@ -32,12 +32,15 @@ export interface LiveFilters {
   sources: string[];
 }
 
+/** The viewer's own countries and languages first, by name, or by country and then name. */
+export type LiveOrder = 'region' | 'name' | 'country';
+
 export interface LiveQuery extends Partial<LiveFilters> {
   kind: LiveKind;
+  /** The region first unless it says otherwise. A search by name, or a chosen country, has an order of its own. */
+  order?: LiveOrder;
   /** Words of a name, or of the platform or heading a channel is listed under. */
   text?: string;
-  /** Absent for the viewer's region; empty for every country. */
-  countries?: string[];
   offset?: number;
   limit: number;
   /** The list to cut this page from, so that pages asked for one after another fit together. */
@@ -66,10 +69,10 @@ export interface LivePage {
   more?: boolean;
   /** Names the list this page was cut from. Another one means the list has changed. */
   revision: string;
-  /** The countries answered for. */
-  countries: string[];
-  /** The ones the viewer's region stands for, to go back to. */
+  /** The countries of the viewer's region. */
   region: string[];
+  /** How many of the first rows are from there, when the region comes first. */
+  near?: number;
   /** What each filter offers, counted with the other filters and without itself. */
   options: {
     countries: LiveOption[];
@@ -81,6 +84,12 @@ export interface LivePage {
   pending?: boolean;
   /** Sources that could not be read just now. */
   failed?: string[];
+}
+
+/** Where the viewer is, as the lists say it: two-letter countries, and languages in English words. */
+export interface LiveRegion {
+  countries: string[];
+  languages: string[];
 }
 
 /** What an address or a file turned out to be. */

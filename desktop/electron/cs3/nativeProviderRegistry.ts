@@ -66,7 +66,7 @@ import type {
 } from './nativeProviders/types.ts';
 import { parseNativeAddress } from './nativeProviders/types.ts';
 import { LiveLists, type LiveList } from './liveChannels.ts';
-import type { LiveAdded, LivePage, LiveQuery } from '../../src/types/live.ts';
+import type { LiveAdded, LivePage, LiveQuery, LiveRegion } from '../../src/types/live.ts';
 import { describeError } from '../../src/utils/errors.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -563,15 +563,11 @@ export class NativeProviderRegistry {
 
   /**
    * A page of the channels or stations of every enabled source that has them.
-   * `region`: the countries to open on, and to put first in a search by name.
+   * Every country is in it unless some are chosen; `region` is what comes first.
    */
-  public async live(query: LiveQuery, region: string[], signal: AbortSignal): Promise<LivePage> {
-    const text = query.text?.trim() ?? '';
-    // A name is looked for everywhere, unless countries are chosen for the search itself.
-    const asked = { ...query, countries: query.countries ?? (text ? [] : region) };
+  public async live(query: LiveQuery, region: LiveRegion, signal: AbortSignal): Promise<LivePage> {
     const own = this.enabledProviders().filter((p) => p.liveKinds?.includes(query.kind));
-    const onRegionAlone = !query.countries && region.length > 0 && !text && !query.languages?.length && !query.categories?.length && !query.sources?.length;
-    if (query.kind === 'radio') return this.liveRadio(own, asked, region, onRegionAlone, signal);
+    if (query.kind === 'radio') return this.liveRadio(own, query, region, signal);
 
     const extensions = this.liveOn() ? this.extensionChannels() : [];
     const failed: string[] = [];
@@ -601,11 +597,7 @@ export class NativeProviderRegistry {
     const all = [...lists.flat(), ...extensions];
     if (all.length === 0 && failed.length > 0) throw new Error('The channel list could not be read. Check the connection and try again.');
 
-    let page = this.liveLists.page(all, asked, region);
-    // A region or a saved country without one channel opens the whole list, not an empty screen.
-    if (page.total === 0 && onRegionAlone) {
-      page = this.liveLists.page(all, { ...asked, countries: [] }, region);
-    }
+    let page = this.liveLists.page(all, query, region);
     let pending = late || extensions.some((list) => list.pending);
     for (const provider of sources) {
       if (!provider.withGuide || !page.channels.some((channel) => channel.apiName === provider.name)) continue;
@@ -613,25 +605,16 @@ export class NativeProviderRegistry {
       page = { ...page, channels: guided.rows };
       pending ||= Boolean(guided.pending);
     }
-    return { ...page, region, pending, failed };
+    return { ...page, region: region.countries, pending, failed };
   }
 
-  private async liveRadio(
-    own: NativeProvider[],
-    query: LiveQuery & { countries: string[] },
-    region: string[],
-    onRegionAlone: boolean,
-    signal: AbortSignal
-  ): Promise<LivePage> {
+  private async liveRadio(own: NativeProvider[], query: LiveQuery, region: LiveRegion, signal: AbortSignal): Promise<LivePage> {
     const directories = own.filter((p) => p.live);
     const directory = directories.find((p) => !query.sources?.length || query.sources.includes(p.id));
-    const nothing = { channels: [], offset: 0, total: 0, revision: 'radio', countries: query.countries, options: { countries: [], languages: [], categories: [], sources: [] } };
-    let page = directory ? await directory.live!(query, signal) : nothing;
-    if (directory && page.total === 0 && onRegionAlone) {
-      page = await directory.live!({ ...query, countries: [] }, signal);
-    }
+    const nothing = { channels: [], offset: 0, total: 0, revision: 'radio', options: { countries: [], languages: [], categories: [], sources: [] } };
+    const page = directory ? await directory.live!(query, region, signal) : nothing;
     const sources = directories.map((p) => ({ value: p.id, name: p.name, origin: 'open' as const, count: 0 }));
-    return { ...page, options: { ...page.options, sources }, region };
+    return { ...page, options: { ...page.options, sources }, region: region.countries };
   }
 
   /**

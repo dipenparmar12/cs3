@@ -5,7 +5,7 @@ import type { LiveChannel, LivePage } from '../../types/live.ts';
 
 const page = (offset: number, total: number, extra: Partial<LivePage> = {}): LivePage => ({
   channels: Array.from({ length: Math.max(0, Math.min(PAGE, total - offset)) }, (_, i) => ({ name: `${offset + i}` }) as LiveChannel),
-  offset, total, revision: 'a', countries: [], region: [],
+  offset, total, revision: 'a', region: [],
   options: { countries: [], languages: [], categories: [], sources: [] },
   ...extra,
 });

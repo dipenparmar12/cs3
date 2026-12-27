@@ -13,6 +13,7 @@ import {
   regionalLanguages,
   repositoryRegions,
   liveCountries,
+  liveLanguages,
   suggestRegions,
   wantedLanguages,
   type RegionalRepository,
@@ -318,4 +319,12 @@ test('a selection that names no country leaves the computer’s', () => {
   assert.deepEqual(liveCountries(['GLOBAL'], 'gb'), ['GB']);
   assert.deepEqual(liveCountries(['ALL'], 'GB'), ['GB']);
   assert.deepEqual(liveCountries([], ''), []);
+});
+
+test('the languages of the channels follow the regions, else the computer', () => {
+  assert.ok(liveLanguages(['IN', 'GLOBAL'], 'en-US').includes('Hindi'));
+  assert.ok(!liveLanguages(['IN', 'GLOBAL'], 'en-US').includes('English'));
+  assert.ok(liveLanguages(['EU'], 'de').includes('Ukrainian'));
+  assert.deepEqual(liveLanguages(['GLOBAL'], 'de-AT'), ['German']);
+  assert.deepEqual(liveLanguages([], ''), []);
 });

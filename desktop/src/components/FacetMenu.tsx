@@ -102,6 +102,8 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
     return options.filter((option) => option.label.toLowerCase().includes(needle));
   }, [options, query]);
 
+  const allShown = shown.length > 0 && shown.every((option) => selected.has(option.value));
+
   const optionButtons = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])];
   const focusOption = (index: number) => {
     const items = optionButtons();
@@ -285,6 +287,22 @@ export const FacetMenu: React.FC<FacetMenuProps> = (props) => {
           ) : (
             <>
               {row(null, allLabel ?? `All ${label.toLowerCase()}`)}
+              {props.multiple && query.trim() !== '' && shown.length > 1 && (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={allShown}
+                  tabIndex={-1}
+                  className="facet__option"
+                  onClick={() => {
+                    const found = shown.map((option) => option.value);
+                    props.onChange(allShown ? props.value.filter((value) => !found.includes(value)) : [...new Set([...props.value, ...found])]);
+                  }}
+                >
+                  <span className="facet__tick facet__tick--box">{allShown && <Check size={10} strokeWidth={3} />}</span>
+                  <span className="facet__label">{`All ${shown.length} found`}</span>
+                </button>
+              )}
               {shown.map((option, index) => (
                 <React.Fragment key={option.value}>
                   {option.section && option.section !== shown[index - 1]?.section && (

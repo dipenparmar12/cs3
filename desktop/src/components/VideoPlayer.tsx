@@ -25,7 +25,7 @@ import {
   Play, Pause, Volume2, VolumeX, Maximize, Minimize,
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
   Loader2, Users, Gauge, Subtitles, CaptionsOff, AlertTriangle, RotateCcw, RotateCw,
-  SkipBack, SkipForward, List, Settings2, MonitorPlay, Radio,
+  SkipBack, SkipForward, List, Undo2, Settings2, MonitorPlay, Radio,
   GripHorizontal, Maximize2, Minimize2, X,
   Search, Info, PictureInPicture2, BookmarkCheck, BookmarkPlus, RefreshCw, Trash2,
 } from 'lucide-react';
@@ -174,6 +174,8 @@ interface VideoPlayerProps {
   /** The list this channel was opened from: next, previous and the channel panel. */
   channels?: LiveChannel[];
   onSelectChannel?: (channel: LiveChannel) => void;
+  /** Back to the channel before this one; absent when there was none. */
+  onLastChannel?: () => void;
   /** Asked to play another episode; the host resolves a source and restarts. */
   onSelectEpisode?: (episode: Episode) => void;
   /**
@@ -468,7 +470,7 @@ export interface AudioTrackInfo {
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   streamUrl, mimeType, title, originalTitle, episodeTitle, providerProvenance,
-  infoHash, subtitles, drm, onBack, series, onSelectEpisode, channels, onSelectChannel, switchingTo, switchError,
+  infoHash, subtitles, drm, onBack, series, onSelectEpisode, channels, onSelectChannel, onLastChannel, switchingTo, switchError,
   progress, sourceSession, subtitleContext, onDownloadCurrent, onOpenDownloads, playbackPreferences, onPlaySaved,
   hidden = false, mini = false, onMinimize, onExpand, onHideForFloating, showAspectRatioControl,
   showPlaybackSpeedControl, showSubtitlesControl: showSubtitlesControlProp, onSearchTitle, onOpenDetail, posterUrl,
@@ -5367,6 +5369,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     onSelectEpisode,
     skipOffer,
     channelStep,
+    onLastChannel,
     panelOpen,
     sourcePanelOpen,
     subtitlePanelOpen,
@@ -5411,6 +5414,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     onSelectEpisode,
     skipOffer,
     channelStep,
+    onLastChannel,
     panelOpen,
     sourcePanelOpen,
     subtitlePanelOpen,
@@ -5685,6 +5689,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             state.channelStep(e.key === 'PageUp' ? -1 : 1);
           }
           break;
+        case 'Backspace':
+          if (state.onLastChannel) {
+            e.preventDefault();
+            state.onLastChannel();
+          }
+          break;
         case 'Escape':
           if (e.repeat) break;
           if (isWindowFullScreen()) {
@@ -5886,6 +5896,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       onTogglePlay={togglePlay}
       onPrevious={stepTo(-1)}
       onNext={stepTo(1)}
+      onLast={onLastChannel}
       onRetry={shownStatus?.tone === 'error' && shownStatus.needsViewer
         ? sourceSession?.onRestart ?? restartStream
         : undefined}
@@ -7472,6 +7483,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <Button variant="ambient" iconOnly icon={ChevronUp} onClick={(e) => { e.stopPropagation(); channelStep(-1); }} aria-label="Previous channel" title="Previous channel (Page Up)" />
               <Button variant="ambient" iconOnly icon={ChevronDown} onClick={(e) => { e.stopPropagation(); channelStep(1); }} aria-label="Next channel" title="Next channel (Page Down)" />
             </>
+          )}
+          {onLastChannel && (
+            <Button variant="ambient" iconOnly icon={Undo2} onClick={(e) => { e.stopPropagation(); onLastChannel(); }} aria-label="Last channel" title="Last channel (Backspace)" />
           )}
 
           <Button

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { calculateVirtualWindow } from '../../views/searchVirtualGrid.ts';
-import { columnsIn, moveTo, rowHeight } from './channelGridModel.ts';
+import { columnsIn, LINE, moveTo, rowHeight } from './channelGridModel.ts';
 
 test('columns fill the width, and never none', () => {
   assert.deepEqual([columnsIn(0), columnsIn(150), columnsIn(313), columnsIn(314), columnsIn(1200)], [1, 1, 1, 2, 7]);
@@ -30,4 +31,10 @@ test('arrow keys stay in the grid', () => {
   assert.deepEqual([go('Home', 8), go('End', 8), go('Home', 8, true), go('End', 8, true), go('End', 21)], [5, 9, 0, 22, 22]);
   assert.equal(go('a', 8), null);
   assert.equal(moveTo('ArrowDown', false, 0, { count: 0, columns: 5, rowsInView: 3 }), null);
+});
+
+test('a line of the list is as high as the sheet draws it, or scrolling drifts', () => {
+  const css = readFileSync(new URL('../../views/live.css', import.meta.url), 'utf8');
+  assert.equal(Number(/\.channel-card--line \{ height: (\d+)px/.exec(css)?.[1]), LINE);
+  assert.match(css, /\.channel-grid--lines \{ gap: 0; \}/);
 });

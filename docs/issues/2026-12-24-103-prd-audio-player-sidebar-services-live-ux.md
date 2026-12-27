@@ -15,6 +15,17 @@ tags: [WIP, enhancement, prd, ux]
 - **Priority:** P2
 - **Tags:** `WIP` `enhancement` `prd` `ux`
 
+## Update 2026-12-27 (2): all four areas built
+
+**Built**
+- Sidebar: rows can be dragged, moved by keyboard, hidden and reset.
+- Services: Pinned, the last few opened, and one **All services** window to search, group, pin and hide, also many at once.
+- Live TV and radio: every country is listed with the viewer's region first; sort by region, name or country; a **List** view with groups on the left; removable chips; "All … found" in a filter menu; the playing channel is marked; **Backspace** goes back to the last channel or station.
+
+**Checked** in the built app with a throwaway profile: the real open channel list (11,269 channels), a made-up playlist for playing, 300 made-up services, a window 900 px wide. Tests cover each step of the order.
+
+**Left:** the regression pass of the plan (Q1): light theme, Incognito and a comparison of start-up time and memory were not done. No channel of a real extension was played.
+
 ## Update 2026-12-27: checked against the code
 
 Built 2026-12-25: the audio bar (`player/AudioBar.tsx`, `audioPresentation.ts`) plays radio and sound-only streams while browsing. Streaming services can be pinned and reordered in the sidebar.
@@ -34,6 +45,6 @@ Four areas: a compact player for sound-only streams, a sidebar the viewer can ar
 
 ## Open questions / next steps
 
-- Sidebar order (N1), then the services window (S1 to S3).
+- The regression pass (plan, Q1), and a look by the owner at the new Live screen.
 
 > Source: GitHub issue as of 2026-12-27; the full text is there. Repo notes come from reading the code, not from a full test.

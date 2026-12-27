@@ -64,7 +64,7 @@ import type {
   TvType,
 } from '../../../src/types/api';
 
-import type { LiveChannel, LiveKind, LiveQuery } from '../../../src/types/live';
+import type { LiveChannel, LiveKind, LiveQuery, LiveRegion } from '../../../src/types/live';
 import type { LivePageCore } from '../liveChannels.ts';
 
 /** The address scheme every native provider answers to. */
@@ -154,7 +154,7 @@ export interface NativeProvider {
   /** Adds what is on now to the few rows about to be shown. */
   withGuide?(rows: LiveChannel[]): Promise<{ rows: LiveChannel[]; pending?: boolean }>;
   /** For a directory too large to hold, which answers each question itself. */
-  live?(query: LiveQuery, signal: AbortSignal): Promise<LivePageCore>;
+  live?(query: LiveQuery, region: LiveRegion, signal: AbortSignal): Promise<LivePageCore>;
 }
 
 /**

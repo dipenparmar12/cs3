@@ -2248,9 +2248,12 @@ export const App: React.FC = () => {
 
   /** The list a channel was opened from, for next and previous in the player. */
   const [channelList, setChannelList] = useState<LiveChannel[]>([]);
+  /** The channel that is on and the one before it, each with its list. */
+  const [channelsPlayed, setChannelsPlayed] = useState<Array<{ channel: LiveChannel; list: LiveChannel[] }>>([]);
   const handlePlayChannel = useCallback(
     (channel: LiveChannel, list: LiveChannel[]) => {
       setChannelList(list);
+      setChannelsPlayed((played) => [{ channel, list }, ...played.filter((each) => each.channel.url !== channel.url)].slice(0, 2));
       void handleQuickPlay(channel);
     },
     [handleQuickPlay]
@@ -2865,7 +2868,13 @@ export const App: React.FC = () => {
               series={session.context.series}
               progress={session.context.progress}
               channels={channelList}
-              onSelectChannel={handleQuickPlay}
+              onSelectChannel={(channel) => handlePlayChannel(channel, channelList)}
+              onLastChannel={
+                // Only from a channel: over a film the key would throw the film away.
+                channelsPlayed[1] && channelsPlayed[0]!.channel.url === session.context.progress?.mediaUrl
+                  ? () => handlePlayChannel(channelsPlayed[1]!.channel, channelsPlayed[1]!.list)
+                  : undefined
+              }
               playbackPreferences={session.context.preferences}
               switchingTo={switchingTo}
               switchError={switchError}
@@ -3197,7 +3206,7 @@ export const App: React.FC = () => {
               )}
               {!openTorrent && activeTab === 'live' && (
                 <ErrorBoundary>
-                  <LiveView watching={playerInFront} onPlay={handlePlayChannel} onOpenExtensions={() => switchTab('extensions')} />
+                  <LiveView watching={playerInFront} playingUrl={session?.context.progress?.mediaUrl} onPlay={handlePlayChannel} onOpenExtensions={() => switchTab('extensions')} />
                 </ErrorBoundary>
               )}
               {!openTorrent && activeTab === 'library' && (

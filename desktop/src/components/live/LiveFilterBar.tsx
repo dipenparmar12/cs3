@@ -1,31 +1,42 @@
 import React, { useMemo } from 'react';
-import { Loader2, RotateCcw } from 'lucide-react';
+import { ArrowDownAZ, LayoutGrid, Loader2, Rows3, X } from 'lucide-react';
 import type { LivePage } from '../../types/live';
 import { getLanguageFlag } from '../../utils/languageFlag';
 import { FacetMenu, type FacetOption } from '../FacetMenu';
 import { FlagIcon } from '../FlagIcon';
-import { Button } from '../ui';
-import { sourcesOf, together, type KeptFilters, type PassingFilters } from './liveFilters';
+import { Button, Chip } from '../ui';
+import { sourcesOf, together, type KeptFilters, type LiveLook, type PassingFilters } from './liveFilters';
 import { categoryLabel, countryName } from './liveLabels';
 
 interface LiveFilterBarProps {
   /** The newest answer for television and for radio, of those that are shown. */
-  pages: Array<Pick<LivePage, 'options' | 'countries' | 'region' | 'pending'> | undefined>;
+  pages: Array<Pick<LivePage, 'options' | 'region' | 'pending'> | undefined>;
   searching: boolean;
   kept: KeptFilters;
   passing: PassingFilters;
   onKept: (kept: KeptFilters) => void;
   onPassing: (passing: PassingFilters) => void;
-  /** Set when there is something to go back from. */
+  /** Set when something is chosen. */
   onReset?: () => void;
+  look: LiveLook;
+  onLook: (look: LiveLook) => void;
 }
+
+const LAYOUTS = [
+  { value: 'grid', label: 'Grid', icon: LayoutGrid },
+  { value: 'list', label: 'List', icon: Rows3 },
+] as const;
 
 const SECTIONS = { yours: 'Your playlists', extension: 'Extensions', open: 'Open lists' } as const;
 
 /** Four menus of several choices each; within one any matches, between them all must. */
-export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, kept, passing, onKept, onPassing, onReset }) => {
+export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, kept, passing, onKept, onPassing, onReset, look, onLook }) => {
   const answered = pages.find((page) => page);
-  const countries = searching ? passing.searchCountries : (kept.countries ?? answered?.countries ?? []);
+  const countries = searching ? passing.searchCountries : kept.countries;
+  const onCountries = (next: string[]) => (searching ? onPassing({ ...passing, searchCountries: next }) : onKept({ ...kept, countries: next }));
+  const onLanguages = (languages: string[]) => onKept({ ...kept, languages });
+  const onCategories = (categories: string[]) => onPassing({ ...passing, categories });
+  const onSources = (sources: string[]) => onPassing({ ...passing, sources });
 
   const options = useMemo(() => {
     const of = (pick: 'countries' | 'languages' | 'categories', chosen: string[]) => together(pages.map((page) => page?.options[pick] ?? []), chosen);
@@ -44,6 +55,22 @@ export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...pages, pages.length, kept, passing, searching]);
 
+  // A menu with one choice names it itself; with more it only counts them, so they are listed.
+  const chosen = [
+    { of: options.countries, values: countries, set: onCountries },
+    { of: options.languages, values: kept.languages, set: onLanguages },
+    { of: options.categories, values: passing.categories, set: onCategories },
+    { of: options.sources, values: passing.sources, set: onSources },
+  ].flatMap(({ of, values, set }, menu) =>
+    values.length < 2
+      ? []
+      : values.map((value) => ({
+          key: `${menu} ${value}`,
+          label: of.find((option) => option.value === value)?.label ?? value,
+          onRemove: () => set(values.filter((each) => each !== value)),
+        }))
+  );
+
   return (
     <div className="live-filters">
       <FacetMenu
@@ -53,12 +80,12 @@ export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, 
         title={searching ? 'A name is looked for in every country, yours first' : undefined}
         options={options.countries}
         value={countries}
-        onChange={(next) => (searching ? onPassing({ ...passing, searchCountries: next }) : onKept({ ...kept, countries: next }))}
+        onChange={onCountries}
       />
-      <FacetMenu multiple label="Language" allLabel="Any language" options={options.languages} value={kept.languages} onChange={(languages) => onKept({ ...kept, languages })} />
-      <FacetMenu multiple label="Category" allLabel="Every category" options={options.categories} value={passing.categories} onChange={(categories) => onPassing({ ...passing, categories })} />
+      <FacetMenu multiple label="Language" allLabel="Any language" options={options.languages} value={kept.languages} onChange={onLanguages} />
+      <FacetMenu multiple label="Category" allLabel="Every category" options={options.categories} value={passing.categories} onChange={onCategories} />
       {options.sources.length > 1 && (
-        <FacetMenu multiple label="Source" allLabel="Every source" options={options.sources} value={passing.sources} onChange={(sources) => onPassing({ ...passing, sources })} />
+        <FacetMenu multiple label="Source" allLabel="Every source" options={options.sources} value={passing.sources} onChange={onSources} />
       )}
       {pages.some((page) => page?.pending) && (
         <span className="live-filters__reading" role="status">
@@ -66,9 +93,37 @@ export const LiveFilterBar: React.FC<LiveFilterBarProps> = ({ pages, searching, 
         </span>
       )}
       {onReset && (
-        <Button size="compact" variant="ambient" icon={RotateCcw} onClick={onReset} title="Back to the channels of your region">
-          Reset
+        <Button size="compact" variant="ambient" onClick={onReset}>
+          Clear filters
         </Button>
+      )}
+      <span className="live-filters__gap" />
+      <FacetMenu
+        label="My region first"
+        allLabel="My region first"
+        allValue="region"
+        icon={<ArrowDownAZ size={12} />}
+        title="Radio stations come by how much they are played, your region first or not"
+        options={[
+          { value: 'name', label: 'By name' },
+          { value: 'country', label: 'By country' },
+        ]}
+        value={look.order}
+        onChange={(order) => onLook({ ...look, order: order as LiveLook['order'] })}
+      />
+      <div className="ext-view-switch" role="group" aria-label="View">
+        {LAYOUTS.map(({ value, label, icon: Icon }) => (
+          <button key={value} type="button" aria-pressed={look.layout === value} onClick={() => onLook({ ...look, layout: value })}>
+            <Icon size={13} aria-hidden /> {label}
+          </button>
+        ))}
+      </div>
+      {chosen.length > 0 && (
+        <div className="live-filters__chosen" role="group" aria-label="Chosen filters">
+          {chosen.map(({ key, label, onRemove }) => (
+            <Chip key={key} size="compact" icon={X} onClick={onRemove} aria-label={`Remove ${label}`}>{label}</Chip>
+          ))}
+        </div>
       )}
     </div>
   );

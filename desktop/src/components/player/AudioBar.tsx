@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, ChevronUp, Heart, Pause, Play, Radio, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Heart, Pause, Play, Radio, SkipBack, SkipForward, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '../ui';
 import { Poster } from '../Poster';
 import { formatTimecode } from '../../utils/format';
@@ -34,6 +34,8 @@ export interface AudioBarProps {
   onTogglePlay: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
+  /** Back to the station before this one. */
+  onLast?: () => void;
   onRetry?: () => void;
   onClose: () => void;
   /** Open upwards: the programme and the other streams. */
@@ -45,7 +47,7 @@ export interface AudioBarProps {
 
 export const AudioBar: React.FC<AudioBarProps> = ({
   title, posterUrl, sensitive, detail, channel, status, playing, live, timeline, volume, muted,
-  onVolume, onToggleMute, onTogglePlay, onPrevious, onNext, onRetry, onClose, expanded, onToggleExpanded, streams,
+  onVolume, onToggleMute, onTogglePlay, onPrevious, onNext, onLast, onRetry, onClose, expanded, onToggleExpanded, streams,
 }) => {
   const { isFavourite, toggleFavourite } = useLiveFavourites();
   const { on, next } = nowAndNext(channel?.programmes, useMinute());
@@ -59,6 +61,11 @@ export const AudioBar: React.FC<AudioBarProps> = ({
         if (e.key === 'Escape' && expanded && !e.defaultPrevented) {
           e.preventDefault();
           onToggleExpanded();
+          return;
+        }
+        if (e.key === 'Backspace' && onLast && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          e.preventDefault();
+          onLast();
           return;
         }
         // Space on the bar itself; a focused button or slider answers it on its own.
@@ -107,6 +114,9 @@ export const AudioBar: React.FC<AudioBarProps> = ({
           />
           {onNext && (
             <Button variant="ambient" iconOnly icon={SkipForward} className="audio-bar__step" aria-label="Next" title="Next" onClick={onNext} />
+          )}
+          {onLast && (
+            <Button variant="ambient" iconOnly icon={Undo2} className="audio-bar__step" aria-label="Last station" title="Last station (Backspace)" onClick={onLast} />
           )}
         </div>
         {channel && (

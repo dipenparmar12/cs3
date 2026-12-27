@@ -370,6 +370,17 @@ export function liveCountries(selection: readonly RegionId[], computer: string):
   return chosen.length > 0 ? [...new Set(chosen)] : home ? [home] : [];
 }
 
+/** The languages that go with them, in the words the channel lists use: the regions' own, else the computer's. */
+export function liveLanguages(selection: readonly RegionId[], locale: string): string[] {
+  const regional = regionalLanguages(selection);
+  const names = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+  return (regional.length > 0 ? regional : [locale]).flatMap((tag) => {
+    const code = tag.split(/[-_]/)[0]!.toLowerCase();
+    const name = /^[a-z]{2,3}$/.test(code) ? names.of(code) : undefined;
+    return name ? [name] : [];
+  });
+}
+
 /**
  * The selection to offer before the viewer has made one, from the system
  * locale: `en-IN` → India + Global, `id-ID` → Southeast Asia + Global. The

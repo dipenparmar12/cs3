@@ -361,31 +361,26 @@ function liveRegistry(open: () => Promise<readonly LiveChannel[]>, extensions: L
 const channel = (name: string, country: string): LiveChannel => ({ name, country, language: '', categories: [], url: `x://${name}`, apiName: 'x', type: 'Live' });
 const fromExtension = (...rows: LiveChannel[]): LiveList => ({ id: 'ext:JioTV', name: 'JioTV', origin: 'extension', rows });
 const never = new AbortController().signal;
-const live = async (registry: NativeProviderRegistry, query: object, region: string[]) => {
-  const page = await registry.live({ kind: 'tv', limit: 10, ...query }, region, never);
-  return [page.channels.map((c) => c.name), page.countries, page.region];
+const at = (...countries: string[]) => ({ countries, languages: [] });
+const live = async (registry: NativeProviderRegistry, query: object, region: string) => {
+  const page = await registry.live({ kind: 'tv', limit: 10, ...query }, at(region), never);
+  return [page.channels.map((c) => c.name), page.near, page.region];
 };
 
-test('the live list opens on the viewer’s region, extensions included, until they choose', async () => {
-  const registry = liveRegistry(async () => [channel('DD', 'IN'), channel('CNN', 'US')], [fromExtension(channel('Colors', ''))]);
-  assert.deepEqual(await live(registry, {}, ['IN']), [['DD', 'Colors'], ['IN'], ['IN']]);
-  assert.deepEqual(await live(registry, { countries: ['US'] }, ['IN']), [['CNN', 'Colors'], ['US'], ['IN']]);
-  assert.deepEqual((await live(registry, { countries: [] }, ['IN']))[0], ['CNN', 'Colors', 'DD']);
-  assert.deepEqual((await live(registry, { text: 'cnn' }, ['IN']))[0], ['CNN'], 'a name is looked for everywhere');
-});
-
-test('a region without one channel opens the whole list, a choice without one does not', async () => {
-  const registry = liveRegistry(async () => [channel('CNN', 'US')]);
-  assert.deepEqual(await live(registry, {}, ['AQ']), [['CNN'], [], ['AQ']]);
-  assert.deepEqual((await live(registry, { countries: ['AQ'] }, ['AQ']))[0], []);
-  assert.deepEqual((await live(registry, { languages: ['Hindi'] }, ['AQ']))[0], []);
+test('the live list has every country, the viewer’s first, until they choose', async () => {
+  const registry = liveRegistry(async () => [channel('CNN', 'US'), channel('DD', 'IN')], [fromExtension(channel('Colors', ''))]);
+  assert.deepEqual(await live(registry, {}, 'IN'), [['DD', 'CNN', 'Colors'], 1, ['IN']]);
+  assert.deepEqual(await live(registry, { countries: ['US'] }, 'IN'), [['CNN', 'Colors'], undefined, ['IN']]);
+  assert.deepEqual((await live(registry, { text: 'cnn' }, 'IN'))[0], ['CNN'], 'a name is looked for everywhere');
+  assert.deepEqual((await live(registry, {}, 'AQ'))[0], ['CNN', 'DD', 'Colors'], 'a region without a channel is no empty screen');
+  assert.deepEqual((await live(registry, { countries: ['AQ'] }, 'AQ'))[0], ['Colors'], 'a choice is a choice');
 });
 
 test('one list that cannot be read leaves the others, and none at all says so', async () => {
   const down = async () => { throw new Error('offline'); };
-  const page = await liveRegistry(down, [fromExtension(channel('Colors', ''))]).live({ kind: 'tv', limit: 10 }, [], never);
+  const page = await liveRegistry(down, [fromExtension(channel('Colors', ''))]).live({ kind: 'tv', limit: 10 }, at(), never);
   assert.deepEqual([page.channels.length, page.failed?.length], [1, 1]);
-  await assert.rejects(liveRegistry(down).live({ kind: 'tv', limit: 10 }, [], never), /could not be read/);
+  await assert.rejects(liveRegistry(down).live({ kind: 'tv', limit: 10 }, at(), never), /could not be read/);
 });
 
 test('provider names are unique, because the scope and enable list key on them', () => {

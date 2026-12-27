@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, X } from 'lucide-react';
+import { AudioLines, Heart, X } from 'lucide-react';
 import { Poster } from '../Poster';
 import type { LiveChannel } from '../../types/live';
 import { clock, nowAndNext } from './programmes';
@@ -10,6 +10,10 @@ interface ChannelCardProps {
   /** The line under the name when no programme is on: language, platform, country. */
   detail: string;
   favourite: boolean;
+  /** The one that is on in the player now. */
+  playing?: boolean;
+  /** One line across, with what comes next at its end. */
+  line?: boolean;
   onPlay: () => void;
   onToggleFavourite: () => void;
   /** On the Recent row: takes the card off it. */
@@ -18,19 +22,20 @@ interface ChannelCardProps {
   tabIndex?: number;
 }
 
-export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, favourite, onPlay, onToggleFavourite, onRemove, tabIndex }) => {
+export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, favourite, playing = false, line = false, onPlay, onToggleFavourite, onRemove, tabIndex }) => {
   const { on, next } = nowAndNext(channel.programmes, now);
   const guide = [on && `${on.title}, until ${clock(on.stop)}`, next && `${clock(next.start)} ${next.title}`]
     .filter(Boolean)
     .join('\n');
   return (
-    <div className="channel-card">
+    <div className={['channel-card', line && 'channel-card--line', playing && 'channel-card--playing'].filter(Boolean).join(' ')}>
       <button
         type="button"
         className="channel-card__play"
         tabIndex={tabIndex}
         onClick={onPlay}
-        aria-label={`Play ${channel.name}${on ? `, now ${on.title}` : detail ? `, ${detail}` : ''}`}
+        aria-current={playing || undefined}
+        aria-label={`${playing ? 'Playing: ' : 'Play '}${channel.name}${on ? `, now ${on.title}` : detail ? `, ${detail}` : ''}`}
         aria-keyshortcuts="F"
       >
         <span className="channel-card__logo">
@@ -41,9 +46,11 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, 
             sensitive={channel.adult}
             fallback={<span className="channel-card__initial">{channel.name.charAt(0)}</span>}
           />
+          {playing && <span className="channel-card__playing" aria-hidden><AudioLines size={13} /> Playing</span>}
         </span>
         <span className="channel-card__name" title={channel.name}>{channel.name}</span>
         <span className="channel-card__detail" title={guide || detail || undefined}>{on?.title ?? detail}</span>
+        {line && <span className="channel-card__next">{next && `${clock(next.start)} ${next.title}`}</span>}
       </button>
       <button
         type="button"
@@ -72,10 +79,12 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({ channel, now, detail, 
 };
 
 /** A place whose channel is on its way: the same size, so nothing moves when it comes. */
-export const ChannelPlace: React.FC = () => (
-  <div className="channel-card channel-card--place" aria-hidden>
-    <span className="channel-card__logo" />
-    <span className="channel-card__name" />
-    <span className="channel-card__detail" />
+export const ChannelPlace: React.FC<{ line?: boolean }> = ({ line = false }) => (
+  <div className={`channel-card channel-card--place${line ? ' channel-card--line' : ''}`} aria-hidden>
+    <span className="channel-card__play">
+      <span className="channel-card__logo" />
+      <span className="channel-card__name" />
+      <span className="channel-card__detail" />
+    </span>
   </div>
 );

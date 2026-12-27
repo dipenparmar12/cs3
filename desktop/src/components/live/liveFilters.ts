@@ -1,10 +1,36 @@
 /** The filters of the Live screen: what is kept, what is sent, and what the menus offer. Pure. */
-import type { LiveChannel, LiveFilters, LiveOption, LivePage, LiveQuery, LiveSourceOption } from '../../types/live.ts';
+import type { LiveChannel, LiveFilters, LiveOption, LiveOrder, LivePage, LiveQuery, LiveSourceOption } from '../../types/live.ts';
 
-/** Who the viewer is: kept over restarts. No countries is the viewer's region; an empty list, every country. */
+/** Who the viewer is: kept over restarts. */
 export interface KeptFilters {
-  countries?: string[];
+  countries: string[];
   languages: string[];
+}
+export const NOTHING_KEPT: KeptFilters = { countries: [], languages: [] };
+
+/** How the screen is laid out: kept over restarts. */
+export interface LiveLook {
+  layout: 'grid' | 'list';
+  order: LiveOrder;
+  /** What the groups beside the list are. */
+  groups: GroupedBy;
+}
+export type GroupedBy = 'categories' | 'countries' | 'languages' | 'sources';
+export const DEFAULT_LOOK: LiveLook = { layout: 'grid', order: 'region', groups: 'categories' };
+
+export function readLook(saved: string): LiveLook {
+  let kept: Partial<LiveLook> | null = null;
+  try {
+    kept = JSON.parse(saved || 'null');
+  } catch {
+    // Not ours any more: as it comes.
+  }
+  const one = <T extends string>(value: unknown, of: readonly T[]): T => of.find((each) => each === value) ?? of[0]!;
+  return {
+    layout: one(kept?.layout, ['grid', 'list']),
+    order: one(kept?.order, ['region', 'name', 'country']),
+    groups: one(kept?.groups, ['categories', 'countries', 'languages', 'sources']),
+  };
 }
 
 /** What they want just now: kept until the app closes. */
@@ -24,26 +50,28 @@ const strings = (value: unknown): string[] | undefined =>
 export function readKept(saved: string, country: string): KeptFilters {
   try {
     const kept = JSON.parse(saved) as Record<string, unknown>;
-    return { countries: strings(kept.countries), languages: strings(kept.languages) ?? [] };
+    return { countries: strings(kept.countries) ?? [], languages: strings(kept.languages) ?? [] };
   } catch {
-    return { countries: country === '-' ? undefined : country ? [country] : [], languages: [] };
+    return { countries: country && country !== '-' ? [country] : [], languages: [] };
   }
 }
 
-export function queryOf(text: string, kept: KeptFilters, passing: PassingFilters): Partial<LiveFilters> & Pick<LiveQuery, 'text'> {
+export function queryOf(text: string, kept: KeptFilters, passing: PassingFilters, order: LiveOrder): LiveFilters & Pick<LiveQuery, 'text' | 'order'> {
   const words = text.trim();
   return {
     ...(words ? { text: words } : {}),
-    countries: words ? (passing.searchCountries.length > 0 ? passing.searchCountries : undefined) : kept.countries,
+    order,
+    // A name is looked for in every country, unless some are chosen for the search itself.
+    countries: words ? passing.searchCountries : kept.countries,
     languages: kept.languages,
     categories: passing.categories,
     sources: passing.sources,
   };
 }
 
-/** Whether anything narrows the list beyond the viewer's region. */
+/** Whether anything narrows the list. */
 export const isNarrowed = (kept: KeptFilters, passing: PassingFilters): boolean =>
-  kept.countries !== undefined || kept.languages.length + passing.categories.length + passing.sources.length + passing.searchCountries.length > 0;
+  kept.countries.length + kept.languages.length + passing.categories.length + passing.sources.length + passing.searchCountries.length > 0;
 
 /** Choices of TV and radio as one; a choice in force that has nothing now stays, to be taken off. */
 export function together(options: LiveOption[][], chosen: readonly string[]): LiveOption[] {

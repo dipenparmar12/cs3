@@ -375,6 +375,7 @@ const KEY_LABELS: Record<string, string> = {
   live_country: 'Live TV country',
   live_filters: 'Live TV countries and languages',
   live_scope: 'TV, radio or both',
+  live_view: 'How Live TV is laid out and sorted',
   app_update_channel: 'Stable or beta updates',
   app_update_auto_check: 'Look for app updates',
   app_update_auto_download: 'Download app updates',

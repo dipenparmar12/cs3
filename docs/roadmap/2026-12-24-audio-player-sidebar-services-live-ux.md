@@ -173,8 +173,8 @@ One commit per task or sub-task. A box is ticked only when its tests pass, `tsc 
 
 - [x] **A1. Know when it is sound only.** `audioPresentation.ts` with tests for all three signals and the video case.
 - [x] **A2. The bar.** A station opens the bar, no full-player flash; playback continues across every screen; ✕ stops and frees the stream. *After A1.*
-- [ ] **A3. Stays inside the app.** No float-when-away, PiP, floating window or mpv window for sound; a trailer pauses it. *After A2.*
-- [ ] **A4. Expanded panel.** Sources, favourite, programme, timeline only where seekable, Try again after it gives up; expanded state remembered. *After A2.*
+- [x] **A3. Stays inside the app.** (built 2026-12-25, checked 2026-12-27) No float-when-away, PiP, floating window or mpv window for sound; a trailer pauses it. *After A2.*
+- [x] **A4. Expanded panel.** (built 2026-12-25, checked 2026-12-27) Sources, favourite, programme, timeline only where seekable, Try again after it gives up; expanded state remembered. *After A2.*
 
 ### N. Sidebar
 
@@ -188,15 +188,15 @@ One commit per task or sub-task. A box is ticked only when its tests pass, `tsc 
 
 ### R. Region
 
-- [ ] **R1. TV: region first.** Order as §5.2, international reachable by scrolling, switch to turn it off, tests for each step of the order.
-- [ ] **R2. Radio: region first, then the world.** No repeats, no gaps at the join. *After R1.*
+- [x] **R1. TV: region first.** (2026-12-27, `liveChannels.ts` `distance`) Order as §5.2, international reachable by scrolling, switch to turn it off, tests for each step of the order.
+- [x] **R2. Radio: region first, then the world.** (2026-12-27, `radioBrowser.ts` `homeFirst`) No repeats, no gaps at the join. *After R1.*
 
 ### L. Live screen
 
-- [ ] **L1. View button and the playing mark.** Sort and My region first are kept after restart; the playing channel is marked. *After R1.*
-- [ ] **L2. List view with groups.** Same virtual list (`channelGridModel` with one column); counts per group; arrows move between groups and channels; thousands of rows scroll without a pause. *After L1.*
-- [ ] **L3. Filter chips and Select all shown.** Each chip removes one choice; Clear filters removes all; no new request is made by opening a menu.
-- [ ] **L4. Last channel key.** Switches between the last two channels, TV and radio. *After A2.*
+- [x] **L1. View button and the playing mark.** (2026-12-27: a sort menu and a Grid/List switch instead of one button) Sort and My region first are kept after restart; the playing channel is marked. *After R1.*
+- [x] **L2. List view with groups.** (2026-12-27, `live/LiveGroups.tsx`; with TV and radio both chosen it lists TV, and radio is one of the groups) Same virtual list (`channelGridModel` with one column); counts per group; arrows move between groups and channels; thousands of rows scroll without a pause. *After L1.*
+- [x] **L3. Filter chips and Select all shown.** (2026-12-27: "All 11 found"; chips show when a menu holds two choices or more) Each chip removes one choice; Clear filters removes all; no new request is made by opening a menu.
+- [x] **L4. Last channel key.** (2026-12-27: Backspace, and a button) Switches between the last two channels, TV and radio. *After A2.*
 
 ### Q. Finish
 

@@ -3,6 +3,8 @@
 .live-view__ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
 
 .live-filters { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.live-filters__gap { flex: 1; }
+.live-filters__chosen { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .live-filters__reading { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--text-subtle); }
 
 /* As tall as the question that opens in it, so the row under it stays where it is. */
@@ -71,5 +73,44 @@
 .channel-card:focus-within .channel-card__remove { opacity: 1; }
 .channel-card__remove:hover { background: rgba(190, 60, 60, 0.9); }
 @media (hover: none) { .channel-card__heart, .channel-card__remove { opacity: 1; } }
+
+.channel-card__playing {
+  position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 0.3rem; padding: 2px 7px;
+  border-radius: 999px; background: var(--accent-primary); color: var(--text-on-accent, #fff); font-size: 0.68rem; font-weight: 600;
+}
+.channel-card__logo { position: relative; }
+.channel-card--playing .channel-card__logo { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+
+/* The list: groups on the left, one channel to a line. A line is `LINE` high in `channelGridModel.ts`. */
+.live-list { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.live-list__rows { min-width: 0; }
+.live-groups { position: sticky; top: 0; display: flex; flex-direction: column; gap: 1px; max-height: calc(100dvh - 9rem); overflow-y: auto; }
+.live-groups__group {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.7rem; border: 0; border-radius: var(--radius-md);
+  background: none; color: var(--text-muted); font: inherit; font-size: 0.83rem; text-align: left; cursor: pointer;
+}
+.live-groups__group > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-groups__group:hover { background: var(--control-ambient-hover); color: var(--text-main); }
+.live-groups__group[aria-current] { background: var(--accent-subtle); color: var(--text-main); font-weight: 550; }
+.live-groups__group:focus-visible { outline: none; box-shadow: inset var(--control-focus-ring); }
+.live-groups__count { margin-left: auto; color: var(--text-subtle); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.live-groups__by { margin: 0.6rem 0 0.35rem; }
+
+.channel-grid--lines { gap: 0; }
+.channel-card--line { height: 52px; border-radius: 8px; }
+.channel-card--line:hover { background: var(--control-ambient-hover); }
+.channel-card--line .channel-card__play {
+  height: 52px; display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 0.8fr) 36px; grid-template-rows: 1fr 1fr; column-gap: 0.8rem; padding: 0 0.5rem;
+}
+.channel-card--line .channel-card__logo { grid-row: 1 / 3; align-self: center; width: 64px; margin: 0; border-radius: 6px; }
+.channel-card--line .channel-card__name { grid-column: 2; align-self: end; }
+.channel-card--line .channel-card__detail { grid-column: 2; align-self: start; }
+.channel-card--line .channel-card__next { grid-column: 3; grid-row: 1 / 3; align-self: center; overflow: hidden; color: var(--text-subtle); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.channel-card--line .channel-card__heart { top: 11px; background: none; color: var(--text-muted); }
+.channel-card--line .channel-card__heart--on { color: var(--accent-light); }
+.channel-card--line .channel-card__initial { font-size: 1rem; }
+.channel-card--line .channel-card__playing { inset: 0; justify-content: center; padding: 0; border-radius: 0; font-size: 0; background: rgba(0, 0, 0, 0.55); }
+.channel-card--line .channel-card__play:focus-visible { outline-offset: -2px; border-radius: 8px; }
+@media (max-width: 900px) { .live-list { grid-template-columns: 150px minmax(0, 1fr); gap: 0.75rem; } }
 
 .player-panel__episode img.channel-logo { padding: 6px; object-fit: contain; background: #5b6475; }

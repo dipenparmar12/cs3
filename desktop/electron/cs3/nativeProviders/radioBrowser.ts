@@ -15,7 +15,7 @@ import {
   type LoadResponse,
   type SearchResponse,
 } from '../../../src/types/api.ts';
-import type { LiveChannel, LiveOption, LiveQuery } from '../../../src/types/live.ts';
+import type { LiveChannel, LiveOption, LiveQuery, LiveRegion } from '../../../src/types/live.ts';
 import { filtersOf, type LivePageCore } from '../liveChannels.ts';
 import type { NativeCapabilities, NativeProvider } from './types.ts';
 import { nativeAddress } from './types.ts';
@@ -189,7 +189,20 @@ export class RadioBrowserProvider implements NativeProvider {
     }
   }
 
-  async live(query: LiveQuery): Promise<LivePageCore> {
+  /** The stations of the viewer's countries to the last one, then the rest of the world without them. */
+  private async homeFirst(filters: Filters, home: readonly string[], count: number): Promise<{ stations: RawStation[]; more: boolean; near?: number }> {
+    const near = await this.matching({ ...filters, countries: [...home] }, '', count);
+    if (near.more || near.stations.length >= count) return { ...near, more: true };
+    const missing = count - near.stations.length;
+    for (let asked = missing + STEP; ; asked *= 2) {
+      const world = await this.matching(filters, '', Math.min(asked, MOST_READ));
+      const rest = world.stations.filter((station) => !home.includes(station.countrycode ?? ''));
+      if (rest.length < missing && world.more && asked < MOST_READ) continue;
+      return { stations: [...near.stations, ...rest], more: world.more && rest.length >= missing, near: near.stations.length };
+    }
+  }
+
+  async live(query: LiveQuery, region: LiveRegion): Promise<LivePageCore> {
     const text = query.text?.trim() ?? '';
     const filters = filtersOf(query);
     const offset = query.offset ?? 0;
@@ -198,9 +211,14 @@ export class RadioBrowserProvider implements NativeProvider {
       .map((c) => ({ value: c.name, count: c.stationcount }));
 
     const wanted = offset + query.limit;
-    const [offered, { stations, more }] = await Promise.all([
-      this.matching({ ...filters, languages: [], categories: [] }, text, STEP),
-      this.matching(filters, text, wanted),
+    // Ordered by plays either way: a directory of names nobody checks is no use from A to Z.
+    const homeFirst = !text && filters.countries.length === 0 && region.countries.length > 0 && (query.order ?? 'region') === 'region';
+    const listed: Promise<{ stations: RawStation[]; more: boolean; near?: number }> = homeFirst
+      ? this.homeFirst(filters, region.countries, wanted)
+      : this.matching(filters, text, wanted);
+    const [offered, { stations, more, near }] = await Promise.all([
+      this.matching({ ...filters, countries: homeFirst ? region.countries : filters.countries, languages: [], categories: [] }, text, STEP),
+      listed,
     ]);
     const choices = offered.stations.map((raw) => toStation(raw, this.id, this.name));
 
@@ -210,7 +228,7 @@ export class RadioBrowserProvider implements NativeProvider {
       total: stations.length,
       more,
       revision: 'radio',
-      countries: filters.countries,
+      near,
       options: {
         // Counts are the directory's own, so they are of no use beside a name.
         countries: text ? count(offered.stations.map((raw) => raw.countrycode ?? '')) : countries,

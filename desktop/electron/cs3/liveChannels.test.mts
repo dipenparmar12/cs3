@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { channelKey, LiveLists, type LiveList } from './liveChannels.ts';
-import type { LiveChannel, LiveQuery } from '../../src/types/live.ts';
+import type { LiveChannel, LiveQuery, LiveRegion } from '../../src/types/live.ts';
 
 const channel = (name: string, country: string, language: string, ...categories: string[]): LiveChannel => ({
   name, country, language, categories, url: `cs3native://list/${name}/${country}`, apiName: 'List', type: 'Live',
@@ -19,8 +19,9 @@ const open: LiveList = {
   ],
 };
 const platform = (name: string, rows: LiveChannel[], language = ''): LiveList => ({ id: `ext:${name}`, name, origin: 'extension', rows, language });
-const ask = (lists: LiveList[], query: Partial<LiveQuery> = {}, prefer: string[] = []) =>
-  new LiveLists().page(lists, { kind: 'tv', limit: 50, ...query }, prefer);
+const INDIA: LiveRegion = { countries: ['IN'], languages: ['Hindi', 'Tamil'] };
+const ask = (lists: LiveList[], query: Partial<LiveQuery> = {}, region?: LiveRegion) =>
+  new LiveLists().page(lists, { kind: 'tv', limit: 50, ...query }, region);
 const names = (page: { channels: LiveChannel[] }) => page.channels.map((c) => c.name);
 const options = (list: Array<{ value: string; count: number }>) => list.map((o) => [o.value, o.count]);
 
@@ -33,6 +34,34 @@ test('no list and no choice are both fine', () => {
 test('within a filter any choice matches, between filters all must', () => {
   assert.deepEqual(names(ask([open], { countries: ['FR', 'GB'], categories: ['news', 'sports'] })), ['Arte France', 'BBC News', 'Télé Sport']);
   assert.deepEqual(names(ask([open], { countries: ['FR'], languages: ['French', 'Hindi'], categories: ['news'] })), ['Arte France']);
+});
+
+const world: LiveList = {
+  id: 'world', name: 'World', origin: 'open',
+  rows: [
+    channel('Aastha', 'IN', 'Hindi'),
+    channel('A News', '', ''),
+    channel('Al Jazeera', 'QA', 'English'),
+    channel('Bharat', 'US', 'Hindi'),
+    channel('Bhutan TV', 'BT', 'Dzongkha'),
+    channel('Republic', 'IN', 'English'),
+    channel('Zee', 'IN', 'Hindi'),
+  ],
+};
+const mine: LiveList = { id: 'mine', name: 'Mine', origin: 'yours', rows: [channel('My Camera', '', '')], everywhere: true };
+
+test('the region first: its languages, its others, its languages elsewhere, the world, and what says nothing', () => {
+  const page = ask([mine, world], {}, INDIA);
+  assert.deepEqual(names(page), ['Aastha', 'My Camera', 'Zee', 'Republic', 'Bharat', 'Al Jazeera', 'Bhutan TV', 'A News']);
+  assert.equal(page.near, 4);
+  assert.equal(page.total, 8, 'nothing is left out');
+});
+
+test('by name or by country, a chosen country and a search have their own order', () => {
+  assert.deepEqual(names(ask([world], { order: 'name' }, INDIA)), ['A News', 'Aastha', 'Al Jazeera', 'Bharat', 'Bhutan TV', 'Republic', 'Zee']);
+  assert.deepEqual(names(ask([world], { order: 'country' }, INDIA)), ['Bhutan TV', 'Aastha', 'Republic', 'Zee', 'Al Jazeera', 'Bharat', 'A News']);
+  const chosen = ask([world], { countries: ['IN', 'QA'] }, INDIA);
+  assert.deepEqual([names(chosen), chosen.near], [['Aastha', 'Al Jazeera', 'Republic', 'Zee', 'A News'], undefined]);
 });
 
 test('each filter is counted with the others and without itself', () => {
@@ -48,7 +77,7 @@ test('a name: best match first, then the viewer’s countries, without accents o
   assert.deepEqual(names(ask([open], { text: 'arte' })), ['Arte', 'Arte France']);
   assert.deepEqual(names(ask([open], { text: 'starplus' })), ['Star Plus']);
   assert.deepEqual(names(ask([open], { text: 'sport tele' })), ['Télé Sport']);
-  assert.deepEqual(ask([open], { text: 'one' }, ['IN']).channels.map((c) => c.country), ['IN', 'GB']);
+  assert.deepEqual(ask([open], { text: 'one' }, INDIA).channels.map((c) => c.country), ['IN', 'GB']);
   assert.deepEqual(names(ask([open], { text: 'one', countries: ['GB'] })), ['One']);
 });
 

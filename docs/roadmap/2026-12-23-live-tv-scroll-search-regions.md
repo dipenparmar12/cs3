@@ -1,5 +1,7 @@
 # Live TV and radio: endless list, region, platforms, one search
 
+> **Changed 2026-12-27 (#103):** with no country chosen the list now holds every country, the viewer's region first, instead of the region alone. See the [newer plan](./2026-12-24-audio-player-sidebar-services-live-ux.md) §5.2.
+
 **Status:** built 2026-12-23 on `claude/2026-12-live-tv`; not run in the packaged app yet. Builds on [the first plan](./2026-12-22-live-tv-and-radio-plan.md). What is built is in §8.
 
 Asked by the owner on 2026-12-23: load while scrolling instead of a button; show the live platforms that extensions and repositories bring; TV and radio on from the start, with channels chosen by the viewer's region; drop-downs that take several choices; and one search that finds channels and stations, for TV, radio or both.

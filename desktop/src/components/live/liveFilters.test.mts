@@ -1,29 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LiveChannel, LiveSourceOption } from '../../types/live.ts';
-import { isNarrowed, NO_FILTERS, queryOf, readKept, sameChannel, sourcesOf, together } from './liveFilters.ts';
+import { DEFAULT_LOOK, isNarrowed, NO_FILTERS, NOTHING_KEPT, queryOf, readKept, readLook, sameChannel, sourcesOf, together } from './liveFilters.ts';
 
-test('nothing chosen follows the region; the first version’s country is the viewer’s own pick', () => {
-  assert.deepEqual(readKept('', '-'), { countries: undefined, languages: [] });
+test('what was chosen is read again, the first version’s one country included', () => {
+  for (const nothing of ['', '{"countries":[]}', '{"countries":"IN"}']) assert.deepEqual(readKept(nothing, '-'), NOTHING_KEPT, nothing);
+  assert.deepEqual(readKept('', ''), NOTHING_KEPT);
   assert.deepEqual(readKept('', 'GB'), { countries: ['GB'], languages: [] });
-  assert.deepEqual(readKept('', ''), { countries: [], languages: [] }, 'every country was chosen');
-  assert.deepEqual(readKept('{"countries":["IN","PK"],"languages":["Urdu"]}', 'GB'), { countries: ['IN', 'PK'], languages: ['Urdu'] });
-  assert.deepEqual(readKept('{"languages":["Urdu"]}', 'GB').countries, undefined, 'gone back to the region since');
-  assert.deepEqual(readKept('{"countries":"IN","languages":[1,"Urdu"]}', '-'), { countries: undefined, languages: ['Urdu'] });
+  assert.deepEqual(readKept('{"countries":["IN","PK"],"languages":["Urdu",1]}', 'GB'), { countries: ['IN', 'PK'], languages: ['Urdu'] });
+});
+
+test('a look that is not known falls back one part at a time', () => {
+  for (const nothing of ['', '{', 'null', '7']) assert.deepEqual(readLook(nothing), DEFAULT_LOOK, nothing);
+  assert.deepEqual(readLook('{"layout":"list","order":"plays","groups":"countries"}'), { layout: 'list', order: 'region', groups: 'countries' });
 });
 
 test('a search by name leaves the kept countries out, and can have its own', () => {
   const kept = { countries: ['IN'], languages: ['Hindi'] };
-  assert.deepEqual(queryOf('  ', kept, NO_FILTERS).countries, ['IN']);
-  const searching = queryOf(' geo ', kept, NO_FILTERS);
-  assert.deepEqual([searching.text, searching.countries, searching.languages], ['geo', undefined, ['Hindi']]);
-  assert.deepEqual(queryOf('geo', kept, { ...NO_FILTERS, searchCountries: ['PK'] }).countries, ['PK']);
+  assert.deepEqual(queryOf('  ', kept, NO_FILTERS, 'region').countries, ['IN']);
+  const searching = queryOf(' geo ', kept, NO_FILTERS, 'region');
+  assert.deepEqual([searching.text, searching.countries, searching.languages], ['geo', [], ['Hindi']]);
+  assert.deepEqual(queryOf('geo', kept, { ...NO_FILTERS, searchCountries: ['PK'] }, 'region').countries, ['PK']);
 });
 
-test('following the region is not a filter, every country is', () => {
-  assert.equal(isNarrowed({ languages: [] }, NO_FILTERS), false);
-  assert.equal(isNarrowed({ countries: [], languages: [] }, NO_FILTERS), true);
-  assert.equal(isNarrowed({ languages: [] }, { ...NO_FILTERS, sources: ['x'] }), true);
+test('any choice narrows the list, none does not', () => {
+  assert.equal(isNarrowed(NOTHING_KEPT, NO_FILTERS), false);
+  assert.equal(isNarrowed({ countries: ['IN'], languages: [] }, NO_FILTERS), true);
+  assert.equal(isNarrowed(NOTHING_KEPT, { ...NO_FILTERS, sources: ['x'] }), true);
 });
 
 test('choices of TV and radio are one list, and a choice in force stays in it', () => {

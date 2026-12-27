@@ -3,13 +3,17 @@ import type { LiveChannel } from '../../types/live';
 import { useGridWindow } from '../../utils/useGridWindow';
 import { calculateVirtualWindow } from '../../views/searchVirtualGrid';
 import { ChannelCard, ChannelPlace } from './ChannelCard';
-import { columnsIn, GAP, moveTo, rowHeight } from './channelGridModel';
+import { columnsIn, GAP, LINE, moveTo, rowHeight } from './channelGridModel';
 
 /** Rows above what stands in the middle of a list. */
 const LEAD_ROWS = 3;
+const LEAD_LINES = 8;
 
 interface ChannelGridProps {
   label: string;
+  /** One channel to a line instead of cards. Left and Right are then the screen's, to go to its groups. */
+  lines?: boolean;
+  isPlaying: (channel: LiveChannel) => boolean;
   /** Places in the list, also those whose channel is not here yet. */
   places: number;
   channelAt: (index: number) => LiveChannel | undefined;
@@ -28,15 +32,15 @@ interface ChannelGridProps {
  * list to the keyboard also where `between` stands in it.
  */
 export const ChannelGrid: React.FC<ChannelGridProps> = ({
-  label, places, channelAt, detailOf, now, isFavourite, onPlay, onToggleFavourite, onView, between,
+  label, lines = false, isPlaying, places, channelAt, detailOf, now, isFavourite, onPlay, onToggleFavourite, onView, between,
 }) => {
   const root = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLDivElement>(null);
   const long = useRef<HTMLDivElement>(null);
   const { width, scrollTop, viewportHeight, gridTop, scroller } = useGridWindow(long, places);
-  const columns = columnsIn(width);
-  const pitch = rowHeight(width, columns);
-  const lead = between ? Math.min(places, LEAD_ROWS * columns) : 0;
+  const columns = lines ? 1 : columnsIn(width);
+  const pitch = lines ? LINE : rowHeight(width, columns);
+  const lead = between ? Math.min(places, lines ? LEAD_LINES : LEAD_ROWS * columns) : 0;
   const shown = calculateVirtualWindow({ itemCount: places - lead, columns, rowHeight: pitch, viewportHeight, scrollTop, gridTop });
   const from = lead + shown.startIndex;
   const to = lead + shown.endIndex;
@@ -69,7 +73,7 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
     const ahead = index < lead;
     const start = ahead ? first.current!.getBoundingClientRect().top - long.current!.getBoundingClientRect().top + gridTop : gridTop;
     const top = start + Math.floor((ahead ? index : index - lead) / columns) * pitch;
-    const bottom = top + pitch - GAP;
+    const bottom = top + pitch - (lines ? 0 : GAP);
     const edge = 24;
     const target = top - edge < scrollTop ? top - edge : bottom + edge > scrollTop + viewportHeight ? bottom + edge - viewportHeight : null;
     if (target !== null) (scroller ?? document.scrollingElement)?.scrollTo({ top: Math.max(0, target) });
@@ -88,6 +92,7 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
       onToggleFavourite(channel);
       return;
     }
+    if (lines && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return;
     const next = moveTo(event.key, event.ctrlKey, stop, { count: places, columns, rowsInView: Math.floor(viewportHeight / pitch) });
     if (next === null) return;
     event.preventDefault();
@@ -105,6 +110,8 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
               {channel ? (
                 <ChannelCard
                   channel={channel}
+                  line={lines}
+                  playing={isPlaying(channel)}
                   now={now}
                   detail={detailOf(channel)}
                   favourite={isFavourite(channel)}
@@ -113,7 +120,7 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
                   onToggleFavourite={() => onToggleFavourite(channel)}
                 />
               ) : (
-                <ChannelPlace />
+                <ChannelPlace line={lines} />
               )}
             </div>
           );
@@ -126,7 +133,7 @@ export const ChannelGrid: React.FC<ChannelGridProps> = ({
     'aria-label': label,
     'aria-rowcount': Math.ceil(places / columns),
     'aria-colcount': columns,
-    className: 'channel-grid',
+    className: lines ? 'channel-grid channel-grid--lines' : 'channel-grid',
   };
   const gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
   return (

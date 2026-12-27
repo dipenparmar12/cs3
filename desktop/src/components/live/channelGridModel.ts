@@ -10,6 +10,9 @@ export const MIN_CARD = 150;
 /** Between logo and name, then the name's line and the one under it. */
 const TEXT = 7 + 19 + 17;
 
+/** One channel to a line, in the list. */
+export const LINE = 52;
+
 export const columnsIn = (width: number): number => Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP)));
 
 /** From one row's top to the next. */
