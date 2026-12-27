@@ -118,6 +118,7 @@ client secret, and none of them is told who is asking.
 | **AniList** public GraphQL | Anime metadata and seasonal catalogues |
 | **TVmaze** | Series metadata |
 | **OpenSubtitles v3** Stremio addon | Subtitle search, keyed by IMDb id |
+| [SkipDB](https://skipdb.tv), [IntroDB](https://introdb.app), [TheIntroDB](https://theintrodb.org) | Intro, recap and credits times, only when the viewer turns the lookup on. SkipDB's and IntroDB's data is under the Open Database License (ODbL) 1.0 |
 
 Torrent indexers, and any Jackett or Prowlarr instance, are configured by the user and are not
 affiliated with this project.

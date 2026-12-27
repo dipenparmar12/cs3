@@ -59,6 +59,7 @@ export interface SourceProfileSnapshot {
 }
 import type { NativeProviderSummary } from './cs3/nativeProviderRegistry';
 import type { DownloadRequestResult, DownloadTask } from '../src/types/download';
+import type { Segment, SegmentQuery } from '../src/utils/mediaSegments';
 import type { AppResetOverview, AppResetRequest, AppResetResult } from '../src/types/appReset';
 import type {
   BackupAnalysis,
@@ -1218,6 +1219,8 @@ export interface CloudStreamElectronAPI {
         startVolume?: 'last' | 'muted';
         /** What to do with an intro, recap or credits the file names. */
         skipSegments?: 'button' | 'auto' | 'off';
+        /** Ask public databases for the parts a file does not name. */
+        lookUpSegments?: boolean;
       };
     }
   >;
@@ -1240,7 +1243,10 @@ export interface CloudStreamElectronAPI {
     wheelAction?: 'volume' | 'seek';
     startVolume?: 'last' | 'muted';
     skipSegments?: 'button' | 'auto' | 'off';
+    lookUpSegments?: boolean;
   }) => Promise<Envelope>;
+  /** Intro, recap and credits times for this copy; empty unless the viewer allowed the lookup. */
+  findSegments: (query: SegmentQuery) => Promise<Envelope & { segments: Segment[] }>;
   onPlayerPreferencesChanged: (
     callback: (preferences: StoredPlayerPreferences) => void
   ) => () => void;
@@ -2687,6 +2693,7 @@ const api: CloudStreamElectronAPI = {
   restartDownload: (id, keepBoth) => ipcRenderer.invoke('download:restart', id, keepBoth),
   removeDownload: (id, deleteFile) => ipcRenderer.invoke('download:remove', id, deleteFile),
   getPlayerPreferences: () => ipcRenderer.invoke('player:getPreferences'),
+  findSegments: (query) => ipcRenderer.invoke('media:findSegments', query),
   setPlayerPreferences: (patch) => ipcRenderer.invoke('player:setPreferences', patch),
   onPlayerPreferencesChanged: (callback) => subscribe('player:preferencesChanged', callback),
   openFloatingPlayer: (payload) => ipcRenderer.invoke('floating:open', payload),

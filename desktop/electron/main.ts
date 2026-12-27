@@ -58,7 +58,7 @@ import {
   sanitizeStoredVolume,
   type StartVolume,
 } from '../src/components/player/startVolume.ts';
-import { DEFAULT_SKIP_MODE, SKIP_MODES, type SkipMode } from '../src/utils/mediaSegments.ts';
+import { DEFAULT_SKIP_MODE, SKIP_MODES, type SegmentQuery, type SkipMode } from '../src/utils/mediaSegments.ts';
 import { createBackupSections, restoreExtensions } from './cs3/backupSections.ts';
 import { RestoredExtensions } from './cs3/backup/restoredExtensions.ts';
 import type {
@@ -247,6 +247,7 @@ import { relayInSession } from './cs3/clearanceRelay.ts';
 import { DiscoveryService } from './cs3/discovery';
 import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
+import { SegmentLookup } from './media/segmentLookup.ts';
 import type { LiveKind, LiveQuery } from '../src/types/live';
 import { isStreamAddress } from './media/networkStream.ts';
 import { refusedLink, unansweredSource } from './media/responseEvidence.ts';
@@ -748,6 +749,7 @@ const titleEnricher = new TitleEnricher();
 contentService.setTitleResolver((raw, hint) => titleEnricher.resolve(raw, hint));
 
 const metadataEnrichment = new MetadataEnrichmentService(storage.cacheDir(), titleEnricher);
+const segmentLookup = new SegmentLookup(storage.cacheFile('cs3-segments-cache.json'), (title, hint) => titleEnricher.resolve(title, hint));
 metadataEnrichment.setListener((metadata) =>
   mainWindow?.webContents.send('metadata:extendedUpdate', metadata)
 );
@@ -6084,6 +6086,7 @@ const selfManaged: Array<[string, string, string, (() => unknown) | undefined]> 
   ['metadata', 'Cast, crew and production notes', 'cs3-metadata-cache.json', () => metadataEnrichment.clear()],
   ['related', 'Related titles', 'cs3-related-media-cache.json', () => relatedMediaService.clearCache()],
   ['ratings', 'Ratings', 'cs3-ratings-cache.json', () => mediaRatingService.clearCache()],
+  ['segments', 'Intro and credits times', 'cs3-segments-cache.json', () => segmentLookup.clear()],
   ['catalogues', 'Streaming-service catalogues', 'cs3-catalogue-cache.json', undefined],
   ['repository-listings', 'Add-on lists', 'cs3-repository-listings.json', undefined],
   ['ffmpeg', 'Media tool capabilities', 'cs3-ffmpeg-capabilities.json', undefined],
@@ -6719,6 +6722,8 @@ interface StoredPlayerPreferences {
   startVolume?: StartVolume;
   /** What to do with an intro, recap or credits the file names (#104). */
   skipSegments?: SkipMode;
+  /** Ask public databases for the parts a file does not name. Off until turned on. */
+  lookUpSegments?: boolean;
 }
 
 const DEFAULT_PLAYER_PREFERENCES: StoredPlayerPreferences = {
@@ -6799,6 +6804,7 @@ function sanitizePlayerPreferences(
   }
   preferences.floatWhenAway = preferences.floatWhenAway !== false;
   preferences.audioExpanded = preferences.audioExpanded === true;
+  preferences.lookUpSegments = preferences.lookUpSegments === true;
   if (!SKIP_MODES.includes(preferences.skipSegments as SkipMode)) preferences.skipSegments = DEFAULT_SKIP_MODE;
   if (!WHEEL_ACTIONS.has(String(preferences.wheelAction))) {
     preferences.wheelAction = DEFAULT_PLAYER_PREFERENCES.wheelAction;
@@ -6820,6 +6826,17 @@ ipcMain.handle('player:getPreferences', async () => {
     datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, false);
   const preferences = sanitizePlayerPreferences(stored);
   return { ok: true, preferences };
+});
+
+/** Intro, recap and credits times from public databases (#104). Decided here, so no screen can ask when it is off. */
+ipcMain.handle('media:findSegments', async (_, query: SegmentQuery) => {
+  const stored = sanitizePlayerPreferences(datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, true));
+  if (!stored.lookUpSegments || stored.skipSegments === 'off' || privacyMode.isActive()) return { ok: true, segments: [] };
+  try {
+    return { ok: true, segments: await segmentLookup.find(query) };
+  } catch (error) {
+    return { ...fail(error), segments: [] };
+  }
 });
 
 ipcMain.handle(

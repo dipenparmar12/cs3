@@ -15,21 +15,25 @@ tags: [WIP, enhancement, prd, player]
 - **Priority:** P2
 - **Tags:** `WIP` `enhancement` `prd` `player`
 
-## Update 2026-12-27: step 1 built (the file's own chapters)
+## Update 2026-12-27: built from the file's chapters and three databases
 
 Built:
 
 - **Chapters** come from the file: mpv's list, or ffprobe's for the other engine (`MediaMetadata.chapters`). Marks on the timeline, and the chapter's name when pointing at it.
-- **Skip recap, intro, credits and preview** (`src/utils/mediaSegments.ts`, `player/useSkipSegment.ts`): a button, or the I key, when a chapter has such a name and a likely length. In a film "Opening" and "Ending" are scenes, so they count only in an episode. When nothing follows the credits, the button plays the next episode.
-- **Settings → Player → Intros, recaps and credits**: show a button (default), skip them, or play them. Skipping by itself happens only when playback runs into the part, never after a seek or a resume, and a button goes back.
+- **Skip recap, intro, credits and preview** (`src/utils/mediaSegments.ts`, `player/useSkipSegment.ts`): a button, or the I key. In a film "Opening" and "Ending" are scenes, so they count only in an episode. When nothing follows the credits, the button plays the next episode.
+- **Online lookup** (`electron/media/segmentLookup.ts`), allowed by the owner on 2026-12-27: SkipDB, IntroDB and TheIntroDB, by IMDb number, season, episode and length. Two that agree are trusted; one alone gets a button only; two that disagree give nothing. Answers are cached. Off until the viewer turns it on, never in Incognito, and asked only once the video plays.
+- **Settings → Player → Intros, recaps and credits**: show a button (default), skip them, or play them; and the lookup's own switch. Skipping by itself happens only when playback runs into the part, never after a seek or a resume, and a button goes back. When the credits run to the end, the next episode's countdown starts 10 seconds into them.
 
-Checked: tests, and a made episode (MP4 and MKV) in the built app. The last rule for skipping by itself was run in the app with the MP4 only.
+Measured on 20 titles: the three agree within seconds on popular series and anime; Indian series are mostly only in TheIntroDB, Indian films mostly in none. AniSkip was left out, because these already hold the anime tried, under the numbers the app has.
+
+Checked: tests; a made episode with chapters (MP4 and MKV); and a stand-in for a known episode against the live databases, all in the built app. Not tried in the app: the countdown at the credits, which needs a series from a provider.
 
 Left:
 
-- Timestamp databases (IntroDB, AniSkip and others). They would be told what is being watched, so this needs the owner's decision.
-- Finding an intro by its sound, and scenes after the credits that the file does not name.
-- Not in the floating window. Not tried with a real release.
+- Finding an intro by its sound in downloaded episodes (P1 in the issue), black frames and on-screen text.
+- Marking or correcting times, and sharing them.
+- ChaptersDB: named chapters for films that have none.
+- The floating window has no Skip button.
 
 ## Summary
 
@@ -44,6 +48,6 @@ One system for chapters and segments: skip intro, recap, credits and preview, de
 
 ## Open questions / next steps
 
-- For the owner: may the app ask an outside database for intro times, off until the viewer turns it on?
+- Decided 2026-12-27: outside databases may be used. The switch stays off by default, because they see what is played.
 
 > Source: GitHub issue as of 2026-12-27; the full text is there. Repo notes come from reading the code, not from a full test.

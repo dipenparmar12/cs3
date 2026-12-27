@@ -65,6 +65,7 @@ export const PlayerSettings: React.FC = () => {
   const [wheelAction, setWheelAction] = useState<WheelAction>('volume');
   const [startVolume, setStartVolume] = useState<StartVolume>('last');
   const [skipSegments, setSkipSegments] = useState<SkipMode>(DEFAULT_SKIP_MODE);
+  const [lookUpSegments, setLookUpSegments] = useState(false);
 
   useEffect(() => {
     void window.cloudstream?.getPlayerPreferences().then((stored) => {
@@ -75,6 +76,7 @@ export const PlayerSettings: React.FC = () => {
       setWheelAction(stored.preferences.wheelAction ?? 'volume');
       setStartVolume(stored.preferences.startVolume === 'muted' ? 'muted' : 'last');
       setSkipSegments(stored.preferences.skipSegments ?? DEFAULT_SKIP_MODE);
+      setLookUpSegments(stored.preferences.lookUpSegments === true);
     });
   }, []);
 
@@ -90,6 +92,7 @@ export const PlayerSettings: React.FC = () => {
     wheelAction?: WheelAction;
     startVolume?: StartVolume;
     skipSegments?: SkipMode;
+    lookUpSegments?: boolean;
   }) => {
     if (patch.floatingMode !== undefined) setFloatingMode(patch.floatingMode);
     if (patch.backgroundPlayback !== undefined) setBackgroundPlayback(patch.backgroundPlayback);
@@ -97,6 +100,7 @@ export const PlayerSettings: React.FC = () => {
     if (patch.wheelAction !== undefined) setWheelAction(patch.wheelAction);
     if (patch.startVolume !== undefined) setStartVolume(patch.startVolume);
     if (patch.skipSegments !== undefined) setSkipSegments(patch.skipSegments);
+    if (patch.lookUpSegments !== undefined) setLookUpSegments(patch.lookUpSegments);
     await window.cloudstream?.setPlayerPreferences(patch);
   };
 
@@ -387,9 +391,9 @@ export const PlayerSettings: React.FC = () => {
         <SettingRow
           label="Intros, recaps and credits"
           onReset={skipSegments !== DEFAULT_SKIP_MODE && (() => void saveFloating({ skipSegments: DEFAULT_SKIP_MODE }))}
-          description="For videos whose file says where these parts are."
+          description="What to do with the parts most people skip."
           keywords="skip intro outro opening ending recap preview credits chapters automatic next episode"
-          hint="Many files do not say, and then nothing is shown. Nothing is looked up online. After a skip, a button takes you back."
+          hint="Used when it is known where they are: from the file, or from the lookup below. After a skip, a button takes you back."
         >
           <ChoiceCards<SkipMode>
             label="Intros, recaps and credits"
@@ -402,6 +406,18 @@ export const PlayerSettings: React.FC = () => {
             ]}
           />
         </SettingRow>
+
+        {skipSegments !== 'off' && (
+          <SettingRow
+            label="Look up intro and credits times online"
+            onReset={lookUpSegments && (() => void saveFloating({ lookUpSegments: false }))}
+            description="For files that do not say where these parts are. Works for many popular series and films."
+            keywords="skip intro recap credits database skipdb introdb theintrodb online lookup timestamps privacy"
+            hint="Asks SkipDB, IntroDB and TheIntroDB, three free databases filled in by viewers. They see which title and episode you play, and your IP address. Never asked in Incognito. Only times that two of them agree on are skipped without asking."
+          >
+            <Switch checked={lookUpSegments} onChange={(value) => void saveFloating({ lookUpSegments: value })} label="Look up intro and credits times online" />
+          </SettingRow>
+        )}
       </SettingGroup>
 
       <SettingGroup

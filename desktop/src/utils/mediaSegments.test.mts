@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chapterAt, playedInto, segmentAt, segmentKind, segmentsFrom, skipRun } from './mediaSegments.ts';
+import { chapterAt, playedInto, segmentAt, segmentKind, segmentsFrom, skipRun, withLookedUp } from './mediaSegments.ts';
 
 const chapters = (...list: Array<[number, string]>) => list.map(([timeSeconds, title], index) => ({ index, title, timeSeconds }));
 const episode = chapters([0, 'Recap'], [60, 'Intro'], [150, 'Part A'], [700, 'Part B'], [1300, 'Ending'], [1390, 'Preview']);
@@ -62,6 +62,12 @@ test('a recap and the intro right after it are one skip; the last part never is'
   const segments = segmentsFrom(episode, 1420, true);
   assert.deepEqual(skipRun(segments, segments[0]).map((s) => s.kind), ['recap', 'intro']);
   assert.deepEqual(skipRun(segments, segments[2]).map((s) => s.kind), ['credits']);
+});
+
+test('the file is believed before a database, which only fills in what is missing', () => {
+  const own = segmentsFrom(chapters([0, 'Intro'], [90, 'Episode']), 1420, true);
+  const part = (kind: 'intro' | 'recap' | 'credits', start: number, end: number) => ({ kind, start, end, last: false, sure: false });
+  assert.deepEqual(withLookedUp(own, [part('credits', 1300, 1390), part('intro', 200, 290), part('recap', 30, 60)]).map((s) => [s.kind, s.start]), [['intro', 0], ['credits', 1300]]);
 });
 
 test('the chapter under the pointer', () => {

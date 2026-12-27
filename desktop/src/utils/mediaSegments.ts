@@ -1,9 +1,9 @@
 import type { MediaChapter } from '../types/media';
 
 /**
- * The parts of a video a viewer may want to skip, from the chapters the file
- * itself carries (issue #104). Nothing is looked up anywhere: a file without
- * named chapters has none.
+ * The parts of a video a viewer may want to skip (issue #104): from the
+ * chapters the file itself carries, and, when the viewer allows it, from the
+ * databases `electron/media/segmentLookup.ts` asks.
  *
  * Only whole names count, and only at a length such a part has. "Opening Night"
  * is a scene; so is a chapter called "Intro" that runs for twenty minutes.
@@ -15,6 +15,7 @@ export const SKIP_MODES: readonly SkipMode[] = ['button', 'auto', 'off'];
 export const DEFAULT_SKIP_MODE: SkipMode = 'button';
 
 export type SegmentKind = 'recap' | 'intro' | 'credits' | 'preview';
+export const SEGMENT_NAMES: Record<SegmentKind, string> = { recap: 'Recap', intro: 'Intro', credits: 'Credits', preview: 'Preview' };
 
 export interface Segment {
   kind: SegmentKind;
@@ -22,6 +23,19 @@ export interface Segment {
   end: number;
   /** Nothing comes after it. */
   last: boolean;
+  /** Good enough to skip without asking: the file says so, or two databases agree. */
+  sure: boolean;
+}
+
+/** What a database is asked about: which work, and how long this copy of it is. */
+export interface SegmentQuery {
+  imdbId?: string;
+  title: string;
+  year?: number;
+  isEpisode: boolean;
+  season?: number;
+  episode?: number;
+  durationSeconds: number;
 }
 
 const NAMES: Array<[SegmentKind, RegExp]> = [
@@ -66,8 +80,14 @@ export function segmentsFrom(chapters: readonly MediaChapter[], duration: number
     const start = chapter.timeSeconds;
     const end = Math.min(duration, ordered[index + 1]?.timeSeconds ?? duration);
     if (!kind || end - start < LENGTHS[kind][0] || end - start > LENGTHS[kind][1]) return [];
-    return [{ kind, start, end, last: end >= duration - 2 }];
+    return [{ kind, start, end, last: end >= duration - 2, sure: true }];
   });
+}
+
+/** The file knows its own times; a database fills in the parts it does not name. */
+export function withLookedUp(own: readonly Segment[], lookedUp: readonly Segment[]): Segment[] {
+  const added = lookedUp.filter((part) => !own.some((mine) => mine.kind === part.kind || (part.start < mine.end && mine.start < part.end)));
+  return [...own, ...added].sort((a, b) => a.start - b.start);
 }
 
 export function segmentAt(segments: readonly Segment[], time: number): Segment | null {

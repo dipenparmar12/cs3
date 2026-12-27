@@ -3271,11 +3271,11 @@ export const App: React.FC = () => {
                       setPlayback({
                         streamUrl: served.url,
                         mimeType: 'video/mp4',
-                        title: task.title,
+                        // The series, as everywhere else; `task.title` has the episode in it.
+                        title: task.parentTitle ?? task.title,
                         episodeTitle:
-                          task.episodeNumber !== undefined
-                            ? `Episode ${task.episodeNumber}`
-                            : undefined,
+                          task.episodeTitle ??
+                          (task.episodeNumber !== undefined ? `Episode ${task.episodeNumber}` : undefined),
                         infoHash: `download:${task.id}`,
                         // `SubtitleFile` carries a language, not a display
                         // name, and the player's list is labelled by name.
@@ -3285,6 +3285,7 @@ export const App: React.FC = () => {
                         progress: task.mediaUrl
                           ? {
                               mediaUrl: task.mediaUrl,
+                              year: task.year,
                               posterUrl: task.posterUrl,
                               season: task.seasonNumber,
                               episode: task.episodeNumber,

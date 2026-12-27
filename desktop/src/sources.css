@@ -13500,6 +13500,13 @@ button.credit-card { border: 0; background: none; padding: 0; font: inherit; col
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* A part that can be skipped, drawn over the bar and under its marks. */
+.player__seek-segment {
+  position: absolute;
+  height: 4px;
+  background: rgba(250, 204, 21, 0.55);
+  pointer-events: none;
+}
 /* Where the file says a chapter begins: a gap in the bar. */
 .player__seek-chapter {
   position: absolute;

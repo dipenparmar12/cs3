@@ -95,6 +95,7 @@ export interface StoredPlayerPreferences {
   startVolume?: 'last' | 'muted';
   /** What to do with an intro, recap or credits the file names. */
   skipSegments?: 'button' | 'auto' | 'off';
+  lookUpSegments?: boolean;
 }
 
 /**

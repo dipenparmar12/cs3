@@ -391,6 +391,7 @@ Crossing the boundary changes four places together: (1) the service in `electron
 | `src/utils/historyEvent.ts` | `historyEventForTask`: the one download-task → history-record mapping. Was spelled out field by field in three places. |
 | `src/utils/downloadIdentity.ts` | A download is addressed by its source variant, not its title. |
 | `src/utils/mediaSegments.ts` | Skippable parts from the file's own chapters (#104): whole names and likely lengths only; "Opening" and "Ending" count only in an episode. Used by `player/useSkipSegment.ts`. |
+| `electron/media/segmentLookup.ts` | Intro and credits times from SkipDB, IntroDB and TheIntroDB (#104). Two that agree are `sure`; one alone is never skipped by itself; a conflict gives nothing. `media:findSegments` answers empty unless `lookUpSegments` is on and Incognito is off. |
 | `src/utils/downloadNaming.ts` | What a download is called: one folder per film (`Title (Year)`) or series, and episode, quality, language and provider in the file name. Only known facts. |
 | `src/utils/cardState.ts` | What a poster says about a title already met. Pure, tested, mutation-verified. **Failure is always marked; success almost never is.** A failure the viewer has since disproved is retired. |
 | `src/utils/videoGallery.ts` | Trailers versus related videos, grouped by season. Pure, tested. |

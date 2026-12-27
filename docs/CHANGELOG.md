@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `16:31` **fix(downloads)** : a downloaded episode plays under its series' name and its own episode title.
+- `16:31` **feat(player)** : intro, recap and credits times can be looked up in SkipDB, IntroDB and TheIntroDB when the file does not name them; off until turned on in Settings → Player, never in Incognito. Two must agree before anything is skipped by itself. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
 - `16:07` **feat(player)** : chapters in the file are marked on the timeline, and a Skip button (I) shows for a recap, intro, credits or preview it names; Settings → Player can skip them by itself. Nothing is looked up online. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
 - `15:55` **fix(downloads)** : **Remove and delete the file** deletes it again (the choice was lost on its way), and a new download no longer writes over a file that is in the folder but not in the list. [#110](./issues/2026-12-26-110-download-organisation-naming-restart-bulk-actions.md)
 - `15:55` **feat(downloads)** : **Download again** (replace or keep both) and **Start over**, for one, a season or a selection; Ctrl+Click, Shift+Click and Ctrl+A; the delete question is a small popover at the button. [#110](./issues/2026-12-26-110-download-organisation-naming-restart-bulk-actions.md)
