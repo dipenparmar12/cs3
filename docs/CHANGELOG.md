@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `22:20` **feat(ratings)** : the community ratings service runs, with row-level security, and the next build uses it. [#38](./issues/2026-12-12-38-application-analytics-community-feedback-and-provider.md)
+- `22:20` **fix(telemetry)** : the live analytics relay was the first version and refused newer builds' figures; updated to version 2. [#36](./issues/2026-12-12-36-prd-application-observability-sentry-integration-and-google.md)
 - `21:44` **docs(issues)** : the audit of the whole app is registered, with what already exists for each part. [#111](./issues/2026-12-27-111-comprehensive-application-audit-research-and-roadmap.md)
 - `21:40` **feat(player)** : skip times can be set or corrected by hand for a video (Options, Skip times). [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
 - `21:33` **test(player)** : RTSP, 12-bit video, Dailymotion trailers and jumps over a slow connection tried in the app; start-up time and memory unchanged by the sidebar and Live work.

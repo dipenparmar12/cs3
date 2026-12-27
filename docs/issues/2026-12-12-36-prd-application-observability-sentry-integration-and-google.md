@@ -14,6 +14,22 @@ tags: [WIP, enhancement, prd]
 - **Created:** 2026-12-12
 - **Tags:** `WIP` `enhancement` `prd`
 
+## Update 2026-12-27: the relay was out of date
+
+Found: the analytics relay in Google Apps Script was still the first version (2026-12-12) and refused what every newer build sent, so usage figures were lost. The release run of 2026-12-23 had warned about it.
+
+- The relay is updated to version 2, at the same address. `check-relay.mjs` says it is up, set up and current.
+- `CS3_ANALYTICS_URL` is now a repository variable, as the notes ask; the secret of the same name is no longer used.
+- Checked with a build that has the live settings, in a throwaway profile. The relay answered `ok` to its usage events. **Sentry works:** a deliberate test error arrived as CS3-DESKTOP-6, named only `renderer_exception`, because the app sends no message texts.
+
+Left, for **Google Analytics**: there is no property for this app yet. The relay sends to the stream `G-DKBYRHZX4E`, which is in none of the owner's accounts, and Google does not say when a stream or key is wrong. The owner decided on 2026-12-27: a new property in their first Google account.
+
+1. Analytics → Admin → Create → Property `CloudStream 3 Desktop`, India, with a web stream for the repository's address.
+2. In that stream: Measurement Protocol API secrets → Create. The owner does this and puts the secret into the relay's script properties as `GA4_API_SECRET`, with the stream's ID as `GA4_MEASUREMENT_ID`.
+3. Put the new ID in `tools/telemetry/apps-script.mjs`, `report.gs` and their tests, and deploy the relay once more.
+4. Set up the daily sheet (`tools/telemetry/report.gs`), which also registers the fields. Best before the next release: Google splits by a field only from the day it is registered.
+5. Look at Reports, Realtime with the app running.
+
 ## Update 2026-12-22: checked against the code
 
 In the code: `electron/telemetry/`, each kind of report behind its own consent.
