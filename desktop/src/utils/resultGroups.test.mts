@@ -137,6 +137,31 @@ test('a shared title splits into the pick, the maybes and the namesakes, namesak
   assert.equal(isBareGroup(alone), false);
 });
 
+test('the title typed comes before titles that contain it, whoever answered first', () => {
+  const names = (query: string, ...rows: SearchResponse[]) => groupResults(rows, query)[0].items.map((row) => `${row.name}/${row.apiName}`);
+  assert.deepEqual(
+    names('dune', item('Dune Drifter', 'A'), item("Jodorowsky's Dune", 'B'), item('Dune', 'C'), item('Dune (2021)', 'D')),
+    ['Dune/C', 'Dune (2021)/D', 'Dune Drifter/A', "Jodorowsky's Dune/B"]
+  );
+  assert.deepEqual(names('odyssey', item('A Space Odyssey', 'A'), item('The Odyssey', 'B')), ['The Odyssey/B', 'A Space Odyssey/A']);
+  assert.deepEqual(names('rick and morty', item('Rick Morty Shorts', 'A'), item('Rick and Morty: The Anime', 'B')),
+    ['Rick and Morty: The Anime/B', 'Rick Morty Shorts/A']);
+});
+
+test('a year in the query picks between namesakes, and a title that is a year is a title', () => {
+  const first = (query: string, ...rows: SearchResponse[]) => groupResults(rows, query)[0].items[0].apiName;
+  assert.equal(first('Dune 2021', item('Dune Part One 2021', 'A'), item('Dune', 'B', { year: 2021 })), 'B');
+  assert.equal(first('Dune 2021', item('Dune: Extended 2021', 'A'), item('Dune', 'B', { year: 1984 })), 'A');
+  assert.equal(first('Blade Runner 2049', item('Blade Runner 2049 Making Of', 'A'), item('Blade Runner 2049', 'B', { year: 2017 })), 'B');
+});
+
+test('equally close rows keep their order, and other groups are left alone', () => {
+  const rows = ['A', 'B', 'C'].map((from) => item('Dune', from));
+  assert.deepEqual(groupResults(rows, 'dune')[0].items, rows);
+  const noise = [item('Zebra'), item('Apple')];
+  assert.deepEqual(groupResults(noise, 'dune')[0].items, noise);
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try {

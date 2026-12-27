@@ -130,6 +130,37 @@ export function isRelevant(item: SearchResponse, query: string): boolean {
   return false;
 }
 
+const ARTICLE = /^(?:the|a|an) /;
+
+/**
+ * How close a matching row is: 0 is the title typed, 1 a title containing it,
+ * 2 any other match. Providers answer in any order, so without this the film
+ * asked for sat under whatever a faster site had with the same word in it.
+ */
+function distance(item: SearchResponse, needle: string): 0 | 1 | 2 {
+  const [, untilYear, yearText] = needle.match(TRAILING_YEAR) ?? [];
+  const names = [item.name, item.originalTitle].filter((name): name is string => Boolean(name)).map(normalise);
+  const wanted = needle.replace(ARTICLE, '');
+  const sameYear = item.year === undefined || Math.abs(item.year - Number(yearText)) <= 1;
+  const isTitle = (name: string) => {
+    const title = name.replace(ARTICLE, '');
+    return title === wanted || title.match(TRAILING_YEAR)?.[1] === wanted
+      || (sameYear && untilYear !== undefined && title === untilYear.replace(ARTICLE, ''));
+  };
+  if (names.some(isTitle)) return 0;
+  return names.some((name) => name.includes(untilYear ?? needle)) ? 1 : 2;
+}
+
+/** Closest first; rows equally close stay in the order they arrived. */
+function closestFirst(items: SearchResponse[], query: string): SearchResponse[] {
+  const needle = normalise(query);
+  if (!needle) return items;
+  return items
+    .map((item) => ({ item, at: distance(item, needle) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ item }) => item);
+}
+
 export function groupResults(items: SearchResponse[], query: string): ResultGroup[] {
   const chosen: SearchResponse[] = [];
   const possible: SearchResponse[] = [];
@@ -152,7 +183,7 @@ export function groupResults(items: SearchResponse[], query: string): ResultGrou
   return [
     { id: 'chosen', label: 'Your selection', items: chosen, defaultOpen: true },
     { id: 'possible', label: 'Same title, no year given', items: possible, defaultOpen: true },
-    { id: 'matches', label: 'Matching results', items: matches, defaultOpen: true },
+    { id: 'matches', label: 'Matching results', items: closestFirst(matches, query), defaultOpen: true },
     { id: 'otherWorks', label: 'Same title, other years', items: otherWorks, defaultOpen: false },
     { id: 'other', label: 'Also returned by these sources', items: other, defaultOpen: false },
   ].filter((group) => group.items.length > 0) as ResultGroup[];
