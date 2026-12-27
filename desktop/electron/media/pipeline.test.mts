@@ -51,7 +51,8 @@ import type { HostEncodeCapability, RendererCapabilities } from '../../src/types
 
 function findBinary(name: string): string | null {
   const candidates = [
-    path.join(process.env.APPDATA ?? '', 'CloudStream 3 Desktop', 'bin', `${name}.exe`),
+    // The installed app's folder, then the development build's.
+    ...['CloudStream 3 Desktop', 'CloudStream 3 Desktop (Dev)'].map((app) => path.join(process.env.APPDATA ?? '', app, 'bin', `${name}.exe`)),
     path.join(process.env.APPDATA ?? '', 'CloudStream 3 Desktop', 'bin', name),
   ];
   for (const candidate of candidates) {

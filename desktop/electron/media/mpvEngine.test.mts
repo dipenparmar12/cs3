@@ -28,6 +28,8 @@ import type { MpvSnapshot } from '../../src/types/mpv.ts';
 
 const BIN_DIRS = [
   path.join(os.homedir(), 'AppData', 'Roaming', 'CloudStream 3 Desktop', 'bin'),
+  // The development build's folder: on a machine with only that, the suite skipped itself and still passed.
+  path.join(os.homedir(), 'AppData', 'Roaming', 'CloudStream 3 Desktop (Dev)', 'bin'),
   path.join(process.cwd(), 'bin'),
 ];
 
