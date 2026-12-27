@@ -13,7 +13,7 @@
  */
 
 /** The web stream the relay writes to. */
-const measurementId = 'G-DKBYRHZX4E';
+const measurementId = 'G-7WZQBPTVJS';
 const days = 28;
 /** Below either, a source gets no verdict: one bad connection is not a broken extension. */
 const minTries = 20;

@@ -55,7 +55,7 @@ function doPost(e) {
     } finally {
       lock.releaseLock();
     }
-    const measurementId = properties.GA4_MEASUREMENT_ID || 'G-DKBYRHZX4E';
+    const measurementId = properties.GA4_MEASUREMENT_ID || 'G-7WZQBPTVJS';
     const url = 'https://www.google-analytics.com/mp/collect?measurement_id=' + encodeURIComponent(measurementId) + '&api_secret=' + encodeURIComponent(properties.GA4_API_SECRET);
     const result = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload,
       followRedirects: false, muteHttpExceptions: true });

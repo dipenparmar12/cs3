@@ -114,7 +114,7 @@ function google(events, { otherRow = false, refuse } = {}) {
       Properties: {
         CustomDimensions: collection('customDimensions'), CustomMetrics: collection('customMetrics'),
         DataStreams: { list: (property) => ({ dataStreams: property === 'properties/42'
-          ? [{ webStreamData: { measurementId: 'G-DKBYRHZX4E' } }] : [{ androidAppStreamData: {} }] }) },
+          ? [{ webStreamData: { measurementId: 'G-7WZQBPTVJS' } }] : [{ androidAppStreamData: {} }] }) },
       },
     },
   });
