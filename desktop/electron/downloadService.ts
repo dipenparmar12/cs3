@@ -72,6 +72,8 @@ const PROGRESS_CHECKPOINT_MS = 30_000;
 /** Progress pushes to the window are coalesced to one per this interval. */
 const PROGRESS_PUSH_MS = 250;
 
+const withoutExtension = (file: string) => file.slice(0, file.length - path.extname(file).length);
+
 /** Anything a running transfer needs to be able to stop. */
 interface ActiveHandle {
   cancel(): void;
@@ -429,32 +431,62 @@ export class DownloadService {
   }
 
   /**
-   * A path no other task in the queue is writing to.
+   * A path nothing else uses: no other download in the list, and nothing on
+   * disk. The disk matters since a finished film can be removed from the list
+   * and stay in its folder; downloading it again used to write over it.
    *
-   * `variantPathSegment` keeps the folder readable, which means it can collide:
-   * two different releases from one provider at one resolution produce the same
-   * label. Only this class can see the rest of the queue, so the disambiguation
-   * belongs here rather than in the pure module. A numbered suffix beats a hash
-   * because the common case stays `1080p` — the point of a readable name.
+   * Compared without the extension: `Film.mkv` and `Film.mp4` would share their
+   * info files.
    */
   private claimTargetPath(task: DownloadTask): string {
-    const base = this.resolver.generateTargetFilePath(task);
+    const plain = this.resolver.generateTargetFilePath(task);
+    const base = this.isOtherSeries(task, path.dirname(plain)) ? this.resolver.generateTargetFilePath(task, true) : plain;
+    return this.freePath(task, withoutExtension(base), path.extname(base));
+  }
+
+  /** `<place><ext>`, with a number when a file or another download has that name. */
+  private freePath(task: DownloadTask, place: string, ext: string): string {
+    const dir = path.dirname(place);
+    const stem = path.basename(place);
     const taken = new Set<string>();
     for (const other of this.queue.values()) {
-      if (other.id !== task.id && other.targetFilePath) {
-        taken.add(other.targetFilePath.toLowerCase());
+      for (const file of [other.id === task.id ? undefined : other.targetFilePath, other.replaces]) {
+        if (file) taken.add(withoutExtension(file).toLowerCase());
       }
     }
-    if (!taken.has(base.toLowerCase())) return base;
-
-    const dir = path.dirname(base);
-    const ext = path.extname(base);
-    const stem = path.basename(base, ext);
-    for (let n = 2; n < 100; n++) {
-      const candidate = path.join(dir, `${stem} (${n})${ext}`);
-      if (!taken.has(candidate.toLowerCase())) return candidate;
+    let onDisk: string[] = [];
+    try {
+      onDisk = fs.readdirSync(dir).map((name) => name.toLowerCase());
+    } catch {
+      // No such folder yet: nothing in it.
     }
-    return base;
+    const isFree = (name: string) =>
+      !taken.has(path.join(dir, name).toLowerCase()) && !onDisk.some((entry) => entry.startsWith(`${name.toLowerCase()}.`));
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? stem : `${stem} (${n})`;
+      if (isFree(name)) return path.join(dir, name + ext);
+    }
+  }
+
+  /**
+   * Whether a series' folder belongs to another series of the same name, known
+   * by its year: from the downloads in the list, or the info file of one that
+   * is finished. A film's folder has its year in it already.
+   */
+  private isOtherSeries(task: DownloadTask, folder: string): boolean {
+    if (!task.year || (task.seasonNumber === undefined && task.episodeNumber === undefined)) return false;
+    for (const other of this.queue.values()) {
+      if (other.id !== task.id && other.year && other.targetFilePath && path.dirname(other.targetFilePath) === folder) {
+        return other.year !== task.year;
+      }
+    }
+    try {
+      const info = fs.readdirSync(folder).find((name) => name.endsWith('.info.json'));
+      const year = info && JSON.parse(fs.readFileSync(path.join(folder, info), 'utf8')).year;
+      return typeof year === 'number' && year !== task.year;
+    } catch {
+      return false;
+    }
   }
 
   public async enqueue(task: DownloadTask): Promise<string> {
@@ -495,16 +527,9 @@ export class DownloadService {
    * What `request` would do with this task, without doing any of it.
    *
    * Exists for the confirmation dialog, which has to describe a press before it
-   * happens. Everything here is already computed by `request` and
-   * `claimTargetPath`; the difference is that this claims nothing — no id, no
-   * queue entry, and deliberately no reserved path, because a dialog the viewer
-   * cancels must leave the queue exactly as it found it.
-   *
-   * The path is therefore the *unclaimed* one: if two dialogs were open at once
-   * on colliding variants they would both name the same file, and the second
-   * press would get the numbered suffix it did not see. That is the right
-   * trade — a suffix that appears is a cosmetic surprise; a path reserved by a
-   * dialog nobody confirmed is a leak.
+   * happens. It reserves nothing, because a dialog the viewer cancels must
+   * leave the queue exactly as it found it: of two dialogs open at once on the
+   * same name, the second gets a number it did not show.
    */
   public preview(task: DownloadTask): {
     targetPath: string;
@@ -514,8 +539,7 @@ export class DownloadService {
   } {
     const variantKey = task.variantKey || downloadVariantKey(variantFromTask(task));
     const existing = this.findByVariant(variantKey);
-    const targetPath =
-      existing?.targetFilePath || this.resolver.generateTargetFilePath(task);
+    const targetPath = existing?.targetFilePath || this.claimTargetPath(task);
     return {
       targetPath,
       directory: path.dirname(targetPath),
@@ -527,7 +551,8 @@ export class DownloadService {
   public async request(task: DownloadTask): Promise<DownloadRequestResult> {
     const variantKey = task.variantKey || downloadVariantKey(variantFromTask(task));
     task.variantKey = variantKey;
-    const existing = this.findByVariant(variantKey);
+    // A download already in the list is meant itself, not another copy of it.
+    const existing = this.queue.get(task.id) === task ? task : this.findByVariant(variantKey);
 
     if (!existing) {
       const id = await this.enqueue(task);
@@ -575,10 +600,8 @@ export class DownloadService {
             message: 'Already downloaded — open Downloads to find it',
           };
         }
-        existing.bytesDownloaded = 0;
-        existing.retryCount = 0;
-        existing.errorMessage = undefined;
-        existing.targetFilePath = this.claimTargetPath(existing);
+        // Back to the place it was, which is free: nothing is moved unasked.
+        this.fromTheStart(existing);
         await this.enqueue(existing);
         return {
           ok: true,
@@ -619,6 +642,118 @@ export class DownloadService {
           taskId: existing.id,
           message: `Already in the download list (${existing.state})`,
         };
+    }
+  }
+
+  private fromTheStart(task: DownloadTask): void {
+    task.bytesDownloaded = 0;
+    task.downloadSpeed = 0;
+    task.etaSeconds = 0;
+    task.retryCount = 0;
+    task.errorMessage = undefined;
+  }
+
+  /**
+   * Downloads something again from its beginning (issue #110).
+   *
+   * An unfinished one loses what it had and starts over. A finished file is
+   * replaced only once the new one is here and checked, or kept beside it with
+   * `keepBoth`. A link that has expired since is found again on the way, as for
+   * any other download.
+   */
+  public restart(id: string, keepBoth = false): Promise<DownloadRequestResult> {
+    // Two presses at once would run two transfers into one file.
+    const running = this.restarting.get(id);
+    if (running) return running;
+    const run = this.startOver(id, keepBoth).finally(() => this.restarting.delete(id));
+    this.restarting.set(id, run);
+    return run;
+  }
+
+  private readonly restarting = new Map<string, Promise<DownloadRequestResult>>();
+
+  private async startOver(id: string, keepBoth: boolean): Promise<DownloadRequestResult> {
+    const task = this.queue.get(id);
+    if (!task) return { ok: false, action: DownloadAction.Active, message: 'That download is no longer in the list.' };
+    const started = (message: string, taskId = id): DownloadRequestResult => ({ ok: true, action: DownloadAction.Started, taskId, message });
+
+    if (!isFinishedFile(task.state)) {
+      await this.stopTransfer(task, false);
+      this.discardPartial(task);
+      // The viewer may have removed it while the transfer was stopping.
+      if (this.queue.get(id) !== task) return { ok: false, action: DownloadAction.Active, message: 'That download is no longer in the list.' };
+      this.fromTheStart(task);
+      await this.enqueue(task);
+      return started('Started again from the beginning');
+    }
+
+    const onDisk = await completedFileState(task.targetFilePath, task.totalBytes);
+    // A second press, or a removal, while the disk was being asked.
+    if (this.queue.get(id) !== task || !isFinishedFile(task.state)) return this.request(task);
+    if (onDisk !== DownloadState.Completed) return this.request(task);
+
+    if (DownloadService.isMagnet(task.link.url)) {
+      if (keepBoth) return { ok: false, action: DownloadAction.Completed, taskId: id, message: 'A torrent keeps one copy of its files.' };
+      // The torrent engine checks every piece on disk and fetches the bad ones.
+      this.fromTheStart(task);
+      await this.enqueue(task);
+      return started('Checking the file, and downloading what is missing');
+    }
+
+    if (keepBoth) {
+      let n = 2;
+      while (this.queue.has(`${id}-${n}`)) n++;
+      const copy: DownloadTask = { ...structuredClone(task), id: `${id}-${n}`, targetFilePath: '', createdTime: Date.now() };
+      this.fromTheStart(copy);
+      return started('Downloading a second copy', await this.enqueue(copy));
+    }
+
+    // Beside the old one, so that taking its place is only a new name.
+    task.replaces = task.targetFilePath;
+    const ext = path.extname(this.resolver.generateTargetFilePath(task));
+    task.targetFilePath = this.freePath(task, withoutExtension(task.replaces), ext);
+    this.fromTheStart(task);
+    await this.enqueue(task);
+    return started('Downloading again. The file you have stays until this one is complete');
+  }
+
+  /** Puts a checked new file in the place of the one it replaces. Returns what to tell the viewer. */
+  private finishReplacement(task: DownloadTask): string | undefined {
+    const old = task.replaces;
+    if (!old) return undefined;
+    task.replaces = undefined;
+    try {
+      fs.rmSync(old, { force: true });
+    } catch (error) {
+      log.warn('download_replace_kept_old', { mediaTitle: task.title, error: describeError(error) });
+      return 'The old file is in use, so both were kept.';
+    }
+    this.removeCompanions(old, task);
+    const place = withoutExtension(old) + path.extname(task.targetFilePath);
+    try {
+      fs.renameSync(task.targetFilePath, place);
+      task.targetFilePath = place;
+    } catch (error) {
+      // It is whole and in the same folder; only its name has a number.
+      log.warn('download_replace_not_renamed', { mediaTitle: task.title, error: describeError(error) });
+    }
+    return undefined;
+  }
+
+  /** What was written beside a file: the info files and the source's subtitles (AUDIT-0022). */
+  private removeCompanions(file: string, task: DownloadTask): void {
+    const base = withoutExtension(file);
+    const companions = [
+      `${base}.info.json`,
+      `${base}.info.txt`,
+      ...(task.subtitles ?? []).map((subtitle) => companionPath(file, languageTag(subtitle.lang))),
+    ];
+    for (const companion of companions) {
+      try {
+        fs.rmSync(companion, { force: true });
+      } catch {
+        // A locked companion just stays, like the file.
+      }
     }
   }
 
@@ -828,6 +963,8 @@ export class DownloadService {
       return;
     }
 
+    const note = this.finishReplacement(task);
+
     // Counted here rather than at the engine: a download that retried through a
     // refreshed source still succeeded, and the provider that supplied the link
     // that finally worked is the one that earned the credit.
@@ -849,7 +986,7 @@ export class DownloadService {
     task.bytesDownloaded = task.totalBytes;
     task.downloadSpeed = 0;
     task.etaSeconds = 0;
-    task.errorMessage = undefined;
+    task.errorMessage = note;
     this.writeDownloadInfoFiles(task, task.totalBytes);
     void this.saveCompanionSubtitles(task);
     this.recordHistory(task, 'download_completed', 'Downloaded');
@@ -1477,7 +1614,7 @@ export class DownloadService {
    */
   public holdsPath(target: string): boolean {
     for (const task of this.queue.values()) {
-      if (task.targetFilePath && isInside(target, task.targetFilePath)) return true;
+      if ([task.targetFilePath, task.replaces].some((file) => file && isInside(target, file))) return true;
     }
     return false;
   }
@@ -1495,40 +1632,25 @@ export class DownloadService {
   public async remove(id: string, deleteFile = false): Promise<void> {
     const task = this.queue.get(id);
     if (!task) return;
+    const finished = isFinishedFile(task.state);
+    await this.stopTransfer(task, finished && !deleteFile);
+    this.discardPartial(task);
 
-    const infoHash = this.torrentTasks.get(id);
-    if (infoHash && this.torrentEngine) {
-      // Keep completed files unless the caller asked for them to go; a finished
-      // download must survive removal from the queue by default. A stream of
-      // the same torrent keeps it in the client.
-      await this.torrentEngine.stopDownload(
-        infoHash,
-        this.torrentTaskFile.get(id),
-        isFinishedFile(task.state) && !deleteFile
-      );
-      this.torrentTasks.delete(id); this.torrentTaskFile.delete(id);
-    }
-
-    for (const [gid, taskId] of this.gidToTaskId.entries()) {
-      if (taskId === id) {
-        await this.aria2.remove(gid);
-        this.gidToTaskId.delete(gid);
+    if (task.replaces && !deleteFile) {
+      // Only the new copy is given up; the file it was to replace is still here.
+      task.targetFilePath = task.replaces;
+      task.replaces = undefined;
+      this.fromTheStart(task);
+      try {
+        task.totalBytes = fs.statSync(task.targetFilePath).size;
+      } catch {
+        // Gone since: the next look at the files says so.
       }
-    }
-
-    this.attempts.withdraw(id);
-    this.handles.get(id)?.cancel();
-    this.handles.delete(id);
-
-    /**
-     * The partial always goes: an abandoned `.part` is pure waste, and keeping
-     * one for a completed download would leave a stale duplicate beside the
-     * real file.
-     */
-    try {
-      fs.rmSync(`${task.targetFilePath}.part`, { force: true });
-    } catch {
-      // A locked file just stays.
+      task.bytesDownloaded = task.totalBytes;
+      task.state = DownloadState.Completed;
+      this.saveQueueToStorage();
+      this.pump();
+      return;
     }
 
     if (deleteFile) {
@@ -1538,32 +1660,80 @@ export class DownloadService {
        * trapping the download in the list because of it helps nobody — the entry
        * is what the user asked to be rid of.
        */
-      try {
-        fs.rmSync(task.targetFilePath, { force: true });
-      } catch (error) {
-        console.warn('[downloads] could not delete file for removed task:', describeError(error));
-      }
-      // What was written beside it goes too: the info files and the source's
-      // subtitles (AUDIT-0022).
-      const ext = path.extname(task.targetFilePath);
-      const base = ext ? task.targetFilePath.slice(0, -ext.length) : task.targetFilePath;
-      const companions = [
-        `${base}.info.json`,
-        `${base}.info.txt`,
-        ...(task.subtitles ?? []).map((subtitle) => companionPath(task.targetFilePath, languageTag(subtitle.lang))),
-      ];
-      for (const file of companions) {
+      for (const file of [task.targetFilePath, task.replaces]) {
+        if (!file) continue;
         try {
           fs.rmSync(file, { force: true });
-        } catch {
-          // A locked companion just stays, like the file.
+        } catch (error) {
+          console.warn('[downloads] could not delete file for removed task:', describeError(error));
         }
+        this.removeCompanions(file, task);
       }
+      this.removeEmptyFolders(path.dirname(task.targetFilePath));
     }
 
     this.queue.delete(id);
     this.saveQueueToStorage();
     this.pump();
+  }
+
+  /** The title's folder goes with its last file, up to the download folder. `rmdir` takes only an empty one. */
+  private removeEmptyFolders(folder: string): void {
+    const top = path.resolve(this.resolver.getDefaultDirectory());
+    try {
+      for (let at = path.resolve(folder); at !== top && isInside(top, at); at = path.dirname(at)) fs.rmdirSync(at);
+    } catch {
+      // Something else is in it.
+    }
+  }
+
+  /** Ends whatever is fetching this task, in every engine. */
+  private async stopTransfer(task: DownloadTask, keepFiles: boolean): Promise<void> {
+    const { id } = task;
+    const infoHash = this.torrentTasks.get(id);
+    if (infoHash && this.torrentEngine) {
+      // Keep completed files unless the caller asked for them to go; a finished
+      // download must survive removal from the queue by default. A stream of
+      // the same torrent keeps it in the client.
+      await this.torrentEngine.stopDownload(infoHash, this.torrentTaskFile.get(id), keepFiles);
+      this.torrentTasks.delete(id); this.torrentTaskFile.delete(id);
+    }
+
+    for (const [gid, taskId] of this.gidToTaskId.entries()) {
+      if (taskId === id) {
+        this.gidToTaskId.delete(gid);
+        await this.aria2.remove(gid);
+        // It answers before it has let go of the file and written its `.aria2`.
+        for (let tries = 0; tries < 20; tries++) {
+          const left = await this.aria2.getStatus(gid).catch(() => null);
+          if (!left || left.status === 'removed' || left.status === 'error') break;
+          await new Promise((done) => setTimeout(done, 100));
+        }
+      }
+    }
+
+    this.attempts.withdraw(id);
+    this.handles.get(id)?.cancel();
+    this.handles.delete(id);
+  }
+
+  /**
+   * The partial always goes: an abandoned `.part` is pure waste, and keeping
+   * one for a completed download would leave a stale duplicate beside the real
+   * file. aria2 writes under the final name, with a `.aria2` file beside it for
+   * as long as it is not whole; that file is what tells it from a finished one.
+   */
+  private discardPartial(task: DownloadTask): void {
+    const file = task.targetFilePath;
+    const partial = [`${file}.part`, `${file}.ytdl`];
+    if (!isFinishedFile(task.state) && fs.existsSync(`${file}.aria2`)) partial.push(file, `${file}.aria2`);
+    for (const path of partial) {
+      try {
+        fs.rmSync(path, { force: true });
+      } catch {
+        // A locked file just stays.
+      }
+    }
   }
 
   public checkFiles(): Promise<void> {

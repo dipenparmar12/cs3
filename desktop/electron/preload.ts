@@ -1166,6 +1166,8 @@ export interface CloudStreamElectronAPI {
   requestDownload: (task: DownloadTask) => Promise<DownloadRequestResult>;
   pauseDownload: (id: string) => Promise<void>;
   resumeDownload: (id: string) => Promise<void>;
+  /** From the beginning. A finished file is replaced when the new one is complete, or kept beside it. */
+  restartDownload: (id: string, keepBoth?: boolean) => Promise<DownloadRequestResult>;
   /**
    * Removes a download from the list, and its file when `deleteFile` is true.
    *
@@ -2679,6 +2681,7 @@ const api: CloudStreamElectronAPI = {
   requestDownload: (task) => ipcRenderer.invoke('download:request', task),
   pauseDownload: (id) => ipcRenderer.invoke('download:pause', id),
   resumeDownload: (id) => ipcRenderer.invoke('download:resume', id),
+  restartDownload: (id, keepBoth) => ipcRenderer.invoke('download:restart', id, keepBoth),
   removeDownload: (id, deleteFile) => ipcRenderer.invoke('download:remove', id, deleteFile),
   getPlayerPreferences: () => ipcRenderer.invoke('player:getPreferences'),
   setPlayerPreferences: (patch) => ipcRenderer.invoke('player:setPreferences', patch),

@@ -20,6 +20,7 @@ const sources = fs
 /** Names that are not directly inside the data folder, each with where they are. */
 const ELSEWHERE: Record<string, string> = {
   'subtitles.index.json': 'the download folder, with the subtitles',
+  '.info.json': 'the download folder, beside the film',
   'runtime-stamp.json': 'cs3-runtime/',
   'saved-elsewhere.json': 'backups/',
   'restore-running.json': 'backups/',

@@ -6554,7 +6554,8 @@ ipcMain.handle('sources:savePreferences', async (_, prefs: Partial<SourcePrefere
  * path is always built here from the sanitised title, inside the download folder.
  */
 function fromRenderer(task: DownloadTask): DownloadTask {
-  return { ...task, targetFilePath: '', profileId: currentProfileId() };
+  // `replaces` names a file that will be deleted, so it is ours to set too.
+  return { ...task, targetFilePath: '', replaces: undefined, profileId: currentProfileId() };
 }
 
 ipcMain.handle('download:enqueue', async (_, task: DownloadTask) => {
@@ -6577,7 +6578,7 @@ ipcMain.handle('download:request', async (_, task: DownloadTask) => {
     if (privacyMode.isActive() && !privacyMode.getState().settings.allowDownloads) {
       return { ok: false, error: 'Downloads are turned off in Incognito.', action: 'refused', message: 'Downloads are turned off in Incognito. Change this in Settings → Privacy.' };
     }
-    return await downloadService.request(task);
+    return await downloadService.request(fromRenderer(task));
   } catch (error) {
     return {
       ...fail(error),
@@ -6588,6 +6589,16 @@ ipcMain.handle('download:request', async (_, task: DownloadTask) => {
 });
 ipcMain.handle('download:pause', async (_, id: string) => downloadService.pause(id));
 ipcMain.handle('download:resume', async (_, id: string) => downloadService.resume(id));
+ipcMain.handle('download:restart', async (_, id: string, keepBoth?: boolean) => {
+  if (privacyMode.isActive() && !privacyMode.getState().settings.allowDownloads) {
+    return { ok: false, action: 'active', message: 'Downloads are turned off in Incognito. Change this in Settings → Privacy.' };
+  }
+  try {
+    return await downloadService.restart(id, keepBoth === true);
+  } catch (error) {
+    return { ...fail(error), action: 'active', message: 'Could not start that download again.' };
+  }
+});
 ipcMain.handle('download:remove', async (_, id: string, deleteFile?: boolean) =>
   downloadService.remove(id, deleteFile === true)
 );

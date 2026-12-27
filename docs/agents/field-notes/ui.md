@@ -379,7 +379,8 @@ no `Content-Length` and a strict test would fail every one of them. Anything els
 
 **Delete is two actions.** `remove(id, deleteFile)` — removing a finished film from the list
 and erasing it from disk are unrecoverably different, so the caller decides and
-`DeleteDownloadDialog` asks. The "remember my choice" box is off by default (a preference
+the Downloads screen asks (`downloads/ActionChoice.tsx`, a small popover at the button since
+2026-12-27; `App.tsx` dropped the answer until then, so the file was never deleted). The "remember my choice" box is off by default (a preference
 learned from one click is one nobody knows they set) and Settings → Downloads can put the
 prompt back, because a preference settable only inside a dialog you opted out of seeing
 cannot otherwise be undone.
@@ -429,11 +430,10 @@ Four things follow, and each is load-bearing:
   be silently rebound to an unrelated 480p rip, written into the folder labelled 2160p and
   reported as complete. A task that finds nothing of its own resolution is now left
   `Failed` with its reason.
-- **The target path carries the variant** (`Movies/<Title>/2160p · WEB-DL · Gdshine/…`).
-  `variantPathSegment` keeps it readable — this is a folder a person opens — so it can
-  collide between two releases from one provider at one resolution; `DownloadService`
-  resolves that at enqueue time with a numbered suffix, because only it can see the rest of
-  the queue.
+- **The target path carries the variant**, in the file name since 2026-12-27
+  (`downloadNaming.ts`; it was a folder, `Movies/<Title>/2160p · WEB-DL · Gdshine/…`). The
+  name is for a person to read, so two releases can share one; `DownloadService` then adds a
+  number, because only it can see the list and the folder.
 - **The batch downloader stamped its batch id into `providerName`** (`Gdshine
   (batch-1755…)`). Nothing read it, and two things that do read that field broke: recovery
   never matched a provider, and the identity changed on every run — so re-running a season

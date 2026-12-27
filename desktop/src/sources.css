@@ -7380,39 +7380,13 @@
   object-fit: fill;
 }
 
-/* --- delete-download confirmation ----------------------------------------
-   Two choices presented as equal-weight targets rather than an OK/Cancel pair,
-   because they are genuinely different actions and neither is "the default".
-   The destructive one is coloured, not hidden — the risk is worth seeing. */
-/* .delete-download is a ui-dialog now; its layout comes from there. */
+/* A small question at the button that raised it (Downloads: remove, download again). */
+.action-choice { width: 17rem; }
+.action-choice__title { display: flex; flex-direction: column; gap: .15rem; font-size: .82rem; font-weight: 600; overflow-wrap: anywhere; }
+.action-choice__remember { padding: .4rem .6rem .35rem; border-top: 1px solid var(--border-subtle); margin-top: .25rem; font-size: .78rem; }
 
-.delete-download__choices { display: flex; flex-direction: column; gap: .55rem; }
-
-.delete-download__choice {
-  display: flex;
-  align-items: flex-start;
-  gap: .75rem;
-  width: 100%;
-  text-align: left;
-  padding: .8rem .9rem;
-  border-radius: 8px;
-  border: 1px solid var(--border-color, rgba(255,255,255,.12));
-  background: var(--bg-elevated, rgba(255,255,255,.04));
-  color: inherit;
-  cursor: pointer;
-}
-.delete-download__choice:hover { border-color: var(--accent-color, #4f9cf9); }
-.delete-download__choice span { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
-.delete-download__choice strong { font-size: .9rem; font-weight: 600; }
-.delete-download__choice em { font-style: normal; font-size: .8rem; color: var(--text-muted); }
-.delete-download__choice--danger:hover { border-color: var(--status-error, #e5534b); }
-.delete-download__choice--danger svg { color: var(--status-error, #e5534b); }
-
-.delete-download__remember { display: flex; align-items: center; gap: .5rem; font-size: .85rem; cursor: pointer; }
-.delete-download__note {
-  display: flex; align-items: center; gap: .4rem;
-  margin: 0; font-size: .78rem; color: var(--text-muted);
-}
+.download-outcome { margin: 0; font-size: .8rem; color: var(--text-muted); }
+.download-group__actions { display: flex; gap: .4rem; }
 
 /* --- search from the player -----------------------------------------------
    The icon sits on the title baseline rather than in the control bar: it is

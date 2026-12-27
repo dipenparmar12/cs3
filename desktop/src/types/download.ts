@@ -40,6 +40,11 @@ export interface DownloadTask {
   originalTitle?: string;
   posterUrl?: string;
   targetFilePath: string;
+  /**
+   * The finished file this download is to replace. It stays where it is until
+   * the new one has arrived in full; only the main process sets this.
+   */
+  replaces?: string;
   link: ExtractorLink;
   /** Keep protected and multipart declarations out of clear-file recovery without persisting keys. */
   skipMediaRecovery?: boolean;

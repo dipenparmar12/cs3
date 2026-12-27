@@ -2510,8 +2510,8 @@ export const App: React.FC = () => {
     if (window.cloudstream) await window.cloudstream.resumeDownload(id);
   };
 
-  const handleRemoveDownload = async (id: string) => {
-    if (window.cloudstream) await window.cloudstream.removeDownload(id);
+  const handleRemoveDownload = async (id: string, deleteFile?: boolean) => {
+    if (window.cloudstream) await window.cloudstream.removeDownload(id, deleteFile);
   };
 
   const handleBinarySetupSuccess = () => {
@@ -3225,6 +3225,7 @@ export const App: React.FC = () => {
                   onPause={handlePauseDownload}
                   onResume={handleResumeDownload}
                   onRemove={handleRemoveDownload}
+                  onRestart={async (id, keepBoth) => window.cloudstream?.restartDownload(id, keepBoth)}
                   onReveal={(filePath) => window.cloudstream?.revealInFolder(filePath)}
                   onOpenBinarySetup={() => setIsBinaryModalOpen(true)}
                   /* The download carries where it came from; this is the way back

@@ -2,7 +2,7 @@ import path from 'path';
 import os from 'os';
 import type { DownloadTask } from '../src/types/download';
 import { Aria2Engine } from './aria2Engine';
-import { variantPathSegment } from '../src/utils/downloadIdentity.ts';
+import { downloadName } from '../src/utils/downloadNaming.ts';
 import { videoContainerOf } from '../src/utils/mediaContainers.ts';
 import { appStorage } from './storage/appStorage.ts';
 
@@ -20,14 +20,6 @@ export class MediaDownloadResolver {
    */
   public getDefaultDirectory(): string {
     return appStorage().downloadsDir() || path.join(os.homedir(), 'Downloads', 'CloudStream');
-  }
-
-  public sanitizeFilename(name: string): string {
-    // Windows/Cross-platform sanitization
-    return name
-      .replace(/[<>:"/\\|?*]/g, '_')
-      .replace(/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i, '_$1_')
-      .trim();
   }
 
   /**
@@ -61,51 +53,14 @@ export class MediaDownloadResolver {
   }
 
   /**
-   * Where a download writes, including which variant of the title it is.
-   *
-   * The variant folder is the other half of the duplicate fix. Without it the
-   * 2160p and the 1080p release of one film both resolve to
-   * `Movies/The Incredible Hulk/The Incredible Hulk.mp4` — so allowing two
-   * downloads to coexist in the queue would merely have moved the collision
-   * onto the disk, where two engines write interleaved bytes into one file and
-   * both "succeed". A corrupt file that finishes is worse than a refusal.
-   *
-   * Absent for a task with nothing to distinguish (no provider, no resolution),
-   * which keeps the layout unchanged for the ordinary single-source case.
+   * Where a download writes: the title's folder, and a name that says which
+   * copy it is (`downloadNaming.ts`). Two copies can still come out the same,
+   * and `DownloadService.claimTargetPath` is what keeps them off each other's
+   * bytes. `sameName` is for a series whose name another series already uses.
    */
-  public generateTargetFilePath(task: Partial<DownloadTask>, customBaseDir?: string): string {
-    const base = customBaseDir || this.getDefaultDirectory();
-    // Episodes belong in a series folder; a film is a single file, not a show.
-    const isEpisode = task.episodeNumber !== undefined || task.seasonNumber !== undefined;
-    const category = isEpisode ? 'Shows' : 'Movies';
-    const folderName = this.sanitizeFilename(task.title || 'Media');
-
-    let fileName = `${folderName}`;
-    if (task.seasonNumber !== undefined && task.episodeNumber !== undefined) {
-      const s = String(task.seasonNumber).padStart(2, '0');
-      const e = String(task.episodeNumber).padStart(2, '0');
-      fileName += `_S${s}E${e}`;
-    } else if (task.episodeNumber !== undefined) {
-      const e = String(task.episodeNumber).padStart(2, '0');
-      fileName += `_E${e}`;
-    }
-
-    fileName += this.extensionFor(task);
-
-    const variant = this.variantFolder(task);
-    return variant
-      ? path.join(base, category, folderName, variant, fileName)
-      : path.join(base, category, folderName, fileName);
-  }
-
-  /** `2160p WEB-DL Gdshine`, or nothing when the task describes no variant. */
-  private variantFolder(task: Partial<DownloadTask>): string {
-    return variantPathSegment({
-      providerName: task.providerName,
-      resolution: task.resolution,
-      quality: task.quality,
-      languages: task.languages,
-    });
+  public generateTargetFilePath(task: Partial<DownloadTask>, sameName = false): string {
+    const name = downloadName(task);
+    return path.join(this.getDefaultDirectory(), sameName ? name.folderWithYear : name.folder, name.stem + this.extensionFor(task));
   }
 
   public async dispatchDownload(task: DownloadTask): Promise<string> {

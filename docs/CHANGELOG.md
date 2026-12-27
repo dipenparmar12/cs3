@@ -6,6 +6,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `15:55` **fix(downloads)** : **Remove and delete the file** deletes it again (the choice was lost on its way), and a new download no longer writes over a file that is in the folder but not in the list. [#110](./issues/2026-12-26-110-download-organisation-naming-restart-bulk-actions.md)
+- `15:55` **feat(downloads)** : **Download again** (replace or keep both) and **Start over**, for one, a season or a selection; Ctrl+Click, Shift+Click and Ctrl+A; the delete question is a small popover at the button. [#110](./issues/2026-12-26-110-download-organisation-naming-restart-bulk-actions.md)
+- `15:55` **feat(downloads)** : one folder per film or series; episode, quality, language and provider are in the file name (`utils/downloadNaming.ts`). Existing downloads stay where they are. [#110](./issues/2026-12-26-110-download-organisation-naming-restart-bulk-actions.md)
 - `15:30` **docs(issues)** : #57, #64, #80, #95, #103, #104, #108, #109 and #110 written down, checked against the code, with priorities. [Audit](./audits/2026-12-27-discovery-to-playback-audit.md)
 - `15:30` **fix(search)** : the title typed comes before titles that only contain it, whichever provider answered first.
 - `15:30` **fix(ui)** : a screen no longer comes back at its top when its rows are drawn a moment late (`utils/restoreScroll.ts`); Extensions keeps its filter text.

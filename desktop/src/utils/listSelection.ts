@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 /**
  * Bulk selection for Library, History and Downloads (PRD §116).
@@ -48,6 +48,18 @@ export function toggleGroup(selected: ReadonlySet<string>, ids: readonly string[
   return next;
 }
 
+/** Adds everything from one row to another, in the order on screen, whichever comes first. */
+export function selectRange(selected: ReadonlySet<string>, scope: readonly string[], from: string | null, to: string): Set<string> {
+  const end = scope.indexOf(to);
+  const start = from === null ? -1 : scope.indexOf(from);
+  const next = new Set(selected);
+  if (end < 0) return next;
+  // The first row was removed or filtered away: only the one pressed counts.
+  const [low, high] = start < 0 ? [end, end] : [Math.min(start, end), Math.max(start, end)];
+  for (const id of scope.slice(low, high + 1)) next.add(id);
+  return next;
+}
+
 export type GroupState = 'none' | 'some' | 'all';
 
 export function groupState(selected: ReadonlySet<string>, ids: readonly string[]): GroupState {
@@ -64,6 +76,8 @@ export interface ListSelection {
   isSelected: (id: string) => boolean;
   toggle: (id: string) => void;
   toggleMany: (ids: readonly string[]) => void;
+  /** Shift+Click: from the row last pressed to this one. */
+  extendTo: (id: string) => void;
   selectAll: () => void;
   invert: () => void;
   selectNone: () => void;
@@ -74,28 +88,34 @@ export interface ListSelection {
   keepOnly: (ids: readonly string[]) => void;
 }
 
-/** Selection state for one screen, scoped to the ids that screen is showing. */
+/** Selection state for one screen, scoped to the ids that screen is showing, in the order it shows them. */
 export function useListSelection(scope: readonly string[]): ListSelection {
   const [active, setActive] = useState(false);
   const [stored, setStored] = useState<ReadonlySet<string>>(() => new Set());
 
   const selected = useMemo(() => visibleSelection(stored, scope), [stored, scope]);
 
-  const toggle = useCallback(
-    (id: string) =>
-      setStored((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      }),
-    []
+  /** The row last pressed, where a Shift+Click starts from. */
+  const lastPressed = useRef<string | null>(null);
+
+  const toggleMany = useCallback((ids: readonly string[]) => {
+    lastPressed.current = ids[0] ?? null;
+    setStored((prev) => toggleGroup(prev, ids));
+  }, []);
+  const toggle = useCallback((id: string) => toggleMany([id]), [toggleMany]);
+  const extendTo = useCallback(
+    (id: string) => {
+      const from = lastPressed.current;
+      lastPressed.current = id;
+      setStored((prev) => selectRange(prev, scope, from, id));
+    },
+    [scope]
   );
-  const toggleMany = useCallback((ids: readonly string[]) => setStored((prev) => toggleGroup(prev, ids)), []);
   const selectAll = useCallback(() => setStored(selectAllIn(scope)), [scope]);
   const invert = useCallback(() => setStored((prev) => invertIn(visibleSelection(prev, scope), scope)), [scope]);
   const selectNone = useCallback(() => setStored(new Set()), []);
   const exit = useCallback(() => {
+    lastPressed.current = null;
     setStored(new Set());
     setActive(false);
   }, []);
@@ -111,6 +131,7 @@ export function useListSelection(scope: readonly string[]): ListSelection {
     isSelected,
     toggle,
     toggleMany,
+    extendTo,
     selectAll,
     invert,
     selectNone,

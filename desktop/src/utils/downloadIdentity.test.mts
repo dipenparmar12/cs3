@@ -24,7 +24,6 @@ import {
   variantFromSource,
   variantFromTask,
   variantLabel,
-  variantPathSegment,
 } from './downloadIdentity.ts';
 import type { TorrentResult } from '../types/torrent.ts';
 
@@ -244,31 +243,6 @@ test('the label names the variant, resolution first', () => {
     variantLabel(variantFromSource(source(), film)),
     '2160p · WEB-DL · ProviderA · Hindi'
   );
-});
-
-test('two variants produce two different folders', () => {
-  const uhd = variantPathSegment(variantFromSource(source(), film));
-  const hd = variantPathSegment(
-    variantFromSource(source({ parsed: { ...source().parsed, resolution: 1080 } }), film)
-  );
-  assert.notEqual(uhd, hd);
-  assert.ok(uhd.length > 0);
-});
-
-test('a folder name carries nothing a filesystem rejects', () => {
-  const segment = variantPathSegment({
-    providerName: 'Bad/Name:With*Chars?',
-    resolution: 1080,
-  });
-  for (const illegal of ['<', '>', ':', '"', '/', '\\', '|', '?', '*']) {
-    assert.ok(!segment.includes(illegal), `kept ${illegal} in ${segment}`);
-  }
-  // Windows drops a trailing dot or space, which would collapse two folders.
-  assert.ok(!/[. ]$/.test(segment), `trailing dot or space in "${segment}"`);
-});
-
-test('a variant with nothing to say gets no folder of its own', () => {
-  assert.equal(variantPathSegment({}), '');
 });
 
 test('a built episode task preserves parentMediaUrl and series metadata for navigation', () => {

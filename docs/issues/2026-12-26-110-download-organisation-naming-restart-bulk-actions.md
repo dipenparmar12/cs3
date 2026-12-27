@@ -3,8 +3,8 @@ issue: 110
 url: https://github.com/dipenparmar12/cs3/issues/110
 created: 2026-12-26
 github_state: open
-status: to-do
-tags: [to-do, enhancement, ux]
+status: WIP
+tags: [WIP, enhancement, ux]
 ---
 
 # #110 Download Organisation and Intelligent File Naming And Restart, Redownload, Bulk Actions, and UI/UX Improvements
@@ -13,13 +13,27 @@ tags: [to-do, enhancement, ux]
 - **GitHub state:** open
 - **Created:** 2026-12-26
 - **Priority:** P1
-- **Tags:** `to-do` `enhancement` `ux`
+- **Tags:** `WIP` `enhancement` `ux`
 
-## Update 2026-12-27: checked against the code
+## Update 2026-12-27: built, except for torrents and old folders
 
-Built: Files go to `Shows/<title>/<variant>/<title>_S01E02.ext` or `Movies/<title>/<variant>/<title>.ext` (`mediaDownloadResolver.ts`); the variant folder exists so that two copies never write to one file.
+Built:
 
-Left: All of it. Existing downloads must keep working, so old files are not moved without asking. The variant has to go into the file name before the folder is dropped, or two copies would write into one file.
+- **Folders and names** (`src/utils/downloadNaming.ts`): `Interstellar (2014)/Interstellar (2014) - 1080p BluRay - Provider.mkv` and `Breaking Bad/Breaking Bad - S01E02 - <episode title> - 720p - Provider.mp4`. Only known facts are named. Two series of one name get a folder each, by year.
+- **Nothing is overwritten** (`DownloadService.claimTargetPath`): a name used in the list or on disk gets a number.
+- **Start over** (unfinished) and **Download again** (finished): **Replace** keeps the old file until the new one is complete and checked; **Keep both** adds a second. For one download, a season, or a selection.
+- **Selecting several**: Ctrl+Click, Shift+Click, Ctrl+A, Escape; then Pause, Resume, Retry failed, Download again or Start over, Remove.
+- **Small popovers at the button** instead of the large delete dialog (`components/downloads/ActionChoice.tsx`).
+
+Fixed on the way: "Remove and delete the file" never deleted the file, because `App.tsx` dropped the choice; and `download:request` accepted a file path from the page.
+
+Checked: tests against a local server (`electron/downloadFiles.test.mts`), the same steps with the real aria2, and a walk through the built app.
+
+Left:
+
+- A torrent goes into the title's folder but keeps its own file names, and has no Keep both.
+- Downloads made before this keep their folders. Moving them into the new layout would have to be asked for.
+- Not tried with a real provider's link that has expired; that path is the same as Retry.
 
 ## Summary
 
@@ -34,6 +48,6 @@ Two parts. Folders and names: one folder per series or film, with season, episod
 
 ## Open questions / next steps
 
-- A short plan first: names and folders, then Restart and Download again, then selecting several.
+- For the owner: should there be a "Tidy my old downloads" action that moves them into the new folders?
 
 > Source: GitHub issue as of 2026-12-27; the full text is there. Repo notes come from reading the code, not from a full test.
