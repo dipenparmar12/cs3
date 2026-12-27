@@ -3,8 +3,8 @@ issue: 103
 url: https://github.com/dipenparmar12/cs3/issues/103
 created: 2026-12-24
 github_state: open
-status: WIP
-tags: [WIP, enhancement, prd, ux]
+status: completed
+tags: [completed, enhancement, prd, ux]
 ---
 
 # #103 PRD: Audio Player, Customizable Navigation, Streaming Services and Live TV/Radio UX Enhancements
@@ -13,7 +13,18 @@ tags: [WIP, enhancement, prd, ux]
 - **GitHub state:** open
 - **Created:** 2026-12-24
 - **Priority:** P2
-- **Tags:** `WIP` `enhancement` `prd` `ux`
+- **Tags:** `completed` `enhancement` `prd` `ux`
+
+## Update 2026-12-27 (3): start-up time and memory
+
+The version from just before this work and the current one, built the same way and started in turn, four times each, on a used profile without the extension runtime:
+
+| | Screen shown after (median) | Memory after 6 s (median) |
+|---|---|---|
+| Before | 634 ms | 414 MB |
+| Now | 607 ms | 385 MB |
+
+No difference beyond chance. Not tried: a channel of a real extension.
 
 ## Update 2026-12-27 (2): all four areas built
 

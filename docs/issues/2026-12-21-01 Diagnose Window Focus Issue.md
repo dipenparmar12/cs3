@@ -10,6 +10,8 @@ After reviewing the updated project source code, I found a specific architectura
 
 This explains why Alt + Tab may switch focus to another application, but CloudStream continues to appear above it, forcing you to use Windows + D.
 
+> **Checked 2026-12-27:** solved. The main window is no longer kept on top anywhere in the code; only the small floating window is, with its own pin button.
+
 There are two separate concepts that our implementation needs to handle independently:
 
 - **Window focus:** Which application receives keyboard and mouse input.

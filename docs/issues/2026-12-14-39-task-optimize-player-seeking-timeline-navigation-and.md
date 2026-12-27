@@ -3,8 +3,8 @@ issue: 39
 url: https://github.com/dipenparmar12/cs3/issues/39
 created: 2026-12-14
 github_state: open
-status: WIP
-tags: [WIP, enhancement, performance]
+status: completed
+tags: [completed, enhancement, performance]
 ---
 
 # #39 Task: Optimize Player Seeking, Timeline Navigation and Playback Responsiveness
@@ -12,7 +12,18 @@ tags: [WIP, enhancement, performance]
 - **Issue:** [#39](https://github.com/dipenparmar12/cs3/issues/39)
 - **GitHub state:** open
 - **Created:** 2026-12-14
-- **Tags:** `WIP` `enhancement` `performance`
+- **Tags:** `completed` `enhancement` `performance`
+
+## Update 2026-12-27 (2): over a slow connection
+
+Eight exact jumps in the same file from a server that waits 40 ms before each answer and sends about 5 MB a second:
+
+| | Median | Worst | Requests |
+|---|---|---|---|
+| mpv alone | 176 ms | 1,012 ms | 9 |
+| The app, through its proxy | 84 ms | 170 ms | 9 |
+
+The app adds no requests and no waiting. The comparison with VLC was not made: it is not installed here, and mpv is the engine the app uses.
 
 ## Update 2026-12-27: compared with mpv on its own
 

@@ -3,8 +3,8 @@ issue: 35
 url: https://github.com/dipenparmar12/cs3/issues/35
 created: 2026-12-08
 github_state: open
-status: to-do
-tags: [to-do, audit, prd]
+status: WIP
+tags: [WIP, audit, prd]
 ---
 
 # #35 Comprehensive Application-Wide Audit, Quality Assurance and Continuous Improvement
@@ -12,7 +12,11 @@ tags: [to-do, audit, prd]
 - **Issue:** [#35](https://github.com/dipenparmar12/cs3/issues/35)
 - **GitHub state:** open
 - **Created:** 2026-12-08
-- **Tags:** `to-do` `audit` `prd`
+- **Tags:** `WIP` `audit` `prd`
+
+## Update 2026-12-27: decided
+
+Kept open as an umbrella, like #31 and #33; it asks for the same audit. There is no separate work here: what the audits find is a row of ROADMAP §2 or an issue of its own. The latest is the [search to playback audit](../audits/2026-12-27-discovery-to-playback-audit.md).
 
 ## Update 2026-12-22: checked against the code
 

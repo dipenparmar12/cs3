@@ -3,8 +3,8 @@ issue: 64
 url: https://github.com/dipenparmar12/cs3/issues/64
 created: 2026-12-18
 github_state: open
-status: WIP
-tags: [WIP, enhancement, player, audit]
+status: completed
+tags: [completed, enhancement, player, audit]
 ---
 
 # #64 CS3 Desktop: Media format compatibility and gap analysis
@@ -13,7 +13,17 @@ tags: [WIP, enhancement, player, audit]
 - **GitHub state:** open
 - **Created:** 2026-12-18
 - **Priority:** P2
-- **Tags:** `WIP` `enhancement` `player` `audit`
+- **Tags:** `completed` `enhancement` `player` `audit`
+
+## Update 2026-12-27 (3): the rest of the list
+
+- **RTSP** plays: a stand-in for a camera, H.264 with AAC, 25 pictures a second, none dropped.
+- **12-bit** HEVC plays in mpv, decoded by the processor, no picture dropped at 720p.
+
+Decided:
+
+- **DVD and Blu-ray images** are not opened. They need the disc's own menus, which the app does not have; Media compatibility says so. A single file from a disc (VOB, M2TS) plays.
+- **12K, 16K and VR** depend on the graphics card and have no made-up sample that proves anything; the list calls them conditional.
 
 ## Update 2026-12-27 (2): network streams tried
 
