@@ -20,12 +20,17 @@ import type { FloatingPlayerPayload } from '../../types/player';
 import { formatTimecode } from '../../utils/format';
 import { subtitleCssVariables } from '../../utils/subtitleStyle';
 import { isEmergencyBlurEvent } from '../../utils/emergencyBlur';
-import { isPointerTap } from './miniPlayerModel';
+import { filmLength, isPointerTap } from './miniPlayerModel';
+import { useSkipSegment } from './useSkipSegment';
+import type { MediaChapter } from '../../types/media';
+import type { Segment } from '../../utils/mediaSegments';
 
 const SKIP_SECONDS = 10;
 const FINE_SKIP_SECONDS = 3;
 const LONG_SKIP_SECONDS = 30;
 const VOLUME_STEP = 0.05;
+const NO_CHAPTERS: readonly MediaChapter[] = [];
+const NO_SEGMENTS: readonly Segment[] = [];
 
 type OsdState =
   | { kind: 'play'; paused: boolean }
@@ -292,6 +297,21 @@ export const FloatingPlayerWindow: React.FC = () => {
     [revealControls, seekTo, showOsd]
   );
 
+  const { offer: skipOffer, nextIn } = useSkipSegment({
+    chapters: NO_CHAPTERS,
+    known: payload?.segments ?? NO_SEGMENTS,
+    duration,
+    time: currentTime,
+    isEpisode: true,
+    mode: payload?.skipMode ?? 'off',
+    streamUrl: payload?.playbackUrl ?? '',
+    work: null,
+    seekTo,
+    playNext: payload?.hasNextEpisode ? () => window.cloudstream?.sendFloatingPlayerAction('next') : undefined,
+  });
+  const skipRef = useRef(skipOffer);
+  skipRef.current = skipOffer;
+
   const setVolumeLevel = useCallback(
     (next: number) => {
       const video = videoRef.current;
@@ -432,6 +452,12 @@ export const FloatingPlayerWindow: React.FC = () => {
           }
           break;
         }
+        case 'i':
+        case 'I':
+          if (!skipRef.current) break;
+          e.preventDefault();
+          skipRef.current.run();
+          break;
         case 'v':
         case 'V':
           e.preventDefault();
@@ -636,8 +662,12 @@ export const FloatingPlayerWindow: React.FC = () => {
           setCurrentTime(playbackOffsetRef.current + (v.currentTime || 0));
         }}
         onDurationChange={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) setDuration(d);
+          const length = filmLength(e.currentTarget.duration, {
+            isConverted,
+            offset: playbackOffsetRef.current,
+            known: payloadRef.current?.duration ?? 0,
+          });
+          if (length !== null) setDuration(length);
         }}
         onEnded={() => reportNow(true)}
       >
@@ -715,6 +745,24 @@ export const FloatingPlayerWindow: React.FC = () => {
           <Button variant="ambient" iconOnly icon={X} className="player-mini__btn player-mini__btn--close" onClick={closeFloating} title="Close floating window" aria-label="Close floating window" />
         </div>
       </div>
+
+      {skipOffer && (
+        <Button
+          variant="prominent"
+          size="compact"
+          className={skipOffer.fresh || nextIn !== null ? 'player__skip' : 'player__skip player__skip--quiet'}
+          icon={SkipForward}
+          title={`${skipOffer.label} (I)`}
+          onClick={(event) => {
+            event.stopPropagation();
+            skipOffer.run();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {nextIn === null ? skipOffer.label : `Next episode in ${nextIn} s`}
+        </Button>
+      )}
 
       <div className="floating-player-win__bottom">
         <div className="floating-player-win__progress">

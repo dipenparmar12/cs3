@@ -393,7 +393,7 @@ export const PlayerSettings: React.FC = () => {
           onReset={skipSegments !== DEFAULT_SKIP_MODE && (() => void saveFloating({ skipSegments: DEFAULT_SKIP_MODE }))}
           description="What to do with the parts most people skip."
           keywords="skip intro outro opening ending recap preview credits chapters automatic next episode"
-          hint="Used when it is known where they are: from the file, or from the lookup below. After a skip, a button takes you back."
+          hint="Used when it is known where they are: from the file, from the sound two downloaded episodes of a season share, or from the lookup below. After a skip, a button takes you back."
         >
           <ChoiceCards<SkipMode>
             label="Intros, recaps and credits"

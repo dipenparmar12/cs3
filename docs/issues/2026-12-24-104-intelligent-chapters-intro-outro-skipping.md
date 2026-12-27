@@ -15,6 +15,21 @@ tags: [WIP, enhancement, prd, player]
 - **Priority:** P2
 - **Tags:** `WIP` `enhancement` `prd` `player`
 
+## Update 2026-12-27 (4): by sound, and in the separate window
+
+Built:
+
+- **Finding intros by sound**, for downloaded episodes (`electron/media/downloadIntros.ts`, `soundMatch.ts`). The sound of two episodes of one season is compared; the stretch they share near the start is the intro, near the end the credits. It runs once the episode plays, on this computer only: nothing is sent, and nothing is kept after the app closes. It works in Incognito and with the online lookup off.
+- **Skip in the separate window**, with the I key and the countdown to the next episode.
+
+Fixed on the way: in the separate window a converted file was as long as what had arrived ("0:29 / 0:25"), and every jump was held back to that.
+
+Checked: tests; two made-up episodes in different encodings: found to within half a second, 2 s for the first episode and 0.2 s for the next; both windows of the built app.
+
+Decided against, for now: black frames and on-screen text (slow, and wrong too often), and ChaptersDB (chapter names, nothing to skip).
+
+Left: marking or correcting times by hand, and sharing them. Not tried with real episodes.
+
 ## Update 2026-12-27 (3): the small player
 
 Skip shows in the small player too, tried with a made-up file whose chapters name a recap and an intro.

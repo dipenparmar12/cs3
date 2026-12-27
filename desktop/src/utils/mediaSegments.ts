@@ -23,7 +23,7 @@ export interface Segment {
   end: number;
   /** Nothing comes after it. */
   last: boolean;
-  /** Good enough to skip without asking: the file says so, or two databases agree. */
+  /** Good enough to skip without asking: the file says so, another episode sounds the same there, or two databases agree. */
   sure: boolean;
 }
 
@@ -36,6 +36,8 @@ export interface SegmentQuery {
   season?: number;
   episode?: number;
   durationSeconds: number;
+  /** Set for a downloaded file: it is compared with the season's other downloads, on this computer. */
+  downloadId?: string;
 }
 
 const NAMES: Array<[SegmentKind, RegExp]> = [

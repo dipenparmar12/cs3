@@ -58,7 +58,7 @@ import {
   sanitizeStoredVolume,
   type StartVolume,
 } from '../src/components/player/startVolume.ts';
-import { DEFAULT_SKIP_MODE, SKIP_MODES, type SegmentQuery, type SkipMode } from '../src/utils/mediaSegments.ts';
+import { DEFAULT_SKIP_MODE, SKIP_MODES, withLookedUp, type SegmentQuery, type SkipMode } from '../src/utils/mediaSegments.ts';
 import { createBackupSections, restoreExtensions } from './cs3/backupSections.ts';
 import { RestoredExtensions } from './cs3/backup/restoredExtensions.ts';
 import type {
@@ -248,6 +248,7 @@ import { SITE_PARTITION, SiteWindows, type SiteState } from './cs3/siteWindow.ts
 import { DiscoveryService } from './cs3/discovery';
 import { SourcePrefetcher, type PrefetchRequest } from './cs3/sourcePrefetcher';
 import { TitleEnricher } from './cs3/titleEnricher';
+import { DownloadIntros, readSound } from './media/downloadIntros.ts';
 import { SegmentLookup } from './media/segmentLookup.ts';
 import type { LiveKind, LiveQuery } from '../src/types/live';
 import { isStreamAddress } from './media/networkStream.ts';
@@ -6638,10 +6639,10 @@ ipcMain.handle('download:restart', async (_, id: string, keepBoth?: boolean) => 
     return { ...fail(error), action: 'active', message: 'Could not start that download again.' };
   }
 });
-ipcMain.handle('download:remove', async (_, id: string, deleteFile?: boolean) =>
 ipcMain.handle('download:tidyPlan', async () => downloadService.tidyPlan());
 ipcMain.handle('download:tidy', async () => downloadService.tidy());
 ipcMain.handle('download:untidy', async () => downloadService.untidy());
+ipcMain.handle('download:remove', async (_, id: string, deleteFile?: boolean) =>
   downloadService.remove(id, deleteFile === true)
 );
 
@@ -6867,14 +6868,29 @@ ipcMain.handle('player:getPreferences', async () => {
 });
 
 /** Intro, recap and credits times from public databases (#104). Decided here, so no screen can ask when it is off. */
+const downloadIntros = new DownloadIntros(
+  () => downloadService.getTasks(),
+  () => {
+    const ffmpeg = mediaTranscoder.resolveFfmpeg();
+    return ffmpeg ? readSound(ffmpeg) : null;
+  }
+);
+
 ipcMain.handle('media:findSegments', async (_, query: SegmentQuery) => {
   const stored = sanitizePlayerPreferences(datastore.getObject<StoredPlayerPreferences>(PLAYER_PREFERENCES_KEY, null, true));
-  if (!stored.lookUpSegments || stored.skipSegments === 'off' || privacyMode.isActive()) return { ok: true, segments: [] };
-  try {
-    return { ok: true, segments: await segmentLookup.find(query) };
-  } catch (error) {
-    return { ...fail(error), segments: [] };
-  }
+  if (stored.skipSegments === 'off') return { ok: true, segments: [] };
+  const online = stored.lookUpSegments && !privacyMode.isActive();
+  const [heard, lookedUp] = await Promise.allSettled([
+    query.downloadId && query.isEpisode ? downloadIntros.find(query.downloadId, query.durationSeconds) : [],
+    online ? segmentLookup.find(query) : [],
+  ]);
+  // This very file was listened to; a database speaks of some copy.
+  const segments = withLookedUp(
+    heard.status === 'fulfilled' ? heard.value : [],
+    lookedUp.status === 'fulfilled' ? lookedUp.value : []
+  );
+  const failed = [heard, lookedUp].find((answer) => answer.status === 'rejected');
+  return segments.length === 0 && failed ? { ...fail(failed.reason), segments } : { ok: true, segments };
 });
 
 ipcMain.handle(

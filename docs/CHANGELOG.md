@@ -6,6 +6,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-27
+- `18:14` **fix(player)** : in the separate window a converted file showed the wrong length and could not be moved forward.
+- `18:14` **feat(player)** : downloaded episodes of one season are compared by sound, on this computer, so Skip intro and credits works without chapters; the separate window has the button too. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)
 - `18:14` **feat(downloads)** : **Tidy folders** moves older downloads into the one-folder-per-title layout, after showing the list, with Undo. [#110](./issues/2026-12-26-110-download-organisation-naming-restart-bulk-actions.md)
 - `18:14` **feat(live)** : a programme guide over the day, for playlists that name one; your own playlists load without waiting for the open list. [#95](./issues/2026-12-19-95-prd-live-tv-and-live-streaming.md)
 - `17:32` **feat(player)** : the Skip button shows in the small player too. [#104](./issues/2026-12-24-104-intelligent-chapters-intro-outro-skipping.md)

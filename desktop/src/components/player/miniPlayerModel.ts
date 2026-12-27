@@ -221,3 +221,14 @@ export function isPointerTap(
   const dy = endY - startY;
   return dx * dx + dy * dy <= maxDistancePx * maxDistancePx;
 }
+
+/**
+ * How long the film is, when the `<video>` reports a length. A converted stream
+ * reports what has arrived, from where it was started: every jump was held back
+ * to that, and the clock read "0:29 / 0:25". There the length already known stands.
+ */
+export function filmLength(reported: number, stream: { isConverted: boolean; offset: number; known: number }): number | null {
+  if (!Number.isFinite(reported) || reported <= 0) return null;
+  if (!stream.isConverted) return reported;
+  return Math.max(stream.known, stream.offset + reported);
+}

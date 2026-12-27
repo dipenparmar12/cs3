@@ -60,6 +60,8 @@ function useLookedUp(query: SegmentQuery | null, streamUrl: string): readonly Se
 /** The Skip button for the part being played, and skipping it when that is chosen (issue #104). */
 export function useSkipSegment(options: {
   chapters: readonly MediaChapter[];
+  /** Already worked out by the main window: used instead of the chapters. */
+  known?: readonly Segment[];
   duration: number;
   time: number;
   isEpisode: boolean;
@@ -71,10 +73,10 @@ export function useSkipSegment(options: {
   /** Absent when there is no next episode, or the viewer has waved it away. */
   playNext?: () => void;
 }): { offer: SkipOffer | null; segments: readonly Segment[]; nextIn: number | null } {
-  const { chapters, duration, time, isEpisode, mode, streamUrl, work, seekTo, playNext } = options;
+  const { chapters, known, duration, time, isEpisode, mode, streamUrl, work, seekTo, playNext } = options;
   const own = useMemo(
-    () => (mode === 'off' ? [] : segmentsFrom(chapters, duration, isEpisode)),
-    [chapters, duration, isEpisode, mode]
+    () => (mode === 'off' ? [] : (known ?? segmentsFrom(chapters, duration, isEpisode))),
+    [chapters, known, duration, isEpisode, mode]
   );
   // A file that names both ends itself leaves nothing to ask.
   const complete = own.some((part) => part.kind === 'intro') && own.some((part) => part.kind === 'credits');

@@ -12996,7 +12996,13 @@ video::cue {
   z-index: 6;
   animation: player-resume-notice-in .25s ease-out;
 }
-.player--mini .player__skip { right: 0.75rem; bottom: 3.25rem; }
+.player--mini .player__skip,
+.floating-player-win .player__skip { right: 0.75rem; bottom: 3.25rem; }
+/* After its first seconds it comes and goes with the controls. */
+.floating-player-win .player__skip--quiet { opacity: 0; }
+.floating-player-win--controls .player__skip--quiet,
+.floating-player-win:hover .player__skip--quiet,
+.floating-player-win:focus-within .player__skip--quiet { opacity: 1; }
 .player__resume-notice button:hover,
 .player__resume-notice button:focus-visible { background: rgba(255, 255, 255, .24); }
 @keyframes player-resume-notice-in {

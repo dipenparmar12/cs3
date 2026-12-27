@@ -3943,6 +3943,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             year: progress?.year,
             season: subtitleContext?.season ?? progress?.season,
             episode: subtitleContext?.episode ?? progress?.episode,
+            downloadId: infoHash?.startsWith('download:') ? infoHash.slice('download:'.length) : undefined,
           }
         : null,
     seekTo,
@@ -5027,6 +5028,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       subtitlePosition: subtitleStyle.position,
       hasNextEpisode: Boolean(nextEpisode && onSelectEpisode),
       hasPrevEpisode: Boolean(previousEpisode && onSelectEpisode),
+      segments: [...segments],
+      skipMode,
     };
   }, [
     activeSubtitle,
@@ -5044,6 +5047,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     prepared,
     previousEpisode,
     providerProvenance?.provider,
+    segments,
+    skipMode,
     speed,
     subtitleStyle,
     title,

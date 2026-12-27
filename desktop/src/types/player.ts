@@ -1,5 +1,6 @@
 import type { ExtractorLink, SubtitleFile } from './api';
 import type { PlaybackPreferences, StoredSource } from './library';
+import type { Segment, SkipMode } from '../utils/mediaSegments';
 
 export const PlaybackBackend = {
   Web: 'WebBackend (HTML5/MSE)',
@@ -168,6 +169,9 @@ export interface FloatingPlayerPayload {
   subtitlePosition: number;
   hasNextEpisode: boolean;
   hasPrevEpisode: boolean;
+  /** The parts the main window knows, for the Skip button. */
+  segments: Segment[];
+  skipMode: SkipMode;
   /** Opened because the viewer switched to another app: shown without taking focus from it. */
   inBackground?: boolean;
 }

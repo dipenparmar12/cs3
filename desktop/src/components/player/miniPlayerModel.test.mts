@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeFloatingWindowBounds,
+  filmLength,
   isPointerTap,
   isTextEntryTarget,
   minimizeTarget,
@@ -209,4 +210,12 @@ test('isTextEntryTarget excludes range sliders, checkboxes and buttons while kee
   assert.equal(isTextEntryTarget({ tagName: 'TEXTAREA' }), true);
   assert.equal(isTextEntryTarget({ tagName: 'SELECT' }), true);
   assert.equal(isTextEntryTarget({ tagName: 'DIV', isContentEditable: true }), true);
+});
+
+test('a converted stream does not shorten the film to what has arrived', () => {
+  const converted = { isConverted: true, offset: 26, known: 365 };
+  assert.equal(filmLength(25, converted), 365);
+  assert.equal(filmLength(25, { ...converted, known: 0 }), 51);
+  assert.equal(filmLength(365, { ...converted, isConverted: false, offset: 0 }), 365);
+  assert.equal(filmLength(Infinity, converted), null);
 });
