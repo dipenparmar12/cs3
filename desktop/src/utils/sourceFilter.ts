@@ -298,7 +298,8 @@ export function selectedProviderOf(url: string | undefined): string | undefined 
  * `lead` is the provider the viewer opened the title from. Its group comes
  * first whatever its rows score, so the list, the automatic walk and the
  * next-source buttons all try the viewer's choice before anything else
- * (issue #80). The other groups keep their order.
+ * (issue #80). The other groups keep their order, those whose page may be
+ * another work (`uncertainMatch`) after the rest.
  */
 export function groupSourcesByOrigin(
   sources: TorrentResult[],
@@ -311,7 +312,9 @@ export function groupSourcesByOrigin(
     list.push(source);
     groups.set(origin, list);
   }
-  const all = [...groups.entries()].map(([origin, list]) => ({ origin, sources: list }));
+  const entries = [...groups.entries()].map(([origin, list]) => ({ origin, sources: list }));
+  const unsure = (group: { sources: TorrentResult[] }) => group.sources.every((source) => source.uncertainMatch);
+  const all = [...entries.filter((group) => !unsure(group)), ...entries.filter(unsure)];
   const wanted = lead?.trim().toLowerCase();
   if (!wanted) return all;
   const index = all.findIndex((group) => group.origin.toLowerCase() === wanted);

@@ -305,6 +305,14 @@ test('the opened provider leads the groups whatever its rows score; the rest kee
   assert.deepEqual(groupSourcesByOrigin([x1, d1, a1], 'Nobody').map((g) => g.origin), ['XYZ', 'DEF', 'ABC']);
 });
 
+test('a provider whose page may be another work comes after the sure ones, but not after the opened one', () => {
+  const u1 = createSource({ infoHash: 'u1', providerName: 'Unsure', score: 99, uncertainMatch: true });
+  const s1 = createSource({ infoHash: 's1', providerName: 'Sure', score: 10 });
+  assert.deepEqual(nextCandidateSources([u1, s1], new Set()).map((s) => s.infoHash), ['s1', 'u1']);
+  assert.deepEqual(groupSourcesByOrigin([u1, s1], 'Unsure').map((g) => g.origin), ['Unsure', 'Sure']);
+  assert.deepEqual(nextCandidateSources([u1], new Set()).map((s) => s.infoHash), ['u1'], 'alone it is still offered');
+});
+
 test('the automatic walk and the next-source buttons start with the opened provider', () => {
   const x1 = createSource({ infoHash: 'x1', providerName: 'XYZ', score: 99 });
   const a1 = createSource({ infoHash: 'a1', providerName: 'ABC', score: 10 });

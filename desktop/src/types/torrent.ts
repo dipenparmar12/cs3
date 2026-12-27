@@ -188,6 +188,11 @@ export interface TorrentResult {
   /** Filename the indexer expects to be played, used to verify file selection. */
   expectedFileName?: string;
   parsed: ParsedRelease;
+  /**
+   * The provider's page may be another work: its title could not be compared, or
+   * only a common name agrees. Listed and started after everything that is sure.
+   */
+  uncertainMatch?: true;
   /** Composite ranking score from `rankResults()`. Higher is better. */
   score: number;
   /** Human-readable reasons behind the score, surfaced in the source picker. */

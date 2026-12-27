@@ -288,3 +288,19 @@ test('ten seconds of playback pause a search and say how far it was; Stop right 
   void sessions.refresh(sessionId, { widen: 'more' }).catch(() => {});
   assert.equal(sessions.cancelDiscovery(sessionId)!.walk?.remaining, walk.remaining);
 });
+
+test('the links arrive in the viewer\'s order of preference, while the search runs and at its end', async (t) => {
+  const { content } = await app(t, { quality: 2160, links: () => 1 });
+  content.savePreferences({ preferredResolution: 1080 });
+  const seen: number[] = [];
+  const { sources } = await content.getSources(film, (progress) => { if (progress.results[0]) seen.push(progress.results[0].score); }, { urgent: true });
+  assert.ok(sources.length > 0 && sources.every((source) => source.score < 1080 && source.score > 720), String(sources[0]?.score));
+  assert.ok(seen.length > 0 && seen.every((score) => score < 1080), 'Play starts from these, not from the final list');
+});
+
+test('a namesake without a year is marked, so that it is not started first', async (t) => {
+  const { content } = await app(t, { links: () => 1 });
+  content.setTitleResolver(async () => ({ title: 'Film', year: 2026 }));
+  const { sources } = await content.getSources(film, undefined, { urgent: true });
+  assert.ok(sources.length > 0 && sources.every((source) => source.uncertainMatch));
+});

@@ -118,12 +118,19 @@ export function reliabilityPoints(score: number): number {
   return Math.round((clamp01(score) - PRIOR) * 2 * MAX_POINTS);
 }
 
-/** The points a previous pass added, read back from its reason, so a second pass replaces it. */
-function previousPoints(source: TorrentResult): { points: number; index: number } {
-  const index = (source.scoreReasons ?? []).findIndex((reason) => reason.startsWith(REASON_PREFIX));
-  if (index < 0) return { points: 0, index };
-  const match = /\(([+-]\d+)\)\s*$/.exec(source.scoreReasons[index]);
-  return { points: match ? Number(match[1]) : 0, index };
+/**
+ * The row with `points` added to its score under one named reason. The points a
+ * previous pass added under the same `prefix` are read back from that reason and
+ * replaced, so a row that comes back through the cache is not counted twice.
+ */
+export function adjustScore(source: TorrentResult, prefix: string, points: number, detail: string): TorrentResult {
+  const index = (source.scoreReasons ?? []).findIndex((reason) => reason.startsWith(prefix));
+  const before = index < 0 ? 0 : Number(/\(([+-]\d+)\)\s*$/.exec(source.scoreReasons[index])?.[1] ?? 0);
+  if (points === before && (points !== 0 || index < 0)) return source;
+  const reasons = [...(source.scoreReasons ?? [])];
+  if (index >= 0) reasons.splice(index, 1);
+  if (points !== 0) reasons.push(`${prefix}${detail} (${points > 0 ? '+' : ''}${points})`);
+  return { ...source, score: (source.score ?? 0) - before + points, scoreReasons: reasons };
 }
 
 /**
@@ -137,14 +144,9 @@ export function applyReliability(
   now = Date.now()
 ): TorrentResult[] {
   return sources.map((source) => {
-    const previous = previousPoints(source);
     const input = inputOf(source);
     const { score, evidenced } = input ? sourceReliability(input, now) : { score: PRIOR, evidenced: false };
     const points = evidenced ? reliabilityPoints(score) : 0;
-    if (points === previous.points && (points !== 0 || previous.index < 0)) return source;
-    const reasons = [...(source.scoreReasons ?? [])];
-    if (previous.index >= 0) reasons.splice(previous.index, 1);
-    if (points !== 0) reasons.push(`${REASON_PREFIX}${Math.round(score * 100)}% (${points > 0 ? '+' : ''}${points})`);
-    return { ...source, score: (source.score ?? 0) - previous.points + points, scoreReasons: reasons };
+    return adjustScore(source, REASON_PREFIX, points, `${Math.round(score * 100)}%`);
   });
 }

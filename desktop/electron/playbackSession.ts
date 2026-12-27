@@ -61,6 +61,14 @@ const MAX_AUTO_RECOVERIES = 4;
  * second, and its last up to a minute later.
  */
 const BETTER_LINK_WAIT_MS = 2_000;
+/** The same wait when all there is may be another work: a sure one is worth more time. */
+const SURE_LINK_WAIT_MS = 8_000;
+/** This many plays of something else, and a provider's other links are the last resort. */
+const WRONG_TITLES = 2;
+/** What counts against a file host, and from where its other links go to the back. */
+const HOST_SILENT = 2;
+const HOST_REFUSED = 1;
+const HOST_LIMIT = 2;
 /** Providers with stale rows asked, at most, before a session reports failure. */
 const MAX_STALE_RECOVERY_PROVIDERS = 3;
 
@@ -155,6 +163,12 @@ interface Session {
    * share a title and are not the same source.
    */
   unplayable: Set<string>;
+  /**
+   * What failures here say about links not tried yet: how often a provider
+   * played something else, and how badly a file host answered. Order only.
+   */
+  wrongTitles: Map<string, number>;
+  hostFaults: Map<string, number>;
   request: SourceQuery;
   title: string;
   episodeTitle?: string;
@@ -257,6 +271,18 @@ export interface ResumePreference {
   sameRelease?: boolean;
 }
 
+/** The file host a direct link names; a torrent has none. */
+function hostOf(source: TorrentResult): string | undefined {
+  if (!source.directUrl || !URL.canParse(source.directUrl)) return undefined;
+  return new URL(source.directUrl).host;
+}
+
+/** How much a failure says about the host rather than the one file. A 404 says nothing. */
+function hostFault(reason: string | undefined): number {
+  if (/could not be reached/i.test(reason ?? '')) return HOST_SILENT;
+  return /\bHTTP (?:401|403|429|5\d\d)\b/.test(reason ?? '') ? HOST_REFUSED : 0;
+}
+
 export class PlaybackSessionManager {
   private sessions = new Map<string, Session>();
   private content: ContentService;
@@ -356,6 +382,8 @@ export class PlaybackSessionManager {
       retryingElsewhere: false,
       unplayable: new Set<string>(),
       sourceStates: new Map<string, SourceState>(),
+      wrongTitles: new Map<string, number>(),
+      hostFaults: new Map<string, number>(),
       staleSources: [],
       generation: 0,
       started: false,
@@ -514,6 +542,8 @@ export class PlaybackSessionManager {
       retryingElsewhere: false,
       unplayable: new Set<string>(),
       sourceStates: new Map<string, SourceState>(),
+      wrongTitles: new Map<string, number>(),
+      hostFaults: new Map<string, number>(),
       staleSources: [],
       generation: 0,
       // Nothing will auto-start, and nothing should: the viewer opened this to
@@ -582,6 +612,7 @@ export class PlaybackSessionManager {
     // Links that are no news: on the list already, or failed here since.
     const ruledOut = [session.unplayable, ...(resuming ? [new Set(session.sources.map((source) => source.infoHash))] : [])];
     let betterLink: NodeJS.Timeout | undefined;
+    let betterLinkAt = Infinity;
     // Also after "Stop search", which keeps what was found.
     const startBest = () => {
       if (session.disposed || session.started || session.discovery !== controller) return;
@@ -602,7 +633,9 @@ export class PlaybackSessionManager {
           // and the fan-out behind it emits plain progress the moment it starts
           // reporting indexers of its own.
           if (progress.widened) session.widened = true;
-          const untried = this.nextCandidates(session);
+          // What is left of a provider that keeps playing something else waits
+          // for the end of the search.
+          const untried = this.nextCandidates(session).filter((source) => !this.playsOtherTitles(session, source));
           if (session.retryingElsewhere && untried.length > 0) {
             session.retryingElsewhere = false;
           }
@@ -617,8 +650,15 @@ export class PlaybackSessionManager {
             if (!saved && !session.resume?.sameRelease && untried.length > 0) {
               const wanted = this.content.getPreferences().preferredResolution;
               const waited = Date.now() - (progress.firstAt ?? Date.now());
-              if ((untried[0].parsed?.resolution ?? 0) >= wanted || waited >= BETTER_LINK_WAIT_MS) startBest();
-              else betterLink ??= setTimeout(startBest, BETTER_LINK_WAIT_MS - waited);
+              const sure = !untried[0].uncertainMatch;
+              const wait = (sure ? BETTER_LINK_WAIT_MS : SURE_LINK_WAIT_MS) - waited;
+              if ((sure && (untried[0].parsed?.resolution ?? 0) >= wanted) || wait <= 0) startBest();
+              else if (Date.now() + wait < betterLinkAt) {
+                // Sooner than planned once a sure link follows an unsure one.
+                clearTimeout(betterLink);
+                betterLinkAt = Date.now() + wait;
+                betterLink = setTimeout(startBest, wait);
+              }
             }
           }
         },
@@ -846,6 +886,7 @@ export class PlaybackSessionManager {
           error: reason,
         });
         if (verdict && source.providerName) this.verdictListener(source.providerName, verdict);
+        this.learnFrom(session, source, reason, verdict);
       }
 
       /**
@@ -891,6 +932,10 @@ export class PlaybackSessionManager {
     }
 
     const remaining = this.nextCandidates(session, current);
+    // All that is left comes from providers that play something else: look
+    // further first. They are tried after that, if nothing better turns up.
+    if (remaining.length > 0 && remaining.every((source) => this.playsOtherTitles(session, source)) &&
+      (await this.widenAndContinue(session))) return this.snapshot(session);
 
     if (remaining.length === 0) {
       /*
@@ -1242,7 +1287,35 @@ export class PlaybackSessionManager {
   ): TorrentResult[] {
     // The provider the viewer opened the title from is walked first (issue #80).
     const leadOrigin = selectedProviderOf(session.request.mediaUrl);
-    return nextCandidateSources(session.sources, session.unplayable, afterInfoHash, { ...options, leadOrigin });
+    const next = nextCandidateSources(session.sources, session.unplayable, afterInfoHash, { ...options, leadOrigin });
+    if (!session.wrongTitles.size && !session.hostFaults.size) return next;
+    const doubt = (source: TorrentResult) => {
+      if (source.directUrl && session.wrongTitles.has(originOf(source).toLowerCase())) return 2;
+      return (session.hostFaults.get(hostOf(source) ?? '') ?? 0) >= HOST_LIMIT ? 1 : 0;
+    };
+    return next.sort((a, b) => doubt(a) - doubt(b));
+  }
+
+  /**
+   * One failure is evidence about its neighbours. A provider that opened the
+   * wrong page has the wrong film behind every link of it (18 of them were
+   * played in a row, 2026-12-25), and a host that does not answer will not
+   * answer for the next file either. A torrent says nothing about another.
+   */
+  private learnFrom(session: Session, source: TorrentResult, reason: string | undefined, verdict?: SourceVerdict): void {
+    if (!source.directUrl) return;
+    if (verdict === 'confirmed-mismatch') {
+      const origin = originOf(source).toLowerCase();
+      session.wrongTitles.set(origin, (session.wrongTitles.get(origin) ?? 0) + 1);
+      return;
+    }
+    const host = hostOf(source);
+    const fault = hostFault(reason);
+    if (host && fault) session.hostFaults.set(host, (session.hostFaults.get(host) ?? 0) + fault);
+  }
+
+  private playsOtherTitles(session: Session, source: TorrentResult): boolean {
+    return Boolean(source.directUrl) && (session.wrongTitles.get(originOf(source).toLowerCase()) ?? 0) >= WRONG_TITLES;
   }
 
   private retireAndRemain(session: Session, tried: Iterable<string>): TorrentResult[] {
@@ -1290,6 +1363,8 @@ export class PlaybackSessionManager {
     session.sourceStates.set(infoHash, { state: 'played' });
     session.playedAt ??= Date.now();
     session.playedSource ??= source;
+    session.hostFaults.delete(hostOf(source) ?? '');
+    session.wrongTitles.delete(originOf(source).toLowerCase());
     const { mediaUrl, season, episode } = session.request;
     if (!session.searchDone) {
       // What a search finds is saved when it ends, and the mark below is made on a saved row.
@@ -1497,6 +1572,8 @@ export class PlaybackSessionManager {
       for (const attempt of attempted) {
         if (attempt.infoHash) {
           session.sourceStates.set(attempt.infoHash, { state: 'failed', reason: attempt.error });
+          const source = session.sources.find((row) => row.infoHash === attempt.infoHash);
+          if (source) this.learnFrom(session, source, attempt.error);
           // The cache learns too, so the next open does not lead with a link
           // that just refused: a refusal counts against it, a 404 retires it.
           const status = /\b(\d{3})\b/.exec(attempt.error ?? '');

@@ -66,7 +66,7 @@ import { isPrivateSession } from './cs3/privacyMode.ts';
 import { ProviderSlots } from './cs3/providerSlots.ts';
 import type { CallScope } from './cs3/sidecarSupervisor';
 import { localOutage } from './cs3/localOutage.ts';
-import { hardRejectReason } from './torrent/ranker.ts';
+import { applyPreferences, hardRejectReason } from './torrent/ranker.ts';
 import { createHash } from 'node:crypto';
 import { classifyTorrentFailure } from './torrent/torrentFailure.ts';
 
@@ -1612,8 +1612,12 @@ export class ContentService {
     // What has arrived so far, so a run that is cancelled or cut short still
     // leaves its findings behind rather than only a run that finishes.
     let partial: TorrentResult[] = [];
+    const episode = request.episode ?? parseEpisodeParams(request.mediaUrl).episode;
     const tracked = (progress: SearchProgress) => {
-      if (progress.results?.length) partial = progress.results;
+      if (progress.results?.length) {
+        partial = this.byPreference(progress.results, episode);
+        progress = { ...progress, results: partial };
+      }
       onProgress?.(progress);
     };
     try {
@@ -1650,7 +1654,7 @@ export class ContentService {
       const season = request.season ?? fromUrl.season;
       const episode = request.episode ?? fromUrl.episode;
       const buckets = [this.cache.peek(base, season, episode), this.cache.peek(this.cacheUrlFor(base, 'all'), season, episode)];
-      const sources = applyReliability(response.sources, this.reliabilityInput(buckets));
+      const sources = applyReliability(this.byPreference(response.sources, episode), this.reliabilityInput(buckets));
       if (request.onlyOrigin || !buckets.some((bucket) => bucket.expired.length)) return { ...response, sources };
       const enabled = new Set(this.scope.resolveProviders(await this.plugins.listEnabledProviders()).allowed);
       const eligibleIndexers = new Set(
@@ -1669,6 +1673,19 @@ export class ContentService {
       log.warn('source_history_failed', { mediaId: request.mediaUrl, error: describeError(error) });
       return response;
     }
+  }
+
+  /**
+   * Provider links in the viewer's order of preference; indexers' rows come
+   * ranked. A channel's streams keep the order their provider gave them.
+   */
+  private byPreference(sources: TorrentResult[], episode?: number): TorrentResult[] {
+    const live = (source: TorrentResult) =>
+      source.indexerId.startsWith('native:') && this.natives.byId(source.indexerId.slice('native:'.length))?.liveKinds;
+    const ours = (source: TorrentResult) =>
+      source.indexerId === 'extension' || (source.indexerId.startsWith('native:') && !live(source));
+    const preferences = this.getPreferences();
+    return sources.map((source) => (ours(source) ? applyPreferences([source], preferences, episode)[0] : source));
   }
 
   /** Writes what an interrupted run had found; never a reason to fail the run. */
@@ -2346,7 +2363,7 @@ export class ContentService {
     const collect = async (name: string, hits: SearchResponse[], error?: string) => {
       if (walkSignal.aborted) return;
       const route = routes.get(name);
-      const candidates: Array<{ url: string; matched: boolean }> = [];
+      const candidates: Array<{ url: string; matched: boolean; unsure?: boolean }> = [];
       let wrong: string | undefined;
       if (route) candidates.push({ url: route, matched: true });
       for (const hit of hits) {
@@ -2356,7 +2373,11 @@ export class ContentService {
           wrong ??= hit.name;
           if (refusedHits.length < 50) refusedHits.push({ title: hit.name, reason: name + ': ' + verdict.reason, seeders: 0 });
         } else {
-          candidates.push({ url: hit.url, matched: verdict.kind === 'match' });
+          candidates.push({
+            url: hit.url,
+            matched: verdict.kind === 'match',
+            unsure: verdict.kind !== 'match' || verdict.weak,
+          });
           if (candidates.length === 2) break;
         }
       }
@@ -2375,7 +2396,7 @@ export class ContentService {
           for (const source of found) {
             if (!permitted(source) || hashes.has(source.infoHash)) continue;
             hashes.add(source.infoHash);
-            fromExtensions.push(source);
+            fromExtensions.push(candidate.unsure ? { ...source, uncertainMatch: true } : source);
             const languages = source.parsed.languages;
             const languageFits = !preferences.preferredLanguages.length || !languages.length || source.parsed.isMultiAudio ||
               languages.some((lang) => preferences.preferredLanguages.includes(lang));

@@ -13,12 +13,13 @@ import { parseReleaseTitle } from './titleEnricher.ts';
  *
  * Three answers, not two, because absent evidence is not a mismatch (AGENTS.md
  * §12). `unknown` is kept: a title this cannot read (non-Latin script, romaji
- * against English) is offered, never started, since the widened results are
- * offered anyway. Only `mismatch` is dropped, and only on a conflict a person
+ * against English) is listed and started after everything that is sure
+ * (`uncertainMatch`). Only `mismatch` is dropped, and only on a conflict a person
  * would call one.
  */
 export type HitVerdict =
-  | { kind: 'match'; basis: 'imdb' | 'title' }
+  /** `weak`: only the name agrees, and other works share it. A match, but sorted after sure ones. */
+  | { kind: 'match'; basis: 'imdb' | 'title'; weak?: true }
   | { kind: 'unknown'; reason: string }
   | { kind: 'mismatch'; reason: string };
 
@@ -159,7 +160,14 @@ export function judgeProviderHit(
   const yearAgrees = yearsComparable;
 
   const verdicts = parsed.map((p) => compareTitles(wanted.title, p.title || '', yearAgrees));
-  if (verdicts.includes('same')) return { kind: 'match', basis: 'title' };
+  if (verdicts.includes('same')) {
+    // *Steps* (2026) opened an anime series called *Steps*, whose 18 links were
+    // then played one after another. Without a year, a one-word name or a film
+    // answered by an anime listing is not enough to be sure.
+    const weak = wantedForm !== 'series' && wanted.season === undefined && wanted.year !== undefined && !yearsComparable &&
+      (isAnimeType(hit.type) || tokens(wanted.title).size === 1);
+    return weak ? { kind: 'match', basis: 'title', weak } : { kind: 'match', basis: 'title' };
+  }
   if (verdicts.every((v) => v === 'unreadable')) {
     return { kind: 'unknown', reason: 'the title could not be compared' };
   }
