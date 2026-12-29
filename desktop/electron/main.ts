@@ -271,14 +271,15 @@ import { asSourceVerdict } from '../src/utils/sourceVerdict.ts';
 import type { TitleInteractionQuery } from '../src/types/interactions';
 import { SHARE_SCHEME } from '../src/utils/shareLink.ts';
 import { AUDIO_EXTENSIONS, PLAYLIST_EXTENSIONS, VIDEO_CONTAINER_EXTENSIONS, isPlaylistFile } from '../src/utils/mediaContainers.ts';
-import { openableFromArgv } from './util/launchArgument.ts';
+import { openablesFromArgv } from './util/launchArgument.ts';
+import { expandLocalMediaTargets } from './media/localQueue.ts';
 import { readCompanions } from './subtitles/companionReader.ts';
 import { parsePlaylist } from './media/playlistParser.ts';
 import { CHROME_USER_AGENT } from './mediaProxy.ts';
 import { DrmRuntime, type EcsComponentsApi } from './media/drmRuntime.ts';
 import { normalizePictureAndSound } from './media/mpvMediaProfile.ts';
 import { DEFAULT_PICTURE_AND_SOUND, type PictureAndSoundSettings } from '../src/types/mpv.ts';
-import { registerWindowsPlayer, WINDOWS_PLAYER_NAME } from './windowsPlayer.ts';
+import { registerWindowsPlayer, unregisterWindowsPlayer, WINDOWS_PLAYER_NAME } from './windowsPlayer.ts';
 import { subtitleMpvProperties, subtitleStyleFromPreferences } from '../src/utils/subtitleStyle.ts';
 import { clampSubtitleLift, clampSubtitleX } from '../src/utils/subtitlePlacement.ts';
 import {
@@ -1934,6 +1935,11 @@ function buildApplicationMenu(): Menu {
           click: () => void openLocalMediaDialog(),
         },
         {
+          label: 'Open Folder…',
+          accelerator: 'CmdOrCtrl+Shift+O',
+          click: () => void openLocalFolderDialog(),
+        },
+        {
           id: 'incognito-toggle',
           label: 'Incognito',
           type: 'checkbox',
@@ -2016,8 +2022,8 @@ function buildApplicationMenu(): Menu {
 async function openLocalMediaDialog(): Promise<void> {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Open a video or torrent',
-    properties: ['openFile'],
+    title: 'Open media, playlists, or torrents',
+    properties: ['openFile', 'multiSelections'],
     filters: [
       {
         // Video, audio, playlists/manifests and torrents in one filter, because "open" is one gesture.
@@ -2027,6 +2033,19 @@ async function openLocalMediaDialog(): Promise<void> {
       { name: 'Torrent', extensions: ['torrent'] },
       { name: 'All files', extensions: ['*'] },
     ],
+  });
+  if (result.canceled || result.filePaths.length === 0) return;
+  mainWindow.webContents.send(
+    'app:openLocalFile',
+    result.filePaths.length === 1 ? result.filePaths[0] : result.filePaths
+  );
+}
+
+async function openLocalFolderDialog(): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Open media folder',
+    properties: ['openDirectory'],
   });
   if (result.canceled || result.filePaths.length === 0) return;
   mainWindow.webContents.send('app:openLocalFile', result.filePaths[0]);
@@ -2492,26 +2511,33 @@ function createWindow() {
   });
 }
 
+function isUserMediaDirectory(candidate: string): boolean {
+  try {
+    if (!fs.statSync(candidate).isDirectory()) return false;
+    // Ignore dev-mode Electron app roots (e.g. `electron desktop/`).
+    if (fs.existsSync(path.join(candidate, 'package.json'))) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Held until the renderer exists, since a launch beats the window. */
-let pendingOpen: string | null = openableFromArgv(process.argv, process.cwd());
+let pendingOpen: string[] = openablesFromArgv(process.argv, process.cwd(), {
+  isMediaDirectory: isUserMediaDirectory,
+});
 
 /**
  * Hands whatever we were launched with to the renderer.
  *
- * Two kinds travel this one path because they arrive by the same mechanisms — a
- * command-line argument on Windows, `open-file`/`open-url` on macOS — and
- * splitting them into two pending slots would mean a share link and a dropped
- * torrent could each silently discard the other.
- *
- * They are told apart *here* rather than in the renderer, because the channel a
- * message arrives on is what the renderer keys its behaviour on, and a single
- * channel carrying two unrelated payload shapes is how one of them ends up
- * handled by the wrong screen.
+ * Supports single files, multi-file Explorer selections, media folders,
+ * playlists, `.torrent` files, magnet links, and `cloudstream://` share links
+ * through one delivery queue.
  */
 function deliverPendingOpen(): void {
-  if (!pendingOpen || !mainWindow || mainWindow.isDestroyed()) return;
-  const target = pendingOpen;
-  pendingOpen = null;
+  if (pendingOpen.length === 0 || !mainWindow || mainWindow.isDestroyed()) return;
+  const targets = pendingOpen;
+  pendingOpen = [];
   /**
    * Two literal sends rather than one computed channel name.
    *
@@ -2520,11 +2546,17 @@ function deliverPendingOpen(): void {
    * how a channel ends up sent and never listened for. The duplication is the
    * price of that guarantee, and it is two lines.
    */
-  if (new RegExp(`^${SHARE_SCHEME}://`, 'i').test(target)) {
-    mainWindow.webContents.send('app:openShareLink', target);
-  } else {
-    mainWindow.webContents.send('app:openLocalFile', target);
+  const shareRe = new RegExp(`^${SHARE_SCHEME}://`, 'i');
+  const shareLink = targets.find((item) => shareRe.test(item));
+  if (shareLink) {
+    mainWindow.webContents.send('app:openShareLink', shareLink);
+    const rest = targets.filter((item) => !shareRe.test(item));
+    if (rest.length > 0) {
+      mainWindow.webContents.send('app:openLocalFile', rest.length === 1 ? rest[0] : rest);
+    }
+    return;
   }
+  mainWindow.webContents.send('app:openLocalFile', targets.length === 1 ? targets[0] : targets);
 }
 
 /*
@@ -2547,7 +2579,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_event, argv, cwd) => {
-    pendingOpen = openableFromArgv(argv, cwd) ?? pendingOpen;
+    const incoming = openablesFromArgv(argv, cwd, { isMediaDirectory: isUserMediaDirectory });
+    if (incoming.length > 0) pendingOpen = incoming;
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -2559,14 +2592,14 @@ if (!app.requestSingleInstanceLock()) {
 // macOS delivers an associated file this way rather than through argv.
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
-  pendingOpen = filePath;
+  pendingOpen.push(filePath);
   deliverPendingOpen();
 });
 
 // And a magnet or a share link, which arrive as a protocol rather than a file.
 app.on('open-url', (event, url) => {
   event.preventDefault();
-  pendingOpen = url;
+  pendingOpen.push(url);
   deliverPendingOpen();
 });
 
@@ -9570,9 +9603,30 @@ ipcMain.handle('dialog:selectDirectory', async () => {
   return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
 });
 
+ipcMain.handle('media:expandLocalTargets', async (_, rawPaths: string[]) => {
+  try {
+    const safePaths = Array.isArray(rawPaths) ? rawPaths.filter((p): p is string => typeof p === 'string' && p.length > 0) : [];
+    const queue = await expandLocalMediaTargets(safePaths);
+    const items = await Promise.all(
+      queue.items.map(async (item) => {
+        if (item.isRemote && /^https?:\/\//i.test(item.target) && item.headers && Object.keys(item.headers).length > 0) {
+          const wrapped = await contentService.getProxy().wrap(item.target, item.headers);
+          return { ...item, target: wrapped };
+        }
+        return item;
+      })
+    );
+    return { ok: true, label: queue.label, items, truncated: queue.truncated };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
 /**
- * Puts CloudStream on Windows' list of players and opens the page where the
- * viewer picks the file types. Nothing changes until they do.
+ * Puts CloudStream on Windows' list of players (Open with, Default apps, and
+ * Explorer's right-click "Play with CloudStream 3 Desktop" menu for video,
+ * audio, playlists, and folders) and opens Default apps. Nothing becomes
+ * default until the viewer picks it.
  */
 ipcMain.handle('app:chooseAsPlayer', async () => {
   if (process.platform !== 'win32') return { ok: false, error: 'This is a Windows setting.' };
@@ -9582,6 +9636,18 @@ ipcMain.handle('app:chooseAsPlayer', async () => {
     const program = process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath;
     await registerWindowsPlayer(process.defaultApp ? [program, path.resolve(process.argv[1])] : [program]);
     await shell.openExternal(`ms-settings:defaultapps?registeredAppUser=${encodeURIComponent(WINDOWS_PLAYER_NAME)}`);
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
+});
+
+/** Removes per-user Windows Open with / context menu entries cleanly. */
+ipcMain.handle('app:unregisterAsPlayer', async () => {
+  if (process.platform !== 'win32') return { ok: false, error: 'This is a Windows setting.' };
+  try {
+    const program = process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath;
+    await unregisterWindowsPlayer(program);
     return { ok: true };
   } catch (error) {
     return fail(error);

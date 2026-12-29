@@ -267,6 +267,13 @@ export const PlayerSettings: React.FC = () => {
   const handleChooseAsPlayer = async () => {
     const result = await window.cloudstream?.chooseAsPlayer();
     if (!result?.ok) flash(result?.error ?? 'Windows settings could not be opened.');
+    else flash('Added to Windows Open with, Explorer context menu, and Default apps.');
+  };
+
+  const handleUnregisterAsPlayer = async () => {
+    const result = await window.cloudstream?.unregisterAsPlayer();
+    if (!result?.ok) flash(result?.error ?? 'Windows player entries could not be removed.');
+    else flash('Removed CloudStream from Windows Open with and Explorer context menu.');
   };
 
   const engineStatus =
@@ -295,11 +302,14 @@ export const PlayerSettings: React.FC = () => {
       <SettingGroup title="When a video starts" keywords="playback defaults">
         {onWindows && (
           <SettingRow
-            label="Open video files with CloudStream"
-            description="Adds CloudStream to Windows' list of players and opens Default apps, where you pick the file types. Nothing changes until you do."
-            keywords="default player file association open with vlc double click explorer"
+            label="Open media files with CloudStream"
+            description="Adds CloudStream to Windows' Open with list, Explorer's right-click Play with menu (video, audio, playlists, folders), and Default apps. Nothing becomes default until you choose."
+            keywords="default player file association open with context menu vlc double click explorer folder playlist"
           >
-            <Button size="compact" onClick={() => void handleChooseAsPlayer()}>Choose in Windows</Button>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <Button size="compact" onClick={() => void handleChooseAsPlayer()}>Choose in Windows</Button>
+              <Button size="compact" variant="ambient" onClick={() => void handleUnregisterAsPlayer()}>Remove</Button>
+            </div>
           </SettingRow>
         )}
         <SettingRow

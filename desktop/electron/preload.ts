@@ -2207,8 +2207,26 @@ export interface CloudStreamElectronAPI {
   importBackup: (filePath: string) => Promise<boolean>;
   exportBackup: () => Promise<string>;
   selectDirectory: () => Promise<string | null>;
-  /** Windows: lists CloudStream as a player and opens Default apps. */
+  /** Windows: lists CloudStream in Open with, Explorer context menu, and opens Default apps. */
   chooseAsPlayer: () => Promise<Envelope>;
+  /** Windows: removes per-user Open with and Explorer context menu entries. */
+  unregisterAsPlayer: () => Promise<Envelope>;
+  /** Expands any mix of local files, folders, and playlists into an ordered playback queue. */
+  expandLocalMediaTargets: (paths: string[]) => Promise<
+    Envelope & {
+      label?: string;
+      truncated?: boolean;
+      items?: Array<{
+        target: string;
+        isRemote: boolean;
+        title: string;
+        artist?: string;
+        startSeconds?: number;
+        headers?: Record<string, string>;
+        drm?: ProviderDrm;
+      }>;
+    }
+  >;
   reloadApp: () => Promise<void>;
   relaunchApp: () => Promise<void>;
 
@@ -2391,7 +2409,7 @@ export interface CloudStreamElectronAPI {
   onShowLicences: (callback: () => void) => () => void;
   onOpenSettings: (callback: () => void) => () => void;
   /** A file the user picked from File → Open, to be prepared and played. */
-  onOpenLocalFile: (callback: (filePath: string) => void) => () => void;
+  onOpenLocalFile: (callback: (filePath: string | string[]) => void) => () => void;
   /** A `cloudstream://` link the app was opened with, or handed while running. */
   onOpenShareLink: (callback: (link: string) => void) => () => void;
 }
@@ -3009,6 +3027,8 @@ const api: CloudStreamElectronAPI = {
   exportBackup: () => ipcRenderer.invoke('datastore:exportBackup'),
   selectDirectory: () => ipcRenderer.invoke('dialog:selectDirectory'),
   chooseAsPlayer: () => ipcRenderer.invoke('app:chooseAsPlayer'),
+  unregisterAsPlayer: () => ipcRenderer.invoke('app:unregisterAsPlayer'),
+  expandLocalMediaTargets: (paths) => ipcRenderer.invoke('media:expandLocalTargets', paths),
   reloadApp: () => ipcRenderer.invoke('app:reload'),
   relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
   getAppUpdateState: () => ipcRenderer.invoke('appUpdate:getState'),

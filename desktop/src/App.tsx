@@ -48,7 +48,7 @@ import { getSessionPick, ranOnPick, setSessionPick, withSessionPick } from './co
 import type { LiveChannel } from './types/live';
 import { isRadioAddress } from './types/live';
 import { setLiveSearch, type LiveScope } from './components/live/liveSearch';
-import { TvType, type EntitySuggestion, type Episode, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
+import { TvType, type EntitySuggestion, type Episode, type ProviderDrm, type SearchCategory, type TitleSearchExpansion, type SearchOptions, type SearchResponse } from './types/api';
 import { filmographyRoles } from './utils/searchCategories';
 import type { HistoryEvent } from './types/history';
 import type { DownloadRequestResult, DownloadTask } from './types/download';
@@ -1088,26 +1088,136 @@ export const App: React.FC = () => {
    * `media:prepare` like every other source, so a local file gets the same
    * codec routing — including out to mpv — that a provider link does.
    */
-  const handleOpenLocalFile = useCallback(async (filePath: string) => {
-    const served = await window.cloudstream?.getPlayableDownloadUrl(filePath);
-    if (!served?.ok || !served.url) {
-      setActionNotice(served?.error ?? 'That file could not be opened.');
-      return;
-    }
-    const name = filePath.split(/[\\/]/).pop() ?? 'Local file';
-    setPlayerHidden(false);
-    setPlayback({
-      streamUrl: served.url,
-      mimeType: 'video/mp4',
-      title: served.title || name.replace(/\.[^.]+$/, ''),
-      infoHash: `local:${filePath}`,
-      subtitles: subtitlesBeside(served),
-      drm: served.drm,
-      ...(served.startSeconds
-        ? { progress: { mediaUrl: `local:${filePath}`, resumeAt: served.startSeconds } }
-        : {}),
-    });
-  }, []);
+  const playLocalQueueItem = useCallback(
+    async (
+      queueLabel: string,
+      items: Array<{
+        target: string;
+        isRemote: boolean;
+        title: string;
+        artist?: string;
+        startSeconds?: number;
+        drm?: ProviderDrm;
+      }>,
+      index: number
+    ) => {
+      const item = items[index];
+      if (!item) return;
+
+      let streamUrl: string;
+      let subtitles: PlaybackRequest['subtitles'] = [];
+      let title = item.title;
+      let startSeconds = item.startSeconds;
+      let drm = item.drm;
+
+      if (item.isRemote) {
+        streamUrl = item.target;
+      } else {
+        const served = await window.cloudstream?.getPlayableDownloadUrl(item.target);
+        if (!served?.ok || !served.url) {
+          setActionNotice(served?.error ?? 'That file could not be opened.');
+          return;
+        }
+        streamUrl = served.url;
+        subtitles = subtitlesBeside(served);
+        title = item.title || served.title || (item.target.split(/[\\/]/).pop() ?? 'Local file').replace(/\.[^.]+$/, '');
+        startSeconds = startSeconds ?? served.startSeconds;
+        drm = drm ?? served.drm;
+      }
+
+      const episodes: Episode[] = items.map((entry, idx) => ({
+        name: entry.title,
+        episode: idx + 1,
+        url: `local-queue:${idx}:${entry.target}`,
+      }));
+      const isQueue = items.length > 1;
+      const currentKey = episodes[index].url;
+
+      setPlayerHidden(false);
+      setPlayerMini(false);
+      setPlayback({
+        streamUrl,
+        mimeType: 'video/mp4',
+        title: isQueue ? queueLabel : title,
+        episodeTitle: isQueue ? title : undefined,
+        infoHash: item.isRemote ? `stream:${item.target}` : `local:${item.target}`,
+        subtitles,
+        drm,
+        ...(isQueue
+          ? {
+              series: {
+                title: queueLabel,
+                episodes,
+                currentEpisodeUrl: currentKey,
+              },
+              onRequestEpisode: async (episode) => {
+                const nextIdx = (episode.episode ?? 1) - 1;
+                if (Number.isInteger(nextIdx) && nextIdx >= 0 && nextIdx < items.length) {
+                  await playLocalQueueItem(queueLabel, items, nextIdx);
+                }
+              },
+            }
+          : {}),
+        ...(startSeconds
+          ? { progress: { mediaUrl: `local:${item.target}`, resumeAt: startSeconds } }
+          : {}),
+      });
+    },
+    []
+  );
+
+  const handleOpenLocalFiles = useCallback(
+    async (filePaths: string[], silentEmpty = false): Promise<boolean> => {
+      if (filePaths.length === 0) return false;
+      const expanded = await window.cloudstream?.expandLocalMediaTargets?.(filePaths);
+      if (expanded?.ok && expanded.items && expanded.items.length > 0) {
+        const label = expanded.label ?? 'Local playlist';
+        if (expanded.truncated) {
+          setActionNotice(`Loaded the first ${expanded.items.length} media files from ${label}.`);
+        }
+        await playLocalQueueItem(label, expanded.items, 0);
+        return true;
+      }
+      // Fallback for single file when expand API is unavailable.
+      if (!expanded && filePaths.length === 1) {
+        const filePath = filePaths[0];
+        const served = await window.cloudstream?.getPlayableDownloadUrl(filePath);
+        if (!served?.ok || !served.url) {
+          if (!silentEmpty) setActionNotice(served?.error ?? 'That file could not be opened.');
+          return false;
+        }
+        const name = filePath.split(/[\\/]/).pop() ?? 'Local file';
+        setPlayerHidden(false);
+        setPlayback({
+          streamUrl: served.url,
+          mimeType: 'video/mp4',
+          title: served.title || name.replace(/\.[^.]+$/, ''),
+          infoHash: `local:${filePath}`,
+          subtitles: subtitlesBeside(served),
+          drm: served.drm,
+          ...(served.startSeconds
+            ? { progress: { mediaUrl: `local:${filePath}`, resumeAt: served.startSeconds } }
+            : {}),
+        });
+        return true;
+      }
+      if (!silentEmpty) {
+        const name = filePaths[0]?.split(/[\\/]/).pop() ?? 'Selection';
+        setActionNotice(
+          expanded?.error ?? `No playable video, audio, or playlist files found in ${name}.`
+        );
+      }
+      return false;
+    },
+    [playLocalQueueItem]
+  );
+
+  const handleOpenLocalFile = useCallback(
+    async (filePath: string) => {
+      await handleOpenLocalFiles([filePath]);
+    },
+    [handleOpenLocalFiles]
+  );
 
   /**
    * Opens a `.torrent`: browse first, download never implied.
@@ -1253,20 +1363,21 @@ export const App: React.FC = () => {
   }, [handleShareLink]);
 
   useEffect(() => {
-    return window.cloudstream?.onOpenLocalFile?.((filePath) => {
-      // The main process hands over whatever was opened or associated; which
-      // handler it belongs to is decided by extension, and each verifies.
-      if (filePath.toLowerCase().endsWith('.torrent')) {
-        void handleOpenTorrentFiles([filePath]);
+    return window.cloudstream?.onOpenLocalFile?.((incoming) => {
+      const paths = Array.isArray(incoming) ? incoming : [incoming];
+      const magnets = paths.filter((p) => /^magnet:\?/i.test(p));
+      if (magnets.length > 0) {
+        void handleOpenMagnet(magnets[0]);
         return;
       }
-      if (/^magnet:\?/i.test(filePath)) {
-        void handleOpenMagnet(filePath);
+      const torrents = paths.filter((p) => p.toLowerCase().endsWith('.torrent'));
+      if (torrents.length > 0) {
+        void handleOpenTorrentFiles(torrents);
         return;
       }
-      void handleOpenLocalFile(filePath);
+      void handleOpenLocalFiles(paths);
     });
-  }, [handleOpenLocalFile, handleOpenTorrentFiles, handleOpenMagnet]);
+  }, [handleOpenLocalFiles, handleOpenTorrentFiles, handleOpenMagnet]);
 
   /**
    * A file dropped on the window plays; it does not navigate.
@@ -1363,13 +1474,20 @@ export const App: React.FC = () => {
         return;
       }
       if (media.length > 0) {
-        void handleOpenLocalFile(media[0]);
+        void handleOpenLocalFiles(media);
         return;
       }
-      // Only reachable for a file whose type the system did not know: the
-      // drag could not tell, the name can.
-      const name = other[0]?.split(/[\\/]/).pop() ?? 'That file';
-      setActionNotice(`${name} is not a torrent or a video or audio file, so CS3 cannot open it.`);
+      // Dropped folders arrive in `other` (no file extension): let the main
+      // process check whether they are media folders before rejecting the drop.
+      if (other.length > 0) {
+        void handleOpenLocalFiles(other, true).then((opened) => {
+          if (!opened) {
+            const name = other[0]?.split(/[\\/]/).pop() ?? 'That file';
+            setActionNotice(`${name} is not a torrent or a playable video, audio, playlist, or media folder.`);
+          }
+        });
+        return;
+      }
     };
 
     /*
@@ -1408,7 +1526,7 @@ export const App: React.FC = () => {
       window.removeEventListener('dragend', onDragEnd);
       window.removeEventListener('drop', onDrop);
     };
-  }, [handleOpenLocalFile, handleOpenTorrentFiles, handleOpenMagnet]);
+  }, [handleOpenLocalFile, handleOpenLocalFiles, handleOpenTorrentFiles, handleOpenMagnet]);
 
   /**
    * Takes the search off the full screen before something else goes there.
