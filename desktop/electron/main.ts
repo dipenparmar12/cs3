@@ -272,6 +272,7 @@ import type { TitleInteractionQuery } from '../src/types/interactions';
 import { SHARE_SCHEME } from '../src/utils/shareLink.ts';
 import { AUDIO_EXTENSIONS, PLAYLIST_EXTENSIONS, VIDEO_CONTAINER_EXTENSIONS, isPlaylistFile } from '../src/utils/mediaContainers.ts';
 import { openablesFromArgv } from './util/launchArgument.ts';
+import { classifyLaunchMode, isStandaloneMediaTarget, LaunchModeController } from './util/launchMode.ts';
 import { expandLocalMediaTargets } from './media/localQueue.ts';
 import { readCompanions } from './subtitles/companionReader.ts';
 import { parsePlaylist } from './media/playlistParser.ts';
@@ -2486,10 +2487,16 @@ function createWindow() {
     attachMpvOverlay(owner, overlay);
   });
 
+  const standaloneQuery = launchMode.isStandalone ? { standalone: '1' } : undefined;
   if (process.env.VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+    const devUrl = new URL(process.env.VITE_DEV_SERVER_URL);
+    if (standaloneQuery) devUrl.searchParams.set('standalone', '1');
+    mainWindow.loadURL(devUrl.toString());
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    mainWindow.loadFile(
+      path.join(__dirname, '../dist/index.html'),
+      standaloneQuery ? { query: standaloneQuery } : undefined
+    );
   }
 
   mainWindow.webContents.on('render-process-gone', (_, details) => {
@@ -2526,6 +2533,16 @@ function isUserMediaDirectory(candidate: string): boolean {
 let pendingOpen: string[] = openablesFromArgv(process.argv, process.cwd(), {
   isMediaDirectory: isUserMediaDirectory,
 });
+
+/**
+ * Standalone fast-path controller: opening a local media file, folder, or
+ * playlist from Explorer skips booting the JVM sidecar, extension ecosystem,
+ * WebTorrent, and background downloads until the viewer enters the streaming app.
+ */
+const launchMode = new LaunchModeController(
+  classifyLaunchMode(pendingOpen, smokeTestRequested),
+  (error) => logger.warn('app', 'streaming_activator_failed', { error: describeError(error) })
+);
 
 /**
  * Hands whatever we were launched with to the renderer.
@@ -2580,7 +2597,12 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', (_event, argv, cwd) => {
     const incoming = openablesFromArgv(argv, cwd, { isMediaDirectory: isUserMediaDirectory });
-    if (incoming.length > 0) pendingOpen = incoming;
+    if (incoming.length > 0) {
+      pendingOpen = incoming;
+      if (incoming.some((target) => !isStandaloneMediaTarget(target))) {
+        launchMode.promoteToStreaming();
+      }
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -2592,6 +2614,7 @@ if (!app.requestSingleInstanceLock()) {
 // macOS delivers an associated file this way rather than through argv.
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
+  if (!isStandaloneMediaTarget(filePath)) launchMode.promoteToStreaming();
   pendingOpen.push(filePath);
   deliverPendingOpen();
 });
@@ -2599,6 +2622,7 @@ app.on('open-file', (event, filePath) => {
 // And a magnet or a share link, which arrive as a protocol rather than a file.
 app.on('open-url', (event, url) => {
   event.preventDefault();
+  launchMode.promoteToStreaming();
   pendingOpen.push(url);
   deliverPendingOpen();
 });
@@ -2750,13 +2774,18 @@ app.whenReady().then(async () => {
     }
   });
 
-  void downloadService
-    .start()
-    .catch((e) => {
-      console.warn('DownloadService lazy-start warning:', e);
-    })
-    // After the queue, so a resumed batch's skip checks see its tasks.
-    .finally(() => batchDownloader.load());
+  // Streaming-only startup work: runs immediately on a normal launch, and stays
+  // dormant during standalone local-media launches until the viewer promotes to
+  // the full app (`app:activateStreaming` or opening a torrent/share link).
+  launchMode.registerStreamingActivator(() => {
+    void downloadService
+      .start()
+      .catch((e) => {
+        console.warn('DownloadService lazy-start warning:', e);
+      })
+      // After the queue, so a resumed batch's skip checks see its tasks.
+      .finally(() => batchDownloader.load());
+  });
 
   // Extension updates flow from the original Android maintainers straight to the
   // user's install, so a provider fix never waits on an app release.
@@ -2829,8 +2858,10 @@ app.whenReady().then(async () => {
       force: options.force,
     })
   );
-  extensionUpdater.schedule();
-  appUpdates.schedule();
+  launchMode.registerStreamingActivator(() => {
+    extensionUpdater.schedule();
+    appUpdates.schedule();
+  });
 
   batchDownloader.setNotifier((progress) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2920,7 +2951,9 @@ app.whenReady().then(async () => {
     catalogue: catalogueRepositories,
     sizeOf: (plugin) => chooseArtifact(plugin).declaredSize,
   });
-  bootstrap.start(app.getLocale());
+  launchMode.registerStreamingActivator(() => {
+    bootstrap.start(app.getLocale());
+  });
 
   /**
    * The cold JVM load, moved off the path where anyone is waiting for it.
@@ -2960,60 +2993,72 @@ app.whenReady().then(async () => {
    */
   background.add({
     id: 'ffmpeg-options',
-    label: 'Checking system tools and ffmpeg options',
+    label: 'Checking media playback tools and ffmpeg options',
     priority: 80,
-    // Its own lane: short-lived off-thread probes that share nothing with the
-    // JVM warm-up or the DHT bootstrap, and holding the serial lane for them
-    // would delay both for no reason.
+    // Always runs — even in standalone local-media mode — because mpv/ffmpeg
+    // inspection and playback depend on it. Java probing lives in the deferred
+    // streaming activator below so local playback never spawns a Java probe.
     lane: 'media',
     run: async () => {
       await Promise.all([
         binaryDownloader.warmSystemProbes(),
         dropDeadPlayer(),
-        pluginManager.getSidecar().getProvisioner().warmJavaProbe(),
       ]);
       await refreshFfmpegOptionSupport();
     },
   });
 
-  background.add({
-    id: 'providers',
-    label: 'Loading installed extensions',
-    priority: 70,
-    delayMs: PROVIDER_WARMUP_DELAY_MS,
-    /**
-     * Its own lane. On the serial one the torrent client queued behind the
-     * whole warm-up — measured at fourteen minutes on a 468-archive install
-     * whose JVM had run out of memory — so a magnet pressed in that window paid
-     * the cold start the warm-up was supposed to have done. The JVM is touched
-     * by nothing else in this queue, so serial within the lane is all the
-     * ordering provider loading needs.
-     */
-    lane: 'extensions',
-    // The providers people actually use load first; a search before the pass
-    // finishes then usually finds its archives already live.
-    run: () => pluginManager.warmProviders(),
-  });
+  launchMode.registerStreamingActivator(() => {
+    background.add({
+      id: 'java-probe',
+      label: 'Checking Java runtime for extensions',
+      priority: 75,
+      lane: 'extensions',
+      run: () => pluginManager.getSidecar().getProvisioner().warmJavaProbe(),
+    });
 
-  background.add({
-    id: 'restored-extensions',
-    label: 'Installing the extensions of your backup',
-    priority: 60,
-    delayMs: 3_000,
-    lane: 'catalogue',
-    run: () => restoredExtensions.resume(async (rows) => (await restoreExtensions(restoreTarget, rows)).unanswered),
-  });
+    background.add({
+      id: 'providers',
+      label: 'Loading installed extensions',
+      priority: 70,
+      delayMs: PROVIDER_WARMUP_DELAY_MS,
+      /**
+       * Its own lane. On the serial one the torrent client queued behind the
+       * whole warm-up — measured at fourteen minutes on a 468-archive install
+       * whose JVM had run out of memory — so a magnet pressed in that window paid
+       * the cold start the warm-up was supposed to have done. The JVM is touched
+       * by nothing else in this queue, so serial within the lane is all the
+       * ordering provider loading needs.
+       */
+      lane: 'extensions',
+      // The providers people actually use load first; a search before the pass
+      // finishes then usually finds its archives already live.
+      run: () => pluginManager.warmProviders(),
+    });
 
-  background.add({
-    id: 'torrent-engine',
-    label: 'Starting the torrent client',
-    priority: 40,
-    delayMs: TORRENT_WARMUP_DELAY_MS,
-    // `startStream` calls `ensureStarted` itself, so a failed warm-up costs
-    // latency on the first play and nothing else — but a transient bind failure
-    // is worth one more try before the first Play pays for it.
-    retries: 1,
-    run: () => torrentEngine.warmUp(),
+    background.add({
+      id: 'restored-extensions',
+      label: 'Installing the extensions of your backup',
+      priority: 60,
+      delayMs: 3_000,
+      lane: 'catalogue',
+      run: () => restoredExtensions.resume(async (rows) => (await restoreExtensions(restoreTarget, rows)).unanswered),
+    });
+
+    background.add({
+      id: 'torrent-engine',
+      label: 'Starting the torrent client',
+      priority: 40,
+      delayMs: TORRENT_WARMUP_DELAY_MS,
+      // `startStream` calls `ensureStarted` itself, so a failed warm-up costs
+      // latency on the first play and nothing else — and when offline, skip the
+      // speculative DHT UDP bootstrap entirely.
+      retries: 1,
+      run: async () => {
+        if (!net.isOnline()) return;
+        await torrentEngine.warmUp();
+      },
+    });
   });
 
   // Every catalogue card opens from a stored listing, so the first expand of a
@@ -3042,26 +3087,29 @@ app.whenReady().then(async () => {
     run: runStorageSweep,
   });
 
-  background.add({
-    id: 'repository-listings',
-    label: 'Refreshing the lists of add-ons you can install',
-    priority: 20,
-    delayMs: 20_000,
-    lane: 'catalogue',
-    run: async () => {
-      const day = 24 * 60 * 60 * 1000;
-      for (const repository of bootstrap.visibleRepositories()) {
-        if (repositoryListings.isFresh(repository.url, day)) continue;
-        try {
-          repositoryListings.put(
-            repository.url,
-            await pluginManager.fetchRepository(repository.url, { remember: false })
-          );
-        } catch {
-          // An unreachable repository keeps whatever listing it already has.
+  launchMode.registerStreamingActivator(() => {
+    background.add({
+      id: 'repository-listings',
+      label: 'Refreshing the lists of add-ons you can install',
+      priority: 20,
+      delayMs: 20_000,
+      lane: 'catalogue',
+      run: async () => {
+        if (!net.isOnline()) return;
+        const day = 24 * 60 * 60 * 1000;
+        for (const repository of bootstrap.visibleRepositories()) {
+          if (repositoryListings.isFresh(repository.url, day)) continue;
+          try {
+            repositoryListings.put(
+              repository.url,
+              await pluginManager.fetchRepository(repository.url, { remember: false })
+            );
+          } catch {
+            // An unreachable repository keeps whatever listing it already has.
+          }
         }
-      }
-    },
+      },
+    });
   });
 
   background.start();
@@ -9652,6 +9700,16 @@ ipcMain.handle('app:unregisterAsPlayer', async () => {
   } catch (error) {
     return fail(error);
   }
+});
+
+ipcMain.handle('app:getLaunchMode', () => ({
+  mode: launchMode.mode,
+  streamingActivated: launchMode.streamingActivated,
+}));
+
+ipcMain.handle('app:activateStreaming', () => {
+  const promoted = launchMode.promoteToStreaming();
+  return { mode: launchMode.mode, promoted };
 });
 
 ipcMain.handle('app:reload', async () => {

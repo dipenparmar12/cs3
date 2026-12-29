@@ -2227,6 +2227,10 @@ export interface CloudStreamElectronAPI {
       }>;
     }
   >;
+  /** Current startup mode (`standalone-media` defers streaming services until activated). */
+  getLaunchMode: () => Promise<{ mode: 'streaming' | 'standalone-media'; streamingActivated: boolean }>;
+  /** Promotes a standalone local-media launch to full streaming mode (idempotent). */
+  activateStreaming: () => Promise<{ mode: 'streaming' | 'standalone-media'; promoted: boolean }>;
   reloadApp: () => Promise<void>;
   relaunchApp: () => Promise<void>;
 
@@ -3029,6 +3033,8 @@ const api: CloudStreamElectronAPI = {
   chooseAsPlayer: () => ipcRenderer.invoke('app:chooseAsPlayer'),
   unregisterAsPlayer: () => ipcRenderer.invoke('app:unregisterAsPlayer'),
   expandLocalMediaTargets: (paths) => ipcRenderer.invoke('media:expandLocalTargets', paths),
+  getLaunchMode: () => ipcRenderer.invoke('app:getLaunchMode'),
+  activateStreaming: () => ipcRenderer.invoke('app:activateStreaming'),
   reloadApp: () => ipcRenderer.invoke('app:reload'),
   relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
   getAppUpdateState: () => ipcRenderer.invoke('appUpdate:getState'),

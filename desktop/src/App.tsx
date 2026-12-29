@@ -291,6 +291,24 @@ export const App: React.FC = () => {
   }, [windowFullScreen, flashFullScreenHint]);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  /**
+   * True when launched directly on a local media file/folder (`?standalone=1`).
+   * Avoids mounting HomeView or hydrating streaming catalogues, OTT lists, and
+   * download queues underneath local playback until the viewer exits the player
+   * or navigates into the streaming app.
+   */
+  const [standaloneMode, setStandaloneMode] = useState<boolean>(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('standalone') === '1'
+  );
+  const standaloneModeRef = useRef(standaloneMode);
+  standaloneModeRef.current = standaloneMode;
+
+  const activateStreamingMode = useCallback(() => {
+    if (!standaloneModeRef.current) return;
+    standaloneModeRef.current = false;
+    setStandaloneMode(false);
+    void window.cloudstream?.activateStreaming?.();
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   /**
    * The live search, or null before the first one.
@@ -498,6 +516,7 @@ export const App: React.FC = () => {
   /** Another screen, at its root. Settings alone always opens at its top. */
   const switchTab = useCallback(
     (next: ActiveTab) => {
+      activateStreamingMode();
       const current = activeTabRef.current;
       const torrent = nested.current.openTorrent;
       setOpenTorrent(null);
@@ -509,7 +528,7 @@ export const App: React.FC = () => {
       setActiveTab(next);
       showRoot(next, nested.current.parked[next]?.torrent);
     },
-    [rememberScroll, showRoot]
+    [activateStreamingMode, rememberScroll, showRoot]
   );
 
   /** What the sidebar does: a press on the screen already showing goes to its root too. */
@@ -658,6 +677,7 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (standaloneMode) return;
     void refreshMissingComponents();
     const unsubRuntime = window.cloudstream?.onSystemRuntimeProgress?.(() => {
       void refreshMissingComponents();
@@ -676,7 +696,7 @@ export const App: React.FC = () => {
       unsubBinary?.();
       unsubTools?.();
     };
-  }, [refreshMissingComponents]);
+  }, [refreshMissingComponents, standaloneMode]);
 
   // `startSession` is handed down into the detail view and must not close over
   /** Whether the viewer has asked to see how the app is built. */
@@ -850,12 +870,27 @@ export const App: React.FC = () => {
   const [isBinaryModalOpen, setIsBinaryModalOpen] = useState(false);
   const [hasBinaries, setHasBinaries] = useState(true);
 
+  useEffect(() => {
+    if (!standaloneMode) return;
+    let cancelled = false;
+    void window.cloudstream?.getLaunchMode?.().then((info) => {
+      if (!cancelled && info && info.mode !== 'standalone-media') {
+        standaloneModeRef.current = false;
+        setStandaloneMode(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [standaloneMode]);
+
   /**
    * Returning users who already completed region onboarding before background
    * dependency reminders existed should have `onboardingSeen` recorded so the
    * calm reminder schedule applies without popping up a blocking modal.
    */
   useEffect(() => {
+    if (standaloneMode) return;
     let cancelled = false;
     void window.cloudstream?.getRegions?.().then((regionState) => {
       if (cancelled || !regionState || regionState.needsSelection) return;
@@ -870,63 +905,70 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [standaloneMode]);
+
+  // Streaming ecosystem hydration (downloads, OTT inventory, provider progress).
+  // Deferred in standalone local-media mode until the viewer leaves local playback.
+  useEffect(() => {
+    if (standaloneMode || !window.cloudstream) return;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    window.cloudstream.getDownloadQueue().then(setDownloadQueue);
+    // The listener now returns a disposer; previously listeners accumulated
+    // on every remount and fired the setter N times per tick.
+    const disposeProgress = window.cloudstream.onDownloadProgress(setDownloadQueue);
+    window.cloudstream.checkBinaries().then((status) => setHasBinaries(status.aria2));
+    const disposeDepsChanged = window.cloudstream.onDependenciesChanged?.((snapshot) => {
+      const aria2Item = snapshot.items.find((i) => i.id === 'aria2c');
+      if (aria2Item) setHasBinaries(aria2Item.state === 'ready');
+    });
+    void refreshOttPlatforms();
+
+    const debouncedRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void refreshOttPlatforms();
+      }, 300);
+    };
+
+    const disposeProviderLoad = window.cloudstream.onProviderLoadProgress?.((progress) => {
+      if (!progress.running || progress.providers > 0) {
+        debouncedRefresh();
+      }
+    });
+    const disposeDiscovery = window.cloudstream.onDiscoveryInvalidated?.(() => {
+      debouncedRefresh();
+    });
+    const disposeExtensionUpdate = window.cloudstream.onExtensionUpdateEvent?.(() => {
+      debouncedRefresh();
+    });
+    const disposeBootstrap = window.cloudstream.onBootstrapProgress?.((progress) => {
+      if (progress.phase === 'done') {
+        debouncedRefresh();
+      }
+    });
+    const disposeInstallProgress = window.cloudstream.onExtensionInstallProgress?.((progress) => {
+      if (progress.step === 'complete') {
+        debouncedRefresh();
+      }
+    });
+    const disposeAdultChanged = window.cloudstream.onAdultChanged?.(() => {
+      debouncedRefresh();
+    });
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      disposeProgress?.();
+      disposeProviderLoad?.();
+      disposeDiscovery?.();
+      disposeExtensionUpdate?.();
+      disposeBootstrap?.();
+      disposeInstallProgress?.();
+      disposeAdultChanged?.();
+      disposeDepsChanged?.();
+    };
+  }, [standaloneMode, refreshOttPlatforms]);
 
   useEffect(() => {
-    let disposeProgress: (() => void) | undefined;
-    let disposeProviderLoad: (() => void) | undefined;
-    let disposeDiscovery: (() => void) | undefined;
-    let disposeExtensionUpdate: (() => void) | undefined;
-    let disposeBootstrap: (() => void) | undefined;
-    let disposeInstallProgress: (() => void) | undefined;
-    let disposeAdultChanged: (() => void) | undefined;
-    let disposeDepsChanged: (() => void) | undefined;
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-
-    if (window.cloudstream) {
-      window.cloudstream.getDownloadQueue().then(setDownloadQueue);
-      // The listener now returns a disposer; previously listeners accumulated
-      // on every remount and fired the setter N times per tick.
-      disposeProgress = window.cloudstream.onDownloadProgress(setDownloadQueue);
-      window.cloudstream.checkBinaries().then((status) => setHasBinaries(status.aria2));
-      disposeDepsChanged = window.cloudstream.onDependenciesChanged?.((snapshot) => {
-        const aria2Item = snapshot.items.find((i) => i.id === 'aria2c');
-        if (aria2Item) setHasBinaries(aria2Item.state === 'ready');
-      });
-      void refreshOttPlatforms();
-
-      const debouncedRefresh = () => {
-        if (refreshTimer) clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(() => {
-          void refreshOttPlatforms();
-        }, 300);
-      };
-
-      disposeProviderLoad = window.cloudstream.onProviderLoadProgress?.((progress) => {
-        if (!progress.running || progress.providers > 0) {
-          debouncedRefresh();
-        }
-      });
-      disposeDiscovery = window.cloudstream.onDiscoveryInvalidated?.(() => {
-        debouncedRefresh();
-      });
-      disposeExtensionUpdate = window.cloudstream.onExtensionUpdateEvent?.(() => {
-        debouncedRefresh();
-      });
-      disposeBootstrap = window.cloudstream.onBootstrapProgress?.((progress) => {
-        if (progress.phase === 'done') {
-          debouncedRefresh();
-        }
-      });
-      disposeInstallProgress = window.cloudstream.onExtensionInstallProgress?.((progress) => {
-        if (progress.step === 'complete') {
-          debouncedRefresh();
-        }
-      });
-      disposeAdultChanged = window.cloudstream.onAdultChanged?.(() => {
-        debouncedRefresh();
-      });
-    }
 
     /**
      * Tells the main process what this build can actually decode.
@@ -1059,15 +1101,6 @@ export const App: React.FC = () => {
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      if (refreshTimer) clearTimeout(refreshTimer);
-      disposeProgress?.();
-      disposeProviderLoad?.();
-      disposeDiscovery?.();
-      disposeExtensionUpdate?.();
-      disposeBootstrap?.();
-      disposeInstallProgress?.();
-      disposeAdultChanged?.();
-      disposeDepsChanged?.();
       disposePlayback?.();
       disposeSearch?.();
       disposeSettings?.();
@@ -1367,17 +1400,21 @@ export const App: React.FC = () => {
       const paths = Array.isArray(incoming) ? incoming : [incoming];
       const magnets = paths.filter((p) => /^magnet:\?/i.test(p));
       if (magnets.length > 0) {
+        activateStreamingMode();
         void handleOpenMagnet(magnets[0]);
         return;
       }
       const torrents = paths.filter((p) => p.toLowerCase().endsWith('.torrent'));
       if (torrents.length > 0) {
+        activateStreamingMode();
         void handleOpenTorrentFiles(torrents);
         return;
       }
-      void handleOpenLocalFiles(paths);
+      void handleOpenLocalFiles(paths).then((opened) => {
+        if (!opened) activateStreamingMode();
+      });
     });
-  }, [handleOpenLocalFiles, handleOpenTorrentFiles, handleOpenMagnet]);
+  }, [activateStreamingMode, handleOpenLocalFiles, handleOpenTorrentFiles, handleOpenMagnet]);
 
   /**
    * A file dropped on the window plays; it does not navigate.
@@ -2131,6 +2168,7 @@ export const App: React.FC = () => {
   };
 
   const handleClosePlayer = () => {
+    activateStreamingMode();
     startingSession.current = null;
     pendingStart.current.clear();
     // The teardown effect above stops the stream once `playback` clears; a
@@ -2156,6 +2194,7 @@ export const App: React.FC = () => {
    */
   const handleMinimizePlayer = () => {
     if (!session && !playback && !preparing) return;
+    activateStreamingMode();
     setPlayerMini(true);
     setPlayerHidden(false);
   };
@@ -3222,7 +3261,7 @@ export const App: React.FC = () => {
                 </ErrorBoundary>
               ) : null}
 
-              {!openTorrent && activeTab === 'home' && (
+              {!openTorrent && !standaloneMode && activeTab === 'home' && (
                 <ErrorBoundary>
                   <HomeView
                     onSelectMedia={handleSelectMedia}
