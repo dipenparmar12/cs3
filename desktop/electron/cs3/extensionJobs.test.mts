@@ -515,3 +515,22 @@ test('a job that was passed by is not counted as installed', async () => {
   assert.equal(batchLeft(batches!.everything!), 0);
   assert.equal(jobs.find((job) => job.target === 'ext:b')!.skipped, true);
 });
+
+test('unchanged progress ticks do not trigger redundant snapshot notifications', async () => {
+  const gate = gatedRunner();
+  let notifications = 0;
+  const queue = new ExtensionJobQueue({
+    run: gate.run,
+    concurrency: 1,
+    notify: () => {
+      notifications++;
+    },
+  });
+  queue.enqueue([install('a')]);
+  const baseline = notifications;
+  queue.progress('ext:a', { percent: 25, step: 'Downloading' });
+  assert.equal(notifications, baseline + 1);
+  queue.progress('ext:a', { percent: 25, step: 'Downloading' });
+  assert.equal(notifications, baseline + 1, 'identical percent and step must not emit');
+  await gate.finish('ext:a');
+});

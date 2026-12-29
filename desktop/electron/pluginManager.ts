@@ -50,6 +50,7 @@ import { hasAddress, mapProviderLink } from './cs3/providerLinks';
 import { LinkCollector } from './cs3/linkCollector.ts';
 import { SharedDiscovery } from './sharedDiscovery.ts';
 import { placeArchive, samePath, sweepDisplaced } from './cs3/archivePlacement';
+import { probeRepositoryCandidates, RepositoryFetchCache } from './cs3/repositoryFetch.ts';
 import type { FailureKind } from '../src/types/analytics';
 import { isRelevant } from '../src/utils/resultGroups.ts';
 import type {
@@ -534,7 +535,7 @@ const WARMUP_YIELD_LIMIT_MS = 120_000;
  * SaurabhKaperwan/CSX serves `builds/plugins.json` as a bare plugin array.
  * Guessing one shape would have covered a third of them.
  */
-const REPO_BRANCHES = ['master', 'main', 'builds', 'refs/heads/main', 'refs/heads/master'];
+const REPO_BRANCHES = ['builds', 'master', 'main', 'refs/heads/main', 'refs/heads/master'];
 const REPO_FILENAMES = ['repo.json', 'plugins.json', 'repos.json', 'repo', 'CS.json', 'builds/repo.json', 'builds/plugins.json'];
 
 /**
@@ -612,8 +613,8 @@ function rawDocumentCandidates(url: string): string[] {
   };
 
   const candidates: string[] = [];
-  for (const branch of REPO_BRANCHES) {
-    for (const file of REPO_FILENAMES) {
+  for (const file of REPO_FILENAMES) {
+    for (const branch of REPO_BRANCHES) {
       const candidate = build(branch, file);
       if (candidate && candidate !== url && !candidates.includes(candidate)) {
         candidates.push(candidate);
@@ -644,7 +645,8 @@ function looksLikeRepository(value: unknown): boolean {
  * that is not a repository — which is precisely the HTML case.
  */
 async function resolveRepositoryDocument(
-  repoUrl: string
+  repoUrl: string,
+  resolvedHint?: string
 ): Promise<{ url: string; document: RepositoryJson | SitePlugin[] }> {
   const trimmed = repoUrl.trim();
   const known = OFFICIAL_REPOSITORIES.find(
@@ -657,10 +659,28 @@ async function resolveRepositoryDocument(
     repoUrl = known.rawRepoUrl;
   }
 
+  // Fast path: if we already resolved this project page earlier in the session,
+  // try the cached raw URL directly in a single RTT before re-probing.
+  if (resolvedHint && resolvedHint !== repoUrl) {
+    try {
+      const document = await fetchJson<RepositoryJson | SitePlugin[]>(resolvedHint, {
+        timeoutMs: 12_000,
+        retries: 0,
+      });
+      if (looksLikeRepository(document)) return { url: resolvedHint, document };
+    } catch {
+      // Fall through to full resolution if the repository moved.
+    }
+  }
+
+  const allCandidates = rawDocumentCandidates(repoUrl);
   let directError: unknown;
   try {
     const document = await fetchJson<RepositoryJson | SitePlugin[]>(repoUrl, {
       timeoutMs: 15_000,
+      // When fallback raw candidates exist (e.g. a GitHub project page), do not
+      // burn a retry before probing the raw document URLs.
+      ...(allCandidates.length > 0 ? { retries: 0 } : {}),
     });
     if (looksLikeRepository(document)) return { url: repoUrl, document };
     directError = new Error(
@@ -673,20 +693,34 @@ async function resolveRepositoryDocument(
   // No answer at all is the host's, not the address's: its other addresses
   // would each wait out their own timeout (minutes, during first set-up).
   const silentHost = hostDidNotAnswer(directError) ? hostOf(repoUrl) : null;
-  for (const candidate of rawDocumentCandidates(repoUrl)) {
-    if (silentHost && hostOf(candidate) === silentHost) continue;
-    try {
+  // On raw.githubusercontent.com, `/refs/heads/main` and `/refs/heads/master`
+  // are exact aliases of `/main` and `/master`, so probing both doubles misses.
+  const probeTargets = allCandidates.filter((candidate) => {
+    if (silentHost && hostOf(candidate) === silentHost) return false;
+    if (
+      candidate.startsWith('https://raw.githubusercontent.com/') &&
+      candidate.includes('/refs/heads/')
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const resolved = await probeRepositoryCandidates<RepositoryJson | SitePlugin[]>(
+    probeTargets,
+    async (candidate, signal) => {
       const document = await fetchJson<RepositoryJson | SitePlugin[]>(candidate, {
         // Short, and no retry: most candidates are expected 404s and the point
         // of the walk is to get past them quickly, not to insist on each one.
         timeoutMs: 8_000,
         retries: 0,
+        signal,
       });
-      if (looksLikeRepository(document)) return { url: candidate, document };
-    } catch {
-      // A candidate that is not there is the normal case, not an error.
-    }
-  }
+      return looksLikeRepository(document) ? document : null;
+    },
+    { concurrency: 6 }
+  );
+  if (resolved) return resolved;
 
   throw directError instanceof Error ? directError : new Error(String(directError));
 }
@@ -950,6 +984,19 @@ export class PluginManager {
   public readonly failures: ExtensionFailures;
   /** Every listed copy of an extension that may be installed now, from the lists read last. */
   private copySource: ((internalName: string) => ExtensionCopy[]) | null = null;
+  /** Short-lived in-memory dedupe & TTL cache for repository fetches (30s). */
+  private readonly repositoryFetchCache = new RepositoryFetchCache<RepositoryFetchResult>({
+    ttlMs: 30_000,
+  });
+  private repositoryListingObserver:
+    | ((requestedUrl: string, result: RepositoryFetchResult) => void)
+    | null = null;
+  /** Latest sidecar linkage verdict per archive path, reused by verifyInstalledPlugin. */
+  private readonly verifiedArchives = new Map<
+    string,
+    { filePath: string; tier: string; reason: string }
+  >();
+  private tempFileSeq = 0;
 
   /** Providers registered by loaded plugins, keyed by provider name. */
   /**
@@ -1303,6 +1350,20 @@ export class PluginManager {
     archivePath: string
   ): Promise<{ ok: boolean; message: string; tier?: string }> {
     try {
+      const cached = this.verifiedArchives.get(internalName);
+      if (cached && samePath(cached.filePath, archivePath)) {
+        if (cached.tier === 'T4_BLOCKED') {
+          return {
+            ok: false,
+            tier: cached.tier,
+            message:
+              cached.reason ||
+              'the extension runtime cannot load it (missing classes or an incompatible API)',
+          };
+        }
+        return { ok: true, tier: cached.tier, message: 'loads' };
+      }
+
       const report = await this.inspect(internalName, archivePath);
 
       /**
@@ -1330,23 +1391,46 @@ export class PluginManager {
     }
   }
 
+  /** Called whenever a repository is freshly fetched over the network. */
+  public setRepositoryListingObserver(
+    observer: ((requestedUrl: string, result: RepositoryFetchResult) => void) | null
+  ): void {
+    this.repositoryListingObserver = observer;
+  }
+
   // --- repositories --------------------------------------------------------
 
   /**
    * Fetches a repository and every plugin list it references.
    *
-   * The previous implementation treated `pluginLists` as an array of plugin
-   * objects; it is an array of **URLs** to plugin-list documents
-   * (`RepositoryManager.kt:39,185-190`), so no real plugin metadata was ever
-   * retrieved.
+   * Deduplicates concurrent callers and serves fresh listings from a short-lived
+   * 30s in-memory cache so update checks, directory syncs, and bulk installs do
+   * not re-download the same repository JSON and plugin lists repeatedly.
    */
   public async fetchRepository(
     repoUrl: string,
-    options: { remember?: boolean } = {}
+    options: { remember?: boolean; fresh?: boolean } = {}
   ): Promise<RepositoryFetchResult> {
     const started = Date.now();
+    const remember = options.remember !== false;
     try {
-      const result = await this.readRepository(repoUrl, options);
+      const result = await this.repositoryFetchCache.getOrFetch(
+        repoUrl,
+        () => this.readRepository(repoUrl),
+        (res) => res.repositoryUrl,
+        { fresh: options.fresh }
+      );
+      if (remember) {
+        let changed = false;
+        if (result.repositoryUrl !== repoUrl && this.installedRepoUrls.delete(repoUrl)) {
+          changed = true;
+        }
+        if (!this.installedRepoUrls.has(result.repositoryUrl)) {
+          this.installedRepoUrls.add(result.repositoryUrl);
+          changed = true;
+        }
+        if (changed) this.persist();
+      }
       this.sourceObserver?.repository(repoUrl, { ms: Date.now() - started, extensions: result.plugins.length });
       return result;
     } catch (error) {
@@ -1356,20 +1440,16 @@ export class PluginManager {
   }
 
   private async readRepository(
-    repoUrl: string,
-    options: { remember?: boolean }
+    repoUrl: string
   ): Promise<RepositoryFetchResult> {
-    // A background refresh of a listing is not the viewer adding a repository.
-    const remember = options.remember !== false;
     const warnings: string[] = [];
-    const resolved = await resolveRepositoryDocument(repoUrl);
+    const hint = this.repositoryFetchCache.resolveAlias(repoUrl);
+    const resolved = await resolveRepositoryDocument(repoUrl, hint !== repoUrl ? hint : undefined);
     const repo = resolved.document;
     const finalUrl = resolved.url;
     if (finalUrl !== repoUrl) {
       warnings.push(`Resolved to ${finalUrl}.`);
-      if (remember && this.installedRepoUrls.has(repoUrl)) {
-        this.installedRepoUrls.delete(repoUrl);
-      }
+      this.repositoryFetchCache.rememberAlias(repoUrl, finalUrl);
     }
 
     // Some repositories publish the plugin array directly instead of wrapping it
@@ -1381,17 +1461,15 @@ export class PluginManager {
       if (plugins.length !== repo.length) {
         warnings.push(`${repo.length - plugins.length} entries lacked an internalName or url.`);
       }
-      if (remember) {
-        this.installedRepoUrls.add(finalUrl);
-        this.persist();
-      }
-      return {
+      const result: RepositoryFetchResult = {
         repositoryUrl: finalUrl,
         name: 'Plugin list',
         description: 'This URL is a plugin list rather than a repository document.',
         plugins,
         warnings,
       };
+      this.repositoryListingObserver?.(repoUrl, result);
+      return result;
     }
 
     if (!repo || typeof repo !== 'object' || !Array.isArray(repo.pluginLists)) {
@@ -1425,12 +1503,7 @@ export class PluginManager {
       }
     });
 
-    if (remember) {
-      this.installedRepoUrls.add(finalUrl);
-      this.persist();
-    }
-
-    return {
+    const result: RepositoryFetchResult = {
       repositoryUrl: finalUrl,
       name: repo.name || 'Unnamed repository',
       description: repo.description,
@@ -1438,6 +1511,8 @@ export class PluginManager {
       plugins,
       warnings,
     };
+    this.repositoryListingObserver?.(repoUrl, result);
+    return result;
   }
 
   public getInstalledRepositories(): string[] {
@@ -1807,9 +1882,16 @@ export class PluginManager {
 
       let artifact = chooseArtifact(plugin);
       let buffer: Buffer;
-
-      try {
-        buffer = await fetchBuffer(artifact.url, { timeoutMs: 60_000 }, (downloaded, total, percent) => {
+      const emitDownloadProgress = (() => {
+        let lastSentAt = 0;
+        let lastPercent = -1;
+        return (downloaded: number, total: number, percent: number) => {
+          const now = Date.now();
+          if (percent < 100 && lastPercent >= 0 && percent - lastPercent < 5 && now - lastSentAt < 100) {
+            return;
+          }
+          lastSentAt = now;
+          lastPercent = percent;
           const sizeStr =
             total > 0
               ? ` (${(downloaded / 1024).toFixed(0)} KB / ${(total / 1024).toFixed(0)} KB)`
@@ -1823,7 +1905,11 @@ export class PluginManager {
             percent,
             message: `Downloading ${plugin.name}${sizeStr}... ${percent}%`,
           });
-        });
+        };
+      })();
+
+      try {
+        buffer = await fetchBuffer(artifact.url, { timeoutMs: 60_000 }, emitDownloadProgress);
       } catch (dlError) {
         // If jar download failed (e.g. 404 or dead link), try cs3 lane if available
         if (artifact.lane === 'jar' && plugin.url && plugin.url !== artifact.url) {
@@ -1834,21 +1920,7 @@ export class PluginManager {
             reason: describeError(dlError),
           });
           artifact = { url: plugin.url, hash: plugin.fileHash, lane: 'cs3', declaredSize: plugin.fileSize };
-          buffer = await fetchBuffer(artifact.url, { timeoutMs: 60_000 }, (downloaded, total, percent) => {
-            const sizeStr =
-              total > 0
-                ? ` (${(downloaded / 1024).toFixed(0)} KB / ${(total / 1024).toFixed(0)} KB)`
-                : '';
-            this.notifyInstallProgress({
-              internalName: plugin.internalName,
-              name: plugin.name,
-              step: 'downloading',
-              downloadedBytes: downloaded,
-              totalBytes: total,
-              percent,
-              message: `Downloading ${plugin.name}${sizeStr}... ${percent}%`,
-            });
-          });
+          buffer = await fetchBuffer(artifact.url, { timeoutMs: 60_000 }, emitDownloadProgress);
         } else {
           throw dlError;
         }
@@ -1957,10 +2029,13 @@ export class PluginManager {
     const target = this.installPathFor(repoUrl, plugin.internalName);
     // Unique, because a temp file left by a failed attempt can itself be held
     // by an antivirus scan, and a fixed name would then fail every retry.
-    const tempPath = `${target}.${process.pid}.${Date.now()}.tmp`;
+    const tempPath = `${target}.${process.pid}.${Date.now()}.${++this.tempFileSeq}.tmp`;
 
     try {
       fs.mkdirSync(path.dirname(target), { recursive: true });
+      // Write the verified bytes to the unique staging file before entering
+      // `oneAtATime` so disk I/O overlaps while another extension loads in JVM.
+      await fs.promises.writeFile(tempPath, buffer);
 
       // Downloads may overlap; placing the archive and loading it may not. See
       // `oneAtATime` — this is what makes the background job queue safe.
@@ -1972,8 +2047,6 @@ export class PluginManager {
         message: `Setting up ${plugin.name}...`,
       });
       return await this.oneAtATime(async () => {
-        fs.writeFileSync(tempPath, buffer);
-
         const isUpdate = this.installedPlugins.has(plugin.internalName);
         const previousPath = this.installedPlugins.get(plugin.internalName)?.filePath;
         if (fs.existsSync(target) || (previousPath && fs.existsSync(previousPath))) {
@@ -2009,16 +2082,26 @@ export class PluginManager {
         // Only now that the record names the new archive can the old one go.
         this.sweepDisplacedArchives();
 
-        // Translate and classify now rather than on first use: DROP-2 requires
-        // translation to happen once at install time, and a plugin's tier has to
-        // be known before the user is told whether it works.
+        // Translate, load, and classify in one `load` RPC when the extension is
+        // switched on: `PluginHost.load` already translates DEX and runs
+        // `LinkageAnalyzer`, returning `tier` + `tierReason`. Only fall back to
+        // a separate `inspect` RPC if `load` did not succeed (e.g. runtime lacks
+        // `library-jvm.jar` or the plugin threw at init and needs linkage tier).
         // One that is off (another language, a video platform) waits for its switch.
         const on = this.isExtensionOn(plugin.internalName);
-        const runtime = on ? await this.inspect(plugin.internalName, installedPath) : null;
-
-        // Into the running JVM now, so the extension answers without a restart.
-        if (on) await this.reloadInstalledExtension(plugin.internalName);
-        else this.cold.add(plugin.internalName);
+        let runtimeReason: string | undefined;
+        if (on) {
+          const loaded = await this.reloadInstalledExtension(plugin.internalName);
+          const verified = this.verifiedArchives.get(plugin.internalName);
+          if (loaded && verified && samePath(verified.filePath, installedPath)) {
+            runtimeReason = verified.reason;
+          } else {
+            const inspected = await this.inspect(plugin.internalName, installedPath);
+            runtimeReason = inspected?.reason;
+          }
+        } else {
+          this.cold.add(plugin.internalName);
+        }
 
         this.notifyInstallProgress({
           internalName: plugin.internalName,
@@ -2034,7 +2117,7 @@ export class PluginManager {
           message: `${plugin.name} installed and verified. ${
             !on
               ? 'It is switched off, and loads when you switch it on.'
-              : (runtime?.reason ?? 'The extension runtime is unavailable, so it could not be analysed.')
+              : (runtimeReason ?? 'The extension runtime is unavailable, so it could not be analysed.')
           }`,
         };
       });
@@ -2235,6 +2318,7 @@ export class PluginManager {
     this.liveInJvm.delete(internalName);
     this.registry?.forget(internalName);
     this.runtimeReports.delete(internalName);
+    this.verifiedArchives.delete(internalName);
     this.providerNameClashes.delete(internalName);
     this.dropProviders(internalName);
   }
@@ -2256,11 +2340,14 @@ export class PluginManager {
    * never loads the new bytes.
    */
   private async releaseArchive(internalName: string): Promise<void> {
+    const wasActivating = this.activating.has(internalName);
     await this.activating.get(internalName)?.catch(() => false);
-    try {
-      await this.sidecar.call('unload', { pluginId: internalName });
-    } catch {
-      // Safe if the sidecar is not running or the plugin was never loaded.
+    if (this.liveInJvm.has(internalName) || wasActivating) {
+      try {
+        await this.sidecar.call('unload', { pluginId: internalName });
+      } catch {
+        // Safe if the sidecar is not running or the plugin was never loaded.
+      }
     }
     /*
      * Paired with the `unload` rather than placed after the rename: a rename
@@ -2435,6 +2522,11 @@ export class PluginManager {
         failureKind: response.errorKind,
       };
       this.runtimeReports.set(internalName, report);
+      this.verifiedArchives.set(internalName, {
+        filePath,
+        tier: report.tier,
+        reason: report.reason,
+      });
       return report;
     }
 
@@ -2456,6 +2548,11 @@ export class PluginManager {
       failureKind: r.failureKind ? String(r.failureKind) : undefined,
     };
     this.runtimeReports.set(internalName, report);
+    this.verifiedArchives.set(internalName, {
+      filePath,
+      tier: report.tier,
+      reason: report.reason,
+    });
     return report;
   }
 
@@ -2612,8 +2709,16 @@ export class PluginManager {
    * string — and the point of ranking is to be able to say whose code and
    * whose repository is behind it.
    */
-  private publishProvenance(): void {
+  private publishProvenance(onlyProviders?: Iterable<string>): void {
     if (!this.analytics) return;
+    if (onlyProviders) {
+      for (const name of onlyProviders) {
+        if (this.providers.has(name)) {
+          this.analytics.describe(name, this.provenanceOf(name));
+        }
+      }
+      return;
+    }
     for (const provider of this.providers.values()) {
       this.analytics.describe(provider.name, this.provenanceOf(provider.name));
     }
@@ -3563,6 +3668,16 @@ export class PluginManager {
 
       this.runtimeReports.delete(internalName);
       this.markLive(internalName);
+      if (typeof response.result?.tier === 'string') {
+        this.verifiedArchives.set(internalName, {
+          filePath: record.filePath,
+          tier: response.result.tier,
+          reason:
+            typeof response.result.tierReason === 'string'
+              ? response.result.tierReason
+              : 'Loaded by the extension runtime.',
+        });
+      }
 
       /**
        * Re-recorded from the live answer, which may differ from the cached one.
@@ -3576,7 +3691,7 @@ export class PluginManager {
       this.registry?.write(internalName, record.filePath, described);
       this.dropProviders(internalName, described);
       this.registerProviders(record, described);
-      this.publishProvenance();
+      this.publishProvenance(described.map((entry) => entry.name));
       return true;
     })();
 

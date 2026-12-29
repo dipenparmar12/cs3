@@ -938,8 +938,15 @@ export const App: React.FC = () => {
     const disposeDiscovery = window.cloudstream.onDiscoveryInvalidated?.(() => {
       debouncedRefresh();
     });
-    const disposeExtensionUpdate = window.cloudstream.onExtensionUpdateEvent?.(() => {
-      debouncedRefresh();
+    const disposeExtensionUpdate = window.cloudstream.onExtensionUpdateEvent?.((event) => {
+      if (
+        event === 'extension:updateFinished' ||
+        event === 'extension:autoUpdateCompleted' ||
+        event === 'extension:newInstalled' ||
+        event === 'extension:repositoriesSynced'
+      ) {
+        debouncedRefresh();
+      }
     });
     const disposeBootstrap = window.cloudstream.onBootstrapProgress?.((progress) => {
       if (progress.phase === 'done') {

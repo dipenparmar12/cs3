@@ -261,6 +261,8 @@ export class ExtensionJobQueue {
   private readonly now: () => number;
 
   private jobs: ExtensionJob[] = [];
+  /** O(1) index of queued/running jobs by target to avoid O(N²) scans on bulk enqueue and progress ticks. */
+  private activeByTarget = new Map<string, ExtensionJob>();
   private requests = new Map<string, ExtensionJobRequest>();
   /** Requests for finished jobs, kept so Retry does not need the renderer to resend them. */
   private retained = new Map<string, ExtensionJobRequest>();
@@ -314,7 +316,7 @@ export class ExtensionJobQueue {
     const refused: RefusedRequest[] = [];
     for (const request of requests) {
       const target = targetOf(request);
-      const existing = this.jobs.find((job) => job.target === target && isActive(job));
+      const existing = this.activeByTarget.get(target);
       if (existing && !joins(existing.kind, request.kind)) {
         refused.push({
           target,
@@ -335,7 +337,7 @@ export class ExtensionJobQueue {
           : request.kind === 'addRepository' || request.kind === 'installRepository'
             ? request.url
             : undefined;
-      this.jobs.push({
+      const job: ExtensionJob = {
         id,
         kind: request.kind,
         target,
@@ -344,7 +346,9 @@ export class ExtensionJobQueue {
         enqueuedAt: this.now(),
         repositoryUrl: repoUrl,
         group: groupOf(request),
-      });
+      };
+      this.jobs.push(job);
+      this.activeByTarget.set(target, job);
       this.requests.set(id, request);
       this.count(id, request);
       ids.push(id);
@@ -400,6 +404,7 @@ export class ExtensionJobQueue {
     if (job && job.state === 'queued') {
       job.state = 'cancelled';
       job.finishedAt = this.now();
+      this.activeByTarget.delete(job.target);
       this.keepForRetry(id);
       this.noteFinished(job);
       this.trim();
@@ -416,6 +421,7 @@ export class ExtensionJobQueue {
       if (job.state !== 'queued' || !inScope(job, scope)) continue;
       job.state = 'cancelled';
       job.finishedAt = this.now();
+      this.activeByTarget.delete(job.target);
       this.keepForRetry(job.id);
       this.noteFinished(job);
       touched = true;
@@ -465,11 +471,21 @@ export class ExtensionJobQueue {
    * covers both.
    */
   public progress(target: string, progress: JobProgress): void {
-    const job = this.jobs.find((entry) => entry.target === target && entry.state === 'running');
-    if (!job) return;
-    if (progress.percent !== undefined) job.percent = Math.max(0, Math.min(100, progress.percent));
-    if (progress.step) job.step = progress.step;
-    this.changed();
+    const job = this.activeByTarget.get(target);
+    if (!job || job.state !== 'running') return;
+    let updated = false;
+    if (progress.percent !== undefined) {
+      const clamped = Math.max(0, Math.min(100, progress.percent));
+      if (job.percent !== clamped) {
+        job.percent = clamped;
+        updated = true;
+      }
+    }
+    if (progress.step && job.step !== progress.step) {
+      job.step = progress.step;
+      updated = true;
+    }
+    if (updated) this.changed();
   }
 
   public snapshot(): ExtensionJobsSnapshot {
@@ -542,6 +558,7 @@ export class ExtensionJobQueue {
     }
 
     job.state = outcome.ok ? 'done' : 'failed';
+    this.activeByTarget.delete(job.target);
     job.message = outcome.message;
     if (outcome.ok && outcome.skipped) job.skipped = true;
     job.percent = outcome.ok ? 100 : job.percent;

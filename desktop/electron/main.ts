@@ -182,6 +182,7 @@ import {
 import { OttService } from './cs3/ottService';
 import { CatalogueCache } from './cs3/catalogueCache';
 import { RepositoryListingCache } from './cs3/repositoryListingCache';
+import { runWithConcurrency } from './cs3/repositoryFetch.ts';
 import {
   MetadataEnrichmentService,
   type EnrichmentRequest,
@@ -804,6 +805,9 @@ const catalogueCache = new CatalogueCache(storage.cacheFile('cs3-catalogue-cache
 const repositoryListings = new RepositoryListingCache(
   storage.cacheFile('cs3-repository-listings.json')
 );
+pluginManager.setRepositoryListingObserver((requestedUrl, listing) => {
+  repositoryListings.put(requestedUrl, listing);
+});
 const ottService = new OttService(pluginManager, datastore, catalogueCache);
 /** Metadata catalogues for the platforms no installed provider can describe. */
 const ottCatalog = new OttCatalogService();
@@ -3097,8 +3101,10 @@ app.whenReady().then(async () => {
       run: async () => {
         if (!net.isOnline()) return;
         const day = 24 * 60 * 60 * 1000;
-        for (const repository of bootstrap.visibleRepositories()) {
-          if (repositoryListings.isFresh(repository.url, day)) continue;
+        const stale = bootstrap
+          .visibleRepositories()
+          .filter((repository) => !repositoryListings.isFresh(repository.url, day));
+        await runWithConcurrency(stale, 4, async (repository) => {
           try {
             repositoryListings.put(
               repository.url,
@@ -3107,7 +3113,7 @@ app.whenReady().then(async () => {
           } catch {
             // An unreachable repository keeps whatever listing it already has.
           }
-        }
+        });
       },
     });
   });

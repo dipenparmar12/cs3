@@ -684,3 +684,26 @@ test('a check remembers how many repositories did not answer', async () => {
   await updater.checkForUpdates();
   assert.deepEqual(updater.getSettings().lastReach, { repositories: 2, unread: 1 });
 });
+
+test('bulk updateAll does not re-fetch the same repository per updated extension', async () => {
+  const { plugins, calls } = fakePlugins({
+    repositories: [RAW],
+    catalogue: {
+      [RAW]: [
+        remote({ internalName: 'One', name: 'One', version: 2 }),
+        remote({ internalName: 'Two', name: 'Two', version: 2 }),
+        remote({ internalName: 'Three', name: 'Three', version: 2 }),
+      ],
+    },
+    installed: [
+      { internalName: 'One', version: 1, meta: { ...remote({ internalName: 'One', name: 'One', version: 1 }), repositoryUrl: RAW } },
+      { internalName: 'Two', version: 1, meta: { ...remote({ internalName: 'Two', name: 'Two', version: 1 }), repositoryUrl: RAW } },
+      { internalName: 'Three', version: 1, meta: { ...remote({ internalName: 'Three', name: 'Three', version: 1 }), repositoryUrl: RAW } },
+    ],
+  });
+  const updater = new ExtensionUpdater(fakeDatastore(), plugins);
+  const outcomes = await updater.updateAll();
+  assert.equal(outcomes.length, 3);
+  assert.ok(outcomes.every((o) => o.ok));
+  assert.equal(calls.fetched.length, 1, 'repository fetched once during checkForUpdates, not N+1 times');
+});

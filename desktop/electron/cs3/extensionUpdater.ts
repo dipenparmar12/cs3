@@ -9,6 +9,7 @@ import { automaticCheckDelay } from './updateSchedule.ts';
 import { clampJobConcurrency, DEFAULT_JOB_CONCURRENCY } from './extensionJobs.ts';
 import { buildOf, isMarkedDown, rankCopies } from './extensionCopies.ts';
 import { isLastingFailure, type ExtensionFailure } from './extensionFailures.ts';
+import { runWithConcurrency } from './repositoryFetch.ts';
 
 /**
  * The update path, in the per-launch transcript.
@@ -346,6 +347,25 @@ export class ExtensionUpdater {
     string,
     Promise<{ ok: true; staged: StagedPluginArtifact; plugin: SitePlugin } | { ok: false; message: string }>
   >();
+  /** Repositories fetched recently by `doCheck`/`resolveUpdate`, avoiding N× re-fetches during bulk updates while preserving fresh metadata (`takePublished`). */
+  private readonly recentlyCheckedRepos = new Map<
+    string,
+    { checkedAt: number; plugins: Map<string, SitePlugin> }
+  >();
+
+  private rememberCheckedRepo(repoUrl: string, plugins: readonly SitePlugin[], checkedAt = Date.now()): void {
+    const byName = new Map<string, SitePlugin>();
+    for (const plugin of plugins) {
+      if (plugin?.internalName) byName.set(plugin.internalName, plugin);
+    }
+    this.recentlyCheckedRepos.set(repoUrl, { checkedAt, plugins: byName });
+  }
+
+  private recentPublishedPlugin(repoUrl: string, internalName: string): SitePlugin | null | undefined {
+    const entry = this.recentlyCheckedRepos.get(repoUrl);
+    if (!entry || Date.now() - entry.checkedAt >= 60_000) return undefined;
+    return entry.plugins.get(internalName) ?? null;
+  }
 
   constructor(datastore: DatastoreManager, plugins: PluginManager) {
     this.datastore = datastore;
@@ -423,12 +443,18 @@ export class ExtensionUpdater {
       const plugin = this.buildPluginCandidate(update);
 
       if (refreshLiveMetadata) {
-        try {
-          const repo = await this.plugins.fetchRepository(update.repositoryUrl);
-          const fresh = repo.plugins.find((p) => p.internalName === update.internalName);
-          if (fresh) takePublished(plugin, fresh, update);
-        } catch {
-          // Proceed with cached update metadata rather than blocking the download.
+        const recent = this.recentPublishedPlugin(update.repositoryUrl, update.internalName);
+        if (recent !== undefined) {
+          if (recent) takePublished(plugin, recent, update);
+        } else {
+          try {
+            const repo = await this.plugins.fetchRepository(update.repositoryUrl);
+            this.rememberCheckedRepo(update.repositoryUrl, repo.plugins);
+            const fresh = repo.plugins.find((p) => p.internalName === update.internalName);
+            if (fresh) takePublished(plugin, fresh, update);
+          } catch {
+            // Proceed with cached update metadata rather than blocking the download.
+          }
         }
       }
 
@@ -801,9 +827,16 @@ export class ExtensionUpdater {
 
     this.emit('extension:updateCheckStarted', { repositories: repoUrls.length });
 
-    const fetched = await Promise.allSettled(
-      repoUrls.map((url) => this.plugins.fetchRepository(url))
-    );
+    const fetched = await runWithConcurrency(repoUrls, 8, (url) => this.plugins.fetchRepository(url));
+    const checkFinishedAt = Date.now();
+    fetched.forEach((outcome, index) => {
+      if (outcome.status === 'fulfilled') {
+        this.rememberCheckedRepo(repoUrls[index], outcome.value.plugins, checkFinishedAt);
+        if (outcome.value.repositoryUrl && outcome.value.repositoryUrl !== repoUrls[index]) {
+          this.rememberCheckedRepo(outcome.value.repositoryUrl, outcome.value.plugins, checkFinishedAt);
+        }
+      }
+    });
 
     const ignoredMap = this.getIgnoredUpdates();
     let healed = false;
@@ -1085,7 +1118,12 @@ export class ExtensionUpdater {
     for (const repositoryUrl of repositories) {
       let plugins: SitePlugin[];
       try {
-        plugins = (await this.plugins.fetchRepository(repositoryUrl)).plugins;
+        const fetchedRepo = await this.plugins.fetchRepository(repositoryUrl);
+        this.rememberCheckedRepo(repositoryUrl, fetchedRepo.plugins);
+        if (fetchedRepo.repositoryUrl && fetchedRepo.repositoryUrl !== repositoryUrl) {
+          this.rememberCheckedRepo(fetchedRepo.repositoryUrl, fetchedRepo.plugins);
+        }
+        plugins = fetchedRepo.plugins;
       } catch {
         // An unreachable repository is not an answer; try the next one.
         continue;
@@ -1215,12 +1253,18 @@ export class ExtensionUpdater {
         outcome = await this.plugins.installStagedPlugin(downloaded.staged);
       }
     } else {
-      try {
-        const repo = await this.plugins.fetchRepository(update.repositoryUrl);
-        const fresh = repo.plugins.find((p) => p.internalName === internalName);
-        if (fresh) takePublished(plugin, fresh, update);
-      } catch {
-        // Proceed without a hash rather than blocking the update.
+      const recent = this.recentPublishedPlugin(update.repositoryUrl, internalName);
+      if (recent !== undefined) {
+        if (recent) takePublished(plugin, recent, update);
+      } else {
+        try {
+          const repo = await this.plugins.fetchRepository(update.repositoryUrl);
+          this.rememberCheckedRepo(update.repositoryUrl, repo.plugins);
+          const fresh = repo.plugins.find((p) => p.internalName === internalName);
+          if (fresh) takePublished(plugin, fresh, update);
+        } catch {
+          // Proceed without a hash rather than blocking the update.
+        }
       }
       preserved = this.plugins.preserveInstalledVersion(installRepo, internalName);
       outcome = await this.plugins.installPlugin(plugin, installRepo);
