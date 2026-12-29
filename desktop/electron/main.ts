@@ -1348,6 +1348,7 @@ function mpvToExternalSnapshot(snapshot: MpvSnapshot): ExternalPlaybackSnapshot 
 }
 
 let mpvSurface: ReturnType<typeof createMpvWindowsSurface> | undefined;
+let playerOverlayWindow: BrowserWindow | undefined;
 let surfaceSession: string | undefined;
 let surfaceRevision = 0;
 let surfacePointer: NodeJS.Timeout | undefined;
@@ -1367,7 +1368,11 @@ function stopSurfacePointer(): void {
 function watchSurfacePointer(): void {
   let last = screen.getCursorScreenPoint();
   surfacePointer = setInterval(() => {
-    if (!surfaceSession || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return;
+    const focused = Boolean(
+      (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) ||
+      (playerOverlayWindow && !playerOverlayWindow.isDestroyed() && playerOverlayWindow.isFocused())
+    );
+    if (!surfaceSession || !mainWindow || mainWindow.isDestroyed() || !focused) return;
     const point = screen.getCursorScreenPoint();
     if (point.x === last.x && point.y === last.y) return;
     last = point;
@@ -2446,9 +2451,8 @@ function createWindow() {
   // overlay is the one window the app opens for itself (`attachMpvOverlay`
   // gives it the same no-popup, no-navigation guards).
   const owner = mainWindow;
-  let playerOverlay: BrowserWindow | undefined;
   owner.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    if (url === 'about:blank' && frameName === MPV_OVERLAY_FRAME && surfaceSession && !playerOverlay) {
+    if (url === 'about:blank' && frameName === MPV_OVERLAY_FRAME && surfaceSession && !playerOverlayWindow) {
       return { action: 'allow', overrideBrowserWindowOptions: mpvOverlayOptions(owner) };
     }
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
@@ -2456,8 +2460,10 @@ function createWindow() {
   });
   owner.webContents.on('did-create-window', (overlay, { frameName }) => {
     if (frameName !== MPV_OVERLAY_FRAME) return;
-    playerOverlay = overlay;
-    overlay.once('closed', () => { playerOverlay = undefined; });
+    playerOverlayWindow = overlay;
+    overlay.once('closed', () => {
+      if (playerOverlayWindow === overlay) playerOverlayWindow = undefined;
+    });
     attachMpvOverlay(owner, overlay);
   });
 

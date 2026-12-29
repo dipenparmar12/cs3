@@ -60,13 +60,28 @@ export function HoverMenu<T extends string | number>({
   onOpenChange,
 }: HoverMenuProps<T>) {
   const [open, setOpen] = useState(false);
+  const reportedOpenRef = useRef(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
   const closeTimer = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
 
   useEffect(() => {
-    onOpenChange?.(open);
-  }, [open, onOpenChange]);
+    if (open !== reportedOpenRef.current) {
+      reportedOpenRef.current = open;
+      onOpenChangeRef.current?.(open);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (reportedOpenRef.current) {
+        reportedOpenRef.current = false;
+        onOpenChangeRef.current?.(false);
+      }
+    };
+  }, []);
 
   const cancelClose = useCallback(() => {
     if (closeTimer.current !== null) {

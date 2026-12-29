@@ -61,11 +61,32 @@ export const Menu: React.FC<{
   className?: string;
   /** Opens above the trigger (for controls at the bottom of a window). */
   placement?: 'below' | 'above';
-}> = ({ trigger, items, align = 'end', label, header, className, placement = 'below' }) => {
+  /** Notified only when the menu's open state transitions (and on unmount if open). */
+  onOpenChange?: (open: boolean) => void;
+}> = ({ trigger, items, align = 'end', label, header, className, placement = 'below', onOpenChange }) => {
   const [open, setOpen] = useState(false);
+  const reportedOpenRef = useRef(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
   const wrapper = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open !== reportedOpenRef.current) {
+      reportedOpenRef.current = open;
+      onOpenChangeRef.current?.(open);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (reportedOpenRef.current) {
+        reportedOpenRef.current = false;
+        onOpenChangeRef.current?.(false);
+      }
+    };
+  }, []);
 
   const close = useCallback((refocus: boolean) => {
     setOpen(false);

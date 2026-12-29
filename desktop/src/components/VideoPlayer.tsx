@@ -142,6 +142,12 @@ import {
   type TimeRange,
 } from './player/bufferedRanges';
 import { OSD_VISIBLE_MS, describeOsd, nextOsd, type OsdAction, type OsdState } from './player/playerOsd';
+import {
+  evaluateControlsVisibility,
+  isRealPointerMove,
+  shouldRevealControlsForKey,
+  type PointerPosition,
+} from './player/controlsVisibility';
 import { describeError } from '../utils/errors';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { findResolutionVariants, findLanguageVariants } from '../utils/resolutionVariants';
@@ -367,14 +373,6 @@ function currentDownloadLabel(task: DownloadTask): string {
 }
 /** How long "Resumed at … · Start over" stays before getting out of the way. */
 const RESUME_NOTICE_MS = 9_000;
-
-/**
- * How long the pointer may sit still inside the player before the controls go.
- *
- * Only genuine movement resets it — see `revealControls`. Leaving the player
- * hides them without waiting for this at all.
- */
-const CONTROLS_IDLE_MS = 3_000;
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const SKIP_SECONDS = 10;
@@ -3296,10 +3294,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   }, []);
 
   useEffect(() => {
+    // Fullscreen transitions move the bars out from under the cursor without
+    // reliably firing `mouseleave`; clear hover and restart any active idle
+    // countdown for the new mode's timeout without forcing hidden controls open.
+    setIsHoveringControls(false);
+    if (controlsVisibleRef.current) {
+      lastActivity.current = Date.now();
+    }
     if (!isFullscreen) {
       // Left by any route — Esc, F11, the menu — so nothing is ours to give back.
       fullscreenOwnedRef.current = false;
-      setControlsVisible(true);
     }
   }, [isFullscreen]);
 
@@ -3617,111 +3621,193 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   /**
    * Controls visibility.
    *
-   * Expressed as a state machine polled on a timer rather than as a chain of
-   * `setTimeout`s that each reveal and re-schedule. The old shape had a genuine
-   * feedback loop in it: hiding the controls changes what sits under a
-   * stationary cursor, Chromium synthesises a `mousemove` for that, the handler
-   * read the synthetic event as activity and revealed them again, and three
-   * seconds later it repeated — controls flashing on and off while the mouse
-   * was not moving at all. Toggling `cursor: none` on idle produces the same
-   * event, so the loop could also start itself.
-   *
-   * The rule that closes it: a `mousemove` with zero `movementX`/`movementY` is
-   * never activity, no matter when it arrives. Real mouse movement always
-   * reports a non-zero delta; every synthetic event reports zero. There is no
-   * time window to tune and no way for hiding to cause revealing.
+   * Expressed as a pure state machine (`controlsVisibility.ts`) polled on a
+   * single timer rather than overlapping `setTimeout` chains:
+   * - Zero-delta synthetic `mousemove` events (dispatched when hiding controls
+   *   or toggling `cursor: none`) are ALWAYS ignored, whether controls are
+   *   visible or hidden.
+   * - Fullscreen uses a shorter inactivity timeout (2.5 s) than windowed mode
+   *   (5.0 s), and hides the cursor in fullscreen once controls disappear.
+   * - Two-tier pinning: `forcePinned` (errors, open panels/menus, active drag,
+   *   windowed docked layout) always forces controls visible; paused state,
+   *   hover, and keyboard `:focus-visible` hold already-visible controls open
+   *   without forcing hidden controls to reveal (quiet Spacebar / double-click).
    */
-  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const lastPointer = useRef<PointerPosition | null>(null);
   const lastActivity = useRef<number>(Date.now());
-  const pointerInside = useRef(false);
+  const pointerInside = useRef(true);
+  const controlsVisibleRef = useRef(controlsVisible);
+  controlsVisibleRef.current = controlsVisible;
 
-  /**
-   * Conditions under which the controls must stay put. Held in a ref because
-   * the hide timer is scheduled once and must read the value at fire time, not
-   * the value captured when it was created.
-   *
-   * Controls stay visible when playback is paused or in error, when side panels
-   * or menus are open, or when the user is hovering/interacting with controls.
-   * Otherwise, controls auto-hide after inactivity across all player modes.
-   */
-  const keepControls =
-    (!mini && dedicatedControls) ||
+  const hasOpenPanel =
     panelOpen ||
     sourcePanelOpen ||
     subtitlePanelOpen ||
     downloadPanelOpen ||
-    skipTimesOpen ||
-    !isPlaying ||
-    Boolean(error) ||
-    isHoveringControls ||
-    isInteracting ||
-    activeMenuCount > 0;
-  const showPlayerControls = controlsVisible || keepControls;
+    skipTimesOpen;
+  const effectiveDedicatedControls = !mini && !isFullscreen && dedicatedControls;
+
+  const visibilityNow = evaluateControlsVisibility({
+    controlsVisible,
+    isPlaying,
+    isFullscreen,
+    dedicatedControls,
+    isMini: mini,
+    hasError: Boolean(error),
+    hasOpenPanel,
+    hasOpenMenu: activeMenuCount > 0,
+    isInteracting,
+    isHoveringControls,
+    hasVisibleFocusInControls: false,
+    pointerInside: pointerInside.current,
+    lastActivityAt: lastActivity.current,
+    now: lastActivity.current,
+  });
+  const showPlayerControls = visibilityNow.showControls;
+  const hidePlayerCursor = visibilityNow.hideCursor;
+
   useEffect(() => {
     if (!isNativeEngine) return;
-    const lift = nativeEmbedded && !dedicatedControls && !mini && showPlayerControls ? controlsLift : 0;
+    const lift = nativeEmbedded && !effectiveDedicatedControls && !mini && showPlayerControls ? controlsLift : 0;
     void window.cloudstream?.mpvSetSubtitleStyle?.(subtitleMpvProperties({
       ...subtitleStyle,
       position: Math.max(subtitleStyle.position, lift),
     }));
-  }, [isNativeEngine, nativeEmbedded, dedicatedControls, mini, showPlayerControls, controlsLift, subtitleStyle, mpvOpenCount]);
+  }, [isNativeEngine, nativeEmbedded, effectiveDedicatedControls, mini, showPlayerControls, controlsLift, subtitleStyle, mpvOpenCount]);
 
   useEffect(() => {
     if (isNativeEngine && mpvOpenCount > 0) void window.cloudstream?.mpvSetVideoScaling(aspect);
   }, [isNativeEngine, aspect, mpvOpenCount]);
 
-  const keepControlsRef = useRef(keepControls);
-  useEffect(() => {
-    keepControlsRef.current = keepControls;
-    // Becoming pinned mid-countdown must cancel the pending hide, not wait for
-    // it to fire and be ignored.
-    if (keepControls) setControlsVisible(true);
-  }, [keepControls]);
-
-  /** Real movement reports a non-zero delta; a synthetic event reports zero. */
-  const isRealMove = (native: MouseEvent): boolean => {
-    if (typeof native.movementX === 'number' && typeof native.movementY === 'number') {
-      if (native.movementX !== 0 || native.movementY !== 0) return true;
-    }
-    // Some event sources omit `movement*`; fall back to a position change.
-    const last = lastPointer.current;
-    if (!last) return true;
-    return native.clientX !== last.x || native.clientY !== last.y;
+  const visibilityStateRef = useRef({
+    controlsVisible,
+    isPlaying,
+    isFullscreen,
+    dedicatedControls,
+    isMini: mini,
+    hasError: Boolean(error),
+    hasOpenPanel,
+    hasOpenMenu: activeMenuCount > 0,
+    isInteracting,
+    isHoveringControls,
+  });
+  visibilityStateRef.current = {
+    controlsVisible,
+    isPlaying,
+    isFullscreen,
+    dedicatedControls,
+    isMini: mini,
+    hasError: Boolean(error),
+    hasOpenPanel,
+    hasOpenMenu: activeMenuCount > 0,
+    isInteracting,
+    isHoveringControls,
   };
+
+  // Force-pinned conditions (errors, open panels/menus, active drag, windowed
+  // docked layout) reveal controls immediately; releasing them starts a fresh
+  // inactivity countdown so controls never snap away at 0 ms.
+  const prevForcePinnedRef = useRef(visibilityNow.forcePinned);
+  useEffect(() => {
+    if (visibilityNow.forcePinned) {
+      setControlsVisible(true);
+      lastActivity.current = Date.now();
+    } else if (prevForcePinnedRef.current && controlsVisibleRef.current) {
+      lastActivity.current = Date.now();
+    }
+    prevForcePinnedRef.current = visibilityNow.forcePinned;
+  }, [visibilityNow.forcePinned]);
+
+  // When playback resumes while controls are already visible, start the idle
+  // countdown cleanly from resume instead of snapping off at 0 ms.
+  const prevPlayingRef = useRef(isPlaying);
+  useEffect(() => {
+    if (!prevPlayingRef.current && isPlaying && controlsVisibleRef.current) {
+      lastActivity.current = Date.now();
+    }
+    prevPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  // Refresh the countdown when the pointer leaves the control bar while visible,
+  // and ensure hover state cannot stick once controls hide.
+  const prevHoveringRef = useRef(isHoveringControls);
+  useEffect(() => {
+    if (prevHoveringRef.current && !isHoveringControls && controlsVisibleRef.current) {
+      lastActivity.current = Date.now();
+    }
+    prevHoveringRef.current = isHoveringControls;
+  }, [isHoveringControls]);
+
+  useEffect(() => {
+    if (!showPlayerControls && isHoveringControls) {
+      setIsHoveringControls(false);
+    }
+  }, [showPlayerControls, isHoveringControls]);
 
   const revealControls = useCallback((event?: React.MouseEvent | MouseEvent) => {
     if (event) {
       const native = ((event as React.MouseEvent).nativeEvent ?? event) as MouseEvent;
-      const real = isRealMove(native);
-      lastPointer.current = { x: native.clientX, y: native.clientY };
-      if (!real && controlsVisible) return;
+      const { real, next } = isRealPointerMove(
+        {
+          movementX: native.movementX,
+          movementY: native.movementY,
+          clientX: native.clientX,
+          clientY: native.clientY,
+        },
+        lastPointer.current
+      );
+      lastPointer.current = next;
+      // Ignore synthetic zero-delta events whether controls are visible OR hidden.
+      if (!real) return;
     }
     pointerInside.current = true;
     lastActivity.current = Date.now();
     setControlsVisible(true);
-  }, [controlsVisible]);
+  }, []);
+
+  const handleControlsFocusCapture = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('.player__top, .player__controls')) {
+      revealControls();
+    }
+  }, [revealControls]);
 
   /**
    * The single place the controls are allowed to hide.
    *
    * Polled rather than scheduled, so there is exactly one decision-maker and no
-   * pending timer can fire against state that has since changed. `keepControls`
-   * is read through a ref for the same reason.
+   * pending timer can fire against state that has since changed.
    */
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const focused = playerElement()?.ownerDocument.activeElement;
-      if (keepControlsRef.current || (focused?.matches(':focus-visible') && focused.closest('.player__top, .player__controls'))) return;
-      // Leaving the player hides immediately: the pointer is somewhere else and
-      // the chrome is just covering the picture.
-      const idle = Date.now() - lastActivity.current > CONTROLS_IDLE_MS;
-      if (!pointerInside.current || idle) setControlsVisible(false);
+      const s = visibilityStateRef.current;
+      if (!s.controlsVisible) return;
+      const doc = playerElement()?.ownerDocument;
+      const focused = doc?.activeElement;
+      const hasVisibleFocusInControls = Boolean(
+        focused?.matches(':focus-visible') && focused.closest('.player__top, .player__controls')
+      );
+      const hasOpenMediaPopover = Boolean(doc?.querySelector('[data-popover][data-on-media]'));
+      const decision = evaluateControlsVisibility({
+        ...s,
+        hasOpenMenu: s.hasOpenMenu || hasOpenMediaPopover,
+        hasVisibleFocusInControls,
+        pointerInside: pointerInside.current,
+        lastActivityAt: lastActivity.current,
+        now: Date.now(),
+      });
+      if (decision.shouldAutoHide) {
+        setControlsVisible(false);
+      }
     }, 200);
     return () => window.clearInterval(timer);
   }, [playerElement]);
 
-  const handlePlayerEnter = useCallback(() => {
+  const handlePlayerEnter = useCallback((e?: React.MouseEvent) => {
     pointerInside.current = true;
+    if (e) {
+      lastPointer.current = { x: e.clientX, y: e.clientY };
+    }
     lastActivity.current = Date.now();
     setControlsVisible(true);
   }, []);
@@ -3750,11 +3836,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     clickTimerRef.current = setTimeout(() => {
       clickTimerRef.current = null;
-      playerElement()?.focus();
+      playerElement()?.focus({ preventScroll: true });
       togglePlay();
-      revealControls();
     }, 220);
-  }, [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, skipTimesOpen, playerElement, togglePlay, revealControls]);
+  }, [panelOpen, sourcePanelOpen, subtitlePanelOpen, downloadPanelOpen, skipTimesOpen, playerElement, togglePlay]);
 
   const handleSurfaceDoubleClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -3762,10 +3847,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       clearTimeout(clickTimerRef.current);
       clickTimerRef.current = null;
     }
-    playerElement()?.focus();
+    playerElement()?.focus({ preventScroll: true });
     toggleFullscreen();
-    revealControls();
-  }, [playerElement, toggleFullscreen, revealControls]);
+  }, [playerElement, toggleFullscreen]);
 
   /** A subtitle line dropped somewhere on the picture: shown at once, then stored. */
   const handleSubtitlePlaced = useCallback((placement: SubtitlePlacement) => {
@@ -4974,6 +5058,41 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const suppressPlayerOverlay = hidden || listening || floatingPresentation === 'windows';
   const overlayHost = useMpvOverlay(isNativeEngine && nativeEmbedded && !separateNative &&
     !suppressPlayerOverlay && !showMini);
+
+  // Guarantee `isInteracting` can never get stuck if the user drags off a
+  // slider and releases outside the element or window (including mpv overlay).
+  useEffect(() => {
+    if (!isInteracting) return;
+    const endInteraction = () => setIsInteracting(false);
+    const overlayWin = overlayHost?.ownerDocument.defaultView;
+    window.addEventListener('pointerup', endInteraction, true);
+    window.addEventListener('pointercancel', endInteraction, true);
+    window.addEventListener('blur', endInteraction);
+    overlayWin?.addEventListener('pointerup', endInteraction, true);
+    overlayWin?.addEventListener('pointercancel', endInteraction, true);
+    overlayWin?.addEventListener('blur', endInteraction);
+    return () => {
+      window.removeEventListener('pointerup', endInteraction, true);
+      window.removeEventListener('pointercancel', endInteraction, true);
+      window.removeEventListener('blur', endInteraction);
+      overlayWin?.removeEventListener('pointerup', endInteraction, true);
+      overlayWin?.removeEventListener('pointercancel', endInteraction, true);
+      overlayWin?.removeEventListener('blur', endInteraction);
+    };
+  }, [isInteracting, overlayHost]);
+
+  // Clear stale hover state when the player window or overlay loses focus.
+  useEffect(() => {
+    const onBlur = () => setIsHoveringControls(false);
+    const overlayWin = overlayHost?.ownerDocument.defaultView;
+    window.addEventListener('blur', onBlur);
+    overlayWin?.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      overlayWin?.removeEventListener('blur', onBlur);
+    };
+  }, [overlayHost]);
+
   useEffect(onSeekLeave, [onSeekLeave, overlayHost, showMini, nativeStandalone, streamUrl]);
   useLayoutEffect(() => {
     const player = playerElement();
@@ -5526,7 +5645,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      state.revealControls();
+      if (shouldRevealControlsForKey(e.key)) {
+        state.revealControls();
+      }
       if (
         shouldYieldKeyToControl({
           key: e.key,
@@ -5554,7 +5675,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         case 'K':
           e.preventDefault();
           state.togglePlay();
-          state.revealControls();
           break;
         case 'ArrowRight':
         case 'ArrowLeft':
@@ -5765,15 +5885,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
   }, [hidden, mini, listening, overlayHost, playerElement]);
 
-  // Close any open side-panel when the user clicks outside it on the player, and reveal controls.
+  // Close any open side-panel when the user clicks outside it on the player.
+  // Clicking the video canvas itself does not force hidden controls open so
+  // quiet single-click pause and double-click fullscreen never flash chrome.
   const handlePlayerPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      revealControls(e);
+      const target = e.target as HTMLElement;
+      if (target?.closest('.player__top, .player__controls, .player-panel, [data-popover]')) {
+        revealControls();
+      }
       const player = playerElement();
       const focused = player?.ownerDocument.activeElement;
       if (focused !== player && !focused?.closest('.player-panel, [data-popover]')) player?.focus({ preventScroll: true });
       if (!panelOpen && !sourcePanelOpen && !subtitlePanelOpen && !downloadPanelOpen && !skipTimesOpen) return;
-      const target = e.target as HTMLElement;
       // If the click is inside a .player-panel element, leave it open. A menu
       // opened from a panel is drawn in the body (`ui/PopoverPortal`), outside
       // the panel's DOM but inside its React tree, so its presses arrive here
@@ -5873,8 +5997,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
     : undefined;
 
-  const playerClass = `player${controlsVisible || keepControls ? '' : ' player--idle'}` +
-    (showMini ? ' player--mini' : dedicatedControls ? ' player--docked' : ' player--overlay') +
+  const playerClass = `player${showPlayerControls ? '' : ' player--idle'}` +
+    (hidePlayerCursor ? ' player--cursor-hidden' : '') +
+    (showMini ? ' player--mini' : effectiveDedicatedControls ? ' player--docked' : ' player--overlay') +
     (showMini && floatingMode === 'background' ? ' player--audio-only' : '') +
     (miniWaiting ? ' player--mini-waiting' : '') +
     (showMini && miniFrame.isDragging ? ' player--dragging' : '') +
@@ -5882,7 +6007,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       ? ` player--resizing player--resizing-${miniFrame.resizeDirection}` : '');
   const renderChrome = (content: React.ReactNode) => overlayHost
     ? createPortal(
-        <div className={`${playerClass} player--native-overlay`} ref={overlayRef} tabIndex={-1}>
+        <div
+          className={`${playerClass} player--native-overlay`}
+          ref={overlayRef}
+          tabIndex={-1}
+          onMouseEnter={handlePlayerEnter}
+          onMouseLeave={handlePlayerLeave}
+        >
           {content}
         </div>, overlayHost,
       )
@@ -5988,7 +6119,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
       aria-hidden={suppressPlayerOverlay || undefined}
       onMouseMove={revealControls}
-      onFocusCapture={() => revealControls()}
+      onFocusCapture={handleControlsFocusCapture}
       onMouseEnter={handlePlayerEnter}
       onMouseLeave={handlePlayerLeave}
       onWheel={handlePlayerWheel}
@@ -6754,7 +6885,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       </div>
 
       <header
-        className={`player__top${controlsVisible || keepControls ? '' : ' hidden'}`}
+        className={`player__top${showPlayerControls ? '' : ' hidden'}`}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         onMouseEnter={() => setIsHoveringControls(true)}
@@ -6898,6 +7029,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   className="player__saved-sources"
                   align="start"
                   label="Saved source options"
+                  onOpenChange={onMenuOpenChange}
                   header={
                     toPlay.length > 0
                       ? `${toPlay.length} saved source${toPlay.length === 1 ? '' : 's'} for this title`
@@ -7274,7 +7406,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       />
 
       <footer
-        className={`player__controls${controlsVisible || keepControls ? '' : ' hidden'}`}
+        className={`player__controls${showPlayerControls ? '' : ' hidden'}`}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         onMouseEnter={() => setIsHoveringControls(true)}
@@ -7349,6 +7481,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             revealControls();
           }}
           onPointerUp={() => setIsInteracting(false)}
+          onPointerCancel={() => setIsInteracting(false)}
         >
           {/* The full timeline, so the ungathered part of the film is still
               represented on screen rather than simply absent. */}
@@ -7563,6 +7696,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               setIsInteracting(false);
               playerElement()?.focus({ preventScroll: true });
             }}
+            onPointerCancel={() => setIsInteracting(false)}
             onChange={(e) => {
               setVolume(Number(e.target.value));
               setIsMuted(false);
@@ -8035,6 +8169,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               e.stopPropagation();
               toggleFullscreen();
               revealControls();
+              playerElement()?.focus({ preventScroll: true });
             }}
             aria-label="Fullscreen"
             title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}

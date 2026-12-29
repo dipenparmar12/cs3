@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { useFlash } from '../../utils/useFlash';
 import {
   ArrowLeftRight,
@@ -25,7 +25,6 @@ import {
   toSourceCsv,
   type SourceProvenance,
 } from '../../utils/sourceExport';
-import { useDismissable } from '../../utils/useDismissable';
 import { Button, Menu, type MenuItem } from '../ui';
 import { useIsDeveloper } from '../../utils/ExperienceModeContext';
 import { describeQuality } from '../../utils/sourceQuality';
@@ -170,18 +169,10 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
   controlToggles,
 }) => {
   const isDeveloper = useIsDeveloper();
-  const [open, setOpen] = useState(false);
   const { message: copied, flash: setCopied } = useFlash<string>(2200);
   const wrapper = useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    onOpenChange?.(open);
-  }, [open, onOpenChange]);
-
-  const close = useCallback(() => setOpen(false), []);
-  useDismissable(open, wrapper, close);
 
   const write = useCallback(async (label: string, text: string) => {
-    setOpen(false);
     if (!text.trim()) return;
     try {
       await navigator.clipboard.writeText(text.trim());
@@ -439,6 +430,7 @@ export const PlayerCopyMenu: React.FC<PlayerCopyMenuProps> = ({
         align="end"
         placement="above"
         items={menuItems}
+        onOpenChange={onOpenChange}
         trigger={(props) => (
           <Button {...props} iconOnly variant="ambient" icon={copied ? Check : MoreHorizontal} title="Options" aria-label="Options" />
         )}

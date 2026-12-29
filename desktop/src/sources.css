@@ -1780,8 +1780,8 @@
   background: #000;
   overflow: hidden;
 }
-.player--idle,
-.player--idle * {
+.player--cursor-hidden,
+.player--cursor-hidden * {
   cursor: none !important;
 }
 
@@ -1793,7 +1793,7 @@
   z-index: 2;
   cursor: default;
 }
-.player--idle .player__click-surface {
+.player--cursor-hidden .player__click-surface {
   cursor: none;
 }
 
@@ -8762,7 +8762,7 @@ video::cue {
   background-color: rgba(0, 0, 0, 0.28);
   animation: player-subs-pulse 1.2s ease-in-out infinite;
 }
-.player--idle .player-subs__box--movable { cursor: none; }
+.player--cursor-hidden .player-subs__box--movable { cursor: none; }
 
 .player-subs__line { max-width: 100%; }
 .player-subs__text {
@@ -11182,6 +11182,10 @@ video::cue {
   height: 100vh;
   aspect-ratio: auto;
   border-radius: 0;
+}
+.trailer-popup__stage--cursor-hidden,
+.trailer-popup__stage--cursor-hidden * {
+  cursor: none !important;
 }
 .trailer-popup__video {
   width: 100%;

@@ -40,6 +40,12 @@ import {
 } from '../../utils/trailerPlayback';
 import { SeekController, type SeekMode, type SeekRequest } from '../player/seekController';
 import { isTextEntryTarget, shouldYieldKeyToControl } from '../player/miniPlayerModel';
+import {
+  evaluateControlsVisibility,
+  isRealPointerMove,
+  shouldRevealControlsForKey,
+  type PointerPosition,
+} from '../player/controlsVisibility';
 import { Button } from '../ui';
 import { hasOwnSurface } from '../../types/media';
 
@@ -115,6 +121,7 @@ export const TrailerPopup: React.FC<{
   const [muted, setMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
+  const [isHoveringControls, setIsHoveringControls] = useState(false);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
@@ -123,7 +130,11 @@ export const TrailerPopup: React.FC<{
   const videoRef = useRef<HTMLVideoElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
   const activeSessionIdRef = useRef<string | null>(null);
-  const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPointerRef = useRef<PointerPosition | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
+  const pointerInsideRef = useRef<boolean>(true);
+  const showControlsRef = useRef<boolean>(showControls);
+  showControlsRef.current = showControls;
   /**
    * Read inside element listeners and timers, so they hold refs, not state.
    * `offsetRef` is where the current live conversion started.
@@ -263,7 +274,6 @@ export const TrailerPopup: React.FC<{
         void window.cloudstream?.closePlaybackStream(activeSessionIdRef.current);
         activeSessionIdRef.current = null;
       }
-      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
       seekControllerRef.current?.reset();
     };
   }, []);
@@ -686,6 +696,11 @@ export const TrailerPopup: React.FC<{
       if (onButton || onSlider || onCheckbox) {
         popup?.focus({ preventScroll: true });
       }
+      if (shouldRevealControlsForKey(e.key)) {
+        pointerInsideRef.current = true;
+        lastActivityRef.current = Date.now();
+        setShowControls(true);
+      }
 
       if (e.key === ' ' || e.code === 'Space' || e.key === 'k' || e.key === 'K') {
         e.preventDefault();
@@ -747,16 +762,83 @@ export const TrailerPopup: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mini, isLiveConversion, togglePlay, seekBy, seekTo, handleVolumeChange, volume, toggleMute, toggleFullscreen]);
 
-  // Controls auto-hide
-  const handleMouseMove = useCallback(() => {
-    setShowControls(true);
-    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
-    if (isPlaying) {
-      controlsTimeoutRef.current = setTimeout(() => {
-        setShowControls(false);
-      }, 2500);
+  // Controls auto-hide via shared visibility state machine (mode-aware timeout,
+  // zero-delta synthetic move immunity, quiet Spacebar/click pause, fullscreen cursor hide).
+  const trailerVisibilityStateRef = useRef({
+    controlsVisible: showControls,
+    isPlaying,
+    isFullscreen,
+    isScrubbing,
+    isHoveringControls,
+  });
+  trailerVisibilityStateRef.current = {
+    controlsVisible: showControls,
+    isPlaying,
+    isFullscreen,
+    isScrubbing,
+    isHoveringControls,
+  };
+
+  useEffect(() => {
+    setIsHoveringControls(false);
+    if (showControlsRef.current) lastActivityRef.current = Date.now();
+  }, [isFullscreen]);
+
+  const prevTrailerPlayingRef = useRef(isPlaying);
+  useEffect(() => {
+    if (!prevTrailerPlayingRef.current && isPlaying && showControlsRef.current) {
+      lastActivityRef.current = Date.now();
     }
+    prevTrailerPlayingRef.current = isPlaying;
   }, [isPlaying]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const s = trailerVisibilityStateRef.current;
+      if (!s.controlsVisible) return;
+      const focused = document.activeElement;
+      const hasVisibleFocusInControls = Boolean(
+        focused?.matches(':focus-visible') &&
+        focused.closest('.trailer-popup__controls, .trailer-popup__fullscreen-head')
+      );
+      const decision = evaluateControlsVisibility({
+        controlsVisible: s.controlsVisible,
+        isPlaying: s.isPlaying,
+        isFullscreen: s.isFullscreen,
+        dedicatedControls: false,
+        isMini: mini,
+        hasError: stage.phase === 'error',
+        hasOpenPanel: false,
+        hasOpenMenu: false,
+        isInteracting: s.isScrubbing,
+        isHoveringControls: s.isHoveringControls,
+        hasVisibleFocusInControls,
+        pointerInside: pointerInsideRef.current,
+        lastActivityAt: lastActivityRef.current,
+        now: Date.now(),
+      });
+      if (decision.shouldAutoHide) setShowControls(false);
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [mini, stage.phase]);
+
+  const handleMouseMove = useCallback((event: React.MouseEvent) => {
+    const native = event.nativeEvent;
+    const { real, next } = isRealPointerMove(
+      {
+        movementX: native.movementX,
+        movementY: native.movementY,
+        clientX: native.clientX,
+        clientY: native.clientY,
+      },
+      lastPointerRef.current
+    );
+    lastPointerRef.current = next;
+    if (!real) return;
+    pointerInsideRef.current = true;
+    lastActivityRef.current = Date.now();
+    setShowControls(true);
+  }, []);
 
   // Scrubber pointer click & drag (with pointer capture so release outside the bar never stalls)
   const computeScrubTime = useCallback(
@@ -841,7 +923,24 @@ export const TrailerPopup: React.FC<{
     queue.videos.length > 1 ? `${queue.index + 1} of ${queue.videos.length}` : null;
   const context = [titleName, position].filter(Boolean).join(' · ');
   const progressPercent = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
-  const showOverlayControls = showControls || !isPlaying || isScrubbing;
+  const trailerVisibility = evaluateControlsVisibility({
+    controlsVisible: showControls,
+    isPlaying,
+    isFullscreen,
+    dedicatedControls: false,
+    isMini: mini,
+    hasError: stage.phase === 'error',
+    hasOpenPanel: false,
+    hasOpenMenu: false,
+    isInteracting: isScrubbing,
+    isHoveringControls,
+    hasVisibleFocusInControls: false,
+    pointerInside: pointerInsideRef.current,
+    lastActivityAt: lastActivityRef.current,
+    now: lastActivityRef.current,
+  });
+  const showOverlayControls = trailerVisibility.showControls;
+  const hideTrailerCursor = trailerVisibility.hideCursor;
   const ctrl = controlsFor(stage.phase);
 
   return (
@@ -914,9 +1013,19 @@ export const TrailerPopup: React.FC<{
 
         <div
           ref={stageRef}
-          className="trailer-popup__stage"
+          className={`trailer-popup__stage${hideTrailerCursor ? ' trailer-popup__stage--cursor-hidden' : ''}`}
           onMouseMove={handleMouseMove}
-          onMouseLeave={() => isPlaying && setShowControls(false)}
+          onMouseEnter={(e) => {
+            pointerInsideRef.current = true;
+            lastPointerRef.current = { x: e.clientX, y: e.clientY };
+            lastActivityRef.current = Date.now();
+            setShowControls(true);
+          }}
+          onMouseLeave={() => {
+            pointerInsideRef.current = false;
+            lastPointerRef.current = null;
+            setIsHoveringControls(false);
+          }}
         >
           <video
             ref={videoRef}
@@ -955,6 +1064,8 @@ export const TrailerPopup: React.FC<{
               className={`trailer-popup__fullscreen-head ${
                 showOverlayControls ? '' : 'trailer-popup__controls--hidden'
               }`}
+              onMouseEnter={() => setIsHoveringControls(true)}
+              onMouseLeave={() => setIsHoveringControls(false)}
             >
               <div className="trailer-popup__titles">
                 <strong className="trailer-popup__label" title={video.title}>
@@ -985,6 +1096,8 @@ export const TrailerPopup: React.FC<{
               showOverlayControls ? '' : 'trailer-popup__controls--hidden'
             }`}
             onClick={(e) => e.stopPropagation()}
+            onMouseEnter={() => setIsHoveringControls(true)}
+            onMouseLeave={() => setIsHoveringControls(false)}
           >
             {/* Scrubber bar */}
             <div

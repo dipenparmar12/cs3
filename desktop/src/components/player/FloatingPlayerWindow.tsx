@@ -21,6 +21,7 @@ import { formatTimecode } from '../../utils/format';
 import { subtitleCssVariables } from '../../utils/subtitleStyle';
 import { isEmergencyBlurEvent } from '../../utils/emergencyBlur';
 import { filmLength, isPointerTap } from './miniPlayerModel';
+import { isRealPointerMove, type PointerPosition } from './controlsVisibility';
 import { useSkipSegment } from './useSkipSegment';
 import type { MediaChapter } from '../../types/media';
 import type { Segment } from '../../utils/mediaSegments';
@@ -70,6 +71,7 @@ export const FloatingPlayerWindow: React.FC = () => {
   const clickTimerRef = useRef<number | null>(null);
   const osdTimerRef = useRef<number | null>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<PointerPosition | null>(null);
 
   const [payload, setPayload] = useState<FloatingPlayerPayload | null>(null);
   const [alwaysOnTop, setAlwaysOnTop] = useState(true);
@@ -103,12 +105,26 @@ export const FloatingPlayerWindow: React.FC = () => {
     osdTimerRef.current = window.setTimeout(() => setOsd(null), 1100);
   }, []);
 
-  const revealControls = useCallback(() => {
+  const revealControls = useCallback((event?: React.MouseEvent | MouseEvent) => {
+    if (event) {
+      const native = ((event as React.MouseEvent).nativeEvent ?? event) as MouseEvent;
+      const { real, next } = isRealPointerMove(
+        {
+          movementX: native.movementX,
+          movementY: native.movementY,
+          clientX: native.clientX,
+          clientY: native.clientY,
+        },
+        lastPointerRef.current
+      );
+      lastPointerRef.current = next;
+      if (!real) return;
+    }
     setControlsVisible(true);
     if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
     hideControlsTimerRef.current = window.setTimeout(() => {
       setControlsVisible(false);
-    }, 2200);
+    }, 2500);
   }, []);
 
   const reportNow = useCallback((ended = false) => {
@@ -256,8 +272,7 @@ export const FloatingPlayerWindow: React.FC = () => {
       video.pause();
       showOsd({ kind: 'play', paused: true });
     }
-    revealControls();
-  }, [revealControls, showOsd]);
+  }, [showOsd]);
 
   const seekTo = useCallback(
     (targetSeconds: number) => {

@@ -5,6 +5,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-29
+- `21:10` **fix(player)** : controls now auto-hide reliably after inactivity (2.5 s fullscreen with cursor auto-hide, 5.0 s windowed) via shared `player/controlsVisibility.ts`, fixing synthetic `mousemove` bounce, stuck drag/hover/menu locks, and quiet Spacebar/`K`/double-click pause across main, trailer, and floating players. [Spec](./roadmap/2026-12-29-player-controls-visibility-ux.md)
+
 ## 2026-12-27
 - `22:37` **docs** : a [handoff](./roadmap/2026-12-27-handoff.md) with the state of the product and the repository, and what comes next.
 - `22:31` **fix(telemetry)** : usage figures go to a property of this app; the old stream was in none of the owner's accounts. Plan for a much [simpler relay](./roadmap/2026-12-27-simpler-analytics-relay.md). [#36](./issues/2026-12-12-36-prd-application-observability-sentry-integration-and-google.md)
