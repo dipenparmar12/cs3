@@ -224,6 +224,37 @@ try {
     assert.deepEqual(titled.filter((t) => t.external).map((t) => [t.title, t.selected]), [['Chosen early', true]]);
   });
 
+  // Hiding subtitles must keep the track selected in mpv's demuxer (`sub-visibility=no`)
+  // so turning the same track back on or adding a new subtitle never flushes the cache.
+  const chosenId = titled.find((t) => t.external)?.id ?? null;
+  await engine.setSubtitleTrack(null);
+  const hiddenSnap = await waitFor((s) => s.selectedSubtitleId === null, 5_000, 'subtitles hidden');
+  check('turning subtitles off hides them in the snapshot without dropping the track', () => {
+    assert.equal(hiddenSnap.selectedSubtitleId, null);
+    assert.equal(hiddenSnap.subtitleTracks.some((t) => t.selected), false);
+  });
+  await engine.setSubtitleTrack(chosenId);
+  const restoredSnap = await waitFor((s) => s.selectedSubtitleId === chosenId, 5_000, 'subtitles restored');
+  check('turning the same subtitle back on restores selection', () => {
+    assert.equal(restoredSnap.selectedSubtitleId, chosenId);
+    assert.equal(restoredSnap.subtitleTracks.find((t) => t.id === chosenId)?.selected, true);
+  });
+  await engine.setSubtitleTrack(null);
+  await waitFor((s) => s.selectedSubtitleId === null, 5_000, 'subtitles hidden again');
+  const subtitle2 = path.join(workDir, 'second.srt');
+  fs.writeFileSync(subtitle2, '1\n00:00:00,000 --> 00:00:09,000\nWorld\n');
+  await engine.addSubtitle(subtitle2, 'Second');
+  const addedOverHidden = await waitFor(
+    (s) => s.subtitleTracks.some((t) => t.title === 'Second' && t.selected) && s.selectedSubtitleId !== null,
+    5_000,
+    'a subtitle added while hidden to become visible'
+  );
+  check('adding a subtitle while hidden makes it visible and selected', () => {
+    const second = addedOverHidden.subtitleTracks.find((t) => t.title === 'Second');
+    assert.ok(second, 'second subtitle track missing');
+    assert.equal(addedOverHidden.selectedSubtitleId, second.id);
+  });
+
   // A provider's separate audio file, named in the same call that opens the film.
   const dub = path.join(workDir, 'dub.m4a');
   execFileSync(ffmpegPath, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=8', '-c:a', 'aac', dub]);

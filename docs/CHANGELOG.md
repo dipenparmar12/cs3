@@ -5,6 +5,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-30
+- `16:15` **fix(player)** : changing or toggling subtitles in `mpv` no longer freezes playback or flushes the video/audio buffer—`mpv:addSubtitle` now downloads remote `http(s)://` subtitles asynchronously to a temp file before `sub-add`, and `MpvEngine.setSubtitleTrack` toggles `sub-visibility` instead of `sid=no` so turning subtitles off/on preserves the demuxer cache.
+
 ## 2026-12-29
 - `21:45` **perf(extensions)** : cut repo/extension update and install latency via parallel candidate probing with abort + 30 s fetch dedupe/TTL cache (`repositoryFetch.ts`), 6 h dead-probe cooldown in `RepositoryDirectory`, single-RPC sidecar load+verify (`verifiedArchives`), incremental provenance updates, and throttled progress/queue indexing (`ExtensionJobQueue`).
 - `21:35` **perf(startup)** : opening a local media file, folder, or playlist now boots in `standalone-media` launch mode (`launchMode.ts`), deferring JVM/extension warmup, Java probes, WebTorrent/DHT, repository refreshes, download startup, and `HomeView` catalogue fetches until the viewer leaves local playback, with `net.isOnline()` offline guards. [Plan](./roadmap/2026-12-29-standalone-media-player-and-performance-plan.md)

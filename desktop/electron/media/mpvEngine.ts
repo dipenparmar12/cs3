@@ -91,6 +91,7 @@ const OBSERVED = [
   'track-list',
   'aid',
   'sid',
+  'sub-visibility',
   'video-params',
   'video-codec',
   'audio-codec-name',
@@ -600,8 +601,13 @@ export class MpvEngine {
     if (request.paused) options.pause = 'yes';
     if (typeof request.muted === 'boolean') options.mute = request.muted ? 'yes' : 'no';
     if (typeof request.speed === 'number' && Number.isFinite(request.speed)) options.speed = String(Math.max(0.25, Math.min(4, request.speed)));
-    if (request.subtitleTrackId === null) options.sid = 'no';
-    else if (Number.isSafeInteger(request.subtitleTrackId)) options.sid = String(request.subtitleTrackId);
+    if (request.subtitleTrackId === null) {
+      options.sid = 'no';
+      options['sub-visibility'] = 'no';
+    } else {
+      options['sub-visibility'] = 'yes';
+      if (Number.isSafeInteger(request.subtitleTrackId)) options.sid = String(request.subtitleTrackId);
+    }
     if (request.startSeconds && request.startSeconds > 0) {
       options.start = String(request.startSeconds);
     }
@@ -1325,10 +1331,12 @@ export class MpvEngine {
     const video: MpvTrack[] = [];
     if (!Array.isArray(raw)) return { audio, subtitles, video };
 
+    const subVisible = this.properties.get('sub-visibility') !== false;
     for (const entry of raw as Array<Record<string, unknown>>) {
+      const type = String(entry.type ?? '');
       const track: MpvTrack = {
         id: typeof entry.id === 'number' ? entry.id : 0,
-        type: String(entry.type ?? ''),
+        type,
         title: typeof entry.title === 'string' ? entry.title : undefined,
         language: typeof entry.lang === 'string' ? entry.lang : undefined,
         codec: typeof entry.codec === 'string' ? entry.codec : undefined,
@@ -1338,7 +1346,7 @@ export class MpvEngine {
             : undefined,
         isDefault: entry.default === true,
         isForced: entry.forced === true,
-        selected: entry.selected === true,
+        selected: type === 'sub' ? entry.selected === true && subVisible : entry.selected === true,
         /**
          * Tracks the container carries, versus ones we attached. A viewer who
          * loaded a subtitle file needs to see it listed as theirs rather than as
@@ -1452,6 +1460,7 @@ export class MpvEngine {
           ? (this.properties.get('aid') as number)
           : null,
       selectedSubtitleId:
+        this.properties.get('sub-visibility') !== false &&
         typeof this.properties.get('sid') === 'number'
           ? (this.properties.get('sid') as number)
           : null,
@@ -1657,8 +1666,27 @@ export class MpvEngine {
     return this.command(['set_property', 'aid', id === null ? 'no' : id]);
   }
 
-  public setSubtitleTrack(id: number | null): Promise<MpvCommandResult> {
-    return this.command(['set_property', 'sid', id === null ? 'no' : id]);
+  /**
+   * `null` hides subtitles via `sub-visibility` rather than `sid=no`.
+   *
+   * Deselecting an embedded track with `sid=no` makes mpv discard its packets,
+   * so turning the same track back on forces a demuxer seek that wipes the
+   * video/audio cache and rebuffers over HTTP. Keeping `sid` bound and toggling
+   * `sub-visibility` leaves the media buffer untouched.
+   */
+  public async setSubtitleTrack(id: number | null): Promise<MpvCommandResult> {
+    if (id === null) {
+      return this.command(['set_property', 'sub-visibility', false]);
+    }
+    const currentSid = this.properties.get('sid');
+    const hidden = this.properties.get('sub-visibility') === false;
+    if (currentSid === id) {
+      return hidden ? this.command(['set_property', 'sub-visibility', true]) : { ok: true };
+    }
+    if (hidden) {
+      await this.command(['set_property', 'sub-visibility', true]);
+    }
+    return this.command(['set_property', 'sid', id]);
   }
 
   public setChapter(index: number): Promise<MpvCommandResult> {
@@ -1708,7 +1736,12 @@ export class MpvEngine {
   /** Behind any stop or open already asked for: it was chosen for that film, not the one before. */
   public async addSubtitle(url: string, title?: string, language?: string, select = true): Promise<MpvCommandResult> {
     const added = await this.attachInTurn(['sub-add', url, select ? 'select' : 'auto', title ?? 'Subtitles', language ?? '']);
-    if (added.ok) void this.applyStoredSubtitleStyle();
+    if (added.ok) {
+      if (select && this.properties.get('sub-visibility') === false) {
+        await this.command(['set_property', 'sub-visibility', true]);
+      }
+      void this.applyStoredSubtitleStyle();
+    }
     return added;
   }
 

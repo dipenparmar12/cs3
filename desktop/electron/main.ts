@@ -5817,10 +5817,22 @@ ipcMain.handle('mpv:addSubtitle', async (_, url: string, title?: string, languag
     try {
       // This launch's temp directory: removed on quit, swept after a crash.
       const tempPath = storage.tempFile('mpv-subtitle', 'vtt');
-      fs.writeFileSync(tempPath, url, 'utf8');
+      await fs.promises.writeFile(tempPath, url, 'utf8');
       target = tempPath;
     } catch {
       // If write fails, leave as-is
+    }
+  } else if (url && /^https?:\/\//i.test(url)) {
+    // Download remote subtitles asynchronously before handing a local file to mpv:
+    // mpv's `sub-add` opens network URLs synchronously on its playback loop,
+    // freezing both audio and video for the entire HTTP round-trip.
+    try {
+      const vtt = await subtitles.fetchAsVtt(url);
+      const tempPath = storage.tempFile('mpv-subtitle', 'vtt');
+      await fs.promises.writeFile(tempPath, vtt, 'utf8');
+      target = tempPath;
+    } catch (err) {
+      return { ok: false, error: describeError(err) };
     }
   }
   return nativePlayer().addSubtitle(target, title, language, select);
