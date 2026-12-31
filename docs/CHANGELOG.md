@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-31
+- `21:50` **ci(release)** : upgraded `actions/upload-artifact` (`v4` → `v7`), `actions/download-artifact` (`v4` → `v8`), and `softprops/action-gh-release` (`v2` → `v3`) in `.github/workflows/release.yml` to native Node 24 actions, clearing the Node.js 20 deprecation warnings.
 - `21:25` **ci(release)** : switched `release.yml` macOS check runner from `macos-15` to `macos-15-intel` to avoid macOS arm64 runner-capacity queue timeouts (Beta runs `#101`, `#106`), while keeping `macos-15` for the arm64 package build and smoke test.
 - `20:54` **chore(release)** : bumped repository version from `1.0.3` to `1.0.4` (`desktop/package.json`, `README.md`) and dispatched Beta workflow run `#15` (`v1.1.0-beta.20261231.15`) from `claude/2026-12-updates-v2`.
 - `18:35` **perf(architecture)** : added context-aware `WorkPriorityCoordinator` throttling background extension updates, prefetches, cold-loads, and JVM background `load` RPCs while foreground searches or playback startup/recovery run, with adaptive 30–60 s playback stability step-down and anti-starvation trickle; balanced torrent vs direct auto-start (`autoStartPolicy.ts`), scarce-seeder scoring, and position-preserving automatic failover.

@@ -304,7 +304,7 @@ jobs:
       - name: Upload Windows packages for signing
         id: unsigned
         if: runner.os == 'Windows' && vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-${{ matrix.label }}
           if-no-files-found: error
@@ -345,7 +345,7 @@ jobs:
           ${{ runner.os == 'Linux' && '--no-sandbox' || '' }}
       - name: Keep the smoke logs of a failed launch
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smoke-logs-${{ matrix.label }}
           path: ${{ runner.temp }}/smoke
@@ -366,7 +366,7 @@ jobs:
         working-directory: desktop
         run: npx --yes @cyclonedx/cyclonedx-npm@6 --omit dev --ignore-npm-errors --output-file release/CS3-sbom.cdx.json
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cs3-${{ matrix.label }}
           if-no-files-found: error
@@ -391,7 +391,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           pattern: cs3-*
@@ -426,7 +426,7 @@ jobs:
       - name: Create the release as a draft
         # A draft until every file is uploaded: an upload that fails half-way
         # leaves a draft nobody sees, never a release missing a platform.
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           # The tag for a called (beta) run, which has no tag of its own; a tag
           # push names the same tag it was started by.
