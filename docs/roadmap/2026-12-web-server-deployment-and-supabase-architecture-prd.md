@@ -1,5 +1,7 @@
 # PRD: Web Server Deployment & Browser-First Architecture (Supabase Postgres + Hosted Backend)
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `docker-compose.yml`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 - **Status:** Proposed (2026-12-06)
 - **Tracking Issue:** https://github.com/dipenparmar12/cs3/issues/32
 - **Owner:** CloudStream 3 Desktop maintainers

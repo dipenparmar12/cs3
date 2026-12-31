@@ -103,20 +103,25 @@ function readDrm(value: unknown): ProviderDrm | undefined {
   const scheme = DRM_SCHEMES.find((name) => name === raw.scheme);
   const kid = typeof raw.kid === 'string' && raw.kid ? raw.kid : undefined;
   const key = typeof raw.key === 'string' && raw.key ? raw.key : undefined;
+  const clearKeys = readStringMap(raw.clearKeys);
   const licenseUrl =
     typeof raw.licenseUrl === 'string' && raw.licenseUrl ? raw.licenseUrl : undefined;
   const uuid = typeof raw.uuid === 'string' && raw.uuid ? raw.uuid : undefined;
+  const serverCertificate =
+    typeof raw.serverCertificate === 'string' && raw.serverCertificate ? raw.serverCertificate : undefined;
 
-  if (!scheme && !kid && !key && !licenseUrl && !uuid) return undefined;
+  if (!scheme && !kid && !key && !clearKeys && !licenseUrl && !uuid) return undefined;
 
   return {
     scheme: scheme ?? 'unknown',
     uuid,
     kid,
     key,
+    clearKeys,
     keyType: typeof raw.keyType === 'string' ? raw.keyType : undefined,
     licenseUrl,
     keyRequestParameters: readStringMap(raw.keyRequestParameters),
+    serverCertificate,
   };
 }
 
@@ -152,6 +157,20 @@ export function mapProviderLink(
     drm: readDrm(raw.drm),
     playlist: readPlaylist(raw.playlist),
   };
+}
+
+/**
+ * Links with no address are not links. This happens when an extractor
+ * half-succeeds — it built the result object and failed to fill it — and it
+ * used to reach the player as a source that could never load.
+ *
+ * A playlist link is the one exception, and it is not a special case so much
+ * as a different shape: `ExtractorLinkPlayList` carries no top-level URL at
+ * all, because the parts *are* the address. Judging it by `link.url` alone
+ * discarded every multi-part title as malformed.
+ */
+export function hasAddress(link: ExtractorLink): boolean {
+  return /^https?:\/\//i.test(link.url) || link.url.startsWith('magnet:') || (link.playlist?.length ?? 0) > 0;
 }
 
 /**
@@ -203,5 +222,6 @@ export function drmFromProvider(drm: ProviderDrm | undefined): DrmConfiguration 
     clearKeys: clearKeys ?? undefined,
     licenseUrl: drm.licenseUrl,
     licenseHeaders: drm.keyRequestParameters,
+    serverCertificate: drm.serverCertificate,
   };
 }

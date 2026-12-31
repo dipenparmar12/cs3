@@ -121,11 +121,10 @@ export interface EscalationInputs {
   /**
    * Whether this caller wants the escalation at all.
    *
-   * False for speculative work — the prefetcher runs on a page the viewer has
-   * merely *opened*, and a fan-out there would contact every provider and every
-   * torrent indexer about a title nobody has committed to watching. That is the
-   * fastest way to get an IP blocked by a scraper target, and it is the reason
-   * `SourcePrefetcher` is restrained everywhere else too.
+   * False for work done ahead of time (the next episode, a library entry):
+   * nobody is waiting, and a fan-out there is the fastest way to get an IP
+   * blocked by a scraper target. An open page may, within the limits
+   * `SourcePrefetcher` describes.
    */
   allowed: boolean;
   /** A fan-out with no title asks two hundred providers about an empty string. */

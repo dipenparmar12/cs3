@@ -1,12 +1,18 @@
 import React from 'react';
 import { Poster } from './Poster';
-import { BookmarkCheck, Building2, Clock, Loader2, Search, Trash2, User, X } from 'lucide-react';
+import { Chip } from './ui';
+import { BookmarkCheck, Building2, Clock, Loader2, Search, Trash2, Tv, User, X } from 'lucide-react';
 import type { EntitySuggestion, SearchCategory, SearchHistoryEntry, SearchSuggestion } from '../types/api';
 import { SEARCH_CATEGORIES, toggleCategory, wantsEntities, wantsTitles } from '../utils/searchCategories';
 import { rowPosition, suggestionRows, type SuggestionRowKind } from '../utils/suggestionLayout';
 import type { SavedSearchSummary } from '../../electron/savedSearches';
+import type { LiveChannel, LiveKind } from '../types/live';
+import { isRadioAddress } from '../types/live';
+import { countryName } from './live/liveLabels';
+import { LIVE_CHIPS, toggleKind } from './live/liveSearch';
 import { isAdultMedia } from '../utils/adultContent';
 import { useAdultMode } from '../utils/useAdultMode';
+import { Button } from './ui';
 
 /**
  * The panel under the search box: what you searched before, and what you
@@ -48,6 +54,11 @@ interface SearchSuggestionsProps {
   onCategoriesChange: (update: (current: SearchCategory[]) => SearchCategory[]) => void;
   /** Chips only where a person can be opened; otherwise every category but Titles would lead nowhere. */
   chipsEnabled: boolean;
+  /** Which live channels are searched instead of titles; null while Live TV & radio is off. */
+  liveKinds: LiveKind[] | null;
+  onLiveKindsChange: (update: (current: LiveKind[]) => LiveKind[]) => void;
+  channels: LiveChannel[];
+  onPickChannel: (channel: LiveChannel) => void;
 }
 
 function relativeTime(at: number): string {
@@ -80,11 +91,16 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
   categories,
   onCategoriesChange,
   chipsEnabled,
+  liveKinds,
+  onLiveKindsChange,
+  channels,
+  onPickChannel,
 }) => {
   const { adultProviders } = useAdultMode();
   if (!open) return null;
 
   const showHistory = history.length > 0;
+  const forLive = Boolean(liveKinds?.length);
   const titlesWanted = wantsTitles(categories);
   const peopleOnly = !titlesWanted && wantsEntities(categories);
 
@@ -95,23 +111,39 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
   const chips = chipsEnabled && (
     <div className="search-suggest__chips" role="group" aria-label="Search for">
       {[{ id: 'all' as const, label: 'All' }, ...SEARCH_CATEGORIES].map((chip) => {
-        const on = chip.id === 'all' ? categories.length === 0 : categories.includes(chip.id);
+        const on = chip.id === 'all' ? categories.length === 0 && !forLive : categories.includes(chip.id);
         return (
-          <button
+          <Chip
             key={chip.id}
-            type="button"
-            className={`search-suggest__chip${on ? ' search-suggest__chip--on' : ''}`}
+            selected={on}
             aria-pressed={on}
             tabIndex={-1}
             onMouseDown={(e) => {
               e.preventDefault();
               onCategoriesChange((current) => toggleCategory(current, chip.id));
+              onLiveKindsChange(() => []);
             }}
           >
             {chip.label}
-          </button>
+          </Chip>
         );
       })}
+      {/* Another search altogether: pressing one side lets go of the other. */}
+      {liveKinds && LIVE_CHIPS.map(({ kind, label }, index) => (
+        <Chip
+          key={kind}
+          className={index === 0 ? 'search-suggest__chip--apart' : undefined}
+          selected={liveKinds.includes(kind)}
+          tabIndex={-1}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onLiveKindsChange((current) => toggleKind(current, kind));
+            onCategoriesChange(() => []);
+          }}
+        >
+          {label}
+        </Chip>
+      ))}
     </div>
   );
 
@@ -126,6 +158,7 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
     history: history.length,
     entity: entities.length,
     suggestion: suggestions.length,
+    channel: channels.length,
   });
 
   const historyBlock = showHistory && (
@@ -190,33 +223,9 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
               </span>
             </button>
             {isSaved && onRunFreshSearch && (
-              <button
-                type="button"
-                className="search-suggest__action-btn"
-                title={`Run live search for "${entry.query}"`}
-                aria-label={`Run live search for ${entry.query}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onRunFreshSearch(entry.query);
-                }}
-              >
-                <Search size={12} />
-              </button>
+              <Button variant="ambient" iconOnly icon={Search}   className="search-suggest__action-btn" title={`Run live search for "${entry.query}"`} aria-label={`Run live search for ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRunFreshSearch(entry.query); }} />
             )}
-            <button
-              type="button"
-              className="search-suggest__remove"
-              aria-label={`Remove ${entry.query} from history`}
-              title={`Remove ${entry.query}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onRemoveHistory(entry);
-              }}
-            >
-              <X size={12} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X} className="search-suggest__remove" aria-label={`Remove ${entry.query} from history`} title={`Remove ${entry.query}`} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onRemoveHistory(entry); }} />
           </div>
         );
       })}
@@ -373,7 +382,54 @@ export const SearchSuggestions: React.FC<SearchSuggestionsProps> = ({
     </div>
   );
 
-  const blocks = { history: historyBlock, entity: entityBlock, suggestion: suggestionBlock };
+  // Pressing one plays it; Enter on the box opens all of them on the Live screen.
+  const channelBlock = forLive && (loading || channels.length > 0) && (
+    <div className="search-suggest__group">
+      <div className="search-suggest__heading">
+        <span>
+          {loading ? <Loader2 size={12} className="spin" /> : <Tv size={12} />}
+          {loading && channels.length === 0 ? 'Finding channels…' : 'Channels and stations'}
+        </span>
+      </div>
+      {channels.map((channel, index) => {
+        const combinedIndex = rowPosition(rows, 'channel', index);
+        const about = [channel.language, channel.from, channel.country && countryName(channel.country)].filter(Boolean).join(' · ');
+        return (
+          <button
+            key={channel.url}
+            type="button"
+            className={`search-suggest__row search-suggest__entity search-suggest__channel${
+              combinedIndex === highlightedIndex ? ' search-suggest__row--active' : ''
+            }`}
+            title={`Play ${channel.name}`}
+            onMouseEnter={() => onHighlight(combinedIndex)}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onPickChannel(channel);
+            }}
+          >
+            <Poster
+              src={channel.posterUrl}
+              title={channel.name}
+              decorative
+              sensitive={channel.adult}
+              itemKey={channel.url}
+              fallback={<div className="search-suggest__poster-empty">{channel.name.slice(0, 1)}</div>}
+            />
+            <div className="search-suggest__body">
+              <div className="search-suggest__line">
+                <strong>{channel.name}</strong>
+                <span className="search-suggest__type">{isRadioAddress(channel.url) ? 'Radio' : 'TV'}</span>
+              </div>
+              {about && <div className="search-suggest__genres">{about}</div>}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const blocks = { history: historyBlock, entity: entityBlock, suggestion: suggestionBlock, channel: channelBlock };
   return (
     <div className="search-suggest" role="listbox" aria-label="Search suggestions">
       {chips}

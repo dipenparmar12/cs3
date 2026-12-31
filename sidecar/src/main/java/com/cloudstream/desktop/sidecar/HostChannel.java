@@ -56,6 +56,16 @@ public final class HostChannel {
      */
     public static final long MAX_WAIT_MS = 180_000;
 
+    /**
+     * The id of the host's call this thread is working for. A browser page is
+     * asked for in its name, so the host can open that page first when a viewer
+     * waits for the call, and close it when the call is stopped.
+     */
+    static final ThreadLocal<String> CALL = new ThreadLocal<>();
+
+    /** The viewer's visit to the site of the one source this call asks; null for any other call. */
+    static final ThreadLocal<String> VISIT = new ThreadLocal<>();
+
     private final Consumer<String> emitter;
     private final Map<String, CompletableFuture<Reply>> pending = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong(1);

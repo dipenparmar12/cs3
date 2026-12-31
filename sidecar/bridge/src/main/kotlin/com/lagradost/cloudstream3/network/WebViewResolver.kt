@@ -86,6 +86,12 @@ class WebViewResolver(
     val timeout: Long = DEFAULT_TIMEOUT
 ) : Interceptor {
 
+    /**
+     * The app's call this resolver was made in. As an interceptor it runs on a
+     * thread of the HTTP client, which no longer knows.
+     */
+    private val madeIn: String? = HostBridge.forCall.get()
+
     companion object {
         /** Upstream's value. Extensions pass their own; this is the fallback. */
         val DEFAULT_TIMEOUT = 60_000L
@@ -171,6 +177,7 @@ class WebViewResolver(
             field("script", script)
             field("useOkhttp", useOkhttp)
             field("timeoutMs", timeout.coerceIn(1_000L, 180_000L))
+            field("forCall", HostBridge.forCall.get() ?: madeIn)
         }
 
         val answer = runCatching {

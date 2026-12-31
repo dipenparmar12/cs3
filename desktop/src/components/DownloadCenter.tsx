@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { Button, Menu, Select, SelectionToolbar, SelectMark } from './ui';
 import { isDependencyBusy, useDependencies } from '../utils/useDependencies';
 import { groupState, useListSelection } from '../utils/listSelection';
@@ -9,9 +9,12 @@ import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { plainMessage } from '../utils/experienceMode';
 import { EmptyState } from './EmptyState';
 import { useFlash } from '../utils/useFlash';
-import type { DownloadTask } from '../types/download';
+import type { DownloadRequestResult, DownloadTask } from '../types/download';
 import { DownloadState } from '../types/download';
-import { DeleteDownloadDialog, type DeletePreference } from './DeleteDownloadDialog';
+import { ActionChoice, type Choice } from './downloads/ActionChoice';
+import { BatchPanel } from './downloads/BatchPanel';
+import { TidyDialog } from './downloads/TidyDialog';
+import { drawnRows, ROWS } from './downloads/drawnRows';
 import {
   CheckSquare,
   Play,
@@ -20,19 +23,28 @@ import {
   ArrowDown,
   Folder,
   FolderOpen,
+  FolderTree,
   RotateCw,
   Zap,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Layers,
   Copy,
   Check,
+  CopyPlus,
+  FileX,
+  ListX,
   MoreHorizontal,
+  RotateCcw,
 } from 'lucide-react';
 import { formatDownloadSize, formatEtaDuration, formatTransferRate } from '../utils/format';
 import { variantFromTask, variantLabel } from '../utils/downloadIdentity';
 import { useAdultMode, isAdultItemBlurred, useRegisterAdultPresence } from '../utils/useAdultMode';
 import { isAdultMedia } from '../utils/adultContent';
+
+type DeletePreference = 'ask' | 'list-only' | 'list-and-file';
 
 interface DownloadCenterProps {
   tasks: DownloadTask[];
@@ -40,6 +52,8 @@ interface DownloadCenterProps {
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onRemove: (id: string, deleteFile?: boolean) => void;
+  /** From the beginning; `keepBoth` leaves a finished file where it is. */
+  onRestart: (id: string, keepBoth: boolean) => Promise<DownloadRequestResult | undefined>;
   onReveal?: (filePath?: string) => void;
   onOpenBinarySetup?: () => void;
   /**
@@ -69,7 +83,18 @@ const isTransferring = (t: DownloadTask) =>
   t.state === DownloadState.RefreshingSource;
 const resumeLabel = (t: DownloadTask) =>
   t.state === DownloadState.Missing ? 'Download again' : t.state === DownloadState.Failed ? 'Retry download' : 'Resume download';
+const downloadsWord = (count: number) => `${count} download${count === 1 ? '' : 's'}`;
+const isDone = (t: DownloadTask) => t.state === DownloadState.Completed;
+const restartLabel = (t: DownloadTask) => (isDone(t) ? 'Download again' : 'Start over');
+const isTorrent = (t: DownloadTask) => t.link.url.startsWith('magnet:');
+/** The button just pressed. A menu gives the focus back to its own before it acts. */
+const pressedButton = () => document.activeElement as HTMLElement;
 const canResume = (t: DownloadTask) => t.state === DownloadState.Paused || t.state === DownloadState.Failed || t.state === DownloadState.Missing;
+
+/** Shift+Click selects rows, so it must not mark the text between them too. */
+const keepTextUnselected = (event: React.MouseEvent) => {
+  if (event.shiftKey) event.preventDefault();
+};
 
 interface TaskGroup {
   key: string;
@@ -85,12 +110,15 @@ interface SingleTaskRowProps {
   onPlayFile?: (task: DownloadTask) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
-  onRemove: (id: string, deleteFile?: boolean) => void;
+  onRemove: (id: string) => void;
+  onRestart: (id: string) => void;
   onReveal?: (filePath: string) => void;
   onOpenTitle?: (task: DownloadTask) => void;
   isEpisode?: boolean;
   /** Present only in selection mode. */
   selection?: { selected: boolean; onToggle: () => void };
+  /** Selecting by click: Ctrl, Shift, or any click once something is selected. */
+  onRowClick: (event: React.MouseEvent) => void;
 }
 
 const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
@@ -99,10 +127,12 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
   onPause,
   onResume,
   onRemove,
+  onRestart,
   onReveal,
   onOpenTitle,
   isEpisode = false,
   selection,
+  onRowClick,
 }) => {
   const isDeveloper = useIsDeveloper();
   const adult = useAdultMode();
@@ -162,6 +192,8 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
       className={`${isEpisode ? 'download-item-card' : 'download-group-card'}${
         selection?.selected ? ' is-selected' : ''
       }`}
+      onClickCapture={onRowClick}
+      onMouseDown={keepTextUnselected}
       style={
         !isEpisode
           ? {
@@ -226,7 +258,7 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <h4 style={{ fontSize: isEpisode ? '0.86rem' : '0.92rem', fontWeight: 600, color: '#fff', margin: 0 }}>
+            <h4 style={{ fontSize: isEpisode ? '0.86rem' : '0.92rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
               {onOpenTitle && (task.parentMediaUrl || task.mediaUrl) ? (
                 <button
                   className="download-title"
@@ -374,6 +406,9 @@ const SingleTaskRow: React.FC<SingleTaskRowProps> = ({
             onClick={() => onReveal(task.targetFilePath)}
           />
         )}
+        {task.state !== DownloadState.Missing && (
+          <Button iconOnly icon={RotateCcw} aria-label={restartLabel(task)} title={restartLabel(task)} onClick={() => onRestart(task.id)} />
+        )}
         <Button
           iconOnly
           icon={Trash2}
@@ -395,6 +430,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
   onPause,
   onResume,
   onRemove,
+  onRestart,
   onReveal,
   onOpenBinarySetup,
   onOpenTitle,
@@ -508,20 +544,10 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     }
   };
 
-  /**
-   * Every delete on this screen funnels through here.
-   *
-   * There are three affordances that remove something — a row, a batch header,
-   * and "Clear Completed" — and asking in each of them would be three chances
-   * for one to forget and silently destroy a file. The pending set is held here
-   * and the dialog is rendered once.
-   */
-  const [pendingDelete, setPendingDelete] = useState<{
-    ids: string[];
-    title: string;
-    hasFile: boolean;
-    activeCount: number;
-  } | null>(null);
+  /** The question on screen, if there is one, and the button it is asked at. */
+  const [asking, setAsking] = useState<{ anchor: HTMLElement; title: string; note?: string; choices: Choice[]; remember?: string } | null>(null);
+  const closeQuestion = useCallback(() => setAsking(null), []);
+  const { message: outcome, flash: flashOutcome } = useFlash<string>(6000);
   const [deletePreference, setDeletePreference] = useState<DeletePreference>('ask');
 
   useEffect(() => {
@@ -530,47 +556,96 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     });
   }, []);
 
-  const requestDelete = useCallback(
-    (ids: string[], title: string) => {
-      if (ids.length === 0) return;
-      // Only a finished download has a file worth warning about, so the prompt
-      // says which case this is rather than threatening something that is not there.
-      const hasFile = tasks.some((t) => ids.includes(t.id) && t.state === DownloadState.Completed);
-      const activeCount = tasks.filter((t) => ids.includes(t.id) && isTransferring(t)).length;
-
-      // A remembered choice answers for one row. A batch that would also
-      // cancel running transfers is asked about every time.
-      if (ids.length > 1 && activeCount > 0) {
-        setPendingDelete({ ids, title, hasFile, activeCount });
-        return;
-      }
-      if (deletePreference === 'list-only') {
-        ids.forEach((id) => onRemove(id, false));
-        return;
-      }
-      if (deletePreference === 'list-and-file') {
-        ids.forEach((id) => onRemove(id, true));
-        return;
-      }
-      setPendingDelete({ ids, title, hasFile, activeCount });
-    },
-    [deletePreference, onRemove, tasks]
-  );
-
-  const confirmDelete = useCallback(
-    (deleteFile: boolean, remember: boolean) => {
-      const pending = pendingDelete;
-      setPendingDelete(null);
-      if (!pending) return;
-      pending.ids.forEach((id) => onRemove(id, deleteFile));
+  /**
+   * Every delete on this screen funnels through here: a row, a season, a
+   * selection and "Clear completed". Asking in each would be four chances for
+   * one to forget and silently destroy a file.
+   *
+   * Taking a film off the list and erasing it are not degrees of one action, so
+   * it is asked. "Don't ask again" is off by default, and Settings → Downloads
+   * turns the question back on.
+   */
+  const requestDelete = (ids: string[], title: string) => {
+    const targets = tasks.filter((t) => ids.includes(t.id));
+    if (targets.length === 0) return;
+    const many = targets.length > 1;
+    const active = targets.filter(isTransferring).length;
+    const replacing = targets.some((t) => t.replaces);
+    const remove = (deleteFile: boolean, remember = false) => {
+      targets.forEach((t) => onRemove(t.id, deleteFile));
       if (remember) {
         const preference: DeletePreference = deleteFile ? 'list-and-file' : 'list-only';
         setDeletePreference(preference);
         void window.cloudstream?.setDeleteDownloadPreference(preference);
       }
-    },
-    [pendingDelete, onRemove]
-  );
+    };
+
+    // A remembered choice answers for one row. A batch that would also cancel
+    // running transfers is asked about every time.
+    if (deletePreference !== 'ask' && !(many && active > 0) && !replacing) {
+      remove(deletePreference === 'list-and-file');
+      return;
+    }
+    const files = targets.some((t) => isDone(t) || t.replaces);
+    setAsking({
+      anchor: pressedButton(),
+      title: many ? `Remove ${targets.length} downloads?` : `Remove ${title}?`,
+      note: active > 0 ? (active === targets.length ? 'This stops the download.' : `This stops ${active} of them.`) : undefined,
+      choices: [
+        replacing && !many
+          ? { label: 'Stop, and keep the file you had', icon: ListX, onChoose: () => remove(false) }
+          : { label: 'Remove from the list', detail: files ? 'Files stay on disk.' : undefined, icon: ListX, onChoose: (remember) => remove(false, remember) },
+        // Nothing has finished: what little there is goes either way.
+        ...(files
+          ? [{ label: many ? 'Remove and delete the files' : 'Remove and delete the file', detail: 'This cannot be undone.', icon: FileX, danger: true, onChoose: (remember: boolean) => remove(true, remember) }]
+          : []),
+      ],
+      remember: files && !replacing ? "Don't ask again" : undefined,
+    });
+  };
+
+  /** Download again, or start over: one answer for everything it was pressed for. */
+  const requestRestart = (ids: string[], title: string) => {
+    const targets = tasks.filter((t) => ids.includes(t.id));
+    if (targets.length === 0) return;
+    const many = targets.length > 1;
+    const restart = async (keepBoth: boolean) => {
+      const results = await Promise.all(targets.map((t) => onRestart(t.id, keepBoth && isDone(t))));
+      const refused = results.filter((result) => !result?.ok);
+      const started = targets.length - refused.length;
+      flashOutcome(
+        [started > 0 && many ? `Started ${downloadsWord(started)} again` : '', refused[0]?.message ?? (started === 0 ? 'Could not start it again' : ''), !many && started ? results[0]?.message : '']
+          .filter(Boolean)
+          .join('. ')
+      );
+    };
+
+    const done = targets.filter(isDone);
+    if (done.length > 0) {
+      const files = done.length > 1 ? 'files' : 'file';
+      setAsking({
+        anchor: pressedButton(),
+        title: many ? `Download ${targets.length} again?` : `Download ${title} again?`,
+        choices: [
+          { label: `Replace the ${files}`, detail: `The old ${files === 'file' ? 'one stays' : 'ones stay'} until the new ${files === 'file' ? 'one is' : 'ones are'} complete.`, icon: RotateCcw, onChoose: () => void restart(false) },
+          // The torrent engine keeps one copy of a torrent's files, and repairs it.
+          ...(done.every(isTorrent) ? [] : [{ label: 'Keep both', detail: 'The new file gets a number.', icon: CopyPlus, onChoose: () => void restart(true) }]),
+        ],
+      });
+      return;
+    }
+    const arrived = targets.reduce((sum, t) => sum + (t.bytesDownloaded || 0), 0);
+    if (arrived === 0) {
+      void restart(false);
+      return;
+    }
+    setAsking({
+      anchor: pressedButton(),
+      title: many ? `Start ${targets.length} downloads over?` : `Start ${title} over?`,
+      note: `The ${formatDownloadSize(arrived)} so far is thrown away.`,
+      choices: [{ label: 'Start over', icon: RotateCcw, onChoose: () => void restart(false) }],
+    });
+  };
 
   const handleClearCompleted = () => {
     requestDelete(
@@ -635,37 +710,6 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     return list;
   }, [tasks, activeFilter, searchQuery, sortMode]);
 
-  /*
-   * Bulk selection (PRD §116), scoped to the filter tab and find query on
-   * screen. Remove goes through `requestDelete`, so a batch gets the same
-   * "list only / list and file" choice as one row, plus a warning when it
-   * would cancel transfers that are still running.
-   */
-  const taskIds = useMemo(() => filteredTasks.map((t) => t.id), [filteredTasks]);
-  const selection = useListSelection(taskIds);
-  const selectedTasks = useMemo(
-    () => filteredTasks.filter((t) => selection.selected.has(t.id)),
-    [filteredTasks, selection.selected]
-  );
-  const { message: bulkStatus, flash: flashBulkStatus } = useFlash<string>(6000);
-  const downloadsWord = (count: number) => `${count} download${count === 1 ? '' : 's'}`;
-  const pauseSelected = () => {
-    const targets = selectedTasks.filter(isTransferring);
-    targets.forEach((t) => onPause(t.id));
-    flashBulkStatus(`Paused ${downloadsWord(targets.length)}`);
-  };
-  const resumeSelected = () => {
-    const targets = selectedTasks.filter(canResume);
-    targets.forEach((t) => onResume(t.id));
-    flashBulkStatus(`Resumed ${downloadsWord(targets.length)}`);
-  };
-  const removeSelected = () => {
-    requestDelete(
-      selectedTasks.map((t) => t.id),
-      downloadsWord(selectedTasks.length)
-    );
-  };
-
   // Group filtered tasks by series / session and sort groups
   const groups: TaskGroup[] = useMemo(() => {
     const map = new Map<string, TaskGroup>();
@@ -680,7 +724,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
       if (!group) {
         group = {
           key: groupKey,
-          title: task.title,
+          title: (isEpisode && task.parentTitle) || task.title,
           seasonNumber: task.seasonNumber,
           posterUrl: task.posterUrl,
           tasks: [],
@@ -724,6 +768,85 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
   }, [filteredTasks, sortMode]);
 
   /*
+   * Bulk selection (PRD §116), scoped to the filter tab and find query on
+   * screen, in the order on screen. Remove goes through `requestDelete`, so a
+   * batch gets the same choice as one row.
+   */
+  const [drawLimit, setDrawLimit] = useState(ROWS);
+  useEffect(() => setDrawLimit(ROWS), [activeFilter, searchQuery, sortMode]);
+  const drawn = drawnRows(groups, (key) => Boolean(collapsedGroups[key]), drawLimit);
+  const drawnEnd = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = drawnEnd.current;
+    if (drawn.all || !node) return;
+    const observer = new IntersectionObserver((seen) => seen.some((entry) => entry.isIntersecting) && setDrawLimit((n) => n + ROWS), { rootMargin: '1200px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [drawn.all, drawLimit]);
+
+  const taskIds = useMemo(() => groups.flatMap((g) => g.tasks.map((t) => t.id)), [groups]);
+  const selection = useListSelection(taskIds);
+  const selectedTasks = useMemo(
+    () => filteredTasks.filter((t) => selection.selected.has(t.id)),
+    [filteredTasks, selection.selected]
+  );
+  const pauseSelected = () => {
+    const targets = selectedTasks.filter(isTransferring);
+    targets.forEach((t) => onPause(t.id));
+    flashOutcome(`Paused ${downloadsWord(targets.length)}`);
+  };
+  const resumeSelected = (targets: DownloadTask[], done: string) => {
+    targets.forEach((t) => onResume(t.id));
+    flashOutcome(`${done} ${downloadsWord(targets.length)}`);
+  };
+  const selectedPaused = selectedTasks.filter((t) => t.state === DownloadState.Paused);
+  const selectedFailed = selectedTasks.filter((t) => canResume(t) && t.state !== DownloadState.Paused);
+
+  /**
+   * Ctrl+Click adds or takes away one row (or a season, on its header),
+   * Shift+Click everything from the last one. Once selecting, a plain click on
+   * a row does it too; its own buttons keep working.
+   */
+  const onRowClick = (event: React.MouseEvent, ids: string[], isHeader = false) => {
+    const onButton = (event.target as HTMLElement).closest('button, a');
+    const modified = event.ctrlKey || event.metaKey || event.shiftKey;
+    if (!modified && (!selection.active || onButton || isHeader)) return;
+    if ((event.target as HTMLElement).closest('.download-row-actions, .download-group__actions')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selection.enter();
+    if (event.shiftKey) selection.extendTo(isHeader ? ids[ids.length - 1] : ids[0]);
+    else selection.toggleMany(ids);
+  };
+
+  // Ctrl+A selects what is listed, Escape leaves selecting: only while nothing
+  // else wants the key (a text field, a dialog, a menu).
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {});
+  keys.current = (event) => {
+    const field = (event.target as HTMLElement).closest?.('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]');
+    if (field || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && taskIds.length > 0) {
+      event.preventDefault();
+      selection.enter();
+      selection.selectAll();
+    } else if (event.key === 'Escape' && selection.active) {
+      event.preventDefault();
+      selection.exit();
+    }
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const batchGroupKeys = groups.filter((g) => g.isBatch && g.tasks.length > 1).map((g) => g.key);
+  const allCollapsed = batchGroupKeys.length > 0 && batchGroupKeys.every((key) => collapsedGroups[key]);
+  const setAllGroups = (collapsed: boolean) =>
+    setCollapsedGroups(Object.fromEntries(batchGroupKeys.map((key) => [key, collapsed])));
+
+
+  /*
    * The same shape as History and Library: title and one muted status line,
    * then find, the one bulk action that applies now, and a menu for the rest.
    * The stats bar, a second search box down in the toolbar and four labelled
@@ -736,6 +859,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     counts.completed > 0 ? `${counts.completed} completed` : null,
     totalBytes > 0 ? `${formatDownloadSize(totalDownloaded)} of ${formatDownloadSize(totalBytes)}` : null,
   ].filter(Boolean);
+  const [tidying, setTidying] = useState(false);
   const moreActions = [
     ...(counts.failed > 0
       ? [{ label: `Retry failed (${counts.failed})`, icon: RotateCw, onSelect: handleRetryFailed }]
@@ -743,6 +867,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
     ...(counts.completed > 0
       ? [{ label: 'Clear completed from the list', icon: Trash2, onSelect: handleClearCompleted }]
       : []),
+    ...(counts.completed > 0 ? [{ label: 'Tidy folders…', icon: FolderTree, onSelect: () => setTidying(true) }] : []),
     ...(onReveal ? [{ label: 'Open downloads folder', icon: FolderOpen, onSelect: () => onReveal() }] : []),
     ...(filteredTasks.length > 0 && !selection.active
       ? [{ label: 'Select…', icon: CheckSquare, onSelect: selection.enter }]
@@ -751,6 +876,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      {tidying && <TidyDialog onClose={() => setTidying(false)} />}
       <div className="screen-head">
         <div className="screen-head__titles">
           <h2 className="screen-head__title">Downloads</h2>
@@ -828,6 +954,17 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               )
             )}
           </div>
+          {batchGroupKeys.length > 0 ? (
+            <Button
+              size="compact"
+              variant="ambient"
+              icon={allCollapsed ? ChevronsUpDown : ChevronsDownUp}
+              onClick={() => setAllGroups(!allCollapsed)}
+              title={allCollapsed ? 'Open every season and series' : 'Fold every season and series'}
+            >
+              {allCollapsed ? 'Expand all' : 'Collapse all'}
+            </Button>
+          ) : null}
           <Select
             size="compact"
             aria-label="Sort downloads"
@@ -843,7 +980,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
         </div>
       )}
 
-      {selection.active && (
+      {selection.active && selection.total > 0 && (
         <SelectionToolbar
           count={selection.count}
           total={selection.total}
@@ -852,22 +989,49 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
           onInvert={selection.invert}
           onSelectNone={selection.selectNone}
           onDone={selection.exit}
-          onRemove={removeSelected}
+          onRemove={() => requestDelete([...selection.selected], selectedTasks[0]?.title ?? '')}
           confirmRemove={false}
-          status={bulkStatus}
         >
           {selectedTasks.some(isTransferring) && (
             <Button size="compact" variant="ambient" icon={Pause} onClick={pauseSelected}>
               Pause
             </Button>
           )}
-          {selectedTasks.some(canResume) && (
-            <Button size="compact" variant="ambient" icon={Play} onClick={resumeSelected}>
+          {selectedPaused.length > 0 && (
+            <Button size="compact" variant="ambient" icon={Play} onClick={() => resumeSelected(selectedPaused, 'Resumed')}>
               Resume
+            </Button>
+          )}
+          {selectedFailed.length > 0 && (
+            <Button size="compact" variant="ambient" icon={RotateCw} onClick={() => resumeSelected(selectedFailed, 'Retried')}>
+              Retry failed
+            </Button>
+          )}
+          {selectedTasks.length > 0 && (
+            <Button
+              size="compact"
+              variant="ambient"
+              icon={RotateCcw}
+              onClick={() => requestRestart([...selection.selected], selectedTasks[0].title)}
+            >
+              {selectedTasks.some(isDone) ? 'Download again' : 'Start over'}
             </Button>
           )}
         </SelectionToolbar>
       )}
+
+      {outcome && (
+        <p className="download-outcome" role="status">
+          {outcome}
+        </p>
+      )}
+
+      {/* Bulk runs: finding sources for many episodes, before they reach the list. */}
+      <BatchPanel
+        hide={(batch) =>
+          !adult.allowed && isAdultMedia({ title: batch.title, apiName: batch.providerName }, adult.adultProviders)
+        }
+      />
 
       {/* Downloads List */}
       {tasks.length === 0 ? (
@@ -898,7 +1062,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
             color: 'var(--text-muted)',
           }}
         >
-          <p style={{ fontSize: '0.9rem', color: '#fff', marginBottom: '0.4rem' }}>
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-main)', marginBottom: '0.4rem' }}>
             {searchQuery
               ? `No downloads match "${searchQuery}" in this filter.`
               : activeFilter === 'downloading'
@@ -912,22 +1076,12 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               : 'No downloads found.'}
           </p>
           {(searchQuery || activeFilter !== 'all') && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                setSearchQuery('');
-                setActiveFilter('all');
-              }}
-              style={{ fontSize: '0.78rem', marginTop: '0.5rem' }}
-            >
-              Reset Filters
-            </button>
+            <Button onClick={() => { setSearchQuery(''); setActiveFilter('all'); }} style={{ fontSize: '0.78rem', marginTop: '0.5rem' }}>Reset Filters</Button>
           )}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {groups.map((group) => {
+          {groups.filter((group) => drawn.rows.has(group.key)).map((group) => {
             // Render Series/Season Collapsible Container
             if (group.isBatch && group.tasks.length > 1) {
               const isCollapsed = Boolean(collapsedGroups[group.key]);
@@ -980,6 +1134,8 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                   {/* Container Header Toggle */}
                   <div
                     className="download-group-header"
+                    onClickCapture={(event) => onRowClick(event, group.tasks.map((t) => t.id), true)}
+                    onMouseDown={keepTextUnselected}
                     onClick={() => toggleGroupCollapse(group.key)}
                   >
                     {selection.active && (
@@ -1002,15 +1158,8 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                           onOpenTitle(first);
                         }
                       }}
-                      style={{
-                        width: '48px',
-                        height: '68px',
-                        borderRadius: 'var(--radius-sm)',
-                        overflow: 'hidden',
-                        flexShrink: 0,
-                        backgroundColor: 'var(--bg-input)',
-                        cursor: onOpenTitle ? 'pointer' : 'default',
-                      }}
+                      className="download-group__poster"
+                      style={{ cursor: onOpenTitle ? 'pointer' : 'default' }}
                       title={onOpenTitle ? 'Open media details and episodes' : undefined}
                     >
                       {group.posterUrl ? (
@@ -1047,7 +1196,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                          <h4 style={{ fontSize: '0.98rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+                          <h4 style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
                             {onOpenTitle && group.tasks[0] && (group.tasks[0].parentMediaUrl || group.tasks[0].mediaUrl) ? (
                               <button
                                 className="download-title"
@@ -1064,7 +1213,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                             )}
                           </h4>
                           <span
-                            className="chip"
+                            className="download-group__count"
                             style={{
                               fontSize: '0.7rem',
                               padding: '0.15rem 0.5rem',
@@ -1136,26 +1285,32 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
 
                     {/* Group Action Buttons */}
                     <div
-                      style={{ display: 'flex', gap: '0.4rem' }}
+                      className="download-group__actions"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {isAnyDownloading && (
-                        <button
-                          type="button"
+                        <Button
+                          size="compact"
+                          variant="ambient"
+                          iconOnly
+                          icon={Pause}
+                          aria-label={`Pause all episodes of ${group.title}`}
+                          title="Pause all episodes"
                           onClick={() =>
                             group.tasks.forEach(
                               (t) => t.state === DownloadState.Downloading && onPause(t.id)
                             )
                           }
-                          className="btn btn-secondary btn-icon"
-                          title="Pause all episodes"
-                        >
-                          <Pause size={16} />
-                        </button>
+                        />
                       )}
                       {isResumableGroup && (
-                        <button
-                          type="button"
+                        <Button
+                          size="compact"
+                          variant="ambient"
+                          iconOnly
+                          icon={Play}
+                          aria-label={`Resume all episodes of ${group.title}`}
+                          title="Resume all episodes"
                           onClick={() =>
                             group.tasks.forEach(
                               (t) =>
@@ -1164,33 +1319,41 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                                 onResume(t.id)
                             )
                           }
-                          className="btn btn-secondary btn-icon"
-                          title="Resume all episodes"
-                        >
-                          <Play size={16} />
-                        </button>
+                        />
                       )}
-                      <button
-                        type="button"
+                      <Button
+                        size="compact"
+                        variant="ambient"
+                        iconOnly
+                        icon={RotateCcw}
+                        aria-label={`${completedCount > 0 ? 'Download again' : 'Start over'}: all episodes of ${group.title}`}
+                        title={completedCount > 0 ? 'Download all episodes again' : 'Start all episodes over'}
+                        onClick={() => requestRestart(group.tasks.map((t) => t.id), group.title)}
+                      />
+                      <Button
+                        size="compact"
+                        variant="ambient"
+                        iconOnly
+                        icon={Trash2}
+                        aria-label={`Remove all episodes of ${group.title}`}
+                        title="Remove all episodes"
                         onClick={() => requestDelete(group.tasks.map((t) => t.id), group.title)}
-                        className="btn btn-secondary btn-icon"
-                        title="Cancel and remove all episodes"
-                      >
-                        <Trash2 size={16} style={{ color: 'var(--status-error)' }} />
-                      </button>
+                      />
                     </div>
                   </div>
 
                   {/* Expandable Individual Episode Items */}
                   {!isCollapsed && (
                     <div className="download-group-body">
-                      {group.tasks.map((task) => (
+                      {group.tasks.slice(0, drawn.rows.get(group.key)).map((task) => (
                         <SingleTaskRow
                           key={task.id}
                           task={task}
                           onPause={onPause}
                           onResume={onResume}
-                          onRemove={(id) => requestDelete([id], group.title)}
+                          onRemove={(id) => requestDelete([id], task.title)}
+                          onRestart={(id) => requestRestart([id], task.title)}
+                          onRowClick={(event) => onRowClick(event, [task.id])}
                           onReveal={onReveal}
                           onPlayFile={onPlayFile}
                           onOpenTitle={onOpenTitle}
@@ -1215,7 +1378,9 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
                 task={group.tasks[0]}
                 onPause={onPause}
                 onResume={onResume}
-                onRemove={(id) => requestDelete([id], group.title)}
+                onRemove={(id) => requestDelete([id], group.tasks[0].title)}
+                onRestart={(id) => requestRestart([id], group.tasks[0].title)}
+                onRowClick={(event) => onRowClick(event, [group.tasks[0].id])}
                 onReveal={onReveal}
                 onPlayFile={onPlayFile}
                 onOpenTitle={onOpenTitle}
@@ -1230,19 +1395,11 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({
               />
             );
           })}
+          {!drawn.all && <div ref={drawnEnd} aria-hidden style={{ height: 1 }} />}
         </div>
       )}
 
-      {pendingDelete && (
-        <DeleteDownloadDialog
-          title={pendingDelete.title}
-          count={pendingDelete.ids.length}
-          hasFile={pendingDelete.hasFile}
-          activeCount={pendingDelete.activeCount}
-          onConfirm={confirmDelete}
-          onCancel={() => setPendingDelete(null)}
-        />
-      )}
+      {asking && <ActionChoice {...asking} onClose={closeQuestion} />}
     </div>
   );
 };

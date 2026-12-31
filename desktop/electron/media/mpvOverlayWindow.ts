@@ -38,13 +38,14 @@ export function attachMpvOverlay(owner: BrowserWindow, overlay: BrowserWindow) {
   // Fullscreen events can arrive before Windows removes the non-client frame.
   const schedule = () => { pending ??= setImmediate(align); };
   const close = () => overlay.destroy();
-  owner.on('move', schedule).on('resize', schedule).on('enter-full-screen', schedule).on('leave-full-screen', schedule);
+  owner.on('move', schedule).on('resize', schedule).on('enter-full-screen', schedule).on('leave-full-screen', schedule).on('focus', schedule);
   owner.on('close', close);
   owner.webContents.on('zoom-changed', schedule);
   overlay.on('closed', () => {
     clearImmediate(pending);
     owner.removeListener('move', schedule).removeListener('resize', schedule)
-      .removeListener('enter-full-screen', schedule).removeListener('leave-full-screen', schedule);
+      .removeListener('enter-full-screen', schedule).removeListener('leave-full-screen', schedule)
+      .removeListener('focus', schedule);
     owner.removeListener('close', close);
     if (!owner.isDestroyed()) owner.webContents.removeListener('zoom-changed', schedule);
   });

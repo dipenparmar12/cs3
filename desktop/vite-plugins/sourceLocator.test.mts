@@ -7,7 +7,7 @@
  * inspector answer "unknown source" — so both directions are pinned here.
  */
 import assert from 'node:assert/strict';
-import { annotateSource } from './sourceLocator.ts';
+import { annotateSource, describeSourceNode } from './sourceLocator.ts';
 
 const tests: Array<[string, () => void]> = [];
 const test = (name: string, fn: () => void) => tests.push([name, fn]);
@@ -65,6 +65,42 @@ test('no newlines are added inside the module, so line numbers stay exact', () =
 
 test('an element already carrying a stamp is not stamped twice', () => {
   assert.equal(annotateSource('const x = <div data-cs3-loc="kept" />;', FILE), null);
+});
+
+test('describeSourceNode returns exact JSX snippet, meaningful bindings, and enclosing map/if conditions', () => {
+  const code = [
+    'export function List({ items, ready }: { items: Array<{ id: string; title: string }>; ready: boolean }) {',
+    '  return (',
+    '    <div>',
+    '      {ready && items.map((item, idx) => (',
+    '        <div key={item.id} className="row">',
+    '          <span title={item.title}>{item.title}</span>',
+    '        </div>',
+    '      ))}',
+    '    </div>',
+    '  );',
+    '}',
+  ].join('\n');
+  const details = describeSourceNode(code, 'src/components/List.tsx', 6, 11);
+  assert.ok(details);
+  assert.equal(details.tag, 'span');
+  assert.equal(details.snippet, '<span title={item.title}>{item.title}</span>');
+  assert.deepEqual(details.bindings, [
+    { kind: 'prop', name: 'title', expression: 'item.title' },
+    { kind: 'expr', expression: 'item.title' },
+  ]);
+  assert.equal(details.conditions.length, 2);
+  assert.equal(details.conditions[0].type, 'if');
+  assert.equal(details.conditions[0].expression, 'ready');
+  assert.equal(details.conditions[1].type, 'map');
+  assert.equal(details.conditions[1].expression, 'items');
+  assert.equal(details.conditions[1].alias, 'item, idx');
+  assert.equal(details.conditions[1].loc, 'src/components/List.tsx:5:9');
+});
+
+test('describeSourceNode rejects non-src and node_modules paths', () => {
+  assert.equal(describeSourceNode('const x = <div />;', 'node_modules/pkg/index.tsx', 1, 11), null);
+  assert.equal(describeSourceNode('const x = <div />;', 'electron/main.tsx', 1, 11), null);
 });
 
 let failed = 0;

@@ -100,6 +100,14 @@ test('a series is not the film of the same name', () => {
   assert.equal(kind(film('Fargo', 1996), { name: 'Fargo', type: TvType.TvSeries }), 'mismatch');
 });
 
+test('a live channel is found on other channel lists, never among films', () => {
+  const info = { title: 'Info', type: TvType.Live };
+  assert.equal(judgeProviderHit(info, { name: 'Info (720p)', type: TvType.Live }).kind, 'match');
+  assert.equal(judgeProviderHit(info, { name: 'Info', type: TvType.Movie }).kind, 'mismatch');
+  assert.equal(judgeProviderHit(info, { name: 'Info', type: TvType.Anime }).kind, 'mismatch');
+  assert.equal(judgeProviderHit({ title: 'One', type: TvType.Movie }, { name: 'One', type: TvType.Live }).kind, 'mismatch');
+});
+
 test('another season page is refused, the right one kept', () => {
   assert.equal(kind(show('Mirzapur', 3), { name: 'Mirzapur Season 2 (2020) Hindi', type: TvType.TvSeries }), 'mismatch');
   assert.equal(kind(show('Mirzapur', 3), { name: 'Mirzapur Season 3 (2024) Hindi', type: TvType.TvSeries }), 'match');
@@ -134,6 +142,20 @@ test('anime under romaji is kept, not refused', () => {
 
 test('a hit with no name is kept', () => {
   assert.equal(kind(film('Dune', 2021), { name: '' }), 'unknown');
+});
+
+test('a common name with no year is a weak match; a year, or a longer name, makes it sure', () => {
+  const weak = (wanted: WantedWork, hit: Hit) => {
+    const verdict = judgeProviderHit(wanted, hit);
+    return verdict.kind === 'match' ? Boolean(verdict.weak) : verdict.kind;
+  };
+  assert.equal(weak(film('Steps', 2026), { name: 'Steps' }), true);
+  assert.equal(weak(film('Steps', 2026), { name: 'Steps (2026)' }), false);
+  assert.equal(weak(film('The Little Prince', 2015), { name: 'The Little Prince' }), false);
+  assert.equal(weak(film('The Little Prince', 2015), { name: 'The Little Prince', type: TvType.Anime }), true);
+  assert.equal(weak(film('Steps', 2026), { name: 'Steps', imdbId: 'tt1' }), true);
+  assert.equal(weak({ ...film('Steps', 2026), imdbId: 'tt1' }, { name: 'Steps', imdbId: 'tt1' }), false);
+  assert.equal(weak(film('Steps'), { name: 'Steps' }), false, 'nothing to compare with is no evidence against');
 });
 
 // --- runner ----------------------------------------------------------------

@@ -4,6 +4,7 @@ import type { XMLParser } from 'fast-xml-parser';
 
 import type { IndexerConfig, IndexerQuery, TorrentResult } from '../../../src/types/torrent';
 import { parseReleaseName } from '../releaseParser.ts';
+import { judgeQuality, qualityFields } from '../../../src/utils/sourceQuality.ts';
 
 /**
  * Everything an adapter must produce. Normalisation to `TorrentResult`
@@ -274,6 +275,7 @@ export function finaliseResult(
    * identical sources sort differently depending on which lane found them.
    */
   if (raw.directUrl) {
+    const quality = judgeQuality({ name: raw.title, fileName: raw.expectedFileName, url: raw.directUrl });
     return {
       infoHash: directSourceIdentity(raw.directUrl, raw.directHeaders),
       title: raw.title,
@@ -293,7 +295,11 @@ export function finaliseResult(
       // Never `fileIndex`: it names a file *inside* a torrent, and a direct
       // link has no archive to index into.
       expectedFileName: raw.expectedFileName,
-      parsed: parseReleaseName(raw.expectedFileName || raw.title),
+      parsed: {
+        ...parseReleaseName(raw.expectedFileName || raw.title),
+        resolution: quality.resolution as TorrentResult['parsed']['resolution'],
+      },
+      ...qualityFields(quality),
       score: 0,
       scoreReasons: [],
     };

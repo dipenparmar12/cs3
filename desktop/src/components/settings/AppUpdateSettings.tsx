@@ -19,7 +19,8 @@ function describeResult(state: NonNullable<ReturnType<typeof useAppUpdate>>): st
   return `Could not check: ${result.message}${when}`;
 }
 
-export const AppUpdateSettings: React.FC = () => {
+/** `brief` is the version line alone, for the end of All settings. */
+export const AppUpdateSettings: React.FC<{ brief?: boolean }> = ({ brief = false }) => {
   const state = useAppUpdate();
   if (!state) return null;
   const download = state.download?.version === state.available?.version ? state.download : undefined;
@@ -37,19 +38,28 @@ export const AppUpdateSettings: React.FC = () => {
             {ready ? (state.restartSupported ? 'Restart to update' : 'Open update') : 'Download ' + state.available.version}
           </Button>
         )}
-        <Button
-          size="compact"
-          icon={RefreshCw}
-          loading={state.checking}
-          disabled={!state.enabled}
-          onClick={() => void window.cloudstream?.checkAppUpdate?.()}
-        >
-          Check for updates
-        </Button>
+        {state.enabled && (
+          <Button
+            size="compact"
+            icon={RefreshCw}
+            loading={state.checking}
+            onClick={() => void window.cloudstream?.checkAppUpdate?.()}
+          >
+            Check for updates
+          </Button>
+        )}
       </SettingRow>
 
+      {!brief && <UpdateChoices state={state} />}
+    </>
+  );
+};
+
+const UpdateChoices: React.FC<{ state: NonNullable<ReturnType<typeof useAppUpdate>> }> = ({ state }) => (
+    <>
       <SettingRow
         label="Update channel"
+        onReset={state.channel !== 'stable' && (() => void window.cloudstream?.setAppUpdateSettings?.({ channel: 'stable' }))}
         description="Stable is the tested version. Beta gets fixes early but can be rough."
         hint="Stable is tested releases. Beta is builds of the next release, for trying fixes early; it can be rough. Switching back to Stable never installs an older version: it waits for the next stable one."
         keywords="beta stable preview channel"
@@ -70,6 +80,7 @@ export const AppUpdateSettings: React.FC = () => {
 
       <SettingRow
         label="Check for updates automatically"
+        onReset={!state.autoCheck && (() => void window.cloudstream?.setAppUpdateSettings?.({ autoCheck: true }))}
         description="Check GitHub releases after each launch and daily while the app stays open."
       >
         <Switch
@@ -79,10 +90,10 @@ export const AppUpdateSettings: React.FC = () => {
         />
       </SettingRow>
 
-      <SettingRow label="Download updates automatically"
-        description="Download and verify new versions in the background. On installed Windows copies, choose when to restart to apply the update.">
-        <Switch label="Download updates automatically" checked={state.autoCheck && state.autoDownload}
-          disabled={!state.autoCheck}
+      <SettingRow label="Download updates automatically" onReset={!state.autoDownload && (() => void window.cloudstream?.setAppUpdateSettings?.({ autoDownload: true }))}
+        description="Downloads and checks new versions in the background."
+        unavailable={!state.autoCheck && 'Needs “Check for updates automatically”.'}>
+        <Switch label="Download updates automatically" checked={state.autoDownload}
           onChange={(autoDownload) => void window.cloudstream?.setAppUpdateSettings?.({ autoDownload })} />
       </SettingRow>
 
@@ -94,5 +105,4 @@ export const AppUpdateSettings: React.FC = () => {
         </SettingRow>
       )}
     </>
-  );
-};
+);

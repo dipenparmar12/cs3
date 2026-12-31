@@ -43,7 +43,7 @@ plugin gained `isCrossPlatform`: set it, and `make` emits a plain JVM **`.jar`**
 `.cs3`, `ensureJarCompatibility` runs **`jdeps --print-module-deps`** over it and *fails the
 build* if the output contains `android.`, and `writeCacheEntry` puts `jarUrl`, `jarHash` and
 `jarFileSize` into the plugin entry. **The published `plugins.json` already carries those three
-fields and `pluginManager` ignores all of them.**
+fields and `pluginManager` ignores all of them.** _Status 2026-12-17: superseded. `pluginManager.ts` (≈lines 148–153, 1707, 1753) now reads `jarUrl`, `jarHash` and `jarFileSize`, and `extensionUpdater.ts` (≈lines 45–47, 240) compares `jarHash` on update. `ensureJarCompatibility` and `writeCacheEntry` are upstream Gradle-plugin functions, not code in this repository._
 
 That artifact needs no translation. For an archive that opts in, `DexTranslator`,
 `KotlinNameRepair`, the hash-keyed translation cache, the concurrent-translation nonce and the

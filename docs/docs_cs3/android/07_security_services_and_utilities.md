@@ -1,5 +1,7 @@
 # 07. Security, Network Services & Utility Architecture
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 10 file name(s) here that no longer exist in the code, e.g. `InAppUpdater.kt`, `PackageInstaller.kt`, `services/PackageInstallerService.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Network Stack & HTTP Layer
 
 CloudStream's networking pipeline is optimized for privacy, anti-censorship, and resilient web scraping.

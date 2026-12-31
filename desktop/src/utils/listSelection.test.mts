@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupState, invertIn, selectAllIn, toggleGroup, visibleSelection } from './listSelection.ts';
+import { groupState, invertIn, selectAllIn, selectRange, toggleGroup, visibleSelection } from './listSelection.ts';
 
 const ids = (set: ReadonlySet<string>) => [...set].sort();
 
@@ -27,4 +27,14 @@ test('a group toggles as one: on unless every member already was', () => {
   assert.equal(groupState(new Set(['e1']), ['e1', 'e2']), 'some');
   assert.equal(groupState(new Set(['e1', 'e2']), ['e1', 'e2']), 'all');
   assert.equal(groupState(new Set(), ['e1']), 'none');
+});
+
+test('Shift+Click takes the rows between, up or down, and keeps what was selected', () => {
+  const scope = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(ids(selectRange(new Set(['b']), scope, 'b', 'd')), ['b', 'c', 'd']);
+  assert.deepEqual(ids(selectRange(new Set(['e']), scope, 'c', 'a')), ['a', 'b', 'c', 'e']);
+  // Nothing pressed yet, or a row that has gone since: only the one pressed.
+  assert.deepEqual(ids(selectRange(new Set(), scope, null, 'c')), ['c']);
+  assert.deepEqual(ids(selectRange(new Set(), scope, 'gone', 'c')), ['c']);
+  assert.deepEqual(ids(selectRange(new Set(['a']), scope, 'a', 'gone')), ['a']);
 });

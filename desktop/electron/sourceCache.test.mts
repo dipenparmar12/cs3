@@ -115,26 +115,37 @@ test('404 and 410 are definitive; 403, timeouts and 5xx are not', () => {
   assert.equal(isDefinitiveFailure(undefined, 'The file was deleted'), true);
 });
 
-test('a definitive failure drops the source immediately', () => {
+test('a definitive failure removes a torrent but only retires a provider link', () => {
   const cache = makeCache();
   cache.write(MEDIA, [magnet('keep'), providerLink('gone')]);
 
-  const removed = cache.recordFailure(MEDIA, 'gone', { status: 404 });
-  assert.equal(removed, true);
-  assert.deepEqual(cache.peek(MEDIA).fresh.map((s) => s.infoHash), ['keep']);
+  // The address is dead; the provider and the release are not, and a refresh of
+  // that provider is what brings it back. Deleting the row lost both.
+  assert.equal(cache.recordFailure(MEDIA, 'gone', { status: 404 }), false);
+  const read = cache.peek(MEDIA);
+  assert.deepEqual(read.fresh.map((s) => s.infoHash), ['keep']);
+  assert.deepEqual(read.expired.map((s) => s.infoHash), ['gone']);
+  assert.equal(read.lifecycle?.gone, 'failed');
+
+  assert.equal(cache.recordFailure(MEDIA, 'keep', { status: 404 }), true);
+  assert.deepEqual(cache.peek(MEDIA).fresh.map((s) => s.infoHash), []);
 });
 
-test('an ambiguous failure needs to repeat before it counts', () => {
+test('an ambiguous failure needs to repeat before a link counts as failed', () => {
   const cache = makeCache();
   cache.write(MEDIA, [providerLink('flaky')]);
 
-  // The whole point: one bad minute must not empty the cache.
-  assert.equal(cache.recordFailure(MEDIA, 'flaky', { status: 503 }), false);
-  assert.equal(cache.recordFailure(MEDIA, 'flaky', { reason: 'timeout' }), false);
-  assert.equal(cache.peek(MEDIA).hit, true);
+  // The whole point: one bad minute must not retire the link.
+  cache.recordFailure(MEDIA, 'flaky', { status: 503 });
+  assert.equal(cache.peek(MEDIA).lifecycle?.flaky, 'discovered');
+  cache.recordFailure(MEDIA, 'flaky', { reason: 'timeout' });
+  assert.equal(cache.peek(MEDIA).fresh.length, 1);
 
-  assert.equal(cache.recordFailure(MEDIA, 'flaky', { status: 503 }), true);
-  assert.equal(cache.peek(MEDIA).hit, false);
+  cache.recordFailure(MEDIA, 'flaky', { status: 503 });
+  const read = cache.peek(MEDIA);
+  assert.equal(read.fresh.length, 0, 'three strikes: no longer offered as playable');
+  assert.equal(read.expired.length, 1, 'but the row, and so its provider, is kept');
+  assert.equal(read.lifecycle?.flaky, 'failed');
 });
 
 test('a source that plays has its failures forgiven', () => {
@@ -151,9 +162,9 @@ test('a source that plays has its failures forgiven', () => {
   assert.equal(cache.peek(MEDIA).hit, true);
 });
 
-test('removing the last source removes the entry, not an empty shell', () => {
+test('removing the last torrent removes the entry, not an empty shell', () => {
   const cache = makeCache();
-  cache.write(MEDIA, [providerLink('only')]);
+  cache.write(MEDIA, [magnet('only')]);
   cache.recordFailure(MEDIA, 'only', { status: 410 });
 
   // An entry that reports `hit: true` with nothing in it is worse than a miss:
@@ -168,10 +179,9 @@ test('failures are recorded against one episode, not the whole series', () => {
 
   cache.recordFailure(MEDIA, 'shared', { status: 404 }, 1, 1);
 
-  assert.equal(cache.peek(MEDIA, 1, 1).hit, false);
-  // Episode 2's link happens to share an identity but is a different entry;
-  // dropping both would re-search a whole season because one episode 404'd.
-  assert.equal(cache.peek(MEDIA, 1, 2).hit, true);
+  assert.equal(cache.peek(MEDIA, 1, 1).lifecycle?.shared, 'failed');
+  // Episode 2's link happens to share an identity but is a different entry.
+  assert.equal(cache.peek(MEDIA, 1, 2).lifecycle?.shared, 'discovered');
 });
 
 test('recording against an unknown entry is a no-op, not a crash', () => {
@@ -258,6 +268,209 @@ test('writing new sources for a key merges still-fresh cached sources instead of
     read.fresh.map((s) => s.infoHash),
     ['p2', 'tor1', 'p1'],
   );
+});
+
+// --- persistence across a restart and across provider refreshes ------------
+
+/** A direct link from one provider, named the way a provider names a release. */
+function row(provider: string, release: string, n: number, signature = 'a'): TorrentResult {
+  const url = `https://${provider.toLowerCase().replace(/\W/g, '')}.cdn/${release}.m3u8?sig=${signature}${n}`;
+  return {
+    infoHash: `ext-${provider}-${release}-${signature}${n}`,
+    magnet: '',
+    directUrl: url,
+    title: `${release} ${n}`,
+    sizeBytes: 0,
+    seeders: 1,
+    leechers: 0,
+    indexerId: 'extension',
+    indexerName: provider,
+    providerName: provider,
+    parsed: { resolution: 1080 },
+  } as unknown as TorrentResult;
+}
+
+const batch = (provider: string, count: number, signature = 'a') =>
+  Array.from({ length: count }, (_, i) => row(provider, 'Odyssey', i, signature));
+
+/** Runs `fn` with the clock moved forward, restoring it afterwards. */
+function later<T>(ms: number, fn: () => T): T {
+  const real = Date.now;
+  Date.now = () => real() + ms;
+  try {
+    return fn();
+  } finally {
+    Date.now = real;
+  }
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const providers = { '4K HD Hub': 10, Netflix: 5, 'Provider C': 8, 'Provider D': 4, 'Provider E': 6 };
+
+function discoverEverything(cache: SourceCache) {
+  for (const [name, count] of Object.entries(providers)) cache.write(MEDIA, batch(name, count));
+}
+
+test('every source found across five providers is still there after a restart', () => {
+  const store = stubDatastore();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const first = new SourceCache(store as any);
+  discoverEverything(first);
+  assert.equal(first.peek(MEDIA).fresh.length, 33);
+
+  // A new instance over the same stored text is what a restart is.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const restarted = new SourceCache(store as any);
+  assert.equal(restarted.peek(MEDIA).fresh.length, 33);
+});
+
+test('links that expire are kept as expired rows, not forgotten, and the next write does not erase them', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+
+  later(2 * HOUR, () => {
+    // Two hours on, every link without a stated deadline is past its default
+    // lifetime. One provider is asked again and answers with a few rows.
+    cache.write(MEDIA, batch('Provider E', 2, 'b'));
+    const read = cache.peek(MEDIA);
+    assert.equal(read.fresh.length, 2);
+    // Two of Provider E's six were re-signed; every other row is still held.
+    assert.equal(read.fresh.length + read.expired.length, 33);
+  });
+});
+
+test('an authoritative refresh replaces only its own provider, and its row count may shrink', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+
+  later(2 * HOUR, () => {
+    const hub = (s: TorrentResult) => s.providerName === '4K HD Hub';
+    cache.write(MEDIA, batch('4K HD Hub', 8, 'b'), undefined, undefined, hub);
+    const all = [...cache.peek(MEDIA).fresh, ...cache.peek(MEDIA).expired];
+    const count = (name: string) => all.filter((s) => s.providerName === name).length;
+    assert.equal(count('4K HD Hub'), 8, '10 became the 8 the provider now lists');
+    assert.equal(count('Netflix'), 5);
+    assert.equal(count('Provider C'), 8);
+    assert.equal(count('Provider D'), 4);
+    assert.equal(count('Provider E'), 6);
+    assert.equal(all.length, 31);
+  });
+});
+
+test('a refresh that returns nothing, or fails, does not erase the provider it asked', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+  const hub = (s: TorrentResult) => s.providerName === '4K HD Hub';
+
+  // An empty answer: no rows to say the provider dropped anything.
+  cache.write(MEDIA, [], undefined, undefined, hub);
+  assert.equal(cache.peek(MEDIA).fresh.length, 33);
+
+  // Only the viewer's explicit clear passes `force`.
+  cache.write(MEDIA, [], undefined, undefined, hub, { force: true });
+  assert.equal(cache.peek(MEDIA).fresh.length, 23);
+});
+
+test('a re-signed link replaces its row and inherits what the old one proved', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+  const played = row('4K HD Hub', 'Odyssey', 3);
+  cache.recordSuccess(MEDIA, played.infoHash);
+  assert.equal(cache.peek(MEDIA).lastPlayed?.provider, '4K HD Hub');
+
+  later(3 * HOUR, () => {
+    // Same release, new signature: a different synthetic hash.
+    cache.write(MEDIA, batch('4K HD Hub', 10, 'b'));
+    const read = cache.peek(MEDIA);
+    const fresh = read.fresh.find((s) => s.providerName === '4K HD Hub' && s.title === 'Odyssey 3');
+    assert.ok(fresh, 'the refreshed row is there');
+    assert.equal(read.lifecycle?.[fresh.infoHash], 'previously-played');
+    assert.equal(read.lastPlayed?.hash, fresh.infoHash, 'a reopen restores the release, now with a live link');
+    const hub = [...read.fresh, ...read.expired].filter((s) => s.providerName === '4K HD Hub');
+    assert.equal(hub.length, 10, 'no duplicate of the superseded link');
+  });
+});
+
+test('an expired row reports as expired with its provider, and is not offered as playable', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+  later(2 * HOUR, () => {
+    const read = cache.peek(MEDIA);
+    assert.equal(read.fresh.length, 0);
+    assert.equal(read.expired.length, 33);
+    assert.equal(new Set(read.expired.map((s) => s.providerName)).size, 5);
+    assert.equal(Object.values(read.lifecycle ?? {}).every((state) => state === 'expired'), true);
+  });
+});
+
+test('an entry opened within a month is still there; a long-unused one lapses', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+  later(20 * DAY, () => assert.equal(cache.peek(MEDIA).hit, true));
+  later(40 * DAY, () => assert.equal(cache.peek(MEDIA).hit, false));
+});
+
+test('expired rows nobody has seen for a month age out, but played ones stay', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+  const played = row('Netflix', 'Odyssey', 1);
+  cache.recordSuccess(MEDIA, played.infoHash);
+
+  later(25 * DAY, () => cache.write(MEDIA, batch('Provider E', 6, 'b')));
+  later(26 * DAY, () => cache.read(MEDIA));
+  later(60 * DAY, () => {
+    // The entry itself would lapse unused, so keep using it.
+  });
+  // Use the entry every few weeks; rows only Provider E re-confirmed survive.
+  later(31 * DAY, () => {
+    cache.write(MEDIA, batch('Provider E', 6, 'c'));
+    const read = cache.peek(MEDIA);
+    const all = [...read.fresh, ...read.expired];
+    assert.ok(all.some((s) => s.infoHash === played.infoHash), 'the played row is kept');
+    assert.equal(all.filter((s) => s.providerName === 'Provider D').length, 0, 'unseen for over a month, never played');
+  });
+});
+
+test('a row the cache reported as stale, written back, does not come back to life', () => {
+  const cache = makeCache();
+  discoverEverything(cache);
+  later(2 * HOUR, () => {
+    const stale = cache.peek(MEDIA).expired.slice(0, 3).map((s) => ({ ...s, lifecycle: 'expired' as const }));
+    // Something hands the picker's stale rows back to the cache as if found.
+    cache.write(MEDIA, stale);
+    const read = cache.peek(MEDIA);
+    assert.equal(read.fresh.length, 0, 'still expired, not given a fresh deadline');
+    assert.equal(read.expired.length, 33);
+    // A live row that happens to carry a lifecycle is stored without it.
+    cache.write(MEDIA, [{ ...row('Netflix', 'Odyssey', 9, 'z'), lifecycle: 'previously-played' }]);
+    const stored = cache.peek(MEDIA).fresh.find((s) => s.infoHash.endsWith('z9'));
+    assert.ok(stored);
+    assert.equal(stored.lifecycle, undefined);
+  });
+});
+
+test('Incognito: what a session finds is used, then gone after a restart', () => {
+  const store = stubDatastore();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cache = new SourceCache(store as any);
+  cache.write(MEDIA, batch('Netflix', 2));
+  const before = store.getString('source_cache_v1', '');
+
+  cache.setVolatileMode(true);
+  cache.write(MEDIA, batch('4K HD Hub', 4));
+  cache.recordSuccess(MEDIA, row('4K HD Hub', 'Odyssey', 0).infoHash);
+  // Within the session the new rows and the play are there.
+  assert.equal(cache.peek(MEDIA).fresh.length, 6);
+  assert.equal(cache.peek(MEDIA).lastPlayed?.provider, '4K HD Hub');
+  assert.equal(store.getString('source_cache_v1', ''), before, 'nothing reached the datastore');
+
+  // A restart is a new instance over the stored text.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const restarted = new SourceCache(store as any);
+  const read = restarted.peek(MEDIA);
+  assert.equal(read.fresh.length, 2);
+  assert.equal(read.lastPlayed, undefined, 'an Incognito play does not steer the next reopen');
 });
 
 // --- runner ----------------------------------------------------------------

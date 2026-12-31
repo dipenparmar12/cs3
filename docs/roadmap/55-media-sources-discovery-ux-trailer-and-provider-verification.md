@@ -2,6 +2,8 @@
 
 # PRD-55: Media Sources, Discovery, Navigation, Search UX, Trailer Playback, and Provider Verification Improvements
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 17 file name(s) here that no longer exist in the code, e.g. `electron/metadata/recommendations.ts`, `DiscoverView.tsx`, `SearchBar.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status:** Proposed  
 **Scope:** Windows desktop application (`desktop`), Sidecar JVM Runtime, IPC Subsystems, UI/UX Components  
 **Priority:** High  

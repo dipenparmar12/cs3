@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { Button } from './ui';
+import { rendererFailure } from '../utils/rendererFailure';
 
 interface Props {
   children: ReactNode;
@@ -25,7 +27,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error('Unhandled UI Error caught by ErrorBoundary:', error, errorInfo);
-    void window.cloudstream?.reportRendererError('react_boundary', error.stack?.slice(0, 12_000)).catch(() => undefined);
+    const { stack, errorName } = rendererFailure(error);
+    void window.cloudstream?.reportRendererError('react_boundary', stack, errorName).catch(() => undefined);
     this.setState({ errorInfo });
   }
 
@@ -41,10 +44,10 @@ export class ErrorBoundary extends Component<Props, State> {
             padding: '2rem',
             margin: '2rem auto',
             maxWidth: '600px',
-            background: 'var(--bg-card, #1e293b)',
-            border: '1px solid var(--status-error, #ef4444)',
-            borderRadius: 'var(--radius-md, 12px)',
-            color: '#fff',
+            background: 'var(--bg-card)',
+            border: '1px solid var(--status-error)',
+            borderRadius: 'var(--radius-md)',
+            color: 'var(--text-main)',
             display: 'flex',
             flexDirection: 'column',
             gap: '1rem',
@@ -64,12 +67,12 @@ export class ErrorBoundary extends Component<Props, State> {
           {this.state.error && (
             <div
               style={{
-                background: 'rgba(0, 0, 0, 0.4)',
+                background: 'var(--surface-sunken)',
                 padding: '0.75rem 1rem',
                 borderRadius: '8px',
                 fontFamily: 'monospace',
                 fontSize: '0.78rem',
-                color: '#f87171',
+                color: 'var(--status-error)',
                 overflowX: 'auto',
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
@@ -80,13 +83,7 @@ export class ErrorBoundary extends Component<Props, State> {
           )}
 
           <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
-            <button
-              onClick={this.handleReset}
-              className="btn btn-primary"
-            >
-              <RefreshCw size={16} />
-              <span>Try Again</span>
-            </button>
+            <Button variant="prominent" icon={RefreshCw} onClick={this.handleReset} ><span>Try Again</span></Button>
             <button
               onClick={() => {
                 if (window.cloudstream?.reloadApp) {

@@ -1,5 +1,7 @@
 # CloudStream 3 Desktop — End-to-End Application Audit Requirements
 
+> **Status 2026-12-17 (Dated audit record).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `dist-electron/preload.cjs`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 - **Date:** 2026-12-06
 - **Tracking Issue:** https://github.com/dipenparmar12/cs3/issues/33 (reconciled with #31, #28, #29, #30, #32)
 - **Scope:** Full-application technical, reliability, security, performance, and user experience audit (Electron main process, React 19 renderer, TypeScript, JVM Java 21 sidecar, DEX translation, media/mpv/FFmpeg pipeline, torrents, downloads, extensions, UI/UX, packaging).

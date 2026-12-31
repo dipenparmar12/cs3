@@ -108,12 +108,12 @@ export const StoragePanel: React.FC = () => {
     <>
       <SettingRow
         label="Space used"
-        description={
+        description="Copies the app can fetch again. Your library, downloads and settings are not touched."
+        note={
           free.bytes > 0
-            ? `${formatBytes(free.bytes)} of copies the app can fetch again. Your library, downloads and settings are not touched.`
-            : 'Nothing to clear right now. The app tidies its own copies as it goes.'
+            ? `${formatBytes(free.bytes)} can be freed · Cache ${formatBytes(cacheTotal, 'empty')} · Temporary files ${formatBytes(report.tempBytes, 'none')}`
+            : `Nothing to clear right now · Cache ${formatBytes(cacheTotal, 'empty')} · Temporary files ${formatBytes(report.tempBytes, 'none')}`
         }
-        note={`Cache ${formatBytes(cacheTotal, 'empty')} · Temporary files ${formatBytes(report.tempBytes, 'none')}`}
         keywords="storage disk space free up clear cache gb"
       >
         <ConfirmButton
@@ -125,23 +125,6 @@ export const StoragePanel: React.FC = () => {
         >
           Free up space…
         </ConfirmButton>
-      </SettingRow>
-
-      <SettingRow
-        label="Downloads folder"
-        description="Films and episodes you downloaded. Never cleaned automatically."
-        note={developer ? <code className="storage-path">{report.locations.downloads}</code> : undefined}
-        keywords="downloads folder location open"
-      >
-        <Button
-          size="compact"
-          variant="ambient"
-          icon={FolderOpen}
-          title={report.locations.downloads}
-          onClick={() => void window.cloudstream?.openStorageLocation?.('downloads')}
-        >
-          Open
-        </Button>
       </SettingRow>
 
       {LOCATIONS.map(({ id, label, description, hint }) => (

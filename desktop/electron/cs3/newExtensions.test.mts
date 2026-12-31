@@ -15,6 +15,7 @@ test('a plugin published after the repository was seen is installed', () => {
     usedRepositories: new Set([REPO]),
     known: { [REPO]: ['A', 'B'] },
     adultAllowed: false,
+    exclusionOf: () => null,
   });
   assert.deepEqual(plan.install.map((i) => i.plugin.internalName), ['C']);
   assert.deepEqual(plan.known[REPO], ['A', 'B', 'C']);
@@ -27,6 +28,7 @@ test('the first look at a repository installs nothing, it only remembers', () =>
     usedRepositories: new Set([REPO]),
     known: {},
     adultAllowed: false,
+    exclusionOf: () => null,
   });
   assert.equal(plan.install.length, 0);
   assert.deepEqual(plan.known[REPO], ['A', 'B']);
@@ -39,6 +41,7 @@ test('an extension the viewer uninstalled does not come back', () => {
     usedRepositories: new Set([REPO]),
     known: { [REPO]: ['A', 'B'] },
     adultAllowed: false,
+    exclusionOf: () => null,
   });
   assert.equal(plan.install.length, 0);
 });
@@ -50,6 +53,7 @@ test('a repository nothing was installed from is not installed from', () => {
     usedRepositories: new Set(),
     known: { [REPO]: ['A'] },
     adultAllowed: false,
+    exclusionOf: () => null,
   });
   assert.equal(plan.install.length, 0);
 });
@@ -66,6 +70,7 @@ test('down and adult-only plugins are left out, with the reason', () => {
     usedRepositories: new Set([REPO]),
     known: { [REPO]: ['A'] },
     adultAllowed: false,
+    exclusionOf: () => null,
   });
   assert.deepEqual(plan.install.map((i) => i.plugin.internalName), ['Mixed']);
   assert.deepEqual(plan.skipped.map((s) => s.internalName).sort(), ['Adult', 'Down']);
@@ -82,6 +87,7 @@ test('the same new plugin listed by two repositories is queued once', () => {
     usedRepositories: new Set([REPO, OTHER]),
     known: { [REPO]: ['A'], [OTHER]: ['X'] },
     adultAllowed: true,
+    exclusionOf: () => null,
   });
   assert.equal(plan.install.length, 1);
 });

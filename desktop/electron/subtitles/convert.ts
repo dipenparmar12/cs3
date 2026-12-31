@@ -222,17 +222,115 @@ export function assToVtt(ass: string): string {
 }
 
 /**
+ * Converts TTML / DFXP / IMSC1 / SMPTE-TT XML subtitles to WebVTT.
+ *
+ * Handles clock times (`00:01:02.345`, `00:01:02,345`, SMPTE frames `00:01:02:12`)
+ * and offset times (`12.5s`, `12500ms`, `2m`, `1h`, and ticks `125000000t` using
+ * `ttp:tickRate` when declared), plus `dur` when `end` is omitted.
+ */
+function formatVttSeconds(totalSeconds: number): string {
+  const clamped = Math.max(0, totalSeconds);
+  const totalMs = Math.round(clamped * 1000);
+  const ms = totalMs % 1000;
+  const totalSec = Math.floor(totalMs / 1000);
+  const sec = totalSec % 60;
+  const totalMin = Math.floor(totalSec / 60);
+  const min = totalMin % 60;
+  const hours = Math.floor(totalMin / 60);
+  return `${String(hours).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+}
+
+function parseTtmlTime(value: string, tickRate: number, frameRate: number): number | null {
+  const trimmed = value.trim();
+  const clock = /^(\d+):(\d{2}):(\d{2})(?:[.,](\d+)|:(\d+))?$/.exec(trimmed);
+  if (clock) {
+    const base = Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+    if (clock[4] !== undefined) {
+      return base + Number(`0.${clock[4]}`);
+    }
+    if (clock[5] !== undefined) {
+      return base + Number(clock[5]) / (frameRate > 0 ? frameRate : 24);
+    }
+    return base;
+  }
+  const offset = /^(\d+(?:\.\d+)?)(h|m|s|ms|f|t)$/i.exec(trimmed);
+  if (!offset) return null;
+  const amount = Number(offset[1]);
+  switch (offset[2].toLowerCase()) {
+    case 'h': return amount * 3600;
+    case 'm': return amount * 60;
+    case 's': return amount;
+    case 'ms': return amount / 1000;
+    case 'f': return amount / (frameRate > 0 ? frameRate : 24);
+    case 't': return amount / (tickRate > 0 ? tickRate : 10_000_000);
+    default: return null;
+  }
+}
+
+function decodeXmlText(raw: string): string {
+  return raw
+    .replace(/<(?:[\w-]+:)?br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, '&')
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .trim();
+}
+
+export function ttmlToVtt(ttml: string): string {
+  const tickRate = Number(/(?:ttp:)?tickRate\s*=\s*["'](\d+)["']/i.exec(ttml)?.[1] ?? 10_000_000);
+  const frameRate = Number(/(?:ttp:)?frameRate\s*=\s*["'](\d+(?:\.\d+)?)["']/i.exec(ttml)?.[1] ?? 24);
+  const cues: string[] = [];
+  const pRegex = /<(?:[\w-]+:)?p\b([^>]*)>([\s\S]*?)<\/(?:[\w-]+:)?p>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = pRegex.exec(ttml)) !== null) {
+    const [, attrs, inner] = match;
+    const beginAttr = /\bbegin\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    if (!beginAttr) continue;
+    const startSec = parseTtmlTime(beginAttr, tickRate, frameRate);
+    if (startSec === null) continue;
+
+    const endAttr = /\bend\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    const durAttr = /\bdur\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    const endSec = endAttr
+      ? parseTtmlTime(endAttr, tickRate, frameRate)
+      : durAttr
+        ? (() => {
+            const d = parseTtmlTime(durAttr, tickRate, frameRate);
+            return d !== null ? startSec + d : null;
+          })()
+        : null;
+    if (endSec === null || endSec <= startSec) continue;
+
+    const body = decodeXmlText(inner);
+    if (!body) continue;
+    cues.push(`${formatVttSeconds(startSec)} --> ${formatVttSeconds(endSec)}\n${body}`);
+  }
+
+  return `WEBVTT\n\n${cues.join('\n\n')}\n`;
+}
+
+/**
  * Whichever format arrived, as WebVTT.
  *
  * Decided by content rather than by the URL's extension, for the same reason the
  * compatibility engine reads manifests rather than matching names: subtitle
  * links from providers routinely have no extension, or the wrong one. The
- * markers are unambiguous — `[Script Info]` or `[V4+ Styles]` for ASS, a
- * `WEBVTT` header for WebVTT — so nothing has to be guessed.
+ * markers are unambiguous — `[Script Info]` or `[V4+ Styles]` for ASS, `<tt`
+ * for TTML/DFXP/IMSC1, a `WEBVTT` header for WebVTT — so nothing has to be guessed.
  */
 export function toWebVtt(text: string): string {
   const head = text.slice(0, 4096);
   if (/^\s*﻿?WEBVTT/.test(head)) return text.replace(/^﻿/, '');
   if (/\[Script Info\]|\[V4\+? Styles\]|^\s*Dialogue\s*:/im.test(head)) return assToVtt(text);
+  if (/<(?:[\w-]+:)?tt\b/i.test(head)) return ttmlToVtt(text);
   return srtToVtt(text);
 }

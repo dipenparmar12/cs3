@@ -45,6 +45,8 @@ export interface RowState {
   matched: boolean;
   /** The row's group has its More options open. */
   moreOpen: boolean;
+  /** It cannot be used here: only a search shows it, with the reason. */
+  unavailable?: boolean;
 }
 
 /**
@@ -56,6 +58,7 @@ export interface RowState {
  */
 export function rowVisible(level: RowLevel = 'basic', state: RowState): boolean {
   if (state.searching) return state.matched;
+  if (state.unavailable) return false;
   return level === 'basic' || state.moreOpen;
 }
 

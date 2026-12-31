@@ -4,6 +4,8 @@
 
 # 39 — Our own extension standard, and the playback contract behind it
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 7 file name(s) here that no longer exist in the code, e.g. `index.min.json`, `/manifest.json`, `settings.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status:** research + proposed standard. Nothing here is built yet.
 **Date:** 2026-08-23.
 **Relationship to [27](../PRD/27-plugin-and-extension-architecture.md):** doc 27 sketched a

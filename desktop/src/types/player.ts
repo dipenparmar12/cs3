@@ -1,5 +1,6 @@
 import type { ExtractorLink, SubtitleFile } from './api';
 import type { PlaybackPreferences, StoredSource } from './library';
+import type { Segment, SkipMode } from '../utils/mediaSegments';
 
 export const PlaybackBackend = {
   Web: 'WebBackend (HTML5/MSE)',
@@ -17,6 +18,8 @@ export const AspectRatioMode = {
 export type AspectRatioMode = (typeof AspectRatioMode)[keyof typeof AspectRatioMode];
 
 export const PLAYER_CONTROL_LAYOUT_KEY = 'player_control_layout';
+/** Windows: mpv opens in a window of its own. This computer's, not a profile's: it is about its screens. */
+export const PLAYER_OWN_WINDOW_KEY = 'player_native_own_window';
 export type PlayerControlLayout = 'overlay' | 'dedicated';
 
 export interface PlaybackState {
@@ -80,12 +83,20 @@ export interface StoredPlayerPreferences {
   subtitleBackground: 'none' | 'shadow' | 'outline' | 'box';
   subtitleWeight: 'normal' | 'bold';
   subtitlePosition: number;
-  floatingMode: 'mini' | 'floating' | 'pip' | 'background';
+  /** Where across the frame cues sit, 0 (left) to 1 (right); 0.5 is centred. */
+  subtitlePositionX?: number;
+  floatingMode: 'mini' | 'pip' | 'background';
   backgroundPlayback: 'continue' | 'audio-only' | 'pause';
-  alwaysOnTop: boolean;
   /** The small in-app player floats above other apps while the viewer is in one. */
   floatWhenAway?: boolean;
+  /** The audio bar was left open upwards: its streams and programme show. */
+  audioExpanded?: boolean;
   wheelAction?: WheelAction;
+  /** Whether a video starts at the last volume or muted. */
+  startVolume?: 'last' | 'muted';
+  /** What to do with an intro, recap or credits the file names. */
+  skipSegments?: 'button' | 'auto' | 'off';
+  lookUpSegments?: boolean;
 }
 
 /**
@@ -109,6 +120,7 @@ export interface ResumeTarget {
   season?: number;
   episode?: number;
   episodeTitle?: string;
+  isLive?: boolean;
   /** Replay the page the remembered source came from rather than `mediaUrl`. */
   preferRecordedOrigin?: boolean;
   /** A saved playback: start here, from this source, with these tracks. */
@@ -157,6 +169,9 @@ export interface FloatingPlayerPayload {
   subtitlePosition: number;
   hasNextEpisode: boolean;
   hasPrevEpisode: boolean;
+  /** The parts the main window knows, for the Skip button. */
+  segments: Segment[];
+  skipMode: SkipMode;
   /** Opened because the viewer switched to another app: shown without taking focus from it. */
   inBackground?: boolean;
 }

@@ -422,6 +422,8 @@ Lightweight instrumentation at each stage of the search pipeline. Record:
 
 # High-Performance Search Results & Large-Scale Rendering: Research & Architecture Review
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `mergebench.mts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 ## 1. Executive Summary & Problem Analysis
 
 In CloudStream 3 Desktop, querying across 500+ providers or running generic queries (e.g., `"Spider-Man"`, `"Batman"`, `"Marvel"`, `"Avengers"`) returns thousands to tens of thousands of search items. The application currently experiences freezes, dropped frames, and UI unresponsiveness under these conditions.

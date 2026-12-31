@@ -1,5 +1,7 @@
 # Persistence, History, Library and Backup
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 7 file name(s) here that no longer exist in the code, e.g. `cs3_datastore.json`, `page-snapshots.json`, `saved-searches.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Where data lives
 
 | Mechanism | File | Contents |
@@ -49,13 +51,13 @@ Toggle: Navbar button, File → Incognito, `Ctrl+Shift+N`; `privacy:getState/set
 
 ## 4. Backup and restore {#backup-and-restore}
 `cs3/backupService.ts` + `backupSections.ts`: **a table of sections**, so a store cannot be half-added.
-Sections seen in the table: library (entries, played, sources), continueWatching, history, bookmarks (pages, content),
-searchHistory, savedSearches, downloads (tasks; export-only), titleOutcomes, indexers, providerPreferences, settings,
-repositories, extensions (plugins, origins), extensionSwitches. Channels: `backup:export`, `backup:inspect`,
-`backup:restore`, `backup:undoRestore`. Restore **merges** (a preference added since the backup does not revert), takes
-a pre-restore snapshot (`before-restore.json`), records a section that throws while the rest restore, and refuses an unrelated JSON by its
-format marker. `datastore:exportBackup` writes the **Android** format separately for phone↔desktop moves.
-Review UI: `BackupPanel.tsx`, `restoreReview.ts`.
+The table in `backupSections.ts` is the list. Channels: `backup:overview`, `save`, `inspect`, `restore`, `undoRestore`,
+`finishRestore`, `dismissInterrupted`, `showFile`. A restore **merges** (the later change counts, lists are joined, what was
+removed here stays removed) or **replaces**; it saves a copy first (`before-restore.json`), records a section that throws
+while the rest restore, can be finished after a cut-off, and refuses an unrelated JSON by its format marker. Resetting the
+whole app is `storage/appReset.ts`, with `storage/dataInventory.ts` as the list of what goes and what stays.
+`datastore:exportBackup` writes the **Android** format separately for phone↔desktop moves.
+Review UI: `components/backup/RestoreDialog.tsx`, `restoreModel.ts`.
 
 ## 5. Distinguishing data kinds
 | Kind | Examples |

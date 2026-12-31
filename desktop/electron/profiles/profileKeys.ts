@@ -29,6 +29,16 @@ export const PERSONAL_KEYS: ReadonlySet<string> = new Set([
   'cs3_title_outcomes',
   'cs3_title_visits',
   'cs3_provider_attempts',
+  'live_favourites',
+  // Skip times set by hand (`media/segmentMarkStore.ts`).
+  'segment_marks',
+  // Which source may use the viewer's visit to its site (`cs3/siteWindow.ts`).
+  'site_visits',
+  // Streaming services opened lately.
+  'ott_recent_platforms',
+  // What this person removed one by one (`cs3/backup/removals.ts`).
+  'cs3_removed_since',
+  'source_cache_v1',
   // Never copied, so a duplicate of an adult profile starts with adult content off.
   'cs3_adult_content_enabled',
   'cs3_adult_content_mode',
@@ -51,6 +61,14 @@ export const PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   'player_show_subtitles',
   'player_show_native_player_btn',
   'home_show_continue_watching',
+  'live_country',
+  'live_filters',
+  'live_scope',
+  'live_beta',
+  // Grid or list, its order and its groups.
+  'live_view',
+  // The order of the sidebar's own rows, and the ones hidden.
+  'sidebar_rows',
   // Which streaming services the sidebar shows, and in what order.
   'ott_enabled_platforms',
   'ott_pinned_platforms',

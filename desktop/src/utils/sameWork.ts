@@ -22,7 +22,7 @@ export interface WorkCandidate {
 const MOVIE_TYPES = new Set(['Movie', 'AnimeMovie']);
 const SERIES_TYPES = new Set(['TvSeries', 'Anime', 'AsianDrama']);
 
-function kindOf(type?: string): 'movie' | 'series' | undefined {
+export function kindOf(type?: string): 'movie' | 'series' | undefined {
   if (!type) return undefined;
   if (MOVIE_TYPES.has(type)) return 'movie';
   if (SERIES_TYPES.has(type)) return 'series';
@@ -32,7 +32,7 @@ function kindOf(type?: string): 'movie' | 'series' | undefined {
 export const RECOVERY_SEARCH_MS = 25_000;
 const MAX_CANDIDATES = 4;
 
-function fold(title: string): string {
+export function fold(title: string): string {
   return title
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')

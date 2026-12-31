@@ -1,5 +1,7 @@
 # PRD: Subtitle Module UX & Interactive Controls Redesign
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `SubtitleOverlay.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Document Status:** Ready for Review  
 **Date:** 2026-11-11  
 **Target Platform:** Windows-first Electron Desktop (Electron 34+ / React 19 / TypeScript / Vite / mpv & HTML5 Video)  

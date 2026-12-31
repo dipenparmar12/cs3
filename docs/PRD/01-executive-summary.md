@@ -1,5 +1,7 @@
 # 01 — Executive Summary
 
+> **Status 2026-12-17 (Android-era reference spec; desktop status in docs/roadmap/ROADMAP.md).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `app/.../ui/player/UpdatedMatroskaExtractor.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Generated:** 2026-08-10 · **Revised:** 2026-08-12
 **Baseline:** CloudStream Android `4.8.0` (versionCode 68), commit `a72f9e6c`
 

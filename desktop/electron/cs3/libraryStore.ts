@@ -9,6 +9,8 @@ import type {
   PlayedSource,
 } from '../../src/types/library';
 import type { TorrentResult } from '../../src/types/torrent';
+import { resolveSourceSize } from '../../src/utils/format.ts';
+import { describeQuality, rejudgedStored } from '../../src/utils/sourceQuality.ts';
 import { deadlineFromUrl } from '../sourceCache.ts';
 import { addressKey, looksLikeLinksHandle, parseExtensionUrl, urlsMatch } from './extensionAddress.ts';
 import { isPrivateSession, allowsExplicitSaves } from './privacyMode.ts';
@@ -151,11 +153,12 @@ export function torrentResultToStoredSource(res: TorrentResult): StoredSource {
     magnet: res.magnet,
     torrentUrl: res.torrentUrl,
     resolution: res.parsed?.resolution,
-    quality: res.parsed?.resolution ? `${res.parsed.resolution}p` : undefined,
+    quality: describeQuality(res).label || undefined,
+    qualityBasis: res.qualityBasis,
     videoCodec: res.parsed?.videoCodec,
     audioCodecs: res.parsed?.audioCodecs,
     languages: res.parsed?.languages,
-    sizeBytes: res.sizeBytes,
+    sizeBytes: resolveSourceSize(res),
     seeders: res.seeders,
     leechers: res.leechers,
     status: isExpired ? 'Expired' : 'Available',
@@ -178,7 +181,7 @@ export function torrentResultToStoredSource(res: TorrentResult): StoredSource {
  * with the bulky derived fields dropped is a few kilobytes a title, and the
  * newest discoveries are the ones worth keeping.
  */
-export const MAX_STORED_SOURCES = 30;
+export const MAX_STORED_SOURCES = 120;
 
 /** Episode addresses remembered per title; the newest win. */
 const MAX_SOURCE_ADDRESSES = 40;
@@ -271,6 +274,7 @@ export function storedSourceToTorrentResult(src: StoredSource): TorrentResult {
       isCompleteSeries: false,
     },
     score: src.score || 0,
+    qualityBasis: src.qualityBasis,
     scoreReasons: src.scoreReasons || ['Restored from saved Library sources'],
   };
 }
@@ -288,7 +292,10 @@ export class LibraryStore {
 
   private restore(): void {
     const entries = this.datastore.getObject<LibraryEntry[]>(ENTRIES_KEY, []);
-    if (Array.isArray(entries)) for (const e of entries) if (e?.key) this.entries.set(e.key, e);
+    if (Array.isArray(entries)) for (const e of entries) if (e?.key) {
+      if (e.sources) e.sources = e.sources.map(rejudgedStored);
+      this.entries.set(e.key, e);
+    }
 
     const progress = this.datastore.getObject<WatchProgress[]>(PROGRESS_KEY, []);
     if (Array.isArray(progress)) for (const p of progress) this.progress.set(progressId(p), p);
@@ -802,6 +809,7 @@ export class LibraryStore {
     const map = new Map<string, PlayedSource>();
     for (const record of Array.isArray(stored) ? stored : []) {
       if (!record?.key || !record.source) continue;
+      record.source = rejudgedStored(record.source);
       map.set(LibraryStore.playedSlot(record.key, record.season, record.episode), record);
     }
     return map;

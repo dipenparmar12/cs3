@@ -12,7 +12,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProviderTreeRepository, SitePlugin } from '../../types/plugin';
 import type { OfficialRepository } from '../../../electron/officialRepositories';
+import type { ProviderLoadProgress } from '../../../electron/pluginManager';
 import { describeError } from '../../utils/errors';
+import { DEFAULT_OFF_ALLOWED_KEY } from '../../utils/defaultOff';
 import { useAdultState } from '../../utils/useAdultMode';
 
 /**
@@ -32,6 +34,18 @@ export interface CatalogState {
   installedRepositories: string[];
   installedPlugins: SitePlugin[];
   official: OfficialRepository[];
+  /** Extensions explicitly uninstalled by the user (skipped by bulk install). */
+  uninstalledExtensions: string[];
+  /** Extensions explicitly unchecked/excluded from bulk install. */
+  bulkExcludedExtensions: string[];
+  languageOffExtensions: string[];
+  /** Sources switched off by name, installed or not. */
+  disabledProviders: string[];
+  removedRepositories: string[];
+  /** Video platforms the viewer turned on (`utils/defaultOff.ts`). */
+  defaultOffAllowed: string[];
+  /** How far loading had got at the last read (`ExtensionLoadNotice` follows it live). */
+  progress: ProviderLoadProgress | null;
   loading: boolean;
   error: string | null;
 }
@@ -41,9 +55,25 @@ const EMPTY: CatalogState = {
   installedRepositories: [],
   installedPlugins: [],
   official: [],
+  uninstalledExtensions: [],
+  bulkExcludedExtensions: [],
+  languageOffExtensions: [],
+  disabledProviders: [],
+  removedRepositories: [],
+  defaultOffAllowed: [],
+  progress: null,
   loading: true,
   error: null,
 };
+
+/** While extensions load, their rows fill in this often. */
+const LOADING_REFRESH_MS = 4_000;
+
+const KEY_UNINSTALLED_EXTENSIONS = 'cs3_uninstalled_extensions';
+const KEY_BULK_EXCLUDED_EXTENSIONS = 'cs3_bulk_excluded_extensions';
+const KEY_LANGUAGE_OFF_EXTENSIONS = 'cs3_language_off_extensions';
+const KEY_DISABLED_PROVIDERS = 'cs3_disabled_providers';
+const KEY_REMOVED_REPOSITORIES = 'cs3_removed_repositories';
 
 export function useExtensionCatalog() {
   const [state, setState] = useState<CatalogState>(EMPTY);
@@ -68,11 +98,17 @@ export function useExtensionCatalog() {
     }
 
     try {
-      const [treeResponse, repositories, plugins, official] = await Promise.all([
+      const [treeResponse, repositories, plugins, official, uninstalled, bulkExcluded, defaultOffAllowed, languageOff, removed, disabledProviders] = await Promise.all([
         api.getProviderTree(),
         api.getInstalledRepositories(),
         api.getInstalledPlugins(),
         api.getOfficialRepositories(),
+        api.getObject<string[]>(KEY_UNINSTALLED_EXTENSIONS, []),
+        api.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, []),
+        api.getObject<string[]>(DEFAULT_OFF_ALLOWED_KEY, []),
+        api.getObject<string[]>(KEY_LANGUAGE_OFF_EXTENSIONS, []),
+        api.getObject<string[]>(KEY_REMOVED_REPOSITORIES, []),
+        api.getObject<string[]>(KEY_DISABLED_PROVIDERS, []),
       ]);
 
       if (!alive.current || revision.current !== request) return;
@@ -81,6 +117,13 @@ export function useExtensionCatalog() {
         installedRepositories: repositories ?? [],
         installedPlugins: plugins ?? [],
         official: official ?? [],
+        uninstalledExtensions: Array.isArray(uninstalled) ? uninstalled : [],
+        bulkExcludedExtensions: Array.isArray(bulkExcluded) ? bulkExcluded : [],
+        languageOffExtensions: Array.isArray(languageOff) ? languageOff : [],
+        disabledProviders: Array.isArray(disabledProviders) ? disabledProviders : [],
+        removedRepositories: Array.isArray(removed) ? removed : [],
+        defaultOffAllowed: Array.isArray(defaultOffAllowed) ? defaultOffAllowed : [],
+        progress: treeResponse?.progress ?? null,
         loading: false,
         error: treeResponse?.ok === false ? (treeResponse.error ?? null) : null,
       });
@@ -100,6 +143,39 @@ export function useExtensionCatalog() {
   useEffect(() => {
     void refresh();
   }, [refresh, adultAllowed]);
+
+  // First-run bootstrap and background provider loads add repositories and
+  // extensions outside the manual job queue; refresh live so the Extensions
+  // screen populates immediately without leaving the tab or restarting.
+  useEffect(() => {
+    const api = window.cloudstream;
+    if (!api) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastInstalled = -1;
+    let lastLoadRead = Date.now();
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void refresh();
+      }, 300);
+    };
+    const disposeBootstrap = api.onBootstrapProgress?.((progress) => {
+      if (progress.phase === 'done' || (progress.phase === 'running' && progress.installed !== lastInstalled)) {
+        lastInstalled = progress.installed;
+        schedule();
+      }
+    });
+    const disposeProviderLoad = api.onProviderLoadProgress?.((progress) => {
+      if (progress.running && Date.now() - lastLoadRead < LOADING_REFRESH_MS) return;
+      lastLoadRead = Date.now();
+      schedule();
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      disposeBootstrap?.();
+      disposeProviderLoad?.();
+    };
+  }, [refresh]);
 
   /**
    * Runs one quick mutation, then re-reads. See the note at the top of this file.
@@ -141,6 +217,33 @@ export function useExtensionCatalog() {
       run('providers:bulk', () => window.cloudstream!.setProvidersEnabled(names, enabled)),
     uninstallPlugin: (internalName: string) =>
       run(`uninstall:${internalName}`, () => window.cloudstream!.uninstallPlugin(internalName)),
+    addBulkExcluded: (names: string[]) =>
+      run('bulk-exclude:add', async () => {
+        if (names.length === 0) return;
+        const current = (await window.cloudstream!.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, [])) ?? [];
+        const next = [...new Set([...current, ...names])];
+        await window.cloudstream!.setObject(KEY_BULK_EXCLUDED_EXTENSIONS, next);
+      }),
+    removeBulkExcluded: (names: string[]) =>
+      run('bulk-exclude:remove', async () => {
+        if (names.length === 0) return;
+        const drop = new Set(names);
+        const current = (await window.cloudstream!.getObject<string[]>(KEY_BULK_EXCLUDED_EXTENSIONS, [])) ?? [];
+        await window.cloudstream!.setObject(
+          KEY_BULK_EXCLUDED_EXTENSIONS,
+          current.filter((id) => !drop.has(id))
+        );
+      }),
+    removeUninstalledExclusion: (names: string[]) =>
+      run('uninstalled:remove', async () => {
+        if (names.length === 0) return;
+        const drop = new Set(names);
+        const current = (await window.cloudstream!.getObject<string[]>(KEY_UNINSTALLED_EXTENSIONS, [])) ?? [];
+        await window.cloudstream!.setObject(
+          KEY_UNINSTALLED_EXTENSIONS,
+          current.filter((id) => !drop.has(id))
+        );
+      }),
     /**
      * Removing a repository uninstalls what it installed.
      *

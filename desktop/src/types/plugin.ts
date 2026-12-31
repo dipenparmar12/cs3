@@ -43,6 +43,12 @@ export interface SitePlugin {
   jarUrl?: string;
   jarHash?: string;
   jarFileSize?: number;
+  /**
+   * On an installed record: files of this extension that turned out not to be
+   * there (`buildOf` in `cs3/extensionCopies.ts`) when this copy was taken from
+   * another repository instead. Not offered as updates.
+   */
+  unavailableBuilds?: string[];
 }
 
 export interface RepositoryData {
@@ -112,6 +118,8 @@ export interface ProviderTreeProvider {
   repositoryName?: string;
   /** Declares upstream's NSFW `TvType`. */
   adult?: boolean;
+  /** Present while it is a video platform the viewer has not turned on (`utils/defaultOff.ts`). */
+  defaultOff?: string;
 }
 
 export interface ProviderTreeExtension {
@@ -125,10 +133,14 @@ export interface ProviderTreeExtension {
    * nothing — never invent a provider to stand in for it.
    */
   unavailableReason?: string;
+  /** It has not loaded once yet: it is waiting its turn, or for its switch. */
+  notLoaded?: boolean;
   /** False when switched off by the user. The archive is kept either way. */
   enabled?: boolean;
   /** False when its repository is switched off, whatever its own state. */
   effectivelyEnabled?: boolean;
+  /** Present while it is a video platform the viewer has not turned on (`utils/defaultOff.ts`). */
+  defaultOff?: string;
   version?: number;
   authors?: string[];
   description?: string;

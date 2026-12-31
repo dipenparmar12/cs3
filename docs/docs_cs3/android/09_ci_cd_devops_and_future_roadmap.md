@@ -1,5 +1,7 @@
 # 09. CI/CD, DevOps & Future Architectural Roadmap
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 6 file name(s) here that no longer exist in the code, e.g. `.github/workflows/prerelease.yml`, `.github/workflows/build_to_archive.yml`, `.github/workflows/update_locales.yml`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Overview
 
 To achieve 100% complete coverage of the CloudStream repository, this document covers the build pipelines, CI/CD automation, internationalization (i18n), repository policies, and the official future architectural migration roadmap to Jetpack Compose and Kotlin Multiplatform (KMP).

@@ -2,6 +2,8 @@
 
 # 35 — Phase 1 Translation Spike: Measured Results
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `org.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Generated:** 2026-08-12
 **Corpus:** 392 `.cs3` plugins from the `builds` branches of 24 reachable community repositories, fetched 2026-08-12
 **Reproduce:** [`tools/dex-spike`](../../tools/dex-spike/)

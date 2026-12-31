@@ -16,6 +16,7 @@ import {
   type ExtensionJobsSnapshot,
   type RefusedRequest,
 } from '../../../electron/cs3/extensionJobs';
+import type { EverythingOptions } from '../../../electron/cs3/everythingPlan';
 
 export type { ExtensionJob, ExtensionJobRequest, ExtensionJobsSnapshot, RefusedRequest };
 export { targetOf };
@@ -63,55 +64,6 @@ export function jobForTarget(snapshot: ExtensionJobsSnapshot, target: string): E
   return best;
 }
 
-export interface RepositoryJobsSummary {
-  jobs: ExtensionJob[];
-  running: ExtensionJob[];
-  queued: ExtensionJob[];
-  failed: ExtensionJob[];
-  done: ExtensionJob[];
-  activeCount: number;
-}
-
-function normalizeRepoUrl(url: string | undefined): string {
-  return (url || '').replace(/\/refs\/heads\//, '/').replace(/\/$/, '').toLowerCase();
-}
-
-/**
- * All jobs belonging to a repository, whether direct repository actions
- * (`repo:<url>`) or individual extension installs (`ext:<name>`) from that repo.
- */
-export function jobsForRepo(
-  snapshot: ExtensionJobsSnapshot,
-  repository: { url?: string; rawRepoUrl?: string } | string
-): RepositoryJobsSummary {
-  const normUrl = typeof repository === 'string' ? normalizeRepoUrl(repository) : normalizeRepoUrl(repository.url);
-  const normRaw = typeof repository === 'string' ? '' : normalizeRepoUrl(repository.rawRepoUrl);
-
-  const matching = snapshot.jobs.filter((job) => {
-    if (normUrl && (job.target === `repo:${normUrl}` || job.target === `repo-add:${normUrl}`)) return true;
-    if (normRaw && (job.target === `repo:${normRaw}` || job.target === `repo-add:${normRaw}`)) return true;
-    if (job.repositoryUrl) {
-      const jNorm = normalizeRepoUrl(job.repositoryUrl);
-      if (jNorm && (jNorm === normUrl || jNorm === normRaw)) return true;
-    }
-    return false;
-  });
-
-  const running = matching.filter((j) => j.state === 'running');
-  const queued = matching.filter((j) => j.state === 'queued');
-  const failed = matching.filter((j) => j.state === 'failed');
-  const done = matching.filter((j) => j.state === 'done');
-
-  return {
-    jobs: matching,
-    running,
-    queued,
-    failed,
-    done,
-    activeCount: running.length + queued.length,
-  };
-}
-
 export function useExtensionJobs() {
   const snapshot = useSyncExternalStore(subscribe, read);
 
@@ -123,6 +75,14 @@ export function useExtensionJobs() {
     return response?.refused ?? [];
   }, []);
 
+  /** "Install everything", with the viewer's two choices; how much was queued and switched on. */
+  const installEverything = useCallback(async (options: EverythingOptions) => {
+    const started = await window.cloudstream?.installEverything?.(options);
+    if (!started?.ok) throw new Error(started?.error || 'It could not be started.');
+    publish(started.snapshot);
+    return { queued: started.queued ?? 0, switchedOn: started.switchedOn ?? 0 };
+  }, []);
+
   const cancel = useCallback(async (id: string) => {
     publish(await window.cloudstream?.cancelExtensionJob?.(id));
   }, []);
@@ -131,7 +91,7 @@ export function useExtensionJobs() {
     publish(await window.cloudstream?.cancelQueuedExtensionJobs?.(scope));
   }, []);
 
-  const retry = useCallback(async (id: string) => {
+  const retry = useCallback(async (id: string | string[]) => {
     publish(await window.cloudstream?.retryExtensionJob?.(id));
   }, []);
 
@@ -140,12 +100,8 @@ export function useExtensionJobs() {
   }, []);
 
   const jobFor = useCallback((target: string) => jobForTarget(snapshot, target), [snapshot]);
-  const jobsForRepository = useCallback(
-    (repo: { url?: string; rawRepoUrl?: string } | string) => jobsForRepo(snapshot, repo),
-    [snapshot]
-  );
 
-  return { snapshot, jobFor, jobsForRepository, enqueue, cancel, cancelQueued, retry, clearFinished };
+  return { snapshot, jobFor, enqueue, installEverything, cancel, cancelQueued, retry, clearFinished };
 }
 
 /**
@@ -173,10 +129,11 @@ export function useOnJobsSettled(snapshot: ExtensionJobsSnapshot, onSettled: () 
     const fresh = [...finished].some((id) => !seen.current!.has(id));
     seen.current = finished;
     if (!fresh || timer.current) return;
+    // With a thousand on the way, something settles all the time: re-read every few seconds, not twice a second.
     timer.current = setTimeout(() => {
       timer.current = null;
       callback.current();
-    }, 400);
+    }, snapshot.queued > 50 ? 5000 : 400);
   }, [snapshot]);
 
   useEffect(

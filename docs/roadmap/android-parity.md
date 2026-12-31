@@ -1,5 +1,7 @@
 # Android parity: what was measured, what was closed, what is left
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `source_priority/QualityDataHelper.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Date:** 2026-08-23. **Reference:** the checked-out Android source at `a72f9e6c` (v4.8.0),
 read directly rather than via `docs/docs_cs3/`.
 

@@ -180,7 +180,7 @@ export class YtDlpEngine {
       if (cancelled) return;
       options.onError(
         error.message.includes('ENOENT')
-          ? 'yt-dlp is not installed. Install it from Settings → Help & repair to download streaming sources.'
+          ? 'yt-dlp is not installed. Install it from Settings → Help to download streaming sources.'
           : error.message
       );
     });
@@ -234,7 +234,7 @@ export class YtDlpEngine {
     if (!this.isAvailable()) {
       return {
         ok: false,
-        error: 'yt-dlp is not installed. Settings → Help & repair can fetch it.',
+        error: 'yt-dlp is not installed. Settings → Help can fetch it.',
       };
     }
 
@@ -291,6 +291,8 @@ function describeYtDlpFailure(error: ExecException, stderr: string): string {
     .map((line) => line.trim())
     .filter((line) => line.startsWith('ERROR:'))
     .pop();
+  // Followed by advice for its command line, which nobody here can take.
+  if (reported && /logged[- ]in|--cookies/i.test(reported)) return 'The site shows this video only to people who are signed in there.';
   if (reported) return reported.replace(/^ERROR:\s*/, '').replace(/^\[[^\]]+\]\s*[^:]*:\s*/, '');
   return error.message || 'yt-dlp could not read that page.';
 }

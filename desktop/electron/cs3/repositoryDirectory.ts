@@ -9,7 +9,8 @@ import {
 
 const INDEX = 'https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json';
 const REFRESH_MS = 6 * 60 * 60 * 1000;
-const PROBE_CONCURRENCY = 4;
+const DEAD_PROBE_TTL_MS = 6 * 60 * 60 * 1000;
+const PROBE_CONCURRENCY = 8;
 const DEFAULT_PROBE_LIMIT = 20;
 
 export const DIRECTORY_REPOSITORIES_KEY = 'cs3_directory_repositories';
@@ -69,6 +70,15 @@ export function recordRemovedRepository(datastore: DirectoryDatastore, repoUrl: 
   datastore.setObject(REMOVED_REPOSITORIES_KEY, [...safe, repoUrl]);
 }
 
+/** Whether the viewer removed this repository, under any of its addresses. */
+export function isRemovedRepository(datastore: DirectoryDatastore, repoUrl: string): boolean {
+  const removed = datastore.getObject<string[]>(REMOVED_REPOSITORIES_KEY, []);
+  if (!Array.isArray(removed) || removed.length === 0) return false;
+  const canon = canonicalRepoAddress(repoUrl);
+  const id = repositoryIdentity(repoUrl);
+  return removed.some((entry) => canonicalRepoAddress(entry) === canon || (id !== '' && repositoryIdentity(entry) === id));
+}
+
 export function clearRemovedRepository(datastore: DirectoryDatastore, repoUrl: string): void {
   const canon = canonicalRepoAddress(repoUrl);
   const id = repositoryIdentity(repoUrl);
@@ -85,6 +95,8 @@ export class RepositoryDirectory {
   private last?: { addresses: string[]; expires: number };
   private inFlight?: Promise<string[]>;
   private syncInFlight?: Promise<DirectorySyncOutcome>;
+  /** Unreachable or empty community directory entries skipped until cooldown expires. */
+  private readonly deadProbes = new Map<string, number>();
 
   public async read(
     fetchIndex: typeof fetch,
@@ -174,12 +186,17 @@ export class RepositoryDirectory {
         })
       : { toProbe: [], skipped: [] };
 
+    const now = Date.now();
+    if (deps.force) this.deadProbes.clear();
+
     const autoAddSet = new Set(autoAddPlan.toProbe.map(canonicalRepoAddress));
     const probeQueue: string[] = [];
     const queuedKeys = new Set<string>();
     const enqueue = (url: string) => {
       const key = repositoryIdentity(url) || canonicalRepoAddress(url);
       if (!key || queuedKeys.has(key)) return;
+      const cooldownUntil = this.deadProbes.get(key);
+      if (!deps.force && cooldownUntil !== undefined && now < cooldownUntil) return;
       queuedKeys.add(key);
       probeQueue.push(url);
     };
@@ -202,9 +219,14 @@ export class RepositoryDirectory {
     const workers = Array.from({ length: Math.min(PROBE_CONCURRENCY, targets.length) }, async () => {
       while (cursor < targets.length) {
         const url = targets[cursor++];
+        const probeKey = repositoryIdentity(url) || canonicalRepoAddress(url);
         try {
           const listing = await deps.plugins.fetchRepository(url, { remember: false });
-          if (!listing || listing.plugins.length === 0) continue;
+          if (!listing || listing.plugins.length === 0) {
+            if (probeKey) this.deadProbes.set(probeKey, Date.now() + DEAD_PROBE_TTL_MS);
+            continue;
+          }
+          if (probeKey) this.deadProbes.delete(probeKey);
 
           const entry = buildDirectoryRepository({
             url: listing.repositoryUrl || url,
@@ -233,6 +255,7 @@ export class RepositoryDirectory {
             }
           }
         } catch {
+          if (probeKey) this.deadProbes.set(probeKey, Date.now() + DEAD_PROBE_TTL_MS);
           // One unreachable or malformed community repo must never abort the sync.
         }
       }

@@ -198,53 +198,6 @@ export function variantLabel(variant: DownloadVariant): string {
   return parts.join(' · ');
 }
 
-/**
- * What a path segment may not contain.
- *
- * Listed rather than matched by a regex range because the range that matters
- * is the control characters, and writing those as literal bytes in a source
- * file makes it unreadable to every tool that inspects it — including grep,
- * which reports the whole file as binary.
- */
-const ILLEGAL_PATH_CHARS = new Set(['<', '>', ':', '"', '/', '\\', '|', '?', '*']);
-
-/**
- * Strips what a filesystem will not take, and what a separator would split.
- *
- * The trailing dot and space are not cosmetic: Windows silently drops both from
- * the end of a directory name, so `1080p ` and `1080p` resolve to one folder and
- * two variants land back on top of each other — the exact collision this segment
- * exists to prevent, reintroduced by the OS.
- */
-function sanitizeSegment(value: string): string {
-  const kept = [...value].filter(
-    (ch) => ch >= ' ' && !ILLEGAL_PATH_CHARS.has(ch)
-  );
-  return kept
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[. ]+$/, '')
-    .slice(0, 60);
-}
-
-/**
- * The folder that keeps two variants of one title off each other's bytes.
- *
- * Readable rather than hashed, because this is a path a person opens in their
- * file manager and `The Incredible Hulk/3f9a2c14/…` tells them nothing. Two
- * variants that would land on the same readable name are separated by
- * `DownloadService` at enqueue time, which — unlike this function — can see the
- * rest of the queue.
- *
- * Empty when the variant describes nothing, and the caller then omits the
- * folder entirely: a title with one source should not gain a `Source/` level
- * that says nothing and changes where every existing download lives.
- */
-export function variantPathSegment(variant: DownloadVariant): string {
-  return sanitizeSegment(variantLabel(variant));
-}
-
 /** Everything about the viewing context a task needs that the source does not carry. */
 export interface DownloadTaskContext {
   title: string;
@@ -334,6 +287,7 @@ export function buildDownloadTask(
       isM3u8: source?.isM3u8,
       isDash: source?.isDash,
     },
+    ...(source?.drm || source?.playlist?.length ? { skipMediaRecovery: true } : {}),
     headers: source?.directHeaders || {},
     bytesDownloaded: 0,
     totalBytes: source?.sizeBytes || 0,

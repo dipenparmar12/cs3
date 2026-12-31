@@ -12,6 +12,7 @@ import {
   ToolProbeCache,
   evaluateBinaryProbe,
   evaluateJavaProbe,
+  isDeadBinary,
   missingJavaModules,
   orderBinaryCandidates,
   orderJavaCandidates,
@@ -19,10 +20,11 @@ import {
   preferBundledFromEnv,
   resolveBinaryCandidate,
   resolveJavaCandidate,
+  startFailure,
 } from './toolResolver.ts';
 
-const tests: Array<[string, () => void]> = [];
-const test = (name: string, fn: () => void) => tests.push([name, fn]);
+const tests: Array<[string, () => void | Promise<void>]> = [];
+const test = (name: string, fn: () => void | Promise<void>) => tests.push([name, fn]);
 
 // ── Criteria evaluators ──────────────────────────────────────────────────────
 
@@ -289,6 +291,30 @@ test('preferBundled env parser handles truthy and falsy values', () => {
 
 // ── Fingerprinted Probe Cache ────────────────────────────────────────────────
 
+test('a tool that does not start says so with its code; one that ran out of time is not called broken', () => {
+  // What the daily mpv build returned on an older graphics driver.
+  assert.equal(startFailure({ code: 0xc0000139 }), 'it does not start on this computer (code 0xC0000139)');
+  assert.equal(startFailure({ code: 3 }), 'it does not start on this computer (code 3)');
+  assert.equal(startFailure({ code: null, killed: true }), 'it did not answer in time');
+  assert.equal(startFailure({ code: 'ENOENT', message: 'spawn mpv ENOENT' }), 'spawn mpv ENOENT');
+});
+
+test('only a copy that was run and failed is dead: not one that works, and not one nothing is known about', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs3-dead-'));
+  try {
+    const file = path.join(dir, 'mpv.exe');
+    fs.writeFileSync(file, 'stand-in');
+    const cache = new ToolProbeCache();
+    cache.set(`bin:mpv:${file}`, file, { ok: false, reason: 'mpv failed to execute' });
+    assert.equal(await isDeadBinary('mpv', file, cache), true);
+    cache.set(`bin:mpv:${file}`, file, { ok: true, version: 'mpv v0.42.0' });
+    assert.equal(await isDeadBinary('mpv', file, cache), false);
+    assert.equal(await isDeadBinary('mpv', path.join(dir, 'absent.exe'), cache), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('ToolProbeCache hits on matching fingerprint and invalidates when file changes', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs3-probe-cache-'));
   try {
@@ -318,7 +344,7 @@ test('ToolProbeCache hits on matching fingerprint and invalidates when file chan
 let failed = 0;
 for (const [name, fn] of tests) {
   try {
-    fn();
+    await fn();
     console.log(`  ok   ${name}`);
   } catch (error) {
     failed++;

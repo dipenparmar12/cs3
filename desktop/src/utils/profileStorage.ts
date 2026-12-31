@@ -19,6 +19,7 @@ const PER_PROFILE_KEYS = [
   'home_hidden_rows',
   'home_include_anime',
   'home_continue_watching_collapsed',
+  'home_hero_hidden',
   'cs3.detailSections.collapsed',
   'cs3.player.timeDisplay',
 ] as const;
@@ -35,7 +36,12 @@ export function storageProfileId(): string {
 }
 
 function keyFor(key: string, id: string): string {
-  return id === DEFAULT_PROFILE_ID ? key : `${key}@${id}`;
+  return `${key}${profileSuffix(id)}`;
+}
+
+/** What follows a key that belongs to one profile: nothing for the default one. */
+export function profileSuffix(id: string = profileId): string {
+  return id === DEFAULT_PROFILE_ID ? '' : `@${id}`;
 }
 
 export const profileStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {

@@ -70,6 +70,8 @@ export interface ProviderAnalyticsRecord {
   firstSeenAt: number;
   lastSeenAt: number;
   lastSuccessAt?: number;
+  /** When it last gave links or played, which an answered search is not. */
+  lastUsefulAt?: number;
   lastFailureAt?: number;
 
   stages: Record<AnalyticsStage, StageCounters>;

@@ -7,6 +7,8 @@ import {
   SUBTITLE_COLORS,
   SUBTITLE_SCALES,
   subtitleCssVariables,
+  subtitlePreferencesFromStyle,
+  subtitleStyleFromPreferences,
   type SubtitleBackground,
   type SubtitleStyle,
 } from '../../utils/subtitleStyle';
@@ -36,14 +38,7 @@ export const SubtitleSettings: React.FC = () => {
         setLoaded(true);
         return;
       }
-      const p = stored.preferences;
-      setStyle({
-        scale: p.subtitleScale ?? DEFAULT_SUBTITLE_STYLE.scale,
-        color: p.subtitleColor ?? DEFAULT_SUBTITLE_STYLE.color,
-        background: p.subtitleBackground ?? DEFAULT_SUBTITLE_STYLE.background,
-        weight: p.subtitleWeight ?? DEFAULT_SUBTITLE_STYLE.weight,
-        position: p.subtitlePosition ?? DEFAULT_SUBTITLE_STYLE.position,
-      });
+      setStyle(subtitleStyleFromPreferences(stored.preferences));
       setLoaded(true);
     })();
     return () => {
@@ -55,14 +50,11 @@ export const SubtitleSettings: React.FC = () => {
   const update = (patch: Partial<SubtitleStyle>) => {
     const next = { ...style, ...patch };
     setStyle(next);
-    void window.cloudstream?.setPlayerPreferences({
-      subtitleScale: next.scale,
-      subtitleColor: next.color,
-      subtitleBackground: next.background,
-      subtitleWeight: next.weight,
-      subtitlePosition: next.position,
-    });
+    void window.cloudstream?.setPlayerPreferences(subtitlePreferencesFromStyle(next));
   };
+
+  const resetOf = (key: keyof SubtitleStyle) =>
+    style[key] !== DEFAULT_SUBTITLE_STYLE[key] && (() => update({ [key]: DEFAULT_SUBTITLE_STYLE[key] }));
 
   const vars = subtitleCssVariables(style);
 
@@ -83,7 +75,7 @@ export const SubtitleSettings: React.FC = () => {
         </div>
       </SettingRow>
 
-      <SettingRow label="Size" keywords="subtitle size scale bigger smaller">
+      <SettingRow label="Size" onReset={resetOf('scale')} keywords="subtitle size scale bigger smaller">
         <div className="settings__slider">
           <input
             type="range"
@@ -106,7 +98,7 @@ export const SubtitleSettings: React.FC = () => {
         </div>
       </SettingRow>
 
-      <SettingRow label="Colour" keywords="subtitle colour color">
+      <SettingRow label="Colour" onReset={resetOf('color')} keywords="subtitle colour color">
         <div className="sub-choices">
           {SUBTITLE_COLORS.map((option) => (
             <button
@@ -126,6 +118,7 @@ export const SubtitleSettings: React.FC = () => {
 
       <SettingRow
         label="Background"
+        onReset={resetOf('background')}
         description={SUBTITLE_BACKGROUNDS.find((b) => b.value === style.background)?.hint}
         keywords="subtitle background outline shadow box"
       >
@@ -141,6 +134,7 @@ export const SubtitleSettings: React.FC = () => {
 
       <SettingRow
         label="Bold"
+        onReset={resetOf('weight')}
         description="Thicker letters are easier to read on blurry videos."
         hint="Heavier strokes survive compression artefacts better on low-bitrate releases."
       >
@@ -154,6 +148,7 @@ export const SubtitleSettings: React.FC = () => {
 
       <SettingRow
         label="Raise from bottom"
+        onReset={resetOf('position')}
         description="Lifts subtitles clear of text that is part of the picture."
         hint="Burned-in text is common on exactly the releases where an external subtitle is most wanted."
       >
@@ -174,7 +169,7 @@ export const SubtitleSettings: React.FC = () => {
         </div>
       </SettingRow>
 
-      <SettingRow label="Start over" description="Puts every subtitle setting back to how it came." keywords="reset defaults">
+      <SettingRow label="Reset to defaults" description="Puts every subtitle setting back to how it came." keywords="start over">
         <Button size="compact" disabled={!loaded} onClick={() => update(DEFAULT_SUBTITLE_STYLE)}>
           Reset
         </Button>

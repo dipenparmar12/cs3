@@ -10,6 +10,7 @@ import { parseReleaseName } from './releaseParser';
 import { fileFitsEpisode } from '../cs3/episodeMatch.ts';
 import { DEFAULT_TRACKERS, trackersFromMagnet } from './indexers/base';
 import {
+  canStart,
   censusPeers,
   diagnoseSwarm,
   summariseSwarm,
@@ -26,6 +27,7 @@ import { loadSparseFileStore } from './sparseStore.ts';
 import { isInside } from '../storage/appStorage.ts';
 import { DhtNodeCache, DEFAULT_DHT_PORT, DHT_BOOTSTRAP_NODES } from './dhtNodeCache';
 import { describeError } from '../../src/utils/errors.ts';
+import { VIDEO_CONTAINER_EXTENSIONS } from '../../src/utils/mediaContainers.ts';
 
 /**
  * `webtorrent` is loaded when a torrent is wanted, not when the app starts.
@@ -111,10 +113,8 @@ function utpSupported(): boolean {
  *    part no client-side setting can fix.
  */
 
-const VIDEO_EXTENSIONS = new Set([
-  '.mp4', '.mkv', '.avi', '.mov', '.m4v', '.wmv', '.flv', '.webm',
-  '.mpg', '.mpeg', '.m2ts', '.ts', '.ogv', '.3gp', '.divx', '.vob',
-]);
+/** The shared list (issue #64), with the dot `path.extname` gives. */
+const VIDEO_EXTENSIONS = new Set(VIDEO_CONTAINER_EXTENSIONS.map((extension) => `.${extension}`));
 
 const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx']);
 
@@ -970,8 +970,9 @@ export class TorrentEngine {
   }
 
   /**
-   * Blocks until enough leading data exists to start playback, or the swarm
-   * proves itself dead.
+   * Blocks until the swarm delivers (enough leading data to start playback, or
+   * data steadily arriving), or proves itself dead. The player shows the rest
+   * of the start and gives up on one that stops (`player/torrentStall.ts`).
    *
    * This is what makes automatic failover possible: a caller can commit to a
    * source only once it has produced real bytes, instead of handing the player a
@@ -1000,7 +1001,7 @@ export class TorrentEngine {
         return { playable: false, reason: this.lastError.get(infoHash) ?? 'The stream was closed before it started.' };
       }
       if (stats.error) return { playable: false, reason: stats.error };
-      if (stats.isPlayable) return { playable: true };
+      if (canStart(stats)) return { playable: true };
 
       // Polled in short slices so an abort is noticed promptly rather than
       // after the full sleep.

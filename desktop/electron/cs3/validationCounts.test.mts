@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { ProviderAnalyticsRecord } from '../../src/types/analytics';
-import { countVerdict, rightContentRate } from './validationCounts.ts';
+import { countVerdict, oftenWrong, rightContentRate } from './validationCounts.ts';
 
 function record(playbackSuccesses = 0): ProviderAnalyticsRecord {
   const counters = () => ({ attempts: 0, successes: 0, empty: 0, failures: 0, produced: 0, latencySumMs: 0, latencySamples: 0 });
@@ -28,6 +28,18 @@ test('each verdict that says something is counted; "did not play" is not', () =>
   assert.equal(countVerdict(r, 'restricted'), true);
   assert.equal(countVerdict(r, 'unplayable'), false);
   assert.deepEqual(r.validation, { 'confirmed-mismatch': 2, restricted: 1 });
+});
+
+test('a link says little once two plays, and most of them, were something else', () => {
+  assert.equal(oftenWrong(undefined), false);
+  const notices = record();
+  countVerdict(notices, 'confirmed-mismatch');
+  assert.equal(oftenWrong(notices), false, 'one is no pattern');
+  countVerdict(notices, 'confirmed-mismatch');
+  assert.equal(oftenWrong(notices), true);
+  const mostlyRight = record(20);
+  for (let i = 0; i < 3; i++) countVerdict(mostlyRight, 'confirmed-mismatch');
+  assert.equal(oftenWrong(mostlyRight), false);
 });
 
 test('nothing played is no evidence either way', () => {

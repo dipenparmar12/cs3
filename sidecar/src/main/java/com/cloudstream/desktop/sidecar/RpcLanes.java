@@ -21,26 +21,33 @@ import java.util.concurrent.ThreadFactory;
  *
  * <p>Two lanes, each as large as the old pool: one for what a person is waiting
  * on to watch something, and for the cheap control calls (a health check must
- * not wait behind a scrape); one for everything else. Each call reports how long
- * it queued, so the host can see contention instead of inferring it.
+ * not wait behind a scrape); one for everything else. A search is background
+ * work unless the host marks it {@code urgent}: the open title's own search has
+ * workers of its own, so it waits for neither the search screen's nor its own
+ * links. Each call reports how long it queued, so the host can see contention
+ * instead of inferring it.
  */
 final class RpcLanes {
 
-    enum Lane { SOURCES, BACKGROUND }
+    enum Lane { SOURCES, URGENT, BACKGROUND }
 
     /**
-     * {@code load} is here because it is how a provider is activated, and a
-     * detail page reopened from the library after a restart activates its
-     * provider before it can ask for anything. Installs reach it too, but the
-     * host runs those one at a time, and a search's activations are capped at
-     * its eight in flight, so the lane keeps workers for {@code loadLinks}.
+     * What the viewer is waiting on right now to watch something, plus cheap
+     * control calls (a health check must not wait behind a scrape).
+     *
+     * {@code load} is routed by {@code urgent}: on-demand provider activation
+     * for a foreground search, detail page or Play press runs on {@code SOURCES};
+     * background cold-loads, warm-ups and extension-update reloads run on
+     * {@code BACKGROUND} so bulk extension updates never occupy source workers.
      */
     private static final Set<String> SOURCE_METHODS = Set.of(
-            "providerLoad", "providerLoadLinks", "load",
+            "providerLoad", "providerLoadLinks",
             "ping", "status", "hostCapabilities", "providers");
 
-    static Lane laneFor(String method) {
-        return SOURCE_METHODS.contains(method) ? Lane.SOURCES : Lane.BACKGROUND;
+    static Lane laneFor(String method, boolean urgent) {
+        if (SOURCE_METHODS.contains(method)) return Lane.SOURCES;
+        if ("load".equals(method)) return urgent ? Lane.SOURCES : Lane.BACKGROUND;
+        return urgent ? Lane.URGENT : Lane.BACKGROUND;
     }
 
     /** A call handed to a lane, and how long it waited for a worker. */
@@ -65,19 +72,28 @@ final class RpcLanes {
     }
 
     private final ExecutorService sources;
+    /** As many as asked: the host sends one title's searches a few at a time. */
+    private final ExecutorService urgent;
     private final ExecutorService background;
 
     RpcLanes(int threadsPerLane, ThreadFactory sourcesThreads, ThreadFactory backgroundThreads) {
         this.sources = Executors.newFixedThreadPool(threadsPerLane, sourcesThreads);
+        this.urgent = Executors.newCachedThreadPool(sourcesThreads);
         this.background = Executors.newFixedThreadPool(threadsPerLane, backgroundThreads);
     }
 
-    <T> Submitted<T> submit(String method, Callable<T> work) {
-        return new Submitted<>(laneFor(method) == Lane.SOURCES ? sources : background, work);
+    <T> Submitted<T> submit(String method, boolean asUrgent, Callable<T> work) {
+        ExecutorService pool = switch (laneFor(method, asUrgent)) {
+            case SOURCES -> sources;
+            case URGENT -> urgent;
+            case BACKGROUND -> background;
+        };
+        return new Submitted<>(pool, work);
     }
 
     void shutdownNow() {
         sources.shutdownNow();
+        urgent.shutdownNow();
         background.shutdownNow();
     }
 }

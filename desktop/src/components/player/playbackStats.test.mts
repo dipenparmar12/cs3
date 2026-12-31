@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 
 import { PlaybackStats } from './playbackStats.ts';
 
+test('progress evidence excludes jumps, pauses and seeks and remembers fatal media errors', () => {
+  const stats = new PlaybackStats(0);
+  stats.playing(100);
+  stats.sample(100, 30);
+  stats.sample(101, 54);
+  stats.sample(2000, 78);
+  stats.seekStarted(2000);
+  stats.sample(3000, 80);
+  stats.seekFinished();
+  stats.playing(3000);
+  stats.sample(3001, 90);
+  stats.sample(3002, 115);
+  stats.paused(5000);
+  stats.sample(3003, 120);
+  stats.mediaError();
+  const report = stats.report(8000, false);
+  assert.equal(report.advancedSeconds, 2);
+  assert.equal(report.presentedFrames, 49);
+  assert.ok(report.mediaError);
+});
+
 test('a stream that never drew a frame reports nothing played', () => {
   const stats = new PlaybackStats(0);
   stats.waiting(500);

@@ -1,8 +1,10 @@
 package com.lagradost.cloudstream3.network
 
 import com.cloudstream.desktop.bridge.HostBridge
+import com.cloudstream.desktop.bridge.SiteVisits
 import com.cloudstream.desktop.bridge.json
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
+import okhttp3.Call
 import okhttp3.Headers
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -169,7 +171,7 @@ class CloudflareKiller : Interceptor {
 
         // A clearance issued moments ago, refused anyway: the wall is scoring the
         // client, not the cookie. Only the browser itself can send this one.
-        val relayed = relay(request) ?: return retried
+        val relayed = relay(request, chain.call()) ?: return retried
         retried.close()
         return relayed
     }
@@ -240,7 +242,7 @@ class CloudflareKiller : Interceptor {
      * Null when the host would not or could not — the caller then returns the
      * challenge it already holds, which is the honest answer.
      */
-    private fun relay(request: Request): Response? {
+    private fun relay(request: Request, call: Call): Response? {
         val body = request.body?.let { body ->
             val buffer = Buffer()
             runCatching { body.writeTo(buffer) }.getOrNull() ?: return null
@@ -252,6 +254,7 @@ class CloudflareKiller : Interceptor {
             stringMap("headers", request.headers.names().associateWith { request.headers.values(it).joinToString(", ") })
             field("bodyBase64", body)
             field("timeoutMs", RELAY_TIMEOUT_MS)
+            field("forCall", SiteVisits.callOf(call))
         }
         val answer = runCatching {
             parseJson<HostRelayAnswer>(HostBridge.call("clearance.fetch", params))

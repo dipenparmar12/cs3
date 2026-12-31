@@ -19,6 +19,7 @@ export function createMpvWindowsSurface(parent: Buffer) {
   // renderer has the session id and has measured the available picture area.
   const handle = create(0, 'STATIC', '', 0x4a000000, 0, 0, 1, 1, parent.readUInt32LE(), 0, 0, 0);
   if (!handle) throw new Error('Windows could not create the playback surface.');
+  let size = { width: 1280, height: 720 };
   return {
     handle: String(handle),
     layout(bounds: MpvViewport | null) {
@@ -44,6 +45,16 @@ export function createMpvWindowsSurface(parent: Buffer) {
       }
       // HWND_TOP, SWP_NOACTIVATE | SWP_SHOWWINDOW.
       move(handle, 0, bounds.x, bounds.y, bounds.width, bounds.height, 0x50);
+      size = { width: bounds.width, height: bounds.height };
+    },
+    /**
+     * Shown to Windows, seen by nobody: outside the owner's client area, at the
+     * size the picture will have. The protected player needs this in place of
+     * hiding, because Chromium loads no media in a page that was never visible.
+     */
+    standby() {
+      clip(handle, 0, 0);
+      move(handle, 0, -20_000, 0, size.width, size.height, 0x50);
     },
     destroy() { destroy(handle); },
   };

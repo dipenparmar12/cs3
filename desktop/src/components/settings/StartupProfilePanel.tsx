@@ -3,6 +3,7 @@ import { Activity, ClipboardCopy, RefreshCw } from 'lucide-react';
 import { useFlash } from '../../utils/useFlash';
 import type { StartupProfile } from '../../../electron/startupProfile';
 import type { StartupTaskReport } from '../../../electron/util/startupQueue';
+import { Button } from '../ui';
 
 /**
  * What this launch cost, and whether the main thread stopped answering.
@@ -104,20 +105,8 @@ export const StartupProfilePanel: React.FC = () => {
         <Activity size={15} aria-hidden />
         <h3>Startup</h3>
         <div className="settings-group__actions">
-          <button type="button" className="btn btn-ghost" onClick={() => void refresh()} disabled={loading}>
-            <RefreshCw size={14} className={loading ? 'spin' : undefined} aria-hidden /> Refresh
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={!report}
-            onClick={() => {
-              void navigator.clipboard.writeText(report);
-              setCopied(true);
-            }}
-          >
-            <ClipboardCopy size={14} aria-hidden /> {copied ? 'Copied' : 'Copy'}
-          </button>
+          <Button variant="ambient" icon={RefreshCw} loading={loading} onClick={() => void refresh()} disabled={loading}>Refresh</Button>
+          <Button variant="ambient" icon={ClipboardCopy} disabled={!report} onClick={() => { void navigator.clipboard.writeText(report); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</Button>
         </div>
       </header>
 

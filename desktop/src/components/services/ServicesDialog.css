@@ -1,0 +1,87 @@
+/* One height whatever the filters leave, so the window does not jump while typing. */
+.services { height: min(760px, calc(100dvh - 48px)); }
+.services .ui-dialog__body { flex: 1; min-height: 0; overflow: hidden; }
+.services__all { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.services__list { flex: 1; min-height: 0; overflow-y: auto; }
+
+.services__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.services__search { width: 100%; }
+.services__filters,
+.services__line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.services__line { min-height: 2rem; font-size: 0.8rem; color: var(--text-subtle); }
+.services__gap { flex: 1; }
+
+.services__section { padding-top: 0.9rem; }
+.services__heading {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text-subtle);
+}
+.services__rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0.15rem 0.6rem; }
+
+.services__row {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  padding-right: 0.25rem;
+  border-radius: var(--radius-md);
+  /* Hundreds of plain rows: the ones off screen are not laid out. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 46px;
+}
+.services__row:hover { background: var(--control-ambient-hover); }
+.services__row--selected { background: var(--accent-subtle); }
+.services__row--off .services__open,
+.services__row--hidden .services__open { opacity: 0.6; }
+.services__row > .ui-select-mark { margin-left: 0.5rem; }
+
+.services__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.4rem 0.5rem;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+.services__open:focus-visible { outline: none; box-shadow: var(--control-focus-ring); }
+.services__mark {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+.services__text { min-width: 0; flex: 1; }
+.services__name,
+.services__about { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.services__name { font-size: 0.85rem; font-weight: 550; }
+.services__about { font-size: 0.7rem; color: var(--text-subtle); }
+.services__note { margin-left: 0.4rem; font-size: 0.68rem; font-weight: 500; color: var(--text-subtle); }
+
+/* The row's own actions wait for the pointer or the keyboard; a pin that is set stays. */
+.services__act { opacity: 0; }
+.services__act--on,
+.services__row:hover .services__act,
+.services__row:focus-within .services__act { opacity: 1; }
+.services__act--on { color: var(--accent-light); }
+
+.services__empty { padding: 3rem 0; text-align: center; }

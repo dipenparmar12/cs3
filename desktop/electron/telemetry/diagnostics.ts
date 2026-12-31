@@ -24,6 +24,17 @@ type Config = {
 };
 
 const knownBreadcrumbs = new Set(['session_started', 'startup_complete', 'ready', 'shutdown']);
+/** The same failure is reported this often per app run; Sentry already groups the rest into one issue. */
+export const repeatsPerRun = 3;
+const trackedPerRun = 500;
+
+/**
+ * Each platform's build has its own bundles, and its own source maps in Sentry
+ * (release.yml uploads them under this name). Shared with the upload step.
+ */
+export function sentryDist(build: string, platform: string = process.platform, arch: string = process.arch): string {
+  return `${build}.${platform}-${arch}`;
+}
 
 function safeToken(value: unknown, pattern: RegExp): string | undefined {
   return typeof value === 'string' && pattern.test(value) ? value : undefined;
@@ -44,12 +55,33 @@ export function appStack(raw: unknown) {
   }).slice(0, 16).reverse();
 }
 
+/**
+ * Where a stack with no app frames came from, as one word and never a path.
+ *
+ * Without it, every renderer failure whose top frame is outside the app's own
+ * bundles (Chromium, Electron, a page, a worker) lands in one issue with no
+ * stack and nothing to go on.
+ */
+export type StackOrigin = 'app' | 'none' | 'native' | 'node' | 'extension' | 'web' | 'other';
+export function stackOrigin(raw: unknown): StackOrigin {
+  if (typeof raw !== 'string') return 'none';
+  const top = raw.slice(0, 12_000).split('\n').find((line) => /^\s*at /.test(line));
+  if (!top) return 'none';
+  if (appStack(raw).length) return 'app';
+  if (/\bnode:|electron\/js2c/.test(top)) return 'node';
+  if (/\b(?:chrome-extension|devtools|chrome):\/\//.test(top)) return 'extension';
+  if (/\b(?:https?:\/\/|blob:)/.test(top)) return 'web';
+  if (!/:\d{1,8}:\d{1,8}\)?\s*$/.test(top)) return 'native';
+  return 'other';
+}
+
 export class Diagnostics {
   private readonly telemetry: Telemetry;
   private readonly config: Config;
   private sdk?: Promise<Sdk | undefined>;
   private readonly requests = new Set<{ kind: 'errors' | 'performance'; controller: AbortController }>();
   private readonly seen = new Map<string, number>();
+  private readonly runCounts = new Map<string, number>();
   private breadcrumbs: { category: string; message: string; timestamp: number }[] = [];
   private minute = 0;
   private reports = 0;
@@ -110,16 +142,23 @@ export class Diagnostics {
     const errorName = safeToken(meta?.errorName, /^[A-Za-z][A-Za-z0-9_]{0,47}$/) ?? 'CS3Error';
     const errorCode = safeToken(meta?.errorCode, /^[A-Z][A-Z0-9_]{1,31}$/);
     const channel = safeToken(meta?.channel, /^[a-zA-Z0-9]+:[a-zA-Z0-9_-]{1,48}$/);
-    const key = `${operation}:${channel ?? ''}:${site?.filename}:${site?.lineno}:${site?.colno}`;
+    const origin = stackOrigin(stack);
+    // With no app frame to group on, the error's class and where it came from tell failures apart.
+    const key = site
+      ? `${operation}:${channel ?? ''}:${site.filename}:${site.lineno}:${site.colno}`
+      : `${operation}:${channel ?? ''}:${errorName}:${origin}`;
     const now = Date.now();
     if (now - this.minute >= 60_000) {
       this.minute = now;
       this.reports = 0;
       this.seen.clear();
     }
-    if (this.seen.has(key) || this.reports >= (level === 'fatal' ? 12 : 8) ||
+    const runCount = this.runCounts.get(key) ?? 0;
+    if (this.seen.has(key) || runCount >= repeatsPerRun || this.reports >= (level === 'fatal' ? 12 : 8) ||
+      (!this.runCounts.has(key) && this.runCounts.size >= trackedPerRun) ||
       (level !== 'fatal' && Math.random() >= this.config.errorSampleRate)) return Promise.resolve(undefined);
     this.seen.set(key, now);
+    this.runCounts.set(key, runCount + 1);
     this.reports++;
     const epoch = this.telemetry.epoch;
     return this.client().then(async (sdk) => {
@@ -134,7 +173,7 @@ export class Diagnostics {
         }] },
         fingerprint: [key], breadcrumbs: [...this.breadcrumbs],
         tags: { module, operation, platform: process.platform, architecture: process.arch,
-          build: this.config.build,
+          build: this.config.build, stack_origin: origin,
           ...(channel ? { ipc_channel: channel } : {}),
           ...(errorCode ? { error_code: errorCode } : {}),
         },
@@ -168,7 +207,7 @@ export class Diagnostics {
       if (!sdk) return undefined;
       sdk.init({
         dsn: this.config.dsn, release: this.config.release, environment: this.config.environment,
-        dist: this.config.build,
+        dist: sentryDist(this.config.build),
         defaultIntegrations: false, ipcMode: 0 as import('@sentry/electron/main').IPCMode,
         dataCollection: { userInfo: false }, enableOpenTelemetrySetup: false, traceLifecycle: 'static',
         sendClientReports: false, maxBreadcrumbs: 8,

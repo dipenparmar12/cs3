@@ -35,7 +35,7 @@ export interface RelayHost {
   userAgent(): string;
   fetchInSession(
     url: string,
-    init: { method?: string; headers?: Record<string, string>; body?: Uint8Array; signal?: AbortSignal }
+    init: { method?: string; headers?: Record<string, string>; body?: Uint8Array; signal?: AbortSignal; provider?: string }
   ): Promise<Response>;
 }
 
@@ -69,7 +69,8 @@ const STALE_RESPONSE_HEADERS = new Set(['content-encoding', 'content-length', 't
 
 export async function relayInSession(
   params: Record<string, unknown>,
-  deps: { clearance: Pick<ClearanceService, 'holds'>; host: RelayHost }
+  deps: { clearance: Pick<ClearanceService, 'holds'>; host: RelayHost },
+  provider?: string
 ): Promise<RelayAnswer> {
   const url = typeof params.url === 'string' ? params.url : '';
   if (!(await deps.clearance.holds(url))) {
@@ -96,6 +97,7 @@ export async function relayInSession(
       headers,
       body,
       signal: AbortSignal.timeout(timeoutMs),
+      provider,
     });
   } catch (error) {
     return { ok: false, error: describeError(error) };

@@ -1,5 +1,7 @@
 # 14 — Deployment and CI/CD
 
+> **Status 2026-12-17 (Android-era reference spec; desktop status in docs/roadmap/ROADMAP.md).** A repository-wide check found 6 file name(s) here that no longer exist in the code, e.g. `pull_request.yml`, `prerelease.yml`, `build_to_archive.yml`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Generated:** 2026-08-10
 **Baseline:** commit `a72f9e6c`
 

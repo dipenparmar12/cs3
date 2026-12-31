@@ -62,15 +62,82 @@ export const NO_FILTER: TreeFilter = {
  * the same level. Selecting Anime *and* German means "both", because they are
  * different questions.
  */
-export function matchesTags(itemTags: string[] | undefined, selected: Set<string>): boolean {
+export function matchesTags(itemTags: string[] | undefined, selected: ReadonlySet<string>): boolean {
   if (selected.size === 0) return true;
   if (!itemTags || itemTags.length === 0) return false;
   return itemTags.some((tag) => selected.has(String(tag).toUpperCase()));
 }
 
-export function matchesLanguages(language: string | undefined, selected: Set<string>): boolean {
+const LANGUAGE_ALIASES: Record<string, string> = {
+  en: 'en', eng: 'en', english: 'en',
+  de: 'de', deu: 'de', ger: 'de', german: 'de', deutsch: 'de',
+  fr: 'fr', fra: 'fr', fre: 'fr', french: 'fr', francais: 'fr', 'français': 'fr',
+  es: 'es', spa: 'es', spanish: 'es', espanol: 'es', 'español': 'es', latino: 'es', castellano: 'es',
+  it: 'it', ita: 'it', italian: 'it', italiano: 'it',
+  pt: 'pt', por: 'pt', portuguese: 'pt', portugues: 'pt', 'português': 'pt',
+  nl: 'nl', nld: 'nl', dut: 'nl', dutch: 'nl',
+  ar: 'ar', ara: 'ar', arabic: 'ar',
+  hi: 'hi', hin: 'hi', hindi: 'hi', hidhi: 'hi',
+  ta: 'ta', tam: 'ta', tamil: 'ta',
+  te: 'te', tel: 'te', telugu: 'te',
+  tr: 'tr', tur: 'tr', turkish: 'tr', turkce: 'tr', 'türkçe': 'tr',
+  ru: 'ru', rus: 'ru', russian: 'ru',
+  pl: 'pl', pol: 'pl', polish: 'pl', polski: 'pl',
+  sv: 'sv', swe: 'sv', swedish: 'sv',
+  no: 'no', nor: 'no', nb: 'no', nn: 'no', norwegian: 'no',
+  da: 'da', dan: 'da', danish: 'da',
+  fi: 'fi', fin: 'fi', finnish: 'fi',
+  id: 'id', ind: 'id', indonesian: 'id',
+  vi: 'vi', vie: 'vi', vietnamese: 'vi',
+  th: 'th', tha: 'th', thai: 'th',
+  ko: 'ko', kor: 'ko', korean: 'ko',
+  ja: 'ja', jp: 'ja', jpn: 'ja', japanese: 'ja',
+  zh: 'zh', zho: 'zh', chi: 'zh', chinese: 'zh',
+  uk: 'uk', ukr: 'uk', ukrainian: 'uk',
+  fa: 'fa', fas: 'fa', per: 'fa', persian: 'fa', farsi: 'fa',
+  he: 'he', heb: 'he', iw: 'he', hebrew: 'he',
+  ro: 'ro', ron: 'ro', rum: 'ro', romanian: 'ro',
+  cs: 'cs', ces: 'cs', cze: 'cs', czech: 'cs',
+  el: 'el', ell: 'el', gre: 'el', greek: 'el',
+  bn: 'bn', ben: 'bn', bengali: 'bn', bangla: 'bn',
+  ml: 'ml', mal: 'ml', malayalam: 'ml',
+  mr: 'mr', mar: 'mr', marathi: 'mr',
+  kn: 'kn', kan: 'kn', kannada: 'kn',
+  universal: 'universal', global: 'universal', international: 'universal',
+  multi: 'multi', multilingual: 'multi', 'multi-language': 'multi', multiple: 'multi',
+};
+
+/** Normalises a single language token (`English`, `ENGLISH`, `en-US`, `Hi`, `HIDHI`) to a canonical code. */
+export function canonicalLanguageCode(raw: string): string {
+  const cleaned = raw.trim().toLowerCase().replace(/\([^)]*\)/g, '').trim();
+  if (!cleaned) return '';
+  if (LANGUAGE_ALIASES[cleaned]) return LANGUAGE_ALIASES[cleaned];
+  const base = cleaned.split(/[-_]/)[0];
+  if (LANGUAGE_ALIASES[base]) return LANGUAGE_ALIASES[base];
+  return cleaned;
+}
+
+/** Extracts unique canonical language codes from simple or compound strings like `"Turkish (TR) / Multilingual"`. */
+export function extractLanguageCodes(raw: string | undefined | null): string[] {
+  if (!raw) return [];
+  const parts = raw.split(/[\/,|&+]+/);
+  const codes = new Set<string>();
+  for (const part of parts) {
+    const code = canonicalLanguageCode(part);
+    if (code) codes.add(code);
+  }
+  return [...codes];
+}
+
+export function matchesLanguages(language: string | undefined, selected: ReadonlySet<string>): boolean {
   if (selected.size === 0) return true;
-  return !!language && selected.has(language.toLowerCase());
+  if (!language) return false;
+  const normalizedSelected = new Set<string>();
+  for (const item of selected) {
+    const code = canonicalLanguageCode(item);
+    if (code) normalizedSelected.add(code);
+  }
+  return extractLanguageCodes(language).some((code) => normalizedSelected.has(code));
 }
 
 export function matchesQuery(query: string, ...fields: Array<string | undefined>): boolean {
@@ -107,8 +174,7 @@ export function filterTree(tree: ProviderTreeRepository[], filters: TreeFilter):
         if (!repository.category || !filters.categories.has(repository.category)) return false;
       }
       if (filters.languages.size > 0) {
-        const repoLang = (repository.language ?? '').toLowerCase();
-        const matchesRepoLang = [...filters.languages].some((l) => repoLang.includes(l.toLowerCase()));
+        const matchesRepoLang = matchesLanguages(repository.language, filters.languages);
         const hasMatchingExt = repository.extensions.some(
           (ext) =>
             matchesLanguages(ext.language, filters.languages) ||
@@ -118,18 +184,28 @@ export function filterTree(tree: ProviderTreeRepository[], filters: TreeFilter):
       }
       return true;
     })
-    .map((repository) => ({
-      repository,
-      extensions: repository.extensions
-        .map((extension) => ({
-          extension,
-          providers: extension.providers.filter((provider) => providerMatches(provider, filters)),
-        }))
-        .filter(
-          ({ extension, providers }) =>
-            providers.length > 0 || matchesQuery(filters.query, extension.name, extension.internalName)
-        ),
-    }))
+    .map((repository) => {
+      // Naming the repository itself brings its installed children with it.
+      // Facets still apply to providers; only the text query stops filtering
+      // the children, so a name hit is never an empty parent.
+      const repoQueryMatch =
+        filters.query !== '' && matchesQuery(filters.query, repository.name, repository.url);
+      const providerFilters = repoQueryMatch ? { ...filters, query: '' } : filters;
+      return {
+        repository,
+        extensions: repository.extensions
+          .map((extension) => ({
+            extension,
+            providers: extension.providers.filter((provider) => providerMatches(provider, providerFilters)),
+          }))
+          .filter(
+            ({ extension, providers }) =>
+              repoQueryMatch ||
+              providers.length > 0 ||
+              matchesQuery(filters.query, extension.name, extension.internalName)
+          ),
+      };
+    })
     .filter(
       ({ repository, extensions }) =>
         extensions.length > 0 || matchesQuery(filters.query, repository.name, repository.url)

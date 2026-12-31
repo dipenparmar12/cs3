@@ -52,6 +52,29 @@ test('urgent work never waits, and background work waits behind it', async () =>
   assert.deepEqual(started, ['bg1', 'play', 'bg2']);
 });
 
+test('where urgent work is bounded too, the rest of it waits ahead of everybody else', async () => {
+  const slots = new ProviderSlots(1, 1);
+  const held = [gate(), gate()];
+  const started: string[] = [];
+  const run = (name: string, work: () => Promise<void>, urgent = false) =>
+    slots.run('pages', () => (started.push(name), work()), { urgent });
+  const runs = [
+    run('other1', held[0].work),
+    run('other2', async () => {}),
+    run('mine1', held[1].work, true),
+    run('mine2', async () => {}, true),
+    run('mine3', async () => {}, true),
+  ];
+  await tick();
+  assert.deepEqual(started, ['other1', 'mine1']);
+  held[1].open();
+  await tick();
+  assert.deepEqual(started, ['other1', 'mine1', 'mine2', 'mine3'], 'in the extra place, while the other still holds its own');
+  held[0].open();
+  await Promise.all(runs);
+  assert.equal(started.at(-1), 'other2');
+});
+
 test('providers do not share slots, and a failure frees its slot', async () => {
   const slots = new ProviderSlots(1);
   await assert.rejects(slots.run('A', () => Promise.reject(new Error('boom'))), /boom/);
@@ -70,4 +93,22 @@ test('providers do not share slots, and a failure frees its slot', async () => {
 test('the first call to a provider runs at once', async () => {
   const slots = new ProviderSlots(1);
   assert.equal(await slots.run('A', async () => 7), 7);
+});
+
+test('the search on screen waits ahead of the others, in its own order', async () => {
+  const slots = new ProviderSlots(1);
+  const first = gate();
+  const started: string[] = [];
+  const runs = [
+    slots.run('search', () => (started.push('held'), first.work())),
+    slots.run('search', () => (started.push('back1'), Promise.resolve())),
+    slots.run('search', () => (started.push('back2'), Promise.resolve())),
+    slots.run('search', () => (started.push('front1'), Promise.resolve()), { front: true }),
+    slots.run('search', () => (started.push('front2'), Promise.resolve()), { front: true }),
+  ];
+  await tick();
+  assert.deepEqual(started, ['held']);
+  first.open();
+  await Promise.all(runs);
+  assert.deepEqual(started, ['held', 'front1', 'front2', 'back1', 'back2']);
 });

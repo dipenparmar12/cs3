@@ -9,6 +9,10 @@ function createMockDeps(delayMs = 40) {
 
   const deps = {
     plugins: {
+      adultContentAllowed: () => false,
+      providerRevision: (name: string) => name,
+      rankForSearch: (names: string[]) => names,
+      searchConcurrency: () => 8,
       listEnabledProviders: async () => ['Provider1', 'Provider2', 'Provider3'],
       searchEach: async (
         _query: string,

@@ -26,6 +26,8 @@ import type { DatastoreManager } from '../datastore.ts';
  * datastore to disk.
  */
 export class DisabledSet {
+  private lastValue: string | undefined;
+  private disabled = new Set<string>();
   // Written out rather than declared as constructor parameter properties:
   // `erasableSyntaxOnly` is set across this project so that Node can strip the
   // types and run the suites directly, and that syntax is not erasable.
@@ -43,7 +45,14 @@ export class DisabledSet {
   }
 
   public has(id: string): boolean {
-    return this.list().includes(id);
+    // Dispatch rechecks eligibility for every queued provider. Read the cheap
+    // string on each check, but only parse the list after a write or restore.
+    const value = this.datastore.getString(this.key);
+    if (value !== this.lastValue) {
+      this.lastValue = value;
+      this.disabled = new Set(this.list());
+    }
+    return this.disabled.has(id);
   }
 
   /** Switches `ids` on or off together, and answers with the new stored list. */

@@ -5,6 +5,8 @@ import {
   type SourcePreferences,
   type TorrentResult,
 } from '../../src/types/torrent.ts';
+import { linkWeight } from '../../src/utils/sourceQuality.ts';
+import { adjustScore } from '../cs3/sourceReliability.ts';
 import { titleSimilarity, matchesEpisode } from './releaseParser.ts';
 
 /**
@@ -68,9 +70,14 @@ interface Contribution {
 }
 
 function scoreSeeders(result: TorrentResult): Contribution {
-  // Scored like one seeder: worth trying, below anything measured healthy.
-  if (result.seedersUnknown) return { points: 42, reason: 'Seeders not reported (+42)' };
-  // Logarithmic: the difference between 1 and 20 seeders matters enormously;
+  // Unreported count: worth trying, below any measured healthy swarm.
+  if (result.seedersUnknown) return { points: 20, reason: 'Seeders not reported (+20)' };
+  // Very scarce swarms frequently stall or fail to buffer for live playback;
+  // keep them available as fallbacks below healthy swarms and direct links.
+  if (result.seeders <= 0) return { points: -80, reason: '0 seeders (-80)' };
+  if (result.seeders <= 2) return { points: -40, reason: `${result.seeders} seeder${result.seeders === 1 ? '' : 's'} — scarce swarm (-40)` };
+  if (result.seeders <= 4) return { points: -10, reason: `${result.seeders} seeders — few peers (-10)` };
+  // Logarithmic: the difference between 5 and 30 seeders matters enormously;
   // between 500 and 2000 it barely matters at all.
   const points = Math.min(300, Math.round(Math.log2(result.seeders + 1) * 42));
   return { points, reason: `${result.seeders} seeders (+${points})` };
@@ -102,7 +109,9 @@ function scoreResolution(result: TorrentResult, prefs: SourcePreferences): Contr
   // is penalised harder (visible quality loss).
   const steps = Object.values(Resolution).filter((r) => r > 0).sort((a, b) => b - a);
   const wantIndex = steps.indexOf(prefs.preferredResolution);
-  const gotIndex = steps.indexOf(actual);
+  // 576p and the like sit with the step below them.
+  const nearest = steps.findIndex((step) => actual >= step);
+  const gotIndex = nearest < 0 ? steps.length : nearest;
   const distance = Math.abs(wantIndex - gotIndex);
   const penalty = gotIndex < wantIndex ? distance * 20 : distance * 40;
   const points = Math.max(-120, 120 - penalty);
@@ -203,12 +212,61 @@ function scoreExtras(result: TorrentResult, prefs: SourcePreferences): Contribut
   return out;
 }
 
+/** The steps a link's quality is scored on (`linkWeight`), best first. */
+const LINK_STEPS = [4320, 2160, 1440, 1080, 720, 480, 360];
+/** More than one step of quality: 1080p in another language goes after 720p in the viewer's. */
+const WRONG_FOR_VIEWER = -400;
+const PREFERENCE_PREFIX = 'Your preferences ';
+
+/** A picture above the preferred one sorts between it and the next step down, closest first. */
+function overshoot(resolution: number, preferred: number): number {
+  if (preferred <= 0 || resolution <= preferred) return 0;
+  const above = LINK_STEPS.filter((step) => step > preferred);
+  const below = LINK_STEPS.find((step) => step < preferred) ?? 0;
+  const steps = above.filter((step) => step <= resolution).length || 1;
+  const target = preferred - Math.round(((preferred - below) * steps) / (above.length + 1));
+  return target - linkWeight(resolution);
+}
+
+/**
+ * Orders provider links by the viewer's preferences.
+ *
+ * A link's score was its number of lines and nothing else, so "Preferred
+ * quality: 1080p" started the 4K copy, and a language, a codec or a size the
+ * viewer had asked for changed torrents only. The scale stays the links' own
+ * (`linkWeight`); these are points on top of it, from the same rules the
+ * torrents are ranked by. Order only: what is refused outright is
+ * {@link hardRejectReason}'s to say. Safe to apply to a row twice.
+ */
+export function applyPreferences(sources: TorrentResult[], prefs: SourcePreferences, episode?: number): TorrentResult[] {
+  return sources.map((source) => {
+    if (!source.directUrl || !source.parsed) return source;
+    const { resolution, languages, isMultiAudio, videoCodec } = source.parsed;
+    const foreign = prefs.preferredLanguages.length > 0 && languages.length > 0 && !isMultiAudio &&
+      !languages.some((language) => prefs.preferredLanguages.includes(language));
+    const undecodable = prefs.preferH264 && (videoCodec === VideoCodec.H265 || videoCodec === VideoCodec.AV1);
+    const points = overshoot(resolution, prefs.preferredResolution) +
+      (foreign ? WRONG_FOR_VIEWER : 0) +
+      (undecodable ? WRONG_FOR_VIEWER : 0) +
+      scoreSource(source).points - SOURCE_SCORES[ReleaseSource.Unknown] +
+      // An episode's length is not known here, and guessing it calls half of all anime fake.
+      (episode === undefined ? scoreSizeSanity(source, 110).points : 0) +
+      scoreExtras(source, prefs).reduce((sum, extra) => sum + extra.points, 0);
+    const why = [
+      foreign && `only ${languages.join(', ')}`,
+      undecodable && videoCodec,
+      resolution > prefs.preferredResolution && `above ${prefs.preferredResolution}p`,
+    ].filter(Boolean).join(', ');
+    return adjustScore(source, PREFERENCE_PREFIX, points, why || 'and the release');
+  });
+}
+
 /** Reasons a result is rejected outright rather than merely ranked low. */
-function hardRejectReason(result: TorrentResult, ctx: RankContext): string | null {
+export function hardRejectReason(result: TorrentResult, ctx: RankContext): string | null {
   const prefs = ctx.preferences;
   const p = result.parsed;
 
-  if (!result.seedersUnknown && result.seeders < prefs.minSeeders) {
+  if (!result.directUrl && !result.seedersUnknown && result.seeders < prefs.minSeeders) {
     return `Below minimum seeders (${result.seeders} < ${prefs.minSeeders})`;
   }
   if (prefs.excludeLowQualitySources && LOW_QUALITY_SOURCES.includes(p.source)) {

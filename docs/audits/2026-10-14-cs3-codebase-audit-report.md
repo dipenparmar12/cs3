@@ -1,5 +1,7 @@
 # CS3 Repository-Wide Comprehensive Audit Report (Task 125)
 
+> **Status 2026-12-17 (Dated audit record).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `cs3_datastore.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Target Repository:** `cs3` (Windows-first Electron Desktop Port of CloudStream 3)  
 **Evaluated Stack:** Electron 43, Node 22, React 19, TypeScript strict (`tsc -b`), Vite 8, Java 21 / Kotlin Maven Sidecar, WebTorrent, FFmpeg / MPV  
 **Audit Frameworks:** OWASP ASVS v4.0, OWASP Top 10, CWE / SANS Top 25, NIST SSDF, SOLID & Clean Architecture Principles  

@@ -312,26 +312,23 @@ not told who asked.
 
 Minimising meant one thing — a small window inside the app — which stops being
 useful the moment CloudStream is not the front window, which is exactly when
-someone minimises a film. There are four modes now (`mini`, `floating`, `pip`,
-`background`) and they are a **choice rather than a scale**, because they use
+someone minimises a film. There are three modes now (`mini`, `pip`, `background`) and they are a **choice rather than a scale**, because they use
 different mechanisms with different reach:
 
 | Mechanism | Moves | Works when |
 |---|---|---|
 | In-app mini window | nothing — a CSS geometry change | always, while this app is the front window |
 | Native Picture-in-Picture | the `<video>` element's rendering surface, to an OS window | only while the element is what is playing |
-| App window always-on-top | a window level | always, whatever is inside the window |
-| mpv `ontop` | a window level | only while the native engine holds the stream |
 
-**The middle row is why this is not simply "pin the window".** PiP is what people
+**CloudStream's own window is never pinned** (removed 2026-12-22): it covered
+whatever the viewer switched to. PiP is what people
 mean by "like Chrome" — a real OS window with the system's own controls,
 resizable, above full-screen applications. It is also unavailable for exactly
 the content this app most often plays: a stream routed to mpv renders in mpv's
 window and a handoff to VLC renders in VLC's, and neither has an element to
 detach. So PiP is offered where it can work (`isPipSupported` checks the
 document, the element's `readyState` **and** that the native engine is not
-holding the stream) and the window pin is what makes the feature exist for a
-torrent stream or a 4K HEVC file.
+holding the stream), and a stream in mpv minimises to the in-app corner.
 
 Things that will bite:
 
@@ -341,9 +338,6 @@ Things that will bite:
   rather than `display`, because an element removed from layout loses its
   surface and some builds treat that as a reason to stop decoding — which would
   silence the audio the mode exists to keep.
-- **The pin unapplies itself on unmount.** Leaving the app above every other
-  window after the player closed is invisible, survives navigation, and is
-  undone only by a control inside a player that no longer exists.
 - **`audio-only` is asymmetric and says so.** On the native engine it sets
   `vid=no` and genuinely stops decoding — real work saved on a 4K file. On the
   element there is nothing equivalent: an offscreen element keeps decoding what
@@ -385,7 +379,8 @@ no `Content-Length` and a strict test would fail every one of them. Anything els
 
 **Delete is two actions.** `remove(id, deleteFile)` — removing a finished film from the list
 and erasing it from disk are unrecoverably different, so the caller decides and
-`DeleteDownloadDialog` asks. The "remember my choice" box is off by default (a preference
+the Downloads screen asks (`downloads/ActionChoice.tsx`, a small popover at the button since
+2026-12-27; `App.tsx` dropped the answer until then, so the file was never deleted). The "remember my choice" box is off by default (a preference
 learned from one click is one nobody knows they set) and Settings → Downloads can put the
 prompt back, because a preference settable only inside a dialog you opted out of seeing
 cannot otherwise be undone.
@@ -435,11 +430,10 @@ Four things follow, and each is load-bearing:
   be silently rebound to an unrelated 480p rip, written into the folder labelled 2160p and
   reported as complete. A task that finds nothing of its own resolution is now left
   `Failed` with its reason.
-- **The target path carries the variant** (`Movies/<Title>/2160p · WEB-DL · Gdshine/…`).
-  `variantPathSegment` keeps it readable — this is a folder a person opens — so it can
-  collide between two releases from one provider at one resolution; `DownloadService`
-  resolves that at enqueue time with a numbered suffix, because only it can see the rest of
-  the queue.
+- **The target path carries the variant**, in the file name since 2026-12-27
+  (`downloadNaming.ts`; it was a folder, `Movies/<Title>/2160p · WEB-DL · Gdshine/…`). The
+  name is for a person to read, so two releases can share one; `DownloadService` then adds a
+  number, because only it can see the list and the folder.
 - **The batch downloader stamped its batch id into `providerName`** (`Gdshine
   (batch-1755…)`). Nothing read it, and two things that do read that field broke: recovery
   never matched a provider, and the identity changed on every run — so re-running a season

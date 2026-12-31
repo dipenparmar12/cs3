@@ -1,5 +1,7 @@
 # 04. UI & Presentation Layer Architecture
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 11 file name(s) here that no longer exist in the code, e.g. `AccountSelectActivity.kt`, `UIHelper.kt`, `TvChannelUtils.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Overview & UI Design Philosophy
 
 CloudStream uses a **Single Activity Architecture** anchored by `MainActivity.kt`, `CommonActivity.kt`, and `AccountSelectActivity.kt`, backed by Android Jetpack Navigation Component, Fragments, and ViewBinding.

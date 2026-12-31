@@ -64,3 +64,38 @@ export function formatDeltaSeconds(delta: number): string {
   if (m > 0) return s > 0 ? `${sign}${m}m ${s}s` : `${sign}${m}m`;
   return `${sign}${s}s`;
 }
+
+function formatByteCount(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
+function formatByteRate(bytesPerSecond: number): string {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return '';
+  if (bytesPerSecond >= 1024 * 1024) return `${(bytesPerSecond / (1024 * 1024)).toFixed(2)} MB/s`;
+  if (bytesPerSecond >= 1024) return `${Math.round(bytesPerSecond / 1024)} KB/s`;
+  return `${Math.round(bytesPerSecond)} B/s`;
+}
+
+/**
+ * Compact muted readout shown while buffering: data received and current speed
+ * (falling back to buffered duration when the engine does not report bytes).
+ */
+export function formatBufferingMetrics(input: {
+  receivedBytes?: number;
+  speedBytesPerSec?: number;
+  bufferAheadLabel?: string | null;
+}): string | null {
+  const parts: string[] = [];
+  const received = input.receivedBytes ? formatByteCount(input.receivedBytes) : '';
+  const speed = input.speedBytesPerSec ? formatByteRate(input.speedBytesPerSec) : '';
+  if (received) parts.push(`${received} received`);
+  if (speed) parts.push(speed);
+  if (parts.length === 0 && input.bufferAheadLabel) {
+    parts.push(`Buffered ${input.bufferAheadLabel}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}

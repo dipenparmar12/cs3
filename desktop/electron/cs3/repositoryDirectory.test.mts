@@ -117,3 +117,56 @@ test('sync caches discovered repos, auto-adds eligible ones, and respects adult 
   });
   assert.deepEqual(withAdult.added.map((entry) => entry.url).sort(), [adultUrl, removedUrl].sort());
 });
+
+test('sync remembers unreachable and empty directory repos so subsequent checks skip them until forced', async () => {
+  const deadUrl = 'https://raw.githubusercontent.com/dead/repo/builds/repo.json';
+  const emptyUrl = 'https://raw.githubusercontent.com/empty/repo/builds/repo.json';
+  const ds = fakeDatastore();
+  const probed: string[] = [];
+
+  const directory = new RepositoryDirectory();
+  const fetchIndex = (async () => Response.json([deadUrl, emptyUrl])) as unknown as typeof fetch;
+  const plugins = {
+    getInstalledRepositories: () => [],
+    fetchRepository: async (url: string) => {
+      probed.push(url);
+      if (url === deadUrl) throw new Error('HTTP 404');
+      return { repositoryUrl: url, name: 'Empty', plugins: [] };
+    },
+    addRepository: async () => ({ ok: true, message: 'added' }),
+  };
+
+  await directory.sync({
+    fetchIndex,
+    datastore: ds,
+    plugins,
+    officialRepositories: [],
+    autoAdd: false,
+    adultAllowed: false,
+  });
+  assert.deepEqual(probed.sort(), [deadUrl, emptyUrl].sort());
+
+  // Second non-forced sync skips both dead/empty URLs immediately.
+  probed.length = 0;
+  await directory.sync({
+    fetchIndex,
+    datastore: ds,
+    plugins,
+    officialRepositories: [],
+    autoAdd: false,
+    adultAllowed: false,
+  });
+  assert.deepEqual(probed, []);
+
+  // Explicit `force: true` clears cooldown and retries them.
+  await directory.sync({
+    fetchIndex,
+    datastore: ds,
+    plugins,
+    officialRepositories: [],
+    autoAdd: false,
+    adultAllowed: false,
+    force: true,
+  });
+  assert.deepEqual(probed.sort(), [deadUrl, emptyUrl].sort());
+});

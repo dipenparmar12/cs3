@@ -6,7 +6,7 @@ import type { SearchResponse } from '../../src/types/api';
 import type { HomeProviderRegistry } from './homeProviderRegistry.ts';
 import type { NativeProviderRegistry } from './nativeProviderRegistry.ts';
 import type { HomeCatalogKind } from './homeProviders.ts';
-import { getLogger } from '../logging/logger.ts';
+import { scopedLogger } from '../logging/logger.ts';
 
 /**
  * What is worth watching right now, from services that need no API key.
@@ -73,7 +73,7 @@ const FILE_NAME = 'cs3-discovery-cache.json';
  */
 const NATIVE_TIMEOUT_MS = 25_000;
 
-const log = getLogger().child('discovery');
+const log = scopedLogger('discovery');
 
 export type DiscoverySectionId =
   | 'trending'
@@ -376,7 +376,6 @@ export class DiscoveryService {
         rows.push({
           id: `genre:${genre}`,
           title: `Popular in ${genre}`,
-          subtitle: 'Because of what you have been watching',
           group: 'For you',
           key: key(`popular-movies:${genre}`),
           pageable: capabilities.paging,

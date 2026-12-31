@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
+import { formatResolutionLabel, resolutionOf as extractResolution } from './sourceQuality.ts';
 import {
-  extractResolution,
-  formatResolutionLabel,
   areResolutionSiblings,
   findResolutionVariants,
   findLanguageVariants,

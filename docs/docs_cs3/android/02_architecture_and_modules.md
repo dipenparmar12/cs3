@@ -1,5 +1,7 @@
 # 02. Architecture & Module Breakdown
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `APIRepository.kt`, `AuthRepo.kt`, `MainAPI.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 ## 1. Multi-Module Project Architecture
 
 The CloudStream codebase is structured as a multi-module Gradle project consisting of the following modules:

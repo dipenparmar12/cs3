@@ -30,8 +30,12 @@ test('a different cut or a long recap is not flagged', () => {
   // A 22-minute episode where the catalogue says 45: a different broadcast
   // length, not an advert.
   assert.equal(looksLikeWrongMedia({ actualSeconds: 22 * 60, expectedSeconds: 45 * 60 }), false);
-  // Seven minutes is past the placeholder ceiling, whatever the ratio.
-  assert.equal(looksLikeWrongMedia({ actualSeconds: 7 * 60, expectedSeconds: 180 * 60 }), false);
+  // A 2 h 30 film is never 22 minutes: a documentary or making-of, not the film.
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 22 * 60, expectedSeconds: 150 * 60 }), true);
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 7 * 60, expectedSeconds: 180 * 60 }), true);
+  // But a shorter cut of a feature, or a short film, is still left alone.
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 50 * 60, expectedSeconds: 150 * 60 }), false);
+  assert.equal(looksLikeWrongMedia({ actualSeconds: 22 * 60, expectedSeconds: 60 * 60 }), false);
 });
 
 test('a conversion is judged by the source length, never by what ffmpeg has muxed so far', () => {
@@ -65,6 +69,14 @@ test('before playback, nothing unmeasured or merely short is refused', () => {
   assert.equal(wrongMediaBeforePlay({ sourceSeconds: 0, expectedSeconds: 7200 }), null);
   assert.equal(wrongMediaBeforePlay({ sourceSeconds: 22 * 60, expectedSeconds: 45 * 60 }), null);
   assert.equal(wrongMediaBeforePlay({ sourceSeconds: 116 * 60, expectedSeconds: 120 * 60 }), null);
+});
+
+test('a notice in place of the picture is told by the sound under it, also for an episode or an unknown title', () => {
+  const notice = { sourceSeconds: 10 * 60, soundSeconds: 45 * 60 };
+  assert.match(wrongMediaBeforePlay(notice)!, /10 min notice/);
+  assert.match(wrongMediaBeforePlay({ ...notice, expectedSeconds: 45 * 60 })!, /10 min notice/);
+  assert.equal(wrongMediaBeforePlay({ sourceSeconds: 22 * 60, soundSeconds: 22 * 60 + 3 }), null);
+  assert.equal(wrongMediaBeforePlay({ sourceSeconds: 10 * 60 }), null);
 });
 
 test('the reason states both lengths', () => {

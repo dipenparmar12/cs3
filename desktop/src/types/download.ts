@@ -40,7 +40,14 @@ export interface DownloadTask {
   originalTitle?: string;
   posterUrl?: string;
   targetFilePath: string;
+  /**
+   * The finished file this download is to replace. It stays where it is until
+   * the new one has arrived in full; only the main process sets this.
+   */
+  replaces?: string;
   link: ExtractorLink;
+  /** Keep protected and multipart declarations out of clear-file recovery without persisting keys. */
+  skipMediaRecovery?: boolean;
   headers: Record<string, string>;
   subtitles?: SubtitleFile[];
   bytesDownloaded: number;
@@ -153,4 +160,20 @@ export interface DownloadEngine {
   cancel(id: string): Promise<void>;
   remove(id: string): Promise<void>;
   getStatus(id: string): Promise<DownloadStatus>;
+}
+
+/** What "Tidy folders" would do. Paths are below the download folder. */
+export interface DownloadTidyPlan {
+  folder: string;
+  moves: Array<{ id: string; from: string; to: string }>;
+  /** Left where they are: the torrent engine finds its files by their own names. */
+  torrents: number;
+  /** Left where they are: outside the download folder. */
+  elsewhere: number;
+}
+
+export interface DownloadTidyResult {
+  moved: number;
+  /** Names of the files that stayed, most often because one is open. */
+  stayed: string[];
 }

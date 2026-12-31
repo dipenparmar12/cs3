@@ -19,6 +19,7 @@ import {
   Move,
 } from 'lucide-react';
 import type { SavedSubtitle } from '../../../electron/subtitles/subtitleLibrary';
+import { Button, Chip } from '../ui';
 import type { SubtitleFindResult, SubtitleSearchResult } from '../../../electron/subtitleService';
 import {
   DEFAULT_SUBTITLE_STYLE,
@@ -30,10 +31,12 @@ import {
   isAssSubtitleTrack,
   isBitmapSubtitleTrack,
   subtitleCssVariables,
+  subtitlePreferencesFromStyle,
+  subtitleStyleFromPreferences,
   type SubtitleBackground,
-  type SubtitleHorizontalAlign,
   type SubtitleStyle,
 } from '../../utils/subtitleStyle';
+import { alignChoiceFor, clampSubtitleX, xForAlignChoice } from '../../utils/subtitlePlacement';
 import { SubtitleSyncSlider } from './SubtitleSyncSlider';
 import { getLanguageFlag, getLanguageName } from '../../utils/languageFlag';
 import { describeError } from '../../utils/errors';
@@ -75,6 +78,8 @@ interface SubtitlePanelProps {
    * IMDb id at all.
    */
   mediaUrl?: string;
+  /** The playing link, which names the site answer its subtitles came with. */
+  sourceUrl?: string;
   season?: number;
   episode?: number;
   /** Subtitles already embedded in the stream, offered alongside online ones. */
@@ -94,6 +99,13 @@ interface SubtitlePanelProps {
   activeCueStartTime?: number;
   /** Live callback when appearance or position changes so VideoPlayer updates immediately. */
   onStyleChange?: (next: SubtitleStyle) => void;
+  /** Whether the subtitle on the video can be picked up and dragged (the built-in player only). */
+  canDragOnVideo?: boolean;
+  /**
+   * The style as the player holds it, so a line dragged on the video shows here
+   * at once rather than when the panel next reads preferences.
+   */
+  playerStyle?: SubtitleStyle;
 }
 
 /** Languages offered as one-press filters before a search has returned any. */
@@ -131,6 +143,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
   imdbId,
   title,
   mediaUrl,
+  sourceUrl,
   season,
   episode,
   embedded,
@@ -144,6 +157,8 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
   currentTime,
   activeCueStartTime,
   onStyleChange,
+  canDragOnVideo = false,
+  playerStyle,
 }) => {
   const [results, setResults] = useState<SubtitleSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -252,14 +267,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
     void (async () => {
       const stored = await window.cloudstream?.getPlayerPreferences();
       if (cancelled || !stored?.ok) return;
-      const p = stored.preferences;
-      setStyle({
-        scale: p.subtitleScale ?? DEFAULT_SUBTITLE_STYLE.scale,
-        color: p.subtitleColor ?? DEFAULT_SUBTITLE_STYLE.color,
-        background: p.subtitleBackground ?? DEFAULT_SUBTITLE_STYLE.background,
-        weight: p.subtitleWeight ?? DEFAULT_SUBTITLE_STYLE.weight,
-        position: p.subtitlePosition ?? DEFAULT_SUBTITLE_STYLE.position,
-      });
+      setStyle(subtitleStyleFromPreferences(stored.preferences));
     })();
     return () => {
       cancelled = true;
@@ -268,30 +276,36 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
   useEffect(() => {
     const unsubscribe = window.cloudstream?.onPlayerPreferencesChanged?.((p) => {
-      setStyle({
-        scale: p.subtitleScale ?? DEFAULT_SUBTITLE_STYLE.scale,
-        color: p.subtitleColor ?? DEFAULT_SUBTITLE_STYLE.color,
-        background: p.subtitleBackground ?? DEFAULT_SUBTITLE_STYLE.background,
-        weight: p.subtitleWeight ?? DEFAULT_SUBTITLE_STYLE.weight,
-        position: p.subtitlePosition ?? DEFAULT_SUBTITLE_STYLE.position,
-      });
+      setStyle(subtitleStyleFromPreferences(p));
     });
     return () => {
       unsubscribe?.();
     };
   }, []);
 
+  // A drag on the video changes the placement without going through this
+  // panel; follow it so the controls never show a stale position.
+  useEffect(() => {
+    if (!playerStyle) return;
+    setStyle((current) =>
+      current.position === playerStyle.position && current.positionX === playerStyle.positionX
+        ? current
+        : { ...current, position: playerStyle.position, positionX: playerStyle.positionX },
+    );
+  }, [playerStyle]);
+
+  const positionX = clampSubtitleX(style.positionX);
+  const alignChoice = alignChoiceFor(positionX);
+  const horizontalLabel =
+    alignChoice === 'custom'
+      ? `${Math.round(positionX * 100)}% across`
+      : alignChoice.replace(/^./, (c) => c.toUpperCase());
+
   const updateStyle = (patch: Partial<SubtitleStyle>) => {
     const next = { ...style, ...patch };
     setStyle(next);
     onStyleChange?.(next);
-    void window.cloudstream?.setPlayerPreferences({
-      subtitleScale: next.scale,
-      subtitleColor: next.color,
-      subtitleBackground: next.background,
-      subtitleWeight: next.weight,
-      subtitlePosition: next.position,
-    });
+    void window.cloudstream?.setPlayerPreferences(subtitlePreferencesFromStyle(next));
   };
 
   // Custom search query and episode parameters
@@ -310,7 +324,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
   const [languages, setLanguages] = useState<string[]>([]);
   const [sourceNote, setSourceNote] = useState<string | null>(null);
 
-  const providerCanAnswer = Boolean(mediaUrl?.startsWith('cs3ext://'));
+  const providerCanAnswer = Boolean(sourceUrl || mediaUrl?.startsWith('cs3ext://'));
 
   const runSearch = useCallback(
     async (queryOverride?: string, sNum?: number, eNum?: number) => {
@@ -341,6 +355,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
           season: s,
           episode: e,
           mediaUrl,
+          sourceUrl,
           languages,
           releaseName,
         });
@@ -379,7 +394,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
         setError(describeError(err));
       }
     },
-    [searchQuery, searchSeason, searchEpisode, searchYear, season, episode, imdbId, title, providerCanAnswer, mediaUrl, languages, releaseName]
+    [searchQuery, searchSeason, searchEpisode, searchYear, season, episode, imdbId, title, providerCanAnswer, mediaUrl, sourceUrl, languages, releaseName]
   );
 
   // Track if the user has manually edited or is currently typing in the search box
@@ -526,33 +541,8 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
           </div>
         </div>
         <div className="player-panel__head-actions">
-          <button
-            type="button"
-            className={`icon-button subtitle-panel__config-btn${panelTab === 'appearance' ? ' active' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setPanelTab((prev) => (prev === 'appearance' ? 'tracks' : 'appearance'));
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            title={panelTab === 'appearance' ? 'Back to tracks' : 'Subtitle style & appearance settings'}
-            aria-label="Subtitle appearance settings"
-          >
-            <Sliders size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            aria-label="Close subtitles"
-          >
-            <X size={18} />
-          </button>
+          <Button variant="ambient" iconOnly icon={Sliders} className={`icon-button subtitle-panel__config-btn${panelTab === 'appearance' ? ' active' : ''}`} onClick={(e) => { e.stopPropagation(); setPanelTab((prev) => (prev === 'appearance' ? 'tracks' : 'appearance')); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title={panelTab === 'appearance' ? 'Back to tracks' : 'Subtitle style & appearance settings'} aria-label="Subtitle appearance settings" />
+          <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={(e) => { e.stopPropagation(); onClose(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} aria-label="Close subtitles" />
         </div>
       </header>
 
@@ -603,50 +593,54 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
           <div className="subtitle-panel__config-row subtitle-panel__config-row-stacked">
             <div className="subtitle-panel__config-label-row">
-              <span>Horizontal alignment</span>
-              <span className="subtitle-panel__config-val">
-                {(style.horizontalAlign ?? 'center').replace(/^./, (c) => c.toUpperCase())}
-              </span>
+              <span>Horizontal position</span>
+              <span className="subtitle-panel__config-val">{horizontalLabel}</span>
             </div>
-            <div className="sub-choices" role="group" aria-label="Horizontal alignment">
+            <div className="sub-choices" role="group" aria-label="Horizontal position">
               {([
                 { value: 'left', label: 'Left', Icon: AlignLeft },
                 { value: 'center', label: 'Center', Icon: AlignCenter },
                 { value: 'right', label: 'Right', Icon: AlignRight },
               ] as const).map(({ value, label, Icon }) => (
-                <button
+                <Chip
                   key={value}
-                  type="button"
+                  size="compact"
                   disabled={isBitmapTrack}
-                  className={`sub-choice${(style.horizontalAlign ?? 'center') === value ? ' sub-choice--on' : ''}`}
-                  aria-pressed={(style.horizontalAlign ?? 'center') === value}
-                  onClick={() =>
-                    updateStyle({
-                      horizontalAlign: value as SubtitleHorizontalAlign,
-                      positionX: value === 'left' ? 0.1 : value === 'right' ? 0.9 : 0.5,
-                    })
-                  }
+                  selected={alignChoice === value}
+                  onClick={() => updateStyle({ positionX: xForAlignChoice(value) })}
                 >
                   <Icon size={13} aria-hidden /> {label}
-                </button>
+                </Chip>
               ))}
             </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              disabled={isBitmapTrack}
+              value={Math.round(positionX * 100)}
+              onChange={(e) => updateStyle({ positionX: Number(e.target.value) / 100 })}
+              className="subtitle-panel__range"
+              aria-label="Horizontal subtitle position"
+              aria-valuetext={horizontalLabel}
+            />
           </div>
 
           <div className="subtitle-panel__config-row subtitle-panel__config-row-stacked">
             <div className="subtitle-panel__config-label-row">
-              <span>Vertical lift</span>
+              <span>Vertical position</span>
               <span className="subtitle-panel__config-val">
-                {style.position === 0 ? 'Bottom default (0%)' : `${style.position}% up`}
+                {style.position === 0 ? 'Bottom (default)' : style.position >= 100 ? 'Top' : `${Math.round(style.position)}% up`}
               </span>
             </div>
             <input
               type="range"
               min={0}
-              max={90}
-              step={2}
+              max={100}
+              step={1}
               disabled={isBitmapTrack}
-              value={style.position}
+              value={Math.round(style.position)}
               onChange={(e) => updateStyle({ position: Number(e.target.value) })}
               className="subtitle-panel__range"
               aria-label="Vertical subtitle position"
@@ -655,18 +649,21 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
           <div className="subtitle-panel__drag-hint">
             <Move size={13} aria-hidden />
-            <span>Tip: Hold on the subtitle text over the video for 2 seconds to drag it freely.</span>
+            <span>
+              {canDragOnVideo
+                ? 'Tip: press and hold a subtitle on the video, then drag it anywhere. Esc puts it back.'
+                : 'Dragging on the video isn\'t available for this player. Use the controls above.'}
+            </span>
           </div>
 
           <div className="subtitle-panel__config-footer">
-            <button
-              type="button"
-              className="sub-choice"
-              disabled={isBitmapTrack}
-              onClick={() => updateStyle({ position: 0, horizontalAlign: 'center', positionX: 0.5 })}
+            <Button
+              size="compact"
+              disabled={isBitmapTrack || (style.position === 0 && alignChoice === 'center')}
+              onClick={() => updateStyle({ position: 0, positionX: 0.5 })}
             >
               Reset position
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -698,16 +695,16 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   preset.patch.background === style.background &&
                   (preset.patch.weight ?? style.weight) === style.weight;
                 return (
-                  <button
+                  <Chip
                     key={preset.id}
-                    type="button"
+                    size="compact"
                     disabled={isBitmapTrack}
-                    className={`sub-preset${active ? ' sub-preset--on' : ''}`}
+                    selected={active}
                     title={preset.description}
                     onClick={() => updateStyle(preset.patch)}
                   >
-                    <span className="sub-preset__name">{preset.label}</span>
-                  </button>
+                    {preset.label}
+                  </Chip>
                 );
               })}
             </div>
@@ -744,15 +741,14 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             />
             <div className="sub-choices--compact" role="group" aria-label="Quick size presets">
               {SUBTITLE_SCALES.map((scale) => (
-                <button
+                <Chip
                   key={scale}
-                  type="button"
                   disabled={isBitmapTrack}
-                  className={`sub-chip${Math.abs(style.scale - scale) < 0.01 ? ' sub-chip--on' : ''}`}
+          selected={Math.abs(style.scale - scale) < 0.01}
                   onClick={() => updateStyle({ scale })}
                 >
                   {Math.round(scale * 100)}%
-                </button>
+                </Chip>
               ))}
             </div>
           </div>
@@ -884,14 +880,14 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
           {/* Reset */}
           <div className="subtitle-panel__config-footer">
-            <button
-              type="button"
-              className="sub-choice"
+            <Button
+              size="compact"
               disabled={isBitmapTrack}
-              onClick={() => updateStyle(DEFAULT_SUBTITLE_STYLE)}
+              // Position has its own reset on the Position tab; this one leaves it be.
+              onClick={() => updateStyle({ ...DEFAULT_SUBTITLE_STYLE, position: style.position, positionX: style.positionX })}
             >
               Reset appearance
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -974,40 +970,10 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             aria-label="Custom subtitle search query"
           />
           {searchQuery && (
-            <button
-              type="button"
-              className="subtitle-panel__search-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                userEditedRef.current = true;
-                setSearchQuery('');
-                searchInputRef.current?.focus();
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              title="Clear title query"
-              aria-label="Clear query"
-            >
-              <X size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={X}   className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = true; setSearchQuery(''); searchInputRef.current?.focus(); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Clear title query" aria-label="Clear query" />
           )}
           {title && searchQuery !== title && (
-            <button
-              type="button"
-              className="subtitle-panel__search-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                userEditedRef.current = false;
-                setSearchQuery(title);
-                void runSearch(title);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              title="Search with the detected title again"
-              aria-label="Reset to detected title"
-            >
-              <RotateCcw size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={RotateCcw}   className="subtitle-panel__search-btn" onClick={(e) => { e.stopPropagation(); userEditedRef.current = false; setSearchQuery(title); void runSearch(title); }} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} title="Search with the detected title again" aria-label="Reset to detected title" />
           )}
           <button
             type="submit"
@@ -1105,22 +1071,20 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
 
       {/* Language filter row with flags, primary choices (All, English, Active), and collapsible dropdown */}
       <div className="subtitle-panel__languages" role="group" aria-label="Subtitle languages">
-        <button
-          type="button"
-          className={`subtitle-panel__chip${languages.length === 0 ? ' subtitle-panel__chip--on' : ''}`}
+        <Chip
+          selected={languages.length === 0}
           onClick={() => setLanguages([])}
         >
           <Globe size={14} aria-hidden className="subtitle-panel__flag" />
           All{results.length > 0 ? ` (${results.length})` : ''}
-        </button>
+        </Chip>
 
         {inlineChips.map(({ code, name, count }) => {
           const on = languages.includes(code);
           return (
-            <button
+            <Chip
               key={code}
-              type="button"
-              className={`subtitle-panel__chip${on ? ' subtitle-panel__chip--on' : ''}`}
+              selected={on}
               onClick={() =>
                 setLanguages((current) => (on ? current.filter((c) => c !== code) : [...current, code]))
               }
@@ -1129,7 +1093,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
               {flagFor(code, name)}
               {name}
               {count > 0 ? ` (${count})` : ''}
-            </button>
+            </Chip>
           );
         })}
 
@@ -1153,10 +1117,9 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
             {dropdownChips.map(({ code, name, count }) => {
               const on = languages.includes(code);
               return (
-                <button
+                <Chip
                   key={code}
-                  type="button"
-                  className={`subtitle-panel__chip${on ? ' subtitle-panel__chip--on' : ''}`}
+                  selected={on}
                   onClick={() =>
                     setLanguages((current) =>
                       on ? current.filter((c) => c !== code) : [...current, code]
@@ -1167,7 +1130,7 @@ export const SubtitlePanel: React.FC<SubtitlePanelProps> = ({
                   {flagFor(code, name)}
                   {name}
                   {count > 0 ? ` (${count})` : ''}
-                </button>
+                </Chip>
               );
             })}
           </div>

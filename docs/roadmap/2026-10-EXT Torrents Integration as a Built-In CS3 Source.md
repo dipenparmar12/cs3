@@ -1,5 +1,7 @@
 # PRD: EXT Torrents Integration as a Built-In CS3 Source
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 6 file name(s) here that no longer exist in the code, e.g. `extTo.ts`, `extToParser.ts`, `torrent/indexers/extToParser.ts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status:** **Dropped (2026-11-02), kept on record.** Attempted: the live check (§14.0) found a Cloudflare Turnstile checkbox that Electron cannot pass, even with a person ticking it. §14.1–14.7 stay as the design in case the site drops the check or publishes an API  
 **Priority:** High  
 **Platform:** CS3 Desktop  

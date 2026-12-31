@@ -2,13 +2,12 @@ import type { PluginManager } from '../pluginManager';
 import type { ProviderCatalog, ProviderCatalogPage } from '../../src/types/api';
 import { OFFICIAL_REPOSITORIES } from '../officialRepositories';
 import type { DatastoreManager } from '../datastore';
+import { ServiceShelf } from './serviceShelf.ts';
 import type { CatalogueCache, CatalogueReadOptions } from './catalogueCache';
 import { isSensitiveRow, screenLists, screenSections } from '../../src/utils/adultContent';
 import {
   buildOttPlatformViews,
-  DISCOVERED_PREFIX,
   ottPlatformById,
-  OTT_PLATFORMS,
   type OttPlatformView,
 } from './ottPlatforms';
 import { describeError } from '../../src/utils/errors.ts';
@@ -38,101 +37,27 @@ import { describeError } from '../../src/utils/errors.ts';
  * that installing a second OTT repository does not double the Netflix page; it
  * adds whichever providers did not collide.
  */
-/**
- * Which platforms the user has chosen to see.
- *
- * Stored rather than derived so the choice survives a platform being added to
- * the table: a new one arrives at its own `defaultEnabled` instead of being
- * silently absent because an older stored list did not mention it.
- */
-const SETTINGS_KEY_OTT_ENABLED = 'ott_enabled_platforms';
-
-/** Platform ids the viewer pinned, in their chosen order — top of the sidebar. */
-const SETTINGS_KEY_OTT_PINNED = 'ott_pinned_platforms';
-
 export class OttService {
   private plugins: PluginManager;
-  private datastore: DatastoreManager;
+  /** Pins, hidden ones and the ones opened lately. */
+  public readonly shelf: ServiceShelf;
   private cache: CatalogueCache | null;
 
   constructor(plugins: PluginManager, datastore: DatastoreManager, cache: CatalogueCache | null = null) {
     this.plugins = plugins;
-    this.datastore = datastore;
+    this.shelf = new ServiceShelf(datastore);
     this.cache = cache;
   }
 
   /**
-   * The platforms shown in the sidebar.
-   *
-   * Absent from the stored map means "as shipped", not "off" — see the key's
-   * comment. The three listed platforms are on as shipped; discovered ones are
-   * off until picked.
-   */
-  public getEnabledPlatformIds(): string[] {
-    const stored = this.datastore.getObject<Record<string, boolean>>(
-      SETTINGS_KEY_OTT_ENABLED,
-      {}
-    );
-    const listed = OTT_PLATFORMS.filter((platform) =>
-      typeof stored?.[platform.id] === 'boolean' ? stored[platform.id] : platform.defaultEnabled
-    ).map((platform) => platform.id);
-    // Discovered platforms are off until picked, as on Android's home screen
-    // where the viewer chooses which provider's catalogue to see.
-    const picked = Object.entries(stored ?? {})
-      .filter(([id, on]) => id.startsWith(DISCOVERED_PREFIX) && on === true)
-      .map(([id]) => id);
-    return [...listed, ...picked];
-  }
-
-  public setPlatformEnabled(platformId: string, enabled: boolean): string[] {
-    const stored = this.datastore.getObject<Record<string, boolean>>(
-      SETTINGS_KEY_OTT_ENABLED,
-      {}
-    );
-    this.datastore.setObject(SETTINGS_KEY_OTT_ENABLED, { ...(stored ?? {}), [platformId]: enabled });
-    return this.getEnabledPlatformIds();
-  }
-
-  public getPinnedPlatformIds(): string[] {
-    const stored = this.datastore.getObject<string[]>(SETTINGS_KEY_OTT_PINNED, []);
-    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : [];
-  }
-
-  /**
-   * The whole pinned list, in order — pin, unpin and reorder are all this one
-   * write, so the order and the set cannot disagree.
-   */
-  public setPinnedPlatformIds(ids: string[]): string[] {
-    const clean = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string' && id))];
-    this.datastore.setObject(SETTINGS_KEY_OTT_PINNED, clean);
-    return clean;
-  }
-
-  /**
-   * Many at once — the picker's Select all / Select none. One write and one
-   * answer, so a bulk change cannot land half-applied.
-   */
-  public setPlatformsEnabled(changes: Record<string, boolean>): string[] {
-    const stored = this.datastore.getObject<Record<string, boolean>>(
-      SETTINGS_KEY_OTT_ENABLED,
-      {}
-    );
-    const next = { ...(stored ?? {}) };
-    for (const [id, on] of Object.entries(changes)) {
-      if (id && typeof on === 'boolean') next[id] = on;
-    }
-    this.datastore.setObject(SETTINGS_KEY_OTT_ENABLED, next);
-    return this.getEnabledPlatformIds();
-  }
-
-  /**
-   * Every platform, with what is installed behind it.
+   * Every platform, with what is installed behind it and what the viewer did
+   * with it. The hidden ones are here and marked: their pages still open.
    *
    * The three listed platforms always appear, installed or not, so their pages
    * can offer the extension; everything else is discovered from what is
    * installed.
    */
-  public async listPlatforms(includeHidden = false): Promise<OttPlatformView[]> {
+  public async listPlatforms(): Promise<OttPlatformView[]> {
     const enabledProviders = await this.plugins.listEnabledProviders();
     const views = buildOttPlatformViews({
       allProviders: this.plugins.getProvidersList(),
@@ -145,51 +70,11 @@ export class OttService {
         lang: provider.lang,
       })),
     });
-    /*
-     * `includeHidden` is for the settings screen, which has to list what is
-     * switched off in order to switch it back on. Every other caller gets the
-     * user's chosen set — a sidebar that showed the hidden ones would make the
-     * setting look broken.
-     */
-    // Pinned first, in the viewer's order; everything else keeps its own order.
-    const pinned = this.getPinnedPlatformIds();
-    const rank = new Map(pinned.map((id, index) => [id, index]));
-    const ordered = views
-      .map((view, index) => ({ view: { ...view, pinned: rank.has(view.id) }, index }))
-      .sort((a, b) => {
-        const ra = rank.get(a.view.id) ?? Number.MAX_SAFE_INTEGER;
-        const rb = rank.get(b.view.id) ?? Number.MAX_SAFE_INTEGER;
-        return ra - rb || a.index - b.index;
-      })
-      .map((entry) => entry.view);
-    if (includeHidden) return ordered;
-    const shown = new Set(this.shownPlatformIds(ordered));
-    return ordered.filter((view) => shown.has(view.id));
-  }
-
-  /**
-   * Which of these views the sidebar shows. A stored choice always wins; with
-   * none, a discovered platform from an enabled provider is shown — new
-   * extensions' services appear without a trip to the picker — except an
-   * adult one, which needs an explicit pick even with the adult gate open.
-   * Removing a service stores `false`, so it stays removed across refreshes.
-   */
-  public shownPlatformIds(views: OttPlatformView[]): string[] {
-    const stored = this.datastore.getObject<Record<string, boolean>>(SETTINGS_KEY_OTT_ENABLED, {}) ?? {};
-    const listed = new Set(this.getEnabledPlatformIds());
-    return views
-      .filter((view) => {
-        if (typeof stored[view.id] === 'boolean') return stored[view.id];
-        if (listed.has(view.id)) return true;
-        return view.id.startsWith(DISCOVERED_PREFIX) && view.availability === 'ready' && !view.adult;
-      })
-      .map((view) => view.id);
+    return this.shelf.arrange(views);
   }
 
   public async getPlatform(platformId: string): Promise<OttPlatformView | null> {
-    // Hidden included: a platform reached by its own URL should open, not 404
-    // because it is merely absent from the sidebar.
-    const platforms = await this.listPlatforms(true);
+    const platforms = await this.listPlatforms();
     return platforms.find((platform) => platform.id === platformId) ?? null;
   }
 

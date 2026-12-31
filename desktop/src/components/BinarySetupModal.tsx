@@ -3,11 +3,12 @@ import { CheckCircle2, CheckSquare, Download, Loader2, Square, X } from 'lucide-
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { isDependencyBusy, stateLabel, useDependencies } from '../utils/useDependencies';
 import type { OptionalDependencyId } from '../types/dependencies';
+import { Button } from './ui';
 
 /**
- * Non-blocking optional tools selector.
+ * Non-blocking picker for the recommended tools.
  *
- * Lets the viewer pick individual or all missing optional dependencies and
+ * Lets the viewer pick individual or all missing tools, ticked to begin with, and
  * start downloading them in the background. Pressing "Download in background"
  * queues the selected tools in the main-process DependencyManager and closes
  * this dialog immediately so the viewer can keep browsing or watching.
@@ -122,17 +123,15 @@ export const BinarySetupModal: React.FC<BinarySetupModalProps> = ({
       >
         <header className="modal__head">
           <h3 id="binary-setup-title">
-            <Download size={17} /> Optional download &amp; playback tools
+            <Download size={17} /> Recommended tools
           </h3>
-          <button className="icon-button" onClick={onClose} aria-label="Close">
-            <X size={18} />
-          </button>
+          <Button variant="ambient" iconOnly icon={X} className="icon-button" onClick={onClose} aria-label="Close" />
         </header>
 
         <p className="binary-setup__blurb">
           {allReady
             ? 'Every downloadable tool is already installed or being set up in the background.'
-            : 'Choose which optional tools to download in the background. Everything else in CloudStream stays usable right away — no need to wait.'}
+            : 'Downloaded in the background while you use the app. Without them some videos lose sound or quality, and some downloads fail.'}
         </p>
 
         {installableMissing.length > 1 && (
@@ -187,19 +186,9 @@ export const BinarySetupModal: React.FC<BinarySetupModalProps> = ({
         </ul>
 
         <footer className="modal__foot">
-          <button className="btn btn-secondary" onClick={onClose}>
-            {allReady ? 'Close' : 'Not now'}
-          </button>
+          <Button onClick={onClose}>{allReady ? 'Close' : 'Not now'}</Button>
           {!allReady && (
-            <button
-              className="btn btn-primary"
-              onClick={() => void handleStartBackgroundDownload()}
-              disabled={selected.size === 0}
-              ref={startRef}
-            >
-              <Download size={16} />
-              <span>Download in background</span>
-            </button>
+            <Button variant="prominent" icon={Download} onClick={() => void handleStartBackgroundDownload()} disabled={selected.size === 0} ref={startRef}><span>Download in background</span></Button>
           )}
         </footer>
       </div>

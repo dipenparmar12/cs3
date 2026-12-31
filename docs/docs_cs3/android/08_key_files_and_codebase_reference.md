@@ -1,5 +1,7 @@
 # 08. Key Files & Codebase Reference Map
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 26 file name(s) here that no longer exist in the code, e.g. `library/src/commonMain/kotlin/com/lagradost/cloudstream3/MainAPI.kt`, `library/src/commonMain/kotlin/com/lagradost/cloudstream3/plugins/BasePlugin.kt`, `library/src/commonMain/kotlin/com/lagradost/cloudstream3/utils/ExtractorApi.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 This document provides a comprehensive mapping of key files across the CloudStream project modules, explaining their exact location and code responsibilities. All paths are relative to the repository root.
 
 ---

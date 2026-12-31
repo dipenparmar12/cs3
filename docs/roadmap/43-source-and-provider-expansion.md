@@ -2,6 +2,10 @@
 
 # PRD-43 — More sources: the provider roster this desktop can have, and the four we already paid for
 
+> **Update 2026-12-22.** Torrent engines were measured again and replaced where dead: [torrent engines plan](./2026-12-22-torrent-engines-plan.md). Generic public video sites, Internet Archive included, are off until the viewer turns them on. Open work: [ROADMAP](./ROADMAP.md) §2.
+
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `repo.json`, `channels.json`, `streams.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 **Status:** research + proposal. **Items 1–4 of §8 are built** (see §0). Nothing else in
 §6–§9 is. §3–§5 are counts, taken on the date below and reproducible by the commands beside
 them.

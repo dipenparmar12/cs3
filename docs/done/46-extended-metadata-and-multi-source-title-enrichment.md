@@ -2,6 +2,8 @@
 
 # PRD-46 — Extended Metadata & Multi-Source Title Enrichment Architecture
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `src/components/CastList.tsx`, `src/components/TriviaSection.tsx`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 > **Document ID**: `PRD-46-EXTENDED-METADATA-ENRICHMENT`  
 > **Status**: Active / Implemented  
 > **Scope**: CloudStream 3 Desktop Application (`desktop`)  

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutList, Loader2 } from 'lucide-react';
 import type { DiscoveryRow } from '../../../electron/cs3/discovery';
+import { PopoverPortal } from '../ui/PopoverPortal';
 import { useDismissable } from '../../utils/useDismissable';
 import { setRowVisible } from '../../utils/homeRows';
+import { Button } from '../ui';
 
 /**
  * Which rows the home screen shows, ticked on the home screen.
@@ -25,7 +27,8 @@ export const RowPicker: React.FC<{
   const [rows, setRows] = useState<DiscoveryRow[] | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismissable(open, wrap, close);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismissable(open, wrap, close, [menuRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +74,7 @@ export const RowPicker: React.FC<{
       </button>
 
       {open && (
-        <div className="row-picker__menu" role="dialog" aria-label="Rows on the home screen">
+        <PopoverPortal ref={menuRef} anchor={wrap} align="start" className="row-picker__menu" role="dialog" aria-label="Rows on the home screen">
           <p className="cat-picker__hint">
             Tick the rows you want on this page.
             {rows ? ` ${shownCount} of ${rows.length} shown.` : ''}
@@ -108,11 +111,9 @@ export const RowPicker: React.FC<{
           )}
 
           <div className="row-picker__foot">
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => onChange([])}>
-              Show every row
-            </button>
+            <Button size="compact" onClick={() => onChange([])}>Show every row</Button>
           </div>
-        </div>
+        </PopoverPortal>
       )}
     </div>
   );

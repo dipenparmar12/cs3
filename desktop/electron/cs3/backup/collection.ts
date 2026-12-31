@@ -44,13 +44,37 @@ export interface BackupPart<T = any> {
    * file — says no, and Replace keeps those rows and reports them as kept.
    */
   removable?: boolean;
-  /** Merge's answer to a differing row with no timestamps. Defaults to the backup. */
-  mergePrefers?: 'backup' | 'local';
   /**
-   * Folds the local copy into the backup's when the backup wins, so fields
-   * only this installation knows survive (a library entry's extra addresses).
+   * Brings two copies of one row together for a merge: what `winner` says
+   * stands, and what only `other` knows is added (a library entry's extra
+   * addresses, the playlists of the other list). `null` when this pair cannot
+   * be combined, and the ordinary rules decide.
+   *
+   * The winner is the copy that changed last; this installation's when nothing
+   * says. `from` is which side it came from. It must settle: combining the
+   * result with either copy again changes nothing, or the same backup merged
+   * twice would.
    */
-  combine?(backup: T, local: T): T;
+  combine?(winner: T, other: T, from: 'local' | 'backup'): T | null;
+  /**
+   * The row for a file without keys: itself when it holds nothing that opens
+   * something, a copy with the key taken out, or `null` when the row is of no
+   * use without it. Absent means the part never holds any.
+   */
+  withoutKeys?(row: T): T | null;
+  /** When the viewer removed this row here on purpose; a merge respects it. */
+  removedAt?(key: string): number | undefined;
+  /**
+   * Whether this installation already decided about a row it does not have. A
+   * list of switched-off sources holds nothing for a source that is on, so a
+   * merge would switch it off; that the source is here and on is the choice.
+   */
+  settledHere?(key: string): boolean;
+  /**
+   * How many rows the store keeps, newest first. A merge leaves out older ones
+   * from the backup: the store would drop them, and add them again every time.
+   */
+  keeps?: number;
   /** A copy of the row under a fresh identity, for "keep both". */
   duplicate?(row: T, taken: Set<string>): T | null;
   /**
@@ -86,6 +110,20 @@ export interface DiffRow<T> {
   status: RowStatus;
   backup?: T;
   local?: T;
+  /** What a merge ends with, for a pair that combines. */
+  combined?: T;
+  /** The same with the backup speaking first, where nothing says which is newer. */
+  combinedBackup?: T;
+  /** Only in the backup, and a merge has a reason to leave it there. */
+  stays?: 'settled' | 'old';
+}
+
+/** What a comparison knows about the file besides its rows. */
+export interface DiffContext {
+  /** When the backup was made; 0 when the file does not say. */
+  createdAt?: number;
+  /** Rows the file says it left out (server keys), so Replace does not remove them. */
+  leftOutOfFile?: ReadonlySet<string>;
 }
 
 export interface PartDiff<T> {
@@ -95,14 +133,34 @@ export interface PartDiff<T> {
   localCount: number;
 }
 
-export type RowAction = 'add' | 'update' | 'remove' | 'keep' | 'same' | 'skip' | 'duplicate' | 'untouched';
+export type RowAction =
+  | 'add'
+  | 'update'
+  | 'combine'
+  | 'remove'
+  | 'keep'
+  | 'same'
+  | 'skip'
+  | 'duplicate'
+  | 'untouched'
+  | 'leaveOut';
 
 export function emptyStatusCounts(): Record<RowStatus, number> {
-  return { same: 0, new: 0, localOnly: 0, backupNewer: 0, localNewer: 0, conflict: 0, invalid: 0 };
+  return {
+    same: 0,
+    new: 0,
+    localOnly: 0,
+    backupNewer: 0,
+    localNewer: 0,
+    combinable: 0,
+    conflict: 0,
+    removedHere: 0,
+    invalid: 0,
+  };
 }
 
 export function emptyChangeCounts(): ChangeCounts {
-  return { add: 0, update: 0, remove: 0, keep: 0, same: 0, invalid: 0 };
+  return { add: 0, update: 0, remove: 0, keep: 0, same: 0, invalid: 0, leftOut: 0 };
 }
 
 /** JSON with sorted keys, so two copies of one object compare equal. */
@@ -120,8 +178,12 @@ function stamp<T>(part: BackupPart<T>, row: T): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+const sameRow = <T>(part: BackupPart<T>, a: T, b: T): boolean =>
+  part.same ? part.same(a, b) : canonical(a) === canonical(b);
+
 /** Compares the backup's rows with this installation's, row by row. */
-export function diffPart<T>(part: BackupPart<T>, backupRows: unknown[]): PartDiff<T> {
+export function diffPart<T>(part: BackupPart<T>, backupRows: unknown[], context: DiffContext = {}): PartDiff<T> {
+  const createdAt = context.createdAt ?? 0;
   const local = part.local();
   const localByKey = new Map<string, T>();
   for (const row of local) {
@@ -147,11 +209,18 @@ export function diffPart<T>(part: BackupPart<T>, backupRows: unknown[]): PartDif
     const backup = raw as T;
     const current = localByKey.get(key);
     if (current === undefined) {
-      rows.push({ key, status: 'new', backup });
+      // Only a removal made after the backup says anything about it; a file
+      // that does not say when it was made cannot be judged.
+      const removed = createdAt > 0 && (part.removedAt?.(key) ?? 0) > createdAt;
+      rows.push({
+        key,
+        status: removed ? 'removedHere' : 'new',
+        backup,
+        ...(part.settledHere?.(key) ? { stays: 'settled' as const } : {}),
+      });
       continue;
     }
-    const same = part.same ? part.same(backup, current) : canonical(backup) === canonical(current);
-    if (same) {
+    if (sameRow(part, backup, current)) {
       rows.push({ key, status: 'same', backup, local: current });
       continue;
     }
@@ -163,12 +232,47 @@ export function diffPart<T>(part: BackupPart<T>, backupRows: unknown[]): PartDif
           ? 'backupNewer'
           : 'localNewer'
         : 'conflict';
-    rows.push({ key, status, backup, local: current });
+    const combined = part.combine
+      ? status === 'backupNewer'
+        ? part.combine(backup, current, 'backup')
+        : part.combine(current, backup, 'local')
+      : null;
+    if (combined === null) {
+      rows.push({ key, status, backup, local: current });
+      continue;
+    }
+    const undated = status === 'conflict';
+    const combinedBackup = undated ? part.combine!(backup, current, 'backup') : null;
+    rows.push({
+      key,
+      status: undated ? 'combinable' : status,
+      backup,
+      local: current,
+      combined,
+      ...(combinedBackup === null ? {} : { combinedBackup }),
+    });
   }
+  markOld(part, rows, local);
   for (const [key, row] of localByKey) {
-    if (!seen.has(key)) rows.push({ key, status: 'localOnly', local: row });
+    if (seen.has(key)) continue;
+    // Not in the file because the file says it was left out: nothing to match.
+    if (context.leftOutOfFile?.has(key)) continue;
+    rows.push({ key, status: 'localOnly', local: row });
   }
   return { rows, invalid, backupCount: backupRows.length, localCount: localByKey.size };
+}
+
+/** Marks the backup's rows that would not be among the newest the store keeps. */
+function markOld<T>(part: BackupPart<T>, rows: DiffRow<T>[], local: T[]): void {
+  if (part.keeps === undefined) return;
+  const at = (row: T) => stamp(part, row) ?? 0;
+  const fresh = rows.filter((row) => row.status === 'new');
+  // Rows from here first, and the sort is stable: on a tie they stay.
+  const ranked = [
+    ...local.map((row) => ({ at: at(row), row: null })),
+    ...fresh.map((row) => ({ at: at(row.backup as T), row })),
+  ].sort((a, b) => b.at - a.at);
+  for (const { row } of ranked.slice(part.keeps)) if (row) row.stays = 'old';
 }
 
 /**
@@ -178,8 +282,7 @@ export function diffPart<T>(part: BackupPart<T>, backupRows: unknown[]): PartDif
  * function is what stops them drifting:
  *
  * - **Smart** and **Merge** only differ on a genuine conflict — Smart asks,
- *   Merge takes the backup (or keeps the local row, where the part says the
- *   local copy is the one that matters, such as credentials).
+ *   Merge takes the backup.
  * - **Replace** additionally removes what the backup does not have.
  *
  * A newer local row is kept by Smart and Merge alike: overwriting it with an
@@ -188,16 +291,20 @@ export function diffPart<T>(part: BackupPart<T>, backupRows: unknown[]): PartDif
 export function decideRow(
   status: RowStatus,
   mode: RestoreMode,
-  part: Pick<BackupPart, 'removable' | 'mergePrefers' | 'duplicate'>,
+  part: Pick<BackupPart, 'removable' | 'duplicate'>,
   resolution?: ConflictResolution
 ): RowAction {
   switch (status) {
     case 'new':
       return 'add';
+    case 'removedHere':
+      return mode === 'replace' ? 'add' : 'leaveOut';
     case 'same':
       return 'same';
     case 'invalid':
       return 'skip';
+    case 'combinable':
+      return mode === 'replace' ? 'update' : 'combine';
     case 'localOnly':
       return mode === 'replace' && part.removable !== false ? 'remove' : 'untouched';
     case 'backupNewer':
@@ -206,7 +313,7 @@ export function decideRow(
       return mode === 'replace' ? 'update' : 'keep';
     case 'conflict':
       if (mode === 'replace') return 'update';
-      if (mode === 'merge') return part.mergePrefers === 'local' ? 'keep' : 'update';
+      if (mode === 'merge') return 'update';
       switch (resolution ?? 'local') {
         case 'backup':
           return 'update';
@@ -218,6 +325,31 @@ export function decideRow(
           return 'keep';
       }
   }
+}
+
+/**
+ * The same decision for one compared row: a merge brings a pair together when
+ * the part knows how, and does nothing when that changes nothing here.
+ */
+function actionFor<T>(
+  row: DiffRow<T>,
+  mode: RestoreMode,
+  part: BackupPart<T>,
+  options: { resolution?: ConflictResolution; bringBack?: boolean } = {}
+): RowAction {
+  if (row.status === 'removedHere' && options.bringBack) return 'add';
+  if (row.stays === 'old' && mode !== 'replace') return 'untouched';
+  if (row.stays === 'settled' && mode === 'smart') return 'keep';
+  if (mode !== 'replace' && row.combined !== undefined) {
+    if (!sameRow(part, combinedFor(row, mode), row.local as T)) return 'combine';
+    return row.status === 'localNewer' ? 'keep' : 'same';
+  }
+  return decideRow(row.status, mode, part, options.resolution);
+}
+
+/** `merge` lets the backup speak first where nothing says which copy is newer. */
+function combinedFor<T>(row: DiffRow<T>, mode: RestoreMode): T {
+  return (mode === 'merge' && row.combinedBackup !== undefined ? row.combinedBackup : row.combined) as T;
 }
 
 /**
@@ -233,9 +365,10 @@ export function projectPart<T>(
   counts.invalid = diff.invalid;
   for (const row of diff.rows) {
     if (mode === 'smart' && row.status === 'conflict') continue;
-    const action = decideRow(row.status, mode, part);
+    const action = actionFor(row, mode, part);
     if (action === 'add' || action === 'duplicate') counts.add++;
-    else if (action === 'update') counts.update++;
+    else if (action === 'update' || action === 'combine') counts.update++;
+    else if (action === 'leaveOut') counts.leftOut++;
     else if (action === 'remove') counts.remove++;
     else if (action === 'keep' || action === 'skip') counts.keep++;
     else if (action === 'same') counts.same++;
@@ -255,6 +388,8 @@ export interface PartPlan<T> {
   unchanged: number;
   kept: number;
   skipped: number;
+  /** Removed here on purpose since the backup was made, and left that way. */
+  leftOut: number;
   /** Local rows Replace wanted to remove and the part does not allow. */
   retained: number;
 }
@@ -264,7 +399,8 @@ export function planPart<T>(
   part: BackupPart<T>,
   diff: PartDiff<T>,
   mode: RestoreMode,
-  resolutionFor: (key: string) => ConflictResolution | undefined
+  resolutionFor: (key: string) => ConflictResolution | undefined,
+  options: { bringBack?: boolean } = {}
 ): PartPlan<T> {
   const plan: PartPlan<T> = {
     change: { next: [], put: [], remove: [] },
@@ -274,6 +410,7 @@ export function planPart<T>(
     unchanged: 0,
     kept: 0,
     skipped: 0,
+    leftOut: 0,
     retained: 0,
   };
 
@@ -291,23 +428,24 @@ export function planPart<T>(
 
   const appended: Array<[string, T]> = [];
   for (const row of diff.rows) {
-    const action = decideRow(row.status, mode, part, resolutionFor(row.key));
+    const action = actionFor(row, mode, part, { resolution: resolutionFor(row.key), bringBack: options.bringBack });
     switch (action) {
       case 'add':
         appended.push([row.key, row.backup as T]);
         plan.change.put.push(row.backup as T);
         plan.added++;
         break;
-      case 'update': {
-        const merged =
-          part.combine && row.local !== undefined
-            ? part.combine(row.backup as T, row.local)
-            : (row.backup as T);
-        next.set(row.key, merged);
-        plan.change.put.push(merged);
+      case 'update':
+      case 'combine': {
+        const value = (action === 'combine' ? combinedFor(row, mode) : row.backup) as T;
+        next.set(row.key, value);
+        plan.change.put.push(value);
         plan.updated++;
         break;
       }
+      case 'leaveOut':
+        plan.leftOut++;
+        break;
       case 'duplicate': {
         const copy = part.duplicate?.(row.backup as T, taken) ?? null;
         const key = copy === null ? null : part.identify(copy);

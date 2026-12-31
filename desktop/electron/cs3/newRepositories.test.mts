@@ -68,11 +68,25 @@ test('planDirectoryAutoAdd skips installed, user-removed, adult (when gated), an
   assert.ok(plan.skipped.some((s) => s.url === unverified && s.reason.includes('unverified')));
 });
 
-test('isAdultRepository flags majority-NSFW plugin lists and adult names', () => {
+test('isAdultRepository flags only all-adult plugin lists and adult names, keeping mixed repos visible', () => {
   assert.equal(
     isAdultRepository({
-      name: 'NormalRepo',
+      name: 'MixedRepo',
       plugins: [plugin('A', { tvTypes: ['NSFW'] as never }), plugin('B', { tvTypes: ['Movie'] as never })],
+    }),
+    false
+  );
+  assert.equal(
+    isAdultRepository({
+      name: 'MixedPluginRepo',
+      plugins: [plugin('A', { tvTypes: ['Movie', 'TvSeries', 'NSFW'] as never })],
+    }),
+    false
+  );
+  assert.equal(
+    isAdultRepository({
+      name: 'AllAdultRepo',
+      plugins: [plugin('A', { tvTypes: ['NSFW'] as never }), plugin('B', { tvTypes: ['NSFW', 'Others'] as never })],
     }),
     true
   );

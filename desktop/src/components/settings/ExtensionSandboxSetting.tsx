@@ -47,6 +47,7 @@ export const ExtensionSandboxSetting: React.FC = () => {
     <>
       <SettingRow
         label="Run extensions in a sandbox"
+        onReset={state?.enabled === false && (() => void apply(true))}
         description="Extensions are made by other people. The sandbox keeps them away from your files and this app’s data."
         note={note}
         hint={
@@ -71,7 +72,7 @@ export const ExtensionSandboxSetting: React.FC = () => {
       {confirmingOff && (
         <Dialog
           title="Run extensions without the sandbox?"
-          description="Every extension you have installed will be able to read and change your files, this app’s data and other programs. Extensions restart now."
+          description="Off lets extensions read and change your files and other programs."
           icon={<ShieldAlert size={18} />}
           tone="danger"
           size="sm"

@@ -4,6 +4,7 @@
  *   node --experimental-strip-types electron/platform/binarySources.test.mts
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   aria2Mirrors,
   aria2Source,
@@ -11,6 +12,8 @@ import {
   ffmpegSources,
   installHint,
   mpvMacMirrors,
+  mpvWindowsMirrors,
+  parseGithubReleaseMirrors,
   windowsTar,
   ytDlpAsset,
   ytDlpMirrors,
@@ -103,8 +106,23 @@ test('mpv macOS mirrors return arch-matched stolendata bundles', () => {
   assert.deepEqual(mpvMacMirrors('ia32'), []);
 });
 
+/*
+ * The installs that ended in "Installation incomplete": a rolling daily build
+ * that did not start on an older graphics driver, and a backup address its
+ * publisher had already deleted, in the app and in the packager alike.
+ */
+test('the Windows player is one pinned release of mpv itself, the same in the app and the installer', () => {
+  const [first] = mpvWindowsMirrors();
+  const url = typeof first === 'string' ? first : first.url;
+  assert.match(url, /^https:\/\/github\.com\/mpv-player\/mpv\/releases\/download\/v\d+\.\d+\.\d+\/.*mingw32-full\.zip$/);
+  const packager = fs.readFileSync(new URL('../../../tools/package/build-media-runtime.mjs', import.meta.url), 'utf8');
+  assert.ok(packager.includes(`'${url}'`), 'build-media-runtime.mjs packages the same build');
+  assert.ok(!/releases\/latest|winbuild/.test(packager), 'no rolling mpv build');
+});
+
 test('a third-party mirror is only listed with the digest that verifies it (SEC-03)', () => {
   for (const mirrors of [
+    mpvWindowsMirrors(),
     ytDlpMirrors('win32', 'x64'),
     ytDlpMirrors('darwin', 'arm64'),
     ytDlpMirrors('linux', 'arm64'),
@@ -121,6 +139,32 @@ test('a third-party mirror is only listed with the digest that verifies it (SEC-
       }
     }
   }
+});
+
+test('parseGithubReleaseMirrors picks newest stable matching asset and obeys SEC-03 for proxy', () => {
+  const pattern = /^mpv-v[\d.]+-x86_64-w64-mingw32-full\.zip$/i;
+  const sha = 'a'.repeat(64);
+  const releases = [
+    { draft: true, prerelease: false, assets: [{ name: 'mpv-v0.44.0-x86_64-w64-mingw32-full.zip', browser_download_url: 'https://github.com/mpv-player/mpv/releases/download/v0.44.0/mpv-v0.44.0-x86_64-w64-mingw32-full.zip', digest: `sha256:${sha}` }] },
+    { draft: false, prerelease: true, assets: [{ name: 'mpv-v0.43.1-x86_64-w64-mingw32-full.zip', browser_download_url: 'https://github.com/mpv-player/mpv/releases/download/v0.43.1/mpv-v0.43.1-x86_64-w64-mingw32-full.zip', digest: `sha256:${sha}` }] },
+    { draft: false, prerelease: false, assets: [{ name: 'mpv-v0.43.0-source.tar.gz', browser_download_url: 'https://github.com/mpv-player/mpv/releases/download/v0.43.0/mpv-v0.43.0-source.tar.gz' }] },
+    { draft: false, prerelease: false, assets: [{ name: 'mpv-v0.42.0-x86_64-w64-mingw32-full.zip', browser_download_url: 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip', digest: `sha256:${sha}` }] },
+  ];
+  assert.deepEqual(parseGithubReleaseMirrors(releases, pattern, 'https://ghproxy.net/'), [
+    { url: 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip', sha256: sha },
+    { url: 'https://ghproxy.net/https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip', sha256: sha },
+  ]);
+
+  // Without a digest, a third-party proxy mirror must not be emitted (SEC-03).
+  const noDigest = [
+    { draft: false, prerelease: false, assets: [{ name: 'mpv-v0.43.0-x86_64-w64-mingw32-full.zip', browser_download_url: 'https://github.com/mpv-player/mpv/releases/download/v0.43.0/mpv-v0.43.0-x86_64-w64-mingw32-full.zip', digest: null }] },
+  ];
+  assert.deepEqual(parseGithubReleaseMirrors(noDigest, pattern, 'https://ghproxy.net/'), [
+    'https://github.com/mpv-player/mpv/releases/download/v0.43.0/mpv-v0.43.0-x86_64-w64-mingw32-full.zip',
+  ]);
+
+  assert.deepEqual(parseGithubReleaseMirrors([], pattern, 'https://ghproxy.net/'), []);
+  assert.deepEqual(parseGithubReleaseMirrors(null, pattern, 'https://ghproxy.net/'), []);
 });
 
 test('Homebrew and common Linux locations are searched', () => {

@@ -2,6 +2,8 @@
 
 # 37 — Universal Media Compatibility & Adaptive Playback Engine
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 1 file name(s) here that no longer exist in the code, e.g. `UpdatedMatroskaExtractor.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 > **Document ID**: `PRD-37-UNIVERSAL-MEDIA-COMPATIBILITY-ENGINE`  
 > **Status**: Approved Specification / Architecture Contract  
 > **Scope**: CloudStream 3 Desktop Application (`desktop`)  

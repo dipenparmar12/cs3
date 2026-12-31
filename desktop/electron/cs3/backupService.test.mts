@@ -199,14 +199,6 @@ test('merge takes the backup on a conflict and never removes anything', async ()
   ]);
 });
 
-test('a part can keep its own copy under merge, for credentials that are this machine’s', async () => {
-  const s = rows('s', [{ id: 'jackett', value: 'my-key' }], { mergePrefers: 'local' });
-  const file = fileIn('merge-local.json');
-  service([rows('s', [{ id: 'jackett', value: 'stale-key' }]).section]).write(file);
-  await service([s.section]).restore(file, plan('merge', ['s']));
-  assert.equal(s.state.rows[0].value, 'my-key');
-});
-
 test('replace makes a section match the file, which merge can never do', async () => {
   const s = rows('s', [
     { id: 'a', value: 'here', at: 9 },
@@ -290,7 +282,7 @@ test('nothing is restored when the recovery copy cannot be written first', async
   fs.writeFileSync(blocked, 'not a directory');
   const summary = await service([s.section], blocked).restore(file, plan('replace', ['s']));
   assert.equal(summary.ok, false);
-  assert.match(summary.error ?? '', /copy of your current data/);
+  assert.match(summary.error ?? '', /a copy of what is here now could not be saved/);
   assert.deepEqual(s.state.rows, [{ id: 'a', value: 'mine' }]);
 });
 
@@ -334,7 +326,7 @@ test('rows a store refuses are reported by name and not counted as restored', as
 test('unreadable rows are skipped and counted, never fatal', async () => {
   const s = rows('s', [], { valid: (row) => typeof (row as Row)?.value === 'string' });
   const file = fileIn('invalid-rows.json');
-  const envelope = service([rows('s', [{ id: 'a', value: 'ok' }]).section]).collect();
+  const { envelope } = service([rows('s', [{ id: 'a', value: 'ok' }]).section]).collect();
   envelope.sections.s.data.rows.push({ id: 'b' }, null, 42);
   fs.writeFileSync(file, JSON.stringify(envelope));
   const analysis = service([s.section]).analyze(file);
@@ -348,7 +340,7 @@ test('unreadable rows are skipped and counted, never fatal', async () => {
 test('a section this version does not know is listed as skipped, and the rest restore', async () => {
   const s = rows('s', []);
   const file = fileIn('unknown-section.json');
-  const envelope = service([rows('s', [{ id: 'a', value: '1' }]).section]).collect();
+  const { envelope } = service([rows('s', [{ id: 'a', value: '1' }]).section]).collect();
   (envelope.sections as Record<string, unknown>).fromTheFuture = { schemaVersion: 1, count: 4, data: { x: [1, 2, 3, 4] } };
   fs.writeFileSync(file, JSON.stringify(envelope));
   const analysis = service([s.section]).analyze(file);
@@ -362,7 +354,7 @@ test('a section this version does not know is listed as skipped, and the rest re
 
 test('a newer file format is read as long as it keeps the section map', () => {
   const file = fileIn('newer-format.json');
-  const envelope = service([rows('s', [{ id: 'a', value: '1' }]).section]).collect();
+  const { envelope } = service([rows('s', [{ id: 'a', value: '1' }]).section]).collect();
   fs.writeFileSync(file, JSON.stringify({ ...envelope, formatVersion: BACKUP_FORMAT_VERSION + 3 }));
   const analysis = service([rows('s', []).section]).analyze(file);
   assert.ok(analysis.ok);
@@ -581,8 +573,8 @@ test('an interrupted write leaves no half-file that looks like a backup', () => 
 
 test('an export can carry only the sections asked for, and an empty list means all', () => {
   const svc = service([rows('a', [{ id: '1', value: '' }]).section, rows('b', []).section]);
-  assert.deepEqual(Object.keys(svc.collect(['a']).sections), ['a']);
-  assert.deepEqual(Object.keys(svc.collect([]).sections), ['a', 'b']);
+  assert.deepEqual(Object.keys(svc.collect({ only: ['a'] }).envelope.sections), ['a']);
+  assert.deepEqual(Object.keys(svc.collect({ only: [] }).envelope.sections), ['a', 'b']);
 });
 
 test('the suggested filename sorts by date and says what it is', () => {

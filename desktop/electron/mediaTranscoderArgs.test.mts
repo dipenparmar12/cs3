@@ -7,6 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setFfmpegExtensionPicky, setFfmpegToneMapSupport } from './media/mediaInspector.ts';
 import { MediaTranscoder } from './mediaTranscoder.ts';
 import type { BinaryDownloader } from './binaryDownloader.ts';
 
@@ -38,10 +39,10 @@ test('the audio input reconnects after a dropped connection, like the video inpu
   const args = transcoder.buildArgs(session, 0);
   const audio = optionsBefore(args, session.audioUrl!);
   assert.ok(audio.includes('-reconnect'), `audio input options: ${audio.join(' ')}`);
-  assert.ok(audio.includes('-reconnect_streamed'));
-  assert.ok(audio.includes('-reconnect_at_eof'));
   const video = args.slice(0, args.indexOf(session.url));
   assert.ok(video.includes('-reconnect'));
+  // Either of these asks again at the end of a file, for ever (`inputOptionsFor`).
+  assert.ok(!args.includes('-reconnect_streamed') && !args.includes('-reconnect_at_eof'));
 });
 
 test('a seek is applied to both inputs, so the audio starts where the video does', () => {
@@ -60,4 +61,45 @@ test('no seek, no -ss on either input (vacuous case)', () => {
 test('a session without separate audio has exactly one input', () => {
   const args = transcoder.buildArgs({ ...session, audioUrl: undefined }, 0);
   assert.equal(args.filter((arg) => arg === '-i').length, 1);
+});
+
+test('dual-input sessions use delay_moov for edit-list A/V alignment while single-input keeps empty_moov', () => {
+  const dual = transcoder.buildArgs(session, 13);
+  assert.equal(dual[dual.indexOf('-movflags') + 1], 'frag_keyframe+delay_moov+default_base_moof');
+
+  const single = transcoder.buildArgs({ ...session, audioUrl: undefined }, 13);
+  assert.equal(single[single.indexOf('-movflags') + 1], 'frag_keyframe+empty_moov+default_base_moof');
+});
+
+test('a DASH input never gets the option only the HLS demuxer has', () => {
+  setFfmpegExtensionPicky(true);
+  try {
+    const inputs = (transport: 'dash' | 'hls') => transcoder.buildArgs({ ...session, audioUrl: undefined, transport }, 0);
+    assert.equal(inputs('dash').includes('-extension_picky'), false);
+    assert.ok(inputs('dash').includes('-allowed_extensions'));
+    assert.ok(inputs('hls').includes('-extension_picky'));
+  } finally {
+    setFfmpegExtensionPicky(false);
+  }
+});
+
+test('the picture is made smaller before it is tone-mapped', () => {
+  setFfmpegToneMapSupport(true);
+  try {
+    const plan = { ...session.plan, videoAction: 'downscale' as const, targetHeight: 1080, tonemapHdr: true };
+    const args = transcoder.buildArgs({ ...session, plan }, 0);
+    const filters = args[args.indexOf('-vf') + 1];
+    assert.match(filters, /^scale=-2:1080,zscale=/);
+  } finally {
+    setFfmpegToneMapSupport(false);
+  }
+});
+
+test('one key is given the way every FFmpeg takes it, and several are parted by colons', () => {
+  const before = (decryptionKeys: Record<string, string>) => {
+    const args = transcoder.buildArgs({ ...session, plan: { ...session.plan, decryptionKeys } }, 0);
+    return args.slice(0, args.indexOf('-i')).slice(-2);
+  };
+  assert.deepEqual(before({ aa: '11' }), ['-decryption_key', '11']);
+  assert.deepEqual(before({ aa: '11', bb: '22' }), ['-decryption_keys', 'aa=11:bb=22']);
 });

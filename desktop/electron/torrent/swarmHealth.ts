@@ -256,3 +256,15 @@ export function summariseSwarm(findings: SwarmFinding[], census: PeerCensus): st
   if (census.total === 0) return 'Looking for peers';
   return `Connected to ${census.total} peer${census.total === 1 ? '' : 's'}`;
 }
+
+/**
+ * Enough, from anywhere in the file, to know the swarm delivers. A source that
+ * does is always accepted, so waiting on for its leading bytes only hid the
+ * start: first picture 8 to 16 s with this, 22 to 25 s without (2026-12-22).
+ */
+const ARRIVING_BYTES = 1024 * 1024;
+
+/** Whether a torrent is handed to the player now, or waited on. */
+export function canStart(stats: { isPlayable: boolean; downloaded: number; peers: number }): boolean {
+  return stats.isPlayable || (stats.downloaded >= ARRIVING_BYTES && stats.peers > 0);
+}

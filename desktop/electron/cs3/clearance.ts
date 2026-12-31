@@ -125,6 +125,11 @@ export class ClearanceService {
     return (await this.fromJar(url)) !== null;
   }
 
+  /** The viewer has been to the site themselves: it may be asked again at once. */
+  forgive(host: string): void {
+    this.refused.delete(host);
+  }
+
   /** Forgets every refusal; for "clear cookies" in Settings. */
   reset(): void {
     this.refused.clear();

@@ -1,0 +1,213 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CONTROLS_IDLE_FULLSCREEN_MS,
+  CONTROLS_IDLE_WINDOWED_MS,
+  evaluateControlsVisibility,
+  idleTimeoutForMode,
+  isRealPointerMove,
+  shouldRevealControlsForKey,
+  type ControlsVisibilityInput,
+} from './controlsVisibility.ts';
+
+function baseInput(overrides: Partial<ControlsVisibilityInput> = {}): ControlsVisibilityInput {
+  return {
+    controlsVisible: true,
+    isPlaying: true,
+    isFullscreen: false,
+    dedicatedControls: false,
+    isMini: false,
+    hasError: false,
+    hasOpenPanel: false,
+    hasOpenMenu: false,
+    isInteracting: false,
+    isHoveringControls: false,
+    hasVisibleFocusInControls: false,
+    pointerInside: true,
+    lastActivityAt: 10_000,
+    now: 10_500,
+    ...overrides,
+  };
+}
+
+describe('controlsVisibility', () => {
+  it('uses a shorter inactivity timeout in fullscreen than in windowed mode', () => {
+    assert.equal(idleTimeoutForMode(true), CONTROLS_IDLE_FULLSCREEN_MS);
+    assert.equal(idleTimeoutForMode(false), CONTROLS_IDLE_WINDOWED_MS);
+    assert.ok(
+      CONTROLS_IDLE_FULLSCREEN_MS < CONTROLS_IDLE_WINDOWED_MS,
+      'fullscreen timeout must be strictly shorter than windowed timeout'
+    );
+  });
+
+  it('auto-hides in fullscreen after the fullscreen timeout and hides cursor once hidden', () => {
+    const before = evaluateControlsVisibility(
+      baseInput({ isFullscreen: true, now: 10_000 + CONTROLS_IDLE_FULLSCREEN_MS - 1 })
+    );
+    assert.equal(before.shouldAutoHide, false);
+    assert.equal(before.showControls, true);
+    assert.equal(before.hideCursor, false);
+
+    const atTimeout = evaluateControlsVisibility(
+      baseInput({ isFullscreen: true, now: 10_000 + CONTROLS_IDLE_FULLSCREEN_MS })
+    );
+    assert.equal(atTimeout.shouldAutoHide, true);
+
+    const afterHidden = evaluateControlsVisibility(
+      baseInput({ isFullscreen: true, controlsVisible: false, now: 10_000 + CONTROLS_IDLE_FULLSCREEN_MS + 200 })
+    );
+    assert.equal(afterHidden.showControls, false);
+    assert.equal(afterHidden.hideCursor, true);
+  });
+
+  it('uses the longer windowed timeout and keeps cursor visible in windowed mode', () => {
+    // At fullscreen timeout, windowed controls must still remain visible.
+    const atFsTime = evaluateControlsVisibility(
+      baseInput({ isFullscreen: false, now: 10_000 + CONTROLS_IDLE_FULLSCREEN_MS })
+    );
+    assert.equal(atFsTime.shouldAutoHide, false);
+
+    const atWindowedTime = evaluateControlsVisibility(
+      baseInput({ isFullscreen: false, now: 10_000 + CONTROLS_IDLE_WINDOWED_MS })
+    );
+    assert.equal(atWindowedTime.shouldAutoHide, true);
+
+    const hiddenWindowed = evaluateControlsVisibility(
+      baseInput({ isFullscreen: false, controlsVisible: false, now: 10_000 + CONTROLS_IDLE_WINDOWED_MS + 100 })
+    );
+    assert.equal(hiddenWindowed.showControls, false);
+    assert.equal(hiddenWindowed.hideCursor, false);
+  });
+
+  it('does not force hidden controls to appear when paused (quiet Spacebar / double-click pause)', () => {
+    const quietPaused = evaluateControlsVisibility(
+      baseInput({ controlsVisible: false, isPlaying: false, isFullscreen: true })
+    );
+    assert.equal(quietPaused.forcePinned, false);
+    assert.equal(quietPaused.showControls, false);
+    assert.equal(quietPaused.shouldAutoHide, false);
+    assert.equal(quietPaused.hideCursor, true);
+  });
+
+  it('keeps already-visible controls open while paused, then hides once playing again', () => {
+    const visiblePaused = evaluateControlsVisibility(
+      baseInput({ controlsVisible: true, isPlaying: false, isFullscreen: true, now: 30_000 })
+    );
+    assert.equal(visiblePaused.showControls, true);
+    assert.equal(visiblePaused.shouldAutoHide, false);
+
+    const resumedIdle = evaluateControlsVisibility(
+      baseInput({
+        controlsVisible: true,
+        isPlaying: true,
+        isFullscreen: true,
+        lastActivityAt: 30_000,
+        now: 30_000 + CONTROLS_IDLE_FULLSCREEN_MS,
+      })
+    );
+    assert.equal(resumedIdle.shouldAutoHide, true);
+  });
+
+  it('keeps controls visible during hover, drag interaction, open menus/panels, errors, or keyboard focus', () => {
+    const idleTime = 10_000 + CONTROLS_IDLE_WINDOWED_MS + 5_000;
+
+    for (const patch of [
+      { isHoveringControls: true },
+      { hasVisibleFocusInControls: true },
+      { isInteracting: true },
+      { hasOpenMenu: true },
+      { hasOpenPanel: true },
+      { hasError: true },
+    ] as Array<Partial<ControlsVisibilityInput>>) {
+      const verdict = evaluateControlsVisibility(
+        baseInput({ isFullscreen: true, now: idleTime, ...patch })
+      );
+      assert.equal(verdict.showControls, true);
+      assert.equal(verdict.shouldAutoHide, false);
+      assert.equal(verdict.hideCursor, false);
+    }
+
+    // Force-pinned states reveal controls even if controlsVisible was false.
+    for (const patch of [
+      { isInteracting: true },
+      { hasOpenMenu: true },
+      { hasOpenPanel: true },
+      { hasError: true },
+    ] as Array<Partial<ControlsVisibilityInput>>) {
+      const verdict = evaluateControlsVisibility(
+        baseInput({ isFullscreen: true, controlsVisible: false, ...patch })
+      );
+      assert.equal(verdict.forcePinned, true);
+      assert.equal(verdict.showControls, true);
+      assert.equal(verdict.hideCursor, false);
+    }
+  });
+
+  it('pins dedicated/docked controls in windowed mode only, allowing fullscreen auto-hide', () => {
+    const windowedDocked = evaluateControlsVisibility(
+      baseInput({ dedicatedControls: true, isFullscreen: false, controlsVisible: false })
+    );
+    assert.equal(windowedDocked.forcePinned, true);
+    assert.equal(windowedDocked.showControls, true);
+
+    const fullscreenDocked = evaluateControlsVisibility(
+      baseInput({
+        dedicatedControls: true,
+        isFullscreen: true,
+        controlsVisible: true,
+        now: 10_000 + CONTROLS_IDLE_FULLSCREEN_MS,
+      })
+    );
+    assert.equal(fullscreenDocked.forcePinned, false);
+    assert.equal(fullscreenDocked.shouldAutoHide, true);
+  });
+
+  it('hides controls immediately when pointer leaves while playing and unpinned', () => {
+    const left = evaluateControlsVisibility(
+      baseInput({ pointerInside: false, isPlaying: true, now: 10_100 })
+    );
+    assert.equal(left.shouldAutoHide, true);
+  });
+
+  it('rejects zero-delta synthetic mousemove events even when last pointer is null or controls are hidden', () => {
+    const initialSynthetic = isRealPointerMove(
+      { movementX: 0, movementY: 0, clientX: 400, clientY: 300 },
+      null
+    );
+    assert.equal(initialSynthetic.real, false);
+    assert.deepEqual(initialSynthetic.next, { x: 400, y: 300 });
+
+    const repeatedSynthetic = isRealPointerMove(
+      { movementX: 0, movementY: 0, clientX: 400, clientY: 300 },
+      initialSynthetic.next
+    );
+    assert.equal(repeatedSynthetic.real, false);
+
+    const realDelta = isRealPointerMove(
+      { movementX: 2, movementY: 0, clientX: 402, clientY: 300 },
+      repeatedSynthetic.next
+    );
+    assert.equal(realDelta.real, true);
+
+    const positionFallback = isRealPointerMove(
+      { clientX: 410, clientY: 305 },
+      realDelta.next
+    );
+    assert.equal(positionFallback.real, true);
+
+    const positionStatic = isRealPointerMove(
+      { clientX: 410, clientY: 305 },
+      positionFallback.next
+    );
+    assert.equal(positionStatic.real, false);
+  });
+
+  it('suppresses control reveal for Spacebar, K, and pure modifier keys while revealing for relevant keys', () => {
+    for (const quiet of [' ', 'Spacebar', 'k', 'K', 'Shift', 'Control', 'Alt', 'Meta', '']) {
+      assert.equal(shouldRevealControlsForKey(quiet), false, `expected ${JSON.stringify(quiet)} to stay quiet`);
+    }
+    for (const active of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'j', 'l', 'm', 'f', 's', 'o', 'e', 'v', 'Tab', 'Escape', '5', '>']) {
+      assert.equal(shouldRevealControlsForKey(active), true, `expected ${JSON.stringify(active)} to reveal controls`);
+    }
+  });
+});

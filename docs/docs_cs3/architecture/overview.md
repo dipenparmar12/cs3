@@ -1,5 +1,7 @@
 # Architecture Overview
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `cs3_datastore.json`, `cs3-provider-registry.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 CloudStream 3 Desktop (`desktop/`) is an Electron 43 + React 19 + TypeScript application that ports the
 Android CloudStream 3 app and keeps the community `.cs3` extension ecosystem working. This is the
 authoritative map; deeper topics are linked, not repeated.

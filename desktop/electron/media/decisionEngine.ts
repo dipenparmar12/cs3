@@ -110,6 +110,8 @@ export function isDolbyVisionTag(tag: string | undefined): boolean {
  */
 const PLAYABLE_CONTAINERS = ['mp4', 'mov', 'm4a', 'm4v', '3gp', '3g2', 'webm', 'ogg'];
 
+const SOUND_CONTAINERS = new Set(['mp3', 'aac', 'flac']);
+
 const WEBM_VIDEO = new Set(['vp8', 'vp9', 'av1']);
 const WEBM_AUDIO = new Set(['opus', 'vorbis']);
 
@@ -177,6 +179,9 @@ const UHD_PIXELS = 3840 * 2160;
  * optimisation, it is the only thing that plays.
  */
 const ABOVE_UHD_HEIGHT = 2160;
+
+/** Above 1440p is 4K for the question of whether the processor can decode it, whatever black bars were cut off. */
+const ABOVE_QHD_HEIGHT = 1440;
 
 /**
  * Multichannel: more than stereo, and therefore something a downmix throws away.
@@ -266,7 +271,11 @@ export function canPlayVideo(
   dolbyVision = false
 ): boolean {
   if (dolbyVision) return false;
-  if (!codec) return true;
+  // No video stream at all, so nothing to decode.
+  if (codec === undefined) return true;
+  // A stream ffprobe found and could not name (H.266 to an ffprobe from before
+  // 7.0). Chromium opens it, plays the sound and shows nothing; mpv may know it.
+  if (!codec) return false;
   const name = codec.toLowerCase();
 
   // High chroma subsampling (4:2:2, 4:4:4, RGB) is never decodable by Chromium's video pipeline
@@ -306,8 +315,12 @@ export function canPlayContainer(
     return (!video || WEBM_VIDEO.has(video)) && (!audio || WEBM_AUDIO.has(audio));
   }
 
+  // Sound on its own, as radio stations send it.
+  if (!videoCodec && names.some((name) => SOUND_CONTAINERS.has(name))) return true;
   return names.some((name) => PLAYABLE_CONTAINERS.includes(name));
 }
+
+
 
 /**
  * Known language name and code aliases for ISO 639-1 / 639-2 matching.
@@ -432,6 +445,7 @@ export function planForAudioTrack(
   track: AudioStreamMetadata | undefined
 ): TransformationPlan {
   if (!track) return { ...plan, selectedAudioIndex: -1, audioAction: 'none' };
+  if (plan.audioOnly) return audioFilePlan(track.index, track.channels <= 2 && track.codec === 'aac');
   const playable = track.playable && track.channels <= MAX_DIRECT_CHANNELS;
   return {
     ...plan,
@@ -439,6 +453,14 @@ export function planForAudioTrack(
     audioAction: playable ? 'copy' : 'transcode',
     targetAudioCodec: playable ? undefined : 'aac',
     copiedAudioCodec: playable ? track.codec : undefined,
+  };
+}
+
+export function audioFilePlan(index: number, copyAac = false): TransformationPlan {
+  return {
+    audioOnly: true, videoAction: 'none', audioAction: copyAac ? 'copy' : 'transcode',
+    ...(copyAac ? { copiedAudioCodec: 'aac' } : { targetAudioCodec: 'aac' as const }),
+    selectedAudioIndex: index, containerAction: 'mp4_fragmented', subtitleAction: 'ignore',
   };
 }
 
@@ -711,6 +733,27 @@ function decideBrowserStrategy(
     // attached to whichever plan the ladder below produces.
   }
 
+  if (metadata.audioOnly && !video && track && transport === 'progressive' && drm.type === 'none') {
+    const first = metadata.audio.find(a => a.isDefault) ?? metadata.audio[0];
+    const standalone = ['mp3', 'flac', 'aac'].includes(metadata.formatName);
+    const pcm = metadata.formatName === 'wav' && ['pcm_s16le', 'pcm_u8', 'pcm_f32le'].includes(track.codec);
+    if (track.index === first.index && ((audioPlayable && (standalone || containerPlayable)) ||
+        (pcm && track.channels <= 2))) {
+      return {
+        directPlayable: true, strategy: 'DIRECT',
+        plan: { videoAction: 'none', audioAction: 'none', selectedAudioIndex: track.index,
+          containerAction: 'passthrough', subtitleAction: 'ignore' },
+        explanation: `Playing ${track.codec} audio directly.`,
+      };
+    }
+    const copy = track.codec === 'aac' && audioPlayable;
+    return {
+      directPlayable: false, strategy: copy ? 'REMUX_CONTAINER' : 'AUDIO_TRANSCODE',
+      plan: audioFilePlan(track.index, copy),
+      explanation: copy ? 'Repackaging the selected AAC track.' : 'Converting the selected audio track to stereo AAC.',
+    };
+  }
+
   /**
    * A DASH manifest never reaches the `<video>` element.
    *
@@ -813,7 +856,13 @@ function decideBrowserStrategy(
       audioIndex >= 0 &&
       audioIndex !== defaultAudioIndex &&
       containerPlayable);
-  if (elementCannotPick && videoPlayable && metadata.video) {
+  /*
+   * A copy is written as MP4, and FFmpeg has no MP4 tag for VP8: it exits
+   * without writing a byte (measured 2026-12-25). A WebM with a second language,
+   * or an MKV of VP8 and AAC, therefore needs its picture re-encoded.
+   */
+  const videoCopyable = videoPlayable && video?.codec !== 'vp8';
+  if (elementCannotPick && videoCopyable && metadata.video) {
     return {
       directPlayable: false,
       strategy: audioPlayable ? 'REMUX_CONTAINER' : 'AUDIO_TRANSCODE',
@@ -850,7 +899,7 @@ function decideBrowserStrategy(
     };
   }
 
-  if (containerPlayable && videoPlayable && audioPlayable) {
+  if (containerPlayable && videoPlayable && audioPlayable && !(elementCannotPick && video)) {
     return {
       directPlayable: true,
       strategy: 'DIRECT',
@@ -867,8 +916,22 @@ function decideBrowserStrategy(
     };
   }
 
+  // Sound on its own. The plans below all ask ffmpeg for a picture, and it
+  // stops when there is none: WMA, AC-3, ALAC and WAV files could not be
+  // converted at all.
+  if (!video && track) {
+    const copy = audioPlayable && track.codec === 'aac';
+    return {
+      directPlayable: false,
+      strategy: copy ? 'REMUX_CONTAINER' : 'AUDIO_TRANSCODE',
+      plan: audioFilePlan(track.index, copy),
+      explanation: `${copy ? 'Repackaged' : 'Converted'} as sound only: ${metadata.formatName} / ${track.codec} does not play in the browser.`,
+    };
+  }
+
   const reasons: string[] = [];
   if (!containerPlayable) reasons.push(`${metadata.formatName} cannot be demuxed by the browser`);
+  if (videoPlayable && !videoCopyable) reasons.push('VP8 cannot be repackaged as MP4');
   if (!videoPlayable && video) {
     reasons.push(
       `${video.codec.toUpperCase()}${
@@ -886,7 +949,7 @@ function decideBrowserStrategy(
 
   // Only the wrapper is wrong. Both streams copied — the cheap case, and by
   // PRD-38's count the most common one across the whole provider corpus.
-  if (videoPlayable && audioPlayable) {
+  if (videoCopyable && audioPlayable) {
     return {
       directPlayable: false,
       strategy: 'REMUX_CONTAINER',
@@ -902,7 +965,7 @@ function decideBrowserStrategy(
     };
   }
 
-  if (videoPlayable && !audioPlayable) {
+  if (videoCopyable && !audioPlayable) {
     return {
       directPlayable: false,
       strategy: 'AUDIO_TRANSCODE',
@@ -979,10 +1042,26 @@ function decideBrowserStrategy(
 export function shouldRouteToNativeEngine(
   decision: StrategyDecision,
   metadata: MediaMetadata,
-  native: NativeEngineCapability
+  native: NativeEngineCapability,
+  capabilities: RendererCapabilities | null = null
 ): boolean {
   if (!native.available || native.policy === 'off') return false;
   if (decision.strategy === 'EME_NATIVE') return false;
+  /**
+   * 4K the graphics chip does not decode. The browser plays it on the processor
+   * and falls behind: measured without a graphics chip, 4K H.264 dropped 9
+   * frames a second in the page and none in mpv, which draws with less work once
+   * it has to (`smoothPlayback.ts`). A playlist is left alone: its player can
+   * step down to a smaller picture instead.
+   */
+  const inPage = decision.strategy === 'DIRECT' || decision.plan.videoAction === 'copy';
+  if (
+    inPage &&
+    (metadata.video?.height ?? 0) > ABOVE_QHD_HEIGHT &&
+    capabilities?.uhdInHardware?.[metadata.video?.codec.toLowerCase() ?? ''] === false
+  ) {
+    return true;
+  }
   /**
    * Anything already playing in the browser stays there. `DASH_NATIVE` joins
    * this list rather than being routed: Shaka is playing it natively through
@@ -999,7 +1078,12 @@ export function shouldRouteToNativeEngine(
 
   if (native.policy === 'aggressive') return true;
 
-  if (decision.strategy === 'VIDEO_TRANSCODE' || decision.strategy === 'FULL_TRANSCODE') {
+  if (
+    decision.strategy === 'VIDEO_TRANSCODE' ||
+    decision.strategy === 'FULL_TRANSCODE' ||
+    decision.plan.videoAction === 'transcode' ||
+    decision.plan.videoAction === 'downscale'
+  ) {
     return true;
   }
 
@@ -1016,6 +1100,21 @@ export function shouldRouteToNativeEngine(
   if ((metadata.video?.height ?? 0) > ABOVE_UHD_HEIGHT) return true;
 
   /**
+   * Bitmap subtitles (PGS, VobSub, DVB) cannot be converted to WebVTT: the
+   * browser path lists and drops them. When every subtitle in the container is
+   * bitmap — or a bitmap track is flagged default/forced — routing to mpv is
+   * the only way the viewer sees subtitles at all.
+   */
+  if (
+    metadata.subtitles.length > 0 &&
+    metadata.subtitles.some((sub) => sub.isBitmap) &&
+    (!metadata.subtitles.some((sub) => !sub.isBitmap) ||
+      metadata.subtitles.some((sub) => sub.isBitmap && (sub.isDefault || sub.isForced)))
+  ) {
+    return true;
+  }
+
+  /**
    * The plan names the track it selected; asking about any other one would
    * reason about audio nobody is going to hear.
    */
@@ -1023,6 +1122,9 @@ export function shouldRouteToNativeEngine(
     (track) => track.index === decision.plan.selectedAudioIndex
   );
   if (!selected || decision.plan.audioAction !== 'transcode') return false;
+
+  // Sound on its own that would be re-encoded: mpv decodes it as it is.
+  if (!metadata.video) return true;
 
   /**
    * A downmix is the loss worth a window; a codec swap on stereo is not.
@@ -1049,7 +1151,8 @@ function withFfmpegExtras(
   decision: StrategyDecision,
   metadata: MediaMetadata,
   drm: DrmConfiguration,
-  transport: MediaTransport
+  transport: MediaTransport,
+  host: HostEncodeCapability
 ): StrategyDecision {
   const encoding = decision.plan.videoAction === 'transcode' || decision.plan.videoAction === 'downscale';
   const running = encoding || decision.plan.videoAction === 'copy' || decision.plan.audioAction !== 'none';
@@ -1071,6 +1174,17 @@ function withFfmpegExtras(
   const tonemapHdr = encoding && Boolean(metadata.video?.isHdr);
 
   /**
+   * Tone-mapping is the processor's work whatever encodes the result, and at 4K
+   * it alone does not reach realtime: 0.68x on 4 cores. So a graphics encoder
+   * does not excuse 4K HDR from the guard it excuses everything else from.
+   */
+  const shrink =
+    tonemapHdr &&
+    decision.plan.videoAction === 'transcode' &&
+    (metadata.video?.height ?? 0) > SOFTWARE_ENCODE_MAX_HEIGHT &&
+    host.logicalCores < SOFTWARE_4K_CORE_THRESHOLD;
+
+  /**
    * ClearKey, where FFmpeg is the thing that can use it.
    *
    * Progressive only: measured, the DASH demuxer fails the whole command line
@@ -1085,6 +1199,7 @@ function withFfmpegExtras(
     plan: {
       ...decision.plan,
       ...(tonemapHdr ? { tonemapHdr: true } : {}),
+      ...(shrink ? { videoAction: 'downscale' as const, targetHeight: SOFTWARE_ENCODE_MAX_HEIGHT } : {}),
       ...(keys ? { decryptionKeys: keys } : {}),
     },
     explanation: [
@@ -1131,8 +1246,10 @@ export function decideStrategy(
     preferredAudioLanguage,
     preferredAudioIndex
   );
-  const decision = withFfmpegExtras(browser, metadata, drm, transport);
-  if (!shouldRouteToNativeEngine(decision, metadata, native)) return decision;
+  const decision = withFfmpegExtras(browser, metadata, drm, transport, host);
+  // mpv is given no key: it would play an encrypted film as noise and report success.
+  if (requiresEmeDecryption(drm)) return decision;
+  if (!shouldRouteToNativeEngine(decision, metadata, native, capabilities)) return decision;
 
   /**
    * The plan is emptied rather than carried over.

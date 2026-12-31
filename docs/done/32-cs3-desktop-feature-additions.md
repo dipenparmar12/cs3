@@ -2,6 +2,8 @@
 
 # CS3 Desktop Additional Features & Architecture Specification
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 2 file name(s) here that no longer exist in the code, e.g. `cs3_datastore.json`, `cs3_datastore_snapshot.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 > **Document ID**: `PRD-32-CS3-DESKTOP-FEATURE-ADDITIONS`  
 > **Status**: Active / Implemented  
 > **Scope**: CloudStream 3 Desktop Application (`desktop`)  

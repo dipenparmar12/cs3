@@ -17,8 +17,11 @@ import type {
   ProviderScore,
   RankingCriterionInfo,
 } from '../../types/analytics';
-import { SettingGroup, SettingMore, SettingRow } from './SettingRow';
+import { InfoHint } from './InfoHint';
+import { SCORE_SETTINGS_CHANGED } from './sourceSearchModel';
+import { SettingFold, SettingGroup, SettingMore, SettingRow } from './SettingRow';
 import { ConfirmButton } from './ConfirmButton';
+import { CommunityRatingRows } from './CommunityRatingRows';
 import { Button, Switch } from '../ui';
 
 /** Rows shown before "Show all": enough to see the order, short enough to scan. */
@@ -89,6 +92,7 @@ export const ProviderRankingPanel: React.FC = () => {
   const updateSettings = async (patch: Partial<AnalyticsSettings>) => {
     const response = await window.cloudstream?.setAnalyticsSettings?.(patch);
     if (response?.ok) setSettings(response.settings);
+    window.dispatchEvent(new Event(SCORE_SETTINGS_CHANGED));
   };
 
   const setPreference = async (provider: string, preference: 'preferred' | 'blocked' | null) => {
@@ -118,12 +122,13 @@ export const ProviderRankingPanel: React.FC = () => {
 
       {/* --- what is collected, and the switch --------------------------- */}
       <SettingGroup
-        title="Learn which sources work"
-        description="Keeps score of which sources answer quickly and actually play, and puts the good ones first."
-        keywords="ranking rank providers score analytics measurements privacy"
+        title="Source scores"
+        description="Keeps score of which sources answer quickly and actually play. How to search, above, decides what the scores are used for."
+        keywords="learn which sources work ranking rank providers score analytics measurements privacy"
       >
         <SettingRow
           label="Keep score of sources"
+          onReset={settings?.enabled === false && (() => void updateSettings({ enabled: true }))}
           description="Only counts: answered, how fast, whether it played. Stays on this computer."
           hint="No titles, no searches and no viewing history are recorded, and nothing is sent anywhere — this file never leaves your machine."
         >
@@ -134,24 +139,10 @@ export const ProviderRankingPanel: React.FC = () => {
           />
         </SettingRow>
         <SettingRow
-          label="Put the best sources first"
-          description={
-            settings?.enabled === false
-              ? 'Needs “Keep score of sources” on.'
-              : 'Uses the scores to order results and choose what plays.'
-          }
-          hint="Off means the scores are still shown here but nothing acts on them."
-        >
-          <Switch
-            checked={settings?.applyToRanking ?? false}
-            disabled={!settings?.enabled}
-            onChange={(checked) => void updateSettings({ applyToRanking: checked })}
-            label="Put the best sources first"
-          />
-        </SettingRow>
-        <SettingRow
           label="Turn good sources back on"
+          onReset={settings?.autoEnableProven === true && (() => void updateSettings({ autoEnableProven: false }))}
           level="advanced"
+          unavailable={!settings?.enabled && 'Needs “Keep score of sources”.'}
           description="Switches a source you turned off back on once it proves reliable."
           hint={`A source you have switched off is turned back on once it scores ${
             settings?.autoEnableMinScore ?? 70
@@ -164,7 +155,6 @@ export const ProviderRankingPanel: React.FC = () => {
               size="compact"
               variant="ambient"
               icon={Sparkles}
-              disabled={!settings?.enabled}
               onClick={async () => {
                 const response = await window.cloudstream?.applyProviderAutoEnable?.();
                 const count = response?.enabled?.length ?? 0;
@@ -180,7 +170,6 @@ export const ProviderRankingPanel: React.FC = () => {
             </Button>
             <Switch
               checked={settings?.autoEnableProven ?? false}
-              disabled={!settings?.enabled}
               onChange={(checked) => void updateSettings({ autoEnableProven: checked })}
               label="Turn good sources back on"
             />
@@ -204,12 +193,12 @@ export const ProviderRankingPanel: React.FC = () => {
             Erase…
           </ConfirmButton>
         </SettingRow>
-      </SettingGroup>
 
       {/* --- recommendations --------------------------------------------- */}
       {recommendations.length > 0 && (
-        <SettingGroup
-          title="Recommended for you"
+        <SettingFold
+          label="Recommended for you"
+          summary={recommendations.length === 1 ? recommendations[0].provider : `${recommendations[0].provider} and ${recommendations.length - 1} more`}
           description="Based on what has actually worked for you, not on popularity."
           keywords="recommendations suggested best"
         >
@@ -233,12 +222,13 @@ export const ProviderRankingPanel: React.FC = () => {
               </li>
             ))}
           </ul>
-        </SettingGroup>
+        </SettingFold>
       )}
 
       {/* --- the leaderboard ---------------------------------------------- */}
-      <SettingGroup
-        title="Every source, ranked"
+      <SettingFold
+        label="Every source, ranked"
+        summary={`${measured.length} of ${scores.length} scored`}
         description="Open a source to always prefer it, never use it, or forget its score."
         keywords="leaderboard ranking providers pin never use block prefer"
       >
@@ -358,6 +348,9 @@ export const ProviderRankingPanel: React.FC = () => {
             used yet. They are searched as normal until there is something to go on.
           </p>
         )}
+      </SettingFold>
+
+      <CommunityRatingRows onSay={say} />
 
         {/*
           The weights behind every score. Reachable by anyone who opens More
@@ -365,12 +358,14 @@ export const ProviderRankingPanel: React.FC = () => {
         */}
         <SettingMore keywords="criteria weights how score worked out ranking formula">
           <div className="ranking__workings">
-            <h4 className="ranking__workings-title">How the score is worked out</h4>
-            <p className="ranking__note">
-              Each criterion contributes in proportion to its weight. A criterion with no data is
-              left out of the average rather than counted as zero — a provider you have never
-              downloaded from is not ranked below one whose downloads always fail.
-            </p>
+            <h4 className="ranking__workings-title">
+              How the score is worked out
+              <InfoHint label="About how the score is worked out">
+                Each criterion contributes in proportion to its weight. A criterion with no data is
+                left out of the average rather than counted as zero — a provider you have never
+                downloaded from is not ranked below one whose downloads always fail.
+              </InfoHint>
+            </h4>
             <ul className="ranking__criteria">
               {criteria.map((criterion) => (
                 <li key={criterion.id} className={criterion.available ? '' : 'ranking__criterion--soon'}>

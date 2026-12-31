@@ -1,8 +1,8 @@
-# Beta: a prerelease of whatever master is now, for the app's beta channel.
+# Beta: a prerelease of the selected branch, for the app's beta channel.
 #
 # Manual only (App Update PRD §13, decided 2026-10-23): five platform builds
 # cost real Actions minutes, so nothing runs unasked. Run it from the Actions
-# tab ("Beta" → Run workflow) on master.
+# tab ("Beta" → Run workflow) on master or any feature branch.
 #
 # The version is the next minor after the newest stable tag, with the date and
 # this run's number, e.g. 1.1.0-beta.20261023.7: semver orders betas by date and
@@ -36,16 +36,12 @@ jobs:
       - id: v
         shell: bash
         run: |
-          if [ "${GITHUB_REF_NAME}" != "master" ]; then
-            echo "::error::Betas are built from master (this run is on ${GITHUB_REF_NAME})."
-            exit 1
-          fi
           # The newest plain vX.Y.Z tag; a prerelease tag never counts as the base.
           LAST=$(git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           LAST=${LAST:-v0.0.0}
           IFS=. read -r MAJOR MINOR PATCH <<< "${LAST#v}"
           VERSION="${MAJOR}.$((MINOR + 1)).0-beta.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
-          echo "Base ${LAST}, beta ${VERSION}"
+          echo "Branch ${GITHUB_REF_NAME}, base ${LAST}, beta ${VERSION}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
   release:

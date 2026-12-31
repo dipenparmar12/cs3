@@ -2,17 +2,16 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useFlash } from '../utils/useFlash';
 import {
   Plus, Trash2, Loader2, CheckCircle2, XCircle, RotateCcw, RefreshCw,
-  Activity, ChevronDown, ChevronUp,
+  Activity,
 } from 'lucide-react';
 import type {
   IndexerConfig, IndexerHealth, SourcePreferences,
 } from '../types/torrent';
-import { IndexerKind, Resolution } from '../types/torrent';
+import { DEFAULT_SOURCE_PREFERENCES, IndexerKind, Resolution, UNANSWERED_ENGINES } from '../types/torrent';
 import { useReveal } from '../utils/ExperienceModeContext';
 import { InfoHint } from './settings/InfoHint';
-import { SettingGroup, SettingRow } from './settings/SettingRow';
+import { SettingFold, SettingGroup, SettingRow } from './settings/SettingRow';
 import { useSettingsQuery } from './settings/SettingsLevelContext';
-import { useSettingCollapse } from './settings/useSettingCollapse';
 import { Button, Input, Select, Switch } from './ui';
 
 /**
@@ -53,12 +52,7 @@ export const SourceSettings: React.FC = () => {
   const [addonName, setAddonName] = useState('');
   const [addonUrl, setAddonUrl] = useState('');
 
-  /**
-   * The site list starts folded behind its summary and remembers being
-   * opened. A search opens it, so a match inside it is never hidden.
-   */
   const searching = useSettingsQuery() !== '';
-  const [sitesCollapsed, toggleSites] = useSettingCollapse('torrent-site-list', true);
 
   const [torrentMirrors, setTorrentMirrors] = useState(true);
   const [showTorrentAttachment, setShowTorrentAttachment] = useState(false);
@@ -129,17 +123,25 @@ export const SourceSettings: React.FC = () => {
   };
 
 
+  const [showHidden, setShowHidden] = useState(false);
+  // Behind "Show hidden sites" rather than gone, so one click tries them again
+  // on a network that reaches them. One the viewer switched on is never hidden.
+  const isTucked = (c: IndexerConfig) => UNANSWERED_ENGINES.has(c.id) && !c.enabled;
+  const tuckedCount = configs.filter(isTucked).length;
+  const shownConfigs = showHidden ? configs : configs.filter((c) => !isTucked(c));
+
   const [testingAll, setTestingAll] = useState(false);
   const [testingProgress, setTestingProgress] = useState<{ done: number; total: number } | null>(null);
 
   const enabledCount = configs.filter((c) => c.enabled).length;
-  const allEnabled = configs.length > 0 && enabledCount === configs.length;
+  const allEnabled = shownConfigs.length > 0 && shownConfigs.every((c) => c.enabled);
   const noneEnabled = enabledCount === 0;
 
   const toggleAll = async (enabled: boolean) => {
     const api = window.cloudstream;
     if (!api || configs.length === 0) return;
-    const next = configs.map((c) => ({ ...c, enabled }));
+    const shownIds = new Set(shownConfigs.map((c) => c.id));
+    const next = configs.map((c) => (shownIds.has(c.id) ? { ...c, enabled } : c));
     setConfigs(next);
     if (api.saveIndexerConfigs) {
       await api.saveIndexerConfigs(next);
@@ -153,13 +155,13 @@ export const SourceSettings: React.FC = () => {
 
   const testAllIndexers = async () => {
     const api = window.cloudstream;
-    if (!api || configs.length === 0 || testingAll) return;
+    if (!api || shownConfigs.length === 0 || testingAll) return;
     setTestingAll(true);
-    setTestingProgress({ done: 0, total: configs.length });
+    setTestingProgress({ done: 0, total: shownConfigs.length });
 
     setTests((prev) => {
       const next = { ...prev };
-      for (const c of configs) {
+      for (const c of shownConfigs) {
         next[c.id] = { running: true };
       }
       return next;
@@ -169,7 +171,7 @@ export const SourceSettings: React.FC = () => {
     let failCount = 0;
     let completed = 0;
 
-    const queue = [...configs];
+    const queue = [...shownConfigs];
     const worker = async () => {
       while (queue.length > 0) {
         const config = queue.shift();
@@ -194,11 +196,13 @@ export const SourceSettings: React.FC = () => {
           }));
         }
         completed++;
-        setTestingProgress({ done: completed, total: configs.length });
+        setTestingProgress({ done: completed, total: shownConfigs.length });
       }
     };
 
-    const concurrency = Math.min(3, configs.length);
+    // Every site is its own host, so they do not compete: three at a time made a
+    // list with a dozen dead sites cost a dozen 20 s timeouts divided by three.
+    const concurrency = Math.min(12, shownConfigs.length);
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
     setTestingAll(false);
@@ -264,6 +268,10 @@ export const SourceSettings: React.FC = () => {
     setPrefs(next);
     await window.cloudstream.saveSourcePreferences(patch);
   };
+  const resetOf = (key: keyof SourcePreferences) =>
+    prefs !== null &&
+    prefs[key] !== DEFAULT_SOURCE_PREFERENCES[key] &&
+    (() => void updatePrefs({ [key]: DEFAULT_SOURCE_PREFERENCES[key] }));
 
   const healthFor = (id: string) => health.find((h) => h.id === id);
 
@@ -283,6 +291,7 @@ export const SourceSettings: React.FC = () => {
         >
           <SettingRow
             label="Preferred quality"
+            onReset={resetOf('preferredResolution')}
             description="Shown first when there is a choice."
             keywords="resolution preferred"
           >
@@ -297,6 +306,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Lowest quality allowed"
+            onReset={resetOf('minResolution')}
             description="Anything below this is hidden."
             keywords="minimum quality resolution"
           >
@@ -311,6 +321,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Hide cinema recordings"
+            onReset={resetOf('excludeLowQualitySources')}
             description="Copies filmed in a cinema (CAM, TS, screener). Usually unwatchable."
             keywords="cam ts screener rips low quality"
           >
@@ -323,6 +334,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Prefer the most compatible format"
+            onReset={resetOf('preferH264')}
             description="Turn on if some videos will not play."
             keywords="prefer h264 hevc x265 codec compatibility"
             hint="Ranks H.264 releases above HEVC/x265, which some computers cannot decode."
@@ -335,9 +347,9 @@ export const SourceSettings: React.FC = () => {
           </SettingRow>
 
           <SettingRow
-            label="Searches finding nothing?"
-            description="Removes the lowest quality, minimum seeders and cinema-recording filters."
-            keywords="loosen filters widen reset empty no results"
+            label="Allow every quality"
+            description="For searches that find nothing: removes the lowest quality, minimum seeders and cinema-recording filters."
+            keywords="searches finding nothing? loosen filters widen reset empty no results"
           >
             <Button
               size="compact"
@@ -348,15 +360,16 @@ export const SourceSettings: React.FC = () => {
                   minResolution: Resolution.Unknown,
                   excludeLowQualitySources: false,
                 });
-                flash('Filters loosened. Search again.');
+                flash('Every quality is allowed. Search again.');
               }}
             >
-              Loosen filters
+              Allow all
             </Button>
           </SettingRow>
 
           <SettingRow
             label="Prefer HDR"
+            onReset={resetOf('preferHDR')}
             level="advanced"
             description="Brighter, richer picture. Only useful on an HDR screen."
             keywords="hdr high dynamic range"
@@ -370,6 +383,7 @@ export const SourceSettings: React.FC = () => {
 
           <SettingRow
             label="Minimum seeders"
+            onReset={resetOf('minSeeders')}
             level="advanced"
             description="Hides torrents shared by fewer people than this. Few seeders means slow or stuck."
             keywords="seeders peers minimum"
@@ -394,7 +408,7 @@ export const SourceSettings: React.FC = () => {
         they are for.
       */}
       <SettingGroup
-        title="Torrent sites"
+        title="Torrents"
         description="Searched when your extensions have nothing to play."
         keywords="places searched indexers torrent sites jackett prowlarr torznab stremio addon magnet"
         storageKey="sources-torrent-sites"
@@ -403,62 +417,45 @@ export const SourceSettings: React.FC = () => {
             <>
               Indexers are searched in parallel and their results are merged and deduplicated.
               The ones enabled by default answer on stable hosts and work on most networks;
-              per-site indexers (1337x, BitSearch, TheRARBG, YTS, EZTV, Nyaa) rotate domains and
+              per-site indexers (1337x, BitSearch, TheRARBG, YTS, Nyaa) rotate domains and
               are blocked by many ISPs, so they ship disabled — enable them if your connection is
               unfiltered. For full control, run <strong>Jackett</strong> or{' '}
               <strong>Prowlarr</strong> locally and add it below.
             </>
           ) : (
-            <>
-              The ones switched on work on most connections. The rest are blocked by many internet
-              providers, so they start off. Turn them on if searches keep coming back empty.
-            </>
+            <>Sites that are on work on most connections. Turn one on if searches come back empty.</>
           )
         }
       >
-        <SettingRow
+        <SettingFold
           label="Sites searched"
-          description={
-            configs.length === 0
-              ? 'Reading the list…'
-              : noneEnabled
-                ? 'None are switched on, so only your extensions are searched.'
-                : `${enabledCount} of ${configs.length} switched on.`
-          }
-          note={
+          summary={
             testingAll && testingProgress ? (
               <span className="indexer-toolbar__progress" aria-live="polite">
                 <Loader2 className="spin" size={13} />
                 Testing {testingProgress.done} of {testingProgress.total}…
               </span>
-            ) : undefined
+            ) : configs.length === 0
+              ? 'Reading the list…'
+              : noneEnabled
+                ? 'None on: only your extensions are searched'
+                : `${enabledCount} of ${configs.length} on`
           }
           keywords="indexers list test check working blocked"
+          action={
+            <Button
+              size="compact"
+              icon={Activity}
+              loading={testingAll}
+              onClick={testAllIndexers}
+              disabled={configs.length === 0 || testingAll}
+              title="Checks every site at once"
+            >
+              {testingAll ? 'Testing…' : 'Test all'}
+            </Button>
+          }
         >
-          <Button
-            size="compact"
-            icon={Activity}
-            loading={testingAll}
-            onClick={testAllIndexers}
-            disabled={configs.length === 0 || testingAll}
-            title="Checks every site at once"
-          >
-            {testingAll ? 'Testing…' : 'Test all'}
-          </Button>
-          <Button
-            size="compact"
-            variant="ambient"
-            aria-expanded={!sitesCollapsed}
-            aria-controls="settings-torrent-site-list"
-            icon={sitesCollapsed ? ChevronDown : ChevronUp}
-            onClick={toggleSites}
-          >
-            {sitesCollapsed ? 'Show sites' : 'Hide sites'}
-          </Button>
-        </SettingRow>
-
-        {!sitesCollapsed && (
-          <div id="settings-torrent-site-list" className="indexer-panel">
+          <div className="indexer-panel">
             <div className="indexer-toolbar">
               <div className="indexer-toolbar__actions">
                 <Button
@@ -477,6 +474,17 @@ export const SourceSettings: React.FC = () => {
                 >
                   Turn all off
                 </Button>
+                {tuckedCount > 0 && (
+                  <Button
+                    size="compact"
+                    variant="ambient"
+                    aria-pressed={showHidden}
+                    onClick={() => setShowHidden((v) => !v)}
+                    title="Sites that did not answer when tested on 22 December 2026 and are switched off"
+                  >
+                    {showHidden ? 'Hide unreachable sites' : `Show ${tuckedCount} hidden sites`}
+                  </Button>
+                )}
                 <Button size="compact" variant="ambient" icon={RefreshCw} onClick={refresh} title="Read the sites’ status again">
                   Refresh
                 </Button>
@@ -484,7 +492,7 @@ export const SourceSettings: React.FC = () => {
             </div>
 
             <ul className="indexer-list">
-              {configs.map((config) => {
+              {shownConfigs.map((config) => {
                 const h = healthFor(config.id);
                 const test = tests[config.id];
                 return (
@@ -606,11 +614,12 @@ export const SourceSettings: React.FC = () => {
               </div>
             </details>
           </div>
-        )}
+        </SettingFold>
 
         <SettingRow
           label="Open-torrent button in search"
-          description="Adds a paperclip to the empty search bar for opening .torrent files. Dragging a file onto the window always works."
+          onReset={showTorrentAttachment && (() => void toggleTorrentAttachment(false))}
+          description="Adds a button to open .torrent files from the search bar."
           keywords="torrent file attachment button search bar paperclip"
         >
           <Switch
@@ -626,6 +635,7 @@ export const SourceSettings: React.FC = () => {
         */}
         <SettingRow
           label="Fetch torrent details from public mirrors"
+          onReset={!torrentMirrors && (() => void toggleTorrentMirrors(true))}
           level="advanced"
           description="Usually saves 5–30 seconds before a torrent starts playing."
           keywords="itorrents btcache metadata magnet faster privacy"

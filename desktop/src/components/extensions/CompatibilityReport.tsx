@@ -4,6 +4,7 @@ import type { PluginCompatibilityReport } from '../../types/plugin';
 import { Badge } from './primitives';
 import { useReveal } from '../../utils/ExperienceModeContext';
 import { toneFor, verdictFor } from './compatibilityVerdict';
+import { Button } from '../ui';
 
 /**
  * Static compatibility classification for one archive, before it is trusted.
@@ -74,9 +75,7 @@ export const CompatibilityReport: React.FC<{
               : verdict.detail}
           </div>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onClose} title="Close">
-          <X size={12} />
-        </button>
+        <Button variant="ambient" iconOnly icon={X} onClick={onClose} title="Close" aria-label="Close" />
       </div>
 
       {/*

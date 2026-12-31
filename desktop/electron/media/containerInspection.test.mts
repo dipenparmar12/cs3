@@ -8,8 +8,7 @@ import {
   detectUrlType,
   parseHlsManifest,
   parseDashManifest,
-  isMetadataIncomplete,
-} from './mediaInspector.ts';
+  isMetadataIncomplete, parseProbeOutput } from './mediaInspector.ts';
 import { canPlayVideo, isPlayableAudioCodec } from './decisionEngine.ts';
 
 const tests: Array<[string, () => void | Promise<void>]> = [];
@@ -271,6 +270,22 @@ test('a named codec neither list has heard of fails closed', () => {
   assert.equal(isPlayableAudioCodec('mpegh'), false);
   assert.equal(isPlayableAudioCodec('aac'), true);
   assert.equal(isPlayableAudioCodec('flac'), true);
+});
+
+test('a picture ffprobe could not name is not "no picture"', () => {
+  const streams = (video: object) => JSON.stringify({
+    format: { format_name: 'mov,mp4' },
+    streams: [{ index: 0, codec_type: 'video', ...video }, { index: 1, codec_type: 'audio', codec_name: 'aac', channels: 2 }],
+  });
+  // H.266 as ffprobe 6.1 reports it: a video stream with no codec name.
+  const vvc = parseProbeOutput(streams({ codec_tag_string: 'vvc1', width: 640, height: 360, avg_frame_rate: '25/1' }));
+  assert.equal(canPlayVideo(vvc?.video?.codec, vvc?.video?.pixelFormat, null), false);
+  // A camera's Motion JPEG film is a film; a still JPEG is the cover.
+  assert.equal(parseProbeOutput(streams({ codec_name: 'mjpeg', avg_frame_rate: '25/1' }))?.video?.codec, 'mjpeg');
+  assert.equal(parseProbeOutput(streams({ codec_name: 'mjpeg', avg_frame_rate: '0/0' }))?.video, null);
+  const image = JSON.stringify({ format: { format_name: 'jpeg_pipe' }, streams: [{ codec_type: 'video', codec_name: 'mjpeg', avg_frame_rate: '25/1' }] });
+  assert.equal(parseProbeOutput(image)?.video ?? null, null);
+  assert.equal(parseProbeOutput(streams({ codec_name: 'mjpeg', avg_frame_rate: '25/1', disposition: { attached_pic: 1 } }))?.video, null);
 });
 
 test('a measured renderer capability still overrides the table in both directions', () => {

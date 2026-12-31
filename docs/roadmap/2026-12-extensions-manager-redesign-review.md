@@ -1,6 +1,10 @@
 # Extensions Manager Redesign — review, architecture and roadmap
 
+> **Status 2026-12-17 (Plan or proposal; not a statement of current code).** A repository-wide check found 4 file name(s) here that no longer exist in the code, e.g. `SourceTree.tsx`, `BulkActionBar.tsx`, `src/components/extensions/inventoryModel.ts`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 Status: review and proposal, 2026-12-15. Source-only inspection of HEAD `d137dad`. No app run, no screenshots reviewed (none were attached to the session), no benchmark, no code changed. Interaction counts are click-path counts taken from the code, not measured timings.
+
+> **2026-12-22:** the screens in §4 are replaced by the [Extensions wireframes](./2026-12-22-extensions-wireframes.md). Kept for its inventory and eligibility analysis.
 
 Scope: the Extensions screen and the services it calls. Other screens are out of scope.
 

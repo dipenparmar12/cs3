@@ -15,3 +15,7 @@ export { Checkbox, RadioGroup, Switch } from './Choice';
 export { Menu, type MenuItem } from './Menu';
 export { SelectionToolbar } from './SelectionToolbar';
 export { SelectMark } from './SelectMark';
+export { Chip, type ChipProps, type ChipSize } from './Chip';
+export { ChoiceCards, type ChoiceCardOption } from './ChoiceCards';
+export { DataTable, ViewSwitch, type TableView, type DataColumn, type DataTableProps } from './DataTable';
+export { FloatingTray, type FloatingTrayView, type FloatingTrayTone } from './FloatingTray';

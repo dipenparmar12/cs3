@@ -88,6 +88,32 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+  # What this build will do without: usage analytics and crash reports are both
+  # optional. 1.0.2 shipped with no relay address and nobody was told; a relay
+  # older than the build loses what is new to it. A warning on the run's page,
+  # never a failed job and never a reason to stop a release: nothing needs this
+  # job, and `--warn` ends well whatever it finds.
+  analytics-relay:
+    name: Analytics relay
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Is the relay ready for this build
+        run: node --experimental-strip-types tools/telemetry/check-relay.mjs --warn
+        env:
+          CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL || secrets.CS3_ANALYTICS_URL }}
+      - name: Are crash reports set up
+        if: vars.CS3_SENTRY_DSN == ''
+        run: |
+          echo "::warning title=Crash reports::No CS3_SENTRY_DSN. This build sends no crash reports."
+          printf '### Crash reports: to set up\n\nThere is no `CS3_SENTRY_DSN` variable, so this build sends no crash reports. The build goes on and the app works without it. What to do: `docs/release/distribution.md`, section 2, *Sentry*.\n' >> "$GITHUB_STEP_SUMMARY"
+
   checks:
     name: Checks (${{ matrix.os }})
     needs: version
@@ -106,11 +132,23 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
           cache: maven
+      - name: Version matches desktop/package.json
+        # The app reports package.json's version; it must equal the tag, or the
+        # update check compares against a stale number. Cut releases with
+        # `bun run release` (tools/package/release.mjs). Betas skip this: they
+        # carry the next version and never match the stable package.json.
+        if: ${{ !contains(needs.version.outputs.version, '-') }}
+        run: |
+          PKG=$(node -p "require('./desktop/package.json').version")
+          if [ "$PKG" != "${{ needs.version.outputs.version }}" ]; then
+            echo "::error::desktop/package.json is $PKG but the release is ${{ needs.version.outputs.version }}. Cut it with: bun run release ${{ needs.version.outputs.version }}"
+            exit 1
+          fi
       - name: Install dependencies
         working-directory: desktop
         run: bun install --frozen-lockfile
@@ -156,8 +194,13 @@ jobs:
       # A variable by design (docs/release/distribution.md); the secret of the
       # same name is read too, since it was set as one on 2026-12-12.
       CS3_ANALYTICS_URL: ${{ vars.CS3_ANALYTICS_URL || secrets.CS3_ANALYTICS_URL }}
+      # Community source ratings (tools/community/README.md): both variables,
+      # since the publishable key only allows the two schema.sql functions.
+      CS3_COMMUNITY_URL: ${{ vars.CS3_COMMUNITY_URL }}
+      CS3_COMMUNITY_KEY: ${{ vars.CS3_COMMUNITY_KEY }}
       CS3_BUILD_ID: ${{ github.sha }}
-      CS3_DISTRIBUTION_CHANNEL: ${{ github.ref_type == 'tag' && 'github_release' || '' }}
+      # A tag push, or a beta that release.yml publishes (beta.yml calls it with publish).
+      CS3_DISTRIBUTION_CHANNEL: ${{ (github.ref_type == 'tag' || inputs.publish) && 'github_release' || '' }}
       # Code signing, from repository secrets only (docs/release/distribution.md).
       # Without them the build is unsigned: it is still published, with the
       # first-launch steps in .github/release-notes.md. `vars.REQUIRE_SIGNING ==
@@ -183,7 +226,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
@@ -196,13 +239,19 @@ jobs:
           xvfb xauth libgtk-3-0 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libnotify4
           libgbm1 libasound2 libdrm2 libxkbcommon0 xdg-utils
       - name: Cache media archives
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .cache/media-runtime
           key: media-${{ matrix.label }}-${{ hashFiles('tools/package/build-media-runtime.mjs') }}
       - name: Install dependencies
         working-directory: desktop
         run: bun install --frozen-lockfile
+      - name: Disable Spotlight indexing on macOS runner
+        # Spotlight (mds/mds_stores) indexes newly mounted temporary DMGs on
+        # macOS 15 runners, holding the volume open so dmgbuild's `hdiutil detach`
+        # fails with "Resource busy".
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
       - name: Build packages
         env:
           CS3_SENTRY_SOURCEMAPS: ${{ vars.CS3_SENTRY_DSN != '' && secrets.SENTRY_AUTH_TOKEN != '' && '1' || '' }}
@@ -218,9 +267,13 @@ jobs:
           done
           node tools/package/build-installer.mjs --fast --arch ${{ matrix.arch }} --version "$VERSION"
       - name: Upload Sentry source maps
-        if: vars.CS3_SENTRY_DSN != '' && matrix.label == 'linux-x64'
+        if: vars.CS3_SENTRY_DSN != ''
         # Source maps only make crash reports readable; a Sentry outage or a bad
         # token must not hold back a release (v1.0.0 stopped here on a 401).
+        # Every build uploads its own: a Windows checkout (CRLF) or another
+        # path can change the bundles, and so their hashed names. The dist is
+        # <commit>.<platform>-<arch>, as the app reports it (sentryDist in
+        # electron/telemetry/diagnostics.ts).
         continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -234,9 +287,10 @@ jobs:
             echo '::warning::SENTRY_AUTH_TOKEN is missing. This build will not have production source maps in Sentry.'
             exit 0
           fi
+          DIST="$CS3_BUILD_ID.$(node -p process.platform)-${{ matrix.arch }}"
           CLI=(bunx --package @sentry/cli@4.8.0 sentry)
-          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist' dist
-          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$CS3_BUILD_ID" --url-prefix 'app:///dist-electron' dist-electron
+          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$DIST" --url-prefix 'app:///dist' dist
+          "${CLI[@]}" sourcemap upload --no-rewrite --release "cs3-desktop@$VERSION" --dist "$DIST" --url-prefix 'app:///dist-electron' dist-electron
       # Windows signing through SignPath Foundation (free for open source),
       # once the repository variables name a SignPath project. The installer
       # and portable exe go up as one artifact; SignPath's artifact

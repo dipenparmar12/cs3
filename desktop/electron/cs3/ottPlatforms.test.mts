@@ -255,11 +255,8 @@ test('every declared provider name matches its own platform', () => {
 
 // --- runner ----------------------------------------------------------------
 
-// --- which platforms ship switched on ------------------------------------------
-
-test('the three listed platforms ship switched on', () => {
-  const on = OTT_PLATFORMS.filter((p) => p.defaultEnabled).map((p) => p.id).sort();
-  assert.deepEqual(on, ['disney', 'netflix', 'primevideo']);
+test('only three platforms are listed by the app; the rest are discovered', () => {
+  assert.deepEqual(OTT_PLATFORMS.map((p) => p.id).sort(), ['disney', 'netflix', 'primevideo']);
 });
 
 let failed = 0;

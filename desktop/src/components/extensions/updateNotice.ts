@@ -7,7 +7,7 @@
 export interface Notice {
   tone: 'ok' | 'attention';
   text: string;
-  /** Whether the Updates tab has something to act on. */
+  /** Whether the Updates filter has something to act on. */
   review: boolean;
 }
 

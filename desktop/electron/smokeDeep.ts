@@ -162,9 +162,7 @@ async function playOne(
     isDash: source.isDash,
     drm: source.drm,
     provider: source.providerName,
-    // Exactly the player's "Play in this window" request (VideoPlayer): the
-    // engine honours `avoidNativeEngine` on the forced path only — without
-    // `force` it still routes to mpv, whatever the field's comment says.
+    // Exactly the player's "Play in this window" request (VideoPlayer).
     ...(options.inApp ? { refresh: true, force: true, avoidNativeEngine: true } : {}),
   });
   const strategy = prepared.capability?.requiredStrategy ?? 'unknown';

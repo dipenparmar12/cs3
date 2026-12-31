@@ -1,5 +1,7 @@
 # CloudStream Android Documentation Verification Report
 
+> **Status 2026-12-17 (Upstream Android reference (not this repo)).** A repository-wide check found 23 file name(s) here that no longer exist in the code, e.g. `plugins.json`, `AccountSelectActivity.kt`, `UIHelper.kt`. The text below is kept as written at its date. See [docs/doc-status-register.md](../../doc-status-register.md).
+
 **Date:** 2026-10-07  
 **Source Code Reference:** `D:\projects\cs3\repositories\_cloudstream_ref_android` (CloudStream 3 v4.8.0)  
 **Documentation Location:** `D:\projects\cs3\docs\docs_cs3`  

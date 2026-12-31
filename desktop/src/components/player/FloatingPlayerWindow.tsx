@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '../ui';
 import Hls from 'hls.js';
 import {
   ArrowUpLeft,
@@ -19,12 +20,18 @@ import type { FloatingPlayerPayload } from '../../types/player';
 import { formatTimecode } from '../../utils/format';
 import { subtitleCssVariables } from '../../utils/subtitleStyle';
 import { isEmergencyBlurEvent } from '../../utils/emergencyBlur';
-import { isPointerTap } from './miniPlayerModel';
+import { filmLength, isPointerTap } from './miniPlayerModel';
+import { isRealPointerMove, type PointerPosition } from './controlsVisibility';
+import { useSkipSegment } from './useSkipSegment';
+import type { MediaChapter } from '../../types/media';
+import type { Segment } from '../../utils/mediaSegments';
 
 const SKIP_SECONDS = 10;
 const FINE_SKIP_SECONDS = 3;
 const LONG_SKIP_SECONDS = 30;
 const VOLUME_STEP = 0.05;
+const NO_CHAPTERS: readonly MediaChapter[] = [];
+const NO_SEGMENTS: readonly Segment[] = [];
 
 type OsdState =
   | { kind: 'play'; paused: boolean }
@@ -64,6 +71,7 @@ export const FloatingPlayerWindow: React.FC = () => {
   const clickTimerRef = useRef<number | null>(null);
   const osdTimerRef = useRef<number | null>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<PointerPosition | null>(null);
 
   const [payload, setPayload] = useState<FloatingPlayerPayload | null>(null);
   const [alwaysOnTop, setAlwaysOnTop] = useState(true);
@@ -97,12 +105,26 @@ export const FloatingPlayerWindow: React.FC = () => {
     osdTimerRef.current = window.setTimeout(() => setOsd(null), 1100);
   }, []);
 
-  const revealControls = useCallback(() => {
+  const revealControls = useCallback((event?: React.MouseEvent | MouseEvent) => {
+    if (event) {
+      const native = ((event as React.MouseEvent).nativeEvent ?? event) as MouseEvent;
+      const { real, next } = isRealPointerMove(
+        {
+          movementX: native.movementX,
+          movementY: native.movementY,
+          clientX: native.clientX,
+          clientY: native.clientY,
+        },
+        lastPointerRef.current
+      );
+      lastPointerRef.current = next;
+      if (!real) return;
+    }
     setControlsVisible(true);
     if (hideControlsTimerRef.current) window.clearTimeout(hideControlsTimerRef.current);
     hideControlsTimerRef.current = window.setTimeout(() => {
       setControlsVisible(false);
-    }, 2200);
+    }, 2500);
   }, []);
 
   const reportNow = useCallback((ended = false) => {
@@ -250,8 +272,7 @@ export const FloatingPlayerWindow: React.FC = () => {
       video.pause();
       showOsd({ kind: 'play', paused: true });
     }
-    revealControls();
-  }, [revealControls, showOsd]);
+  }, [showOsd]);
 
   const seekTo = useCallback(
     (targetSeconds: number) => {
@@ -290,6 +311,21 @@ export const FloatingPlayerWindow: React.FC = () => {
     },
     [revealControls, seekTo, showOsd]
   );
+
+  const { offer: skipOffer, nextIn } = useSkipSegment({
+    chapters: NO_CHAPTERS,
+    known: payload?.segments ?? NO_SEGMENTS,
+    duration,
+    time: currentTime,
+    isEpisode: true,
+    mode: payload?.skipMode ?? 'off',
+    streamUrl: payload?.playbackUrl ?? '',
+    work: null,
+    seekTo,
+    playNext: payload?.hasNextEpisode ? () => window.cloudstream?.sendFloatingPlayerAction('next') : undefined,
+  });
+  const skipRef = useRef(skipOffer);
+  skipRef.current = skipOffer;
 
   const setVolumeLevel = useCallback(
     (next: number) => {
@@ -431,13 +467,19 @@ export const FloatingPlayerWindow: React.FC = () => {
           }
           break;
         }
-        case 'c':
-        case 'C':
+        case 'i':
+        case 'I':
+          if (!skipRef.current) break;
+          e.preventDefault();
+          skipRef.current.run();
+          break;
         case 'v':
         case 'V':
           e.preventDefault();
           cycleSubtitles();
           break;
+        case 'c':
+        case 'C':
         case 'f':
         case 'F':
         case 'Escape':
@@ -635,8 +677,12 @@ export const FloatingPlayerWindow: React.FC = () => {
           setCurrentTime(playbackOffsetRef.current + (v.currentTime || 0));
         }}
         onDurationChange={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) setDuration(d);
+          const length = filmLength(e.currentTarget.duration, {
+            isConverted,
+            offset: playbackOffsetRef.current,
+            known: payloadRef.current?.duration ?? 0,
+          });
+          if (length !== null) setDuration(length);
         }}
         onEnded={() => reportNow(true)}
       >
@@ -710,26 +756,28 @@ export const FloatingPlayerWindow: React.FC = () => {
           >
             {alwaysOnTop ? <Pin size={14} /> : <PinOff size={14} />}
           </button>
-          <button
-            type="button"
-            className="player-mini__btn"
-            onClick={expandToMain}
-            title="Return to full player (F / Esc)"
-            aria-label="Return to full player"
-          >
-            <ArrowUpLeft size={14} />
-          </button>
-          <button
-            type="button"
-            className="player-mini__btn player-mini__btn--close"
-            onClick={closeFloating}
-            title="Close floating window"
-            aria-label="Close floating window"
-          >
-            <X size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={ArrowUpLeft} className="player-mini__btn" onClick={expandToMain} title="Return to full player (F / Esc)" aria-label="Return to full player" />
+          <Button variant="ambient" iconOnly icon={X} className="player-mini__btn player-mini__btn--close" onClick={closeFloating} title="Close floating window" aria-label="Close floating window" />
         </div>
       </div>
+
+      {skipOffer && (
+        <Button
+          variant="prominent"
+          size="compact"
+          className={skipOffer.fresh || nextIn !== null ? 'player__skip' : 'player__skip player__skip--quiet'}
+          icon={SkipForward}
+          title={`${skipOffer.label} (I)`}
+          onClick={(event) => {
+            event.stopPropagation();
+            skipOffer.run();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {nextIn === null ? skipOffer.label : `Next episode in ${nextIn} s`}
+        </Button>
+      )}
 
       <div className="floating-player-win__bottom">
         <div className="floating-player-win__progress">
@@ -746,23 +794,9 @@ export const FloatingPlayerWindow: React.FC = () => {
         </div>
         <div className="floating-player-win__controls">
           {payload?.hasPrevEpisode && (
-            <button
-              type="button"
-              onClick={() => window.cloudstream?.sendFloatingPlayerAction('prev')}
-              title="Previous episode"
-              aria-label="Previous episode"
-            >
-              <SkipBack size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipBack} onClick={() => window.cloudstream?.sendFloatingPlayerAction('prev')} title="Previous episode" aria-label="Previous episode" />
           )}
-          <button
-            type="button"
-            onClick={() => seekBy(-SKIP_SECONDS)}
-            title={`Back ${SKIP_SECONDS}s (←)`}
-            aria-label={`Back ${SKIP_SECONDS} seconds`}
-          >
-            <RotateCcw size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={RotateCcw} onClick={() => seekBy(-SKIP_SECONDS)} title={`Back ${SKIP_SECONDS}s (←)`} aria-label={`Back ${SKIP_SECONDS} seconds`} />
           <button
             type="button"
             onClick={togglePlay}
@@ -771,23 +805,9 @@ export const FloatingPlayerWindow: React.FC = () => {
           >
             {isPlaying ? <Pause size={15} /> : <Play size={15} />}
           </button>
-          <button
-            type="button"
-            onClick={() => seekBy(SKIP_SECONDS)}
-            title={`Forward ${SKIP_SECONDS}s (→)`}
-            aria-label={`Forward ${SKIP_SECONDS} seconds`}
-          >
-            <RotateCw size={14} />
-          </button>
+          <Button variant="ambient" iconOnly icon={RotateCw} onClick={() => seekBy(SKIP_SECONDS)} title={`Forward ${SKIP_SECONDS}s (→)`} aria-label={`Forward ${SKIP_SECONDS} seconds`} />
           {payload?.hasNextEpisode && (
-            <button
-              type="button"
-              onClick={() => window.cloudstream?.sendFloatingPlayerAction('next')}
-              title="Next episode"
-              aria-label="Next episode"
-            >
-              <SkipForward size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={SkipForward} onClick={() => window.cloudstream?.sendFloatingPlayerAction('next')} title="Next episode" aria-label="Next episode" />
           )}
           <button
             type="button"
@@ -814,15 +834,7 @@ export const FloatingPlayerWindow: React.FC = () => {
           <span className="player-mini__spacer" />
           {speed !== 1 && <span className="floating-player-win__badge">{speed}x</span>}
           {(payload?.subtitles.length ?? 0) > 0 && (
-            <button
-              type="button"
-              className={activeSubtitleUrl ? 'icon-button--on' : undefined}
-              onClick={cycleSubtitles}
-              title="Cycle subtitles (C / V)"
-              aria-label="Cycle subtitles"
-            >
-              <Captions size={14} />
-            </button>
+            <Button variant="ambient" iconOnly icon={Captions} className={activeSubtitleUrl ? 'icon-button--on' : undefined} onClick={cycleSubtitles} title="Cycle subtitles (C / V)" aria-label="Cycle subtitles" />
           )}
         </div>
       </div>

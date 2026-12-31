@@ -2,6 +2,8 @@
 
 # PRD-47 — Native Providers Lane & OTT Platform Catalog Engine
 
+> **Status 2026-12-17 (Built PRD (history); file names may have moved).** A repository-wide check found 3 file name(s) here that no longer exist in the code, e.g. `nativeProviders/stremio.ts`, `manifest.json`, `cs3_datastore.json`. The text below is kept as written at its date. See [docs/doc-status-register.md](../doc-status-register.md).
+
 > **Document ID**: `PRD-47-NATIVE-PROVIDERS-OTT-ENGINE`  
 > **Status**: Active / Implemented  
 > **Scope**: CloudStream 3 Desktop Application (`desktop`)  

@@ -1,259 +1,414 @@
-import type { ContentService } from '../contentService';
-import type { DownloadService } from '../downloadService';
-import type { DownloadTask } from '../../src/types/download';
+import type { DownloadTask, DownloadRequestResult } from '../../src/types/download';
 import type { TorrentResult } from '../../src/types/torrent';
 import { buildDownloadTask } from '../../src/utils/downloadIdentity.ts';
 import { describeError } from '../../src/utils/errors.ts';
+import { currentProfileId, runAsProfile, DEFAULT_PROFILE_ID } from '../profiles/profileContext.ts';
+import {
+  cancelBatch,
+  createBatch,
+  existingReason,
+  nextItems,
+  pauseBatch,
+  pickSource,
+  pruneBatches,
+  recoverBatch,
+  resumeBatch,
+  retryBatch,
+  settleBatch,
+  summarise,
+  type BatchDownloadRequest,
+  type BatchItem,
+  type BatchProgress,
+  type DownloadBatch,
+} from './batchPlan.ts';
+
+export type { BatchDownloadRequest, BatchProgress, EpisodeRef, QualityPolicy } from './batchPlan.ts';
 
 /**
- * Queues a whole season — or a whole series — from a single choice.
+ * Queues a whole season, a whole series or a hand-picked set of episodes from
+ * one choice, and keeps that choice until the viewer dismisses it (issue #46).
  *
  * Downloading 100 episodes one at a time means 100 source searches and 100
- * picks. The user should make one decision, "get me this season at 1080p", and
- * have the rest happen.
+ * picks. The viewer makes one decision, "get me this season at 1080p", and
+ * the rest happens here, in the main process, so it keeps going when they
+ * leave the detail page and carries on after a restart.
  *
- * This runs in the main process rather than the renderer for a practical
- * reason: resolving sources for a long season takes minutes, and a renderer-side
- * loop would die the moment the user navigated away from the detail page mid-run.
+ * Each episode is looked up on its own (its own sources, never another
+ * episode's address), a few at a time, and handed to `DownloadService.request`
+ * the moment it has a source, so the first episodes download while later ones
+ * are still being looked up. From then on it is an ordinary download task:
+ * pause, recovery and resume belong to the download queue, not here.
  */
 
-export interface EpisodeRef {
-  url: string;
-  name?: string;
+/** What a lookup asks: one episode's own address and numbers. */
+export interface BatchSourceQuery {
+  mediaUrl: string;
   season?: number;
   episode?: number;
-  /** This episode's own quality, over the run's `maxResolution`. */
-  maxResolution?: number;
+  titleOverride?: string;
+  /** Goes on with a search that paused at enough links. */
+  scope?: 'all';
+  continuation?: 'more';
 }
 
-export interface BatchDownloadRequest {
-  parentUrl: string;
-  title: string;
-  parentTitle?: string;
-  posterUrl?: string;
-  providerName?: string;
-  mediaType?: string;
-  year?: number;
-  episodes: EpisodeRef[];
+/** The slice of the content service a batch needs. */
+export interface BatchSourceLookup {
+  getSources(
+    request: BatchSourceQuery,
+    onProgress?: undefined,
+    options?: { signal?: AbortSignal }
+  ): Promise<{ sources: TorrentResult[]; emptyReason?: string; walk?: { stoppedBy: string } }>;
+}
+
+/** The slice of the download service a batch needs. */
+export interface BatchDownloadQueue {
+  getTasks(): DownloadTask[];
+  request(task: DownloadTask): Promise<DownloadRequestResult>;
+}
+
+/** The slice of the datastore a batch needs. Shared across profiles, like downloads. */
+export interface BatchStore {
+  getObject<T>(key: string, defaultValue?: T | null): T | null;
+  setObject<T>(key: string, value: T): void;
+}
+
+export interface BatchDownloaderOptions {
   /**
-   * Preferred vertical resolution. The best source at or below this is taken,
-   * so asking for 1080p on a season that only has 720p still downloads rather
-   * than silently skipping every episode.
+   * Episodes looked up at once, across every batch. Small on purpose: these
+   * are searches against the provider sites the app depends on, and a season
+   * fired all at once gets the viewer rate-limited by them.
    */
-  maxResolution?: number;
-  /** Skip episodes already queued or downloaded. */
-  skipExisting?: boolean;
+  concurrency?: number;
+  /** Least time between starting two lookups. */
+  spacingMs?: number;
+  /** How long state changes wait before being written, so a burst is one write. */
+  saveDelayMs?: number;
+  now?: () => number;
 }
 
-export interface BatchProgress {
-  batchId: string;
-  total: number;
-  resolved: number;
-  queued: number;
-  skipped: number;
-  failed: number;
-  currentEpisode?: string;
-  finished: boolean;
-  cancelled: boolean;
-  /** Per-episode outcomes, for a report the user can actually act on. */
-  failures: Array<{ episode: string; reason: string }>;
-}
-
-/** Pause between episode searches, so a season does not hammer the indexers. */
-const SEARCH_SPACING_MS = 600;
+export const BATCH_STORE_KEY = 'download_batch_list';
 
 export class BatchDownloader {
-  private content: ContentService;
-  private downloads: DownloadService;
-  private notify: ((progress: BatchProgress) => void) | null = null;
-  private cancelled = new Set<string>();
-  private active = new Map<string, BatchProgress>();
+  private readonly content: BatchSourceLookup;
+  private readonly downloads: BatchDownloadQueue;
+  private readonly store: BatchStore | null;
+  private readonly concurrency: number;
+  private readonly spacingMs: number;
+  private readonly saveDelayMs: number;
+  private readonly now: () => number;
 
-  constructor(content: ContentService, downloads: DownloadService) {
+  private notify: ((progress: BatchProgress) => void) | null = null;
+  private batches = new Map<string, DownloadBatch>();
+  /** Lookups in flight, by `batchId|itemKey`, so pause and cancel can abort them. */
+  private inFlight = new Map<string, AbortController>();
+  private lastStart = Number.NEGATIVE_INFINITY;
+  private pumpTimer: ReturnType<typeof setTimeout> | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private sequence = 0;
+  private disposed = false;
+
+  constructor(
+    content: BatchSourceLookup,
+    downloads: BatchDownloadQueue,
+    store: BatchStore | null = null,
+    options: BatchDownloaderOptions = {}
+  ) {
     this.content = content;
     this.downloads = downloads;
+    this.store = store;
+    this.concurrency = Math.max(1, options.concurrency ?? 2);
+    this.spacingMs = Math.max(0, options.spacingMs ?? 600);
+    this.saveDelayMs = Math.max(0, options.saveDelayMs ?? 1000);
+    this.now = options.now ?? Date.now;
   }
 
   public setNotifier(notify: (progress: BatchProgress) => void): void {
     this.notify = notify;
   }
 
-  public getActive(): BatchProgress[] {
-    return [...this.active.values()];
+  /**
+   * Reads kept batches and carries on with any that were running. Called once,
+   * after the download queue has loaded, so skip checks see its tasks.
+   */
+  public load(): void {
+    const saved = this.store?.getObject<DownloadBatch[]>(BATCH_STORE_KEY, []) ?? [];
+    for (const raw of Array.isArray(saved) ? saved : []) {
+      if (!raw?.id || !Array.isArray(raw.items)) continue;
+      this.batches.set(raw.id, recoverBatch(raw));
+    }
+    this.pump();
   }
 
-  public cancel(batchId: string): boolean {
-    if (!this.active.has(batchId)) return false;
-    this.cancelled.add(batchId);
-    return true;
+  /** Every kept batch, newest first. */
+  public getBatches(): BatchProgress[] {
+    return [...this.batches.values()].sort((a, b) => b.createdAt - a.createdAt).map(summarise);
+  }
+
+  /** Batches still looking up episodes (running or paused). */
+  public getActive(): BatchProgress[] {
+    return this.getBatches().filter((b) => !b.finished);
   }
 
   /**
-   * Resolves and queues every requested episode.
-   *
-   * Deliberately sequential. Firing 100 concurrent source searches would get the
-   * user rate-limited or banned by the very indexers the app depends on, and the
-   * download queue drains one item at a time regardless.
+   * Starts a batch and answers at once with its first summary. Lookups run in
+   * the background; progress arrives through the notifier.
    */
-  public async start(request: BatchDownloadRequest): Promise<BatchProgress> {
-    const batchId = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const progress: BatchProgress = {
-      batchId,
-      total: request.episodes.length,
-      resolved: 0,
-      queued: 0,
-      skipped: 0,
-      failed: 0,
-      finished: false,
-      cancelled: false,
-      failures: [],
-    };
-    this.active.set(batchId, progress);
-    this.emit(progress);
+  public start(request: BatchDownloadRequest): BatchProgress {
+    const now = this.now();
+    const id = `batch-${now.toString(36)}-${(++this.sequence).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const batch = createBatch(request, { id, now, profileId: currentProfileId() });
+    this.batches.set(id, batch);
+    this.changed(batch);
+    this.pump();
+    return summarise(batch);
+  }
 
-    const existing = new Set(
-      this.downloads.getTasks().map((t) => `${t.parentId}|${t.seasonNumber ?? 0}|${t.episodeNumber ?? 0}`)
-    );
+  public cancel(batchId: string): boolean {
+    const batch = this.batches.get(batchId);
+    if (!batch || batch.status === 'finished' || batch.status === 'cancelled') return false;
+    this.abortLookups(batchId);
+    cancelBatch(batch, this.now());
+    this.changed(batch);
+    return true;
+  }
 
-    for (const episode of request.episodes) {
-      if (this.cancelled.has(batchId)) {
-        progress.cancelled = true;
-        break;
-      }
+  public pause(batchId: string): boolean {
+    const batch = this.batches.get(batchId);
+    if (!batch || batch.status !== 'running') return false;
+    this.abortLookups(batchId);
+    pauseBatch(batch, this.now());
+    this.changed(batch);
+    return true;
+  }
 
-      const label = episodeLabel(episode);
-      progress.currentEpisode = label;
+  public resume(batchId: string): boolean {
+    const batch = this.batches.get(batchId);
+    if (!batch || !resumeBatch(batch, this.now())) return false;
+    this.changed(batch);
+    this.pump();
+    return true;
+  }
 
-      const key = `${request.parentUrl}|${episode.season ?? 0}|${episode.episode ?? 0}`;
-      if (request.skipExisting !== false && existing.has(key)) {
-        progress.skipped++;
-        progress.resolved++;
-        this.emit(progress);
-        continue;
-      }
+  /** Looks up again the episodes that got no download, or only those in `keys`. */
+  public retry(batchId: string, keys?: string[]): number {
+    const batch = this.batches.get(batchId);
+    if (!batch) return 0;
+    const count = retryBatch(batch, this.now(), keys ? new Set(keys) : undefined);
+    if (count > 0) {
+      this.changed(batch);
+      this.pump();
+    }
+    return count;
+  }
 
+  /** Forgets a finished or cancelled batch. Its downloads are untouched. */
+  public dismiss(batchId: string): boolean {
+    const batch = this.batches.get(batchId);
+    if (!batch || (batch.status !== 'finished' && batch.status !== 'cancelled')) return false;
+    this.batches.delete(batchId);
+    this.scheduleSave();
+    return true;
+  }
+
+  /** Writes now; for quit. */
+  public flush(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.save();
+  }
+
+  /**
+   * Stops timers and lookups and writes state. A lookup cut off here is
+   * written as pending (`recoverBatch` on the next load), so it runs again.
+   */
+  public dispose(): void {
+    this.disposed = true;
+    if (this.pumpTimer) clearTimeout(this.pumpTimer);
+    this.pumpTimer = null;
+    for (const controller of this.inFlight.values()) controller.abort();
+    this.inFlight.clear();
+    this.flush();
+  }
+
+  /** Starts lookups up to the limit, spaced out. */
+  private pump(): void {
+    if (this.disposed || this.pumpTimer) return;
+    if (this.inFlight.size >= this.concurrency) return;
+    const next = nextItems([...this.batches.values()], 1);
+    if (next.length === 0) return;
+
+    const wait = this.lastStart + this.spacingMs - this.now();
+    if (wait > 0) {
+      this.pumpTimer = setTimeout(() => {
+        this.pumpTimer = null;
+        this.pump();
+      }, wait);
+      return;
+    }
+    const { batch, item } = next[0];
+    this.lastStart = this.now();
+    void this.lookUp(batch, item);
+    this.pump();
+  }
+
+  private async lookUp(batch: DownloadBatch, item: BatchItem): Promise<void> {
+    const flightKey = `${batch.id}|${item.key}`;
+    const controller = new AbortController();
+    this.inFlight.set(flightKey, controller);
+    item.state = 'resolving';
+    item.attempts++;
+    this.changed(batch);
+
+    // Run as whoever started the batch: after a restart there is no IPC
+    // context, and the download's history row belongs to them.
+    await runAsProfile(batch.profileId ?? DEFAULT_PROFILE_ID, async () => {
       try {
-        const response = await this.content.getSources({
-          mediaUrl: episode.url,
-          season: episode.season,
-          episode: episode.episode,
-          titleOverride: request.title,
-        });
-
-        const choice = pickSource(response.sources, episode.maxResolution ?? request.maxResolution);
-        if (!choice) {
-          progress.failed++;
-          progress.failures.push({
-            episode: label,
-            reason: response.emptyReason ?? 'No source matched the requested quality.',
-          });
-        } else {
-          const task = buildTask(request, episode, choice);
-          if (task) {
-            /**
-             * `request`, not `enqueue`: re-running a season download after a
-             * few episodes failed is the common case, and this way the ones
-             * already on disk are recognised and the failed ones are recovered
-             * rather than duplicated.
-             */
-            await this.downloads.request(task);
-            progress.queued++;
-          } else {
-            progress.failed++;
-            progress.failures.push({
-              episode: label,
-              reason: 'That source carries no address to download from.',
-            });
+        // Checked now, not when the batch began: episodes queued or finished
+        // since (by this batch or by hand) count.
+        if (batch.skipExisting) {
+          const reason = existingReason(batch, item, this.downloads.getTasks());
+          if (reason) {
+            this.settle(batch, item, 'skipped', reason);
+            return;
           }
         }
+
+        const query = { mediaUrl: item.url, season: item.season, episode: item.episode, titleOverride: batch.title };
+        const pick = (sources: TorrentResult[] | undefined) => pickSource(
+          sources,
+          item.maxResolution ?? batch.maxResolution,
+          batch.qualityPolicy,
+          item.language ?? batch.language ?? 'all',
+          batch.languagePolicy ?? 'prefer'
+        );
+        let response = await this.content.getSources(query, undefined, { signal: controller.signal });
+        if (!this.stillWanted(batch, item, controller)) return;
+        let choice = pick(response?.sources);
+        // The search pauses at enough links. None of them is what was asked for:
+        // go on with the providers not asked yet, until one is or all have answered.
+        while (!choice.source && response?.walk?.stoppedBy === 'enough') {
+          response = await this.content.getSources(
+            { ...query, scope: 'all', continuation: 'more' }, undefined, { signal: controller.signal }
+          );
+          if (!this.stillWanted(batch, item, controller)) return;
+          choice = pick(response?.sources);
+        }
+        if (!choice.source) {
+          const reason =
+            (response?.sources?.length ?? 0) === 0 && response?.emptyReason ? response.emptyReason : choice.reason;
+          this.settle(batch, item, 'unavailable', reason ?? 'No source matched.');
+          return;
+        }
+
+        const task = buildTask(batch, item, choice.source);
+        if (!task) {
+          this.settle(batch, item, 'failed', 'That source carries no address to download from.');
+          return;
+        }
+        /**
+         * `request`, not `enqueue`: running a season again after a few
+         * episodes failed is the common case, and this way the ones already
+         * on disk are recognised and the failed ones recovered rather than
+         * duplicated. Once asked, the task exists whatever happens to the
+         * batch meanwhile, so its outcome is recorded either way.
+         */
+        const result = await this.downloads.request(task);
+        if (!result.ok) {
+          this.settle(batch, item, 'failed', result.error || result.message || 'The download could not be queued.');
+          return;
+        }
+        item.taskId = result.taskId ?? task.id;
+        item.resolution = choice.source.parsed?.resolution || undefined;
+        item.note = choice.note;
+        if (result.action === 'completed') this.settle(batch, item, 'skipped', 'Already downloaded.');
+        else if (result.action === 'cancelled') this.settle(batch, item, 'cancelled', result.message);
+        else this.settle(batch, item, 'queued');
       } catch (error) {
-        progress.failed++;
-        progress.failures.push({
-          episode: label,
-          reason: describeError(error),
-        });
+        if (!this.stillWanted(batch, item, controller)) return;
+        this.settle(batch, item, 'failed', describeError(error));
+      } finally {
+        if (this.inFlight.get(flightKey) === controller) this.inFlight.delete(flightKey);
+        this.pump();
       }
-
-      progress.resolved++;
-      this.emit(progress);
-
-      if (progress.resolved < progress.total) {
-        await delay(SEARCH_SPACING_MS);
-      }
-    }
-
-    progress.finished = true;
-    progress.currentEpisode = undefined;
-    this.emit(progress);
-    this.cancelled.delete(batchId);
-    this.active.delete(batchId);
-    return progress;
+    });
   }
 
-  private emit(progress: BatchProgress): void {
+  /**
+   * Whether a lookup's answer still counts. Pause puts the episode back to
+   * pending and cancel marks it cancelled, both before the answer arrives;
+   * either way the answer is dropped.
+   */
+  private stillWanted(batch: DownloadBatch, item: BatchItem, controller: AbortController): boolean {
+    return (
+      !controller.signal.aborted &&
+      this.batches.get(batch.id) === batch &&
+      batch.status === 'running' &&
+      item.state === 'resolving'
+    );
+  }
+
+  private settle(batch: DownloadBatch, item: BatchItem, state: BatchItem['state'], reason?: string): void {
+    item.state = state;
+    item.reason = reason;
+    batch.updatedAt = this.now();
+    settleBatch(batch, this.now());
+    this.changed(batch);
+  }
+
+  private abortLookups(batchId: string): void {
+    for (const [key, controller] of this.inFlight) {
+      if (key.startsWith(`${batchId}|`)) {
+        controller.abort();
+        this.inFlight.delete(key);
+      }
+    }
+  }
+
+  private changed(batch: DownloadBatch): void {
+    this.scheduleSave();
     try {
-      // A structured clone crossing IPC must not alias the live object, or the
-      // renderer can observe a half-mutated progress record.
-      this.notify?.({ ...progress, failures: [...progress.failures] });
+      this.notify?.(summarise(batch));
     } catch {
-      // A dead renderer must not abort a running batch.
+      // A dead renderer must not stop a running batch.
     }
+  }
+
+  private scheduleSave(): void {
+    if (!this.store || this.saveTimer || this.disposed) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.save();
+    }, this.saveDelayMs);
+  }
+
+  private save(): void {
+    if (!this.store) return;
+    const kept = pruneBatches([...this.batches.values()], this.now());
+    if (kept.length !== this.batches.size) {
+      this.batches = new Map(kept.map((b) => [b.id, b]));
+    }
+    this.store.setObject(BATCH_STORE_KEY, kept);
   }
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function episodeLabel(episode: EpisodeRef): string {
-  const s = episode.season != null ? `S${String(episode.season).padStart(2, '0')}` : '';
-  const e = episode.episode != null ? `E${String(episode.episode).padStart(2, '0')}` : '';
-  return `${s}${e}${episode.name ? ` ${episode.name}` : ''}`.trim() || episode.url;
-}
-
 /**
- * Chooses the best source at or below the requested resolution.
- *
- * Sources arrive already ranked, so the first match is the ranked pick rather
- * than merely the highest resolution — seeders and release quality have already
- * been weighed. When nothing meets the cap, the ranked best is used instead of
- * skipping the episode: a user who asked for 1080p wants the episode more than
- * they want the exact number.
+ * One episode's task, built exactly as a single download would be, so its
+ * identity matches a press of Download on that episode.
  */
-function pickSource(sources: TorrentResult[], maxResolution?: number): TorrentResult | null {
-  if (!sources || sources.length === 0) return null;
-  if (!maxResolution) return sources[0];
-
-  const withinCap = sources.filter((s) => (s.parsed.resolution ?? 0) <= maxResolution);
-  return withinCap[0] ?? sources[0];
-}
-
-/**
- * One episode's task, built exactly as a single download would be.
- *
- * The version this replaced also stamped the batch id into `providerName`
- * (`Gdshine (batch-1755…)`), which nothing ever read and which broke two things
- * that do read it: source recovery compares that field against a provider name
- * and never matched, and the download's identity changed on every batch run, so
- * re-running a season queued a second copy of every episode already in it.
- */
-function buildTask(
-  request: BatchDownloadRequest,
-  episode: EpisodeRef,
-  source: TorrentResult
-): DownloadTask | null {
+function buildTask(batch: DownloadBatch, item: BatchItem, source: TorrentResult): DownloadTask | null {
   return buildDownloadTask(source, {
-    title: request.title,
-    parentTitle: request.parentTitle || request.title,
-    episodeTitle:
-      episode.name || (episode.episode !== undefined ? `Episode ${episode.episode}` : undefined),
-    mediaUrl: episode.url,
-    parentMediaUrl: request.parentUrl,
-    providerName: request.providerName || source.providerName || source.indexerName,
-    posterUrl: request.posterUrl,
-    season: episode.season,
-    episode: episode.episode,
-    mediaType: request.mediaType,
-    year: request.year,
+    title: batch.title,
+    parentTitle: batch.parentTitle || batch.title,
+    episodeTitle: item.name || (item.episode !== undefined ? `Episode ${item.episode}` : undefined),
+    mediaUrl: item.url,
+    parentMediaUrl: batch.parentUrl,
+    providerName: batch.providerName || source.providerName || source.indexerName,
+    posterUrl: batch.posterUrl,
+    season: item.season,
+    episode: item.episode,
+    mediaType: batch.mediaType,
+    year: batch.year,
   });
 }
