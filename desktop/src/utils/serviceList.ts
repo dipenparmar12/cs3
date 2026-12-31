@@ -134,12 +134,15 @@ export const recentlyOpened = (services: readonly Service[], most: number): Serv
   services.filter((service) => service.recent !== undefined && !service.pinned && !service.hidden && !service.adult).sort(byRecent).slice(0, most);
 
 /**
- * The sidebar's own services: pinned, then opened lately. With neither, the few
- * the app lists itself. The one that is open is always there.
+ * The sidebar's streaming services: every non-hidden service by default, with
+ * pinned ones first in their chosen order. Hiding a service removes it from
+ * the sidebar without disabling its provider or excluding it from search.
+ * 18+ services stay in the All Services dialog unless pinned or currently open.
  */
 export function sidebarServices(services: readonly Service[], openId: string | null): Service[] {
-  const chosen = [...services.filter((service) => service.pinned), ...recentlyOpened(services, 5)];
-  const list = chosen.length > 0 ? chosen : services.filter((service) => !service.extension && !service.hidden);
+  const pinned = services.filter((service) => service.pinned && !service.hidden);
+  const rest = services.filter((service) => !service.pinned && !service.hidden && !service.adult);
+  const list = [...pinned, ...rest];
   const open = services.find((service) => service.id === openId);
   return open && !list.includes(open) ? [...list, open] : list;
 }

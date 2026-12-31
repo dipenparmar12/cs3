@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronRight,
   Home,
   Search,
   Film,
@@ -109,6 +111,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isDeveloper = useIsDeveloper();
   /** The window with every service. */
   const [allOpen, setAllOpen] = useState(false);
+  /** Explicit user preference to collapse the streaming services list; expanded by default. */
+  const [servicesCollapsed, setServicesCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sidebar_services_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleServicesCollapsed = () => {
+    setServicesCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('sidebar_services_collapsed', String(next));
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      return next;
+    });
+  };
   /*
    * Pinning. The main process owns the order and sends the list pinned-first;
    * `localPinned` only holds a change until that list comes back, so a drag
@@ -511,7 +532,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
 
         {/*
-          The same services as in the labelled list, then the window with all.
+          All Services first, then every non-hidden streaming service below it.
         */}
         {isCompact && (
           <div
@@ -528,7 +549,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               borderTop: '1px solid var(--border-subtle)',
             }}
           >
-            {shownServices.map((platform) => {
+            <Button variant="ambient" iconOnly icon={SlidersHorizontal} className="sidebar-ott-item" onClick={() => setAllOpen(true)} title="All streaming services" aria-label="All streaming services" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '34px', borderRadius: 'var(--radius-md)', border: '1px solid transparent', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', }} />
+            {!servicesCollapsed && shownServices.map((platform) => {
               const isActive = activeTab === `ott:${platform.id}`;
               const mark = platform.name
                 .split(/\s+/)
@@ -566,29 +588,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
-            <Button variant="ambient" iconOnly icon={SlidersHorizontal} className="sidebar-ott-item" onClick={() => setAllOpen(true)} title="All streaming services" aria-label="All streaming services" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '34px', borderRadius: 'var(--radius-md)', border: '1px solid transparent', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', }} />
           </div>
         )}
 
         {!isCompact && (
           <>
-            <div style={{
+            <div className="sidebar-ott-header" style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '0.5rem',
+              gap: '0.35rem',
               margin: '1.1rem 0 0.35rem',
-              paddingLeft: '0.9rem',
+              paddingLeft: '0.65rem',
               fontSize: '0.66rem',
               fontWeight: 700,
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
               color: 'var(--text-subtle)',
             }}>
-              <span style={{ flex: 1 }}>Streaming services</span>
+              <button
+                type="button"
+                className="sidebar-ott-collapse"
+                onClick={toggleServicesCollapsed}
+                aria-expanded={!servicesCollapsed}
+                title={servicesCollapsed ? 'Show streaming services in sidebar' : 'Collapse streaming services list'}
+              >
+                {servicesCollapsed ? <ChevronRight size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
+                <span>Streaming services</span>
+              </button>
               <Button variant="ambient" iconOnly icon={Search} onClick={() => setAllOpen(true)} title="Find a streaming service" aria-label="Find a streaming service" style={{ background: 'none', border: 'none', color: 'var(--text-subtle)', cursor: 'pointer', padding: '0 0.4rem', display: 'inline-flex' }} />
             </div>
 
-            {shownServices.map((platform, index, list) => {
+            <button type="button" className="nav-item sidebar-all-services" onClick={() => setAllOpen(true)}>
+              <LayoutGrid size={15} aria-hidden />
+              <span>All services</span>
+              <span className="sidebar-all-services__count">{services.filter((service) => !service.hidden).length}</span>
+            </button>
+
+            {!servicesCollapsed && shownServices.map((platform, index, list) => {
               const id: ActiveTab = `ott:${platform.id}`;
               const isActive = activeTab === id;
               const isPinned = pinnedIds.includes(platform.id);
@@ -703,12 +739,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               );
             })}
-
-            <button type="button" className="nav-item sidebar-all-services" onClick={() => setAllOpen(true)}>
-              <LayoutGrid size={14} aria-hidden />
-              <span>All services</span>
-              <span className="sidebar-all-services__count">{services.filter((service) => !service.hidden).length}</span>
-            </button>
           </>
         )}
       </nav>

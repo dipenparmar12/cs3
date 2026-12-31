@@ -5,6 +5,10 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2026-12-31
+- `18:35` **perf(architecture)** : added context-aware `WorkPriorityCoordinator` throttling background extension updates, prefetches, cold-loads, and JVM background `load` RPCs while foreground searches or playback startup/recovery run, with adaptive 30–60 s playback stability step-down and anti-starvation trickle; balanced torrent vs direct auto-start (`autoStartPolicy.ts`), scarce-seeder scoring, and position-preserving automatic failover.
+- `18:35` **chore(build) & feat(sidebar)** : untracked generated `cs3-sidecar-android-shim.jar` and `cs3-provider-bridge.jar` from Git (`.gitignore` + auto-build checks in `doctor.mjs`/`build-installer.mjs`); listed all non-hidden streaming services directly in the left sidebar by default with **All services** first and an optional persisted section collapse toggle.
+
 ## 2026-12-30
 - `16:15` **fix(player)** : changing or toggling subtitles in `mpv` no longer freezes playback or flushes the video/audio buffer—`mpv:addSubtitle` now downloads remote `http(s)://` subtitles asynchronously to a temp file before `sub-add`, and `MpvEngine.setSubtitleTrack` toggles `sub-visibility` instead of `sid=no` so turning subtitles off/on preserves the demuxer cache.
 

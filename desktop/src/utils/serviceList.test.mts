@@ -55,10 +55,22 @@ test('two types with one name are one choice', () => {
   assert.deepEqual(serviceFacet(list, (s) => (s.types ?? []).map(typeLabel)), [{ value: 'Movies', count: 2 }, { value: 'Other', count: 1 }]);
 });
 
-test('the sidebar has the pinned and the recent ones, never an 18+ one by itself', () => {
-  assert.deepEqual(names(sidebarServices(LIST, null)), ['Netflix', 'Zee5', 'Disney+']);
-  assert.deepEqual(names(sidebarServices(LIST, 'Late Night')), ['Netflix', 'Zee5', 'Disney+', 'Late Night'], 'the open one is shown');
-  assert.deepEqual(names(sidebarServices(LIST, 'Zee5')), ['Netflix', 'Zee5', 'Disney+']);
+test('the sidebar lists all non-hidden services by default, pinned first, and keeps 18+ out unless pinned or open', () => {
+  assert.deepEqual(names(sidebarServices(LIST, null)), ['Netflix', 'Prime Video', 'Disney+', 'Zee5', '9anime']);
+  assert.deepEqual(
+    names(sidebarServices(LIST, 'Late Night')),
+    ['Netflix', 'Prime Video', 'Disney+', 'Zee5', '9anime', 'Late Night'],
+    'the open 18+ service is shown while active'
+  );
+  assert.deepEqual(
+    names(sidebarServices(LIST, 'Old One')),
+    ['Netflix', 'Prime Video', 'Disney+', 'Zee5', '9anime', 'Old One'],
+    'a hidden service is shown only when open'
+  );
   const fresh = LIST.map((s) => ({ ...s, pinned: false, recent: undefined }));
-  assert.deepEqual(names(sidebarServices(fresh, null)), ['Netflix', 'Prime Video', 'Disney+']);
+  assert.deepEqual(
+    names(sidebarServices(fresh, null)),
+    ['Netflix', 'Prime Video', 'Disney+', 'Zee5', '9anime'],
+    'without pins or recent history, all enabled non-hidden services appear by default'
+  );
 });
