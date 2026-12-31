@@ -26,6 +26,15 @@ dist-ssr
 target/
 desktop/dist-electron/
 
+# Generated app jars built from sidecar/src and sidecar/bridge and copied into
+# sidecar/runtime/ by Maven / build-bridge.mjs. Rebuilt automatically by
+# `bun run setup`, `predev`, and `build-installer.mjs`; never tracked in git
+# because ZIP entry timestamps differ per build and cause developer merge
+# conflicts. Third-party jars resolved from sidecar/runtime-deps/pom.xml stay
+# vendored in sidecar/runtime/.
+/sidecar/runtime/cs3-sidecar-android-shim.jar
+/sidecar/runtime/cs3-provider-bridge.jar
+
 # Portable JDK 21 + Maven fetched to build the sidecar. Downloaded, never
 # vendored: ~250 MB of third-party binaries do not belong in git history.
 tools/toolchain/

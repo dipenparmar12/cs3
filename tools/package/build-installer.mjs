@@ -300,7 +300,8 @@ if (SKIP_JVM) {
 } else {
   heading('Sidecar (android shim + cs3-sidecar.jar)');
   const sidecarJar = path.join(root, 'sidecar', 'target', 'cs3-sidecar.jar');
-  if (!upToDate('the sidecar jar', sidecarJar, [
+  const shimRuntimeJar = path.join(root, 'sidecar', 'runtime', 'cs3-sidecar-android-shim.jar');
+  if (!upToDate('the sidecar jar', [sidecarJar, shimRuntimeJar], [
     path.join(root, 'sidecar', 'src'),
     path.join(root, 'sidecar', 'pom.xml'),
   ])) {

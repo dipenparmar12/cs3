@@ -662,8 +662,11 @@ function buildChecks(ctx) {
       modes: ['check', 'setup', 'dev'],
       needsJvm: true,
       inspect() {
-        if (!fs.existsSync(sidecarJar)) return { ok: false, detail: 'not built — extensions cannot run without it' };
-        const built = fs.statSync(sidecarJar).mtimeMs;
+        const shimRuntimeJar = path.join(runtimeDir, 'cs3-sidecar-android-shim.jar');
+        if (!fs.existsSync(sidecarJar) || !fs.existsSync(shimRuntimeJar)) {
+          return { ok: false, detail: 'not built — extensions cannot run without it' };
+        }
+        const built = Math.min(fs.statSync(sidecarJar).mtimeMs, fs.statSync(shimRuntimeJar).mtimeMs);
         const stale = [path.join(SIDECAR, 'src'), path.join(SIDECAR, 'pom.xml')].some((input) => newestMtime(input) > built);
         return stale ? { ok: false, detail: 'older than its sources — rebuild it' } : { ok: true, detail: 'built and current' };
       },
