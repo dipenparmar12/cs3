@@ -6,6 +6,7 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 ---
 
 ## 2026-12-31
+- `20:54` **chore(release)** : bumped repository version from `1.0.3` to `1.0.4` (`desktop/package.json`, `README.md`) and dispatched Beta workflow run `#15` (`v1.1.0-beta.20261231.15`) from `claude/2026-12-updates-v2`.
 - `18:35` **perf(architecture)** : added context-aware `WorkPriorityCoordinator` throttling background extension updates, prefetches, cold-loads, and JVM background `load` RPCs while foreground searches or playback startup/recovery run, with adaptive 30–60 s playback stability step-down and anti-starvation trickle; balanced torrent vs direct auto-start (`autoStartPolicy.ts`), scarce-seeder scoring, and position-preserving automatic failover.
 - `18:35` **chore(build) & feat(sidebar)** : untracked generated `cs3-sidecar-android-shim.jar` and `cs3-provider-bridge.jar` from Git (`.gitignore` + auto-build checks in `doctor.mjs`/`build-installer.mjs`); listed all non-hidden streaming services directly in the left sidebar by default with **All services** first and an optional persisted section collapse toggle.
 

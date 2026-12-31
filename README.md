@@ -49,7 +49,7 @@ CloudStream 3 Desktop keeps that extension model working on desktop computers, w
 
 Design principle: **the Android implementation defines expected behaviour; the Electron implementation defines desktop delivery.**
 
-Current version: **1.0.3** (`desktop/package.json`). Development is on the `claude/2026-12-updates` branch; the day-by-day record is in [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+Current version: **1.0.4** (`desktop/package.json`). Development is on the `claude/2026-12-updates` branch; the day-by-day record is in [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 ---
 
