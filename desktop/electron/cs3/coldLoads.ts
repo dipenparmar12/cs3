@@ -18,6 +18,8 @@ export interface ColdLoadsHost {
   startRuntime(): Promise<boolean>;
   /** Loads one extension. False when the runtime gave no answer at all. */
   load(name: string): Promise<boolean>;
+  /** Optional yield hook before each background load so foreground work goes first. */
+  beforeLoad?: () => Promise<void>;
   progress(state: { loaded: number; total: number; running: boolean; current?: string }): void;
 }
 
@@ -80,8 +82,11 @@ export class ColdLoads {
     let unanswered = 0;
     try {
       for (let next = this.next(); next.length > 0 && unanswered < MAX_UNANSWERED; next = this.next()) {
-        const name = next[0];
-        this.host.progress({ loaded, total: loaded + next.length, running: true, current: name });
+        await this.host.beforeLoad?.();
+        const refreshed = this.next();
+        if (refreshed.length === 0) break;
+        const name = refreshed[0];
+        this.host.progress({ loaded, total: loaded + refreshed.length, running: true, current: name });
         // Everything keeps waiting when it cannot start: a later `start()` picks it up.
         if (!(await this.host.startRuntime())) return;
         this.waiting.delete(name);

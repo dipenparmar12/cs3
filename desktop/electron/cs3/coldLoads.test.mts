@@ -119,6 +119,35 @@ test('progress counts up to its total and ends once', async () => {
   assert.equal(state.progress.filter((entry) => !entry.running).length, 1);
 });
 
+test('beforeLoad yields between archives when foreground work is active', async () => {
+  const asked: string[] = [];
+  let release!: () => void;
+  let paused = false;
+  const cold = new ColdLoads({
+    isOn: () => true,
+    startRuntime: async () => true,
+    beforeLoad: async () => {
+      if (asked.length === 1 && !paused) {
+        paused = true;
+        await new Promise<void>((resolve) => { release = resolve; });
+      }
+    },
+    load: async (name) => {
+      asked.push(name);
+      return true;
+    },
+    progress: () => undefined,
+  });
+  cold.reset(['a', 'b', 'c']);
+  const run = cold.start();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(asked, ['a'], 'paused before loading b while foreground holds the turn');
+  release();
+  await run;
+  assert.deepEqual(asked, ['a', 'b', 'c']);
+});
+
 test('nothing to load starts nothing', async () => {
   const { cold, state } = harness(['a'], ['a']);
   await cold.start();

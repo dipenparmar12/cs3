@@ -534,3 +534,29 @@ test('unchanged progress ticks do not trigger redundant snapshot notifications',
   assert.equal(notifications, baseline + 1, 'identical percent and step must not emit');
   await gate.finish('ext:a');
 });
+
+test('effectiveConcurrency throttles background jobs during foreground priority and resumes via refreshConcurrency', async () => {
+  const gate = gatedRunner();
+  let limit = 0;
+  const queue = new ExtensionJobQueue({
+    run: gate.run,
+    concurrency: 4,
+    effectiveConcurrency: () => limit,
+  });
+
+  queue.enqueue([install('a'), install('b'), install('c')]);
+  assert.equal(queue.snapshot().running, 0, 'held at 0 while playback is waiting');
+  assert.equal(queue.snapshot().queued, 3);
+
+  limit = 1;
+  queue.refreshConcurrency();
+  assert.deepEqual(gate.started, ['ext:a'], 'throttled to 1 during foreground search');
+
+  limit = 4;
+  queue.refreshConcurrency();
+  assert.deepEqual(gate.started, ['ext:a', 'ext:b', 'ext:c'], 'full concurrency restored once idle');
+
+  await gate.finish('ext:a');
+  await gate.finish('ext:b');
+  await gate.finish('ext:c');
+});

@@ -70,9 +70,14 @@ interface Contribution {
 }
 
 function scoreSeeders(result: TorrentResult): Contribution {
-  // Scored like one seeder: worth trying, below anything measured healthy.
-  if (result.seedersUnknown) return { points: 42, reason: 'Seeders not reported (+42)' };
-  // Logarithmic: the difference between 1 and 20 seeders matters enormously;
+  // Unreported count: worth trying, below any measured healthy swarm.
+  if (result.seedersUnknown) return { points: 20, reason: 'Seeders not reported (+20)' };
+  // Very scarce swarms frequently stall or fail to buffer for live playback;
+  // keep them available as fallbacks below healthy swarms and direct links.
+  if (result.seeders <= 0) return { points: -80, reason: '0 seeders (-80)' };
+  if (result.seeders <= 2) return { points: -40, reason: `${result.seeders} seeder${result.seeders === 1 ? '' : 's'} — scarce swarm (-40)` };
+  if (result.seeders <= 4) return { points: -10, reason: `${result.seeders} seeders — few peers (-10)` };
+  // Logarithmic: the difference between 5 and 30 seeders matters enormously;
   // between 500 and 2000 it barely matters at all.
   const points = Math.min(300, Math.round(Math.log2(result.seeders + 1) * 42));
   return { points, reason: `${result.seeders} seeders (+${points})` };

@@ -135,6 +135,11 @@ export interface ExtensionJobQueueOptions {
   run: JobRunner;
   /** Jobs running at once. Downloads overlap; the JVM step is serialised below. */
   concurrency?: number;
+  /**
+   * Optional dynamic limit computed from the configured concurrency (e.g.
+   * throttled while a foreground search or player startup is active).
+   */
+  effectiveConcurrency?: (configured: number) => number;
   /** Receives the whole queue after every change. */
   notify?: (snapshot: ExtensionJobsSnapshot) => void;
   now?: () => number;
@@ -257,6 +262,7 @@ export interface RefusedRequest {
 export class ExtensionJobQueue {
   private readonly run: JobRunner;
   private concurrency: number;
+  private readonly effectiveConcurrency?: (configured: number) => number;
   private readonly notify?: (snapshot: ExtensionJobsSnapshot) => void;
   private readonly now: () => number;
 
@@ -283,6 +289,7 @@ export class ExtensionJobQueue {
   constructor(options: ExtensionJobQueueOptions) {
     this.run = options.run;
     this.concurrency = clampJobConcurrency(options.concurrency);
+    this.effectiveConcurrency = options.effectiveConcurrency;
     this.notify = options.notify;
     this.now = options.now ?? Date.now;
   }
@@ -291,11 +298,24 @@ export class ExtensionJobQueue {
     return this.concurrency;
   }
 
+  /** Effective parallel job limit right now, accounting for foreground priority. */
+  public getEffectiveConcurrency(): number {
+    if (!this.effectiveConcurrency) return this.concurrency;
+    const raw = this.effectiveConcurrency(this.concurrency);
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return this.concurrency;
+    return Math.max(0, Math.min(this.concurrency, Math.floor(raw)));
+  }
+
   /** Updates the parallel job limit and immediately pumps waiting work if raised. */
   public setConcurrency(limit: number): void {
     const next = clampJobConcurrency(limit);
     if (next === this.concurrency) return;
     this.concurrency = next;
+    this.pump();
+  }
+
+  /** Re-evaluates adaptive concurrency (called when foreground activity changes). */
+  public refreshConcurrency(): void {
     this.pump();
   }
 
@@ -527,12 +547,13 @@ export class ExtensionJobQueue {
   }
 
   private pump(): void {
+    const limit = this.getEffectiveConcurrency();
     let running = this.jobs.filter((job) => job.state === 'running').length;
-    if (running >= this.concurrency) return;
+    if (running >= limit) return;
     // Anything pressed by itself goes before the thousand nobody is waiting on.
     const canWait = (job: ExtensionJob) => job.group === 'everything' && !this.hurried.has(job.id);
     for (const job of [...this.jobs.filter((job) => !canWait(job)), ...this.jobs.filter(canWait)]) {
-      if (running >= this.concurrency) break;
+      if (running >= limit) break;
       if (job.state !== 'queued') continue;
       const request = this.requests.get(job.id);
       if (!request) continue;

@@ -44,6 +44,7 @@ import { getIssueLog } from './cs3/extensionIssues';
 import { scopedLogger } from './logging/logger';
 import { ProviderRegistryCache, type CachedProvider } from './cs3/providerRegistry';
 import { ColdLoads } from './cs3/coldLoads.ts';
+import type { WorkPriorityCoordinator } from './cs3/workPriority.ts';
 import { applySearchOrder } from './cs3/searchOrder.ts';
 import { classifyFailure, FAILURE_KIND_LABELS } from './cs3/failureTaxonomy';
 import { hasAddress, mapProviderLink } from './cs3/providerLinks';
@@ -1038,6 +1039,7 @@ export class PluginManager {
     isOn: (name) => this.isExtensionOn(name),
     startRuntime: () => this.startRuntime(),
     load: (name) => this.loadInBackground(name),
+    beforeLoad: () => this.priority?.waitForBackgroundTurn() ?? Promise.resolve(),
     progress: ({ current, ...rest }) =>
       this.emitLoadProgress({
         ...rest,
@@ -1046,6 +1048,7 @@ export class PluginManager {
   });
   /** Why the extension runtime will not start, while it will not. */
   private runtimeProblem: string | null = null;
+  private priority: WorkPriorityCoordinator | null = null;
   /** How often a provider has been used, supplied by `main.ts`: what is used most loads first. */
   private providerUsage: (providerName: string) => number = () => 0;
 
@@ -3568,11 +3571,15 @@ export class PluginManager {
     this.liveInJvm.add(internalName);
   }
 
+  public setPriorityCoordinator(priority: WorkPriorityCoordinator | null): void {
+    this.priority = priority;
+  }
+
   public async ensureProviderActive(providerName: string): Promise<boolean> {
     this.ensureProvidersLoaded();
     const provider = this.providers.get(providerName);
     if (!provider) return false;
-    return this.activate(provider.pluginInternalName);
+    return this.activate(provider.pluginInternalName, { urgent: true });
   }
 
   /**
@@ -3583,7 +3590,7 @@ export class PluginManager {
     this.ensureProvidersLoaded();
     if (this.providers.has(providerName)) return;
     const owner = this.loadProviderOrigins().get(providerName)?.internalName;
-    if (owner && this.notLoadedYet(owner) && this.isExtensionOn(owner)) await this.activate(owner);
+    if (owner && this.notLoadedYet(owner) && this.isExtensionOn(owner)) await this.activate(owner, { urgent: true });
   }
 
   /**
@@ -3595,7 +3602,7 @@ export class PluginManager {
    * overlapping-load case that mis-attributes providers, arriving through the
    * front door. `PluginHost.registrationLock` is the backstop; this is the fix.
    */
-  private async activate(internalName: string): Promise<boolean> {
+  private async activate(internalName: string, options: { urgent?: boolean } = {}): Promise<boolean> {
     /*
      * A restarted JVM (after a crash, or a sandbox change) holds none of what
      * the last one loaded. Without this, archives loaded before stayed "live",
@@ -3622,10 +3629,15 @@ export class PluginManager {
       this.cold.remove(internalName);
 
       const askedAt = Date.now();
-      const response = await this.sidecar.call('load', {
-        pluginId: internalName,
-        path: record.filePath,
-      });
+      const response = await this.sidecar.call(
+        'load',
+        {
+          pluginId: internalName,
+          path: record.filePath,
+        },
+        undefined,
+        { urgent: Boolean(options.urgent) }
+      );
       this.registry?.recordLoadTime(internalName, Date.now() - askedAt);
 
       if (!response.ok) {
@@ -3810,8 +3822,12 @@ export class PluginManager {
    * contention, which is exactly the behaviour that existed before.
    */
   private async waitForSearchesToFinish(signal?: AbortSignal): Promise<void> {
+    if (this.priority) {
+      await this.priority.waitForBackgroundTurn(signal);
+      if (signal?.aborted) return;
+    }
     const deadline = Date.now() + WARMUP_YIELD_LIMIT_MS;
-    while (this.liveSearches > 0 && Date.now() < deadline) {
+    while ((this.liveSearches > 0 || Boolean(this.priority?.isForegroundBusy())) && Date.now() < deadline) {
       if (signal?.aborted) return;
       await new Promise((resolve) => {
         const timer = setTimeout(resolve, WARMUP_YIELD_POLL_MS);

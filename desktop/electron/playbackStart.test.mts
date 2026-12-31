@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { ContentService } from './contentService.ts';
 import { PlaybackSessionManager } from './playbackSession.ts';
+import { WorkPriorityCoordinator } from './cs3/workPriority.ts';
 import type { SearchProgress } from './torrent/indexerRegistry.ts';
 import type { TorrentResult } from '../src/types/torrent';
 
@@ -128,4 +129,57 @@ test('once it plays, other providers are no longer asked, but the one site finis
   await settled();
   many.manager.recordPlayed(many.sessionId, 'direct:1080-1');
   assert.equal(many.searching(), false);
+});
+
+test('a fast torrent waits for direct providers, and a direct stream arriving in time wins immediately', (t) => {
+  const film = opened(t);
+  const torrentRow = {
+    title: 'Film.1080p.WEB-DL',
+    infoHash: 'torrent:1080-1',
+    magnet: 'magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    indexerId: 'torrentio',
+    indexerName: 'Torrentio',
+    seeders: 25,
+    leechers: 2,
+    sizeBytes: 2e9,
+    parsed: { resolution: 1080 },
+    score: 520,
+    scoreReasons: [],
+  } as unknown as TorrentResult;
+
+  // Torrent lands while 5 other providers are still searching
+  film.give([torrentRow], { settled: 1, totalRelevant: 6 });
+  t.mock.timers.tick(1_500);
+  assert.deepEqual(film.started, [], 'does not hijack playback with a torrent while direct providers are still answering');
+
+  // Direct stream arrives at 1.5s and wins immediately
+  film.give([torrentRow, link(1080)], { settled: 2, totalRelevant: 6 });
+  assert.deepEqual(film.started, ['direct:1080-1'], 'direct stream immediately supersedes the torrent wait');
+});
+
+test('playback priority adapts from waiting -> active -> stable and re-escalates on stall', async (t) => {
+  const film = opened(t);
+  const priority = new WorkPriorityCoordinator({ now: () => Date.now() });
+  film.manager.setPriorityCoordinator(priority);
+
+  const { sessionId } = film.manager.start({ mediaUrl: 'cs3ext://Studio/film2' } as never, 'Film 2');
+  assert.equal(priority.mode(), 'playback-waiting');
+
+  film.give([link(1080)]);
+  await settled();
+  film.manager.recordPlayed(sessionId, 'direct:1080-1');
+  assert.equal(priority.mode(), 'playback-active');
+
+  // Healthy buffer after 30s steps down to playback-stable
+  t.mock.timers.tick(30_000);
+  film.manager.recordBufferHeartbeat(sessionId, 15);
+  assert.equal(priority.mode(), 'playback-stable');
+
+  // Mid-playback stall immediately re-escalates to playback-waiting
+  film.manager.recordBufferStall(sessionId);
+  assert.equal(priority.mode(), 'playback-waiting');
+
+  await film.manager.stop(sessionId);
+  assert.equal(priority.mode(), 'idle');
+  priority.dispose();
 });

@@ -20,6 +20,7 @@ import {
 } from './searchScope.ts';
 import { describeError } from '../src/utils/errors.ts';
 import { classifyFailure } from './cs3/failureTaxonomy.ts';
+import type { PriorityLease, WorkPriorityCoordinator } from './cs3/workPriority.ts';
 
 /**
  * One "the user pressed search" interaction, from first keystroke to done.
@@ -138,6 +139,8 @@ interface SessionDependencies {
    * the walk interleaves on their own, get it here.
    */
   viewerTier?: (provider: string) => TierInput | undefined;
+  /** Shared foreground/background priority coordinator so background updates yield to active searches. */
+  priority?: WorkPriorityCoordinator;
 }
 
 interface SearchAnswer {
@@ -221,6 +224,7 @@ export class SearchSession {
   private walkOwed = 0;
   /** The viewer asked for more: nothing automatic cuts this search short now. */
   private widened = false;
+  private priorityLease: PriorityLease | null = null;
 
   constructor(id: string, query: string, options: SearchOptions, deps: SessionDependencies, previous?: SearchSession) {
     this.id = id;
@@ -261,11 +265,32 @@ export class SearchSession {
     return this.snapshot();
   }
 
+  public syncForegroundPriority(): void {
+    if (this.finished || this.cancelled) {
+      this.releasePriorityLease();
+      return;
+    }
+    const isFront = this.deps.isForeground ? this.deps.isForeground(this.id) : true;
+    if (isFront) {
+      if (!this.priorityLease && this.deps.priority) {
+        this.priorityLease = this.deps.priority.enter('foreground-search', this.query);
+      }
+    } else {
+      this.releasePriorityLease();
+    }
+  }
+
+  private releasePriorityLease(): void {
+    this.priorityLease?.release();
+    this.priorityLease = null;
+  }
+
   public cancel(reason?: 'room'): SearchSnapshot {
     if (!this.finished) {
       this.cancelled = true;
       this.stoppedForRoom = reason === 'room';
       this.finished = true;
+      this.releasePriorityLease();
       this.controller.abort();
       // Sources still in flight stay `pending`: they were neither asked to stop
       // nor given a chance to answer, and calling that a failure would blame the
@@ -282,6 +307,7 @@ export class SearchSession {
   // --- execution -----------------------------------------------------------
 
   private async run(): Promise<void> {
+    this.syncForegroundPriority();
     try {
       // Nothing to ask. Providers answer an empty query with either everything
       // or an error, and neither is what an empty search box meant.
@@ -369,6 +395,7 @@ export class SearchSession {
       // to reach the user as a terminal snapshot rather than a silent stall.
       this.emptyReason = describeError(error);
     } finally {
+      this.releasePriorityLease();
       if (!this.cancelled) {
         this.finished = true;
         if (this.snapshotResults().length === 0) {
@@ -620,7 +647,7 @@ export class SearchSession {
     };
     // Read at every request, so a search brought into view moves up at once.
     const front = () => this.deps.isForeground?.(this.id) ?? false;
-    if (!this.natives.has(name)) return plugins.searchEach(this.query, [name], record, signal, { ranked: true, front });
+    if (!this.natives.has(name)) return plugins.searchEach(this.query, [name], record, signal, { ranked: true, front, urgent: front() });
     await plugins.searchQueue.each(
       this.query, [name],
       { adult: this.adult, revision: () => this.deps.natives.searchRevision,
@@ -965,10 +992,16 @@ export class SearchSessionManager {
    */
   public focus(id: string | null): void {
     this.foregroundId = id && this.sessions.has(id) ? id : null;
+    for (const session of this.sessions.values()) session.syncForegroundPriority();
   }
 
   public setNotifier(notifier: (snapshot: SearchSnapshot) => void): void {
     this.notifier = notifier;
+  }
+
+  public setPriorityCoordinator(priority: WorkPriorityCoordinator | undefined): void {
+    this.deps.priority = priority;
+    for (const session of this.sessions.values()) session.syncForegroundPriority();
   }
 
   public start(query: string, options: SearchOptions = {}): SearchSnapshot {
@@ -1008,6 +1041,7 @@ export class SearchSessionManager {
     this.current = session;
     // A new search, or a continuation of the one on screen, is what the viewer is looking at.
     if (!options.extend || this.foregroundId === previous?.id || this.foregroundId === null) this.foregroundId = id;
+    for (const existing of this.sessions.values()) existing.syncForegroundPriority();
     this.sweep();
     return session.begin();
   }

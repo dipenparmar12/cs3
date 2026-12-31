@@ -10,6 +10,8 @@ import { describeError } from '../src/utils/errors.ts';
 import type { SourceVerdict } from '../src/utils/sourceVerdict.ts';
 import { nextCandidateSources, originOf, selectedProviderOf } from '../src/utils/sourceFilter.ts';
 import { pickReplacement } from './cs3/playedSource.ts';
+import { autoStartDecision } from './cs3/autoStartPolicy.ts';
+import { isPlaybackStable, type ForegroundTier, type PriorityLease, type WorkPriorityCoordinator } from './cs3/workPriority.ts';
 import { releaseKeyOf } from './sourceCache.ts';
 import type { StoredSource } from '../src/types/library';
 import type { PlaybackEnd } from './telemetry/usageReporter.ts';
@@ -55,14 +57,6 @@ const MAX_AUTO_ADVANCES = 2;
 // run that has found good sources keeps going until the list is used up, so
 // the cap only bounds searches that keep coming back empty-handed.
 const MAX_AUTO_RECOVERIES = 4;
-/**
- * How long a first link waits for a better one, from when the site gave it. One
- * of the preferred quality starts at once: a site gives its first after about a
- * second, and its last up to a minute later.
- */
-const BETTER_LINK_WAIT_MS = 2_000;
-/** The same wait when all there is may be another work: a sure one is worth more time. */
-const SURE_LINK_WAIT_MS = 8_000;
 /** This many plays of something else, and a provider's other links are the last resort. */
 const WRONG_TITLES = 2;
 /** What counts against a file host, and from where its other links go to the back. */
@@ -240,6 +234,8 @@ interface Session {
   pickRefreshed?: Set<string>;
   /** The source being started is the release that played last time. */
   restoring?: boolean;
+  /** Foreground priority lease for this session (adaptive: waiting → active → stable). */
+  priorityLease?: PriorityLease;
 }
 
 /** One source's outcome in this session: it played, or it was tried and failed. */
@@ -287,9 +283,24 @@ export class PlaybackSessionManager {
   private sessions = new Map<string, Session>();
   private content: ContentService;
   private notify: (snapshot: PlaybackSnapshot) => void = () => {};
+  private priority: WorkPriorityCoordinator | null = null;
 
   constructor(content: ContentService) {
     this.content = content;
+  }
+
+  public setPriorityCoordinator(priority: WorkPriorityCoordinator | null): void {
+    this.priority = priority;
+  }
+
+  private setSessionPriority(session: Session, tier: ForegroundTier | null): void {
+    if (session.disposed || !tier || !this.priority) {
+      session.priorityLease?.release();
+      session.priorityLease = undefined;
+      return;
+    }
+    if (session.priorityLease) session.priorityLease.update(tier);
+    else session.priorityLease = this.priority.enter(tier, session.title);
   }
 
   public setNotifier(notify: (snapshot: PlaybackSnapshot) => void): void {
@@ -392,6 +403,7 @@ export class PlaybackSessionManager {
       resume: options.resume,
     };
     this.sessions.set(session.id, session);
+    this.setSessionPriority(session, 'playback-waiting');
 
     /**
      * A resume plays what played last time, now.
@@ -552,6 +564,7 @@ export class PlaybackSessionManager {
       disposed: false,
     };
     this.sessions.set(session.id, session);
+    this.setSessionPriority(session, 'detail-discovery');
 
     void this.discover(session, {
       autoStartWhenDone: false,
@@ -613,6 +626,7 @@ export class PlaybackSessionManager {
     const ruledOut = [session.unplayable, ...(resuming ? [new Set(session.sources.map((source) => source.infoHash))] : [])];
     let betterLink: NodeJS.Timeout | undefined;
     let betterLinkAt = Infinity;
+    let firstTorrentAt: number | undefined;
     // Also after "Stop search", which keeps what was found.
     const startBest = () => {
       if (session.disposed || session.started || session.discovery !== controller) return;
@@ -646,18 +660,32 @@ export class PlaybackSessionManager {
             if (this.startResumedRelease(session)) return;
             // Start playback as soon as a good candidate arrives instead of
             // waiting for every slower provider to finish; discovery continues
-            // in the background so more sources appear live.
+            // in the background so more sources appear live. Torrents wait a
+            // brief grace window while direct providers are still answering so
+            // faster torrent indexers do not hijack playback from direct streams.
             if (!saved && !session.resume?.sameRelease && untried.length > 0) {
+              const best = untried[0];
               const wanted = this.content.getPreferences().preferredResolution;
-              const waited = Date.now() - (progress.firstAt ?? Date.now());
-              const sure = !untried[0].uncertainMatch;
-              const wait = (sure ? BETTER_LINK_WAIT_MS : SURE_LINK_WAIT_MS) - waited;
-              if ((sure && (untried[0].parsed?.resolution ?? 0) >= wanted) || wait <= 0) startBest();
-              else if (Date.now() + wait < betterLinkAt) {
-                // Sooner than planned once a sure link follows an unsure one.
+              const now = Date.now();
+              if (!best.directUrl && firstTorrentAt === undefined) firstTorrentAt = now;
+              const waitedMs = best.directUrl
+                ? now - (progress.firstAt ?? now)
+                : now - (firstTorrentAt ?? now);
+              const decision = autoStartDecision({
+                best,
+                wantedResolution: wanted,
+                waitedMs,
+                hasOtherProvidersPending: !progress.done && progress.totalRelevant > progress.settled,
+              });
+              if (decision.action === 'start') {
                 clearTimeout(betterLink);
-                betterLinkAt = Date.now() + wait;
-                betterLink = setTimeout(startBest, wait);
+                startBest();
+              } else if (now + decision.waitMs < betterLinkAt) {
+                // Sooner than planned once a sure link follows an unsure one,
+                // or a direct stream arrives while waiting on a torrent.
+                clearTimeout(betterLink);
+                betterLinkAt = now + decision.waitMs;
+                betterLink = setTimeout(startBest, decision.waitMs);
               }
             }
           }
@@ -702,6 +730,10 @@ export class PlaybackSessionManager {
       if (!session.disposed && !controller.signal.aborted && session.discovery === controller) {
         session.searchDone = true;
         session.goal = undefined;
+        // Detail-only discovery (no playback started) releases its priority lease once done.
+        if (!session.openedAt && session.phase === 'searching') {
+          this.setSessionPriority(session, null);
+        }
         this.emit(session);
       }
     }
@@ -1337,6 +1369,7 @@ export class PlaybackSessionManager {
     session.started = false;
     session.phase = 'searching';
     session.error = undefined;
+    this.setSessionPriority(session, 'playback-waiting');
     if (pending) {
       // Play now can fail before the rest of the current batch has answered.
       this.emit(session);
@@ -1375,6 +1408,9 @@ export class PlaybackSessionManager {
     }
     this.content.getCache().recordSuccess(mediaUrl, infoHash, season, episode, measured);
     this.content.confirmPlayback(source, session.startedAt ? Date.now() - session.startedAt : 0);
+    // Playback is presenting frames reliably: step down from highest waiting priority
+    // to active playback so background jobs can resume smoothly while playback stays protected.
+    this.setSessionPriority(session, 'playback-active');
     this.emit(session);
   }
   private async beginStream(
@@ -1436,6 +1472,7 @@ export class PlaybackSessionManager {
     session.phase = 'starting';
     session.error = undefined;
     session.attempts = [];
+    this.setSessionPriority(session, 'playback-waiting');
     this.emit(session);
 
     // The superseded stream is dropped now rather than when its own walk
@@ -1665,13 +1702,31 @@ export class PlaybackSessionManager {
     const session = this.sessions.get(sessionId);
     if (!session || session.disposed) return;
 
+    const underrunDetected = bufferedSeconds < 1.0;
     session.bufferHealth = {
       bufferedSeconds: Math.max(0, bufferedSeconds),
       stallsCount: session.bufferHealth?.stallsCount ?? 0,
       lastStallAt: session.bufferHealth?.lastStallAt,
-      underrunDetected: bufferedSeconds < 1.0,
+      underrunDetected,
       currentBitrate,
     };
+
+    if (session.phase === 'playing' && session.playedAt !== undefined) {
+      if (underrunDetected) {
+        this.setSessionPriority(session, 'playback-active');
+      } else if (
+        isPlaybackStable({
+          playedSinceMs: session.playedAt,
+          now: Date.now(),
+          stallsCount: session.bufferHealth.stallsCount,
+          lastStallAt: session.bufferHealth.lastStallAt,
+          bufferedSeconds: session.bufferHealth.bufferedSeconds,
+          underrunDetected,
+        })
+      ) {
+        this.setSessionPriority(session, 'playback-stable');
+      }
+    }
   }
 
   /**
@@ -1689,6 +1744,8 @@ export class PlaybackSessionManager {
       underrunDetected: true,
       currentBitrate: session.bufferHealth?.currentBitrate,
     };
+    // Playback became unstable: immediately raise priority so recovery or buffering is never starved.
+    this.setSessionPriority(session, 'playback-waiting');
     this.emit(session);
   }
 
@@ -1703,6 +1760,7 @@ export class PlaybackSessionManager {
     if (!session) return;
 
     session.disposed = true;
+    this.setSessionPriority(session, null);
     this.reportEnd(session);
     // Closing the player must stop the search too, or a walk keeps running and
     // starting swarms for a session nobody is watching.

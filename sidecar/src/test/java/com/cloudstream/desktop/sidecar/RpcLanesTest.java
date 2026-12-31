@@ -35,7 +35,8 @@ class RpcLanesTest {
         assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("ping", false), "a health check must not wait behind a scrape");
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerSearch", false));
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPage", false));
-        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("load", false), "activating a provider comes before its links");
+        assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("load", true), "on-demand provider activation comes before its links");
+        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("load", false), "background cold-load or update reload must not crowd source lookups");
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("inspect", false));
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPageSections", false));
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("", false), "an unknown method is not given priority");

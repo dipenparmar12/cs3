@@ -51,6 +51,16 @@ test('an unreported count ranks below a measured healthy swarm', () => {
   assert.equal(accepted[0].infoHash[0], 'b');
 });
 
+test('a scarce-seeder torrent is penalised below a healthy swarm and direct streams', () => {
+  const { accepted } = rankResults(
+    [torrent('Dune.2021.1080p.WEB-DL', 1, 'a'), torrent('Dune.2021.1080p.WEB-DL.x', 20, 'b')],
+    ctx
+  );
+  assert.equal(accepted[0].infoHash[0], 'b');
+  assert.ok(accepted[1].score < accepted[0].score - 150, 'scarce swarm ranks clearly below a healthy one');
+  assert.ok(accepted[1].scoreReasons.some((r) => /scarce swarm/i.test(r)));
+});
+
 test('an exact title outranks a close one with the same swarm', () => {
   const { accepted } = rankResults(
     [torrent('Dune.The.Sisterhood.2021.1080p.WEB-DL', 30, 'a'), torrent('Dune.2021.1080p.WEB-DL', 30, 'b')],

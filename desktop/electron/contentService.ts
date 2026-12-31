@@ -636,6 +636,10 @@ export class ContentService {
     return this.searches;
   }
 
+  public setPriorityCoordinator(priority: import('./cs3/workPriority').WorkPriorityCoordinator): void {
+    this.searches.setPriorityCoordinator(priority);
+  }
+
   public getCache(): SourceCache {
     return this.cache;
   }

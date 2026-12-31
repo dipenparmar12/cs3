@@ -32,18 +32,21 @@ final class RpcLanes {
     enum Lane { SOURCES, URGENT, BACKGROUND }
 
     /**
-     * {@code load} is here because it is how a provider is activated, and a
-     * detail page reopened from the library after a restart activates its
-     * provider before it can ask for anything. Installs reach it too, but the
-     * host runs those one at a time, and a search's activations are capped at
-     * its eight in flight, so the lane keeps workers for {@code loadLinks}.
+     * What the viewer is waiting on right now to watch something, plus cheap
+     * control calls (a health check must not wait behind a scrape).
+     *
+     * {@code load} is routed by {@code urgent}: on-demand provider activation
+     * for a foreground search, detail page or Play press runs on {@code SOURCES};
+     * background cold-loads, warm-ups and extension-update reloads run on
+     * {@code BACKGROUND} so bulk extension updates never occupy source workers.
      */
     private static final Set<String> SOURCE_METHODS = Set.of(
-            "providerLoad", "providerLoadLinks", "load",
+            "providerLoad", "providerLoadLinks",
             "ping", "status", "hostCapabilities", "providers");
 
     static Lane laneFor(String method, boolean urgent) {
         if (SOURCE_METHODS.contains(method)) return Lane.SOURCES;
+        if ("load".equals(method)) return urgent ? Lane.SOURCES : Lane.BACKGROUND;
         return urgent ? Lane.URGENT : Lane.BACKGROUND;
     }
 

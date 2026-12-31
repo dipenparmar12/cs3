@@ -172,6 +172,7 @@ import { SourceFixes } from './cs3/sourceFixes.ts';
 import { EXCLUSION_TEXT, isTurnedOff } from './cs3/exclusions.ts';
 import { isMarkedDown, type ExtensionCopy } from './cs3/extensionCopies.ts';
 import { ExtensionUpdater, type UpdateSettings } from './cs3/extensionUpdater';
+import { WorkPriorityCoordinator } from './cs3/workPriority';
 import {
   DEFAULT_JOB_CONCURRENCY,
   ExtensionJobQueue,
@@ -740,6 +741,10 @@ const torrentEngine = new TorrentEngine({
 });
 const contentService = new ContentService(datastore, pluginManager, torrentEngine);
 const extensionUpdater = new ExtensionUpdater(datastore, pluginManager);
+const workPriority = new WorkPriorityCoordinator();
+pluginManager.setPriorityCoordinator(workPriority);
+contentService.setPriorityCoordinator(workPriority);
+extensionUpdater.setPriorityCoordinator(workPriority);
 /** Every copy of an extension on the stored lists, bar repositories the viewer excluded and adult ones while that is off. */
 pluginManager.setCopySource((internalName) => {
   const adultAllowed = bootstrap.isAdultAllowed();
@@ -882,6 +887,7 @@ const discovery = new DiscoveryService(
  * pressing Play during a prefetch joins it rather than starting a second scrape.
  */
 const sourcePrefetcher = new SourcePrefetcher(contentService, datastore);
+sourcePrefetcher.setPriorityCoordinator(workPriority);
 
 // Every discovery that finds something for a library title is kept on it, so
 // the library can show — and play — what was found without searching again.
@@ -981,6 +987,7 @@ const JOB_STEP_LABEL: Record<string, string | undefined> = {
 let installingEverything = false;
 const extensionJobs: ExtensionJobQueue = new ExtensionJobQueue({
   concurrency: extensionUpdater.getSettings().concurrency ?? DEFAULT_JOB_CONCURRENCY,
+  effectiveConcurrency: (configured) => workPriority.effectiveBackgroundConcurrency(configured),
   notify: ({ batches, jobs }) => {
     const everything = batches?.everything;
     const going = everything !== undefined && batchLeft(everything) > 0;
@@ -1298,6 +1305,8 @@ privacyMode.onClearSession(() => {
   void session.fromPartition(WEBVIEW_PARTITION).clearCache().catch(() => {});
 });
 const playbackSessions = new PlaybackSessionManager(contentService);
+playbackSessions.setPriorityCoordinator(workPriority);
+workPriority.onChange(() => extensionJobs.refreshConcurrency());
 const searchSuggestions = new SearchSuggestionService();
 const searchHistory = new SearchHistoryStore(datastore);
 const subtitles = new SubtitleService();
@@ -3188,6 +3197,7 @@ async function shutdownServices(): Promise<void> {
   // What a restore was still installing is kept for the next launch.
   restoredExtensions.hold();
   extensionJobs.cancelQueued();
+  workPriority.dispose();
   /**
    * The datastore's writes are coalesced on a 250ms timer now, so the last
    * change of a session — a window position, a finished episode, a setting just

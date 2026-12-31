@@ -10,6 +10,7 @@ import { clampJobConcurrency, DEFAULT_JOB_CONCURRENCY } from './extensionJobs.ts
 import { buildOf, isMarkedDown, rankCopies } from './extensionCopies.ts';
 import { isLastingFailure, type ExtensionFailure } from './extensionFailures.ts';
 import { runWithConcurrency } from './repositoryFetch.ts';
+import type { WorkPriorityCoordinator } from './workPriority.ts';
 
 /**
  * The update path, in the per-launch transcript.
@@ -338,6 +339,8 @@ export class ExtensionUpdater {
     | null = null;
   private adultAllowed: () => boolean = () => false;
   private onConcurrencyChange: ((limit: number) => void) | null = null;
+  private priority: WorkPriorityCoordinator | null = null;
+  private unsubscribePriority: (() => void) | null = null;
 
   // Independent download queue and staged artifact cache so update downloads
   // begin on discovery and run in parallel without blocking installation.
@@ -376,8 +379,29 @@ export class ExtensionUpdater {
     this.onConcurrencyChange = listener;
   }
 
+  /** Connects the shared foreground/background priority coordinator. */
+  public setPriorityCoordinator(priority: WorkPriorityCoordinator | null): void {
+    this.unsubscribePriority?.();
+    this.unsubscribePriority = null;
+    this.priority = priority;
+    if (priority) {
+      this.unsubscribePriority = priority.onChange(() => this.pumpDownloads());
+    }
+    this.pumpDownloads();
+  }
+
   private downloadLimit(): number {
-    return clampJobConcurrency(this.getSettings().concurrency);
+    const configured = clampJobConcurrency(this.getSettings().concurrency);
+    return this.priority ? this.priority.effectiveBackgroundConcurrency(configured) : configured;
+  }
+
+  private repoCheckConcurrency(): number {
+    if (!this.priority) return 8;
+    const mode = this.priority.mode();
+    if (mode === 'playback-waiting') return 1;
+    if (mode === 'foreground-search' || mode === 'detail-discovery') return 2;
+    if (mode === 'playback-active') return 4;
+    return 8;
   }
 
   private pumpDownloads(): void {
@@ -827,7 +851,10 @@ export class ExtensionUpdater {
 
     this.emit('extension:updateCheckStarted', { repositories: repoUrls.length });
 
-    const fetched = await runWithConcurrency(repoUrls, 8, (url) => this.plugins.fetchRepository(url));
+    const fetched = await runWithConcurrency(repoUrls, this.repoCheckConcurrency(), async (url) => {
+      await this.priority?.waitForBackgroundTurn();
+      return this.plugins.fetchRepository(url);
+    });
     const checkFinishedAt = Date.now();
     fetched.forEach((outcome, index) => {
       if (outcome.status === 'fulfilled') {

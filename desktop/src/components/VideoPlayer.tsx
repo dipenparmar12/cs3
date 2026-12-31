@@ -1226,6 +1226,34 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     subtitleContext?.imdbId,
   ]);
 
+  // Adaptive playback health reporting: sends periodic buffer ahead measurements
+  // so main can step background priority down once playback is genuinely stable,
+  // and escalates priority immediately on mid-playback stalls.
+  const bufferAheadSecondsRef = useRef(0);
+  bufferAheadSecondsRef.current = Math.max(
+    0,
+    (bufferedEndAt(shownRanges, currentTime) ?? currentTime) - currentTime
+  );
+  useEffect(() => {
+    const sessionId = sourceSession?.id;
+    if (!sessionId || !hasStartedPlayback || !isPlaying) return;
+    const report = () => {
+      void window.cloudstream?.recordBufferHeartbeat?.(sessionId, bufferAheadSecondsRef.current);
+    };
+    const timer = window.setInterval(report, 10_000);
+    return () => window.clearInterval(timer);
+  }, [sourceSession?.id, hasStartedPlayback, isPlaying, streamUrl]);
+
+  const prevStallingRef = useRef(false);
+  useEffect(() => {
+    const stalling = hasStartedPlayback && (isWaitingForBuffer || isMpvBuffering);
+    const sessionId = sourceSession?.id;
+    if (stalling && !prevStallingRef.current && sessionId) {
+      void window.cloudstream?.recordBufferStall?.(sessionId);
+    }
+    prevStallingRef.current = stalling;
+  }, [sourceSession?.id, hasStartedPlayback, isWaitingForBuffer, isMpvBuffering]);
+
   /**
    * Keeps this exact playback: the page, the episode, the place, the source
    * and the tracks — the bookmark beside the title. It lands in Library ›
@@ -4331,6 +4359,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           }
           if (skippedFor.current === streamUrl) return;
           skippedFor.current = streamUrl;
+          // Preserve playback position across automatic failover, matching manual source switches.
+          const at = currentPositionRef.current;
+          if (at > 5 && !liveRef.current) {
+            setCarriedPosition({ at, fromUrl: streamUrl, fromSrc: videoRef.current?.currentSrc ?? '' });
+          }
           skip(reason, verdict);
         }
       : null;

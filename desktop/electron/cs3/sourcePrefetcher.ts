@@ -1,5 +1,6 @@
 import type { ContentService, SourceQuery } from '../contentService';
 import type { DatastoreManager } from '../datastore';
+import type { WorkPriorityCoordinator } from './workPriority';
 import { describeError } from '../../src/utils/errors.ts';
 
 /**
@@ -64,6 +65,7 @@ export class SourcePrefetcher {
   private content: ContentService;
   private datastore: DatastoreManager;
   private notify: (state: PrefetchState) => void = () => {};
+  private priority: WorkPriorityCoordinator | null = null;
 
   private timer: NodeJS.Timeout | null = null;
   private controller: AbortController | null = null;
@@ -77,6 +79,10 @@ export class SourcePrefetcher {
 
   public setNotifier(notify: (state: PrefetchState) => void): void {
     this.notify = notify;
+  }
+
+  public setPriorityCoordinator(priority: WorkPriorityCoordinator | null): void {
+    this.priority = priority;
   }
 
   public isEnabled(): boolean {
@@ -141,7 +147,15 @@ export class SourcePrefetcher {
 
     this.emit(request, { status: 'searching', count: 0, fromCache: false });
 
+    const lease = !request.background
+      ? this.priority?.enter('detail-discovery', request.mediaUrl)
+      : undefined;
+
     try {
+      if (request.background && this.priority?.isForegroundBusy()) {
+        await this.priority.waitForBackgroundTurn(controller.signal);
+        if (controller.signal.aborted) return;
+      }
       const response = await this.content.getSources(
         request,
         (progress) => {
@@ -185,6 +199,7 @@ export class SourcePrefetcher {
         reason: describeError(error),
       });
     } finally {
+      lease?.release();
       if (this.controller === controller) {
         this.controller = null;
         this.current = null;
