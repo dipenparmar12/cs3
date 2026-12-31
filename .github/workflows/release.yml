@@ -121,7 +121,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04, macos-15]
+        # macos-15 (arm64) frequently times out after 15 min under GitHub runner
+        # capacity constraints (Beta runs #101 and #106). Run macOS checks on
+        # macos-15-intel here; the build job below still builds and smoke-tests
+        # on macos-15 (arm64).
+        os: [windows-latest, ubuntu-24.04, macos-15-intel]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
