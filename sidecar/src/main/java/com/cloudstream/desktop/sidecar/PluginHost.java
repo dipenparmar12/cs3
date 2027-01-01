@@ -12,9 +12,12 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -47,27 +50,104 @@ public final class PluginHost {
 
     private final DexTranslator translator;
     private final Path runtimeClasspathDir;
-    private final Map<String, PluginClassLoader> loaders = new LinkedHashMap<>();
-    private final Map<String, Object> instances = new LinkedHashMap<>();
-    /**
-     * The archive path each loaded plugin was stamped with.
-     *
-     * {@code BasePlugin.registerMainAPI} and {@code registerExtractorAPI} copy
-     * the plugin's {@code filename} onto every provider as {@code sourcePlugin},
-     * and that stamp is how upstream's {@code unloadPlugin} finds what to remove
-     * from the global lists. Kept per id because the host may move an extension
-     * to a new path on update, and the old stamp is the one to withdraw.
-     */
-    private final Map<String, String> filenames = new LinkedHashMap<>();
+    /** The version in use of each loaded extension. */
+    private final Map<String, Live> plugins = new LinkedHashMap<>();
 
     /**
-     * Held across {@code snapshot -> load() -> diff}, which cannot be concurrent.
+     * One loaded version of one extension.
+     *
+     * <p>It is let go only once nobody is inside it (2027-01-01). An update used
+     * to close the old loader first and load the new one after, so every search
+     * and source lookup in between found the extension missing, and one that was
+     * already running inside it failed on the next class it needed. Now the new
+     * version is loaded beside the old, takes over in one step, and the old one
+     * ends with its last call.
+     */
+    private static final class Live {
+        final PluginClassLoader loader;
+        final Object instance;
+        /**
+         * The archive path this version was stamped with.
+         *
+         * {@code BasePlugin.registerMainAPI} and {@code registerExtractorAPI} copy
+         * the plugin's {@code filename} onto every provider as {@code sourcePlugin},
+         * and that stamp is how upstream's {@code unloadPlugin} finds what to remove
+         * from the global lists.
+         */
+        final String filename;
+        private int calls;
+        private boolean replaced;
+        private boolean closed;
+
+        Live(PluginClassLoader loader, Object instance, String filename) {
+            this.loader = loader;
+            this.instance = instance;
+            this.filename = filename;
+        }
+
+        /** False once it is closed: the caller looks the provider up again. */
+        synchronized boolean enter() {
+            if (closed) return false;
+            calls++;
+            return true;
+        }
+
+        synchronized void leave() {
+            calls--;
+            if (replaced && calls == 0) close();
+        }
+
+        /** Closes when the last call ends. */
+        synchronized void replaced() {
+            replaced = true;
+            if (calls == 0) close();
+        }
+
+        synchronized void close() {
+            if (closed) return;
+            closed = true;
+            try {
+                Method m = instance.getClass().getMethod("beforeUnload");
+                m.invoke(instance);
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+                // A plugin that does not override beforeUnload is the normal
+                // case. LinkageError too: `getMethod` resolves every public
+                // method's types, so a plugin that loaded at T3_DEGRADED can
+                // throw NoClassDefFoundError here, and letting it escape
+                // skipped the close below, leaking the archive's handle.
+            }
+            closeQuietly(loader);
+        }
+    }
+
+    /** A provider, and the version of the extension it belongs to. */
+    private record Source(Object provider, Live live) { }
+
+    /** One that belongs to no archive, for the tests of what happens around a call. */
+    void offer(String name, Object provider) {
+        providersByName.put(name, new Source(provider, new Live(null, provider, "")));
+    }
+
+    /** A call that never ends must not hold an old version, and on Windows its file, for good. */
+    static final long REPLACED_LIMIT_MS = 120_000;
+
+    private final ScheduledExecutorService closer = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "cs3-replaced");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * Held while what is loaded, and what it registered, changes hands. Never
+     * across a plugin's own {@code load()}: some ask a site there, and every
+     * search that had to load its extension waited for that (5 s measured).
      *
      * Providers do not return themselves; they self-register into the single
      * global {@code APIHolder.allProviders} list, so registration is observed by
      * remembering that list's size before {@code load()} and reading everything
      * appended after it. Two loads overlapping therefore both read from the same
-     * mark and each claims the other's providers.
+     * mark and each claimed the other's providers, until a provider was told
+     * apart by its own class loader and stamp ({@link #registeredSince}).
      *
      * <p><b>Measured rather than assumed</b>, against the real 124-archive corpus
      * on this machine:
@@ -81,9 +161,8 @@ public final class PluginHost {
      * provider is credited to the wrong extension, which is invisible until a
      * user disables one extension and a different one goes quiet. Nothing
      * enforced this before; the host merely happened to issue loads in series,
-     * which made it a latent bug rather than an absent one. Lazy activation
-     * makes concurrent loads reachable, so the invariant is now stated here
-     * instead of being a property of one caller's loop.
+     * which made it a latent bug rather than an absent one. So loads still take
+     * turns ({@link #loadTurn}), and only one somebody waits for passes a slow one.
      *
      * <p>It is deliberately <em>not</em> {@code synchronized} on {@code this}:
      * {@link #shared()} and {@link #bridge()} are, and a load must not block a
@@ -91,15 +170,27 @@ public final class PluginHost {
      */
     private final Object registrationLock = new Object();
 
+    /** One plugin's {@code load()} at a time. */
+    private final Semaphore loadTurn = new Semaphore(1, true);
+    /** How long a load that somebody waits for gives the one before it. Most take under 50 ms. */
+    static final long LOAD_PATIENCE_MS = 250;
+    /** The loads under way, with the context each one's helpers read through. Guarded by itself. */
+    private final List<Context> loading = new ArrayList<>();
+    private int loadsBegun;
+    private int loadsRunning;
+
+    private record Context(ClassLoader loader, Object context) { }
+
     /**
      * Registered provider instances, keyed by the provider's own name.
      *
      * Providers are the addressable unit, not plugins: one `.cs3` commonly
      * registers several, and the user enables or disables them individually.
      */
-    private final Map<String, Object> providersByName = new LinkedHashMap<>();
-    /** Which plugin registered which providers, so unload can withdraw them. */
-    private final Map<String, List<String>> providerNamesByPlugin = new LinkedHashMap<>();
+    private final Map<String, Source> providersByName = new ConcurrentHashMap<>();
+
+    /** What {@link #install} found, for the {@link #load} that follows it. */
+    private final Map<String, LinkageAnalyzer.Report> analysed = new ConcurrentHashMap<>();
 
     /**
      * Providers are queried concurrently: a search across a dozen of them is as
@@ -405,6 +496,8 @@ public final class PluginHost {
         LinkageAnalyzer.Report report;
         try {
             report = new LinkageAnalyzer(shared()).analyze(t.codeJar(), t.entryClass());
+            if (analysed.size() > 64) analysed.clear();
+            analysed.put(analysisKey(t.codeJar()), report);
         } catch (IOException e) {
             out.put("tier", "T4_BLOCKED");
             out.put("failureKind", "ANALYSIS_FAILED");
@@ -424,10 +517,21 @@ public final class PluginHost {
         return out;
     }
 
+    /** The file as it is now: another build under the same name is analysed again. */
+    private static String analysisKey(Path jar) throws IOException {
+        return jar + "|" + Files.size(jar) + "|" + Files.getLastModifiedTime(jar).toMillis();
+    }
+
     /**
      * Performs the load sequence itself. Mirrors PluginManager.kt:611-670.
+     *
+     * <p>An id that is loaded already goes on answering until the new version is
+     * ready, and stays if that one cannot be loaded.
+     *
+     * @param awaited somebody is waiting for this one, so it does not wait long
+     *                for another plugin's {@code load()}
      */
-    public Loaded load(String pluginId, Path cs3) throws Exception {
+    public Loaded load(String pluginId, Path cs3, boolean awaited) throws Exception {
         if (!canExecute()) {
             throw new IllegalStateException(classpathProblem());
         }
@@ -436,13 +540,6 @@ public final class PluginHost {
         if (!t.ok()) {
             throw new IllegalStateException(t.failureKind() + ": " + t.failureDetail());
         }
-
-        // A second load of an id that is still loaded replaces it. Overwriting
-        // the map entry used to leave the first loader open for the life of the
-        // process, and on Windows an open loader is an open handle on the
-        // archive: every later update of that extension failed its rename with
-        // EPERM until the app was restarted.
-        unload(pluginId);
 
         // Step 3 — Android marks the archive read-only before loading.
         try {
@@ -473,6 +570,7 @@ public final class PluginHost {
                 pluginId, classpath.toArray(new URL[0]), shared());
         String filename = cs3.toAbsolutePath().toString();
         boolean kept = false;
+        Live next = new Live(loader, null, filename);
         try {
             // Step 5 — read manifest.json *through* the loader, not from the zip.
             //
@@ -510,29 +608,46 @@ public final class PluginHost {
             // Step 9 — load(context) when the plugin extends the Android-shaped
             // Plugin, else the cross-platform load().
             //
-            // Serialized: the mark taken by snapshotProviders is an index into a
-            // list every plugin appends to. See registrationLock.
-            List<Map<String, Object>> providers;
-            synchronized (registrationLock) {
-                Object before = snapshotProviders(loader);
-                invokeLoad(instance, loader, pluginId);
-                providers = diffProviders(loader, before, pluginId);
+            // What it registered is told apart afterwards; see registeredSince.
+            next = new Live(loader, instance, filename);
+            List<?> registered = runLoad(next, pluginId, awaited);
+            Map<String, Object> byName = new LinkedHashMap<>();
+            List<Map<String, Object>> providers = describeAll(registered, byName);
 
-                loaders.put(pluginId, loader);
-                instances.put(pluginId, instance);
-                filenames.put(pluginId, filename);
+            // The app stopped waiting and goes on with the old version.
+            if (Thread.interrupted()) throw new InterruptedException("Loading " + pluginId + " was given up.");
+
+            Live old;
+            synchronized (registrationLock) {
+                old = plugins.put(pluginId, next);
+                // The new one answers from here on, without a moment in between.
+                for (Map.Entry<String, Object> e : byName.entrySet()) {
+                    providersByName.put(e.getKey(), new Source(e.getValue(), next));
+                }
+                if (old != null) {
+                    Live before = old;
+                    providersByName.values().removeIf(source -> source.live() == before);
+                    withdrawRegistrations(old, next);
+                }
                 kept = true;
             }
+            if (old != null) {
+                // Its file is let go with it: on Windows an open loader is an open
+                // handle, and a leaked one failed every later update with EPERM.
+                Live ended = old;
+                ended.replaced();
+                closer.schedule(ended::close, REPLACED_LIMIT_MS, TimeUnit.MILLISECONDS);
+            }
 
-            LinkageAnalyzer.Report report =
-                    new LinkageAnalyzer(shared()).analyze(t.codeJar(), entry);
+            LinkageAnalyzer.Report report = analysed.remove(analysisKey(t.codeJar()));
+            if (report == null) report = new LinkageAnalyzer(shared()).analyze(t.codeJar(), entry);
 
             return new Loaded(pluginId, entry, name, version, providers, report);
         } finally {
             /*
              * A load that fails after the loader exists must close it.
              *
-             * It used to be dropped instead — never put in `loaders`, so
+             * It used to be dropped instead — never kept anywhere, so
              * `unload` could not find it — and it kept both the translated jar
              * and the `.cs3` open for the life of the sidecar. The extension
              * that fails at `load()` on every launch (Ultima, which needs the
@@ -544,7 +659,7 @@ public final class PluginHost {
              */
             if (!kept) {
                 synchronized (registrationLock) {
-                    withdrawRegistrations(filename);
+                    withdrawRegistrations(next, plugins.get(pluginId));
                 }
                 closeQuietly(loader);
             }
@@ -619,9 +734,32 @@ public final class PluginHost {
         }
     }
 
-    private Object requireProvider(String name) {
-        Object provider = providersByName.get(name);
-        if (provider == null) {
+    /** The provider, entered: its version stays open until {@code live().leave()}. Null when there is none. */
+    private Source enter(String name) {
+        for (;;) {
+            Source source = providersByName.get(name);
+            if (source == null || source.live().enter()) return source;
+            // Closed between the two lines: unloaded, or replaced by another.
+            if (providersByName.get(name) == source) return null;
+        }
+    }
+
+    private interface Call {
+        Object on(Object provider) throws Exception;
+    }
+
+    private String with(String name, Call call) throws Exception {
+        Source source = require(name);
+        try {
+            return String.valueOf(call.on(source.provider()));
+        } finally {
+            source.live().leave();
+        }
+    }
+
+    private Source require(String name) {
+        Source source = enter(name);
+        if (source == null) {
             /**
              * The loaded set goes to stderr, not into the message.
              *
@@ -635,7 +773,7 @@ public final class PluginHost {
                     + providersByName.keySet());
             throw new ProviderNotLoadedException(name);
         }
-        return provider;
+        return source;
     }
 
     /**
@@ -656,12 +794,11 @@ public final class PluginHost {
         // One source's sign-in is not for the others asked with it.
         String visit = targets.size() == 1 ? HostChannel.VISIT.get() : null;
         for (String name : new ArrayList<>(targets)) {
-            Object provider = providersByName.get(name);
-            if (provider == null) continue;
+            if (!providersByName.containsKey(name)) continue;
             futures.put(name, providerPool.submit(() -> {
                 HostChannel.CALL.set(call);
                 HostChannel.VISIT.set(visit);
-                return callBridge("search", provider, query, timeoutMs);
+                return with(name, provider -> callBridge("search", provider, query, timeoutMs));
             }));
         }
 
@@ -684,7 +821,7 @@ public final class PluginHost {
     }
 
     public String loadFromProvider(String providerName, String url, long timeoutMs) throws Exception {
-        return callBridge("load", requireProvider(providerName), url, timeoutMs);
+        return with(providerName, provider -> callBridge("load", provider, url, timeoutMs));
     }
 
     /** {@code onLink} gets each link as the site gives it, in the form the answer lists them; may be null. */
@@ -692,7 +829,7 @@ public final class PluginHost {
             String providerName, String data, long timeoutMs, Consumer<String> onLink) throws Exception {
         Method m = bridge().getMethod(
                 "loadLinks", Object.class, String.class, long.class, Consumer.class);
-        return String.valueOf(m.invoke(null, requireProvider(providerName), data, timeoutMs, onLink));
+        return with(providerName, provider -> m.invoke(null, provider, data, timeoutMs, onLink));
     }
 
     /**
@@ -700,7 +837,7 @@ public final class PluginHost {
      */
     public String mainPageSectionsFromProvider(String providerName) throws Exception {
         Method m = bridge().getMethod("mainPageSections", Object.class);
-        return String.valueOf(m.invoke(null, requireProvider(providerName)));
+        return with(providerName, provider -> m.invoke(null, provider));
     }
 
     /**
@@ -720,49 +857,29 @@ public final class PluginHost {
         Method m = bridge().getMethod(
                 "mainPage", Object.class, String.class, String.class,
                 int.class, boolean.class, long.class);
-        return String.valueOf(m.invoke(
-                null, requireProvider(providerName), sectionName, sectionData,
-                page, horizontalImages, timeoutMs));
+        return with(providerName, provider -> m.invoke(
+                null, provider, sectionName, sectionData, page, horizontalImages, timeoutMs));
     }
 
     public String describeProviderJson(String providerName) throws Exception {
         Method m = bridge().getMethod("describe", Object.class);
-        return String.valueOf(m.invoke(null, requireProvider(providerName)));
+        return with(providerName, provider -> m.invoke(null, provider));
     }
 
-    /** Calls {@code beforeUnload()} then drops the loader (DROP-14). */
+    /** Calls {@code beforeUnload()} then drops the loader (DROP-14), whoever is still inside it. */
     public boolean unload(String pluginId) {
-        // Under the same lock as load: both mutate the loader and instance maps
-        // and the provider registry, and an unload interleaved with a load
-        // withdraws entries the load is in the middle of adding.
+        Live live;
         synchronized (registrationLock) {
+            live = plugins.remove(pluginId);
+            if (live == null) return false;
             // Withdraw its providers first: leaving them addressable after the
             // loader closes turns the next search into a NoClassDefFoundError.
-            List<String> registered = providerNamesByPlugin.remove(pluginId);
-            if (registered != null) registered.forEach(providersByName::remove);
-
-            Object instance = instances.remove(pluginId);
-            if (instance != null) {
-                try {
-                    Method m = instance.getClass().getMethod("beforeUnload");
-                    m.invoke(instance);
-                } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
-                    // A plugin that does not override beforeUnload is the normal
-                    // case. LinkageError too: `getMethod` resolves every public
-                    // method's types, so a plugin that loaded at T3_DEGRADED can
-                    // throw NoClassDefFoundError here — and letting it escape
-                    // skipped the close below, leaking the archive's handle.
-                }
-            }
-
-            String filename = filenames.remove(pluginId);
-            if (filename != null) withdrawRegistrations(filename);
-
-            PluginClassLoader loader = loaders.remove(pluginId);
-            if (loader == null) return false;
-            closeQuietly(loader);
-            return true;
+            Live gone = live;
+            providersByName.values().removeIf(source -> source.live() == gone);
+            withdrawRegistrations(live, null);
         }
+        live.close();
+        return true;
     }
 
     /**
@@ -780,8 +897,12 @@ public final class PluginHost {
      * own class: {@code getMethod} on a provider resolves every one of its public
      * method signatures, and one missing type there would leave that provider
      * behind.
+     *
+     * @param stays the other version of the same extension, whose entries carry
+     *              the same stamp when both came from one path; may be null
      */
-    private void withdrawRegistrations(String filename) {
+    private void withdrawRegistrations(Live gone, Live stays) {
+        String filename = gone.filename;
         ClassLoader api = shared();
         try {
             Class<?> holder = Class.forName("com.lagradost.cloudstream3.APIHolder", true, api);
@@ -790,11 +911,11 @@ public final class PluginHost {
             Object inst = holder.getField("INSTANCE").get(null);
 
             Method removeMapping = holder.getMethod("removePluginMapping", mainApi);
-            for (Object provider : registeredBy(holder.getMethod("getApis").invoke(inst), source, filename)) {
+            for (Object provider : registeredBy(holder.getMethod("getApis").invoke(inst), source, gone, stays)) {
                 removeMapping.invoke(inst, provider);
             }
             List<Object> providers =
-                    registeredBy(holder.getMethod("getAllProviders").invoke(inst), source, filename);
+                    registeredBy(holder.getMethod("getAllProviders").invoke(inst), source, gone, stays);
             if (!providers.isEmpty()) {
                 ((List<?>) holder.getMethod("getAllProviders").invoke(inst)).removeAll(providers);
             }
@@ -807,7 +928,7 @@ public final class PluginHost {
             Class<?> extractorApi = Class.forName("com.lagradost.cloudstream3.utils.ExtractorApi", true, api);
             Class<?> extractors = Class.forName("com.lagradost.cloudstream3.utils.ExtractorApiKt", true, api);
             Object list = extractors.getMethod("getExtractorApis").invoke(null);
-            List<Object> stale = registeredBy(list, extractorApi.getMethod("getSourcePlugin"), filename);
+            List<Object> stale = registeredBy(list, extractorApi.getMethod("getSourcePlugin"), gone, stays);
             if (!stale.isEmpty()) ((List<?>) list).removeAll(stale);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
             System.err.println("[cs3-sidecar] could not withdraw the extractors of " + filename
@@ -815,13 +936,17 @@ public final class PluginHost {
         }
     }
 
-    private static List<Object> registeredBy(Object list, Method source, String filename) {
+    private static boolean isOf(Object entry, Live live) {
+        return live != null && entry.getClass().getClassLoader() == live.loader;
+    }
+
+    private static List<Object> registeredBy(Object list, Method source, Live gone, Live stays) {
         List<Object> out = new ArrayList<>();
         if (!(list instanceof List<?> registered)) return out;
         // A copy, so a plugin registering from another thread cannot fail the walk.
         for (Object entry : new ArrayList<>(registered)) {
             try {
-                if (filename.equals(source.invoke(entry))) out.add(entry);
+                if (isOf(entry, gone) || (!isOf(entry, stays) && gone.filename.equals(source.invoke(entry)))) out.add(entry);
             } catch (ReflectiveOperationException | RuntimeException ignored) {
                 // One unreadable entry must not keep the rest in place.
             }
@@ -837,36 +962,53 @@ public final class PluginHost {
             Class<?> ctx = Class.forName("android.content.Context", false, loader);
             Method load = instance.getClass().getMethod("load", ctx);
             Object shimCtx = newShimContext(loader, pluginId);
-            try {
-                Class<?> commonAct = Class.forName("com.lagradost.cloudstream3.CommonActivity", false, loader);
-                Class<?> actClass = Class.forName("android.app.Activity", false, loader);
-                Object commonActInstance = commonAct.getField("INSTANCE").get(null);
-                Method setActivity = commonAct.getMethod("setActivity", actClass);
-                setActivity.invoke(commonActInstance, shimCtx);
-            } catch (Throwable ignored) {
+            Context mine = new Context(loader, shimCtx);
+            synchronized (loading) {
+                loading.add(mine);
+                pointAt(mine);
             }
-            /*
-             * The application context the key/value helpers read through.
-             *
-             * `CloudStreamApp.setKey`/`getKey` and their `AcraApplication`
-             * spelling go through this field, and nothing set it — so even once
-             * the descriptors matched, every call would have been a silent
-             * no-op and every extension that stores a preference would re-run
-             * its first-time setup on each call. CineStream's `load()` opens
-             * with exactly that.
-             *
-             * Set per plugin, immediately before `load()`, because the context
-             * carries the plugin's scoped storage: a single shared one would let
-             * two extensions overwrite each other's keys.
-             */
-            setAppContext(loader, "com.lagradost.cloudstream3.CloudStreamApp", shimCtx);
-            setAppContext(loader, "com.lagradost.cloudstream3.AcraApplication", shimCtx);
-            load.invoke(instance, shimCtx);
+            try {
+                load.invoke(instance, shimCtx);
+            } finally {
+                synchronized (loading) {
+                    loading.remove(mine);
+                    // One that was passed goes on reading its own storage.
+                    if (!loading.isEmpty()) pointAt(loading.get(loading.size() - 1));
+                }
+            }
             return;
         } catch (ClassNotFoundException | NoSuchMethodException e) {
             // Falls through to the cross-platform entry point.
         }
         instance.getClass().getMethod("load").invoke(instance);
+    }
+
+    /** Points the process-wide helpers at one plugin's context. */
+    private void pointAt(Context at) {
+        try {
+            Class<?> commonAct = Class.forName("com.lagradost.cloudstream3.CommonActivity", false, at.loader());
+            Class<?> actClass = Class.forName("android.app.Activity", false, at.loader());
+            Object commonActInstance = commonAct.getField("INSTANCE").get(null);
+            Method setActivity = commonAct.getMethod("setActivity", actClass);
+            setActivity.invoke(commonActInstance, at.context());
+        } catch (Throwable ignored) {
+        }
+        /*
+         * The application context the key/value helpers read through.
+         *
+         * `CloudStreamApp.setKey`/`getKey` and their `AcraApplication`
+         * spelling go through this field, and nothing set it — so even once
+         * the descriptors matched, every call would have been a silent
+         * no-op and every extension that stores a preference would re-run
+         * its first-time setup on each call. CineStream's `load()` opens
+         * with exactly that.
+         *
+         * Set per plugin, immediately before `load()`, because the context
+         * carries the plugin's scoped storage: a single shared one would let
+         * two extensions overwrite each other's keys.
+         */
+        setAppContext(at.loader(), "com.lagradost.cloudstream3.CloudStreamApp", at.context());
+        setAppContext(at.loader(), "com.lagradost.cloudstream3.AcraApplication", at.context());
     }
 
     /**
@@ -909,25 +1051,66 @@ public final class PluginHost {
     }
 
     /**
+     * Runs the plugin's own {@code load()} and returns the providers it registered.
+     *
      * Providers self-register into {@code APIHolder.allProviders} rather than
-     * being returned, so registration is observed by diffing that list around
-     * the {@code load()} call (step 10).
+     * being returned, so registration is observed by comparing that list around
+     * the call (step 10). Loads take turns. One that somebody waits for passes
+     * the one before it after {@link #LOAD_PATIENCE_MS}.
      */
-    private Object snapshotProviders(ClassLoader loader) {
-        List<?> all = apiHolderProviders(loader);
-        return all == null ? null : new ArrayList<>(all);
+    private List<Object> runLoad(Live next, String pluginId, boolean awaited) throws Exception {
+        boolean turn = true;
+        if (awaited) turn = loadTurn.tryAcquire(LOAD_PATIENCE_MS, TimeUnit.MILLISECONDS);
+        else loadTurn.acquire();
+        int begun;
+        boolean alone;
+        synchronized (loadTurn) {
+            begun = ++loadsBegun;
+            alone = loadsRunning++ == 0;
+        }
+        try {
+            Set<Object> before = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            before.addAll(providersNow(next.loader));
+            invokeLoad(next.instance, next.loader, pluginId);
+            synchronized (loadTurn) {
+                alone = alone && loadsBegun == begun;
+            }
+            return registeredSince(before, next, alone);
+        } finally {
+            synchronized (loadTurn) {
+                loadsRunning--;
+            }
+            if (turn) loadTurn.release();
+        }
     }
 
-    private List<Map<String, Object>> diffProviders(ClassLoader loader, Object before, String pluginId) {
+    /**
+     * What is new in the list and this plugin's: an object of its own classes,
+     * or one carrying its stamp. With no other load beside it, anything new that
+     * belongs to no plugin is its too, such as an unstamped object of a library class.
+     */
+    private List<Object> registeredSince(Set<Object> before, Live plugin, boolean alone) throws Exception {
+        Method stamp = Class.forName("com.lagradost.cloudstream3.MainAPI", true, shared()).getMethod("getSourcePlugin");
+        List<Object> out = new ArrayList<>();
+        for (Object provider : providersNow(plugin.loader)) {
+            if (before.contains(provider)) continue;
+            Object from = stamp.invoke(provider);
+            boolean owned = isOf(provider, plugin) || plugin.filename.equals(from)
+                    || (alone && from == null && !(provider.getClass().getClassLoader() instanceof PluginClassLoader));
+            if (owned) out.add(provider);
+        }
+        return out;
+    }
+
+    /** A copy, so a plugin registering from another thread cannot fail the walk. */
+    private static List<Object> providersNow(ClassLoader loader) {
         List<?> all = apiHolderProviders(loader);
-        if (all == null) return List.of();
-        int start = before instanceof List<?> l ? l.size() : 0;
+        return all == null ? List.of() : new ArrayList<>(all);
+    }
+
+    private static List<Map<String, Object>> describeAll(List<?> registered, Map<String, Object> byName) {
         List<Map<String, Object>> out = new ArrayList<>();
-        List<String> registered = new ArrayList<>();
-
-        for (int i = start; i < all.size(); i++) {
-            Object provider = all.get(i);
-
+        for (Object provider : registered) {
             // One provider that cannot be described must not cost the others.
             // They are siblings registered by the same extension, and an
             // archive commonly registers a dozen ExtractorApis beside its
@@ -949,14 +1132,8 @@ public final class PluginHost {
             // Describing it and dropping it — which is all this did before —
             // produced a UI that listed providers nothing could ever query.
             Object name = described.get("name");
-            if (name != null) {
-                String key = String.valueOf(name);
-                providersByName.put(key, provider);
-                registered.add(key);
-            }
+            if (name != null) byName.put(String.valueOf(name), provider);
         }
-
-        if (!registered.isEmpty()) providerNamesByPlugin.put(pluginId, registered);
         return out;
     }
 
@@ -1044,7 +1221,9 @@ public final class PluginHost {
     }
 
     public Set<String> loadedPluginIds() {
-        return new LinkedHashSet<>(loaders.keySet());
+        synchronized (registrationLock) {
+            return new LinkedHashSet<>(plugins.keySet());
+        }
     }
 
     /**

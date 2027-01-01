@@ -642,8 +642,11 @@ export class SearchSession {
     const { plugins } = this.deps;
     const revision = this.revision(name);
     const record = (outcome: ProviderSearchOutcome) => {
-      if (this.revision(name) !== revision || !this.belongsToViewer) return;
-      this.record(outcome.provider, outcome.provider, 'provider', outcome.results, outcome);
+      // An extension updated while it was asked has answered all the same; the
+      // answer is filed under the version that gave it. A server of the viewer's
+      // own that changed meanwhile is another server.
+      if ((this.natives.has(name) && this.revision(name) !== revision) || !this.belongsToViewer) return;
+      this.record(outcome.provider, outcome.provider, 'provider', outcome.results, outcome, revision);
     };
     // Read at every request, so a search brought into view moves up at once.
     const front = () => this.deps.isForeground?.(this.id) ?? false;
@@ -759,7 +762,8 @@ export class SearchSession {
     name: string,
     kind: SearchSourceKind,
     results: SearchResponse[],
-    extra: { error?: string; latencyMs?: number } = {}
+    extra: { error?: string; latencyMs?: number } = {},
+    revision = kind === 'provider' ? this.revision(id) : ''
   ): void {
     if (this.cancelled) return;
     const outcome: SearchSourceOutcome = {
@@ -775,7 +779,6 @@ export class SearchSession {
       latencyMs: extra.latencyMs,
       error: extra.error,
     };
-    const revision = kind === 'provider' ? this.revision(id) : '';
     if (kind === 'provider' && outcome.state === 'unsupported') {
       this.deps.searchUnsupported?.set(id, revision);
     }

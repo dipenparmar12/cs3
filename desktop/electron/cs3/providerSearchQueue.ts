@@ -42,15 +42,18 @@ export class ProviderSearchQueue {
         const name = names[next++];
         const revision = context.revision(name);
         const key = JSON.stringify([...scope, name, revision]);
-        const current = () => context.enabled?.(name) !== false && context.revision(name) === revision;
+        // Switched off meanwhile, its answer is not wanted. Updated meanwhile, it
+        // is: it came from the version this search began with, and dropping it
+        // left the source waiting for ever (2027-01-01).
+        const wanted = () => context.enabled?.(name) !== false;
         const answer = await this.shared.run(
           key, '', () => true,
           (_, sharedSignal) => this.slots.run('search', async () =>
-            sharedSignal.aborted || !current() ? null : search(name, sharedSignal),
+            sharedSignal.aborted || !wanted() ? null : search(name, sharedSignal),
           { front: context.front?.() ?? false, urgent: context.urgent }),
           { signal },
         );
-        if (answer && !signal?.aborted && current()) await onProvider(answer);
+        if (answer && !signal?.aborted && wanted()) await onProvider(answer);
       }
     };
     const lanes = Math.min(this.concurrency(), names.length);

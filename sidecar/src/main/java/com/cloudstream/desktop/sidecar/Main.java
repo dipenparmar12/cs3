@@ -37,7 +37,12 @@ public final class Main {
     private final RpcLanes lanes = new RpcLanes(
             Math.max(2, Runtime.getRuntime().availableProcessors()),
             daemonFactory("cs3-rpc-sources"),
-            daemonFactory("cs3-rpc-background"));
+            daemonFactory("cs3-rpc-background"),
+            r -> {
+                Thread t = daemonFactory("cs3-rpc-upkeep").newThread(r);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
 
     /**
      * Waits on results and enforces per-call timeouts.
@@ -349,7 +354,8 @@ public final class Main {
                     Paths.get(str(params, "path")));
 
             case "load" -> {
-                PluginHost.Loaded l = host.load(str(params, "pluginId"), Paths.get(str(params, "path")));
+                PluginHost.Loaded l = host.load(
+                        str(params, "pluginId"), Paths.get(str(params, "path")), Boolean.TRUE.equals(params.get("urgent")));
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("pluginId", l.pluginId());
                 m.put("entryClass", l.entryClass());

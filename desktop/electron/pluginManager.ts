@@ -50,7 +50,7 @@ import { classifyFailure, FAILURE_KIND_LABELS } from './cs3/failureTaxonomy';
 import { hasAddress, mapProviderLink } from './cs3/providerLinks';
 import { LinkCollector } from './cs3/linkCollector.ts';
 import { SharedDiscovery } from './sharedDiscovery.ts';
-import { placeArchive, samePath, sweepDisplaced } from './cs3/archivePlacement';
+import { placeArchive, samePath, sideBySidePath, sweepDisplaced } from './cs3/archivePlacement';
 import { probeRepositoryCandidates, RepositoryFetchCache } from './cs3/repositoryFetch.ts';
 import type { FailureKind } from '../src/types/analytics';
 import { isRelevant } from '../src/utils/resultGroups.ts';
@@ -998,6 +998,10 @@ export class PluginManager {
     { filePath: string; tier: string; reason: string }
   >();
   private tempFileSeq = 0;
+  /** New versions placed beside the one in use and not taken over yet: no sweep may delete one. */
+  private readonly arriving = new Set<string>();
+  /** How many loads of each extension anything but an update has asked for; see `swapIn`. */
+  private readonly loadsAsked = new Map<string, number>();
 
   /** Providers registered by loaded plugins, keyed by provider name. */
   /**
@@ -1282,6 +1286,21 @@ export class PluginManager {
         ok: false,
         message: 'There is no previous version of this extension to go back to.',
       };
+    }
+
+    if (this.isInUse(internalName)) {
+      const tempPath = `${target}.${process.pid}.${Date.now()}.${++this.tempFileSeq}.tmp`;
+      try {
+        await fs.promises.copyFile(backup, tempPath);
+      } catch (error) {
+        return { ok: false, message: `The previous version could not be restored: ${describeError(error)}` };
+      }
+      const digest = crypto.createHash('sha256').update(await fs.promises.readFile(tempPath)).digest('hex');
+      const record = (this.previousPluginRecords.get(internalName) ?? this.installedPlugins.get(internalName))!;
+      const swapped = await this.swapIn(internalName, tempPath, target, digest, (filePath) => ({ ...record, filePath }));
+      return swapped.ok
+        ? { ok: true, message: 'The previous version has been restored and loaded.' }
+        : { ok: false, message: `The previous version ${swapped.message}, so nothing was changed.` };
     }
 
     await this.releaseArchive(internalName);
@@ -2028,7 +2047,7 @@ export class PluginManager {
   public async installStagedPlugin(
     staged: StagedPluginArtifact
   ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
-    const { plugin, repoUrl, artifact, buffer, digest } = staged;
+    const { plugin, repoUrl, buffer, digest } = staged;
     const target = this.installPathFor(repoUrl, plugin.internalName);
     // Unique, because a temp file left by a failed attempt can itself be held
     // by an antivirus scan, and a fixed name would then fail every retry.
@@ -2049,6 +2068,9 @@ export class PluginManager {
         percent: 90,
         message: `Setting up ${plugin.name}...`,
       });
+      if (this.isInUse(plugin.internalName)) {
+        return await this.updateInUse(staged, tempPath);
+      }
       return await this.oneAtATime(async () => {
         const isUpdate = this.installedPlugins.has(plugin.internalName);
         const previousPath = this.installedPlugins.get(plugin.internalName)?.filePath;
@@ -2065,20 +2087,7 @@ export class PluginManager {
 
         const report = this.analyzer.analyzePlugin(plugin.name, plugin.internalName, installedPath);
 
-        this.installedPlugins.set(plugin.internalName, {
-          internalName: plugin.internalName,
-          // The artifact actually installed, so the updater re-fetches the same
-          // lane rather than silently swapping to the `.cs3` on the next version.
-          url: artifact.url,
-          isOnline: true,
-          filePath: installedPath,
-          version: plugin.version ?? 1,
-          tier: report.recommendedTier,
-          isEnabled: true,
-          // Stamp the originating repository so the updater can re-check this
-          // plugin later; a repository's plugin list does not always carry it.
-          meta: { ...plugin, repositoryUrl: repoUrl },
-        });
+        this.installedPlugins.set(plugin.internalName, this.recordOf(staged, installedPath, report));
         // Installing by hand takes it back in; an update says nothing about that.
         if (!isUpdate) this.takeBackIn([plugin.internalName]);
         this.persist();
@@ -2142,6 +2151,174 @@ export class PluginManager {
         ok: false,
         message: describeError(error),
       };
+    }
+  }
+
+  private recordOf(
+    { plugin, repoUrl, artifact }: StagedPluginArtifact,
+    filePath: string,
+    report: PluginCompatibilityReport
+  ): PluginData & { meta: SitePlugin } {
+    return {
+      internalName: plugin.internalName,
+      // The artifact actually installed, so the updater re-fetches the same
+      // lane rather than silently swapping to the `.cs3` on the next version.
+      url: artifact.url,
+      isOnline: true,
+      filePath,
+      version: plugin.version ?? 1,
+      tier: report.recommendedTier,
+      isEnabled: true,
+      // Stamp the originating repository so the updater can re-check this
+      // plugin later; a repository's plugin list does not always carry it.
+      meta: { ...plugin, repositoryUrl: repoUrl },
+    };
+  }
+
+  /** On, here, and not known to be broken: a version somebody may be searching with right now. */
+  private isInUse(internalName: string): boolean {
+    const file = this.installedPlugins.get(internalName)?.filePath;
+    return (
+      Boolean(file) &&
+      fs.existsSync(file!) &&
+      this.isExtensionOn(internalName) &&
+      !this.registry?.readFailure(internalName, file!)
+    );
+  }
+
+  /** An update of an extension that may be searched at this moment; see `swapIn`. */
+  private async updateInUse(
+    staged: StagedPluginArtifact,
+    tempPath: string
+  ): Promise<{ ok: boolean; message: string; report?: PluginCompatibilityReport }> {
+    const { plugin, repoUrl, digest } = staged;
+    const target = this.installPathFor(repoUrl, plugin.internalName);
+    const report = this.analyzer.analyzePlugin(plugin.name, plugin.internalName, target);
+    const swapped = await this.swapIn(plugin.internalName, tempPath, target, digest, (filePath) =>
+      this.recordOf(staged, filePath, report)
+    );
+    this.notifyInstallProgress({
+      internalName: plugin.internalName,
+      name: plugin.name,
+      step: swapped.ok ? 'complete' : 'error',
+      percent: swapped.ok ? 100 : 0,
+      message: swapped.ok ? `${plugin.name} installed successfully.` : 'Installation failed',
+    });
+    if (!swapped.ok) {
+      return { ok: false, message: `${plugin.name} v${plugin.version ?? 1} ${swapped.message}. The version you had is still in use.` };
+    }
+    return { ok: true, report, message: `${plugin.name} installed and verified. ${swapped.message}` };
+  }
+
+  /**
+   * Puts a new version in the place of one that is in use, which goes on
+   * answering until the new one has loaded (2027-01-01).
+   *
+   * It used to go the other way round: unload, replace the file, translate,
+   * load. For those one to five seconds a search found the source missing, one
+   * already inside it failed, and one that asked for it waited for the update.
+   * With updates every day that was every day's first search.
+   *
+   * 1. The new archive goes *beside* the old one. Nothing is moved over a file
+   *    that is open, which Windows refuses, and nothing is lost if the app is
+   *    closed half way: the record still names the old one, and the new file is
+   *    on the list of files to delete until it is taken over.
+   * 2. It is translated and checked, several at a time if need be.
+   * 3. It is loaded. The runtime lets it take over in one step and closes the
+   *    old version when the last call inside it has ended.
+   * 4. Only then does the record name it. One that does not load is deleted,
+   *    and the old version never noticed.
+   *
+   * A failure's message continues a sentence that names the version. "does not
+   * load" is a verdict on the file, so it is not tried again until there is
+   * another one (`isLastingFailure`); "could not be loaded" may pass.
+   */
+  private async swapIn(
+    internalName: string,
+    tempPath: string,
+    target: string,
+    digest: string,
+    recordFor: (filePath: string) => PluginData & { meta: SitePlugin }
+  ): Promise<{ ok: boolean; message: string }> {
+    const oldPath = this.installedPlugins.get(internalName)?.filePath;
+    // Content-addressed: one that is there already holds these very bytes.
+    let spot = fs.existsSync(target) ? sideBySidePath(target, digest) : target;
+    const same = Boolean(oldPath) && samePath(oldPath!, spot);
+    const arrive = (file: string) => {
+      spot = file;
+      this.arriving.add(file);
+      this.rememberDisplaced(file);
+    };
+    try {
+      if (!same) arrive(spot);
+      if (fs.existsSync(spot)) {
+        fs.chmodSync(tempPath, 0o666);
+        fs.unlinkSync(tempPath);
+      } else {
+        const placed = await placeArchive({ tempPath, target: spot, digest });
+        if (!samePath(placed.path, spot)) arrive(placed.path);
+      }
+
+      const params = { pluginId: internalName, path: spot };
+      const runtime = await this.startRuntime();
+      if (runtime) {
+        const inspected = await this.sidecar.call('inspect', params);
+        if (inspected.ok && inspected.result?.tier === 'T4_BLOCKED') {
+          return { ok: false, message: `does not load (${String(inspected.result.reason || 'the extension runtime cannot run it')})` };
+        }
+      }
+
+      return await this.oneAtATime(async () => {
+        if (!this.installedPlugins.has(internalName)) return { ok: false, message: 'came after it was uninstalled' };
+        const record = recordFor(spot);
+        const askedAt = Date.now();
+        let response: RpcResult = { ok: false };
+        let asked: number | undefined;
+        // A search that asks for an extension not loaded yet loads the old
+        // version, and may be done after this one. Then this one goes again.
+        if (runtime) do {
+          await this.activating.get(internalName)?.catch(() => false);
+          asked = this.loadsAsked.get(internalName);
+          response = await this.sidecar.call('load', params);
+        } while (response.ok && asked !== this.loadsAsked.get(internalName));
+
+        if (runtime && !response.ok) {
+          const verdict = response.errorKind === 'LINKAGE_FAILED' ? 'does not load' : 'could not be loaded';
+          return { ok: false, message: `${verdict} (${response.error ?? 'the extension runtime gave no reason'})` };
+        }
+        if (!this.installedPlugins.has(internalName)) {
+          // Uninstalled while it loaded.
+          void this.sidecar.call('unload', { pluginId: internalName });
+          return { ok: false, message: 'came after it was uninstalled' };
+        }
+
+        this.arriving.delete(spot);
+        this.installedPlugins.set(internalName, record);
+        if (oldPath && !same) this.rememberDisplaced(oldPath);
+        this.persist();
+        if (response.ok) {
+          this.registry?.recordLoadTime(internalName, Date.now() - askedAt);
+          this.cold.remove(internalName);
+          this.providerNameClashes.delete(internalName);
+          this.adoptLoaded(record, response);
+        } else {
+          // No runtime to judge it by, or to use the old one. It loads when there is one.
+          this.forgetLoadedExtension(internalName);
+          this.cold.add(internalName);
+        }
+        return {
+          ok: true,
+          message:
+            this.verifiedArchives.get(internalName)?.reason ??
+            'The extension runtime is unavailable, so it could not be analysed.',
+        };
+      });
+    } catch (error) {
+      return { ok: false, message: `could not be put in place (${describeError(error)})` };
+    } finally {
+      this.arriving.delete(spot);
+      // The old archive when this went well, the new one when it did not.
+      this.sweepDisplacedArchives();
     }
   }
 
@@ -2414,9 +2591,14 @@ export class PluginManager {
     const recorded = [...this.installedPlugins.values()]
       .map((record) => record.filePath)
       .filter((file): file is string => Boolean(file));
-    const remaining = sweepDisplaced(pending, (file) =>
-      recorded.some((current) => samePath(current, file))
-    );
+    const arriving = pending.filter((file) => this.arriving.has(file));
+    const remaining = [
+      ...arriving,
+      ...sweepDisplaced(
+        pending.filter((file) => !this.arriving.has(file)),
+        (file) => recorded.some((current) => samePath(current, file))
+      ),
+    ];
     if (remaining.length !== pending.length) {
       this.datastore.setObject(DISPLACED_ARCHIVES_KEY, remaining);
     }
@@ -3620,6 +3802,7 @@ export class PluginManager {
     // Recorded as broken for these bytes; the report already says why.
     if (this.registry?.readFailure(internalName, record.filePath)) return false;
 
+    this.loadsAsked.set(internalName, (this.loadsAsked.get(internalName) ?? 0) + 1);
     const run = (async (): Promise<boolean> => {
       if (!(await this.startRuntime())) {
         // Not this archive's doing: it waits, and loads once the runtime is back.
@@ -3678,32 +3861,7 @@ export class PluginManager {
         return false;
       }
 
-      this.runtimeReports.delete(internalName);
-      this.markLive(internalName);
-      if (typeof response.result?.tier === 'string') {
-        this.verifiedArchives.set(internalName, {
-          filePath: record.filePath,
-          tier: response.result.tier,
-          reason:
-            typeof response.result.tierReason === 'string'
-              ? response.result.tierReason
-              : 'Loaded by the extension runtime.',
-        });
-      }
-
-      /**
-       * Re-recorded from the live answer, which may differ from the cached one.
-       *
-       * A provider the archive no longer registers has to disappear from the
-       * registry, and one it has started registering has to appear. Hydration
-       * is an optimistic replay; this is the authoritative version, and writing
-       * it back is what stops the two drifting apart across launches.
-       */
-      const described = describeRegistered(response.result?.providers);
-      this.registry?.write(internalName, record.filePath, described);
-      this.dropProviders(internalName, described);
-      this.registerProviders(record, described);
-      this.publishProvenance(described.map((entry) => entry.name));
+      this.adoptLoaded(record, response);
       return true;
     })();
 
@@ -3713,6 +3871,36 @@ export class PluginManager {
     } finally {
       this.activating.delete(internalName);
     }
+  }
+
+  /** What a load that went well says about the extension. */
+  private adoptLoaded(record: PluginData & { meta: SitePlugin }, response: RpcResult): void {
+    this.runtimeReports.delete(record.internalName);
+    this.markLive(record.internalName);
+    if (typeof response.result?.tier === 'string') {
+      this.verifiedArchives.set(record.internalName, {
+        filePath: record.filePath,
+        tier: response.result.tier,
+        reason:
+          typeof response.result.tierReason === 'string'
+            ? response.result.tierReason
+            : 'Loaded by the extension runtime.',
+      });
+    }
+
+    /**
+     * Re-recorded from the live answer, which may differ from the cached one.
+     *
+     * A provider the archive no longer registers has to disappear from the
+     * registry, and one it has started registering has to appear. Hydration
+     * is an optimistic replay; this is the authoritative version, and writing
+     * it back is what stops the two drifting apart across launches.
+     */
+    const described = describeRegistered(response.result?.providers);
+    this.registry?.write(record.internalName, record.filePath, described);
+    this.dropProviders(record.internalName, described);
+    this.registerProviders(record, described);
+    this.publishProvenance(described.map((entry) => entry.name));
   }
 
   /**

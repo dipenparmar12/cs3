@@ -173,6 +173,20 @@ test('a repeat reuses completed results, but a changed revision, scope or adult 
   assert.deepEqual(state.calls, ['P2', 'P1', 'P1']);
 });
 
+test('an extension updated while it is asked has answered, and is asked again the next time', async () => {
+  const { state, start } = fixture(3);
+  let open!: () => void;
+  state.gate = new Promise((resolve) => { open = resolve; });
+  const first = start();
+  while (state.calls.length < 3) await tick();
+  state.revisions.set('P2', '2');
+  open();
+  assert.deepEqual((await first).outcomes.filter((o) => o.kind === 'provider').map((o) => o.state), ['ok', 'ok', 'ok']);
+  state.calls.length = 0;
+  await start();
+  assert.deepEqual(state.calls, ['P2']);
+});
+
 test('manual expansion preserves cards, advances, retries only failures and respects current scope', async () => {
   const { state, start } = fixture(1000);
   state.matches.set('P1000', 'ABC');

@@ -45,13 +45,10 @@ class CallIdentityTest {
             });
             main.handle("{\"id\":\"0\",\"method\":\"hostCapabilities\",\"params\":{\"webview\":true}}");
             assertEquals(true, frame().get("ok"));
-            providers = PluginHost.class.getDeclaredField("providersByName");
-            providers.setAccessible(true);
             this.host = host;
         }
 
         private final PluginHost host;
-        private final java.lang.reflect.Field providers;
 
         /** Asks the site for links as the app's call {@code 7}. */
         void askForLinks(Function<Object, Object> site) throws Exception {
@@ -61,7 +58,7 @@ class CallIdentityTest {
         /** The same, with what the viewer's visit to the site left. */
         @SuppressWarnings("unchecked")
         void askForLinks(String id, String visit, Function<Object, Object> site) throws Exception {
-            ((Map<String, Object>) providers.get(host)).put("Site", LinkStreamTest.provider(shared, 5, site));
+            host.offer("Site", LinkStreamTest.provider(shared, 5, site));
             Map<String, Object> params = new java.util.HashMap<>(
                     Map.of("provider", "Site", "data", "film", "timeoutMs", 60000));
             if (visit != null) params.put("visit", visit);

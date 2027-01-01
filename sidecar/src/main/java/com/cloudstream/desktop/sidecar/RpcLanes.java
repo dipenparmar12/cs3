@@ -19,9 +19,10 @@ import java.util.concurrent.ThreadFactory;
  * the supervisor, so it could time out without ever starting, and the wait was
  * charged to the provider as latency.
  *
- * <p>Two lanes, each as large as the old pool: one for what a person is waiting
- * on to watch something, and for the cheap control calls (a health check must
- * not wait behind a scrape); one for everything else. A search is background
+ * <p>So there are lanes: one for what a person is waiting on to watch something,
+ * and for the cheap control calls (a health check must not wait behind a
+ * scrape); one each for loading and translating extensions; one for everything
+ * else. A search is background
  * work unless the host marks it {@code urgent}: the open title's own search has
  * workers of its own, so it waits for neither the search screen's nor its own
  * links. Each call reports how long it queued, so the host can see contention
@@ -29,16 +30,19 @@ import java.util.concurrent.ThreadFactory;
  */
 final class RpcLanes {
 
-    enum Lane { SOURCES, URGENT, BACKGROUND }
+    enum Lane { SOURCES, URGENT, BACKGROUND, LOADS, UPKEEP }
 
     /**
      * What the viewer is waiting on right now to watch something, plus cheap
      * control calls (a health check must not wait behind a scrape).
      *
      * {@code load} is routed by {@code urgent}: on-demand provider activation
-     * for a foreground search, detail page or Play press runs on {@code SOURCES};
-     * background cold-loads, warm-ups and extension-update reloads run on
-     * {@code BACKGROUND} so bulk extension updates never occupy source workers.
+     * for a foreground search, detail page or Play press runs on {@code SOURCES}.
+     * Background cold-loads, warm-ups and updates have workers of their own
+     * ({@code LOADS}): one that waits on a site inside its load() held a worker
+     * the home screen's rows were waiting for, and the other way round.
+     * {@code inspect} translates, which is processor work nobody is waiting for:
+     * half the processors, at the lowest priority.
      */
     private static final Set<String> SOURCE_METHODS = Set.of(
             "providerLoad", "providerLoadLinks",
@@ -46,7 +50,8 @@ final class RpcLanes {
 
     static Lane laneFor(String method, boolean urgent) {
         if (SOURCE_METHODS.contains(method)) return Lane.SOURCES;
-        if ("load".equals(method)) return urgent ? Lane.SOURCES : Lane.BACKGROUND;
+        if ("load".equals(method)) return urgent ? Lane.SOURCES : Lane.LOADS;
+        if ("inspect".equals(method)) return Lane.UPKEEP;
         return urgent ? Lane.URGENT : Lane.BACKGROUND;
     }
 
@@ -71,15 +76,26 @@ final class RpcLanes {
         }
     }
 
+    /**
+     * As many as asked, and the host asks for a few per title. These calls wait
+     * on sites and use next to no processor. With a worker per processor, four
+     * slow sites on a four-core computer held up every other source of the
+     * title being played (2027-01-01).
+     */
     private final ExecutorService sources;
     /** As many as asked: the host sends one title's searches a few at a time. */
     private final ExecutorService urgent;
     private final ExecutorService background;
+    /** The host loads one at a time, so this is about never queueing behind another lane. */
+    private final ExecutorService loads;
+    private final ExecutorService upkeep;
 
-    RpcLanes(int threadsPerLane, ThreadFactory sourcesThreads, ThreadFactory backgroundThreads) {
-        this.sources = Executors.newFixedThreadPool(threadsPerLane, sourcesThreads);
+    RpcLanes(int processors, ThreadFactory sourcesThreads, ThreadFactory backgroundThreads, ThreadFactory upkeepThreads) {
+        this.sources = Executors.newCachedThreadPool(sourcesThreads);
         this.urgent = Executors.newCachedThreadPool(sourcesThreads);
-        this.background = Executors.newFixedThreadPool(threadsPerLane, backgroundThreads);
+        this.background = Executors.newFixedThreadPool(processors, backgroundThreads);
+        this.loads = Executors.newCachedThreadPool(backgroundThreads);
+        this.upkeep = Executors.newFixedThreadPool(Math.max(1, processors / 2), upkeepThreads);
     }
 
     <T> Submitted<T> submit(String method, boolean asUrgent, Callable<T> work) {
@@ -87,6 +103,8 @@ final class RpcLanes {
             case SOURCES -> sources;
             case URGENT -> urgent;
             case BACKGROUND -> background;
+            case LOADS -> loads;
+            case UPKEEP -> upkeep;
         };
         return new Submitted<>(pool, work);
     }
@@ -95,5 +113,7 @@ final class RpcLanes {
         sources.shutdownNow();
         urgent.shutdownNow();
         background.shutdownNow();
+        loads.shutdownNow();
+        upkeep.shutdownNow();
     }
 }

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RpcLanesTest {
 
     private static RpcLanes lanes() {
-        return new RpcLanes(1, r -> daemon(r, "sources"), r -> daemon(r, "background"));
+        return new RpcLanes(1, r -> daemon(r, "sources"), r -> daemon(r, "background"), r -> daemon(r, "upkeep"));
     }
 
     private static Thread daemon(Runnable r, String name) {
@@ -36,8 +36,8 @@ class RpcLanesTest {
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerSearch", false));
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPage", false));
         assertEquals(RpcLanes.Lane.SOURCES, RpcLanes.laneFor("load", true), "on-demand provider activation comes before its links");
-        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("load", false), "background cold-load or update reload must not crowd source lookups");
-        assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("inspect", false));
+        assertEquals(RpcLanes.Lane.LOADS, RpcLanes.laneFor("load", false), "background cold-load or update reload must not crowd source lookups");
+        assertEquals(RpcLanes.Lane.UPKEEP, RpcLanes.laneFor("inspect", false));
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("providerMainPageSections", false));
         assertEquals(RpcLanes.Lane.BACKGROUND, RpcLanes.laneFor("", false), "an unknown method is not given priority");
         assertEquals(RpcLanes.Lane.URGENT, RpcLanes.laneFor("providerSearch", true), "the open title's own search");
@@ -93,6 +93,39 @@ class RpcLanesTest {
             assertEquals(1, call.future.get(2, TimeUnit.SECONDS));
             assertTrue(call.queuedMs() < 500);
         } finally {
+            lanes.shutdownNow();
+        }
+    }
+
+    /** Ten slow sites on a one-core computer: each source is still asked at once. */
+    @Test
+    void slowSourcesDoNotHoldUpTheOthers() throws Exception {
+        RpcLanes lanes = lanes();
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            for (int i = 0; i < 10; i++) {
+                lanes.submit("providerLoadLinks", false, () -> release.await(10, TimeUnit.SECONDS));
+            }
+            assertEquals("links", lanes.submit("providerLoadLinks", false, () -> "links")
+                    .future.get(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            lanes.shutdownNow();
+        }
+    }
+
+    /** An update being translated, and one waiting on its site, take no worker a row of the home screen needs. */
+    @Test
+    void anUpdateHoldsUpNothingElse() throws Exception {
+        RpcLanes lanes = lanes();
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            lanes.submit("inspect", false, () -> release.await(10, TimeUnit.SECONDS));
+            lanes.submit("load", false, () -> release.await(10, TimeUnit.SECONDS));
+            assertEquals("row", lanes.submit("providerMainPage", false, () -> "row").future.get(2, TimeUnit.SECONDS));
+            assertEquals("found", lanes.submit("providerSearch", false, () -> "found").future.get(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
             lanes.shutdownNow();
         }
     }

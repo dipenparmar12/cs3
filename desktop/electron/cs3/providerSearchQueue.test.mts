@@ -105,3 +105,19 @@ test('the open title is searched for at once, whatever else is being searched fo
   release();
   await others;
 });
+
+test('an extension updated while it is being searched still gives its answer; one switched off does not', async () => {
+  const queue = new ProviderSearchQueue(() => 1);
+  let revision = 'v1';
+  let on = true;
+  const answered: string[] = [];
+  const search = (during: () => void) => queue.each('ABC', ['A', 'B'], { adult: false, revision: () => revision, enabled: () => on }, async (name) => {
+    await tick();
+    during();
+    return answer(name);
+  }, ({ provider }) => void answered.push(provider));
+  await search(() => { revision += '+'; });
+  assert.deepEqual(answered, ['A', 'B']);
+  await search(() => { on = false; });
+  assert.deepEqual(answered, ['A', 'B']);
+});
