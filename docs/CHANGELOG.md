@@ -5,6 +5,9 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
+## 2027-01-01
+- `23:55` **fix(extensions)** : searching, finding sources and playing go on at full speed while extensions update. The old version answers until the new one has loaded, and stays if that fails. Links of a title arrive in 9 s instead of 12 s (19 s on two processors), also with no update. [Spec](./roadmap/2027-01-01-search-during-updates.md)
+
 ## 2026-12-31
 - `21:50` **ci(release)** : upgraded `actions/upload-artifact` (`v4` → `v7`), `actions/download-artifact` (`v4` → `v8`), and `softprops/action-gh-release` (`v2` → `v3`) in `.github/workflows/release.yml` to native Node 24 actions, clearing the Node.js 20 deprecation warnings.
 - `21:25` **ci(release)** : switched `release.yml` macOS check runner from `macos-15` to `macos-15-intel` to avoid macOS arm64 runner-capacity queue timeouts (Beta runs `#101`, `#106`), while keeping `macos-15` for the arm64 package build and smoke test.

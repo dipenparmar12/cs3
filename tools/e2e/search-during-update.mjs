@@ -371,7 +371,7 @@ async function run() {
       await sleep(Number(flag('--gap', 1500)));
     }
     if (scenario !== 'idle' && args.includes('--finish')) {
-      for (let i = 0; i < 1200; i++) { const p = await progress(); if (p.total && p.done >= p.total) { out.updates = p; break; } await sleep(500); }
+      for (let i = 0; i < 1200; i++) { const p = await progress(); if (i % 40 === 0) console.log('progress', Math.round((Date.now() - began) / 1000), JSON.stringify(p)); if (p.total && p.done >= p.total) { out.updates = p; break; } await sleep(500); }
       out.updatesTook = Math.round((Date.now() - began) / 1000);
       out.after = await app.evaluate('return await window.__bench.search("after")');
       console.log('updates', out.updates, 'after', out.updatesTook, 's', JSON.stringify(out.after));
