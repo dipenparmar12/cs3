@@ -174,6 +174,8 @@ public final class PluginHost {
     private final Semaphore loadTurn = new Semaphore(1, true);
     /** How long a load that somebody waits for gives the one before it. Most take under 50 ms. */
     static final long LOAD_PATIENCE_MS = 250;
+    /** After this long a load() is taken to be stuck, and the next one goes on beside it. */
+    static final long STUCK_LOAD_MS = 30_000;
     /** The loads under way, with the context each one's helpers read through. Guarded by itself. */
     private final List<Context> loading = new ArrayList<>();
     private int loadsBegun;
@@ -1056,12 +1058,11 @@ public final class PluginHost {
      * Providers self-register into {@code APIHolder.allProviders} rather than
      * being returned, so registration is observed by comparing that list around
      * the call (step 10). Loads take turns. One that somebody waits for passes
-     * the one before it after {@link #LOAD_PATIENCE_MS}.
+     * the one before it after {@link #LOAD_PATIENCE_MS}, any other after
+     * {@link #STUCK_LOAD_MS}.
      */
     private List<Object> runLoad(Live next, String pluginId, boolean awaited) throws Exception {
-        boolean turn = true;
-        if (awaited) turn = loadTurn.tryAcquire(LOAD_PATIENCE_MS, TimeUnit.MILLISECONDS);
-        else loadTurn.acquire();
+        boolean turn = loadTurn.tryAcquire(awaited ? LOAD_PATIENCE_MS : STUCK_LOAD_MS, TimeUnit.MILLISECONDS);
         int begun;
         boolean alone;
         synchronized (loadTurn) {

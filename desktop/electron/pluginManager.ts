@@ -2245,6 +2245,7 @@ export class PluginManager {
     let spot = fs.existsSync(target) ? sideBySidePath(target, digest) : target;
     const same = Boolean(oldPath) && samePath(oldPath!, spot);
     const arrive = (file: string) => {
+      this.arriving.delete(spot);
       spot = file;
       this.arriving.add(file);
       this.rememberDisplaced(file);
