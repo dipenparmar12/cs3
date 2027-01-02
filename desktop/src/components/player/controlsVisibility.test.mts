@@ -1,11 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CONTROLS_HIDE_CHOICES,
+  CONTROLS_HOVER_FACTOR,
   CONTROLS_IDLE_FULLSCREEN_MS,
   CONTROLS_IDLE_WINDOWED_MS,
+  CONTROLS_NEVER_HIDE,
+  DEFAULT_CONTROLS_HIDE_DELAYS,
   evaluateControlsVisibility,
   idleTimeoutForMode,
   isRealPointerMove,
+  parseHideDelay,
   shouldRevealControlsForKey,
   type ControlsVisibilityInput,
 } from './controlsVisibility.ts';
@@ -108,11 +113,10 @@ describe('controlsVisibility', () => {
     assert.equal(resumedIdle.shouldAutoHide, true);
   });
 
-  it('keeps controls visible during hover, drag interaction, open menus/panels, errors, or keyboard focus', () => {
+  it('keeps controls visible during drag interaction, open menus/panels, errors, or keyboard focus', () => {
     const idleTime = 10_000 + CONTROLS_IDLE_WINDOWED_MS + 5_000;
 
     for (const patch of [
-      { isHoveringControls: true },
       { hasVisibleFocusInControls: true },
       { isInteracting: true },
       { hasOpenMenu: true },
@@ -140,6 +144,53 @@ describe('controlsVisibility', () => {
       assert.equal(verdict.forcePinned, true);
       assert.equal(verdict.showControls, true);
       assert.equal(verdict.hideCursor, false);
+    }
+  });
+
+  it('gives a pointer resting on the bars longer, but does not hold them open for good', () => {
+    for (const [isFullscreen, timeout] of [
+      [true, CONTROLS_IDLE_FULLSCREEN_MS],
+      [false, CONTROLS_IDLE_WINDOWED_MS],
+    ] as const) {
+      const at = (elapsed: number) =>
+        evaluateControlsVisibility(
+          baseInput({ isFullscreen, isHoveringControls: true, now: 10_000 + elapsed })
+        ).shouldAutoHide;
+      assert.equal(at(timeout), false);
+      assert.equal(at(timeout * CONTROLS_HOVER_FACTOR - 1), false);
+      assert.equal(at(timeout * CONTROLS_HOVER_FACTOR), true);
+    }
+  });
+
+  it('follows the delays the viewer chose, per mode', () => {
+    const hideDelays = { fullscreen: 5_000, windowed: 2_000 };
+    const hides = (isFullscreen: boolean, elapsed: number) =>
+      evaluateControlsVisibility(baseInput({ isFullscreen, hideDelays, now: 10_000 + elapsed })).shouldAutoHide;
+    assert.equal(hides(true, 4_999), false);
+    assert.equal(hides(true, 5_000), true);
+    assert.equal(hides(false, 1_999), false);
+    assert.equal(hides(false, 2_000), true);
+  });
+
+  it('never hides when the viewer chose Never, even once the pointer leaves', () => {
+    const hideDelays = { fullscreen: CONTROLS_NEVER_HIDE, windowed: CONTROLS_NEVER_HIDE };
+    for (const isFullscreen of [true, false]) {
+      for (const pointerInside of [true, false]) {
+        const verdict = evaluateControlsVisibility(
+          baseInput({ isFullscreen, pointerInside, hideDelays, now: 10_000_000 })
+        );
+        assert.equal(verdict.shouldAutoHide, false);
+      }
+    }
+  });
+
+  it('reads a stored delay, and falls back to the default for anything not on offer', () => {
+    for (const mode of ['fullscreen', 'windowed'] as const) {
+      assert.ok(CONTROLS_HIDE_CHOICES[mode].includes(DEFAULT_CONTROLS_HIDE_DELAYS[mode]));
+      for (const ms of CONTROLS_HIDE_CHOICES[mode]) assert.equal(parseHideDelay(mode, String(ms)), ms);
+      for (const bad of ['', null, undefined, 'soon', '-1', '7']) {
+        assert.equal(parseHideDelay(mode, bad), DEFAULT_CONTROLS_HIDE_DELAYS[mode]);
+      }
     }
   });
 

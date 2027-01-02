@@ -5,7 +5,8 @@ Chronological day-by-day record of changes, features, and bug fixes across the p
 
 ---
 
-## 2027-01-01
+## 2027-01-02
+- `19:27` **feat(player)** : controls hide sooner (1.5 s full screen, 3 s windowed; were 2.5 and 5), no longer stay up because the pointer rests on them, and both delays are settings under Playback (including Never).
 - `23:55` **fix(extensions)** : searching, finding sources and playing go on at full speed while extensions update. The old version answers until the new one has loaded, and stays if that fails. Links of a title arrive in 9 s instead of 12 s (19 s on two processors), also with no update. [Spec](./roadmap/2027-01-01-search-during-updates.md)
 
 ## 2026-12-31

@@ -60,6 +60,8 @@ export const PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   'player_subtitles_enabled_key',
   'player_show_subtitles',
   'player_show_native_player_btn',
+  'player_controls_hide_fullscreen_ms',
+  'player_controls_hide_windowed_ms',
   'home_show_continue_watching',
   'live_country',
   'live_filters',

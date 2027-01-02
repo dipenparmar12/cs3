@@ -46,6 +46,7 @@ import {
   shouldRevealControlsForKey,
   type PointerPosition,
 } from '../player/controlsVisibility';
+import { useControlsHideDelays } from '../player/useControlsHideDelays';
 import { Button } from '../ui';
 import { hasOwnSurface } from '../../types/media';
 
@@ -121,6 +122,7 @@ export const TrailerPopup: React.FC<{
   const [muted, setMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
+  const [hideDelays] = useControlsHideDelays();
   const [isHoveringControls, setIsHoveringControls] = useState(false);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [isScrubbing, setIsScrubbing] = useState(false);
@@ -770,6 +772,7 @@ export const TrailerPopup: React.FC<{
     isFullscreen,
     isScrubbing,
     isHoveringControls,
+    hideDelays,
   });
   trailerVisibilityStateRef.current = {
     controlsVisible: showControls,
@@ -777,6 +780,7 @@ export const TrailerPopup: React.FC<{
     isFullscreen,
     isScrubbing,
     isHoveringControls,
+    hideDelays,
   };
 
   useEffect(() => {
@@ -812,6 +816,7 @@ export const TrailerPopup: React.FC<{
         hasOpenMenu: false,
         isInteracting: s.isScrubbing,
         isHoveringControls: s.isHoveringControls,
+        hideDelays: s.hideDelays,
         hasVisibleFocusInControls,
         pointerInside: pointerInsideRef.current,
         lastActivityAt: lastActivityRef.current,
@@ -934,6 +939,7 @@ export const TrailerPopup: React.FC<{
     hasOpenMenu: false,
     isInteracting: isScrubbing,
     isHoveringControls,
+    hideDelays,
     hasVisibleFocusInControls: false,
     pointerInside: pointerInsideRef.current,
     lastActivityAt: lastActivityRef.current,

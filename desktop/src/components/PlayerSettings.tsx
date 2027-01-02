@@ -17,6 +17,8 @@ import {
   type MpvReplayGainMode,
   type PictureAndSoundSettings,
 } from '../types/mpv';
+import { CONTROLS_HIDE_CHOICES, CONTROLS_NEVER_HIDE, DEFAULT_CONTROLS_HIDE_DELAYS, type ControlsHideDelays } from './player/controlsVisibility';
+import { useControlsHideDelays } from './player/useControlsHideDelays';
 import { Button, ChoiceCards, Select, Switch } from './ui';
 import type { ChoiceCardOption } from './ui';
 
@@ -47,6 +49,12 @@ const FLOATING_OPTIONS: ReadonlyArray<ChoiceCardOption<FloatingMode>> = [
   { value: 'background', label: 'Audio only', icon: <Headphones size={18} /> },
 ];
 
+const hideDelayOptions = (mode: keyof ControlsHideDelays): Array<ChoiceCardOption<string>> =>
+  CONTROLS_HIDE_CHOICES[mode].map((ms) => ({
+    value: String(ms),
+    label: ms === CONTROLS_NEVER_HIDE ? 'Never' : `${ms / 1000} s`,
+  }));
+
 const onWindows = navigator.userAgent.includes('Windows');
 
 export const PlayerSettings: React.FC = () => {
@@ -55,6 +63,7 @@ export const PlayerSettings: React.FC = () => {
   const [showAspectControl, setShowAspectControl] = useState(false);
   const [showSubtitlesControl, setShowSubtitlesControl] = useState(true);
   const [controlLayout, setControlLayout] = useState<PlayerControlLayout>('overlay');
+  const [hideDelays, changeHideDelay] = useControlsHideDelays();
   const [defaultAspect, setDefaultAspect] = useState<string>(AspectRatioMode.Fit);
   const [defaultSpeed, setDefaultSpeed] = useState<string>('1');
   const { message: statusMessage, flash: setStatusMessage } = useFlash<string>(3000);
@@ -359,6 +368,38 @@ export const PlayerSettings: React.FC = () => {
               { value: 'overlay', label: 'Over the picture', icon: <Layers size={18} /> },
               { value: 'dedicated', label: 'In their own bars', icon: <Rows3 size={18} /> },
             ]}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Hide controls in full screen"
+          onReset={hideDelays.fullscreen !== DEFAULT_CONTROLS_HIDE_DELAYS.fullscreen && (() => void changeHideDelay('fullscreen', DEFAULT_CONTROLS_HIDE_DELAYS.fullscreen))}
+          description="How long the controls and the mouse pointer stay after you stop moving the mouse."
+          keywords="auto hide autohide controls fullscreen cursor delay timeout seconds disappear"
+          hint="They stay twice as long while the pointer rests on them, and for as long as the video is paused or a menu is open."
+        >
+          <ChoiceCards<string>
+            compact
+            label="Hide controls in full screen"
+            value={String(hideDelays.fullscreen)}
+            onChange={(value) => void changeHideDelay('fullscreen', Number(value))}
+            options={hideDelayOptions('fullscreen')}
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Hide controls in a window"
+          onReset={hideDelays.windowed !== DEFAULT_CONTROLS_HIDE_DELAYS.windowed && (() => void changeHideDelay('windowed', DEFAULT_CONTROLS_HIDE_DELAYS.windowed))}
+          description="How long the controls stay after you stop moving the mouse, when the video is not full screen."
+          keywords="auto hide autohide controls windowed normal player delay timeout seconds disappear"
+          hint="They also hide as soon as the pointer leaves the video, unless this is Never. Controls in their own bars always stay."
+        >
+          <ChoiceCards<string>
+            compact
+            label="Hide controls in a window"
+            value={String(hideDelays.windowed)}
+            onChange={(value) => void changeHideDelay('windowed', Number(value))}
+            options={hideDelayOptions('windowed')}
           />
         </SettingRow>
 

@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-29  
 **Status:** Built & unit-tested (2026-12-29)  
+**Updated 2027-01-02:** the defaults are now 1.5 s (fullscreen) and 3 s (windowed), both changeable in Settings → Playback, and a pointer resting on the bars doubles the timeout instead of pinning them. Where the text below says 2.5 s, 5.0 s or "pinned while hovering", this line wins.  
 **Scope:** Main player (`VideoPlayer.tsx`), embedded native `mpv` overlay, trailer player (`TrailerPopup.tsx`), floating player (`FloatingPlayerWindow.tsx`), player menus (`HoverMenu.tsx`, `Menu.tsx`, `PlayerCopyMenu.tsx`), and shared pure visibility state machine (`controlsVisibility.ts`).
 
 ---

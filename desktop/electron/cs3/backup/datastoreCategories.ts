@@ -384,6 +384,8 @@ const KEY_LABELS: Record<string, string> = {
   app_update_auto_download: 'Download app updates',
   app_update_skipped_version: 'App version you skipped',
   player_control_layout: 'Player buttons',
+  player_controls_hide_fullscreen_ms: 'When controls hide in full screen',
+  player_controls_hide_windowed_ms: 'When controls hide in a window',
   playback_speed_enabled_key: 'Playback speed control',
   default_playback_speed: 'Starting speed',
   default_aspect_ratio: 'Starting picture size',

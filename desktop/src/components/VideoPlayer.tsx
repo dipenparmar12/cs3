@@ -148,6 +148,7 @@ import {
   shouldRevealControlsForKey,
   type PointerPosition,
 } from './player/controlsVisibility';
+import { useControlsHideDelays } from './player/useControlsHideDelays';
 import { describeError } from '../utils/errors';
 import { useIsDeveloper } from '../utils/ExperienceModeContext';
 import { findResolutionVariants, findLanguageVariants } from '../utils/resolutionVariants';
@@ -593,6 +594,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [soundOnly, setSoundOnly] = useState(false);
   const [showSubtitlesControl, setShowSubtitlesControl] = useState(showSubtitlesControlProp ?? true);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [hideDelays] = useControlsHideDelays();
   const [isHoveringControls, setIsHoveringControls] = useState(false);
   const [isInteracting, setIsInteracting] = useState(false);
   const [scrubbingTime, setScrubbingTime] = useState<number | null>(null);
@@ -3654,12 +3656,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
    * - Zero-delta synthetic `mousemove` events (dispatched when hiding controls
    *   or toggling `cursor: none`) are ALWAYS ignored, whether controls are
    *   visible or hidden.
-   * - Fullscreen uses a shorter inactivity timeout (2.5 s) than windowed mode
-   *   (5.0 s), and hides the cursor in fullscreen once controls disappear.
+   * - Fullscreen uses a shorter inactivity timeout than windowed mode (both the
+   *   viewer's to change), and hides the cursor once controls disappear.
    * - Two-tier pinning: `forcePinned` (errors, open panels/menus, active drag,
-   *   windowed docked layout) always forces controls visible; paused state,
-   *   hover, and keyboard `:focus-visible` hold already-visible controls open
-   *   without forcing hidden controls to reveal (quiet Spacebar / double-click).
+   *   windowed docked layout) always forces controls visible; paused state and
+   *   keyboard `:focus-visible` hold already-visible controls open without
+   *   forcing hidden controls to reveal (quiet Spacebar / double-click).
    */
   const lastPointer = useRef<PointerPosition | null>(null);
   const lastActivity = useRef<number>(Date.now());
@@ -3686,6 +3688,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     hasOpenMenu: activeMenuCount > 0,
     isInteracting,
     isHoveringControls,
+    hideDelays,
     hasVisibleFocusInControls: false,
     pointerInside: pointerInside.current,
     lastActivityAt: lastActivity.current,
@@ -3718,6 +3721,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     hasOpenMenu: activeMenuCount > 0,
     isInteracting,
     isHoveringControls,
+    hideDelays,
   });
   visibilityStateRef.current = {
     controlsVisible,
@@ -3730,6 +3734,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     hasOpenMenu: activeMenuCount > 0,
     isInteracting,
     isHoveringControls,
+    hideDelays,
   };
 
   // Force-pinned conditions (errors, open panels/menus, active drag, windowed
